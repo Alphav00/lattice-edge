@@ -71,7 +71,7 @@ flowchart LR
 | Component | Module | Role |
 |---|---|---|
 | `LatticeImeService` | `:app` | Extends `InputMethodService`. Creates the Compose view in `onCreateInputView()`, re-evaluates the gate in `onStartInputView(EditorInfo, restarting)` [DOC]. Returns `false` from `onEvaluateFullscreenMode()` so the extract UI never shows. |
-| `ImeLifecycleOwner` | `:app` | Implements `LifecycleOwner`, `SavedStateRegistryOwner`, `ViewModelStoreOwner`. Set on `window.window.decorView` via `setViewTreeLifecycleOwner` / `setViewTreeSavedStateRegistryOwner` / `setViewTreeViewModelStoreOwner` before the `ComposeView` attaches. Lifecycle: `onCreate` → CREATED; `onStartInputView` → RESUMED; `onFinishInputView` → STARTED→CREATED; `onDestroy` → DESTROYED and clear store. **UNVERIFIED U2.** |
+| `ImeLifecycleOwner` | `:app` | Implements `LifecycleOwner`, `SavedStateRegistryOwner`, `ViewModelStoreOwner`. Set on `window.window.decorView` via `setViewTreeLifecycleOwner` / `setViewTreeSavedStateRegistryOwner` / `setViewTreeViewModelStoreOwner` before the `ComposeView` attaches. Lifecycle: `onCreate` → CREATED; `onStartInputView` → RESUMED; `onFinishInputView` → STARTED (Compose state kept; per-field data still cleared per 3.4/7); `onWindowHidden` → CREATED; `onDestroy` → DESTROYED and clear store. **UNVERIFIED U2.** |
 | `SensitivityGate` | `:core` (pure) | `classify(inputType: Int, imeOptions: Int): Sensitivity` → `SENSITIVE` / `NORMAL`. Pure function, unit-tested. |
 | `FieldReader` | `:app` | Reads context via `EditorInfo.getInitialSelectedText` / `getInitialTextBeforeCursor` first (no IPC, API 30+), then `getSelectedText`, `getTextBeforeCursor(n)`, `getExtractedText` [DOC]. Treats every null or short result as partial (section 6). |
 | `PromptBuilder` | `:core` (pure) | Composes system prompt from the active macros (fixed order, section 3.3) plus an optional saved prompt, plus the field text. Deterministic: same inputs give byte-identical output. |
@@ -95,10 +95,10 @@ A mode strip (4 icons) sits above every mode except when SENSITIVE. v0 opens Mod
 - QWERTY: `commitText` per key; shift, `?123`, backspace (`deleteSurroundingText(1,0)` or `sendKeyEvent(DEL)`), enter honours `imeOptions` action (`performEditorAction`). Globe key shown only when `shouldOfferSwitchingToNextInputMethod()` is true; tap → `switchToNextInputMethod(false)` [DOC].
 
 ### 3.2 Mode 2: Prompt Library drawer
-- Full keyboard height. Search field (filters `title`, `tags`, `body`; local FTS4 in Room), then pinned cards first (sorted by `pinnedOrder`), then the rest by `lastUsedAt`.
+- Full keyboard height. Search box is **not** a focusable `TextField` (a focusable field inside the IME window would open its own input connection): it is a read-only `Text` showing a `query` string held in keyboard state, edited only by the drawer's mini-QWERTY key callbacks. It filters `title`, `tags`, `body`; local FTS4 in Room), then pinned cards first (sorted by `pinnedOrder`), then the rest by `lastUsedAt`.
 - Card: title, 2-line body preview, tag chips, use count. Tap = run on field text → Mode 4. Long-press = Edit / Pin / Duplicate / Delete (delete asks to confirm).
 - **Custom +** opens an editor sheet: title, body (supports `{{text}}` placeholder for the field text; if absent, text is appended), tags, optional macro preset, "allow cloud" toggle (off by default).
-- Search box types with the keyboard's own mini-QWERTY into the drawer, not the host field.
+- The mini-QWERTY writes to `query` only; `KeyWriter` is not called while the drawer is open.
 
 ### 3.3 Mode 3: Macro grid (3x4)
 ```
@@ -110,14 +110,14 @@ VERIFY_COVE   SYNTHESIZE   THINK_THEN_LOCK
 - Tiles toggle (multi-select). Composition order is the grid order (row-major), not tap order, so outputs are reproducible.
 - Live preview pane (top third) shows the exact assembled prompt from `PromptBuilder`, updating per toggle, with a token estimate (`Router.estimateTokens`).
 - **Run** sends it → Mode 4. **Save as prompt** stores the preset (Room `macro_presets`) or a full saved prompt.
-- `BUFFER_ONLY`: the result is copied to the in-keyboard buffer (shown as a chip) and never offered for Apply to the field. Clipboard is not used (avoids clipboard leaks).
+- `BUFFER_ONLY`: the result is copied to the in-keyboard buffer (shown as a chip) and never applied directly. Chip actions: tap = read in a viewer; "Use as input" = feed it as the text for a next Mode 2/3 run; "Insert" = open Mode 4 with an empty source range at the cursor and the buffer as candidate, so it goes through `FieldWriter` with a diff and Apply. Clipboard is not used. Buffer is memory-only, cleared on `onFinishInputView` and on a switch to SENSITIVE.
 - Conflicts: none, except `TABLE`+`YAML_SPEC`, which are mutually exclusive (second tap replaces first, with a toast).
 - Each macro is a fixed text fragment stored in `assets/macros/*.txt` (versioned with the app; hash shown in preview footer for auditability).
 
 ### 3.4 Mode 4: Inline writing diff
 - Shows original vs candidate as one merged text: deleted words struck through on `error` at 24% alpha; inserted words on a `tertiary` highlight with `on-tertiary` text. Streams in as tokens arrive; Apply is disabled until `ChatEvent.Done`.
 - Buttons: **Apply**, **Cycle**, **Save Prompt**, **Cancel** (X).
-  - At read time, `FieldReader` records a `SourceRange`: absolute `start`/`end` offsets (from `onUpdateSelection` values or `ExtractedText.startOffset` + selection), the exact source text, and the `EditorInfo` identity (`packageName` + `fieldId`).
+  - At read time, `FieldReader` records a `SourceRange`: absolute `start`/`end` offsets, seeded from `EditorInfo.initialSelStart/initialSelEnd` (-1 means not known [DOC]) and updated by `onUpdateSelection`; for before-cursor text, `start = selStart - text.length`. If offsets are unknown (-1, none received) and `getExtractedText` is null or its `startOffset` cannot place the range (U11), Apply is refused ("Can't locate text in this field") unless a re-read at the computed offsets returns the exact source text; the exact source text, and the `EditorInfo` identity (`packageName` + `fieldId`).
   - Apply: inside one `beginBatchEdit()`/`endBatchEdit()`: re-read the range at the recorded offsets; if offsets, text or EditorInfo identity differ, refuse with "Text changed, rerun". Otherwise `setSelection(start, end)` then `commitText(candidate, 1)`. `beginBatchEdit` only asks the editor to defer state updates [DOC]; it does **not** lock the host, so the guard is best-effort and a host edit racing the batch is possible.
   - Cycle: reruns the same prompt; keeps up to 3 candidates; swipe between them. Cycle invalidates any outstanding `DiffApproval`.
   - Apply and Save Prompt always act on the **visible** candidate.
@@ -156,7 +156,7 @@ Note: the docs say `IME_FLAG_NO_PERSONALIZED_LEARNING` "is not a guarantee" for 
 - `ErrorCode.BUSY` → exponential backoff (250 ms, 1 s, 4 s) then Gemma [DOC: backoff advice].
 - `PER_APP_BATTERY_USE_QUOTA_EXCEEDED` [DOC] → Nano off for the rest of this IME session; probe again next session. The docs give no reset time (**U10**).
 
-Gemma (LiteRT-LM) is in-process and has no documented foreground rule; memory pressure in the IME process is **U4**.
+Gemma (LiteRT-LM) is in-process and has no documented foreground rule; memory pressure in the IME process is **U4**. Unload policy: release the Gemma engine on `onTrimMemory` at `TRIM_MEMORY_BACKGROUND` or higher (U12), and after 5 min with no keyboard AI run (idle TTL); reload lazily on the next run, showing "Loading model". The keyboard itself (QWERTY) never depends on the model being loaded.
 
 ### 4.3 Gate 2: Cloud rules (default deny)
 OWUI is reachable only when a `CloudRule` row matches **all** of: host package (exact, or `*`), action (`TIGHTEN`, `POLISH`, `DECONSTRUCT`, `MACRO`, `SAVED:<id>`), and `enabled = true`, plus the saved prompt's own "allow cloud" flag when a saved prompt is used. No rule → `private = true` → Router rule 1 keeps it on-device. With a rule, `RouteMode.AUTO` applies and DESIGN.md routing steps 4-7 run as today (CF Access headers, no redirects).
@@ -199,7 +199,7 @@ Two writers, no shared code path:
 | F2 | Fewer characters than asked [DOC] | length < requested and not at start | Mark context PARTIAL; diff header says "Partial text (N chars)". Apply only replaces the range actually read. |
 | F3 | Field changed between read and Apply | re-read mismatch | Apply refused, "Text changed, rerun". |
 | F4 | Nano `BACKGROUND_USE_BLOCKED` | ErrorCode | Fall to Gemma; badge shows fallback. |
-| F5 | Nano `BUSY` / quota | ErrorCode | Backoff then Gemma; quota disables Nano for the day. |
+| F5 | Nano `BUSY` / quota | ErrorCode | BUSY: backoff then Gemma. Quota: Nano off for the rest of this IME session, probed again next session (4.2, U10). |
 | F6 | Gemma not downloaded / OOM | `available()==false` / exception | If no Cloud rule: "No on-device model ready. Open Lattice Edge > Settings." No cloud fallback. |
 | F7 | OWUI Access 302 / offline | existing OwuiEngine errors | Router falls to local (existing AT4 path). |
 | F8 | Compose crash "ViewTreeLifecycleOwner not found" | crash on first show | Blocked by U2 test; owners set before `setInputView`. |
@@ -267,6 +267,8 @@ Release DONE-WHEN: all unit tests green in CI, K1-K12 pass on the Pixel 10, ever
 | U7 | `android:exported="true"` with `BIND_INPUT_METHOD` is the correct manifest for target SDK 37. | Build + `adb shell ime list -a` shows the service; Play/lint has no export warning. |
 | U8 | WebView password fields report `TYPE_TEXT_VARIATION_WEB_PASSWORD` (not plain text) in all browsers used. | Debug overlay on test pages in Chrome and in-app WebViews; any mismatch → add host to `never_ai_packages`. |
 | U10 | When Nano's `PER_APP_BATTERY_USE_QUOTA_EXCEEDED` resets (docs call it a "long-duration quota", no time given). | Log the timestamp of the error and of the next successful probe in debug builds. |
+| U11 | `ExtractedText.startOffset` + `selectionStart` give absolute offsets in common hosts (reference field text not read in this audit). | Debug overlay compares them with `onUpdateSelection` values in Messages, Chrome, Gmail. |
+| U12 | `onTrimMemory` levels delivered to an IME service in the same process as the app, and which level to unload at (API 34+ deprecates several levels). | Debug log of received levels during K4 stress run with Chrome open. |
 | U9 | Myers word diff latency is under 50 ms for 4000 chars on Pixel 10. | Microbenchmark. |
 
 ## 11. Open questions
