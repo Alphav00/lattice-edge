@@ -127,7 +127,8 @@ class ImeController(
         val slot = state.index
         try {
             engines.router.run(req).collect { ev ->
-                cand = cand.on(ev); state.candidates[slot] = cand
+                val next = cand.on(ev)
+                if (next != cand) { cand = next; state.candidates[slot] = cand }
                 when (ev) {
                     is RouterEvent.Started -> { state.badge = "via ${ev.engine.label}"; state.cloudUsed = !ev.engine.local }
                     is RouterEvent.FellBack -> { state.badge = "via ${ev.to.label} (fallback from ${ev.from.label})"; state.cloudUsed = !ev.to.local }
@@ -143,8 +144,11 @@ class ImeController(
 
     /** Apply handler: the only place a DiffApproval is minted (spec 4.4). */
     fun apply() {
-        val c = state.applyable ?: return
         if (state.streaming || state.bufferMode) return
+        val c = state.applyable ?: run {
+            if (state.visible != null) state.message = "That run didn't finish. Tap Cycle to try again."
+            return
+        }
         when (val r = writer.apply(writer.approve(c, state.source), c)) {
             is WriteResult.Applied -> { state.undo = r.undo; state.candidates.clear(); state.drawerOpen = false }
             is WriteResult.Refused -> state.message = r.reason

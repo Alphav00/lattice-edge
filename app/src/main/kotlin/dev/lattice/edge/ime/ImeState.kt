@@ -45,6 +45,9 @@ class ImeState {
     val visible: String? get() = candidates.getOrNull(index)?.text
     /** The visible candidate only when its stream finished with Done (spec 3.4: no Apply before Done). */
     val applyable: String? get() = candidates.getOrNull(index)?.takeIf { it.done }?.text
+    /** Text the Diff deck compares with the source. A run that ended with no text and no Done shows no diff,
+     *  not the whole source struck through. */
+    val deckText: String? get() = candidates.getOrNull(index)?.takeUnless { !streaming && !it.done && it.text.isEmpty() }?.text
 
     /** Clears every field-derived value (spec 4.1 switch to SENSITIVE, F9, F10). */
     fun clearFieldData() {

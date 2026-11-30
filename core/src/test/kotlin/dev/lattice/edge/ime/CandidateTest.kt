@@ -6,9 +6,12 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.router.Router
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.fold
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,5 +61,22 @@ class CandidateTest {
     @Test fun finished_stream_is_applyable() = runTest {
         val c = keyboardRun(nano = listOf(ChatEvent.Token("Done text."), ChatEvent.Done), gemma = null)
         assertEquals(Candidate("Done text.", done = true), c)
+    }
+
+    /** Cycle cancels the running stream; the half-written candidate it leaves behind must stay unapplyable. */
+    @Test fun stream_cancelled_mid_reply_is_not_applyable() = runTest {
+        val hangs = object : ChatEngine {
+            override val id = EngineId.NANO
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
+                flow { emit(ChatEvent.Token("Half a sen")); awaitCancellation() }
+        }
+        val req = ImeRouterPolicy.request("Rewrite.", "some text", cloudAllowed = false)
+        var c = Candidate()
+        val job = launch { Router(mapOf(EngineId.NANO to hangs), { false }, emptyList()).run(req).collect { c = c.on(it) } }
+        runCurrent()
+        assertEquals("Half a sen", c.text)
+        job.cancel(); job.join()
+        assertFalse(c.done)
     }
 }

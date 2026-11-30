@@ -158,7 +158,7 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
 @Composable
 private fun DiffDeck(state: ImeState, a: DrawerActions) {
     val cs = MaterialTheme.colorScheme
-    val cand = state.visible
+    val cand = state.deckText
     Column(Modifier.padding(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(state.badge + if (state.cloudUsed) "  ☁" else "", color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f))
