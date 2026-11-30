@@ -158,7 +158,7 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
 @Composable
 private fun DiffDeck(state: ImeState, a: DrawerActions) {
     val cs = MaterialTheme.colorScheme
-    val cand = state.visible
+    val cand = state.deckText
     Column(Modifier.padding(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(state.badge + if (state.cloudUsed) "  ☁" else "", color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f))
@@ -178,7 +178,7 @@ private fun DiffDeck(state: ImeState, a: DrawerActions) {
         }
         BasicText(text, style = TextStyle(color = cs.onSurface, fontSize = 14.sp), modifier = Modifier.fillMaxWidth().height(120.dp).verticalScroll(rememberScrollState()))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!state.bufferMode) Pill(if (state.streaming) "…" else "Apply", !state.streaming && cand != null) { if (!state.streaming) a.apply() }
+            if (!state.bufferMode) Pill(if (state.streaming) "…" else "Apply", !state.streaming && state.applyable != null) { if (!state.streaming) a.apply() }
             Pill("Cycle", false) { a.cycle() }
             Pill("Save Prompt", false) { a.savePrompt() }
             Pill("✕", false) { a.cancel() }

@@ -1,0 +1,84 @@
+package dev.lattice.edge.ime
+
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.router.Router
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.fold
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Spec 3.4: "Apply is disabled until ChatEvent.Done". A failed or fallen-back stream must never look finished. */
+class CandidateTest {
+    private class Scripted(override val id: EngineId, private val up: Boolean, private val script: List<ChatEvent>) : ChatEngine {
+        override suspend fun available() = up
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow { script.forEach { emit(it) } }
+    }
+
+    /** The keyboard's request (private, tools off) folded exactly as ImeController.stream folds it. */
+    private suspend fun keyboardRun(nano: List<ChatEvent>?, gemma: List<ChatEvent>?): Candidate {
+        val engines = buildMap<EngineId, ChatEngine> {
+            put(EngineId.NANO, Scripted(EngineId.NANO, nano != null, nano.orEmpty()))
+            put(EngineId.GEMMA, Scripted(EngineId.GEMMA, gemma != null, gemma.orEmpty()))
+        }
+        val req = ImeRouterPolicy.request("Rewrite.", "some text", cloudAllowed = false)
+        return Router(engines, { false }, emptyList()).run(req).fold(Candidate()) { c, ev -> c.on(ev) }
+    }
+
+    @Test fun partial_reply_then_error_is_not_applyable() = runTest {
+        val c = keyboardRun(nano = listOf(ChatEvent.Token("Half a sen"), ChatEvent.Error("Gemini Nano: BUSY")), gemma = null)
+        assertEquals("Half a sen", c.text)
+        assertFalse(c.done)
+    }
+
+    @Test fun fallback_drops_the_failed_engines_text() = runTest {
+        val c = keyboardRun(
+            nano = listOf(ChatEvent.Token("broken "), ChatEvent.Error("Gemini Nano: BACKGROUND_USE_BLOCKED")),
+            gemma = listOf(ChatEvent.Token("Clean "), ChatEvent.Token("rewrite."), ChatEvent.Done),
+        )
+        assertEquals("Clean rewrite.", c.text)
+        assertTrue(c.done)
+    }
+
+    @Test fun every_engine_failing_leaves_nothing_applyable() = runTest {
+        val c = keyboardRun(
+            nano = listOf(ChatEvent.Token("a"), ChatEvent.Error("x")),
+            gemma = listOf(ChatEvent.Token("b"), ChatEvent.Error("Gemma: OOM")),
+        )
+        assertFalse(c.done)
+    }
+
+    @Test fun finished_stream_is_applyable() = runTest {
+        val c = keyboardRun(nano = listOf(ChatEvent.Token("Done text."), ChatEvent.Done), gemma = null)
+        assertEquals(Candidate("Done text.", done = true), c)
+    }
+
+    /** Cycle cancels the running stream; the half-written candidate it leaves behind must stay unapplyable. */
+    @Test fun stream_cancelled_mid_reply_is_not_applyable() = runTest {
+        val hangs = object : ChatEngine {
+            override val id = EngineId.NANO
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
+                flow { emit(ChatEvent.Token("Half a sen")); awaitCancellation() }
+        }
+        val req = ImeRouterPolicy.request("Rewrite.", "some text", cloudAllowed = false)
+        var c = Candidate()
+        val job = launch { Router(mapOf(EngineId.NANO to hangs), { false }, emptyList()).run(req).collect { c = c.on(it) } }
+        runCurrent()
+        assertEquals("Half a sen", c.text)
+        job.cancel(); job.join()
+        assertTrue(job.isCancelled)
+        // Cancelling neither finished the candidate nor turned into an error or fallback that cleared it.
+        assertEquals(Candidate("Half a sen", done = false), c)
+    }
+}
