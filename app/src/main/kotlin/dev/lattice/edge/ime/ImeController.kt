@@ -128,7 +128,7 @@ class ImeController(
         try {
             engines.router.run(req).collect { ev ->
                 val next = cand.on(ev)
-                if (next != cand) { cand = next; state.candidates[slot] = cand }
+                if (next !== cand) { cand = next; state.candidates[slot] = cand }
                 when (ev) {
                     is RouterEvent.Started -> { state.badge = "via ${ev.engine.label}"; state.cloudUsed = !ev.engine.local }
                     is RouterEvent.FellBack -> { state.badge = "via ${ev.to.label} (fallback from ${ev.from.label})"; state.cloudUsed = !ev.to.local }
@@ -146,7 +146,8 @@ class ImeController(
     fun apply() {
         if (state.streaming || state.bufferMode) return
         val c = state.applyable ?: run {
-            if (state.visible != null) state.message = "That run didn't finish. Tap Cycle to try again."
+            // Keep the engine's error if there is one; it says why the run didn't finish.
+            if (state.visible != null && state.message == null) state.message = "That run didn't finish. Tap Cycle to try again."
             return
         }
         when (val r = writer.apply(writer.approve(c, state.source), c)) {

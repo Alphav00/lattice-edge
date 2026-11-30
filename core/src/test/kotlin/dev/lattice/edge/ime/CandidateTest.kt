@@ -77,6 +77,8 @@ class CandidateTest {
         runCurrent()
         assertEquals("Half a sen", c.text)
         job.cancel(); job.join()
-        assertFalse(c.done)
+        assertTrue(job.isCancelled)
+        // Cancelling neither finished the candidate nor turned into an error or fallback that cleared it.
+        assertEquals(Candidate("Half a sen", done = false), c)
     }
 }
