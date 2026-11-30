@@ -65,6 +65,20 @@ class OwuiEngine(
     private val client: OkHttpClient = defaultClient(),
     private val healthTtlMs: Long = 30_000,
     private val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * Send the phone's local tools as the OpenAI `tools` field. Default false.
+     * Open WebUI docs (https://docs.openwebui.com/reference/server-side-tool-calling, checked 2026-11-30):
+     * "If the request body contains a `tools` key, Open WebUI skips all server-side tool resolution",
+     * so sending phone tools hides the model's own server tools (terminal, Drive, Lattice).
+     * Server tools additionally need `tool_ids`, `chat_id` + message `id` and `session_id`; this engine
+     * does not send those yet, so with the default the model simply answers without tools.
+     */
+    private val sendPhoneToolsToOwui: () -> Boolean = { false },
+    /** App chat session id; one OWUI chat per session (server-side tools path). */
+    private val sessionIdProvider: () -> String = { "default" },
+    private val chatStore: OwuiChatStore = InMemoryOwuiChatStore(),
+    private val pollIntervalMs: Long = 1_000,
+    private val pollTimeoutMs: Long = 300_000,
 ) : ChatEngine {
 
     override val id: EngineId = EngineId.OWUI
@@ -127,7 +141,29 @@ class OwuiEngine(
             emit(ChatEvent.Error("Open WebUI is not configured")); return@flow
         }
         val messages = history.filter { it.role != Role.TOOL }.map { it.toWire() }.toMutableList()
-        val toolJson = tools.takeIf { it.isNotEmpty() && toolRunner != null }?.map { it.toOpenAiTool() }
+
+        // Server-side tools path: only when phone tools are not sent and the model has attached tools.
+        if (!sendPhoneToolsToOwui()) {
+            val st = OwuiServerTools(client, { path -> request(cfg, path) }, chatStore, pollIntervalMs, pollTimeoutMs)
+            try {
+                // Older OWUI or no such endpoint: fall back to plain streaming. Access rejection still fails.
+                val ids = try { st.toolIds(cfg.model) } catch (e: OwuiServerTools.HttpError) {
+                    if (e.accessRejected) throw e else emptyList()
+                } catch (e: kotlinx.serialization.SerializationException) { emptyList() }
+                if (ids.isNotEmpty()) {
+                    val userText = history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
+                    val text = st.turn(sessionIdProvider(), cfg.model, messages, userText, ids)
+                    emit(ChatEvent.Token(text)); emit(ChatEvent.Done); return@flow
+                }
+            } catch (e: OwuiServerTools.HttpError) {
+                emit(ChatEvent.Error(if (e.accessRejected) ACCESS_REJECTED else "Open WebUI HTTP ${e.code}")); return@flow
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emit(ChatEvent.Error("Open WebUI: ${e.message ?: e.javaClass.simpleName}")); return@flow
+            }
+        }
+        val toolJson = tools.takeIf { it.isNotEmpty() && toolRunner != null && sendPhoneToolsToOwui() }?.map { it.toOpenAiTool() }
 
         repeat(MAX_TOOL_ROUNDS + 1) {
             val body = json.encodeToString(WireRequest.serializer(), WireRequest(cfg.model, messages, true, toolJson))

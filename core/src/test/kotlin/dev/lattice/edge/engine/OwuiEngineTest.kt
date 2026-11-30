@@ -1,5 +1,6 @@
 package dev.lattice.edge.engine
 
+import kotlinx.coroutines.async
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
@@ -33,15 +34,28 @@ class OwuiEngineTest {
         cfClientId = cfId, cfClientSecret = cfSecret, apiKey = apiKey, model = "llama3",
     )
 
-    private fun engine(runner: ToolRunner? = null) = OwuiEngine(
+    private val store = InMemoryOwuiChatStore()
+    private var session = "s1"
+
+    private fun engine(runner: ToolRunner? = null, sendPhoneTools: Boolean = false) = OwuiEngine(
         configProvider = { config() },
         toolRunner = runner,
+        sendPhoneToolsToOwui = { sendPhoneTools },
+        sessionIdProvider = { session },
+        chatStore = store,
+        pollIntervalMs = 1,
         client = OwuiEngine.defaultClient().newBuilder()
             .addInterceptor { chain ->
                 val req = chain.request()
                 chain.proceed(req.newBuilder().url(req.url.newBuilder().scheme("http").build()).build())
             }.build(),
     )
+
+    private fun jsonResp(body: String) = MockResponse.Builder().code(200)
+        .addHeader("Content-Type", "application/json").body(body).build()
+
+    /** Model with no attached tools: engine uses plain streaming. */
+    private fun noTools() = server.enqueue(jsonResp("""{"id":"llama3","meta":{"toolIds":[]}}"""))
 
     private fun sse(vararg data: String) = MockResponse.Builder()
         .code(200)
@@ -50,6 +64,7 @@ class OwuiEngineTest {
         .build()
 
     @Test fun chat_request_carries_access_and_bearer_headers_and_streams() = runTest {
+        noTools()
         server.enqueue(
             sse(
                 """{"choices":[{"delta":{"content":"Hel"}}]}""",
@@ -57,6 +72,7 @@ class OwuiEngineTest {
             ),
         )
         val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals("/api/v1/models/model", server.takeRequest().url.encodedPath)
 
         assertEquals(listOf(ChatEvent.Token("Hel"), ChatEvent.Token("lo"), ChatEvent.Done), events)
         val rec = server.takeRequest()
@@ -118,6 +134,7 @@ class OwuiEngineTest {
     }
 
     @Test fun http_error_becomes_error_event() = runTest {
+        noTools()
         server.enqueue(MockResponse.Builder().code(502).build())
         val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
         assertTrue(events.single() is ChatEvent.Error)
@@ -132,7 +149,7 @@ class OwuiEngineTest {
         )
         server.enqueue(sse("""{"choices":[{"delta":{"content":"It is noon."}}]}"""))
         val ran = mutableListOf<String>()
-        val events = engine { name, args -> ran += "$name $args"; "12:00" }
+        val events = engine({ name, args -> ran += "$name $args"; "12:00" }, sendPhoneTools = true)
             .stream(listOf(ChatMsg(Role.USER, "what time is it")), LocalTools.specs)
             .toList()
 
@@ -149,5 +166,66 @@ class OwuiEngineTest {
         val second = secondReq.body!!.utf8()
         assertTrue(second.contains("\"tool_call_id\":\"c1\""))
         assertTrue(second.contains("\"content\":\"12:00\""))
+    }
+
+    @Test fun phone_tools_not_sent_to_owui_by_default() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine({ _, _ -> "x" }).stream(listOf(ChatMsg(Role.USER, "set a timer")), LocalTools.specs).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertFalse(body.contains("\"tools\""))
+        assertFalse(body.contains("set_timer"))
+    }
+
+    private fun enqueueServerTurn(chatId: String, newChat: Boolean, reply: String, asstIdHolder: () -> String) {
+        server.enqueue(jsonResp("""{"id":"rex","meta":{"toolIds":["terminal","server:mcp:lattice"]}}"""))
+        if (newChat) server.enqueue(jsonResp("""{"id":"$chatId"}""")) else server.enqueue(jsonResp("""{"id":"$chatId"}"""))
+        server.enqueue(jsonResp("""{"status":true,"task_ids":["t1"],"chat_id":"$chatId"}"""))
+        server.enqueue(jsonResp("""{"task_ids":["t1"]}"""))
+        server.enqueue(jsonResp("""{"task_ids":[]}"""))
+    }
+
+    private fun chatWith(asstId: String, reply: String) =
+        jsonResp("""{"id":"c9","chat":{"history":{"messages":{"$asstId":{"content":"$reply"}}}}}""")
+
+    @Test fun server_tools_turn_sends_ids_and_reuses_chat() = runTest {
+        val e = engine()
+        // Turn 1: new chat.
+        enqueueServerTurn("c9", newChat = true, reply = "done1") { "" }
+        val job = backgroundScope.async(kotlinx.coroutines.Dispatchers.IO) { e.stream(listOf(ChatMsg(Role.USER, "ls my drive")), LocalTools.specs).toList() }
+        assertEquals("/api/v1/models/model", server.takeRequest().url.encodedPath)
+        val create = server.takeRequest()
+        assertEquals("/api/v1/chats/new", create.url.encodedPath)
+        val comp = server.takeRequest()
+        assertEquals("/api/chat/completions", comp.url.encodedPath)
+        val body = comp.body!!.utf8()
+        assertFalse(body.contains("\"tools\""))
+        assertTrue(body.contains("\"tool_ids\":[\"terminal\",\"server:mcp:lattice\"]"))
+        assertTrue(body.contains("\"chat_id\":\"c9\""))
+        assertTrue(body.contains("\"session_id\":\"lattice-edge-s1\""))
+        val asstId = Regex("\"id\":\"([0-9a-f-]{36})\",\"user_message\"").find(body)!!.groupValues[1]
+        assertTrue(body.contains("\"user_message\":{"))
+        assertEquals(cfSecret, comp.headers["CF-Access-Client-Secret"])
+        server.takeRequest(); server.takeRequest() // two task polls
+        server.enqueue(chatWith(asstId, "done1"))
+        val events = job.await()
+        assertEquals(listOf(ChatEvent.Token("done1"), ChatEvent.Done), events)
+        assertEquals("/api/v1/chats/c9", server.takeRequest().url.encodedPath)
+
+        // Turn 2: same session reuses chat c9 (update, not new).
+        enqueueServerTurn("c9", newChat = false, reply = "done2") { "" }
+        val job2 = backgroundScope.async(kotlinx.coroutines.Dispatchers.IO) { e.stream(listOf(ChatMsg(Role.USER, "again")), emptyList()).toList() }
+        server.takeRequest()
+        val upd = server.takeRequest()
+        assertEquals("/api/v1/chats/c9", upd.url.encodedPath)
+        assertTrue(upd.body!!.utf8().contains("\"parentId\":\"$asstId\""))
+        val comp2 = server.takeRequest().body!!.utf8()
+        assertTrue(comp2.contains("\"chat_id\":\"c9\""))
+        val asst2 = Regex("\"id\":\"([0-9a-f-]{36})\",\"user_message\"").find(comp2)!!.groupValues[1]
+        server.takeRequest(); server.takeRequest()
+        server.enqueue(chatWith(asst2, "done2"))
+        assertEquals(ChatEvent.Token("done2"), job2.await().first())
+        assertEquals(OwuiChatLink("c9", asst2), store.get("s1"))
     }
 }
