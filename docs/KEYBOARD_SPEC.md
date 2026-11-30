@@ -1,0 +1,300 @@
+# Lattice Edge Keyboard: spec (v0, no code)
+
+Status: DRAFT. Not built. Read with [SPEC.md](SPEC.md), [DESIGN.md](DESIGN.md), [design-tokens.json](design-tokens.json).
+Claims tagged **[DOC]** were checked against an official page on 2026-11-30 (source in section 11). Claims tagged **UNVERIFIED** carry a test.
+
+## 1. Goals and non-goals
+
+### Goals
+| ID | Goal |
+|---|---|
+| G1 | A system-wide keyboard (`InputMethodService`) inside the existing `:app`, sharing `:core` (`ChatEngine`, `Router`, `ChatEvent`) with the chat app. |
+| G2 | Four user-switchable modes: Refine bar, Prompt Library, Macro grid, Inline diff (section 3). |
+| G3 | Local first: Gemini Nano, then Gemma 4 E2B. OWUI only when a Cloud rule (section 4.3) explicitly allows it. |
+| G4 | Sensitive fields are fail-closed: no AI, no cloud, no logging, no learning. |
+| G5 | Nothing in the host field changes until the user taps Apply on an inline diff. |
+| G6 | Saved prompts are reusable, stored locally in Room, never synced. |
+| G7 | UI uses the Obsidian (dark) / Plaza Hub (light) tokens; no new colours. |
+
+### Non-goals
+- Swipe typing, autocorrect, next-word prediction, spell check, emoji search, voice input, non-Latin layouts (v0 QWERTY only).
+- Cloud sync of prompts, typing history or diffs.
+- Tool calls from the keyboard. `toolsEnabled = false` always (no `set_timer` etc. from a host app).
+- Reading text outside the focused field (no accessibility service, no screen reading).
+- Any change to the chat app's routing table (the keyboard wraps the Router, it does not edit it).
+
+## 2. Architecture
+
+```mermaid
+flowchart LR
+  HOST["Host app text field<br/>(any app)"]
+  IMS["LatticeImeService<br/>(InputMethodService)"]
+  GATE{"SensitivityGate<br/>EditorInfo check"}
+  OWN["ImeLifecycleOwner<br/>(Lifecycle + SavedState + ViewModelStore)"]
+  UI["KeyboardRoot (Compose)<br/>Refine · Library · Macro · Diff"]
+  CTX["FieldReader<br/>(InputConnection)"]
+  PB["PromptBuilder<br/>(macros + saved prompt)"]
+  KR{"ImeRouterPolicy<br/>wraps :core Router"}
+  NANO["NanoEngine"]
+  GEMMA["GemmaEngine"]
+  OWUI["OwuiEngine<br/>via CF Access"]
+  DIFF["DiffEngine<br/>(word-level)"]
+  DB[("Room: saved_prompts,<br/>macro_presets, cloud_rules")]
+  BRIDGE["NanoBridgeActivity<br/>(DEFERRED, 11a)"]
+
+  HOST -- "EditorInfo on focus" --> IMS
+  IMS -- "inputType + imeOptions" --> GATE
+  GATE -- "SENSITIVE: plain QWERTY only" --> UI
+  GATE -- "NORMAL: all modes" --> UI
+  IMS -- "attaches owners to window decor" --> OWN
+  OWN -- "lets Compose run" --> UI
+  UI -- "Refine / Macro tap" --> CTX
+  CTX -- "selection or text before cursor" --> PB
+  DB -- "saved prompt + macros" --> PB
+  PB -- "RouteRequest(private?, toolsEnabled=false)" --> KR
+  KR -- "local chain" --> NANO
+  KR -- "fallback / tools-free long text" --> GEMMA
+  KR -- "only if CloudRule allows" --> OWUI
+  NANO -. "BACKGROUND_USE_BLOCKED?" .-> BRIDGE
+  KR -- "candidate text stream" --> DIFF
+  DIFF -- "strike/insert spans" --> UI
+  UI -- "Apply: one batch edit" --> CTX
+  CTX -- "commitText / setComposingRegion" --> HOST
+  UI -- "Save Prompt" --> DB
+```
+
+**Legend:** rectangles are Kotlin components, diamonds are decisions, cylinders are on-device storage, the dotted arrow is a path that may not exist (UNVERIFIED U3). Arrow labels name what flows. Everything except `OwuiEngine` runs on the phone.
+
+**ELI5:** the keyboard first checks "is this a password box?" If yes, it is just a plain keyboard. If not, it can read what you typed, ask the small phone brain to improve it, and show you the changes in red and green. Nothing gets typed into the app until you press Apply.
+
+### 2.1 Components
+| Component | Module | Role |
+|---|---|---|
+| `LatticeImeService` | `:app` | Extends `InputMethodService`. Creates the Compose view in `onCreateInputView()`, re-evaluates the gate in `onStartInputView(EditorInfo, restarting)` [DOC]. Returns `false` from `onEvaluateFullscreenMode()` so the extract UI never shows. |
+| `ImeLifecycleOwner` | `:app` | Implements `LifecycleOwner`, `SavedStateRegistryOwner`, `ViewModelStoreOwner`. Set on `window.window.decorView` via `setViewTreeLifecycleOwner` / `setViewTreeSavedStateRegistryOwner` / `setViewTreeViewModelStoreOwner` before the `ComposeView` attaches. Lifecycle: `onCreate` → CREATED; `onStartInputView` → RESUMED; `onFinishInputView` → STARTED→CREATED; `onDestroy` → DESTROYED and clear store. **UNVERIFIED U2.** |
+| `SensitivityGate` | `:core` (pure) | `classify(inputType: Int, imeOptions: Int): Sensitivity` → `SENSITIVE` / `NORMAL`. Pure function, unit-tested. |
+| `FieldReader` | `:app` | Reads context via `EditorInfo.getInitialSelectedText` / `getInitialTextBeforeCursor` first (no IPC, API 30+), then `getSelectedText`, `getTextBeforeCursor(n)`, `getExtractedText` [DOC]. Treats every null or short result as partial (section 6). |
+| `PromptBuilder` | `:core` (pure) | Composes system prompt from the active macros (fixed order, section 3.3) plus an optional saved prompt, plus the field text. Deterministic: same inputs give byte-identical output. |
+| `ImeRouterPolicy` | `:core` | Builds a `RouteRequest` with `toolsEnabled = false` and `private = !cloudRule.allows(pkg, action)`, so the existing Router rule 1 (Private → local only) enforces the cloud gate. No Router change needed. |
+| `DiffEngine` | `:core` (pure) | Word-level diff (Myers on tokens) → list of `Equal / Delete / Insert` spans. |
+| `NanoBridgeActivity` | `:app` | DEFERRED (11a). v0: not built; Nano skipped in the IME when blocked. |
+
+### 2.2 Reuse of `:core`
+- `ChatEngine.stream(history, tools)` is called with `tools = emptyList()` (Router already gives Nano none; `toolsEnabled=false` stops the rest).
+- History is synthetic and one-shot: `[SYSTEM(prompt), USER(field text)]`. It is **not** written to the chat app's Room conversation (F5 history stays clean).
+- `RouterEvent.Started/FellBack` feed the engine badge in the diff header (`via Gemma 4 E2B (fallback from Gemini Nano)`), mirroring F1/F4.
+
+## 3. Modes
+
+A mode strip (4 icons) sits above every mode except when SENSITIVE. v0 opens Mode 1 each time (per-package memory deferred, 11a).
+
+### 3.1 Mode 1: Refine bar (default)
+- Layout: one row of pills over a standard QWERTY (4 rows + space row). Pills: **Tighten**, **Polish**, **Deconstruct**, **Library**.
+- Tighten / Polish / Deconstruct each run one built-in prompt on the selection (or, if none, the text before cursor up to 4000 chars) and open Mode 4 with the result.
+- Library opens Mode 2.
+- QWERTY: `commitText` per key; shift, `?123`, backspace (`deleteSurroundingText(1,0)` or `sendKeyEvent(DEL)`), enter honours `imeOptions` action (`performEditorAction`). Globe key shown only when `shouldOfferSwitchingToNextInputMethod()` is true; tap → `switchToNextInputMethod(false)` [DOC].
+
+### 3.2 Mode 2: Prompt Library drawer
+- Full keyboard height. Search field (filters `title`, `tags`, `body`; local FTS4 in Room), then pinned cards first (sorted by `pinnedOrder`), then the rest by `lastUsedAt`.
+- Card: title, 2-line body preview, tag chips, use count. Tap = run on field text → Mode 4. Long-press = Edit / Pin / Duplicate / Delete (delete asks to confirm).
+- **Custom +** opens an editor sheet: title, body (supports `{{text}}` placeholder for the field text; if absent, text is appended), tags, optional macro preset, "allow cloud" toggle (off by default).
+- Search box types with the keyboard's own mini-QWERTY into the drawer, not the host field.
+
+### 3.3 Mode 3: Macro grid (3x4)
+```
+DECONSTRUCT   AUDIT        EXTRACT
+COMPRESS      TABLE        YAML_SPEC
+DIFF_PATCH    RUNBOOK      BUFFER_ONLY
+VERIFY_COVE   SYNTHESIZE   THINK_THEN_LOCK
+```
+- Tiles toggle (multi-select). Composition order is the grid order (row-major), not tap order, so outputs are reproducible.
+- Live preview pane (top third) shows the exact assembled prompt from `PromptBuilder`, updating per toggle, with a token estimate (`Router.estimateTokens`).
+- **Run** sends it → Mode 4. **Save as prompt** stores the preset (Room `macro_presets`) or a full saved prompt.
+- `BUFFER_ONLY`: the result is copied to the in-keyboard buffer (shown as a chip) and never offered for Apply to the field. Clipboard is not used (avoids clipboard leaks).
+- Conflicts: none, except `TABLE`+`YAML_SPEC`, which are mutually exclusive (second tap replaces first, with a toast).
+- Each macro is a fixed text fragment stored in `assets/macros/*.txt` (versioned with the app; hash shown in preview footer for auditability).
+
+### 3.4 Mode 4: Inline writing diff
+- Shows original vs candidate as one merged text: deleted words struck through on `error` at 24% alpha; inserted words on a `tertiary` highlight with `on-tertiary` text. Streams in as tokens arrive; Apply is disabled until `ChatEvent.Done`.
+- Buttons: **Apply**, **Cycle**, **Save Prompt**, **Cancel** (X).
+  - At read time, `FieldReader` records a `SourceRange`: absolute `start`/`end` offsets (from `onUpdateSelection` values or `ExtractedText.startOffset` + selection), the exact source text, and the `EditorInfo` identity (`packageName` + `fieldId`).
+  - Apply: inside one `beginBatchEdit()`/`endBatchEdit()`: re-read the range at the recorded offsets; if offsets, text or EditorInfo identity differ, refuse with "Text changed, rerun". Otherwise `setSelection(start, end)` then `commitText(candidate, 1)`. `beginBatchEdit` only asks the editor to defer state updates [DOC]; it does **not** lock the host, so the guard is best-effort and a host edit racing the batch is possible.
+  - Cycle: reruns the same prompt; keeps up to 3 candidates; swipe between them. Cycle invalidates any outstanding `DiffApproval`.
+  - Apply and Save Prompt always act on the **visible** candidate.
+  - Save Prompt: saves the prompt that produced the visible candidate to Room (Mode 2).
+- Undo: after Apply, an Undo chip restores the original. Undo re-reads `[start, start + candidate.length)`, requires it to equal the applied candidate and the EditorInfo identity to match, then uses the same `setSelection`+`commitText` batch; otherwise refused. Undo state is cleared on `onFinishInputView` and `onStartInputView`.
+
+## 4. Routing and privacy gates
+
+Gates are evaluated top to bottom. The first gate that blocks wins.
+
+### 4.1 Gate 0: Sensitivity (fail-closed)
+`SENSITIVE` when **any** of these holds (checked in both `onStartInput` and `onStartInputView`, every time, including `restarting = true`). On a switch to SENSITIVE, candidates, the buffer and Undo state are cleared **before** the UI recomposes:
+
+| Check | Constant |
+|---|---|
+| `inputType & TYPE_MASK_CLASS == TYPE_CLASS_TEXT` and variation is `TYPE_TEXT_VARIATION_PASSWORD`, `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD` or `TYPE_TEXT_VARIATION_WEB_PASSWORD` | text password variants |
+| class `TYPE_CLASS_NUMBER` and variation `TYPE_NUMBER_VARIATION_PASSWORD` | numberPassword |
+| `imeOptions & IME_FLAG_NO_PERSONALIZED_LEARNING != 0` | 0x01000000 [DOC] |
+| `EditorInfo` is null, or `inputType == TYPE_NULL` (any package) | unknown → no AI |
+| Host package in user's "never AI" list | user rule |
+
+When SENSITIVE:
+- Only plain QWERTY. Mode strip, pills, library, macro grid and diff are not composed at all (not hidden: absent).
+- `FieldReader` is never called. No `getTextBeforeCursor`, no `getExtractedText`.
+- No engine call, no Room write, no `Log.*` of any key or text; crash reports scrub the IME (no breadcrumbs with text).
+- Key previews (popup letter) off, per Android's password guidance "Hide the password in your UI" [DOC].
+- A lock glyph in the space bar shows the gate is active.
+
+Note: the docs say `IME_FLAG_NO_PERSONALIZED_LEARNING` "is not a guarantee" for apps [DOC]; it is a request to the IME. This keyboard honours it strictly.
+
+### 4.2 Gate 1: Local engines
+`ImeRouterPolicy` always sends `RouteMode.LOCAL` unless Gate 2 passes. Order is the Router's local chain (Nano > Gemma for short text, Gemma > Nano above ~1200 tokens).
+
+**Nano in an IME is expected to fail.** Official ML Kit GenAI docs: "GenAI API inference is permitted only when the app is the top foreground application", and use from a foreground service returns `ErrorCode.BACKGROUND_USE_BLOCKED` [DOC]. While a keyboard is shown, the top app is normally the host app, not Lattice Edge. Plan:
+- v0: `ImeNanoProbe` tries Nano once per IME session; on `BACKGROUND_USE_BLOCKED` it marks Nano unavailable for the session and the Router falls to Gemma (existing F4 fallback). See **U3**.
+- `ErrorCode.BUSY` → exponential backoff (250 ms, 1 s, 4 s) then Gemma [DOC: backoff advice].
+- `PER_APP_BATTERY_USE_QUOTA_EXCEEDED` [DOC] → Nano off for the rest of this IME session; probe again next session. The docs give no reset time (**U10**).
+
+Gemma (LiteRT-LM) is in-process and has no documented foreground rule; memory pressure in the IME process is **U4**.
+
+### 4.3 Gate 2: Cloud rules (default deny)
+OWUI is reachable only when a `CloudRule` row matches **all** of: host package (exact, or `*`), action (`TIGHTEN`, `POLISH`, `DECONSTRUCT`, `MACRO`, `SAVED:<id>`), and `enabled = true`, plus the saved prompt's own "allow cloud" flag when a saved prompt is used. No rule → `private = true` → Router rule 1 keeps it on-device. With a rule, `RouteMode.AUTO` applies and DESIGN.md routing steps 4-7 run as today (CF Access headers, no redirects).
+
+Cloud sends show a cloud glyph on the diff header before streaming, so the user sees it before text leaves.
+
+### 4.4 Gate 3: Apply
+Two writers, no shared code path:
+- `KeyWriter`: single key events from QWERTY only (one char `commitText`, backspace, enter). Not reachable from AI, diff or library packages.
+- `FieldWriter`: range replace for Apply/Undo only. `apply()` requires a `DiffApproval` minted only by the Apply handler, bound to candidate SHA-256 + `SourceRange` + EditorInfo identity, single-use; Cycle, a new candidate, or `onStartInput*` invalidates it.
+- Enforced by an ArchUnit (or custom lint) rule: classes in `ime.ai`, `ime.diff`, `ime.library` must not depend on `KeyWriter` or `InputConnection`; only `FieldWriter` may call range-write methods.
+
+## 5. Data model (Room, database `lattice_ime.db`, separate from chat DB)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `saved_prompts` | `id` (UUID, PK), `title`, `body`, `tags` (JSON array), `macroPresetId` (nullable FK), `allowCloud` (bool, default false), `pinned` (bool), `pinnedOrder` (int), `useCount`, `createdAt`, `updatedAt`, `lastUsedAt`, `sourceHash` (SHA-256 of body) | FTS4 shadow table on `title, body, tags`. |
+| `macro_presets` | `id`, `name`, `macros` (ordered list of enum names), `macroSetVersion` | Version guards against changed macro text. |
+| `cloud_rules` | `id`, `hostPackage`, `action`, `enabled`, `createdAt` | Default empty. |
+| `never_ai_packages` | `hostPackage` (PK) | Extra Gate 0 list. |
+
+- Never stored: field text, candidate text, diffs (kept in memory only, cleared on `onFinishInputView`).
+- Backup: excluded, same as the app (`allowBackup=false`, `data_extraction_rules.xml`).
+
+## 6. Permissions and manifest
+
+| Item | Value |
+|---|---|
+| Service | `<service android:name=".ime.LatticeImeService" android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">` with `<intent-filter><action android:name="android.view.InputMethod"/></intent-filter>` and `<meta-data android:name="android.view.im" android:resource="@xml/lattice_ime"/>` [DOC]. `exported` required on API 31+ for components with intent filters. |
+| `res/xml/lattice_ime.xml` | `<input-method android:settingsActivity="…ImeSettingsActivity" android:supportsSwitchingToNextInputMethod="true">` with one `en_US` subtype `keyboard`. |
+| Settings activity | Existing app Settings gets a Keyboard section (enable link to `Settings.ACTION_INPUT_METHOD_SETTINGS`, cloud rules, never-AI list, run log toggle). |
+| New permissions | None. `INTERNET` already present (used only by OwuiEngine). No `READ_CLIPBOARD`-style access, no accessibility service. |
+| Process | Same process as the app (shares Gemma model instance). See U4. |
+
+## 7. Failure modes
+
+| # | Failure | Detection | Behaviour |
+|---|---|---|---|
+| F1 | `getTextBeforeCursor` / `getSelectedText` / `getExtractedText` return null (dead connection or >~2 s) [DOC] | null result | Toast "Can't read this field"; no AI run. Never fall back to guessing. |
+| F2 | Fewer characters than asked [DOC] | length < requested and not at start | Mark context PARTIAL; diff header says "Partial text (N chars)". Apply only replaces the range actually read. |
+| F3 | Field changed between read and Apply | re-read mismatch | Apply refused, "Text changed, rerun". |
+| F4 | Nano `BACKGROUND_USE_BLOCKED` | ErrorCode | Fall to Gemma; badge shows fallback. |
+| F5 | Nano `BUSY` / quota | ErrorCode | Backoff then Gemma; quota disables Nano for the day. |
+| F6 | Gemma not downloaded / OOM | `available()==false` / exception | If no Cloud rule: "No on-device model ready. Open Lattice Edge > Settings." No cloud fallback. |
+| F7 | OWUI Access 302 / offline | existing OwuiEngine errors | Router falls to local (existing AT4 path). |
+| F8 | Compose crash "ViewTreeLifecycleOwner not found" | crash on first show | Blocked by U2 test; owners set before `setInputView`. |
+| F9 | Host app rebinds (`restarting=true`) mid-stream | `onStartInputView` | Cancel stream, discard candidate, re-run Gate 0. |
+| F10 | Keyboard hidden mid-stream | `onFinishInputView` | Cancel coroutine scope; clear in-memory text. |
+| F11 | Field is SENSITIVE after a type change (e.g. "show password" toggles to visiblePassword) | `onStartInput` / `onStartInputView` re-check | Clear candidates, buffer and Undo, then tear down AI UI. Visible-password is still SENSITIVE. |
+| F12 | Long text (>4000 chars) | length | Truncate to selection or last 4000 chars, warn; never silently drop the middle. |
+
+## 8. Test plan
+
+### 8.1 Unit tests (`:core`, JVM)
+| Test | DONE-WHEN |
+|---|---|
+| `SensitivityGateTest` (each password variant, numberPassword, NO_PERSONALIZED_LEARNING alone, combined flags, TYPE_NULL, plain text, email) | All password/flag cases → SENSITIVE; plain text, email, URI → NORMAL; 100% branch coverage of `classify`. |
+| `ImeRouterPolicyTest.no_rule_means_private` | `RouteRequest.private == true`, `toolsEnabled == false`; Router decision reason `private: on-device only`; no OWUI `stream` call on a fake. |
+| `ImeRouterPolicyTest.rule_allows_cloud_only_for_matching_pkg_and_action` | OWUI in order only for the exact pair. |
+| `PromptBuilderTest.grid_order_not_tap_order` | Two tap orders → byte-identical prompt. |
+| `PromptBuilderTest.placeholder_and_append` | `{{text}}` replaced; without it, text appended once. |
+| `DiffEngineTest` | ≥10 named fixture pairs in `core/src/test/resources/diff/` (empty→text, text→empty, identical, single word swap, insert at start/end, punctuation-only, whitespace runs, Unicode/emoji, repeated words, 4000-char paragraph) → expected span lists; plus one property test: for random pairs, applying spans to original reproduces candidate exactly. |
+| `FieldWriterTest.no_write_without_approval` | `apply` not callable without `DiffApproval`; approval refused when reused, after Cycle, or with mismatched hash/range/EditorInfo; fake connection records zero writes on Cancel/Cycle. |
+| `ApplyGuardTest` | Fake connection: changed offsets or text → refused, zero writes; match → exactly `setSelection`+`commitText` inside one batch. Undo refused when range ≠ applied candidate or EditorInfo differs. |
+| `ArchRulesTest` | ArchUnit rule from 4.4 passes; a deliberate violation fixture fails it. |
+
+### 8.2 Instrumented / on-device (Pixel 10)
+| ID | Test | DONE-WHEN |
+|---|---|---|
+| K1 Enable | Enable keyboard in system settings, focus a Messages field. | Keyboard shows Mode 1; no crash in logcat; Compose renders (U2 passes). |
+| K2 Password fail-closed | Debug build with a counting fake `OwuiEngine` and counting engine wrappers. Type the marker `ZQXJ7` into a Settings Wi-Fi password, a WebView `type=password`, and a numberPassword field (digits `90517`). | Only QWERTY; no mode strip; all engine call counters = 0; `adb logcat -d \| grep -c ZQXJ7` = 0; `grep -rc ZQXJ7` over the app's `databases/` and `files/` (via `run-as`) = 0. |
+| K3 Incognito flag | Same as K2 in the Chrome Incognito address bar (U5). | Same pass conditions as K2. |
+| K4 Tighten local | Airplane mode, type a paragraph, tap Tighten. | Diff appears; badge `via Gemma 4 E2B` (or Nano, if U3 passes); host field unchanged until Apply; after Apply the field equals the candidate; Undo restores. |
+| K5 Cancel leaves field | Run Polish, tap X. | Field byte-identical to before (compare with `getExtractedText` read in test harness). |
+| K6 Stale guard | Run, then edit the field in the host before Apply. | Apply refused with the stale message. |
+| K7 Cloud gate | Online, no rules, Remote model picked in app. Run Polish. | No request hits OWUI (OkHttp event listener count 0). Add a rule for that package+POLISH → request goes with CF headers; cloud glyph shown first. |
+| K8 Library | Create Custom + prompt, pin it, search by tag, run it, kill app, reopen. | Card present after restart; `useCount` incremented. |
+| K9 Macro preview | Toggle AUDIT then DECONSTRUCT; then reverse order. | Preview text identical both times; hash footer identical. |
+| K10 BUFFER_ONLY | Run with BUFFER_ONLY. | Apply button absent; buffer chip present; system clipboard unchanged. |
+| K11 Fallback badge | Force Nano error (debug flag). | Badge reads `via Gemma 4 E2B (fallback from Gemini Nano)`. |
+| K12 Theme | System dark then light; screenshot at 1080×2424. Sample named points: keyboard background (20, height−40), first key cap centre, macro tile "on" centre, diff insert span centre. | Each sample equals the token's exact ARGB from `design-tokens.json` (`surface-container-lowest`, `surface-container-high`, `primary`, `tertiary`) or ΔE2000 ≤ 2 where alpha blending applies. Coordinates fixed in the test file. |
+
+Release DONE-WHEN: all unit tests green in CI, K1-K12 pass on the Pixel 10, every U-item in section 10 marked PASS/FAIL with a recorded result.
+
+## 9. Design tokens use
+| Element | Token (dark Obsidian / light Plaza Hub) |
+|---|---|
+| Keyboard background | `surface-container-lowest` |
+| Key cap | `surface-container-high`, label `on-surface`, corner `corner-squircle-sm` |
+| Pills / macro tile off | `surface-container`, `outline-variant` border, `corner-full` (pills) / `corner-squircle` (tiles) |
+| Macro tile on / Apply | `primary` with `on-primary`, glow `halo-cyan` |
+| Diff delete | `error` strike, 24% fill |
+| Diff insert | `tertiary` fill, `on-tertiary` text |
+| Cloud glyph / warnings | `warning` / `on-warning` |
+| Press | `motion.press-duration`, `motion.spring-bounce`, `motion.haptic-feedback` |
+| Card elevation | `elevation.bevel-subtle`; modal sheets `bevel-glossy` |
+
+## 10. UNVERIFIED items (with tests)
+
+| ID | Claim | How to test |
+|---|---|---|
+| U1 | `ComposeView` can be returned from `onCreateInputView()` and render in the IME window. Widely used (community pattern), not in an official Android page I could find. | K1 on device; also an instrumented test that shows the IME via `InputMethodManager.showSoftInput` and asserts a node in the Compose semantics tree. |
+| U2 | Setting `ViewTreeLifecycleOwner`, `ViewTreeSavedStateRegistryOwner`, `ViewTreeViewModelStoreOwner` on `window.window.decorView` is required and sufficient, and the lifecycle mapping in 2.1 avoids leaks across show/hide. Official docs fetched did not state IME-specific setup. | K1 plus 50 show/hide cycles with LeakCanary in debug; no `IllegalStateException`, no retained `ImeLifecycleOwner`. |
+| U3 | ML Kit Prompt API from an IME returns `BACKGROUND_USE_BLOCKED` (expected, because the docs require top foreground app and the host app is on top). Whether AICore treats a visible IME window as foreground is undocumented. | Debug build: call Nano from the IME in Messages, log the `ErrorCode` name only. PASS = documented code observed. If it works, record the Android/AICore version, since it could change. |
+| U4 | Gemma 4 E2B (LiteRT-LM) can load and run inside the IME process without the system killing the IME for memory. | Run K4 20 times while a heavy host app (Chrome, 10 tabs) is open; record `onLowMemory`/process deaths and p50/p95 time to first token. |
+| U5 | Chrome Incognito sets `IME_FLAG_NO_PERSONALIZED_LEARNING`. | Debug overlay prints `imeOptions` hex in Incognito; check bit 0x01000000. |
+| U6 | `EditorInfo.getInitialSelectedText` / `getInitialTextBeforeCursor` are populated by common hosts (Messages, Chrome, Gmail). Docs say they "could also be null" [DOC]. | Debug overlay logs lengths only (no text) for each host. |
+| U7 | `android:exported="true"` with `BIND_INPUT_METHOD` is the correct manifest for target SDK 37. | Build + `adb shell ime list -a` shows the service; Play/lint has no export warning. |
+| U8 | WebView password fields report `TYPE_TEXT_VARIATION_WEB_PASSWORD` (not plain text) in all browsers used. | Debug overlay on test pages in Chrome and in-app WebViews; any mismatch → add host to `never_ai_packages`. |
+| U10 | When Nano's `PER_APP_BATTERY_USE_QUOTA_EXCEEDED` resets (docs call it a "long-duration quota", no time given). | Log the timestamp of the error and of the next successful probe in debug builds. |
+| U9 | Myers word diff latency is under 50 ms for 4000 chars on Pixel 10. | Microbenchmark. |
+
+## 11. Open questions
+| ID | Question |
+|---|---|
+| Q1 | If U3 confirms Nano is blocked, build `NanoBridgeActivity` (transparent activity, visibly takes focus, then returns) or drop Nano from the keyboard entirely? Bridge steals focus from the host field, which likely breaks the InputConnection. Recommended: drop. |
+| Q2 | Exact text of the 12 macro fragments and the 3 refine prompts (Tighten, Polish, Deconstruct). Spec assumes they live in `assets/macros/` and are authored separately. |
+| Q3 | Moved to 11a (run_log deferred). |
+| Q4 | CLOSED: no conflicts except TABLE+YAML_SPEC (3.3). |
+| Q5 | Number row and symbol layouts: copy AOSP LatinIME layout or minimal custom? |
+| Q6 | Should Cloud rules be editable from the keyboard, or only from the app Settings (safer; spec assumes app only)? |
+| Q7 | Diff granularity: word-level only, or character-level toggle for small edits? |
+
+## 11a. Deferred (needs Chi's approval)
+Not in v0 scope; each needs Chi's yes before it enters the build.
+| Item | Note |
+|---|---|
+| `run_log` table | Hashes and counts only, off by default, never for SENSITIVE (was 5). |
+| JSON export/import of saved prompts | Via SAF from app Settings. |
+| Undo timer specifics | v0: Undo chip until next input or field change; a fixed 10 s timeout is deferred. |
+| `NanoBridgeActivity` stub | Only if U3 shows Nano blocked and Chi wants a workaround (Q1). |
+| Deconstruct pill vs DECONSTRUCT macro | Pill duplicates the macro; keep, drop or alias. |
+| Per-package last-mode memory | v0 opens Mode 1 every time. |
+
+## 12. Sources checked (2026-11-30)
+- [ML Kit GenAI overview](https://developers.google.com/ml-kit/genai): top-foreground requirement, `BACKGROUND_USE_BLOCKED` including from a foreground service, per-app quota, `BUSY` with backoff, `PER_APP_BATTERY_USE_QUOTA_EXCEEDED`.
+- [ML Kit Prompt API (Android)](https://developers.google.com/ml-kit/genai/prompt/android): beta, no SLA, may break compatibility.
+- [InputConnection reference](https://developer.android.com/reference/android/view/inputmethod/InputConnection): null on invalid connection or ~2 s timeout; may return fewer than n chars; IPC cost; `beginBatchEdit` nesting; `commitText` semantics.
+- [EditorInfo reference](https://developer.android.com/reference/android/view/inputmethod/EditorInfo): `IME_FLAG_NO_PERSONALIZED_LEARNING` (0x01000000, "not a guarantee"); `getInitialTextBeforeCursor` (API 30, may be null).
+- [Create an input method](https://developer.android.com/develop/ui/views/touch-and-input/creating-input-method): manifest service/permission/intent filter/meta-data, `onCreateInputView`, `onStartInputView`, password caution, switching key.
+- Not found in official docs: Compose-in-IME owner setup (U1, U2).
