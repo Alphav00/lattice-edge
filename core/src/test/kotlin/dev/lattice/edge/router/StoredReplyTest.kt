@@ -1,43 +1,82 @@
 package dev.lattice.edge.router
 
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.RouteMode
+import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.tools.LocalTools
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 class StoredReplyTest {
-    @Test fun complete_reply_is_a_normal_row() {
-        assertEquals(StoredReply("Paris.", isError = false), StoredReply.of("Paris.", null))
+    private class Fake(override val id: EngineId, val script: List<ChatEvent>) : ChatEngine {
+        override suspend fun available() = true
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
+            flow { script.forEach { emit(it) } }
     }
 
-    @Test fun empty_reply_is_an_error_row() {
-        assertEquals(StoredReply("[error] boom", isError = true), StoredReply.of("", "boom"))
-        assertEquals(StoredReply("[error] no reply", isError = true), StoredReply.of("  ", null))
+    /** Runs the real router and folds its events the way ChatRepository does. */
+    private suspend fun saved(engines: List<Fake>, fallback: FallbackPolicy, mode: RouteMode = RouteMode.LOCAL): StoredReply {
+        val tracker = ReplyTracker()
+        Router(engines.associateBy { it.id }, { true }, LocalTools.specs)
+            .run(RouteRequest(listOf(ChatMsg(Role.USER, "capital of France?")), mode = mode, fallback = fallback))
+            .collect { tracker.on(it) }
+        return tracker.finish()
+    }
+
+    @Test fun complete_reply_is_a_normal_row() = runTest {
+        val s = saved(listOf(Fake(EngineId.NANO, listOf(ChatEvent.Token("Paris."), ChatEvent.Done))), FallbackPolicy())
+        assertEquals(StoredReply("Paris.", null), s)
+        assertFalse(s.isError)
     }
 
     /** FallbackPolicy: with fallback off, stay on the first engine and show its error. */
-    @Test fun reply_cut_short_by_an_error_keeps_text_and_shows_the_error() {
-        val s = StoredReply.of("The capital of France is ", "Gemini Nano failed: model crashed")
+    @Test fun reply_cut_short_by_an_error_is_an_error_row_that_keeps_its_text() = runTest {
+        val nano = Fake(EngineId.NANO, listOf(ChatEvent.Token("The capital of France is"), ChatEvent.Error("model crashed")))
+        val s = saved(listOf(nano), FallbackPolicy(enabled = false))
         assertTrue(s.isError)
         assertEquals("The capital of France is\n\n[error] Gemini Nano failed: model crashed", s.content)
     }
 
-    @Test fun reply_the_user_stopped_stays_a_normal_row() {
-        val s = StoredReply.of("The capital of", "Cancelled", cancelled = true)
-        assertFalse(s.isError)
-        assertEquals("The capital of", s.content)
+    /** An engine that fails mid-reply and is replaced leaves nothing behind. */
+    @Test fun successful_fallback_is_a_normal_row_with_only_the_answering_engines_text() = runTest {
+        val owui = Fake(EngineId.OWUI, listOf(ChatEvent.Token("half "), ChatEvent.Error("connection reset")))
+        val gemma = Fake(EngineId.GEMMA, listOf(ChatEvent.Token("Paris."), ChatEvent.Done))
+        val s = saved(listOf(owui, gemma), FallbackPolicy(), RouteMode.REMOTE)
+        assertEquals(StoredReply("Paris.", null), s)
     }
 
-    /** The bug lived in ChatRepository's save step, so pin that it stores through StoredReply. */
-    @Test fun chat_repository_saves_replies_through_stored_reply() {
-        var d = File("").absoluteFile
-        while (!File(d, "app").isDirectory && d.parentFile != null) d = d.parentFile
-        val f = File(d, "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt")
-        assertTrue("missing: $f", f.isFile)
-        val src = f.readText()
-        assertTrue("ChatRepository must build the row with StoredReply.of", "StoredReply.of(reply.text, error, cancelled)" in src)
-        assertTrue("isError must come from StoredReply", "isError = stored.isError" in src)
-        assertTrue("content must come from StoredReply", "content = stored.content" in src)
+    @Test fun every_engine_failing_is_an_error_row() = runTest {
+        val bad = listOf(ChatEvent.Token("partial"), ChatEvent.Error("boom"))
+        val s = saved(listOf(Fake(EngineId.NANO, bad), Fake(EngineId.GEMMA, bad)), FallbackPolicy())
+        assertTrue(s.isError)
+        assertTrue(s.content, s.content.startsWith("partial\n\n[error] All engines failed."))
+    }
+
+    @Test fun empty_or_thrown_or_cancelled_replies_are_error_rows() {
+        assertEquals("[error] no reply", ReplyTracker().finish().content)
+        assertEquals("[error] socket closed", ReplyTracker().finish(thrown = "socket closed").content)
+        val t = ReplyTracker().apply { on(RouterEvent.Event(EngineId.NANO, ChatEvent.Token("The capital of"))) }
+        val s = t.finish(cancelled = true)
+        assertTrue(s.isError)
+        assertEquals("The capital of\n\n[stopped]", s.content)
+        assertEquals("[error] Cancelled", ReplyTracker().finish(cancelled = true).content)
+    }
+
+    /** The notification shows a shortened reply; the error must survive the cut. */
+    @Test fun preview_keeps_the_error_visible() {
+        val s = StoredReply("x".repeat(2_000), "[error] connection reset")
+        val p = s.preview(1_500)
+        assertTrue(p.length <= 1_500)
+        assertTrue(p, p.endsWith("\n\n[error] connection reset"))
+        assertEquals("short", StoredReply("short", null).preview(1_500))
     }
 }
