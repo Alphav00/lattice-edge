@@ -1,0 +1,5 @@
+café 🍰 time
+~~~
+café ☕ time
+~~~
+café [-🍰-]{+☕+} time

@@ -1,0 +1,82 @@
+package dev.lattice.edge.ime.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "saved_prompts")
+data class SavedPromptEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val body: String,
+    /** Comma-joined tags. */
+    val tags: String = "",
+    val macroPresetId: String? = null,
+    val allowCloud: Boolean = false,
+    val pinned: Boolean = false,
+    val pinnedOrder: Int = 0,
+    val useCount: Int = 0,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val lastUsedAt: Long = 0,
+    val sourceHash: String,
+)
+
+@Entity(tableName = "macro_presets")
+data class MacroPresetEntity(@PrimaryKey val id: String, val name: String, val macros: String, val macroSetVersion: Int)
+
+@Entity(tableName = "cloud_rules")
+data class CloudRuleEntity(@PrimaryKey val id: String, val hostPackage: String, val action: String, val enabled: Boolean, val createdAt: Long)
+
+@Entity(tableName = "never_ai_packages")
+data class NeverAiEntity(@PrimaryKey val hostPackage: String)
+
+@Entity(tableName = "custom_macros")
+data class CustomMacroEntity(
+    @PrimaryKey val id: String, val name: String, val fragment: String, val gridOrder: Int,
+    val createdAt: Long, val updatedAt: Long, val sourceHash: String,
+)
+
+@Dao
+interface ImeDao {
+    @Query("SELECT * FROM saved_prompts WHERE (:q = '' OR title LIKE '%' || :q || '%' OR body LIKE '%' || :q || '%' OR tags LIKE '%' || :q || '%') ORDER BY pinned DESC, pinnedOrder, lastUsedAt DESC")
+    fun searchPrompts(q: String): Flow<List<SavedPromptEntity>>
+    @Upsert suspend fun upsertPrompt(p: SavedPromptEntity)
+    @Query("DELETE FROM saved_prompts WHERE id = :id") suspend fun deletePrompt(id: String)
+    @Query("UPDATE saved_prompts SET useCount = useCount + 1, lastUsedAt = :at WHERE id = :id") suspend fun markUsed(id: String, at: Long)
+
+    @Query("SELECT * FROM cloud_rules") suspend fun cloudRules(): List<CloudRuleEntity>
+    @Query("SELECT * FROM cloud_rules") fun cloudRulesFlow(): Flow<List<CloudRuleEntity>>
+    @Upsert suspend fun upsertRule(r: CloudRuleEntity)
+
+    @Query("SELECT hostPackage FROM never_ai_packages") suspend fun neverAi(): List<String>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addNeverAi(e: NeverAiEntity)
+
+    @Query("SELECT * FROM custom_macros ORDER BY gridOrder, id") fun customMacros(): Flow<List<CustomMacroEntity>>
+    @Upsert suspend fun upsertMacro(m: CustomMacroEntity)
+    @Query("DELETE FROM custom_macros WHERE id = :id") suspend fun deleteMacro(id: String)
+    @Query("SELECT COALESCE(MAX(gridOrder), 0) FROM custom_macros") suspend fun maxMacroOrder(): Int
+}
+
+@Database(
+    entities = [SavedPromptEntity::class, MacroPresetEntity::class, CloudRuleEntity::class, NeverAiEntity::class, CustomMacroEntity::class],
+    version = 1, exportSchema = false,
+)
+abstract class ImeDatabase : RoomDatabase() {
+    abstract fun dao(): ImeDao
+    companion object {
+        @Volatile private var instance: ImeDatabase? = null
+        fun get(ctx: Context): ImeDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(ctx.applicationContext, ImeDatabase::class.java, "lattice_ime.db").build().also { instance = it }
+        }
+    }
+}

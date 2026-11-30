@@ -1,0 +1,65 @@
+package dev.lattice.edge.ime
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+
+data class ImportedPrompt(val title: String, val body: String, val tags: List<String>, val pinned: Boolean, val allowCloud: Boolean = false)
+data class ImportedMacro(val name: String, val fragment: String) { val sourceHash get() = sha256(fragment) }
+data class ImportBundle(val prompts: List<ImportedPrompt>, val macros: List<ImportedMacro>)
+
+/** Strict import schema (spec 3.8). JSON only in v1 build; YAML is a remaining item. */
+object ImportValidator {
+    const val MAX_BYTES = 256 * 1024
+    const val MAX_PROMPTS = 500
+    const val MAX_MACROS = 100
+    const val MAX_BODY = 8000
+    const val MAX_FRAGMENT = 2000
+    const val MAX_TITLE = 80
+
+    private val TOP = setOf("version", "prompts", "macros")
+    private val PROMPT = setOf("title", "body", "tags", "pinned", "allowCloud")
+    private val MACRO = setOf("name", "fragment")
+
+    sealed interface Result {
+        data class Ok(val bundle: ImportBundle) : Result
+        data class Rejected(val reason: String) : Result
+    }
+
+    fun validate(bytes: ByteArray): Result {
+        if (bytes.size > MAX_BYTES) return Result.Rejected("File over 256 KB")
+        val root = try { Json.parseToJsonElement(bytes.decodeToString()) } catch (e: Exception) { return Result.Rejected("Not valid JSON") }
+        if (root !is JsonObject) return Result.Rejected("Top level must be an object")
+        if ("cloud_rules" in root || "never_ai_packages" in root) return Result.Rejected("File contains cloud rules or never-AI lists")
+        (root.keys - TOP).firstOrNull()?.let { return Result.Rejected("Unknown key: $it") }
+        val prompts = (root["prompts"] ?: JsonArray(emptyList())) as? JsonArray ?: return Result.Rejected("prompts must be a list")
+        val macros = (root["macros"] ?: JsonArray(emptyList())) as? JsonArray ?: return Result.Rejected("macros must be a list")
+        if (prompts.size > MAX_PROMPTS) return Result.Rejected("Too many prompts")
+        if (macros.size > MAX_MACROS) return Result.Rejected("Too many macros")
+        val ps = prompts.mapIndexed { i, e ->
+            val o = e as? JsonObject ?: return Result.Rejected("prompts[$i] must be an object")
+            (o.keys - PROMPT).firstOrNull()?.let { return Result.Rejected("Unknown key prompts[$i].$it") }
+            val title = o.str("title") ?: return Result.Rejected("prompts[$i].title missing")
+            val body = o.str("body") ?: return Result.Rejected("prompts[$i].body missing")
+            if (title.length > MAX_TITLE || body.length > MAX_BODY) return Result.Rejected("prompts[$i] too long")
+            val tags = (o["tags"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return Result.Rejected("prompts[$i].tags must be strings") }
+                ?: if (o["tags"] == null) emptyList() else return Result.Rejected("prompts[$i].tags must be a list")
+            val pinned = o["pinned"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: return Result.Rejected("prompts[$i].pinned must be boolean") } ?: false
+            ImportedPrompt(title, body, tags, pinned, allowCloud = false) // imports are always default-deny
+        }
+        val ms = macros.mapIndexed { i, e ->
+            val o = e as? JsonObject ?: return Result.Rejected("macros[$i] must be an object")
+            (o.keys - MACRO).firstOrNull()?.let { return Result.Rejected("Unknown key macros[$i].$it") }
+            val name = o.str("name") ?: return Result.Rejected("macros[$i].name missing")
+            val frag = o.str("fragment") ?: return Result.Rejected("macros[$i].fragment missing")
+            if (name.length > MAX_TITLE || frag.length > MAX_FRAGMENT) return Result.Rejected("macros[$i] too long")
+            ImportedMacro(name, frag)
+        }
+        return Result.Ok(ImportBundle(ps, ms))
+    }
+
+    private fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+}

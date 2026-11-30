@@ -1,0 +1,197 @@
+package dev.lattice.edge.ime
+
+import android.content.Context
+import android.view.inputmethod.EditorInfo
+import dev.lattice.edge.AppGraph
+import dev.lattice.edge.ime.ai.ImeEngines
+import dev.lattice.edge.ime.data.CloudRuleEntity
+import dev.lattice.edge.ime.data.CustomMacroEntity
+import dev.lattice.edge.ime.data.ImeDatabase
+import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.router.RouterEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+/** Orchestration: gate, scope read, routing, diff, apply. Owned by [LatticeImeService]. */
+class ImeController(
+    ctx: Context,
+    graph: AppGraph,
+    private val scope: CoroutineScope,
+    private val port: FieldPortImpl,
+    val keys: KeyWriter,
+) {
+    val state = ImeState()
+    val db = ImeDatabase.get(ctx).dao()
+    private val engines = ImeEngines(graph)
+    private val gemma = graph.gemma
+    val writer = FieldWriter(port)
+    private val prefs = ctx.getSharedPreferences("lattice_ime_views", Context.MODE_PRIVATE)
+    private var job: Job? = null
+    private var info: EditorInfo? = null
+    private var neverAi: Set<String> = emptySet()
+    private var selStart = -1
+    private var selEnd = -1
+
+    /** Gate 0, called from both onStartInput and onStartInputView. */
+    fun onStart(editorInfo: EditorInfo?) {
+        cancelRun(); writer.invalidate(); state.clearFieldData()
+        info = editorInfo
+        selStart = editorInfo?.initialSelStart ?: -1
+        selEnd = editorInfo?.initialSelEnd ?: -1
+        state.hasSelection = selStart >= 0 && selEnd > selStart
+        state.sensitive = SensitivityGate.classify(
+            editorInfo?.inputType ?: 0, editorInfo?.imeOptions ?: 0, editorInfo != null, editorInfo?.packageName, neverAi,
+        ) == Sensitivity.SENSITIVE
+        if (state.sensitive) { state.drawerOpen = false; return }
+        engines.nano.newSession()
+        state.nano = engines.nano.state
+        val pkg = editorInfo?.packageName
+        state.view = prefs.getString(pkg ?: "", null)?.let { n -> DrawerView.entries.firstOrNull { it.name == n } } ?: DrawerView.LIBRARY
+        scope.launch { neverAi = db.neverAi().toSet(); refreshGemma() }
+    }
+
+    fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData() }
+
+    fun onSelection(newStart: Int, newEnd: Int) {
+        selStart = newStart; selEnd = newEnd
+        state.hasSelection = newEnd > newStart
+        if (!state.hasSelection && state.scope == ScopePick.SELECTION) state.scope = ScopePick.SENTENCE
+    }
+
+    fun show(view: DrawerView) {
+        state.view = view; state.drawerOpen = true
+        info?.packageName?.let { prefs.edit().putString(it, view.name).apply() }
+    }
+
+    private suspend fun refreshGemma() { state.gemmaState = if (gemma.available()) "ready" else "not downloaded" }
+
+    suspend fun releaseModel() { gemma.release(); state.gemmaState = "unloaded" }
+
+    private fun cancelRun() { job?.cancel(); job = null }
+
+    /** Run [spec] on the scope (selection, else current sentence). Text-before and after are both read. */
+    fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = false, input: String? = null, toBuffer: Boolean = false) {
+        if (state.sensitive) return
+        val ed = FieldPortImpl.identity(info) ?: return
+        val src: SourceRange? = if (input != null) null else {
+            val forceSentence = state.scope == ScopePick.SENTENCE && state.view in setOf(DrawerView.TONE, DrawerView.TRANSLATE)
+            val sel = if (forceSentence) null else port.selected()
+            val (s, e) = if (forceSentence) selStart to selStart else selStart to selEnd
+            when (val r = ScopeReader.resolve(sel, port.before(READ), port.after(READ), READ, s, e, ed)) {
+                is ScopeReader.Result.Ok -> r.range
+                is ScopeReader.Result.Refused -> { state.message = r.reason; return }
+            }
+        }
+        val text = input ?: src!!.text
+        cancelRun(); writer.invalidate()
+        state.candidates.clear(); state.index = 0; state.source = src; state.lastSpec = spec
+        state.bufferMode = toBuffer || Macro.BUFFER_ONLY in spec.macros || input != null && src == null
+        state.message = null
+        if (!state.bufferMode) show(DrawerView.DIFF)
+        job = scope.launch { stream(spec, action, savedAllowsCloud, text) }
+    }
+
+    /** Cycle: rerun same prompt, keep up to 3 candidates. */
+    fun cycle() {
+        val spec = state.lastSpec ?: return
+        val text = state.source?.text ?: return
+        writer.invalidate()
+        if (state.candidates.size >= 3) state.candidates.removeAt(0)
+        job?.cancel()
+        job = scope.launch { stream(spec, ImeAction.MacroRun, false, text) }
+    }
+
+    private suspend fun stream(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean, text: String) {
+        val rules = db.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) }
+        val cloud = ImeRouterPolicy.cloudAllowed(rules, info?.packageName ?: "", action, savedAllowsCloud)
+        val req = ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud)
+        state.streaming = true
+        state.candidates.add(""); state.index = state.candidates.lastIndex
+        val slot = state.index
+        val sb = StringBuilder()
+        try {
+            engines.router.run(req).collect { ev ->
+                when (ev) {
+                    is RouterEvent.Started -> { state.badge = "via ${ev.engine.label}"; state.cloudUsed = !ev.engine.local }
+                    is RouterEvent.FellBack -> { state.badge = "via ${ev.to.label} (fallback from ${ev.from.label})"; sb.clear(); state.cloudUsed = !ev.to.local }
+                    is RouterEvent.Event -> when (val e = ev.event) {
+                        is ChatEvent.Token -> { sb.append(e.text); state.candidates[slot] = sb.toString() }
+                        is ChatEvent.Error -> state.message = e.message
+                        else -> Unit
+                    }
+                }
+            }
+        } finally {
+            state.streaming = false
+            state.nano = engines.nano.state
+            if (state.bufferMode && sb.isNotEmpty()) { state.buffer = sb.toString() }
+        }
+    }
+
+    /** Apply handler: the only place a DiffApproval is minted (spec 4.4). */
+    fun apply() {
+        val c = state.visible ?: return
+        if (state.streaming || state.bufferMode) return
+        when (val r = writer.apply(writer.approve(c, state.source), c)) {
+            is WriteResult.Applied -> { state.undo = r.undo; state.candidates.clear(); state.drawerOpen = false }
+            is WriteResult.Refused -> state.message = r.reason
+            WriteResult.Undone -> Unit
+        }
+    }
+
+    fun undo() {
+        when (val r = writer.undo(state.undo)) { is WriteResult.Refused -> state.message = r.reason; else -> Unit }
+        state.undo = null
+    }
+
+    fun cancel() { cancelRun(); writer.invalidate(); state.candidates.clear(); state.source = null; state.drawerOpen = false }
+
+    /** Insert via Diff: empty source range at the cursor, buffer as candidate (spec 3.7). */
+    fun insertBuffer() {
+        val b = state.buffer ?: return
+        val ed = FieldPortImpl.identity(info) ?: return
+        if (selStart < 0) { state.message = "Can't locate text in this field"; return }
+        writer.invalidate()
+        state.bufferMode = false
+        state.source = SourceRange(selEnd, selEnd, "", ed)
+        state.candidates.clear(); state.candidates.add(b); state.index = 0; state.badge = "buffer"
+        show(DrawerView.DIFF)
+    }
+
+    fun savePrompt(title: String) {
+        val spec = state.lastSpec ?: return
+        val body = PromptBuilder.system(spec) + "\n\n{{text}}"
+        val now = System.currentTimeMillis()
+        scope.launch { db.upsertPrompt(SavedPromptEntity(UUID.randomUUID().toString(), title, body, "", null, false, false, 0, 0, now, now, 0, sha256(body))) }
+        state.message = "Saved"
+    }
+
+    fun runSaved(p: SavedPromptEntity) {
+        scope.launch { db.markUsed(p.id, System.currentTimeMillis()) }
+        run(PromptBuilder.Spec(savedBody = p.body), ImeAction.Saved(p.id), savedAllowsCloud = p.allowCloud)
+    }
+
+    suspend fun customMacros(): List<CustomMacro> = db.customMacros().first().map { CustomMacro(it.id, it.name, it.fragment, it.gridOrder) }
+
+    fun addCustomMacro(name: String, fragment: String) = scope.launch {
+        val now = System.currentTimeMillis()
+        db.upsertMacro(CustomMacroEntity(UUID.randomUUID().toString(), name.take(80), fragment.take(2000), db.maxMacroOrder() + 1, now, now, sha256(fragment)))
+        prefs.edit().putInt(MACRO_SET_VERSION, prefs.getInt(MACRO_SET_VERSION, 1) + 1).apply()
+    }
+
+    fun setCloudRule(action: String, enabled: Boolean) = scope.launch {
+        val pkg = info?.packageName ?: return@launch
+        db.upsertRule(CloudRuleEntity("$pkg|$action", pkg, action, enabled, System.currentTimeMillis()))
+    }
+
+    val hostPackage: String? get() = info?.packageName
+
+    companion object {
+        const val READ = 2000
+        const val MACRO_SET_VERSION = "macroSetVersion"
+    }
+}

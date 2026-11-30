@@ -1,0 +1,245 @@
+package dev.lattice.edge.ime.views
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.lattice.edge.ime.DiffEngine
+import dev.lattice.edge.ime.DiffSpan
+import dev.lattice.edge.ime.DrawerView
+import dev.lattice.edge.ime.ImeState
+import dev.lattice.edge.ime.Length
+import dev.lattice.edge.ime.Macro
+import dev.lattice.edge.ime.PromptBuilder
+import dev.lattice.edge.ime.ScopePick
+import dev.lattice.edge.ime.Tone
+import dev.lattice.edge.ime.data.CloudRuleEntity
+import dev.lattice.edge.ime.data.CustomMacroEntity
+import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.sha256
+import dev.lattice.edge.router.Router
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.Role
+import dev.lattice.edge.ui.theme.LocalExtendedColors
+import kotlinx.coroutines.flow.Flow
+
+interface DrawerActions {
+    fun show(v: DrawerView)
+    fun prompts(q: String): Flow<List<SavedPromptEntity>>
+    fun customMacros(): Flow<List<CustomMacroEntity>>
+    fun cloudRules(): Flow<List<CloudRuleEntity>>
+    fun runSaved(p: SavedPromptEntity)
+    fun newCustomPrompt(title: String, body: String)
+    fun runSpec(spec: PromptBuilder.Spec, actionKey: String, toBuffer: Boolean = false)
+    fun apply()
+    fun cycle()
+    fun cancel()
+    fun savePrompt()
+    fun undo()
+    fun insertBuffer()
+    fun useBufferAsInput()
+    fun setCloudRule(action: String, enabled: Boolean)
+    val hostPackage: String?
+}
+
+@Composable
+fun Drawer(state: ImeState, a: DrawerActions) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().background(cs.surfaceContainerLow)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(4.dp)) {
+            DrawerView.entries.forEach { v -> Pill(v.label, state.view == v) { a.show(v) } }
+        }
+        when (state.view) {
+            DrawerView.LIBRARY -> LibraryView(state, a)
+            DrawerView.MACROS -> MacroView(state, a)
+            DrawerView.DIFF -> DiffDeck(state, a)
+            DrawerView.TONE -> ToneView(state, a)
+            DrawerView.TRANSLATE -> TranslateView(state, a)
+            DrawerView.BUFFER -> BufferView(state, a)
+        }
+    }
+}
+
+@Composable
+private fun LibraryView(state: ImeState, a: DrawerActions) {
+    val cs = MaterialTheme.colorScheme
+    val items by remember(state.query) { a.prompts(state.query) }.collectAsState(initial = emptyList())
+    Column {
+        // Read-only search text driven by the mini-QWERTY below (spec S2): never a focusable TextField.
+        Text(if (state.query.isEmpty()) "Search prompts…" else state.query, color = if (state.query.isEmpty()) cs.onSurfaceVariant else cs.onSurface,
+            modifier = Modifier.fillMaxWidth().padding(6.dp).clip(MaterialTheme.shapes.small).background(cs.surfaceContainer).padding(8.dp))
+        val tags = items.flatMap { it.tags.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
+            Pill("+ Custom", false) {
+                if (state.lastSpec != null) a.newCustomPrompt("Custom ${items.size + 1}", PromptBuilder.system(state.lastSpec!!) + "\n\n{{text}}")
+                else a.newCustomPrompt("Custom ${items.size + 1}", "Rewrite: {{text}}")
+            }
+            tags.forEach { t -> Pill(t, state.query == t) { state.query = if (state.query == t) "" else t } }
+        }
+        LazyColumn(Modifier.height(110.dp)) {
+            items(items, key = { it.id }) { p ->
+                Column(Modifier.fillMaxWidth().padding(4.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainer).clickable { a.runSaved(p) }.padding(8.dp)) {
+                    Text((if (p.pinned) "📌 " else "") + p.title, color = cs.onSurface, fontSize = 14.sp)
+                    Text(p.body, color = cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 2)
+                }
+            }
+        }
+        MiniQwerty(state)
+    }
+}
+
+@Composable
+private fun MiniQwerty(state: ImeState) {
+    val noop = object : KeyboardActions {
+        override fun onChar(c: String) {}
+        override fun onBackspace() {}
+        override fun onEnter() {}
+        override fun onSwitchIme() {}
+        override val showSwitchKey = false
+        override fun onRefine(a: dev.lattice.edge.ime.RefineAction) {}
+        override fun drawer(): DrawerActions = error("unused")
+    }
+    Qwerty(state, noop, onKey = { state.query += it }, onBack = { state.query = state.query.dropLast(1) })
+}
+
+@Composable
+private fun MacroView(state: ImeState, a: DrawerActions) {
+    val cs = MaterialTheme.colorScheme
+    val custom by remember { a.customMacros() }.collectAsState(initial = emptyList())
+    val spec = PromptBuilder.Spec(macros = state.macros)
+    val preview = PromptBuilder.preview(spec, "{{text}}")
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text(preview, color = cs.onSurface, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().height(70.dp).padding(6.dp).background(cs.surfaceContainer).padding(4.dp).verticalScroll(rememberScrollState()))
+        Text("~${Router.estimateTokens(listOf(ChatMsg(Role.SYSTEM, preview)))} tokens · ${sha256(preview).take(12)}", color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
+        Macro.entries.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { m ->
+                    val on = m in state.macros
+                    Box(Modifier.weight(1f).padding(2.dp).clip(MaterialTheme.shapes.medium).background(if (on) cs.primary else cs.surfaceContainer)
+                        .clickable { state.macros = PromptBuilder.toggle(state.macros, m) }.padding(8.dp), contentAlignment = Alignment.Center) {
+                        Text(m.name, color = if (on) cs.onPrimary else cs.onSurface, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        if (custom.isNotEmpty()) Text("Custom: " + custom.joinToString { "${it.name} (${it.sourceHash.take(8)})" }, fontSize = 11.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(4.dp))
+        Row { Pill("Run", true) { a.runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros) }; Pill("Save as Prompt", false) { state.lastSpec = spec; a.newCustomPrompt("Macros: " + state.macros.joinToString("+"), PromptBuilder.system(spec) + "\n\n{{text}}") } }
+    }
+}
+
+@Composable
+private fun DiffDeck(state: ImeState, a: DrawerActions) {
+    val cs = MaterialTheme.colorScheme
+    val cand = state.visible
+    Column(Modifier.padding(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(state.badge + if (state.cloudUsed) "  ☁" else "", color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text("${if (state.candidates.isEmpty()) 0 else state.index + 1}/3", color = cs.onSurfaceVariant, fontSize = 11.sp,
+                modifier = Modifier.clickable { if (state.candidates.isNotEmpty()) state.index = (state.index + 1) % state.candidates.size })
+        }
+        val old = state.source?.text.orEmpty()
+        val spans = if (cand == null) emptyList() else DiffEngine.diff(old, cand)
+        val text = buildAnnotatedString {
+            spans.forEach { s ->
+                when (s) {
+                    is DiffSpan.Equal -> append(s.text)
+                    is DiffSpan.Delete -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, background = cs.error.copy(alpha = 0.24f))) { append(s.text) }
+                    is DiffSpan.Insert -> withStyle(SpanStyle(background = cs.tertiary, color = cs.onTertiary)) { append(s.text) }
+                }
+            }
+        }
+        BasicText(text, style = TextStyle(color = cs.onSurface, fontSize = 14.sp), modifier = Modifier.fillMaxWidth().height(120.dp).verticalScroll(rememberScrollState()))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!state.bufferMode) Pill(if (state.streaming) "…" else "Apply", !state.streaming && cand != null) { if (!state.streaming) a.apply() }
+            Pill("Cycle", false) { a.cycle() }
+            Pill("Save Prompt", false) { a.savePrompt() }
+            Pill("✕", false) { a.cancel() }
+        }
+    }
+}
+
+@Composable
+private fun ScopePills(state: ImeState) = Row {
+    Pill("Current Sentence", state.scope == ScopePick.SENTENCE) { state.scope = ScopePick.SENTENCE }
+    Pill("Selection", state.scope == ScopePick.SELECTION) { if (state.hasSelection) state.scope = ScopePick.SELECTION }
+}
+
+@Composable
+private fun ToneView(state: ImeState, a: DrawerActions) = Column(Modifier.padding(4.dp)) {
+    ScopePills(state)
+    Text("Tone", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.horizontalScroll(rememberScrollState())) { Tone.entries.forEach { t -> Pill(t.name.lowercase().replaceFirstChar { it.uppercase() }, state.tone == t) { state.tone = t } } }
+    Text("Length", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row { Length.entries.forEach { l -> Pill(l.name.lowercase().replaceFirstChar { it.uppercase() }, state.length == l) { state.length = l } } }
+    Pill("Preview Diff", true) { a.runSpec(PromptBuilder.Spec(tone = state.tone, length = state.length), "TONE_LENGTH") }
+}
+
+private val LANGS = listOf("English", "Spanish", "French", "German", "Italian", "Portuguese", "Japanese")
+
+@Composable
+private fun TranslateView(state: ImeState, a: DrawerActions) = Column(Modifier.padding(4.dp)) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Pill(state.langFrom, false) { state.langFrom = LANGS[(LANGS.indexOf(state.langFrom) + 1) % LANGS.size] }
+        Pill("⇄", false) { val f = state.langFrom; state.langFrom = state.langTo; state.langTo = f }
+        Pill(state.langTo, false) { state.langTo = LANGS[(LANGS.indexOf(state.langTo) + 1) % LANGS.size] }
+        Pill(state.tone.name.lowercase(), false) { state.tone = Tone.entries[(state.tone.ordinal + 1) % Tone.entries.size] }
+    }
+    ScopePills(state)
+    Text(state.source?.text ?: "Source: current sentence or selection", fontSize = 12.sp, color = cs.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(4.dp))
+    Text(state.visible ?: "Translation preview", fontSize = 13.sp, color = cs.onSurface, maxLines = 3, modifier = Modifier.padding(4.dp))
+    // No Apply here (spec 3.6): Preview Diff is the only way to write.
+    Row {
+        Pill("Preview Diff", true) { a.runSpec(PromptBuilder.Spec(translateTo = state.langTo, tone = state.tone), "TRANSLATE") }
+        Pill("To Buffer", false) { a.runSpec(PromptBuilder.Spec(translateTo = state.langTo, tone = state.tone), "TRANSLATE", toBuffer = true) }
+    }
+}
+
+@Composable
+private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padding(6.dp).verticalScroll(rememberScrollState())) {
+    val cs = MaterialTheme.colorScheme
+    val rules by remember { a.cloudRules() }.collectAsState(initial = emptyList())
+    Text(state.buffer ?: "Buffer empty", fontSize = 12.sp, color = cs.onSurface, maxLines = 4)
+    Row {
+        Pill("Use as Input", false) { a.useBufferAsInput() }
+        Pill("Insert via Diff", false) { a.insertBuffer() }
+    }
+    Text("Gemma: ${state.gemmaState} · Nano: ${state.nano.name.lowercase()} (retries next session)", fontSize = 12.sp, color = cs.onSurfaceVariant)
+    val pkg = a.hostPackage ?: return@Column
+    Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning)
+    listOf("TIGHTEN", "POLISH", "DECONSTRUCT", "MACRO", "TONE_LENGTH", "TRANSLATE").forEach { act ->
+        val on = rules.any { it.hostPackage == pkg && it.action == act && it.enabled }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(act, fontSize = 12.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
+            Switch(checked = on, onCheckedChange = { a.setCloudRule(act, it) })
+        }
+    }
+}

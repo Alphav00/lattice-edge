@@ -1,0 +1,52 @@
+package dev.lattice.edge.ime
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.lattice.edge.ime.ai.NanoState
+
+/** The six drawer views (spec 3.0). */
+enum class DrawerView(val label: String) { LIBRARY("Library"), MACROS("Macros"), DIFF("Diff"), TONE("Tone"), TRANSLATE("Translate"), BUFFER("Buffer") }
+
+enum class ScopePick { SENTENCE, SELECTION }
+
+/** UI state only: no InputConnection here. Text fields are memory-only and cleared per spec 3.4 / 4.1. */
+class ImeState {
+    var sensitive by mutableStateOf(true)
+    var drawerOpen by mutableStateOf(false)
+    var view by mutableStateOf(DrawerView.LIBRARY)
+    var shift by mutableStateOf(false)
+    var symbols by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var macros by mutableStateOf(emptySet<Macro>())
+    var tone by mutableStateOf(Tone.NEUTRAL)
+    var length by mutableStateOf(Length.SAME)
+    var scope by mutableStateOf(ScopePick.SENTENCE)
+    var hasSelection by mutableStateOf(false)
+    var langFrom by mutableStateOf("English")
+    var langTo by mutableStateOf("Spanish")
+
+    val candidates = mutableStateListOf<String>()
+    var index by mutableIntStateOf(0)
+    var source by mutableStateOf<SourceRange?>(null)
+    var streaming by mutableStateOf(false)
+    var badge by mutableStateOf("")
+    var cloudUsed by mutableStateOf(false)
+    var lastSpec by mutableStateOf<PromptBuilder.Spec?>(null)
+    var bufferMode by mutableStateOf(false)
+    var buffer by mutableStateOf<String?>(null)
+    var undo by mutableStateOf<UndoApproval?>(null)
+    var message by mutableStateOf<String?>(null)
+    var nano by mutableStateOf(NanoState.READY)
+    var gemmaState by mutableStateOf("unknown")
+
+    val visible: String? get() = candidates.getOrNull(index)
+
+    /** Clears every field-derived value (spec 4.1 switch to SENSITIVE, F9, F10). */
+    fun clearFieldData() {
+        candidates.clear(); index = 0; source = null; streaming = false; badge = ""; cloudUsed = false
+        buffer = null; undo = null; query = ""; message = null; bufferMode = false
+    }
+}

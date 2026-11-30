@@ -1,0 +1,2 @@
+package dev.lattice.edge.ime.ai
+class Bad { fun x(k: KeyWriter) = k }
