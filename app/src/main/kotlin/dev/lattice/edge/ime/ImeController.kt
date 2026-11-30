@@ -91,9 +91,8 @@ class ImeController(
         val ed = FieldPortImpl.identity(info) ?: return
         val src: SourceRange? = if (input != null) null else {
             val forceSentence = state.scope == ScopePick.SENTENCE && state.view in setOf(DrawerView.TONE, DrawerView.TRANSLATE)
-            val sel = if (forceSentence) null else port.selected()
-            val (s, e) = if (forceSentence) selStart to selStart else selStart to selEnd
-            when (val r = ScopeReader.resolve(sel, port.before(READ), port.after(READ), READ, s, e, ed)) {
+            val sel = if (selEnd > selStart) port.selected() else null
+            when (val r = ScopeReader.resolve(sel, port.before(READ), port.after(READ), READ, selStart, selEnd, ed, sentenceOnly = forceSentence)) {
                 is ScopeReader.Result.Ok -> r.range
                 is ScopeReader.Result.Refused -> { state.message = r.reason; return }
             }

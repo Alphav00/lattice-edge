@@ -24,4 +24,32 @@ class ScopeReaderTest {
         // Absolute cursor 500 but only 10 chars returned, no sentence boundary inside -> refuse.
         assertTrue(ScopeReader.resolve(null, "abcdefghij", " more words", 10, 500, 500, ed) is ScopeReader.Result.Refused)
     }
+
+    // Tone/Translate "Current Sentence" with a selection (spec 3.5). InputConnection reads text before the
+    // selection start and after the selection end, so the selected words are not in either read.
+    private val field = "Hi there. I am here now. Bye."
+    private fun sentenceAround(selText: String): ScopeReader.Result {
+        val s = field.indexOf(selText); val e = s + selText.length
+        return ScopeReader.resolve(selText, field.substring(0, s), field.substring(e), 2000, s, e, ed, sentenceOnly = true)
+    }
+
+    @Test fun sentence_scope_with_selection_keeps_the_selected_words() {
+        val r = (sentenceAround("am here") as ScopeReader.Result.Ok).range
+        assertEquals("I am here now.", r.text)
+        assertEquals(r.text, field.substring(r.start, r.end)) // Apply's re-read would match
+    }
+    @Test fun sentence_scope_with_selection_at_sentence_start_is_that_sentence() {
+        val r = (sentenceAround("I am") as ScopeReader.Result.Ok).range
+        assertEquals("I am here now.", r.text)
+        assertEquals(10, r.start)
+    }
+    @Test fun sentence_scope_with_selection_across_sentences_covers_both() {
+        val r = (sentenceAround("now. Bye") as ScopeReader.Result.Ok).range
+        assertEquals("I am here now. Bye.", r.text)
+        assertEquals(r.text, field.substring(r.start, r.end))
+    }
+    @Test fun sentence_scope_with_unreadable_selection_refused() {
+        val s = field.indexOf("am"); val e = s + 2
+        assertTrue(ScopeReader.resolve(null, field.substring(0, s), field.substring(e), 2000, s, e, ed, sentenceOnly = true) is ScopeReader.Result.Refused)
+    }
 }
