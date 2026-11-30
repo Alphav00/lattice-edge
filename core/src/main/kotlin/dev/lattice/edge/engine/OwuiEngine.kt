@@ -210,7 +210,9 @@ class OwuiEngine(
                 handle?.dispose()
             }
 
-            if (calls.isEmpty() || toolRunner == null) {
+            // Run tool calls only when this request offered phone tools. A server that streams
+            // tool_calls anyway (a pipe, filter or proxy) gets its reply ended here instead.
+            if (calls.isEmpty() || toolRunner == null || toolJson == null) {
                 emit(ChatEvent.Done); return@flow
             }
             val wireCalls = calls.values.mapIndexed { i, c ->

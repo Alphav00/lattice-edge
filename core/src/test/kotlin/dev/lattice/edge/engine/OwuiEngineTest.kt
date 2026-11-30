@@ -251,4 +251,24 @@ class OwuiEngineTest {
         assertTrue(events.first() is ChatEvent.Working)
         assertTrue(events.last() is ChatEvent.Error)
     }
+
+    /**
+     * ChatEngine.stream: tools is empty when tools are not wanted for this engine. A tool call
+     * the server sends anyway must not run on the phone.
+     */
+    @Test fun tool_calls_are_not_run_when_no_tools_were_offered() = runTest {
+        noTools()
+        server.enqueue(sse(
+            """{"choices":[{"delta":{"content":"ok"}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"set_timer","arguments":"{\"seconds\":5}"}}]}}]}""",
+        ))
+        // Answer to the follow-up request the engine would make after running the tool.
+        server.enqueue(sse("""{"choices":[{"delta":{"content":" more"}}]}"""))
+        var runs = 0
+        val events = engine(runner = { _, _ -> runs++; "ok" }, sendPhoneTools = false)
+            .stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(0, runs)
+        assertTrue(events.none { it is ChatEvent.ToolCall })
+        assertEquals(listOf(ChatEvent.Token("ok"), ChatEvent.Done), events)
+    }
 }
