@@ -18,6 +18,19 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Validate design tokens against JSON Schema
+        run: |
+          python3 -m pip install --quiet "jsonschema==4.26.0"
+          python3 - <<'PY'
+          import json, jsonschema
+          schema = json.load(open('docs/design-tokens.schema.json'))
+          tokens = json.load(open('docs/design-tokens.json'))
+          errors = list(jsonschema.Draft202012Validator(schema).iter_errors(tokens))
+          for e in errors:
+              print(f'[TOKEN_VALIDATION_ERROR] {e.json_path}: {e.message}')
+          raise SystemExit(1 if errors else 0)
+          PY
+
       # The runner image ships the Android SDK with licenses accepted; AGP downloads
       # platform 37 / build-tools it needs on first use.
       - name: Unit tests and debug APK
