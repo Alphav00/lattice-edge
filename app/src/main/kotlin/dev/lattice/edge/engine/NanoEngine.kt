@@ -15,7 +15,6 @@ import com.google.mlkit.genai.prompt.generateContentRequest
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
-import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -75,21 +74,11 @@ class NanoEngine : ChatEngine {
         if (acc.isNotEmpty() && chunk.length > acc.length && chunk.startsWith(acc)) chunk.substring(acc.length) else chunk
 
     /** Nano has a small context: keep the newest turns that fit in ~[MAX_PROMPT_CHARS]. */
-    private fun buildPrompt(history: List<ChatMsg>): String {
-        val turns = ArrayDeque<String>()
-        var size = 0
-        for (m in history.asReversed()) {
-            val line = when (m.role) {
-                Role.USER -> "User: ${m.content}"
-                Role.ASSISTANT -> "Assistant: ${m.content}"
-                else -> continue
-            }
-            if (size + line.length > MAX_PROMPT_CHARS && turns.isNotEmpty()) break
-            turns.addFirst(line.take(MAX_PROMPT_CHARS)); size += line.length
-        }
-        return "You are Lattice Edge, Chi's concise personal assistant.\n\n" +
-            turns.joinToString("\n") + "\nAssistant:"
-    }
+    private fun buildPrompt(history: List<ChatMsg>): String =
+        LocalPrompt.nano(history, DEFAULT_SYSTEM, MAX_PROMPT_CHARS)
 
-    private companion object { const val MAX_PROMPT_CHARS = 4_000 }
+    private companion object {
+        const val MAX_PROMPT_CHARS = 4_000
+        const val DEFAULT_SYSTEM = "You are Lattice Edge, Chi's concise personal assistant."
+    }
 }

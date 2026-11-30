@@ -104,7 +104,7 @@ class GemmaEngine(
         lock.withLock {
             val eng = ensureEngine()
             val config = ConversationConfig(
-                systemInstruction = Contents.of(SYSTEM_PROMPT),
+                systemInstruction = Contents.of(systemText(history, tools)),
                 initialMessages = prior,
                 tools = if (tools.isEmpty()) emptyList() else listOf(tool(toolSet)),
             )
@@ -121,9 +121,14 @@ class GemmaEngine(
         emit(ChatEvent.Error("Gemma: ${e.message ?: e.javaClass.simpleName}", e))
     }.flowOn(Dispatchers.Default)
 
+    /** A SYSTEM message replaces the identity line; the tool rule stays whenever tools are offered. */
+    private fun systemText(history: List<ChatMsg>, tools: List<ToolSpec>): String {
+        val base = LocalPrompt.system(history, IDENTITY)
+        return if (tools.isEmpty()) base else "$base\n\n$TOOL_RULE"
+    }
+
     private companion object {
-        const val SYSTEM_PROMPT =
-            "You are Lattice Edge, Chi's personal assistant running on her phone. Be concise. " +
-                "Use the provided tools when they help; never claim a tool ran if it was declined."
+        const val IDENTITY = "You are Lattice Edge, Chi's personal assistant running on her phone. Be concise."
+        const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
     }
 }
