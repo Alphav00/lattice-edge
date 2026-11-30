@@ -77,7 +77,7 @@ flowchart LR
 | `PromptBuilder` | `:core` (pure) | Composes system prompt from the active macros (fixed order, section 3.3) plus an optional saved prompt, plus the field text. Deterministic: same inputs give byte-identical output. |
 | `ImeRouterPolicy` | `:core` | Builds a `RouteRequest` with `toolsEnabled = false` and `private = !cloudRule.allows(pkg, action)`, so the existing Router rule 1 (Private → local only) enforces the cloud gate. No Router change needed. |
 | `DiffEngine` | `:core` (pure) | Word-level diff (Myers on tokens) → list of `Equal / Delete / Insert` spans. |
-| `NanoBridgeActivity` | `:app` | DEFERRED (11a). v0: not built; Nano skipped in the IME when blocked. |
+| `NanoBridgeActivity` | — | NOT BUILT (Chi, v1: no). Revisit only if U3 and U4 both fail. |
 
 ### 2.2 Reuse of `:core`
 - `ChatEngine.stream(history, tools)` is called with `tools = emptyList()` (Router already gives Nano none; `toolsEnabled=false` stops the rest).
@@ -86,21 +86,37 @@ flowchart LR
 
 ## 3. Modes
 
-A mode strip (4 icons) sits above every mode except when SENSITIVE. v0 opens Mode 1 each time (per-package memory deferred, 11a).
+### 3.0 v1 layout (Chi's design picks, 2026-11-30)
+- Base keyboard: QWERTY + one row of pills (Tighten, Polish, Deconstruct, Library) + a local-only shield/lock indicator (shield = on-device only; lock = SENSITIVE, 4.1) + a top drag pill.
+- The drag pill pulls up **one** expanding drawer that hosts six views (below). The drawer height is capped so the host field stays visible (the IME window never covers the focused field; `onEvaluateFullscreenMode()` = false).
+- Themes: dark = Obsidian, light = Plaza Hub (section 9).
+- The last-used drawer view is remembered per host package (DataStore key = package name; no text stored). SENSITIVE fields ignore it and show plain QWERTY.
 
-### 3.1 Mode 1: Refine bar (default)
+| Drawer view | Spec |
+|---|---|
+| 1 Prompt Library | 3.2 |
+| 2 Macro grid | 3.3 |
+| 3 Inline diff deck | 3.4 |
+| 4 Tone & Length | 3.5 |
+| 5 Translate + Rewrite | 3.6 |
+| 6 Buffer & Engine/Cloud | 3.7 |
+
+**Scope rule (all Refine actions, views 4 and 5):** act on the selection; if none, the current sentence around the cursor (sentence bounds from `java.text.BreakIterator.getSentenceInstance` over text read before and after the cursor). No 4000-char grab.
+
+### 3.1 Base: Refine pills over QWERTY (default)
 - Layout: one row of pills over a standard QWERTY (4 rows + space row). Pills: **Tighten**, **Polish**, **Deconstruct**, **Library**.
-- Tighten / Polish / Deconstruct each run one built-in prompt on the selection (or, if none, the text before cursor up to 4000 chars) and open Mode 4 with the result.
-- Library opens Mode 2.
+- Tighten / Polish / Deconstruct each run one built-in prompt on the scope (3.0 scope rule) and open the diff deck (3.4) with the result. Deconstruct pill = the DECONSTRUCT macro run alone (alias, one source of text).
+- Library opens drawer view 1.
 - QWERTY: `commitText` per key; shift, `?123`, backspace (`deleteSurroundingText(1,0)` or `sendKeyEvent(DEL)`), enter honours `imeOptions` action (`performEditorAction`). Globe key shown only when `shouldOfferSwitchingToNextInputMethod()` is true; tap → `switchToNextInputMethod(false)` [DOC].
 
-### 3.2 Mode 2: Prompt Library drawer
+### 3.2 View 1: Prompt Library
 - Full keyboard height. Search box is **not** a focusable `TextField` (a focusable field inside the IME window would open its own input connection): it is a read-only `Text` showing a `query` string held in keyboard state, edited only by the drawer's mini-QWERTY key callbacks. It filters `title`, `tags`, `body`; local FTS4 in Room), then pinned cards first (sorted by `pinnedOrder`), then the rest by `lastUsedAt`.
-- Card: title, 2-line body preview, tag chips, use count. Tap = run on field text → Mode 4. Long-press = Edit / Pin / Duplicate / Delete (delete asks to confirm).
+- Category chips (from `tags`) under the search box; mini-QWERTY docked at the bottom of the view.
+- Card: title, 2-line body preview, tag chips, use count. Tap = run on the scope (3.0) → diff deck (3.4). Long-press = Edit / Pin / Duplicate / Delete (delete asks to confirm).
 - **Custom +** opens an editor sheet: title, body (supports `{{text}}` placeholder for the field text; if absent, text is appended), tags, optional macro preset, "allow cloud" toggle (off by default).
 - The mini-QWERTY writes to `query` only; `KeyWriter` is not called while the drawer is open.
 
-### 3.3 Mode 3: Macro grid (3x4)
+### 3.3 View 2: Macro grid (3x4)
 ```
 DECONSTRUCT   AUDIT        EXTRACT
 COMPRESS      TABLE        YAML_SPEC
@@ -109,20 +125,42 @@ VERIFY_COVE   SYNTHESIZE   THINK_THEN_LOCK
 ```
 - Tiles toggle (multi-select). Composition order is the grid order (row-major), not tap order, so outputs are reproducible.
 - Live preview pane (top third) shows the exact assembled prompt from `PromptBuilder`, updating per toggle, with a token estimate (`Router.estimateTokens`).
-- **Run** sends it → Mode 4. **Save as prompt** stores the preset (Room `macro_presets`) or a full saved prompt.
-- `BUFFER_ONLY`: the result is copied to the in-keyboard buffer (shown as a chip) and never applied directly. Chip actions: tap = read in a viewer; "Use as input" = feed it as the text for a next Mode 2/3 run; "Insert" = open Mode 4 with an empty source range at the cursor and the buffer as candidate, so it goes through `FieldWriter` with a diff and Apply. Clipboard is not used. Buffer is memory-only, cleared on `onFinishInputView` and on a switch to SENSITIVE.
+- **Run** sends it → diff deck (3.4). **Save as prompt** stores the preset (Room `macro_presets`) or a full saved prompt.
+- `BUFFER_ONLY`: the result is copied to the in-keyboard buffer (shown as a chip) and never applied directly. Chip actions: tap = read in a viewer; "Use as input" = feed it as the text for a next view 1/2/4/5 run; "Insert" = open the diff deck with an empty source range at the cursor and the buffer as candidate, so it goes through `FieldWriter` with a diff and Apply. Clipboard is not used. Buffer is memory-only, cleared on `onFinishInputView` and on a switch to SENSITIVE.
 - Conflicts: none, except `TABLE`+`YAML_SPEC`, which are mutually exclusive (second tap replaces first, with a toast).
 - Each macro is a fixed text fragment stored in `assets/macros/*.txt` (versioned with the app; hash shown in preview footer for auditability).
 
-### 3.4 Mode 4: Inline writing diff
+### 3.4 View 3: Inline diff deck
+- Docked above QWERTY. Header: engine badge (`via Gemma 4 E2B`, fallback marked as F4), candidate counter `n/3`, cloud glyph when OWUI is used.
 - Shows original vs candidate as one merged text: deleted words struck through on `error` at 24% alpha; inserted words on a `tertiary` highlight with `on-tertiary` text. Streams in as tokens arrive; Apply is disabled until `ChatEvent.Done`.
 - Buttons: **Apply**, **Cycle**, **Save Prompt**, **Cancel** (X).
   - At read time, `FieldReader` records a `SourceRange`: absolute `start`/`end` offsets, seeded from `EditorInfo.initialSelStart/initialSelEnd` (-1 means not known [DOC]) and updated by `onUpdateSelection`; for before-cursor text, `start = selStart - text.length`. If offsets are unknown (-1, none received) and `getExtractedText` is null or its `startOffset` cannot place the range (U11), Apply is refused ("Can't locate text in this field") unless a re-read at the computed offsets returns the exact source text; the exact source text, and the `EditorInfo` identity (`packageName` + `fieldId`).
   - Apply: inside one `beginBatchEdit()`/`endBatchEdit()`: re-read the range at the recorded offsets; if offsets, text or EditorInfo identity differ, refuse with "Text changed, rerun". Otherwise `setSelection(start, end)` then `commitText(candidate, 1)`. `beginBatchEdit` only asks the editor to defer state updates [DOC]; it does **not** lock the host, so the guard is best-effort and a host edit racing the batch is possible.
   - Cycle: reruns the same prompt; keeps up to 3 candidates; swipe between them. Cycle invalidates any outstanding `DiffApproval`.
   - Apply and Save Prompt always act on the **visible** candidate.
-  - Save Prompt: saves the prompt that produced the visible candidate to Room (Mode 2).
+  - Save Prompt: saves the prompt that produced the visible candidate to Room (view 1).
 - Undo: after Apply, an Undo chip restores the original. Undo re-reads `[start, start + candidate.length)`, requires it to equal the applied candidate and the EditorInfo identity to match, then uses the same `setSelection`+`commitText` batch; otherwise refused. Undo state is cleared on `onFinishInputView` and `onStartInputView`.
+
+### 3.5 View 4: Tone & Length
+- Scope pills: **Current Sentence** | **Selection** (Selection disabled when none).
+- Segmented Tone dial (e.g. Casual · Neutral · Formal · Warm · Direct) and Length dial (Shorter · Same · Longer). Exact labels: Q8.
+- Each dial position maps to one fixed modifier fragment appended by `PromptBuilder` in a fixed order (tone, then length): same picks → byte-identical prompt.
+- **Preview Diff** runs it and opens the diff deck (3.4). No direct write.
+
+### 3.6 View 5: Translate + Rewrite
+- Header: language pair (source → target) with a swap button and a tone chip (reuses the Tone dial values).
+- Two-pane preview: source scope on top, streamed candidate below.
+- Buttons: **Preview Diff** (opens 3.4), **To Buffer** (3.7), **Apply**. Apply here is the same `FieldWriter` + `DiffApproval` gate (4.4): it is enabled only after the word diff for the visible candidate has been shown in this view, and it mints the approval exactly as 3.4 does.
+- Translation runs on the same local-first routing (4.2/4.3); no separate translate API.
+
+### 3.7 View 6: Buffer & Engine/Cloud
+- Buffer actions: **Read** (viewer), **Use as Input** (next view 1/2/4/5 run), **Insert via Diff** (diff deck with empty source range at the cursor, then Apply). Buffer rules as 3.3 `BUFFER_ONLY`.
+- Model states: Gemma (ready / loading / not downloaded / unloaded by memory policy), Nano (ready / blocked / BUSY / quota, with the session-only retry note).
+- Cloud rule switch: per host package + action, **default deny**, writes `cloud_rules` (4.3). Turning one on shows a confirm sheet naming the package and action.
+
+### 3.8 Custom macros and import/export (v1)
+- Custom macros: create/edit/delete user macros (name + fragment) in the app Settings or view 2's edit sheet. Built-in 12 are read-only; a user macro is added after them in grid order (extra page).
+- Import/export of saved prompts and custom macros as JSON or YAML via SAF, user-initiated only. Import validates schema, shows a summary, and never sets `allowCloud = true` or creates cloud rules (imported items arrive default-deny).
 
 ## 4. Routing and privacy gates
 
@@ -176,6 +214,7 @@ Two writers, no shared code path:
 | `saved_prompts` | `id` (UUID, PK), `title`, `body`, `tags` (JSON array), `macroPresetId` (nullable FK), `allowCloud` (bool, default false), `pinned` (bool), `pinnedOrder` (int), `useCount`, `createdAt`, `updatedAt`, `lastUsedAt`, `sourceHash` (SHA-256 of body) | FTS4 shadow table on `title, body, tags`. |
 | `macro_presets` | `id`, `name`, `macros` (ordered list of enum names), `macroSetVersion` | Version guards against changed macro text. |
 | `cloud_rules` | `id`, `hostPackage`, `action`, `enabled`, `createdAt` | Default empty. |
+| `custom_macros` | `id`, `name`, `fragment`, `gridOrder`, `createdAt`, `updatedAt`, `sourceHash` | User macros (3.8). |
 | `never_ai_packages` | `hostPackage` (PK) | Extra Gate 0 list. |
 
 - Never stored: field text, candidate text, diffs (kept in memory only, cleared on `onFinishInputView`).
@@ -226,7 +265,7 @@ Two writers, no shared code path:
 ### 8.2 Instrumented / on-device (Pixel 10)
 | ID | Test | DONE-WHEN |
 |---|---|---|
-| K1 Enable | Enable keyboard in system settings, focus a Messages field. | Keyboard shows Mode 1; no crash in logcat; Compose renders (U2 passes). |
+| K1 Enable | Enable keyboard in system settings, focus a Messages field. | Keyboard shows base QWERTY + pills; no crash in logcat; Compose renders (U2 passes). |
 | K2 Password fail-closed | Debug build with a counting fake `OwuiEngine` and counting engine wrappers. Type the marker `ZQXJ7` into a Settings Wi-Fi password, a WebView `type=password`, and a numberPassword field (digits `90517`). | Only QWERTY; no mode strip; all engine call counters = 0; `adb logcat -d \| grep -c ZQXJ7` = 0; `grep -rc ZQXJ7` over the app's `databases/` and `files/` (via `run-as`) = 0. |
 | K3 Incognito flag | Same as K2 in the Chrome Incognito address bar (U5). | Same pass conditions as K2. |
 | K4 Tighten local | Airplane mode, type a paragraph, tap Tighten. | Diff appears; badge `via Gemma 4 E2B` (or Nano, if U3 passes); host field unchanged until Apply; after Apply the field equals the candidate; Undo restores. |
@@ -237,6 +276,12 @@ Two writers, no shared code path:
 | K9 Macro preview | Toggle AUDIT then DECONSTRUCT; then reverse order. | Preview text identical both times; hash footer identical. |
 | K10 BUFFER_ONLY | Run with BUFFER_ONLY. | Apply button absent; buffer chip present; system clipboard unchanged. |
 | K11 Fallback badge | Force Nano error (debug flag). | Badge reads `via Gemma 4 E2B (fallback from Gemini Nano)`. |
+| K13 Drawer | Pull drag pill up in Messages, cycle all six views. | Host field remains visible (its bounds not covered in a screenshot); one drawer at a time. |
+| K14 Scope rule | No selection, cursor mid-paragraph of 3 sentences, tap Tighten. | Diff source equals exactly the current sentence. |
+| K15 Tone/Length determinism | Same dial picks twice. | Preview prompt hash identical. |
+| K16 Translate gate | View 5, tap Apply before diff shown. | Apply disabled; after diff shown, Apply writes via FieldWriter only. |
+| K17 Import default-deny | Import a YAML with `allowCloud: true`. | Imported prompt has `allowCloud = false`; `cloud_rules` unchanged. |
+| K18 Per-package view | Open view 2 in Messages, switch to Gmail, back. | Messages reopens view 2; password field still plain QWERTY. |
 | K12 Theme | System dark then light; screenshot at 1080×2424. Sample named points: keyboard background (20, height−40), first key cap centre, macro tile "on" centre, diff insert span centre. | Each sample equals the token's exact ARGB from `design-tokens.json` (`surface-container-lowest`, `surface-container-high`, `primary`, `tertiary`) or ΔE2000 ≤ 2 where alpha blending applies. Coordinates fixed in the test file. |
 
 Release DONE-WHEN: all unit tests green in CI, K1-K12 pass on the Pixel 10, every U-item in section 10 marked PASS/FAIL with a recorded result.
@@ -277,21 +322,19 @@ Release DONE-WHEN: all unit tests green in CI, K1-K12 pass on the Pixel 10, ever
 | Q1 | If U3 confirms Nano is blocked, build `NanoBridgeActivity` (transparent activity, visibly takes focus, then returns) or drop Nano from the keyboard entirely? Bridge steals focus from the host field, which likely breaks the InputConnection. Recommended: drop. |
 | Q2 | Exact text of the 12 macro fragments and the 3 refine prompts (Tighten, Polish, Deconstruct). Spec assumes they live in `assets/macros/` and are authored separately. |
 | Q3 | Moved to 11a (run_log deferred). |
+| Q8 | Exact Tone and Length dial labels and their modifier fragments. |
 | Q4 | CLOSED: no conflicts except TABLE+YAML_SPEC (3.3). |
 | Q5 | Number row and symbol layouts: copy AOSP LatinIME layout or minimal custom? |
 | Q6 | Should Cloud rules be editable from the keyboard, or only from the app Settings (safer; spec assumes app only)? |
 | Q7 | Diff granularity: word-level only, or character-level toggle for small edits? |
 
 ## 11a. Deferred (needs Chi's approval)
+Decided 2026-11-30 (v1): NanoBridgeActivity = no; per-package last view = yes (3.0); custom macros + JSON/YAML import/export = yes (3.8). Still deferred:
 Not in v0 scope; each needs Chi's yes before it enters the build.
 | Item | Note |
 |---|---|
 | `run_log` table | Hashes and counts only, off by default, never for SENSITIVE (was 5). |
-| JSON export/import of saved prompts | Via SAF from app Settings. |
 | Undo timer specifics | v0: Undo chip until next input or field change; a fixed 10 s timeout is deferred. |
-| `NanoBridgeActivity` stub | Only if U3 shows Nano blocked and Chi wants a workaround (Q1). |
-| Deconstruct pill vs DECONSTRUCT macro | Pill duplicates the macro; keep, drop or alias. |
-| Per-package last-mode memory | v0 opens Mode 1 every time. |
 
 ## 12. Sources checked (2026-11-30)
 - [ML Kit GenAI overview](https://developers.google.com/ml-kit/genai): top-foreground requirement, `BACKGROUND_USE_BLOCKED` including from a foreground service, per-app quota, `BUSY` with backoff, `PER_APP_BATTERY_USE_QUOTA_EXCEEDED`.
