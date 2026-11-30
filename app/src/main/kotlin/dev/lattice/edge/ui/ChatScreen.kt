@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,6 +48,12 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
+import dev.lattice.edge.ui.theme.BubbleShape
+import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.ui.theme.bevel
+import dev.lattice.edge.ui.theme.haloFor
+import dev.lattice.edge.ui.theme.pressFeedback
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,7 +100,10 @@ fun ChatScreen(graph: AppGraph) {
             streaming?.let { s ->
                 item(key = "streaming") {
                     val badge = s.engine?.let { badgeText(it.name, s.fallbackFrom?.name) } ?: "routing..."
-                    BubbleBox(user = false, text = s.text.ifEmpty { "..." }, badge = badge)
+                    BubbleBox(
+                        user = false, text = s.text.ifEmpty { "..." }, badge = badge,
+                        halo = haloFor(s.engine, s.fallbackFrom != null, failed = false),
+                    )
                 }
             }
         }
@@ -109,7 +117,10 @@ fun ChatScreen(graph: AppGraph) {
                 maxLines = 5,
             )
             Spacer(Modifier.width(8.dp))
+            val sendInteraction = remember { MutableInteractionSource() }
             Button(
+                interactionSource = sendInteraction,
+                modifier = Modifier.pressFeedback(sendInteraction),
                 enabled = input.isNotBlank() && streaming == null,
                 onClick = {
                     val text = input.trim()
@@ -168,11 +179,15 @@ private fun badgeText(engine: String?, fallbackFrom: String?): String {
 @Composable
 private fun Bubble(m: MessageEntity) {
     val user = m.role == Role.USER.name
-    BubbleBox(user = user, text = m.content, badge = if (user) null else badgeText(m.engine, m.fallbackFrom), error = m.isError)
+    val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
+    BubbleBox(
+        user = user, text = m.content, badge = if (user) null else badgeText(m.engine, m.fallbackFrom), error = m.isError,
+        halo = haloFor(engine, m.fallbackFrom != null, m.isError),
+    )
 }
 
 @Composable
-private fun BubbleBox(user: Boolean, text: String, badge: String?, error: Boolean = false) {
+private fun BubbleBox(user: Boolean, text: String, badge: String?, error: Boolean = false, halo: Halo = Halo.AMBER) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         Text(
@@ -180,11 +195,12 @@ private fun BubbleBox(user: Boolean, text: String, badge: String?, error: Boolea
             modifier = Modifier
                 .widthIn(max = 320.dp)
                 .background(
-                    when { error -> colors.errorContainer; user -> colors.primaryContainer; else -> colors.surfaceVariant },
-                    RoundedCornerShape(12.dp),
+                    when { error -> colors.errorContainer; user -> colors.primaryContainer; else -> colors.surfaceContainerHigh },
+                    BubbleShape,
                 )
-                .padding(10.dp),
+                .bevel()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         )
-        badge?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 6.dp, top = 2.dp)) }
+        badge?.let { EngineChip(it, halo) }
     }
 }

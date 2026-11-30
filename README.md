@@ -105,3 +105,14 @@ GitHub Actions tags (`checkout@v4`, `setup-java@v4`, `gradle/actions/setup-gradl
 
 - `:core` (router, OWUI client, tool schemas): compiled and all **18 unit tests pass** locally with Gradle 9.9.3 and JDK 21.
 - `:app` (Android): **not compiled locally**. The build sandbox had no Android SDK, and installing one needed a license acceptance that was not given. The first real compile happens in CI. API names were checked against the published AARs with `javap`, but whether everything compiles together, and how it behaves on a device, are unverified. See "Unverified" in [docs/DESIGN.md](docs/DESIGN.md#unverified).
+
+## Design tokens and fonts
+
+The theme follows Chi's "Obsidian GamePad & Plaza Hub" tokens v1.1.0 ([docs/design-tokens.json](docs/design-tokens.json)). Dark mode uses Obsidian, light mode uses Plaza Hub, and **Settings > Theme** can force either one. The code is in `app/src/main/kotlin/dev/lattice/edge/ui/theme/`.
+
+| Font | File | Source | SHA-256 |
+|---|---|---|---|
+| Plus Jakarta Sans (variable, wght 200–800) | `res/font/plus_jakarta_sans.ttf` | `google/fonts` main, `ofl/plusjakartasans/PlusJakartaSans[wght].ttf` | `89b3fb38aa0d275d7a731d0d817a4f1622b316b4d7fbdedcf02ee9099ff68bc8` |
+| JetBrains Mono (variable, wght 100–800) | `res/font/jetbrains_mono.ttf` | `google/fonts` main, `ofl/jetbrainsmono/JetBrainsMono[wght].ttf` | `48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda` |
+
+Both fonts are under the SIL Open Font License 1.1. The license files are in `app/src/main/assets/licenses/`. Each font's weight axis stops at 800, so the token weight "black" (900) renders at 800.

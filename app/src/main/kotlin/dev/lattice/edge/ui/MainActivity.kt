@@ -5,7 +5,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.graph
+import dev.lattice.edge.ui.theme.LatticeTheme
 import dev.lattice.edge.service.AssistantService
 import kotlinx.coroutines.launch
 
@@ -14,7 +18,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleStartExtra(intent)
-        setContent { LatticeTheme { AppRoot(graph) } }
+        setContent {
+            val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
+            LatticeTheme(s.themeMode) { AppRoot(graph) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

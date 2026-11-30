@@ -42,6 +42,7 @@ import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.Backend
 import dev.lattice.edge.data.SecretKey
+import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
 import kotlinx.coroutines.launch
 
@@ -165,6 +166,15 @@ fun SettingsScreen(graph: AppGraph) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("On-device tools enabled", Modifier.weight(1f))
             Switch(settings.toolsEnabled, { v -> scope.launch { graph.settings.setToolsEnabled(v) } })
+        }
+
+        HorizontalDivider()
+        Section("Theme")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ThemeMode.entries.forEach { m ->
+                RadioButton(selected = settings.themeMode == m, onClick = { scope.launch { graph.settings.setThemeMode(m) } })
+                Text(when (m) { ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza" })
+            }
         }
 
         HorizontalDivider()

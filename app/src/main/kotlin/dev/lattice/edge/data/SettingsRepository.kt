@@ -16,6 +16,9 @@ private val Context.settingsStore by preferencesDataStore(name = "settings")
 
 enum class Backend { CPU, GPU, NPU }
 
+/** System = follow dark mode; Obsidian = dark tokens; Plaza = light tokens. */
+enum class ThemeMode { SYSTEM, OBSIDIAN, PLAZA }
+
 /** Non-secret settings. Secrets live in [SecretStore]. */
 data class AppSettings(
     val owuiBaseUrl: String = DEFAULT_OWUI_BASE_URL,
@@ -28,6 +31,7 @@ data class AppSettings(
     val modelUrl: String = "",
     val serviceEnabled: Boolean = false,
     val choice: ModelChoice = ModelChoice.Auto,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
 ) {
     companion object {
         /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
@@ -46,6 +50,7 @@ class SettingsRepository(private val ctx: Context) {
         val modelUrl = stringPreferencesKey("model_url")
         val service = booleanPreferencesKey("service_enabled")
         val choice = stringPreferencesKey("model_choice")
+        val theme = stringPreferencesKey("theme_mode")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -64,6 +69,7 @@ class SettingsRepository(private val ctx: Context) {
             modelUrl = this[K.modelUrl] ?: d.modelUrl,
             serviceEnabled = this[K.service] ?: d.serviceEnabled,
             choice = ModelChoice.decode(this[K.choice]),
+            themeMode = this[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.themeMode,
         )
     }
 
@@ -74,6 +80,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
     suspend fun setBackend(v: Backend) = ctx.settingsStore.edit { it[K.backend] = v.name }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
+    suspend fun setThemeMode(v: ThemeMode) = ctx.settingsStore.edit { it[K.theme] = v.name }
     suspend fun setServiceEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.service] = v }
     suspend fun setChoice(v: ModelChoice) = ctx.settingsStore.edit {
         it[K.choice] = v.encode()

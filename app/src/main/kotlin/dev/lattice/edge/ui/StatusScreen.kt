@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.service.AssistantService
+import dev.lattice.edge.ui.theme.Halo
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -76,13 +77,15 @@ fun StatusScreen(graph: AppGraph) {
                 }
             })
         }
-        Text(if (running) "Running (notification + Quick Settings tile)" else "Stopped")
+        EngineChip(if (running) "service: running" else "service: standby", if (running) Halo.EMERALD else Halo.AMBER)
 
         HorizontalDivider()
         Text("Engines", style = MaterialTheme.typography.titleMedium)
         EngineId.entries.forEach { e ->
             val ok = engines[e]
-            Text("${e.label}: " + when (ok) { null -> "checking..."; true -> "available"; false -> "unavailable" })
+            val state = when (ok) { null -> "checking"; true -> "available"; false -> "unavailable" }
+            val halo = when (ok) { null -> Halo.AMBER; false -> Halo.CORAL; true -> if (e.local) Halo.EMERALD else Halo.CYAN }
+            EngineChip("${e.label}: $state", halo)
         }
         Text("Gemma engine: $gemmaState", style = MaterialTheme.typography.bodySmall)
         Text("Network: " + if (graph.network.isOnline()) "online" else "offline", style = MaterialTheme.typography.bodySmall)
