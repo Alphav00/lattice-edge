@@ -19,6 +19,7 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
+import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -129,6 +130,8 @@ class ChatRepository(
         }
         var reply = StreamingReply()
         var error: String? = null
+        var cancelled = false
+        var stored = StoredReply.of("", null)
         _streaming.value = reply
         try {
             router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session)))).collect { ev ->
@@ -150,29 +153,30 @@ class ChatRepository(
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             error = "Cancelled"
+            cancelled = true
             throw e
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName
         } finally {
             withContext(NonCancellable) {
-                val failed = reply.text.isBlank()
+                stored = StoredReply.of(reply.text, error, cancelled)
                 dao.insert(
                     MessageEntity(
                         role = Role.ASSISTANT.name,
-                        content = if (failed) "[error] ${error ?: "no reply"}" else reply.text,
+                        content = stored.content,
                         engine = reply.engine?.name,
                         fallbackFrom = reply.fallbackFrom?.name,
                         routeReason = listOfNotNull(
                             reply.reason, reply.switchReason?.let { SWITCH_PREFIX + it }, reply.toolNote?.let { "tools: $it" },
                         ).joinToString("; "),
-                        isError = failed,
+                        isError = stored.isError,
                         sessionId = session,
                     ),
                 )
                 _streaming.value = null
             }
         }
-        reply.text.ifBlank { "[error] ${error ?: "no reply"}" }
+        stored.content
     }
 
     private companion object { const val HISTORY_LIMIT = 40 }
