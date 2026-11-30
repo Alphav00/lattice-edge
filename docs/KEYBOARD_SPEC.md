@@ -73,7 +73,7 @@ flowchart LR
 | `LatticeImeService` | `:app` | Extends `InputMethodService`. Creates the Compose view in `onCreateInputView()`, re-evaluates the gate in `onStartInputView(EditorInfo, restarting)` [DOC]. Returns `false` from `onEvaluateFullscreenMode()` so the extract UI never shows. |
 | `ImeLifecycleOwner` | `:app` | Implements `LifecycleOwner`, `SavedStateRegistryOwner`, `ViewModelStoreOwner`. Set on `window.window.decorView` via `setViewTreeLifecycleOwner` / `setViewTreeSavedStateRegistryOwner` / `setViewTreeViewModelStoreOwner` before the `ComposeView` attaches. Lifecycle: `onCreate` → CREATED; `onStartInputView` → RESUMED; `onFinishInputView` → STARTED (Compose state kept; per-field data still cleared per 3.4/7); `onWindowHidden` → CREATED; `onDestroy` → DESTROYED and clear store. **UNVERIFIED U2.** |
 | `SensitivityGate` | `:core` (pure) | `classify(inputType: Int, imeOptions: Int): Sensitivity` → `SENSITIVE` / `NORMAL`. Pure function, unit-tested. |
-| `FieldReader` | `:app` | Reads context via `EditorInfo.getInitialSelectedText` / `getInitialTextBeforeCursor` first (no IPC, API 30+), then `getSelectedText`, `getTextBeforeCursor(n)`, `getExtractedText` [DOC]. Treats every null or short result as partial (section 6). |
+| `FieldReader` | `:app` | Reads context via `EditorInfo.getInitialSelectedText` / `getInitialTextBeforeCursor` first (no IPC, API 30+), then `getSelectedText`, `getTextBeforeCursor(n)`, `getTextAfterCursor(n)`, `getExtractedText` [DOC]. A null read, or a read that does not reach the scope boundary (sentence end/start or field edge), refuses the run (7, F1/F2). |
 | `PromptBuilder` | `:core` (pure) | Composes system prompt from the active macros (fixed order, section 3.3) plus an optional saved prompt, plus the field text. Deterministic: same inputs give byte-identical output. |
 | `ImeRouterPolicy` | `:core` | Builds a `RouteRequest` with `toolsEnabled = false` and `private = !cloudRule.allows(pkg, action)`, so the existing Router rule 1 (Private → local only) enforces the cloud gate. No Router change needed. |
 | `DiffEngine` | `:core` (pure) | Word-level diff (Myers on tokens) → list of `Equal / Delete / Insert` spans. |
@@ -134,12 +134,13 @@ VERIFY_COVE   SYNTHESIZE   THINK_THEN_LOCK
 - Docked above QWERTY. Header: engine badge (`via Gemma 4 E2B`, fallback marked as F4), candidate counter `n/3`, cloud glyph when OWUI is used.
 - Shows original vs candidate as one merged text: deleted words struck through on `error` at 24% alpha; inserted words on a `tertiary` highlight with `on-tertiary` text. Streams in as tokens arrive; Apply is disabled until `ChatEvent.Done`.
 - Buttons: **Apply**, **Cycle**, **Save Prompt**, **Cancel** (X).
-  - At read time, `FieldReader` records a `SourceRange`: absolute `start`/`end` offsets, seeded from `EditorInfo.initialSelStart/initialSelEnd` (-1 means not known [DOC]) and updated by `onUpdateSelection`; for before-cursor text, `start = selStart - text.length`. If offsets are unknown (-1, none received) and `getExtractedText` is null or its `startOffset` cannot place the range (U11), Apply is refused ("Can't locate text in this field") unless a re-read at the computed offsets returns the exact source text; the exact source text, and the `EditorInfo` identity (`packageName` + `fieldId`).
+  - At read time, `FieldReader` records a `SourceRange`: absolute `start`/`end` offsets, seeded from `EditorInfo.initialSelStart/initialSelEnd` (-1 means not known [DOC]) and updated by `onUpdateSelection`; for before-cursor text, `start = selStart - text.length`. It also records the exact source text and the `EditorInfo` identity (`packageName` + `fieldId`).
   - Apply: inside one `beginBatchEdit()`/`endBatchEdit()`: re-read the range at the recorded offsets; if offsets, text or EditorInfo identity differ, refuse with "Text changed, rerun". Otherwise `setSelection(start, end)` then `commitText(candidate, 1)`. `beginBatchEdit` only asks the editor to defer state updates [DOC]; it does **not** lock the host, so the guard is best-effort and a host edit racing the batch is possible.
   - Cycle: reruns the same prompt; keeps up to 3 candidates; swipe between them. Cycle invalidates any outstanding `DiffApproval`.
   - Apply and Save Prompt always act on the **visible** candidate.
   - Save Prompt: saves the prompt that produced the visible candidate to Room (view 1).
-- Undo: after Apply, an Undo chip restores the original. Undo re-reads `[start, start + candidate.length)`, requires it to equal the applied candidate and the EditorInfo identity to match, then uses the same `setSelection`+`commitText` batch; otherwise refused. Undo state is cleared on `onFinishInputView` and `onStartInputView`.
+  - If `start`/`end` cannot be fixed from `initialSel*`, `onUpdateSelection` or `ExtractedText.startOffset`, Apply is refused. No other path.
+- Undo: after Apply, an Undo chip restores the original. Undo requires the single-use `UndoApproval` minted by the Apply handler (4.4); it re-reads `[start, start + candidate.length)`, requires it to equal the applied candidate and the EditorInfo identity to match, then uses the same `setSelection`+`commitText` batch; otherwise refused. Undo state is cleared on `onFinishInputView` and `onStartInputView`.
 
 ### 3.5 View 4: Tone & Length
 - Scope pills: **Current Sentence** | **Selection** (Selection disabled when none).
@@ -150,7 +151,7 @@ VERIFY_COVE   SYNTHESIZE   THINK_THEN_LOCK
 ### 3.6 View 5: Translate + Rewrite
 - Header: language pair (source → target) with a swap button and a tone chip (reuses the Tone dial values).
 - Two-pane preview: source scope on top, streamed candidate below.
-- Buttons: **Preview Diff** (opens 3.4), **To Buffer** (3.7), **Apply**. Apply here is the same `FieldWriter` + `DiffApproval` gate (4.4): it is enabled only after the word diff for the visible candidate has been shown in this view, and it mints the approval exactly as 3.4 does.
+- Buttons: **Preview Diff** (opens 3.4; the only way to write) and **To Buffer** (3.7). View 5 has no Apply of its own.
 - Translation runs on the same local-first routing (4.2/4.3); no separate translate API.
 
 ### 3.7 View 6: Buffer & Engine/Cloud
@@ -160,7 +161,7 @@ VERIFY_COVE   SYNTHESIZE   THINK_THEN_LOCK
 
 ### 3.8 Custom macros and import/export (v1)
 - Custom macros: create/edit/delete user macros (name + fragment) in the app Settings or view 2's edit sheet. Built-in 12 are read-only; a user macro is added after them in grid order (extra page).
-- Import/export of saved prompts and custom macros as JSON or YAML via SAF, user-initiated only. Import validates schema, shows a summary, and never sets `allowCloud = true` or creates cloud rules (imported items arrive default-deny).
+- Import/export of saved prompts and custom macros as JSON or YAML via SAF, user-initiated only. Import validates a strict schema: unknown keys are rejected; any `cloud_rules` or `never_ai_packages` content rejects the whole file; caps: file ≤ 256 KB, ≤ 500 saved prompts, ≤ 100 custom macros, prompt body ≤ 8,000 chars, macro fragment ≤ 2,000 chars, title/name ≤ 80 chars. Shows a summary before writing; never sets `allowCloud = true` (imported items arrive default-deny). Any custom macro create/edit/delete/import bumps `macroSetVersion`; each user macro's `sourceHash` is shown in the preview footer like built-ins.
 
 ## 4. Routing and privacy gates
 
@@ -204,7 +205,7 @@ Cloud sends show a cloud glyph on the diff header before streaming, so the user 
 ### 4.4 Gate 3: Apply
 Two writers, no shared code path:
 - `KeyWriter`: single key events from QWERTY only (one char `commitText`, backspace, enter). Not reachable from AI, diff or library packages.
-- `FieldWriter`: range replace for Apply/Undo only. `apply()` requires a `DiffApproval` minted only by the Apply handler, bound to candidate SHA-256 + `SourceRange` + EditorInfo identity, single-use; Cycle, a new candidate, or `onStartInput*` invalidates it.
+- `FieldWriter`: range replace for Apply/Undo only. `apply()` requires a `DiffApproval` minted only by the Apply handler, bound to candidate SHA-256 + `SourceRange` + EditorInfo identity, single-use; Cycle, a new candidate, or `onStartInput*` invalidates it. On a successful Apply the handler mints a single-use `UndoApproval` bound to the applied candidate hash + the written range + EditorInfo identity; `undo()` requires it and it is cleared on `onFinishInputView`/`onStartInputView`.
 - Enforced by an ArchUnit (or custom lint) rule: classes in `ime.ai`, `ime.diff`, `ime.library` must not depend on `KeyWriter` or `InputConnection`; only `FieldWriter` may call range-write methods.
 
 ## 5. Data model (Room, database `lattice_ime.db`, separate from chat DB)
@@ -234,8 +235,8 @@ Two writers, no shared code path:
 
 | # | Failure | Detection | Behaviour |
 |---|---|---|---|
-| F1 | `getTextBeforeCursor` / `getSelectedText` / `getExtractedText` return null (dead connection or >~2 s) [DOC] | null result | Toast "Can't read this field"; no AI run. Never fall back to guessing. |
-| F2 | Fewer characters than asked [DOC] | length < requested and not at start | Mark context PARTIAL; diff header says "Partial text (N chars)". Apply only replaces the range actually read. |
+| F1 | `getTextBeforeCursor` / `getTextAfterCursor` / `getSelectedText` / `getExtractedText` return null (dead connection or >~2 s) [DOC] | null result | Toast "Can't read this field"; no AI run. Never fall back to guessing. |
+| F2 | Fewer characters than asked [DOC] | length < requested and not at start | If the returned text does not reach the scope boundary, refuse the run ("Can't read the full sentence"). No partial runs. |
 | F3 | Field changed between read and Apply | re-read mismatch | Apply refused, "Text changed, rerun". |
 | F4 | Nano `BACKGROUND_USE_BLOCKED` | ErrorCode | Fall to Gemma; badge shows fallback. |
 | F5 | Nano `BUSY` / quota | ErrorCode | BUSY: backoff then Gemma. Quota: Nano off for the rest of this IME session, probed again next session (4.2, U10). |
@@ -259,7 +260,8 @@ Two writers, no shared code path:
 | `PromptBuilderTest.placeholder_and_append` | `{{text}}` replaced; without it, text appended once. |
 | `DiffEngineTest` | ≥10 named fixture pairs in `core/src/test/resources/diff/` (empty→text, text→empty, identical, single word swap, insert at start/end, punctuation-only, whitespace runs, Unicode/emoji, repeated words, 4000-char paragraph) → expected span lists; plus one property test: for random pairs, applying spans to original reproduces candidate exactly. |
 | `FieldWriterTest.no_write_without_approval` | `apply` not callable without `DiffApproval`; approval refused when reused, after Cycle, or with mismatched hash/range/EditorInfo; fake connection records zero writes on Cancel/Cycle. |
-| `ApplyGuardTest` | Fake connection: changed offsets or text → refused, zero writes; match → exactly `setSelection`+`commitText` inside one batch. Undo refused when range ≠ applied candidate or EditorInfo differs. |
+| `ApplyGuardTest` | Fake connection: changed offsets or text → refused, zero writes; match → exactly `setSelection`+`commitText` inside one batch. Undo refused when range ≠ applied candidate, EditorInfo differs, or `UndoApproval` missing/reused. Offsets unresolvable (initialSel* = -1, no `onUpdateSelection`, `getExtractedText` null) → Apply refused, zero writes. |
+| `ImportValidatorTest` | Fixtures: unknown key, `cloud_rules` or `never_ai_packages` present, `allowCloud: true`, oversize file, too many items, schema-invalid YAML/JSON → each rejected (or `allowCloud` forced false) with zero DB writes; valid fixture imports with hashes stored. |
 | `ArchRulesTest` | ArchUnit rule from 4.4 passes; a deliberate violation fixture fails it. |
 
 ### 8.2 Instrumented / on-device (Pixel 10)
@@ -276,10 +278,10 @@ Two writers, no shared code path:
 | K9 Macro preview | Toggle AUDIT then DECONSTRUCT; then reverse order. | Preview text identical both times; hash footer identical. |
 | K10 BUFFER_ONLY | Run with BUFFER_ONLY. | Apply button absent; buffer chip present; system clipboard unchanged. |
 | K11 Fallback badge | Force Nano error (debug flag). | Badge reads `via Gemma 4 E2B (fallback from Gemini Nano)`. |
-| K13 Drawer | Pull drag pill up in Messages, cycle all six views. | Host field remains visible (its bounds not covered in a screenshot); one drawer at a time. |
+| K13 Drawer | Pull drag pill up in Messages, cycle all six views. | Focused field's on-screen bounds do not intersect the IME window bounds (both read via UiAutomator) in every view; one drawer at a time. |
 | K14 Scope rule | No selection, cursor mid-paragraph of 3 sentences, tap Tighten. | Diff source equals exactly the current sentence. |
 | K15 Tone/Length determinism | Same dial picks twice. | Preview prompt hash identical. |
-| K16 Translate gate | View 5, tap Apply before diff shown. | Apply disabled; after diff shown, Apply writes via FieldWriter only. |
+| K16 Translate gate | View 5: run, then look for Apply. | View 5 has no Apply button; Preview Diff opens the diff deck (3.4), and only its Apply writes (FieldWriter + DiffApproval). |
 | K17 Import default-deny | Import a YAML with `allowCloud: true`. | Imported prompt has `allowCloud = false`; `cloud_rules` unchanged. |
 | K18 Per-package view | Open view 2 in Messages, switch to Gmail, back. | Messages reopens view 2; password field still plain QWERTY. |
 | K12 Theme | System dark then light; screenshot at 1080×2424. Sample named points: keyboard background (20, height−40), first key cap centre, macro tile "on" centre, diff insert span centre. | Each sample equals the token's exact ARGB from `design-tokens.json` (`surface-container-lowest`, `surface-container-high`, `primary`, `tertiary`) or ΔE2000 ≤ 2 where alpha blending applies. Coordinates fixed in the test file. |
