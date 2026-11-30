@@ -69,6 +69,9 @@ class StoredReplyTest {
         assertTrue(s.isError)
         assertEquals("The capital of\n\n[stopped]", s.content)
         assertEquals("[error] Cancelled", ReplyTracker().finish(cancelled = true).content)
+        // A cancel that lands after the reply finished leaves it a normal row.
+        t.on(RouterEvent.Event(EngineId.NANO, ChatEvent.Done))
+        assertEquals(StoredReply("The capital of", null), t.finish(cancelled = true))
     }
 
     /** The notification shows a shortened reply; the error must survive the cut. */
@@ -78,5 +81,6 @@ class StoredReplyTest {
         assertTrue(p.length <= 1_500)
         assertTrue(p, p.endsWith("\n\n[error] connection reset"))
         assertEquals("short", StoredReply("short", null).preview(1_500))
+        assertEquals(20, StoredReply("x".repeat(50), "[error] " + "y".repeat(40)).preview(20).length)
     }
 }

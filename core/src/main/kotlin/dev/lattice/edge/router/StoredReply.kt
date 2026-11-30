@@ -21,7 +21,7 @@ data class StoredReply(val text: String, val note: String?) {
     /** [content] shortened to about [max] characters, always keeping the note visible. */
     fun preview(max: Int): String = when {
         content.length <= max || note == null -> content.take(max)
-        text.isBlank() -> note.take(max)
+        text.isBlank() || note.length + 3 >= max -> note.take(max)
         else -> text.trimEnd().take((max - note.length - 3).coerceAtLeast(0)) + "…\n\n" + note
     }
 }
@@ -34,6 +34,7 @@ class ReplyTracker {
     var text: String = ""
         private set
     private var error: String? = null
+    private var done = false
 
     fun on(ev: RouterEvent) {
         when (ev) {
@@ -42,6 +43,7 @@ class ReplyTracker {
             is RouterEvent.Event -> when (val e = ev.event) {
                 is ChatEvent.Token -> text += e.text
                 is ChatEvent.Error -> error = e.message
+                ChatEvent.Done -> done = true
                 else -> Unit
             }
         }
@@ -55,7 +57,7 @@ class ReplyTracker {
     fun finish(thrown: String? = null, cancelled: Boolean = false): StoredReply {
         val err = error ?: thrown
         return when {
-            cancelled -> StoredReply(text, if (text.isBlank()) "[error] Cancelled" else "[stopped]")
+            cancelled && !done -> StoredReply(text, if (text.isBlank()) "[error] Cancelled" else "[stopped]")
             err != null -> StoredReply(text, "[error] $err")
             text.isBlank() -> StoredReply(text, "[error] no reply")
             else -> StoredReply(text, null)
