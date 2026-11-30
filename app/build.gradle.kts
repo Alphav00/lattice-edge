@@ -6,7 +6,13 @@ plugins {
 
 android {
     namespace = "dev.lattice.edge"
-    compileSdk = 37
+    // Minor-API form (AGP 8.13+): AndroidX Compose 1.13 requires compiling against 37.1 or later.
+    // DSL: https://developer.android.com/about/versions/16/qpr2/setup-sdk
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "dev.lattice.edge"
@@ -45,6 +51,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    implementation(libs.glance.appwidget)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

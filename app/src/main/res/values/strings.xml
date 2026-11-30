@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Lattice Edge</string>
     <string name="tile_label">Lattice Edge</string>
+    <string name="widget_description">Assistant status and an Ask button</string>
 </resources>

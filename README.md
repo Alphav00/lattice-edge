@@ -5,6 +5,7 @@ Always-on personal AI for one person on a Google Pixel 10. It answers from on-de
 - **On-device:** Gemini Nano (ML Kit GenAI Prompt API, via AICore) and Gemma 4 E2B (LiteRT-LM, with native tool calling).
 - **Remote:** OWUI through Cloudflare Tunnel, protected by Cloudflare Access with a service token.
 - **Tools:** `get_time`, `battery_status`, `set_timer`, `open_url`, `remember`, `recall`. They run on the phone for both Gemma and OWUI models. Tools with side effects (`set_timer`, `open_url`, `remember`) need an in-app confirmation first.
+- **Home-screen widget:** a Glance widget that shows whether the assistant is on, with an **Ask** button that opens Chat.
 - **Always-on:** a `specialUse` foreground service keeps Gemma loaded. Its notification has an inline reply box, there is a Quick Settings tile, and the service restarts after reboot.
 
 Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks).
@@ -95,7 +96,8 @@ CI (`.github/workflows/android.yml`) runs tests and `assembleDebug` on every pus
 | Tink Android | 1.24.0 | Maven Central; `AndroidKeysetManager` API checked with `javap` |
 | OkHttp / mockwebserver3 | 5.5.1 | Maven Central |
 | kotlinx-serialization-json 1.13.0 · coroutines 1.11.0 · JUnit 4.13.2 | | Maven Central |
-| compileSdk / targetSdk | 37 | SDK repository `platforms;android-37.x` is on the stable channel |
+| compileSdk / targetSdk | 37.2 (`release(37) { minorApiLevel = 2 }`) / 37 | SDK repository `android-37.2` is on the stable channel. Compose 1.13 requires compiling against 37.1 or later. DSL from [Set up the Android 16 QPR2 SDK](https://developer.android.com/about/versions/16/qpr2/setup-sdk) |
+| Glance AppWidget | 1.2.0 | Google Maven, newest stable; API checked with `javap` |
 
 GitHub Actions tags (`checkout@v4`, `setup-java@v4`, `gradle/actions/setup-gradle@v4`, `upload-artifact@v4`) are long-lived major tags. Their latest releases could not be checked here because the GitHub API was not reachable from the build sandbox.
 

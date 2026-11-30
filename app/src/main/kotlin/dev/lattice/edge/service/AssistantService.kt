@@ -10,6 +10,7 @@ import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.lattice.edge.graph
+import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +36,7 @@ class AssistantService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         _running.value = true
+        graph.appScope.launch { LatticeWidget.refresh(this@AssistantService) }
         scope.launch { graph.gemma.warmUp() }
     }
 
@@ -64,6 +66,8 @@ class AssistantService : Service() {
 
     override fun onDestroy() {
         _running.value = false
+        val app = applicationContext
+        graph.appScope.launch { LatticeWidget.refresh(app) }
         scope.cancel()
         super.onDestroy()
     }
