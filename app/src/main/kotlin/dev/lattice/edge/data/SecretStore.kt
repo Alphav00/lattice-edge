@@ -1,0 +1,69 @@
+package dev.lattice.edge.data
+
+import android.content.Context
+import android.util.Base64
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.google.crypto.tink.Aead
+import com.google.crypto.tink.KeyTemplates
+import com.google.crypto.tink.RegistryConfiguration
+import com.google.crypto.tink.aead.AeadConfig
+import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+private val Context.secretStore by preferencesDataStore(name = "secrets")
+
+enum class SecretKey { CF_CLIENT_ID, CF_CLIENT_SECRET, OWUI_API_KEY }
+
+/**
+ * Secrets in a Preferences DataStore, each value sealed with Tink AES256-GCM.
+ * The Tink keyset is itself wrapped by an Android Keystore master key, so the ciphertext
+ * on disk is useless without this device's Keystore. Values are never logged.
+ */
+class SecretStore(private val ctx: Context) {
+
+    private val aead: Aead by lazy {
+        AeadConfig.register()
+        AndroidKeysetManager.Builder()
+            .withSharedPref(ctx, KEYSET_NAME, KEYSET_PREFS)
+            .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
+            .withMasterKeyUri(MASTER_KEY_URI)
+            .build()
+            .keysetHandle
+            .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+    }
+
+    /** Which secrets are currently saved (names only, for the Settings UI). */
+    val saved: Flow<Set<SecretKey>> = ctx.secretStore.data.map { prefs ->
+        SecretKey.entries.filter { !prefs[stringPreferencesKey(it.name)].isNullOrEmpty() }.toSet()
+    }
+
+    suspend fun put(key: SecretKey, value: String) = withContext(Dispatchers.IO) {
+        val ct = aead.encrypt(value.toByteArray(Charsets.UTF_8), key.name.toByteArray(Charsets.UTF_8))
+        val encoded = Base64.encodeToString(ct, Base64.NO_WRAP)
+        ctx.secretStore.edit { it[stringPreferencesKey(key.name)] = encoded }
+    }
+
+    suspend fun clear(key: SecretKey) {
+        ctx.secretStore.edit { it.remove(stringPreferencesKey(key.name)) }
+    }
+
+    /** Returns "" when missing or undecryptable (e.g. Keystore key lost after a restore). */
+    suspend fun get(key: SecretKey): String = withContext(Dispatchers.IO) {
+        val encoded = ctx.secretStore.data.first()[stringPreferencesKey(key.name)] ?: return@withContext ""
+        runCatching {
+            String(aead.decrypt(Base64.decode(encoded, Base64.NO_WRAP), key.name.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
+        }.getOrDefault("")
+    }
+
+    private companion object {
+        const val KEYSET_NAME = "lattice_edge_keyset"
+        const val KEYSET_PREFS = "lattice_edge_keyset_prefs"
+        const val MASTER_KEY_URI = "android-keystore://lattice_edge_master_key"
+    }
+}

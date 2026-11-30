@@ -1,0 +1,38 @@
+# lattice-edge · Research brief (2026-11-30)
+
+Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agents.
+
+## 1. On-device: Gemini Nano via ML Kit GenAI Prompt API (AICore)
+- ML Kit GenAI APIs run Gemini Nano through AICore, an Android system service for on-device GenAI. Features include Prompt (custom text or multimodal prompts). — https://developers.google.com/ml-kit/genai
+- Prompt API "currently performs best on the Pixel 10 device series, which runs the latest version of Gemini Nano (nano-v3)". — https://android-developers.googleblog.com/2025/10/ml-kit-genai-prompt-api-alpha-release.html
+- Dependency `com.google.mlkit:genai-prompt`; `GenerativeModel`, `GenerateContentRequest` (multi-turn via `List<Content>`, USER/MODEL roles). API is **beta**, no SLA; may break. Background-service use and token limits are **not documented** (unverified). — https://developers.google.com/ml-kit/genai/prompt/android
+- Pixel 10 family is on the GenAI supported-device list. — https://developers.google.com/ml-kit/genai
+
+## 2. On-device: Gemma via LiteRT-LM (Google AI Edge)
+- LiteRT-LM is the production orchestration layer for LLMs on LiteRT; CPU/GPU/NPU; function calling with constrained decoding; Gemma, Llama, Phi-4, Qwen. Featured Gemma-4-E2B, 2.58 GB. — https://developers.google.com/edge/litert-lm/overview
+- Android dep `com.google.ai.edge.litertlm:litertlm-android` (docs use `latest.release`). `Engine(EngineConfig(modelPath, backend = Backend.GPU()))`, `engine.initialize()` (up to ~10 s, off main thread), `createConversation(ConversationConfig(tools = …))`, `sendMessageAsync(...)` Flow. Tools: `ToolSet` + `@Tool`/`@ToolParam`; automatic tool calling by default. GPU needs `<uses-native-library>` libvndksupport.so + libOpenCL.so. — https://developers.google.com/edge/litert-lm/android
+- Gemma 4 "can be run as system-service via Android AICore" for more performance. — https://developers.googleblog.com/en/blazing-fast-on-device-genai-with-litert-lm/
+
+## 3. Remote: Open WebUI over Cloudflare Tunnel + Access
+- Service token auth: send `CF-Access-Client-Id` and `CF-Access-Client-Secret` on every request; app needs a Service Auth (non_identity) policy. — https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/
+- Both old and new (2026-08) secret formats use the same headers. — https://developers.cloudflare.com/changelog/post/2026-08-26-service-token-secret-format/
+- OWUI OpenAI-compatible: `GET /api/models`, `POST /api/chat/completions` with `Authorization: Bearer <OWUI API key>` (OWUI docs; verified live for /api/models below).
+
+## 4. Always-on on Android 15+
+- `dataSync`/`mediaProcessing` FGS limited to 6 h per 24 h when backgrounded; `onTimeout` then stop. → use `specialUse` with a declared subtype. — https://developer.android.com/develop/background-work/services/fgs/timeout
+- Android 15 forbids starting some FGS types (camera, mediaPlayback, mediaProjection, phoneCall, …) from BOOT_COMPLETED. — https://developer.android.com/about/versions/15/changes/foreground-service-types · `specialUse` from boot: **unverified**, test on device.
+
+## 5. Live environment (verified 2026-11-30, not assumed)
+| Item | Result |
+|---|---|
+| Public host | `webui.pathofphi.com` → 302 to `phi-agents.cloudflareaccess.com` (Access enforced) |
+| Access app | "Open WebUI (webui.pathofphi.com)", session 24h; policies: Allow Chi (email) + non_identity service-token policy (4 tokens) |
+| Tunnel | `cloudflared.service` (tunnel "mcp", token mode) on bld-golden |
+| OWUI | v0.13.5, loopback 127.0.0.1:23002, `/health` 200, `/api/models` → 27 models incl. workspace agents |
+| Build host | Windows bld: JDK 17, no Android SDK → build in GitHub Actions |
+| Pending (needs Chi) | mint `lattice-edge-pixel` service token → Golden Keys → add to non_identity policy |
+
+## Open risks
+- ML Kit Prompt API is beta; background/limits undocumented.
+- Gemma 4 E2B 2.58 GB download + RAM pressure alongside Nano.
+- GitHub via Lattice MCP timing out (push path).

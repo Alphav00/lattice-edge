@@ -1,0 +1,277 @@
+package dev.lattice.edge.engine
+
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.tools.ToolRunner
+import dev.lattice.edge.tools.toOpenAiTool
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/** Everything needed to reach Open WebUI through Cloudflare Access. Never log instances. */
+class OwuiConfig(
+    val baseUrl: String,
+    val cfClientId: String,
+    val cfClientSecret: String,
+    val apiKey: String,
+    val model: String,
+) {
+    val complete: Boolean
+        get() = baseUrl.startsWith("https://") && cfClientId.isNotBlank() &&
+            cfClientSecret.isNotBlank() && apiKey.isNotBlank()
+
+    /** Redacted on purpose so secrets never reach logs or crash reports. */
+    override fun toString(): String = "OwuiConfig(baseUrl=$baseUrl, model=$model, secrets=<redacted>)"
+}
+
+data class OwuiModel(val id: String, val name: String)
+
+data class ConnectionResult(
+    val httpCode: Int?,
+    val message: String,
+    val ok: Boolean = httpCode in 200..299,
+)
+
+/**
+ * Open WebUI OpenAI-compatible client: `GET {base}/api/models`, `POST {base}/api/chat/completions`
+ * (stream=true, SSE). Every request carries the Cloudflare Access service-token headers and the
+ * OWUI bearer key. Tool calls returned by the model are executed on-device through [toolRunner].
+ */
+class OwuiEngine(
+    private val configProvider: suspend () -> OwuiConfig?,
+    private val toolRunner: ToolRunner?,
+    private val client: OkHttpClient = defaultClient(),
+    private val healthTtlMs: Long = 30_000,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : ChatEngine {
+
+    override val id: EngineId = EngineId.OWUI
+
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
+
+    @Volatile private var healthAt: Long = 0
+    @Volatile private var healthOk: Boolean = false
+
+    override suspend fun available(): Boolean {
+        val cfg = configProvider() ?: return false
+        if (!cfg.complete || cfg.model.isBlank()) return false
+        val now = clock()
+        if (healthAt != 0L && now - healthAt < healthTtlMs) return healthOk
+        healthOk = testConnection(cfg).ok
+        healthAt = now
+        return healthOk
+    }
+
+    /** Forget the cached health result (e.g. after settings change). */
+    fun invalidateHealth() { healthAt = 0 }
+
+    suspend fun testConnection(cfg: OwuiConfig? = null): ConnectionResult = withContext(Dispatchers.IO) {
+        val c = cfg ?: configProvider() ?: return@withContext ConnectionResult(null, "Not configured")
+        if (!c.complete) return@withContext ConnectionResult(null, "Fill in https URL, CF id, CF secret and OWUI key")
+        try {
+            client.newCall(request(c, "/api/models").get().build()).execute().use { r ->
+                if (isAccessRejection(r)) return@use ConnectionResult(r.code, ACCESS_REJECTED, ok = false)
+                val hint = when (r.code) {
+                    200 -> "OK"
+                    401 -> "OWUI rejected the API key"
+                    403 -> "Blocked by Cloudflare Access (check service token + Service Auth policy)"
+                    else -> r.message.ifBlank { "HTTP ${r.code}" }
+                }
+                ConnectionResult(r.code, hint)
+            }
+        } catch (e: Exception) {
+            ConnectionResult(null, e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
+        }
+    }
+
+    suspend fun listModels(): List<OwuiModel> = withContext(Dispatchers.IO) {
+        val cfg = configProvider()?.takeIf { it.complete } ?: return@withContext emptyList()
+        client.newCall(request(cfg, "/api/models").get().build()).execute().use { r ->
+            if (isAccessRejection(r)) error(ACCESS_REJECTED)
+            if (!r.isSuccessful) error("OWUI /api/models HTTP ${r.code}")
+            val root = json.parseToJsonElement(r.body.string())
+            val arr = (root as? JsonObject)?.get("data") as? JsonArray ?: (root as? JsonArray) ?: JsonArray(emptyList())
+            arr.mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                OwuiModel(id, o["name"]?.jsonPrimitive?.contentOrNull ?: id)
+            }
+        }
+    }
+
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+        val cfg = configProvider()
+        if (cfg == null || !cfg.complete || cfg.model.isBlank()) {
+            emit(ChatEvent.Error("Open WebUI is not configured")); return@flow
+        }
+        val messages = history.filter { it.role != Role.TOOL }.map { it.toWire() }.toMutableList()
+        val toolJson = tools.takeIf { it.isNotEmpty() && toolRunner != null }?.map { it.toOpenAiTool() }
+
+        repeat(MAX_TOOL_ROUNDS + 1) {
+            val body = json.encodeToString(WireRequest.serializer(), WireRequest(cfg.model, messages, true, toolJson))
+            val call = client.newCall(
+                request(cfg, "/api/chat/completions")
+                    .header("Accept", "text/event-stream")
+                    .post(body.toRequestBody(JSON_TYPE))
+                    .build(),
+            )
+            val calls = sortedMapOf<Int, ToolCallAcc>()
+            val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+            try {
+                call.execute().use { r ->
+                    if (isAccessRejection(r)) {
+                        emit(ChatEvent.Error(ACCESS_REJECTED)); return@flow
+                    }
+                    if (!r.isSuccessful) {
+                        emit(ChatEvent.Error("Open WebUI HTTP ${r.code}")); return@flow
+                    }
+                    val ctype = r.header("Content-Type").orEmpty()
+                    if (ctype.startsWith("application/json")) {
+                        // Server ignored stream=true: treat as one complete response.
+                        val err = parseChunk(r.body.string(), calls, isFull = true)
+                        if (err != null) { emit(ChatEvent.Error(err)); return@flow }
+                    } else {
+                        val source = r.body.source()
+                        while (true) {
+                            val line = source.readUtf8Line() ?: break
+                            if (!line.startsWith("data:")) continue
+                            val data = line.removePrefix("data:").trim()
+                            if (data.isEmpty()) continue
+                            if (data == "[DONE]") break
+                            var token: String? = null
+                            val err = parseChunk(data, calls, isFull = false) { token = it }
+                            if (err != null) { emit(ChatEvent.Error(err)); return@flow }
+                            token?.let { emit(ChatEvent.Token(it)) }
+                        }
+                    }
+                }
+            } finally {
+                handle?.dispose()
+            }
+
+            if (calls.isEmpty() || toolRunner == null) {
+                emit(ChatEvent.Done); return@flow
+            }
+            val wireCalls = calls.values.mapIndexed { i, c ->
+                WireToolCall(c.id.ifBlank { "call_$i" }, function = WireFunction(c.name, c.args.toString().ifBlank { "{}" }))
+            }
+            messages += WireMessage(role = "assistant", content = null, toolCalls = wireCalls)
+            for (c in wireCalls) {
+                emit(ChatEvent.ToolCall(c.id, c.function.name, c.function.arguments))
+                val result = toolRunner.run(c.function.name, c.function.arguments)
+                messages += WireMessage(role = "tool", content = result, toolCallId = c.id, name = c.function.name)
+            }
+        }
+        emit(ChatEvent.Error("Stopped after $MAX_TOOL_ROUNDS tool rounds"))
+    }.flowOn(Dispatchers.IO)
+
+    /** Returns an error string, or null. Streams content deltas to [onToken]. */
+    private fun parseChunk(
+        data: String,
+        calls: MutableMap<Int, ToolCallAcc>,
+        isFull: Boolean,
+        onToken: (String) -> Unit = {},
+    ): String? {
+        val obj = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return null
+        obj["error"]?.let { e ->
+            val msg = (e as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull ?: e.toString()
+            return "Open WebUI error: $msg"
+        }
+        val choice = (obj["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+        val part = (choice[if (isFull) "message" else "delta"] as? JsonObject) ?: return null
+        part["content"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let(onToken)
+        (part["tool_calls"] as? JsonArray)?.forEachIndexed { pos, el ->
+            val tc = el.jsonObject
+            val idx = tc["index"]?.jsonPrimitive?.intOrNull ?: pos
+            val acc = calls.getOrPut(idx) { ToolCallAcc() }
+            tc["id"]?.jsonPrimitive?.contentOrNull?.let { acc.id = it }
+            (tc["function"] as? JsonObject)?.let { f ->
+                f["name"]?.jsonPrimitive?.contentOrNull?.let { acc.name = it }
+                f["arguments"]?.jsonPrimitive?.contentOrNull?.let { acc.args.append(it) }
+            }
+        }
+        return null
+    }
+
+    private fun request(cfg: OwuiConfig, path: String): Request.Builder =
+        Request.Builder()
+            .url(cfg.baseUrl.trimEnd('/') + path)
+            .header(HEADER_CF_ID, cfg.cfClientId)
+            .header(HEADER_CF_SECRET, cfg.cfClientSecret)
+            .header("Authorization", "Bearer ${cfg.apiKey}")
+
+    /**
+     * Cloudflare Access answers a request it does not accept with a 302 to its login host
+     * (or, behind some proxies, a 200 HTML login page) instead of JSON.
+     */
+    private fun isAccessRejection(r: okhttp3.Response): Boolean =
+        r.isRedirect || r.header("Content-Type").orEmpty().startsWith("text/html")
+
+    private class ToolCallAcc(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
+
+    companion object {
+        const val HEADER_CF_ID = "CF-Access-Client-Id"
+        const val HEADER_CF_SECRET = "CF-Access-Client-Secret"
+        const val MAX_TOOL_ROUNDS = 4
+        const val ACCESS_REJECTED = "Access rejected: check service token"
+        private val JSON_TYPE = "application/json".toMediaType()
+
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .followRedirects(false) // a redirect means Access wants an interactive login
+            .build()
+    }
+}
+
+private fun ChatMsg.toWire() = WireMessage(
+    role = when (role) {
+        Role.SYSTEM -> "system"; Role.USER -> "user"; Role.ASSISTANT -> "assistant"; Role.TOOL -> "tool"
+    },
+    content = content,
+)
+
+@Serializable
+internal data class WireRequest(
+    val model: String,
+    val messages: List<WireMessage>,
+    val stream: Boolean = true,
+    val tools: List<JsonObject>? = null,
+)
+
+@Serializable
+internal data class WireMessage(
+    val role: String,
+    val content: String? = null,
+    @SerialName("tool_calls") val toolCalls: List<WireToolCall>? = null,
+    @SerialName("tool_call_id") val toolCallId: String? = null,
+    val name: String? = null,
+)
+
+@Serializable
+internal data class WireToolCall(val id: String, val type: String = "function", val function: WireFunction)
+
+@Serializable
+internal data class WireFunction(val name: String, val arguments: String)

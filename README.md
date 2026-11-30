@@ -1,0 +1,105 @@
+# Lattice Edge
+
+Always-on personal AI for one person on a Google Pixel 10. It answers from on-device models when it can and from your home Open WebUI (OWUI) when it should, and keeps one shared chat history.
+
+- **On-device:** Gemini Nano (ML Kit GenAI Prompt API, via AICore) and Gemma 4 E2B (LiteRT-LM, with native tool calling).
+- **Remote:** OWUI through Cloudflare Tunnel, protected by Cloudflare Access with a service token.
+- **Tools:** `get_time`, `battery_status`, `set_timer`, `open_url`, `remember`, `recall`. They run on the phone for both Gemma and OWUI models. Tools with side effects (`set_timer`, `open_url`, `remember`) need an in-app confirmation first.
+- **Always-on:** a `specialUse` foreground service keeps Gemma loaded. Its notification has an inline reply box, there is a Quick Settings tile, and the service restarts after reboot.
+
+Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks).
+
+## Setup
+
+### 1. Cloudflare Access service token
+
+1. In Zero Trust go to **Access controls > Service credentials > Service Tokens > Create Service Token**. Name it `lattice-edge-pixel`.
+2. Copy the **Client ID** and **Client Secret** right away (the secret is shown only once). Store them in your key vault.
+3. Open the Access application for the OWUI host (`webui.pathofphi.com`). Add the token to a policy whose action is **Service Auth** (decision `non_identity`). The existing service-token policy works; add the new token to its Include rule.
+4. Check it from a shell. You should get HTTP 200 with JSON. A 302 to `*.cloudflareaccess.com` means Access rejected the token.
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' \
+     -H "CF-Access-Client-Id: $CF_ID" -H "CF-Access-Client-Secret: $CF_SECRET" \
+     -H "Authorization: Bearer $OWUI_KEY" https://webui.pathofphi.com/api/models
+   ```
+
+### 2. OWUI API key
+
+In OWUI go to **Settings > Account > API keys** and create a key. An admin may need to turn on API keys under **Admin > Settings > General**.
+
+### 3. Enter the values in the app
+
+Open **Settings** in the app:
+
+- **Base URL** is pre-filled with `https://webui.pathofphi.com`.
+- Fill in **CF-Access-Client-Id**, **CF-Access-Client-Secret** and **OWUI API key**, then tap **Save**. Secret fields are never shown again. They read "saved".
+- Tap **Test connection**. It shows the HTTP status:
+  - `200 OK` means it works.
+  - `Access rejected: check service token` means Access redirected the request to its login page.
+  - `401` means the OWUI key is wrong.
+- In **Chat**, open the model menu and pick an OWUI model. This sets the default remote model. Workspace agents such as `rex-casino` are listed too.
+
+### 4. Gemma 4 E2B model (~2.58 GB, never bundled)
+
+You can load the model either way:
+
+- **Download:** paste the https link to the Gemma 4 E2B `.litertlm` file (linked from the [LiteRT-LM overview](https://developers.google.com/edge/litert-lm/overview)) and tap **Download**. The download runs in WorkManager with progress and resumes after interruptions.
+- **Import:** if the file is gated (for example, Hugging Face needs you to sign in), download it in a browser and tap **Import file**.
+
+Then pick a backend: **GPU** (default), **CPU**, or **NPU**.
+
+### 5. Gemini Nano
+
+In Settings, under Gemini Nano, tap **Download / update Gemini Nano** if the status is `DOWNLOADABLE`. AICore manages the model.
+
+### 6. Always-on
+
+1. On **Status**, turn on **Always-on service** and allow notifications.
+2. Add the **Lattice Edge** Quick Settings tile.
+3. In Settings, tap **Open battery optimization settings** and set Lattice Edge to "Unrestricted". The app links you there but does not force it.
+
+## Build and install
+
+You need JDK 17+ and the Android SDK (platform 37). CI builds without any local SDK.
+
+```sh
+./gradlew :core:test testDebugUnitTest assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Expected result: `BUILD SUCCESSFUL`, and `adb` prints `Success`. Common failures:
+
+- `SDK location not found`: set `ANDROID_HOME` or create `local.properties` with `sdk.dir=...`.
+- `INSTALL_FAILED_UPDATE_INCOMPATIBLE`: a build signed with a different key is installed. Run `adb uninstall dev.lattice.edge` first. This also deletes the chat history and secrets.
+
+Without an Android SDK you can still run the router and OWUI tests:
+
+```sh
+./gradlew -PcoreOnly=true :core:test
+```
+
+CI (`.github/workflows/android.yml`) runs tests and `assembleDebug` on every push and PR, then uploads the debug APK as the `lattice-edge-debug-apk` artifact.
+
+## Pinned versions (checked 2026-11-30)
+
+| Component | Version | How it was checked |
+|---|---|---|
+| LiteRT-LM `com.google.ai.edge.litertlm:litertlm-android` | 0.20.0 | Google Maven `maven-metadata.xml` `<release>`; API checked with `javap` on the AAR |
+| ML Kit `com.google.mlkit:genai-prompt` | 1.0.0-beta5 | Google Maven metadata; API checked with `javap` (also `genai-common` 1.0.0-beta5) |
+| Android Gradle Plugin | 9.5.3 | Google Maven, newest non-alpha/beta/rc |
+| Kotlin (compose and serialization plugins, KGP aligned) | 2.4.21 | Maven Central, newest stable. LiteRT-LM needs a Kotlin 2.4 stdlib. |
+| KSP | 2.3.14 | Maven Central `<release>` |
+| Gradle wrapper | 9.9.3 (+ SHA-256) | services.gradle.org `versions/current` and `.sha256` |
+| Compose BOM | 2026.11.01 | Google Maven |
+| activity-compose 1.13.0 · core-ktx 1.19.1 · lifecycle 2.11.1 · room 2.8.5 · datastore 1.3.0 · work 2.12.0 | | Google Maven, newest stable |
+| Tink Android | 1.24.0 | Maven Central; `AndroidKeysetManager` API checked with `javap` |
+| OkHttp / mockwebserver3 | 5.5.1 | Maven Central |
+| kotlinx-serialization-json 1.13.0 · coroutines 1.11.0 · JUnit 4.13.2 | | Maven Central |
+| compileSdk / targetSdk | 37 | SDK repository `platforms;android-37.x` is on the stable channel |
+
+GitHub Actions tags (`checkout@v4`, `setup-java@v4`, `gradle/actions/setup-gradle@v4`, `upload-artifact@v4`) are long-lived major tags. Their latest releases could not be checked here because the GitHub API was not reachable from the build sandbox.
+
+## Build status (honest)
+
+- `:core` (router, OWUI client, tool schemas): compiled and all **18 unit tests pass** locally with Gradle 9.9.3 and JDK 21.
+- `:app` (Android): **not compiled locally**. The build sandbox had no Android SDK, and installing one needed a license acceptance that was not given. The first real compile happens in CI. API names were checked against the published AARs with `javap`, but whether everything compiles together, and how it behaves on a device, are unverified. See "Unverified" in [docs/DESIGN.md](docs/DESIGN.md#unverified).

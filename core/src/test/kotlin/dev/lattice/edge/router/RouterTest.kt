@@ -1,0 +1,146 @@
+package dev.lattice.edge.router
+
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
+import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.RouteMode
+import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.tools.LocalTools
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RouterTest {
+
+    private class FakeEngine(
+        override val id: EngineId,
+        var up: Boolean = true,
+        val script: List<ChatEvent> = listOf(ChatEvent.Token("hi from ${id.name}"), ChatEvent.Done),
+    ) : ChatEngine {
+        var calls = 0
+        var lastTools: List<ToolSpec> = emptyList()
+        override suspend fun available() = up
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+            calls++; lastTools = tools
+            script.forEach { emit(it) }
+        }
+    }
+
+    private fun router(
+        online: Boolean = true,
+        nano: FakeEngine = FakeEngine(EngineId.NANO),
+        gemma: FakeEngine = FakeEngine(EngineId.GEMMA),
+        owui: FakeEngine = FakeEngine(EngineId.OWUI),
+    ) = Router(
+        engines = listOf(nano, gemma, owui).associateBy { it.id },
+        network = { online },
+        tools = LocalTools.specs,
+    )
+
+    private fun user(text: String) = listOf(ChatMsg(Role.USER, text))
+
+    @Test fun offline_routes_local_only() = runTest {
+        val d = router(online = false).decide(RouteRequest(user("hello"), choice = ModelChoice.Remote("gpt")))
+        assertEquals(listOf(EngineId.NANO, EngineId.GEMMA), d.order)
+        assertTrue(d.reason.contains("offline"))
+    }
+
+    @Test fun remote_override_with_failed_health_goes_local() = runTest {
+        val d = router(owui = FakeEngine(EngineId.OWUI, up = false))
+            .decide(RouteRequest(user("hello"), mode = RouteMode.REMOTE))
+        assertFalse(EngineId.OWUI in d.order)
+        assertTrue(d.reason.contains("health"))
+    }
+
+    @Test fun private_stays_local_even_with_remote_override_and_cloud_model() = runTest {
+        val d = router().decide(
+            RouteRequest(user("hello"), mode = RouteMode.REMOTE, private = true, choice = ModelChoice.Remote("big")),
+        )
+        assertFalse(EngineId.OWUI in d.order)
+        assertTrue(d.order.isNotEmpty())
+    }
+
+    @Test fun tools_needed_routes_gemma_first_with_tools() = runTest {
+        val gemma = FakeEngine(EngineId.GEMMA)
+        val r = router(gemma = gemma)
+        val req = RouteRequest(user("set a timer for 5 minutes"))
+        val d = r.decide(req)
+        assertTrue(d.needsTools)
+        assertEquals(EngineId.GEMMA, d.order.first())
+        r.run(req).toList()
+        assertEquals(LocalTools.specs, gemma.lastTools)
+    }
+
+    @Test fun nano_never_gets_tools_and_short_chat_prefers_nano() = runTest {
+        val nano = FakeEngine(EngineId.NANO)
+        val r = router(nano = nano)
+        val d = r.decide(RouteRequest(user("hello there")))
+        assertEquals(EngineId.NANO, d.order.first())
+        r.run(RouteRequest(user("hello there"))).toList()
+        assertTrue(nano.lastTools.isEmpty())
+    }
+
+    @Test fun nano_unavailable_uses_gemma() = runTest {
+        val d = router(nano = FakeEngine(EngineId.NANO, up = false)).decide(RouteRequest(user("hello")))
+        assertEquals(EngineId.GEMMA, d.order.first())
+    }
+
+    @Test fun long_context_goes_to_owui() = runTest {
+        val d = router().decide(RouteRequest(user("x".repeat(20_000))))
+        assertEquals(EngineId.OWUI, d.order.first())
+    }
+
+    @Test fun remote_failure_mid_stream_falls_back_and_marks_engine() = runTest {
+        val owui = FakeEngine(
+            EngineId.OWUI,
+            script = listOf(ChatEvent.Token("partial "), ChatEvent.Error("connection reset")),
+        )
+        val gemma = FakeEngine(EngineId.GEMMA)
+        val events = router(owui = owui, gemma = gemma)
+            .run(RouteRequest(user("hello"), mode = RouteMode.REMOTE))
+            .toList()
+
+        assertEquals(RouterEvent.Started(EngineId.OWUI, (events[0] as RouterEvent.Started).decision), events[0])
+        val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
+        assertEquals(EngineId.OWUI, fb.from)
+        assertTrue(fb.reason.contains("connection reset"))
+        val last = events.last() as RouterEvent.Event
+        assertEquals(ChatEvent.Done, last.event)
+        assertEquals(fb.to, last.engine)
+        assertTrue(fb.to.local)
+    }
+
+    @Test fun all_engines_fail_reports_error() = runTest {
+        val bad = listOf(ChatEvent.Error("boom"))
+        val events = router(
+            nano = FakeEngine(EngineId.NANO, script = bad),
+            gemma = FakeEngine(EngineId.GEMMA, script = bad),
+        ).run(RouteRequest(user("hi"), mode = RouteMode.LOCAL)).toList()
+        val last = events.last() as RouterEvent.Event
+        assertTrue(last.event is ChatEvent.Error)
+    }
+
+    @Test fun no_engines_at_all_reports_error() = runTest {
+        val events = router(
+            online = false,
+            nano = FakeEngine(EngineId.NANO, up = false),
+            gemma = FakeEngine(EngineId.GEMMA, up = false),
+        ).run(RouteRequest(user("hi"))).toList()
+        assertTrue((events.single() as RouterEvent.Event).event is ChatEvent.Error)
+    }
+
+    @Test fun model_choice_round_trips() {
+        listOf(ModelChoice.Auto, ModelChoice.Local(EngineId.GEMMA), ModelChoice.Remote("a:b/c")).forEach {
+            assertEquals(it, ModelChoice.decode(it.encode()))
+        }
+        assertEquals(ModelChoice.Auto, ModelChoice.decode("local:OWUI"))
+    }
+}

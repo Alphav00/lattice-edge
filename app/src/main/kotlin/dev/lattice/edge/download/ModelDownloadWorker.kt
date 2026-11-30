@@ -1,0 +1,115 @@
+package dev.lattice.edge.download
+
+import android.content.Context
+import android.content.pm.ServiceInfo
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import dev.lattice.edge.graph
+import dev.lattice.edge.service.Notifications
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+
+/**
+ * Downloads the Gemma .litertlm (~2.58 GB) into app-specific storage with resume (HTTP Range)
+ * and progress. Runs as a dataSync foreground worker so it survives the screen turning off.
+ */
+class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+
+    override suspend fun getForegroundInfo(): ForegroundInfo = info("Starting...", null)
+
+    private fun info(text: String, pct: Int?) = ForegroundInfo(
+        Notifications.ID_DOWNLOAD,
+        Notifications.download(applicationContext, text, pct),
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+    )
+
+    override suspend fun doWork(): Result {
+        val url = inputData.getString(KEY_URL).orEmpty()
+        if (!url.startsWith("https://")) return Result.failure(workDataOf(KEY_ERROR to "Model URL must start with https://"))
+        Notifications.ensureChannels(applicationContext)
+        setForeground(info("Starting...", null))
+        return withContext(Dispatchers.IO) { download(url) }
+    }
+
+    private suspend fun download(url: String): Result {
+        val gemma = applicationContext.graph.gemma
+        val target = gemma.modelFile
+        target.parentFile?.mkdirs()
+        val part = File(target.parentFile, target.name + ".part")
+        val have = if (part.isFile) part.length() else 0L
+
+        val client = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+        val req = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+
+        client.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) {
+                return if (r.code in 500..599) Result.retry()
+                else Result.failure(workDataOf(KEY_ERROR to "HTTP ${r.code}" + if (r.code == 401 || r.code == 403) " (gated model? download in a browser and use Import)" else ""))
+            }
+            val append = r.code == 206
+            val start = if (append) have else 0L
+            val len = r.body.contentLength()
+            val total = if (len > 0) start + len else -1L
+            var done = start
+            var lastReport = 0L
+            FileOutputStream(part, append).use { out ->
+                val input = r.body.byteStream()
+                val buf = ByteArray(1 shl 16)
+                while (true) {
+                    if (isStopped) return Result.retry()
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    done += n
+                    val now = System.currentTimeMillis()
+                    if (now - lastReport > 750) {
+                        lastReport = now
+                        val pct = if (total > 0) ((done * 100) / total).toInt() else null
+                        setProgress(workDataOf(KEY_DONE to done, KEY_TOTAL to total))
+                        setForeground(info("${done / 1_000_000} MB" + (if (total > 0) " of ${total / 1_000_000} MB" else ""), pct))
+                    }
+                }
+            }
+            if (total > 0 && done != total) return Result.retry()
+        }
+        gemma.release()
+        if (target.exists() && !target.delete()) return Result.failure(workDataOf(KEY_ERROR to "Could not replace old model"))
+        if (!part.renameTo(target)) return Result.failure(workDataOf(KEY_ERROR to "Could not move model into place"))
+        return Result.success(workDataOf(KEY_DONE to target.length(), KEY_TOTAL to target.length()))
+    }
+
+    companion object {
+        const val UNIQUE = "gemma-model-download"
+        const val KEY_URL = "url"
+        const val KEY_DONE = "done"
+        const val KEY_TOTAL = "total"
+        const val KEY_ERROR = "error"
+
+        fun enqueue(ctx: Context, url: String) {
+            val req = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+                .setInputData(workDataOf(KEY_URL to url))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(UNIQUE, ExistingWorkPolicy.KEEP, req)
+        }
+
+        fun cancel(ctx: Context) {
+            WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE)
+        }
+    }
+}

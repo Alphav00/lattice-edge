@@ -1,0 +1,76 @@
+package dev.lattice.edge.model
+
+/** Who wrote a message in the shared conversation. */
+enum class Role { SYSTEM, USER, ASSISTANT, TOOL }
+
+/** The three engines the router can choose between. */
+enum class EngineId(val label: String, val local: Boolean) {
+    NANO("Gemini Nano", local = true),
+    GEMMA("Gemma 4 E2B", local = true),
+    OWUI("Open WebUI", local = false),
+}
+
+/** One message of the single shared conversation history (stored in Room on the device). */
+data class ChatMsg(
+    val role: Role,
+    val content: String,
+    val engine: EngineId? = null,
+)
+
+/** Streaming output of an engine. */
+sealed interface ChatEvent {
+    data class Token(val text: String) : ChatEvent
+    data class ToolCall(val id: String, val name: String, val argumentsJson: String) : ChatEvent
+    data object Done : ChatEvent
+    data class Error(val message: String, val cause: Throwable? = null) : ChatEvent
+}
+
+enum class ParamType(val jsonType: String) {
+    STRING("string"), INTEGER("integer"), NUMBER("number"), BOOLEAN("boolean"),
+}
+
+data class ToolParamSpec(
+    val name: String,
+    val type: ParamType,
+    val description: String,
+    val required: Boolean = true,
+)
+
+/**
+ * Engine-neutral description of an on-device tool.
+ * [sideEffect] tools must be confirmed by the user in the app before they run.
+ */
+data class ToolSpec(
+    val name: String,
+    val description: String,
+    val params: List<ToolParamSpec> = emptyList(),
+    val sideEffect: Boolean = false,
+)
+
+/** Auto/Local/Remote segmented control in the chat screen. */
+enum class RouteMode { AUTO, LOCAL, REMOTE }
+
+/** What the user picked in the model picker. */
+sealed interface ModelChoice {
+    data object Auto : ModelChoice
+    data class Local(val engine: EngineId) : ModelChoice
+    data class Remote(val modelId: String) : ModelChoice
+
+    fun encode(): String = when (this) {
+        Auto -> "auto"
+        is Local -> "local:${engine.name}"
+        is Remote -> "remote:$modelId"
+    }
+
+    companion object {
+        fun decode(s: String?): ModelChoice = when {
+            s.isNullOrBlank() || s == "auto" -> Auto
+            s.startsWith("local:") ->
+                EngineId.entries.firstOrNull { it.name == s.removePrefix("local:") && it.local }
+                    ?.let { Local(it) } ?: Auto
+            s.startsWith("remote:") -> s.removePrefix("remote:").takeIf { it.isNotBlank() }
+                ?.let { Remote(it) } ?: Auto
+            else -> Auto
+        }
+    }
+}
