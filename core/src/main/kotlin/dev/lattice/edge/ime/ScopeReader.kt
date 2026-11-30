@@ -13,13 +13,16 @@ object ScopeReader {
     /**
      * [before]/[after] are reads around the cursor of up to [requested] chars each; null = failed read.
      * As InputConnection reads them, [before] ends at the selection start and [after] begins at the
-     * selection end. [selStart]/[selEnd] are absolute offsets (-1 = unknown).
+     * selection end. [rawStart]/[rawEnd] are absolute selection offsets in either order (-1 = unknown).
      * [sentenceOnly] (Tone/Translate "Current Sentence"): the sentence(s) around the selection, not the selection.
      */
     fun resolve(
         selected: String?, before: String?, after: String?, requested: Int,
-        selStart: Int, selEnd: Int, editor: EditorIdentity, sentenceOnly: Boolean = false,
+        rawStart: Int, rawEnd: Int, editor: EditorIdentity, sentenceOnly: Boolean = false,
     ): Result {
+        // Android may report a selection backwards (anchor after focus); offsets are what matter.
+        val selStart = minOf(rawStart, rawEnd)
+        val selEnd = maxOf(rawStart, rawEnd)
         if (selStart < 0 || selEnd < 0) return Result.Refused("Can't locate text in this field")
         if (selStart != selEnd && (selected == null || selected.length != selEnd - selStart)) return Result.Refused("Can't read this field")
         if (selStart != selEnd && !sentenceOnly) return Result.Ok(SourceRange(selStart, selEnd, selected!!, editor))
@@ -31,8 +34,16 @@ object ScopeReader {
         val it = BreakIterator.getSentenceInstance(Locale.ROOT).apply { setText(text) }
         // Sentence containing the cursor (cursor at a boundary belongs to the preceding sentence).
         // With a selection: from the sentence of its first char to the sentence of its last char.
-        val probe = if (mid.isNotEmpty()) cursor else if (cursor > 0) cursor - 1 else 0
-        val endProbe = if (mid.isNotEmpty()) cursor + mid.length - 1 else probe
+        // Whitespace at either end of the selection belongs to no sentence, so probe from its first and last
+        // non-blank chars; otherwise a selection starting with a space would pull in the previous sentence.
+        val first = mid.indexOfFirst { c -> !c.isWhitespace() }
+        val probe = when {
+            first >= 0 -> cursor + first
+            mid.isNotEmpty() -> cursor
+            cursor > 0 -> cursor - 1
+            else -> 0
+        }
+        val endProbe = if (first >= 0) cursor + mid.indexOfLast { c -> !c.isWhitespace() } else if (mid.isNotEmpty()) cursor + mid.length - 1 else probe
         val startB = if (text.isEmpty()) 0 else it.preceding(probe + 1).let { s -> if (s == BreakIterator.DONE) 0 else s }
         val endB = if (text.isEmpty()) 0 else it.following(endProbe).let { e -> if (e == BreakIterator.DONE) text.length else e }
         // A boundary must be proven inside the read, or the read must reach the field edge:

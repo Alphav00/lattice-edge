@@ -54,8 +54,9 @@ class ImeController(
     fun onStart(editorInfo: EditorInfo?) {
         cancelRun(); writer.invalidate(); state.clearFieldData()
         info = editorInfo
-        selStart = editorInfo?.initialSelStart ?: -1
-        selEnd = editorInfo?.initialSelEnd ?: -1
+        val a = editorInfo?.initialSelStart ?: -1
+        val b = editorInfo?.initialSelEnd ?: -1
+        selStart = minOf(a, b); selEnd = maxOf(a, b) // a selection can be reported backwards
         state.hasSelection = selStart >= 0 && selEnd > selStart
         state.sensitive = classify(editorInfo)
         if (state.sensitive) { state.drawerOpen = false; return }
@@ -69,8 +70,8 @@ class ImeController(
     fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData() }
 
     fun onSelection(newStart: Int, newEnd: Int) {
-        selStart = newStart; selEnd = newEnd
-        state.hasSelection = newEnd > newStart
+        selStart = minOf(newStart, newEnd); selEnd = maxOf(newStart, newEnd) // a selection can be reported backwards
+        state.hasSelection = selEnd > selStart
         if (!state.hasSelection && state.scope == ScopePick.SELECTION) state.scope = ScopePick.SENTENCE
     }
 
