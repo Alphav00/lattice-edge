@@ -42,7 +42,7 @@ class AppGraph(app: Application) {
         network = network,
         tools = LocalTools.specs,
     )
-    val chat = ChatRepository(db.messageDao(), router, settings)
+    val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings)
     val importer = ModelImporter(app, gemma, appScope)
 
     suspend fun owuiConfig(): OwuiConfig {

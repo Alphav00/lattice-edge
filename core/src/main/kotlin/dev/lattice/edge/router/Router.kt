@@ -13,7 +13,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.withTimeoutOrNull
 
 fun interface NetworkMonitor {
     fun isOnline(): Boolean
@@ -26,12 +30,28 @@ data class RouterConfig(
     val nanoTokenLimit: Int = 1200,
 )
 
+/**
+ * What happens when the chosen engine fails or stays silent.
+ * [enabled] false: stay on the first engine and show its error; never switch.
+ * [pin]: put this engine first (Private still keeps OWUI off).
+ * [waitMillis]: how long to wait for an engine's first output before falling back. Only applies
+ * while fallback is on; with fallback off the engine gets as long as it needs.
+ */
+data class FallbackPolicy(
+    val enabled: Boolean = true,
+    val pin: EngineId? = null,
+    val waitMillis: Long = DEFAULT_WAIT_MILLIS,
+) {
+    companion object { const val DEFAULT_WAIT_MILLIS = 20_000L }
+}
+
 data class RouteRequest(
     val history: List<ChatMsg>,
     val mode: RouteMode = RouteMode.AUTO,
     val private: Boolean = false,
     val toolsEnabled: Boolean = true,
     val choice: ModelChoice = ModelChoice.Auto,
+    val fallback: FallbackPolicy = FallbackPolicy(),
 )
 
 data class RouteDecision(
@@ -97,11 +117,33 @@ class Router(
                 needsTools,
             )
         }
-        val final = if (decision.order.isEmpty() && !req.private && online && owuiHealthy()) {
+        val base = if (decision.order.isEmpty() && !req.private && online && owuiHealthy()) {
             RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
         } else decision
+        val final = applyFallback(base, req)
         _last.value = final
         return final
+    }
+
+    /** Pin moves (or adds) the pinned engine to the front; fallback off keeps only the first engine. */
+    private fun applyFallback(d: RouteDecision, req: RouteRequest): RouteDecision {
+        val f = req.fallback
+        var order = d.order
+        var reason = d.reason
+        val pin = f.pin
+        if (pin != null) {
+            if (pin == EngineId.OWUI && req.private) {
+                reason += "; pin OWUI ignored: private"
+            } else {
+                order = listOf(pin) + order.filter { it != pin }
+                reason = "pinned: ${pin.label}; $reason"
+            }
+        }
+        if (!f.enabled && order.size > 1) {
+            order = order.take(1)
+            reason += "; fallback off"
+        }
+        return d.copy(order = order, reason = reason)
     }
 
     fun run(req: RouteRequest): Flow<RouterEvent> = flow {
@@ -124,11 +166,29 @@ class Router(
                 else -> emptyList()
             }
             var failure: String? = null
+            // The wait only matters when there is somewhere to fall back to.
+            val watch = req.fallback.enabled && id != d.order.last()
             try {
-                engine.stream(req.history, engineTools).transformWhile { ev ->
-                    if (ev is ChatEvent.Error) { failure = ev.message; false }
-                    else { emit(RouterEvent.Event(id, ev)); ev !is ChatEvent.Done }
-                }.collect { emit(it) }
+                coroutineScope {
+                    val ch = engine.stream(req.history, engineTools).buffer(Channel.UNLIMITED).produceIn(this)
+                    var first = true
+                    while (true) {
+                        val r = if (first && watch) {
+                            withTimeoutOrNull(req.fallback.waitMillis) { ch.receiveCatching() }
+                        } else ch.receiveCatching()
+                        if (r == null) {
+                            failure = "no reply within ${req.fallback.waitMillis / 1000} s"
+                            ch.cancel()
+                            break
+                        }
+                        r.exceptionOrNull()?.let { throw it }
+                        val ev = r.getOrNull() ?: break
+                        first = false
+                        if (ev is ChatEvent.Error) { failure = ev.message; ch.cancel(); break }
+                        emit(RouterEvent.Event(id, ev))
+                        if (ev is ChatEvent.Done) { ch.cancel(); break }
+                    }
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -138,7 +198,12 @@ class Router(
             previous = id
             lastError = "${id.label} failed: $f"
         }
-        emit(RouterEvent.Event(previous, ChatEvent.Error("All engines failed. Last: $lastError")))
+        emit(
+            RouterEvent.Event(
+                previous,
+                ChatEvent.Error(if (d.order.size == 1) lastError else "All engines failed. Last: $lastError"),
+            ),
+        )
     }
 
     private suspend fun localChain(needsTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {

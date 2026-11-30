@@ -5,22 +5,24 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +46,56 @@ import dev.lattice.edge.data.Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.ui.components.EngineSigil
+import dev.lattice.edge.ui.components.FallbackControls
+import dev.lattice.edge.ui.components.GroupLabel
+import dev.lattice.edge.ui.components.Led
+import dev.lattice.edge.ui.components.Panel
+import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.components.PillSegments
+import dev.lattice.edge.ui.components.ProgressPill
+import dev.lattice.edge.ui.components.Readout
+import dev.lattice.edge.ui.components.ScreenHeader
+import dev.lattice.edge.ui.components.ToggleRow
+import dev.lattice.edge.ui.components.ink
+import dev.lattice.edge.ui.components.wellColor
+import dev.lattice.edge.ui.theme.Halo
 import kotlinx.coroutines.launch
+
+/** Gemma model file download, flattened from WorkInfo for the UI. */
+data class DownloadUi(val running: Boolean, val fraction: Float?, val text: String, val failed: Boolean = false)
+
+/** Everything the settings screen shows. */
+data class SettingsUi(
+    val settings: AppSettings = AppSettings(),
+    val savedSecrets: Set<SecretKey> = emptySet(),
+    val testResult: String? = null,
+    val modelFileMb: Long? = null,
+    val gemmaState: String = "Not loaded",
+    val download: DownloadUi? = null,
+    val importStatus: String? = null,
+    val nanoStatus: String = "checking",
+    val batteryExempt: Boolean = false,
+)
+
+/** Actions from the settings screen. Secret values are passed once and never read back. */
+class SettingsActions(
+    val onSaveConnection: (baseUrl: String, cfId: String, cfSecret: String, owuiKey: String) -> Unit = { _, _, _, _ -> },
+    val onTestConnection: () -> Unit = {},
+    val onDownload: (String) -> Unit = {},
+    val onCancelDownload: () -> Unit = {},
+    val onImport: () -> Unit = {},
+    val onBackend: (Backend) -> Unit = {},
+    val onLoadModel: () -> Unit = {},
+    val onNanoDownload: () -> Unit = {},
+    val onTools: (Boolean) -> Unit = {},
+    val onTheme: (ThemeMode) -> Unit = {},
+    val onBattery: () -> Unit = {},
+    val onFallbackEnabled: (Boolean) -> Unit = {},
+    val onFallbackPin: (EngineId?) -> Unit = {},
+    val onFallbackWait: (Int) -> Unit = {},
+)
 
 @Composable
 fun SettingsScreen(graph: AppGraph) {
@@ -52,22 +103,14 @@ fun SettingsScreen(graph: AppGraph) {
     val scope = rememberCoroutineScope()
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val saved by graph.secrets.saved.collectAsStateWithLifecycle(initialValue = emptySet())
-
-    // OWUI fields. Secret fields start empty and are never pre-filled with stored values.
-    var baseUrl by remember(settings.owuiBaseUrl) { mutableStateOf(settings.owuiBaseUrl) }
-    var cfId by remember { mutableStateOf("") }
-    var cfSecret by remember { mutableStateOf("") }
-    var owuiKey by remember { mutableStateOf("") }
     var testResult by remember { mutableStateOf<String?>(null) }
-
-    var modelUrl by remember(settings.modelUrl) { mutableStateOf(settings.modelUrl) }
     val downloads by WorkManager.getInstance(ctx)
         .getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE)
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val importStatus by graph.importer.status.collectAsStateWithLifecycle()
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
-    var modelInfo by remember { mutableStateOf("") }
-    var nanoStatus by remember { mutableStateOf("checking...") }
+    var modelMb by remember { mutableStateOf<Long?>(null) }
+    var nanoStatus by remember { mutableStateOf("checking") }
     var batteryExempt by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -76,140 +119,286 @@ fun SettingsScreen(graph: AppGraph) {
 
     LaunchedEffect(downloads, importStatus, gemmaState) {
         val f = graph.gemma.modelFile
-        modelInfo = if (f.isFile) "Model file: ${f.length() / 1_000_000} MB" else "No model file yet"
+        modelMb = if (f.isFile) f.length() / 1_000_000 else null
     }
     LaunchedEffect(Unit) {
         nanoStatus = graph.nano.status().name
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Section("Open WebUI (through Cloudflare Access)")
-        OutlinedTextField(
-            baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(),
-            label = { Text("Base URL") },
-            placeholder = { Text(AppSettings.DEFAULT_OWUI_BASE_URL) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        )
-        SecretField("CF-Access-Client-Id", cfId, SecretKey.CF_CLIENT_ID in saved) { cfId = it }
-        SecretField("CF-Access-Client-Secret", cfSecret, SecretKey.CF_CLIENT_SECRET in saved) { cfSecret = it }
-        SecretField("OWUI API key", owuiKey, SecretKey.OWUI_API_KEY in saved) { owuiKey = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
+    SettingsContent(
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt),
+        actions = SettingsActions(
+            onSaveConnection = { url, id, secret, key ->
                 scope.launch {
-                    graph.settings.setOwuiBaseUrl(baseUrl)
-                    if (cfId.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_ID, cfId.trim())
-                    if (cfSecret.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_SECRET, cfSecret.trim())
-                    if (owuiKey.isNotBlank()) graph.secrets.put(SecretKey.OWUI_API_KEY, owuiKey.trim())
-                    cfId = ""; cfSecret = ""; owuiKey = ""
+                    graph.settings.setOwuiBaseUrl(url)
+                    if (id.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_ID, id.trim())
+                    if (secret.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_SECRET, secret.trim())
+                    if (key.isNotBlank()) graph.secrets.put(SecretKey.OWUI_API_KEY, key.trim())
                     graph.owui.invalidateHealth()
                     testResult = "Saved"
                 }
-            }) { Text("Save") }
-            OutlinedButton(onClick = {
+            },
+            onTestConnection = {
                 scope.launch {
                     testResult = "Testing..."
                     val r = graph.owui.testConnection()
                     testResult = (r.httpCode?.let { "HTTP $it: " } ?: "") + r.message
                 }
-            }) { Text("Test connection") }
-        }
-        testResult?.let { Text(it) }
-        Text(
-            "Default OWUI model: " + settings.owuiModel.ifBlank { "none (pick one in Chat's model menu)" },
-            style = MaterialTheme.typography.bodySmall,
-        )
+            },
+            onDownload = { url ->
+                scope.launch { graph.settings.setModelUrl(url) }
+                ModelDownloadWorker.enqueue(ctx, url.trim())
+            },
+            onCancelDownload = { ModelDownloadWorker.cancel(ctx) },
+            onImport = { picker.launch(arrayOf("*/*")) },
+            onBackend = { b -> scope.launch { graph.settings.setBackend(b) } },
+            onLoadModel = { scope.launch { graph.gemma.warmUp() } },
+            onNanoDownload = { scope.launch { graph.nano.download().collect { nanoStatus = it } } },
+            onTools = { v -> scope.launch { graph.settings.setToolsEnabled(v) } },
+            onTheme = { m -> scope.launch { graph.settings.setThemeMode(m) } },
+            onBattery = { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
+            onFallbackEnabled = { v -> scope.launch { graph.settings.setFallbackEnabled(v) } },
+            onFallbackPin = { v -> scope.launch { graph.settings.setFallbackPin(v) } },
+            onFallbackWait = { v -> scope.launch { graph.settings.setFallbackWaitSeconds(v) } },
+        ),
+    )
+}
 
-        HorizontalDivider()
-        Section("Gemma 4 E2B (on-device, LiteRT-LM)")
-        Text(modelInfo)
-        Text("Engine: $gemmaState", style = MaterialTheme.typography.bodySmall)
+/** Stateless settings screen. Models come first: they are what a new install needs. */
+@Composable
+fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollState = rememberScrollState()) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
+        ScreenHeader("Settings", "Models, connection and how the app behaves")
+
+        GroupLabel("On-device models")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GemmaCard(ui, actions)
+            NanoCard(ui.nanoStatus, actions.onNanoDownload)
+        }
+
+        GroupLabel("Fallback")
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Panel {
+                FallbackControls(
+                    ui.settings.fallbackEnabled, ui.settings.fallbackPin, ui.settings.fallbackWaitSeconds,
+                    actions.onFallbackEnabled, actions.onFallbackPin, actions.onFallbackWait,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("Each chat can override this from its fallback pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        GroupLabel("Home server")
+        Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
+
+        GroupLabel("Behavior")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Panel {
+                ToggleRow(
+                    "On-device tools", "Timers, links and notes. Each action asks first.",
+                    ui.settings.toolsEnabled, actions.onTools,
+                )
+            }
+            Panel {
+                Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(10.dp))
+                PillSegments(
+                    ThemeMode.entries, ui.settings.themeMode,
+                    { when (it) { ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza" } },
+                    actions.onTheme, Modifier.fillMaxWidth(),
+                )
+            }
+            Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Led(if (ui.batteryExempt) Halo.EMERALD else Halo.AMBER, size = 8.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (ui.batteryExempt) "Battery optimization is off for this app" else "Android may stop the assistant to save battery",
+                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                PillButton("Open battery settings", actions.onBattery)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    var url by remember(ui.settings.modelUrl) { mutableStateOf(ui.settings.modelUrl) }
+    val dl = ui.download
+    val running = dl?.running == true
+    val importing = ui.importStatus?.startsWith("Import") == true && ui.importStatus.endsWith("...")
+    val ready = ui.gemmaState.startsWith("Ready")
+    val halo = when {
+        dl?.failed == true || ui.gemmaState.startsWith("Load failed") -> Halo.CORAL
+        running || importing || ui.gemmaState.startsWith("Loading") -> Halo.AMBER
+        ui.modelFileMb != null -> Halo.EMERALD
+        else -> null
+    }
+    Panel(accent = halo) {
+        CardTitle(EngineId.GEMMA, "Gemma 4 E2B", "LiteRT-LM, handles tools", halo ?: Halo.AMBER)
+        Spacer(Modifier.height(12.dp))
+        if (ui.modelFileMb == null && !running && !importing) {
+            Text(
+                "No model on this phone yet. Download the .litertlm file or import one you already have.",
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+        } else {
+            Readout("Model file", ui.modelFileMb?.let { "$it MB" } ?: "none yet")
+            Readout("Engine", ui.gemmaState, valueColor = if (ready) Halo.EMERALD.ink() else cs.onSurface)
+            Spacer(Modifier.height(10.dp))
+        }
+        if (running || dl != null) {
+            dl?.let {
+                if (it.running) ProgressPill(it.fraction, Halo.CYAN)
+                Text(it.text, style = MaterialTheme.typography.bodySmall,
+                    color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+            }
+        }
+        if (importing) {
+            ProgressPill(null, Halo.AMBER)
+            Spacer(Modifier.height(6.dp))
+        }
+        ui.importStatus?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall,
+                color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+        }
         OutlinedTextField(
-            modelUrl, { modelUrl = it }, Modifier.fillMaxWidth(),
+            url, { url = it }, Modifier.fillMaxWidth(),
             label = { Text("Model URL (.litertlm, https)") }, singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
-        val running = downloads.firstOrNull { !it.state.isFinished }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = running == null && modelUrl.startsWith("https://"), onClick = {
-                scope.launch { graph.settings.setModelUrl(modelUrl) }
-                ModelDownloadWorker.enqueue(ctx, modelUrl.trim())
-            }) { Text("Download") }
-            if (running != null) OutlinedButton(onClick = { ModelDownloadWorker.cancel(ctx) }) { Text("Cancel") }
-            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import file") }
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (running) PillButton("Cancel download", actions.onCancelDownload)
+            else PillButton("Download", { actions.onDownload(url) }, filled = true, enabled = url.startsWith("https://"))
+            PillButton("Import file", actions.onImport)
+            if (ui.modelFileMb != null) PillButton("Load now", actions.onLoadModel)
         }
-        downloads.firstOrNull()?.let { Text(describe(it), style = MaterialTheme.typography.bodySmall) }
-        importStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-
-        Text("Backend")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Backend.entries.forEach { b ->
-                RadioButton(selected = settings.backend == b, onClick = { scope.launch { graph.settings.setBackend(b) } })
-                Text(b.name)
-            }
-        }
-        OutlinedButton(onClick = { scope.launch { graph.gemma.warmUp() } }) { Text("Load model now") }
-
-        HorizontalDivider()
-        Section("Gemini Nano (AICore, ML Kit Prompt API beta)")
-        Text("Status: $nanoStatus")
-        OutlinedButton(onClick = {
-            scope.launch { graph.nano.download().collect { nanoStatus = it } }
-        }) { Text("Download / update Gemini Nano") }
-
-        HorizontalDivider()
-        Section("Tools")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("On-device tools enabled", Modifier.weight(1f))
-            Switch(settings.toolsEnabled, { v -> scope.launch { graph.settings.setToolsEnabled(v) } })
-        }
-
-        HorizontalDivider()
-        Section("Theme")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ThemeMode.entries.forEach { m ->
-                RadioButton(selected = settings.themeMode == m, onClick = { scope.launch { graph.settings.setThemeMode(m) } })
-                Text(when (m) { ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza" })
-            }
-        }
-
-        HorizontalDivider()
-        Section("Battery")
-        Text(if (batteryExempt) "Battery optimization: exempt" else "Battery optimization: on (Android may stop the assistant)")
-        OutlinedButton(onClick = {
-            ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }) { Text("Open battery optimization settings") }
+        Spacer(Modifier.height(14.dp))
+        Text("Runs on", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        PillSegments(Backend.entries, ui.settings.backend, { it.name }, actions.onBackend, Modifier.fillMaxWidth())
     }
 }
 
 @Composable
-private fun Section(title: String) = Text(title, style = MaterialTheme.typography.titleMedium)
+private fun NanoCard(status: String, onDownload: () -> Unit) {
+    val (halo, text) = when (status) {
+        "AVAILABLE" -> Halo.EMERALD to "Ready"
+        "DOWNLOADING" -> Halo.AMBER to "Downloading through AICore"
+        "DOWNLOADABLE" -> Halo.AMBER to "Ready to download"
+        "UNAVAILABLE" -> Halo.CORAL to "Not supported on this phone"
+        "checking" -> Halo.AMBER to "Checking"
+        else -> Halo.AMBER to status
+    }
+    Panel(accent = halo) {
+        CardTitle(EngineId.NANO, "Gemini Nano", "AICore, ML Kit Prompt API beta", halo)
+        Spacer(Modifier.height(10.dp))
+        Readout("Status", text, valueColor = halo.ink())
+        if (status == "DOWNLOADING") { Spacer(Modifier.height(8.dp)); ProgressPill(null, Halo.AMBER) }
+        if (status != "AVAILABLE" && status != "UNAVAILABLE") {
+            Spacer(Modifier.height(12.dp))
+            PillButton(if (status == "DOWNLOADING") "Check again" else "Download Gemini Nano", onDownload, filled = status == "DOWNLOADABLE")
+        }
+    }
+}
+
+@Composable
+private fun CardTitle(engine: EngineId, title: String, detail: String, halo: Halo) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        EngineSigil(engine, halo.ink(), 14.dp)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    // Secret fields start empty and are never pre-filled with stored values.
+    var baseUrl by remember(ui.settings.owuiBaseUrl) { mutableStateOf(ui.settings.owuiBaseUrl) }
+    var cfId by remember { mutableStateOf("") }
+    var cfSecret by remember { mutableStateOf("") }
+    var owuiKey by remember { mutableStateOf("") }
+    val allSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET, SecretKey.OWUI_API_KEY))
+    Panel(accent = if (allSaved) Halo.CYAN else Halo.AMBER) {
+        CardTitle(EngineId.OWUI, "Open WebUI", "Through Cloudflare Access", if (allSaved) Halo.CYAN else Halo.AMBER)
+        Spacer(Modifier.height(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(),
+                label = { Text("Base URL") },
+                placeholder = { Text(AppSettings.DEFAULT_OWUI_BASE_URL) },
+                singleLine = true, shape = MaterialTheme.shapes.medium,
+                colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            SecretField("CF-Access-Client-Id", cfId, SecretKey.CF_CLIENT_ID in ui.savedSecrets) { cfId = it }
+            SecretField("CF-Access-Client-Secret", cfSecret, SecretKey.CF_CLIENT_SECRET in ui.savedSecrets) { cfSecret = it }
+            SecretField("OWUI API key", owuiKey, SecretKey.OWUI_API_KEY in ui.savedSecrets) { owuiKey = it }
+        }
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Save", {
+                actions.onSaveConnection(baseUrl, cfId, cfSecret, owuiKey)
+                cfId = ""; cfSecret = ""; owuiKey = ""
+            }, filled = true)
+            PillButton("Test connection", actions.onTestConnection)
+        }
+        ui.testResult?.let {
+            val ok = it == "Saved" || it.startsWith("HTTP 200")
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Led(if (ok) Halo.EMERALD else if (it == "Testing...") Halo.AMBER else Halo.CORAL, busy = it == "Testing...", size = 8.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Readout("Default model", ui.settings.owuiModel.ifBlank { "none, pick one in Chat" })
+    }
+}
 
 @Composable
 private fun SecretField(label: String, value: String, isSaved: Boolean, onChange: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
     OutlinedTextField(
         value, onChange, Modifier.fillMaxWidth(),
         label = { Text(label) },
         placeholder = { Text(if (isSaved) "saved (type to replace)" else "not set") },
-        singleLine = true,
+        supportingText = if (isSaved && value.isEmpty()) ({ Text("Saved", color = Halo.EMERALD.ink()) }) else null,
+        singleLine = true, shape = MaterialTheme.shapes.medium,
+        colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
     )
 }
 
-private fun describe(w: WorkInfo): String {
+private fun toUi(w: WorkInfo): DownloadUi {
     val done = w.progress.getLong(ModelDownloadWorker.KEY_DONE, -1)
     val total = w.progress.getLong(ModelDownloadWorker.KEY_TOTAL, -1)
     return when (w.state) {
-        WorkInfo.State.RUNNING -> if (done >= 0) "Downloading ${done / 1_000_000} MB" + (if (total > 0) " / ${total / 1_000_000} MB (${done * 100 / total}%)" else "") else "Downloading..."
-        WorkInfo.State.ENQUEUED -> "Waiting for network..."
-        WorkInfo.State.SUCCEEDED -> "Download complete"
-        WorkInfo.State.FAILED -> "Download failed: " + (w.outputData.getString(ModelDownloadWorker.KEY_ERROR) ?: "unknown")
-        WorkInfo.State.CANCELLED -> "Download cancelled"
-        else -> w.state.name
+        WorkInfo.State.RUNNING -> DownloadUi(
+            running = true,
+            fraction = if (done >= 0 && total > 0) done.toFloat() / total else null,
+            text = if (done >= 0) "Downloading ${done / 1_000_000} MB" + (if (total > 0) " of ${total / 1_000_000} MB (${done * 100 / total}%)" else "") else "Downloading...",
+        )
+        WorkInfo.State.ENQUEUED -> DownloadUi(true, null, "Waiting for network...")
+        WorkInfo.State.SUCCEEDED -> DownloadUi(false, 1f, "Download complete")
+        WorkInfo.State.FAILED -> DownloadUi(false, null, "Download failed: " + (w.outputData.getString(ModelDownloadWorker.KEY_ERROR) ?: "unknown"), failed = true)
+        WorkInfo.State.CANCELLED -> DownloadUi(false, null, "Download cancelled")
+        else -> DownloadUi(false, null, w.state.name)
     }
 }

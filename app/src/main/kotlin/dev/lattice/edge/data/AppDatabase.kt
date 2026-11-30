@@ -1,7 +1,12 @@
 package dev.lattice.edge.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.Index
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Insert
@@ -11,8 +16,32 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
 
-/** One row per message of the single conversation shared by all engines. */
-@Entity(tableName = "messages")
+/**
+ * One chat session. Fallback fields are per-chat overrides; null means "use the app default".
+ * Session 1 holds every message from before sessions existed (see [MIGRATION_1_2]).
+ */
+@Entity(tableName = "sessions")
+data class SessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val fallbackEnabled: Boolean? = null,
+    /** EngineId name, or null = no pin override. "AUTO" = explicitly no pin. */
+    val pin: String? = null,
+    val waitSeconds: Int? = null,
+)
+
+/** Session row plus its message count, for the switcher. */
+data class SessionSummary(
+    val id: Long,
+    val title: String,
+    val updatedAt: Long,
+    val messageCount: Int,
+)
+
+/** One row per message. Every engine shares a session's history. */
+@Entity(tableName = "messages", indices = [Index("sessionId")])
 data class MessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val role: String,
@@ -25,6 +54,7 @@ data class MessageEntity(
     /** Error rows are shown but never sent back to a model as history. */
     val isError: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "1") val sessionId: Long = 1,
 )
 
 @Entity(tableName = "notes")
@@ -36,14 +66,47 @@ data class NoteEntity(
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages ORDER BY id")
-    fun observeAll(): Flow<List<MessageEntity>>
+    @Query("SELECT * FROM messages WHERE sessionId = :session ORDER BY id")
+    fun observeSession(session: Long): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM (SELECT * FROM messages WHERE isError = 0 ORDER BY id DESC LIMIT :limit) ORDER BY id")
-    suspend fun recentForHistory(limit: Int): List<MessageEntity>
+    @Query("SELECT * FROM (SELECT * FROM messages WHERE sessionId = :session AND isError = 0 ORDER BY id DESC LIMIT :limit) ORDER BY id")
+    suspend fun recentForHistory(session: Long, limit: Int): List<MessageEntity>
 
     @Insert
     suspend fun insert(m: MessageEntity): Long
+
+    @Query("DELETE FROM messages WHERE sessionId = :session")
+    suspend fun clearSession(session: Long)
+}
+
+@Dao
+interface SessionDao {
+    @Query(
+        "SELECT s.id, s.title, s.updatedAt, (SELECT COUNT(*) FROM messages m WHERE m.sessionId = s.id) AS messageCount " +
+            "FROM sessions s ORDER BY s.updatedAt DESC",
+    )
+    fun observeSummaries(): Flow<List<SessionSummary>>
+
+    @Query("SELECT * FROM sessions WHERE id = :id")
+    fun observe(id: Long): Flow<SessionEntity?>
+
+    @Query("SELECT * FROM sessions WHERE id = :id")
+    suspend fun get(id: Long): SessionEntity?
+
+    @Query("SELECT id FROM sessions ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun latestId(): Long?
+
+    @Insert
+    suspend fun insert(s: SessionEntity): Long
+
+    @Update
+    suspend fun update(s: SessionEntity)
+
+    @Query("UPDATE sessions SET updatedAt = :at WHERE id = :id")
+    suspend fun touch(id: Long, at: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM sessions WHERE id = :id")
+    suspend fun delete(id: Long)
 }
 
 @Dao
@@ -58,13 +121,31 @@ interface NoteDao {
     suspend fun latest(limit: Int): List<NoteEntity>
 }
 
-@Database(entities = [MessageEntity::class, NoteEntity::class], version = 1, exportSchema = false)
+/**
+ * v1 -> v2: adds sessions. Every existing message moves into session 1 ("First chat"), so no
+ * history is lost; the session table and column are added, nothing is dropped.
+ */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sessions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `fallbackEnabled` INTEGER, `pin` TEXT, `waitSeconds` INTEGER)",
+        )
+        val now = System.currentTimeMillis()
+        db.execSQL("INSERT INTO `sessions` (`id`, `title`, `createdAt`, `updatedAt`) VALUES (1, 'First chat', $now, $now)")
+        db.execSQL("ALTER TABLE `messages` ADD COLUMN `sessionId` INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_sessionId` ON `messages` (`sessionId`)")
+    }
+}
+
+@Database(entities = [MessageEntity::class, NoteEntity::class, SessionEntity::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun noteDao(): NoteDao
+    abstract fun sessionDao(): SessionDao
 
     companion object {
         fun build(ctx: Context): AppDatabase =
-            Room.databaseBuilder(ctx, AppDatabase::class.java, "lattice-edge.db").build()
+            Room.databaseBuilder(ctx, AppDatabase::class.java, "lattice-edge.db").addMigrations(MIGRATION_1_2).build()
     }
 }

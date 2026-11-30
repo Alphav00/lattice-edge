@@ -5,17 +5,24 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,14 +34,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
+import dev.lattice.edge.ui.components.EngineSigil
+import dev.lattice.edge.ui.components.GroupLabel
+import dev.lattice.edge.ui.components.Led
+import dev.lattice.edge.ui.components.Panel
+import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.components.Readout
+import dev.lattice.edge.ui.components.ScreenHeader
+import dev.lattice.edge.ui.components.ToggleRow
+import dev.lattice.edge.ui.components.ink
+import dev.lattice.edge.ui.components.panelColor
+import dev.lattice.edge.ui.components.short
+import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.ui.theme.bevel
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -59,48 +81,140 @@ fun StatusScreen(graph: AppGraph) {
         )
     }
 
+    StatusContent(
+        running = running,
+        engines = engines,
+        gemmaState = gemmaState,
+        online = graph.network.isOnline(),
+        decision = decision,
+        onService = { on ->
+            scope.launch { graph.settings.setServiceEnabled(on) }
+            if (on) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                runCatching { AssistantService.start(ctx) }
+            } else {
+                AssistantService.stop(ctx)
+            }
+        },
+        onRefresh = { graph.owui.invalidateHealth(); refresh++ },
+    )
+}
+
+/** Stateless status screen. [engines] missing a key = still checking. */
+@Composable
+fun StatusContent(
+    running: Boolean,
+    engines: Map<EngineId, Boolean>,
+    gemmaState: String,
+    online: Boolean,
+    decision: RouteDecision?,
+    onService: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        ScreenHeader("Status", if (online) "Online" else "Offline, on-device engines only") {
+            PillButton("Refresh", onRefresh)
+        }
+
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            Panel(accent = if (running) Halo.EMERALD else Halo.AMBER) {
+                ToggleRow(
+                    "Always-on assistant",
+                    if (running) "Running. Reply from the notification." else "Standby. Turn on to keep Gemma warm.",
+                    running, onService,
+                )
+            }
+        }
+
+        GroupLabel("Engines")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            EngineId.entries.forEach { e -> EngineTile(e, engines[e], Modifier.weight(1f)) }
+        }
+        Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
+            Readout("Gemma engine", gemmaState)
+            Readout("Network", if (online) "online" else "offline", valueColor = if (online) Halo.EMERALD.ink() else Halo.AMBER.ink())
+        }
+
+        GroupLabel("Last route")
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            if (decision == null) {
+                Panel {
+                    Text("No messages routed yet", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                    Text(
+                        "Send a message in Chat. The engines the router tried, in order, and why, will show here.",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            } else {
+                RouteTrace(decision, engines)
+            }
+        }
+    }
+}
+
+/** One engine as a tall tile: sigil, short name, LED and state word. */
+@Composable
+private fun EngineTile(engine: EngineId, ok: Boolean?, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val halo = when (ok) { null -> Halo.AMBER; false -> Halo.CORAL; true -> if (engine.local) Halo.EMERALD else Halo.CYAN }
+    val state = when (ok) { null -> "Checking"; true -> "Ready"; false -> "Offline" }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier
+            .clip(RoundedCornerShape(26.dp))
+            .background(panelColor())
+            .border(1.dp, cs.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(26.dp))
+            .bevel()
+            .padding(horizontal = 14.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Always-on service", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Switch(checked = running, onCheckedChange = { on ->
-                scope.launch { graph.settings.setServiceEnabled(on) }
-                if (on) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    runCatching { AssistantService.start(ctx) }
-                } else {
-                    AssistantService.stop(ctx)
+            EngineSigil(engine, if (ok == true) halo.ink() else cs.onSurfaceVariant, 14.dp)
+            Spacer(Modifier.weight(1f))
+            Led(halo, busy = ok == null, size = 9.dp)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(engine.short, style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+        Text(if (engine.local) "on-device" else "home server", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        Text(state, style = CodeStyle, color = halo.ink())
+    }
+}
+
+/** The router's try order as a real sequence: numbered stops on a rail, first stop highlighted. */
+@Composable
+private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>) {
+    val cs = MaterialTheme.colorScheme
+    Panel(accent = Halo.CYAN) {
+        Text(d.reason, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+        Text(
+            "At " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(d.atMillis)) + if (d.needsTools) ", tools needed" else "",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        d.order.forEachIndexed { i, e ->
+            val halo = if (e.local) Halo.EMERALD else Halo.CYAN
+            Row(verticalAlignment = Alignment.Top) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(26.dp).clip(CircleShape)
+                            .background(if (i == 0) cs.primaryContainer else cs.surfaceContainerHigh).bevel(),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("${i + 1}", style = CodeStyle, color = if (i == 0) cs.onPrimaryContainer else cs.onSurfaceVariant) }
+                    if (i < d.order.lastIndex) Box(Modifier.padding(vertical = 3.dp).width(2.dp).height(18.dp).background(cs.outlineVariant))
                 }
-            })
-        }
-        EngineChip(if (running) "service: running" else "service: standby", if (running) Halo.EMERALD else Halo.AMBER)
-
-        HorizontalDivider()
-        Text("Engines", style = MaterialTheme.typography.titleMedium)
-        EngineId.entries.forEach { e ->
-            val ok = engines[e]
-            val state = when (ok) { null -> "checking"; true -> "available"; false -> "unavailable" }
-            val halo = when (ok) { null -> Halo.AMBER; false -> Halo.CORAL; true -> if (e.local) Halo.EMERALD else Halo.CYAN }
-            EngineChip("${e.label}: $state", halo)
-        }
-        Text("Gemma engine: $gemmaState", style = MaterialTheme.typography.bodySmall)
-        Text("Network: " + if (graph.network.isOnline()) "online" else "offline", style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = { graph.owui.invalidateHealth(); refresh++ }) { Text("Refresh") }
-
-        HorizontalDivider()
-        Text("Last route decision", style = MaterialTheme.typography.titleMedium)
-        val d = decision
-        if (d == null) {
-            Text("None yet")
-        } else {
-            Text("Order: " + d.order.joinToString(" > ") { it.label })
-            Text("Reason: ${d.reason}")
-            Text("Tools needed: ${d.needsTools}")
-            Text("At: " + DateFormat.getTimeInstance().format(Date(d.atMillis)), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.width(12.dp))
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    EngineSigil(e, halo.ink(), 10.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(e.label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                    if (engines[e] == false) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("offline", style = CodeStyle, color = Halo.CORAL.ink())
+                    }
+                }
+            }
         }
     }
 }

@@ -1,0 +1,180 @@
+package dev.lattice.edge.ui
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.Composable
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import com.android.resources.Density
+import dev.lattice.edge.chat.StreamingReply
+import dev.lattice.edge.data.AppSettings
+import dev.lattice.edge.data.MessageEntity
+import dev.lattice.edge.data.SecretKey
+import dev.lattice.edge.data.SessionEntity
+import dev.lattice.edge.data.SessionSummary
+import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.engine.OwuiModel
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
+import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.RouteMode
+import dev.lattice.edge.router.RouteDecision
+import dev.lattice.edge.ui.theme.LatticeTheme
+import org.junit.Rule
+import org.junit.Test
+
+/** Screenshots of every screen, Obsidian (dark) and Plaza (light), at 412x915 dp (rendered at 3x). */
+class ScreenShots {
+    @get:Rule
+    val paparazzi = Paparazzi(
+        deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 1236, screenHeight = 2745, density = Density.XXHIGH, xdpi = 480, ydpi = 480),
+        maxPercentDifference = 0.1,
+    )
+
+    private fun both(name: String, content: @Composable () -> Unit) {
+        for ((suffix, mode) in listOf("dark" to ThemeMode.OBSIDIAN, "light" to ThemeMode.PLAZA)) {
+            paparazzi.snapshot("${name}_$suffix") { LatticeTheme(mode) { content() } }
+        }
+    }
+
+    private val models = listOf(OwuiModel("qwen3:32b", "Qwen3 32B"), OwuiModel("llama4", "Llama 4"))
+
+    private val sessionList = listOf(
+        SessionSummary(3, "Pasta night timers", 1_764_500_000_000, 8),
+        SessionSummary(2, "Cloudflare Access service tokens", 1_764_400_000_000, 14),
+        SessionSummary(1, "First chat", 1_764_000_000_000, 52),
+    )
+    private val sessionsUi = ChatSessionsUi(SessionEntity(3, "Pasta night timers"), sessionList, FallbackUi())
+
+    @Composable
+    private fun chat(
+        messages: List<MessageEntity>, streaming: StreamingReply? = null, private: Boolean = false, mode: RouteMode = RouteMode.AUTO,
+        choice: ModelChoice = ModelChoice.Auto, sessions: ChatSessionsUi = sessionsUi, overlay: ChatOverlay = ChatOverlay.NONE, copied: Boolean = false,
+    ) = AppFrame(0, {}) {
+        ChatContent(messages, streaming, mode, private, choice, models, {}, {}, {}, {}, sessions, ChatSessionActions(), initialOverlay = overlay, initialCopied = copied)
+    }
+
+    @Test fun chatSessions() = both("chat_sessions") { chat(emptyList(), overlay = ChatOverlay.SESSIONS) }
+
+    @Test fun chatFallbackOverride() = both("chat_fallback_override") {
+        chat(
+            emptyList(), overlay = ChatOverlay.FALLBACK,
+            sessions = sessionsUi.copy(current = SessionEntity(3, "Pasta night timers", fallbackEnabled = false, pin = "GEMMA", waitSeconds = 20)),
+        )
+    }
+
+    @Test fun chatCopied() = both("chat_copied") {
+        chat(
+            listOf(
+                MessageEntity(1, Role.USER.name, "Give me the curl for the health check"),
+                MessageEntity(2, Role.ASSISTANT.name, "curl -H \"CF-Access-Client-Id: ...\" https://webui.example/api/models", engine = "OWUI"),
+            ),
+            copied = true,
+        )
+    }
+
+    @Test fun settingsFallback() = both("settings_fallback") {
+        AppFrame(1, {}) {
+            SettingsContent(
+                SettingsUi(settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE"),
+                SettingsActions(), scroll = ScrollState(1400),
+            )
+        }
+    }
+
+    @Test fun chatEmpty() = both("chat_empty") { chat(emptyList()) }
+
+    @Test fun chatEmptyPrivate() = both("chat_empty_private") { chat(emptyList(), private = true, mode = RouteMode.LOCAL) }
+
+    @Test fun chatConversation() = both("chat_conversation") {
+        chat(
+            listOf(
+                MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
+                MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
+                MessageEntity(3, Role.USER.name, "Summarize the Cloudflare Access docs on service tokens"),
+                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "OWUI"),
+                MessageEntity(5, Role.USER.name, "What's 18% of 64?"),
+                MessageEntity(6, Role.ASSISTANT.name, "11.52", engine = "GEMMA", fallbackFrom = "NANO", routeReason = "short plain chat: on-device; switched: Gemini Nano failed: no reply within 20 s"),
+                MessageEntity(7, Role.USER.name, "Read my notes back"),
+                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the home server is unreachable.", isError = true),
+            ),
+            streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
+            choice = ModelChoice.Remote("qwen3:32b"),
+        )
+    }
+
+    @Test fun chatStreaming() = both("chat_streaming") {
+        chat(
+            listOf(
+                MessageEntity(1, Role.USER.name, "Read my notes back"),
+                MessageEntity(2, Role.ASSISTANT.name, "No engine could answer: the Gemma model file is missing and the home server is unreachable.", isError = true),
+                MessageEntity(3, Role.USER.name, "Try again, short version"),
+            ),
+            streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
+            private = true, mode = RouteMode.LOCAL,
+        )
+    }
+
+    @Test fun settingsFirstRun() = both("settings_first_run") {
+        AppFrame(1, {}) { SettingsContent(SettingsUi(nanoStatus = "DOWNLOADABLE"), SettingsActions()) }
+    }
+
+    @Test fun settingsDownloading() = both("settings_downloading") {
+        AppFrame(1, {}) {
+            SettingsContent(
+                SettingsUi(
+                    settings = AppSettings(modelUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it/resolve/main/gemma-4-E2B-it.litertlm"),
+                    download = DownloadUi(true, 0.62f, "Downloading 1612 MB of 2600 MB (62%)"),
+                    nanoStatus = "DOWNLOADING",
+                ),
+                SettingsActions(),
+            )
+        }
+    }
+
+    @Test fun settingsReady() = both("settings_ready") {
+        AppFrame(1, {}) {
+            SettingsContent(
+                SettingsUi(modelFileMb = 2600, gemmaState = "Ready on GPU", importStatus = "Imported 2600 MB", nanoStatus = "AVAILABLE"),
+                SettingsActions(),
+            )
+        }
+    }
+
+    @Test fun settingsImportFailed() = both("settings_import_failed") {
+        AppFrame(1, {}) {
+            SettingsContent(
+                SettingsUi(importStatus = "Import failed: not a .litertlm file", download = DownloadUi(false, null, "Download failed: HTTP 403", failed = true), nanoStatus = "UNAVAILABLE"),
+                SettingsActions(),
+            )
+        }
+    }
+
+    @Test fun settingsConnection() = both("settings_connection") {
+        AppFrame(1, {}) {
+            SettingsContent(
+                SettingsUi(
+                    savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
+                    testResult = "HTTP 200: 14 models", modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
+                ),
+                SettingsActions(),
+                scroll = ScrollState(3300),
+            )
+        }
+    }
+
+    @Test fun statusChecking() = both("status_checking") {
+        AppFrame(2, {}) { StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}) }
+    }
+
+    @Test fun statusLive() = both("status_live") {
+        AppFrame(2, {}) {
+            StatusContent(
+                running = true,
+                engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                gemmaState = "Ready on GPU", online = true,
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                onService = {}, onRefresh = {},
+            )
+        }
+    }
+}

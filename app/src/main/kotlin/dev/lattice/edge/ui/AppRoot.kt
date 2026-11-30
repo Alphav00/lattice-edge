@@ -1,27 +1,49 @@
 package dev.lattice.edge.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.ui.components.rememberReducedMotion
+import dev.lattice.edge.ui.theme.SpringBounce
+import dev.lattice.edge.ui.theme.bevel
+import dev.lattice.edge.ui.theme.pressFeedback
 
 private val tabs = listOf("Chat", "Settings", "Status")
 
@@ -30,23 +52,11 @@ fun AppRoot(graph: AppGraph) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
 
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                tabs.forEachIndexed { i, label ->
-                    TextButton(onClick = { tab = i }) {
-                        Text(label, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal)
-                    }
-                }
-            }
-            HorizontalDivider()
-            Box(Modifier.weight(1f)) {
-                when (tab) {
-                    0 -> ChatScreen(graph)
-                    1 -> SettingsScreen(graph)
-                    else -> StatusScreen(graph)
-                }
-            }
+    AppFrame(tab, { tab = it }) {
+        when (tab) {
+            0 -> ChatScreen(graph)
+            1 -> SettingsScreen(graph)
+            else -> StatusScreen(graph)
         }
     }
 
@@ -59,5 +69,60 @@ fun AppRoot(graph: AppGraph) {
             confirmButton = { TextButton(onClick = { graph.broker.answer(req.id, true) }) { Text("Allow") } },
             dismissButton = { TextButton(onClick = { graph.broker.answer(req.id, false) }) { Text("Deny") } },
         )
+    }
+}
+
+/** Screen frame: content above a floating pill dock for the three tabs. */
+@Composable
+fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Box(Modifier.weight(1f)) { content() }
+            Dock(tab, onTab)
+        }
+    }
+}
+
+@Composable
+private fun Dock(tab: Int, onTab: (Int) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val reduced = rememberReducedMotion()
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
+            .height(58.dp)
+            .clip(CircleShape)
+            .background(cs.surfaceContainerLow)
+            .border(1.dp, cs.outlineVariant, CircleShape)
+            .bevel()
+            .padding(5.dp),
+    ) {
+        val slot = maxWidth / tabs.size
+        // The highlight slides to the chosen tab with the token's spring; it jumps under reduced motion.
+        val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = SpringBounce), label = "dock")
+        Box(Modifier.offset(x = x).width(slot).fillMaxHeight().clip(CircleShape).background(cs.primaryContainer).bevel(glossy = true))
+        Row(Modifier.fillMaxSize().selectableGroup()) {
+            tabs.forEachIndexed { i, label ->
+                val on = i == tab
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pressFeedback(interaction)
+                        .clip(CircleShape)
+                        .selectable(on, interaction, null, role = Role.Tab) { onTab(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,15 @@
 package dev.lattice.edge.chat
 
+import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.MessageDao
+import dev.lattice.edge.data.SessionDao
+import dev.lattice.edge.data.SessionEntity
+import dev.lattice.edge.data.SessionSummary
+import dev.lattice.edge.router.FallbackPolicy
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.model.ChatEvent
@@ -25,19 +34,82 @@ data class StreamingReply(
     val fallbackFrom: EngineId? = null,
     val reason: String? = null,
     val toolNote: String? = null,
+    /** Why the router switched engines, e.g. "Gemini Nano failed: no reply within 20 s". */
+    val switchReason: String? = null,
 )
+
+/** Fallback settings for one chat after merging its overrides with the app defaults. */
+fun effectiveFallback(s: AppSettings, session: SessionEntity?): FallbackPolicy = FallbackPolicy(
+    enabled = session?.fallbackEnabled ?: s.fallbackEnabled,
+    pin = when (val p = session?.pin) {
+        null -> s.fallbackPin
+        "AUTO" -> null
+        else -> runCatching { EngineId.valueOf(p) }.getOrNull()
+    },
+    waitMillis = (session?.waitSeconds ?: s.fallbackWaitSeconds) * 1000L,
+)
+
+/** Pulls the "switched: ..." part out of a stored routeReason. */
+fun switchReasonOf(routeReason: String?): String? =
+    routeReason?.split("; ")?.firstOrNull { it.startsWith(SWITCH_PREFIX) }?.removePrefix(SWITCH_PREFIX)
+
+private const val SWITCH_PREFIX = "switched: "
 
 /**
  * The one conversation shared by every engine. Each send stores the user message, routes it,
  * streams the reply into [streaming], then stores the reply tagged with the engine that answered.
  * Switching engines never loses history because history is read from Room, not from an engine.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ChatRepository(
     private val dao: MessageDao,
+    private val sessions: SessionDao,
     private val router: Router,
     private val settings: SettingsRepository,
 ) {
-    val messages: Flow<List<MessageEntity>> = dao.observeAll()
+    /** The current session id, or 0 before the first chat exists. */
+    val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
+
+    val messages: Flow<List<MessageEntity>> = currentSessionId.flatMapLatest { dao.observeSession(it) }
+    val currentSession: Flow<SessionEntity?> = currentSessionId.flatMapLatest { sessions.observe(it) }
+    val sessionList: Flow<List<SessionSummary>> = sessions.observeSummaries()
+
+    /** Returns the current session, creating or adopting one when none is selected. */
+    suspend fun ensureSession(): Long {
+        val id = settings.snapshot().currentSessionId
+        if (id != 0L && sessions.get(id) != null) return id
+        val adopt = sessions.latestId() ?: sessions.insert(SessionEntity(title = "New chat"))
+        settings.setCurrentSession(adopt)
+        return adopt
+    }
+
+    suspend fun newSession(): Long {
+        val id = sessions.insert(SessionEntity(title = "New chat"))
+        settings.setCurrentSession(id)
+        return id
+    }
+
+    suspend fun switchTo(id: Long) = settings.setCurrentSession(id)
+
+    suspend fun rename(id: Long, title: String) {
+        val s = sessions.get(id) ?: return
+        sessions.update(s.copy(title = title.trim().ifBlank { s.title }.take(60)))
+    }
+
+    suspend fun clear(id: Long) = dao.clearSession(id)
+
+    /** Deletes a session and its messages; the newest remaining session becomes current. */
+    suspend fun delete(id: Long) {
+        dao.clearSession(id)
+        sessions.delete(id)
+        if (settings.snapshot().currentSessionId == id) settings.setCurrentSession(sessions.latestId() ?: sessions.insert(SessionEntity(title = "New chat")))
+    }
+
+    /** Per-chat fallback override; pass null fields to inherit the app default. */
+    suspend fun setSessionFallback(id: Long, enabled: Boolean?, pin: String?, waitSeconds: Int?) {
+        val s = sessions.get(id) ?: return
+        sessions.update(s.copy(fallbackEnabled = enabled, pin = pin, waitSeconds = waitSeconds))
+    }
 
     private val _streaming = MutableStateFlow<StreamingReply?>(null)
     val streaming: StateFlow<StreamingReply?> = _streaming.asStateFlow()
@@ -45,19 +117,27 @@ class ChatRepository(
     private val oneAtATime = Mutex()
 
     suspend fun send(text: String): String = oneAtATime.withLock {
+        val session = ensureSession()
         val s = settings.snapshot()
-        dao.insert(MessageEntity(role = Role.USER.name, content = text))
-        val history = dao.recentForHistory(HISTORY_LIMIT).map {
+        val sessionRow = sessions.get(session)
+        dao.insert(MessageEntity(role = Role.USER.name, content = text, sessionId = session))
+        // A new chat is named after its first message.
+        if (sessionRow != null && sessionRow.title == "New chat") sessions.update(sessionRow.copy(title = text.trim().take(40)))
+        sessions.touch(session)
+        val history = dao.recentForHistory(session, HISTORY_LIMIT).map {
             ChatMsg(Role.valueOf(it.role), it.content, it.engine?.let { e -> runCatching { EngineId.valueOf(e) }.getOrNull() })
         }
         var reply = StreamingReply()
         var error: String? = null
         _streaming.value = reply
         try {
-            router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice)).collect { ev ->
+            router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session)))).collect { ev ->
                 reply = when (ev) {
                     is RouterEvent.Started -> reply.copy(engine = ev.engine, reason = ev.decision.reason)
-                    is RouterEvent.FellBack -> reply.copy(text = "", engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from)
+                    is RouterEvent.FellBack -> reply.copy(
+                        text = "", engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
+                        switchReason = listOfNotNull(reply.switchReason, ev.reason).joinToString(", then "),
+                    )
                     is RouterEvent.Event -> when (val e = ev.event) {
                         is ChatEvent.Token -> reply.copy(text = reply.text + e.text)
                         is ChatEvent.ToolCall -> reply.copy(toolNote = listOfNotNull(reply.toolNote, e.name).joinToString(", "))
@@ -81,8 +161,11 @@ class ChatRepository(
                         content = if (failed) "[error] ${error ?: "no reply"}" else reply.text,
                         engine = reply.engine?.name,
                         fallbackFrom = reply.fallbackFrom?.name,
-                        routeReason = listOfNotNull(reply.reason, reply.toolNote?.let { "tools: $it" }).joinToString("; "),
+                        routeReason = listOfNotNull(
+                            reply.reason, reply.switchReason?.let { SWITCH_PREFIX + it }, reply.toolNote?.let { "tools: $it" },
+                        ).joinToString("; "),
                         isError = failed,
+                        sessionId = session,
                     ),
                 )
                 _streaming.value = null

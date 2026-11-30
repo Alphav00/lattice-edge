@@ -1,32 +1,42 @@
 package dev.lattice.edge.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.text.AnnotatedString
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,10 +47,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role as SemRole
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.engine.OwuiModel
@@ -48,113 +68,252 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
-import dev.lattice.edge.ui.theme.BubbleShape
+import dev.lattice.edge.chat.switchReasonOf
+import dev.lattice.edge.ui.components.CopiedToast
+import dev.lattice.edge.ui.components.CopyButton
+import dev.lattice.edge.ui.components.EngineSigil
+import dev.lattice.edge.ui.components.PillSegments
+import dev.lattice.edge.ui.components.RouteBadge
+import dev.lattice.edge.ui.components.ink
+import dev.lattice.edge.ui.components.rememberReducedMotion
 import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.ui.theme.LocalExtendedColors
 import dev.lattice.edge.ui.theme.bevel
-import dev.lattice.edge.ui.theme.haloFor
+import dev.lattice.edge.ui.theme.halo
 import dev.lattice.edge.ui.theme.pressFeedback
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(graph: AppGraph) {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val messages by graph.chat.messages.collectAsStateWithLifecycle(initialValue = emptyList())
     val streaming by graph.chat.streaming.collectAsStateWithLifecycle()
-    var input by rememberSaveable { mutableStateOf("") }
+    val sessions by graph.chat.sessionList.collectAsStateWithLifecycle(initialValue = emptyList())
+    val current by graph.chat.currentSession.collectAsStateWithLifecycle(initialValue = null)
     var models by remember { mutableStateOf<List<OwuiModel>>(emptyList()) }
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
 
+    // Picks up the migrated "First chat" (or makes one) so Chat never shows a session-less view.
+    LaunchedEffect(Unit) { graph.chat.ensureSession() }
     LaunchedEffect(Unit) { models = runCatching { graph.owui.listModels() }.getOrDefault(emptyList()) }
+
+    ChatContent(
+        messages = messages,
+        streaming = streaming,
+        routeMode = settings.routeMode,
+        privateMode = settings.privateMode,
+        choice = settings.choice,
+        models = models,
+        onRouteMode = { m -> scope.launch { graph.settings.setRouteMode(m) } },
+        onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
+        onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
+        // App scope: the reply keeps streaming if the user switches tabs.
+        onSend = { text -> graph.appScope.launch { graph.chat.send(text) } },
+        sessions = ChatSessionsUi(
+            current = current,
+            list = sessions,
+            defaults = FallbackUi(settings.fallbackEnabled, settings.fallbackPin, settings.fallbackWaitSeconds),
+        ),
+        sessionActions = ChatSessionActions(
+            onNew = { scope.launch { graph.chat.newSession() } },
+            onSwitch = { id -> scope.launch { graph.chat.switchTo(id) } },
+            onRename = { id, t -> scope.launch { graph.chat.rename(id, t) } },
+            onClear = { id -> scope.launch { graph.chat.clear(id) } },
+            onDelete = { id -> scope.launch { graph.chat.delete(id) } },
+            onFallback = { id, o -> scope.launch { graph.chat.setSessionFallback(id, o?.enabled, o?.let { it.pin?.name ?: "AUTO" }, o?.waitSeconds) } },
+        ),
+    )
+}
+
+/** Stateless chat screen; [ChatScreen] wires it to the app graph. */
+@Composable
+fun ChatContent(
+    messages: List<MessageEntity>,
+    streaming: StreamingReply?,
+    routeMode: RouteMode,
+    privateMode: Boolean,
+    choice: ModelChoice,
+    models: List<OwuiModel>,
+    onRouteMode: (RouteMode) -> Unit,
+    onPrivate: (Boolean) -> Unit,
+    onPick: (ModelChoice) -> Unit,
+    onSend: (String) -> Unit,
+    sessions: ChatSessionsUi = ChatSessionsUi(),
+    sessionActions: ChatSessionActions = ChatSessionActions(),
+    initialInput: String = "",
+    initialOverlay: ChatOverlay = ChatOverlay.NONE,
+    initialCopied: Boolean = false,
+) {
+    var input by rememberSaveable { mutableStateOf(initialInput) }
+    var overlay by remember { mutableStateOf(initialOverlay) }
+    var copied by remember { mutableStateOf(initialCopied) }
+    val clipboard = LocalClipboardManager.current
+    val copy: (String) -> Unit = { t -> clipboard.setText(AnnotatedString(t)); copied = true }
+    if (copied && !LocalInspectionMode.current) {
+        LaunchedEffect(Unit) { delay(1500); copied = false }
+    }
+    val fallback = sessions.effective()
+    val listState = rememberLazyListState()
+    val reduced = rememberReducedMotion()
+
     LaunchedEffect(messages.size, streaming?.text?.length) {
         val count = messages.size + if (streaming != null) 1 else 0
-        if (count > 0) listState.scrollToItem(count - 1)
+        if (count > 0) {
+            if (reduced) listState.scrollToItem(count - 1) else listState.animateScrollToItem(count - 1)
+        }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().imePadding()) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            RouteMode.entries.forEachIndexed { i, mode ->
-                SegmentedButton(
-                    selected = settings.routeMode == mode,
-                    onClick = { scope.launch { graph.settings.setRouteMode(mode) } },
-                    shape = SegmentedButtonDefaults.itemShape(index = i, count = RouteMode.entries.size),
-                ) { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+        SessionBar(
+            title = sessions.current?.title ?: "New chat",
+            open = overlay == ChatOverlay.SESSIONS,
+            onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
+            onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
+        )
+        // Control deck: route mode + privacy on one line, model and fallback under it.
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            PillSegments(
+                options = RouteMode.entries, selected = routeMode,
+                label = { it.name.lowercase().replaceFirstChar(Char::uppercase) },
+                onSelect = onRouteMode, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            PrivatePill(privateMode, onPrivate)
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ModelPicker(choice, models, onPick)
+            Spacer(Modifier.weight(1f))
+            FallbackPill(fallback, sessions.current?.let { it.fallbackEnabled != null } == true) {
+                overlay = if (overlay == ChatOverlay.FALLBACK) ChatOverlay.NONE else ChatOverlay.FALLBACK
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Private")
-            Spacer(Modifier.width(4.dp))
-            Switch(checked = settings.privateMode, onCheckedChange = { v -> scope.launch { graph.settings.setPrivate(v) } })
-            Spacer(Modifier.weight(1f))
-            ModelPicker(settings.choice, models) { c -> scope.launch { graph.settings.setChoice(c) } }
-        }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(messages, key = { it.id }) { Bubble(it) }
-            streaming?.let { s ->
-                item(key = "streaming") {
-                    val badge = s.engine?.let { badgeText(it.name, s.fallbackFrom?.name) } ?: "routing..."
-                    BubbleBox(
-                        user = false, text = s.text.ifEmpty { "..." }, badge = badge,
-                        halo = haloFor(s.engine, s.fallbackFrom != null, failed = false),
-                    )
+        if (overlay == ChatOverlay.SESSIONS) {
+            SessionsPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
+        } else if (overlay == ChatOverlay.FALLBACK) {
+            ChatFallbackPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
+        } else if (messages.isEmpty() && streaming == null) {
+            ChatEmptyState(
+                privateMode = privateMode,
+                onSuggestion = { input = it },
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(messages, key = { it.id }) { Message(it, copy) }
+                streaming?.let { s ->
+                    item(key = "streaming") {
+                        AssistantBlock(
+                            text = s.text, engine = s.engine, fallbackFrom = s.fallbackFrom,
+                            failed = false, live = true, toolNote = s.toolNote, switchReason = s.switchReason, onCopy = null,
+                        )
+                    }
                 }
             }
         }
 
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Message") },
-                maxLines = 5,
-            )
-            Spacer(Modifier.width(8.dp))
-            val sendInteraction = remember { MutableInteractionSource() }
-            Button(
-                interactionSource = sendInteraction,
-                modifier = Modifier.pressFeedback(sendInteraction),
-                enabled = input.isNotBlank() && streaming == null,
-                onClick = {
-                    val text = input.trim()
-                    input = ""
-                    // App scope: the reply keeps streaming if the user switches tabs.
-                    graph.appScope.launch { graph.chat.send(text) }
-                },
-            ) { Text("Send") }
-        }
+        Composer(
+            value = input,
+            onValueChange = { input = it },
+            canSend = input.isNotBlank() && streaming == null,
+            onSend = { val t = input.trim(); input = ""; onSend(t) },
+        )
+    }
+    CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    }
+}
+
+/** Private toggle as a pill: emerald (on-device) when on. */
+@Composable
+private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val ink = if (on) Halo.EMERALD.ink() else cs.onSurfaceVariant
+    Row(
+        Modifier
+            .heightIn(min = 46.dp)
+            .pressFeedback(interaction)
+            .then(if (on) Modifier.halo(Halo.EMERALD, CircleShape) else Modifier)
+            .clip(CircleShape)
+            .background(if (on) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
+            .border(1.dp, if (on) ink else cs.outlineVariant, CircleShape)
+            .bevel()
+            .clickable(interaction, null, role = SemRole.Switch) { onChange(!on) }
+            .semantics { contentDescription = if (on) "Private on" else "Private off" }
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LockGlyph(ink, closed = on)
+        Spacer(Modifier.width(7.dp))
+        Text("Private", style = MaterialTheme.typography.labelLarge, color = ink)
+    }
+}
+
+@Composable
+private fun LockGlyph(color: androidx.compose.ui.graphics.Color, closed: Boolean) {
+    Canvas(Modifier.size(12.dp, 14.dp)) {
+        val w = size.width; val h = size.height; val s = w * 0.16f
+        drawRoundRect(color, topLeft = Offset(0f, h * 0.45f), size = androidx.compose.ui.geometry.Size(w, h * 0.55f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f))
+        val right = if (closed) w * 0.8f else w * 1.05f
+        drawLine(color, Offset(w * 0.2f, h * 0.48f), Offset(w * 0.2f, h * 0.25f), s, StrokeCap.Round)
+        drawArc(color, 180f, 180f, false, topLeft = Offset(w * 0.2f, h * 0.02f),
+            size = androidx.compose.ui.geometry.Size(w * 0.6f, h * 0.46f), style = androidx.compose.ui.graphics.drawscope.Stroke(s))
+        drawLine(color, Offset(w * 0.8f, h * 0.25f), Offset(right, if (closed) h * 0.48f else h * 0.3f), s, StrokeCap.Round)
     }
 }
 
 @Composable
 private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (ModelChoice) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val label = when (choice) {
-        ModelChoice.Auto -> "Model: Auto"
-        is ModelChoice.Local -> choice.engine.label
-        is ModelChoice.Remote -> models.firstOrNull { it.id == choice.modelId }?.name ?: choice.modelId
+    val cs = MaterialTheme.colorScheme
+    val (engine, label) = when (choice) {
+        ModelChoice.Auto -> null to "Auto"
+        is ModelChoice.Local -> choice.engine to choice.engine.label
+        is ModelChoice.Remote -> EngineId.OWUI to (models.firstOrNull { it.id == choice.modelId }?.name ?: choice.modelId)
     }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.widthIn(max = 220.dp)) {
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            Modifier
+                .heightIn(min = 36.dp)
+                .widthIn(max = 220.dp)
+                .clip(CircleShape)
+                .clickable(role = SemRole.DropdownList) { open = true }
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val halo = when (engine) { null -> Halo.AMBER; EngineId.OWUI -> Halo.CYAN; else -> Halo.EMERALD }
+            EngineSigil(engine, halo.ink(), 9.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Model ", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(6.dp))
+            val chev = cs.onSurfaceVariant
+            Canvas(Modifier.size(10.dp, 6.dp)) {
+                drawLine(chev, Offset(0f, 0f), Offset(size.width / 2, size.height), 3f, StrokeCap.Round)
+                drawLine(chev, Offset(size.width / 2, size.height), Offset(size.width, 0f), 3f, StrokeCap.Round)
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Auto (router decides)") }, onClick = { open = false; onPick(ModelChoice.Auto) })
             listOf(EngineId.NANO, EngineId.GEMMA).forEach { e ->
-                DropdownMenuItem(text = { Text("${e.label} (on-device)") }, onClick = { open = false; onPick(ModelChoice.Local(e)) })
+                DropdownMenuItem(
+                    leadingIcon = { EngineSigil(e, Halo.EMERALD.ink(), 9.dp) },
+                    text = { Text("${e.label} (on-device)") }, onClick = { open = false; onPick(ModelChoice.Local(e)) },
+                )
             }
             if (models.isEmpty()) {
                 DropdownMenuItem(text = { Text("No OWUI models (check Settings)") }, onClick = { open = false }, enabled = false)
             }
             models.forEach { m ->
                 DropdownMenuItem(
+                    leadingIcon = { EngineSigil(EngineId.OWUI, Halo.CYAN.ink(), 9.dp) },
                     text = {
                         Column(Modifier.widthIn(max = 300.dp)) {
                             Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -170,37 +329,184 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
     }
 }
 
-private fun badgeText(engine: String?, fallbackFrom: String?): String {
-    val e = engine?.let { runCatching { EngineId.valueOf(it).label }.getOrDefault(it) } ?: "unknown"
-    val f = fallbackFrom?.let { runCatching { EngineId.valueOf(it).label }.getOrDefault(it) }
-    return "via $e" + (f?.let { " (fallback from $it)" } ?: "")
+@Composable
+private fun Message(m: MessageEntity, onCopy: (String) -> Unit) {
+    if (m.role == Role.USER.name) {
+        UserBubble(m.content, onCopy)
+    } else {
+        val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
+        val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
+        AssistantBlock(m.content, engine, from, failed = m.isError, live = false, switchReason = switchReasonOf(m.routeReason), onCopy = onCopy)
+    }
 }
 
 @Composable
-private fun Bubble(m: MessageEntity) {
-    val user = m.role == Role.USER.name
-    val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
-    BubbleBox(
-        user = user, text = m.content, badge = if (user) null else badgeText(m.engine, m.fallbackFrom), error = m.isError,
-        halo = haloFor(engine, m.fallbackFrom != null, m.isError),
-    )
-}
-
-@Composable
-private fun BubbleBox(user: Boolean, text: String, badge: String?, error: Boolean = false, halo: Halo = Halo.AMBER) {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+private fun UserBubble(text: String, onCopy: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        CopyButton { onCopy(text) }
+        Spacer(Modifier.width(4.dp))
         Text(
             text,
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+            color = cs.onPrimaryContainer,
             modifier = Modifier
-                .widthIn(max = 320.dp)
-                .background(
-                    when { error -> colors.errorContainer; user -> colors.primaryContainer; else -> colors.surfaceContainerHigh },
-                    BubbleShape,
-                )
+                .weight(1f, fill = false)
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 26.dp, bottomEnd = 8.dp))
+                .background(cs.primaryContainer)
                 .bevel()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .combinedClickable(onClickLabel = null, onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {})
+                .padding(horizontal = 16.dp, vertical = 11.dp),
         )
-        badge?.let { EngineChip(it, halo) }
+    }
+}
+
+/**
+ * Assistant reply: a raised slab with the route badge riding its top edge, so every answer says
+ * which engine produced it before you read it.
+ */
+@Composable
+private fun AssistantBlock(
+    text: String, engine: EngineId?, fallbackFrom: EngineId?, failed: Boolean, live: Boolean,
+    toolNote: String? = null, switchReason: String? = null, onCopy: ((String) -> Unit)?,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
+            Spacer(Modifier.weight(1f))
+            if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
+        }
+        switchReason?.let {
+            Text(
+                "Switched because $it",
+                style = MaterialTheme.typography.bodySmall, color = Halo.AMBER.ink(),
+                modifier = Modifier.padding(start = 14.dp, top = 4.dp),
+            )
+        }
+        Column(
+            Modifier
+                .padding(top = 6.dp)
+                .then(if (onCopy != null && text.isNotEmpty()) Modifier.combinedClickable(onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {}) else Modifier)
+                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 26.dp, bottomStart = 26.dp, bottomEnd = 26.dp))
+                .background(if (failed) cs.errorContainer else if (LocalExtendedColors.current.dark) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
+                .bevel()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            toolNote?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+            }
+            Text(
+                text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
+            )
+        }
+    }
+}
+
+/** Empty chat: explains the three engines as the actual routing map, then offers starters. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChatEmptyState(privateMode: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
+        Text("Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
+        Text(
+            "Each reply is tagged with the engine that wrote it.",
+            style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp, bottom = 22.dp),
+        )
+        RouteLine(EngineId.NANO, "Short questions", "On this phone", enabled = true)
+        RouteLine(EngineId.GEMMA, "Timers, links, notes", "On this phone", enabled = true)
+        RouteLine(EngineId.OWUI, "Long chats, cloud models", if (privateMode) "Off while Private is on" else "Your home server", enabled = !privateMode, last = true)
+        Spacer(Modifier.padding(top = 22.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Set a 10 minute timer", "Remember my locker is 214", "Explain this error").forEach { s ->
+                Text(
+                    s,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.onSurface,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(cs.surfaceContainerHigh)
+                        .bevel()
+                        .clickable(role = SemRole.Button) { onSuggestion(s) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+/** One stop on the route map: sigil on a vertical rail, task on the left, where it runs on the right. */
+@Composable
+private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Boolean, last: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
+    val halo = if (engine.local) Halo.EMERALD else Halo.CYAN
+    Row(Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f), verticalAlignment = Alignment.Top) {
+        Column(Modifier.width(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.padding(top = 5.dp)) { EngineSigil(engine, halo.ink(), 12.dp) }
+            if (!last) Box(Modifier.padding(vertical = 4.dp).width(2.dp).heightIn(min = 30.dp).background(cs.outlineVariant))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f).padding(bottom = if (last) 0.dp else 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(engine.label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Spacer(Modifier.width(8.dp))
+                Text(where, style = MaterialTheme.typography.labelSmall, color = halo.ink())
+            }
+            Text(task, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+/** Pill composer with a round send key, like the keyboard mockups' enter key. */
+@Composable
+private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(30.dp))
+            .background(cs.surfaceContainerHigh)
+            .border(1.dp, cs.outlineVariant, RoundedCornerShape(30.dp))
+            .bevel()
+            .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            if (value.isEmpty()) Text("Message", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+            BasicTextField(
+                value, onValueChange,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                cursorBrush = SolidColor(cs.primary),
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        val interaction = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .size(48.dp)
+                .pressFeedback(interaction)
+                .then(if (canSend) Modifier.halo(Halo.CYAN, CircleShape) else Modifier)
+                .clip(CircleShape)
+                .background(if (canSend) cs.primary else cs.surfaceContainerHighest)
+                .bevel(glossy = canSend)
+                .clickable(interaction, null, enabled = canSend, role = SemRole.Button, onClick = onSend)
+                .semantics { contentDescription = "Send" },
+            contentAlignment = Alignment.Center,
+        ) {
+            val ink = if (canSend) cs.onPrimary else cs.outline
+            Canvas(Modifier.size(18.dp)) {
+                val w = size.width; val sw = w * 0.13f
+                drawLine(ink, Offset(w / 2, w * 0.85f), Offset(w / 2, w * 0.15f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.18f, w * 0.47f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.82f, w * 0.47f), sw, StrokeCap.Round)
+            }
+        }
     }
 }

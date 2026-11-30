@@ -4,8 +4,11 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +35,13 @@ data class AppSettings(
     val serviceEnabled: Boolean = false,
     val choice: ModelChoice = ModelChoice.Auto,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** App-wide fallback defaults; a chat can override each one. */
+    val fallbackEnabled: Boolean = true,
+    /** Pinned engine, or null for Auto (router decides). */
+    val fallbackPin: EngineId? = null,
+    val fallbackWaitSeconds: Int = 20,
+    /** Chat session shown in Chat and used by notification replies. 0 = none yet. */
+    val currentSessionId: Long = 0,
 ) {
     companion object {
         /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
@@ -51,6 +61,10 @@ class SettingsRepository(private val ctx: Context) {
         val service = booleanPreferencesKey("service_enabled")
         val choice = stringPreferencesKey("model_choice")
         val theme = stringPreferencesKey("theme_mode")
+        val fbOn = booleanPreferencesKey("fallback_enabled")
+        val fbPin = stringPreferencesKey("fallback_pin")
+        val fbWait = intPreferencesKey("fallback_wait_s")
+        val session = longPreferencesKey("current_session")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -70,6 +84,10 @@ class SettingsRepository(private val ctx: Context) {
             serviceEnabled = this[K.service] ?: d.serviceEnabled,
             choice = ModelChoice.decode(this[K.choice]),
             themeMode = this[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.themeMode,
+            fallbackEnabled = this[K.fbOn] ?: d.fallbackEnabled,
+            fallbackPin = this[K.fbPin]?.let { runCatching { EngineId.valueOf(it) }.getOrNull() },
+            fallbackWaitSeconds = this[K.fbWait] ?: d.fallbackWaitSeconds,
+            currentSessionId = this[K.session] ?: d.currentSessionId,
         )
     }
 
@@ -82,6 +100,10 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
     suspend fun setThemeMode(v: ThemeMode) = ctx.settingsStore.edit { it[K.theme] = v.name }
     suspend fun setServiceEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.service] = v }
+    suspend fun setFallbackEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.fbOn] = v }
+    suspend fun setFallbackPin(v: EngineId?) = ctx.settingsStore.edit { if (v == null) it.remove(K.fbPin) else it[K.fbPin] = v.name }
+    suspend fun setFallbackWaitSeconds(v: Int) = ctx.settingsStore.edit { it[K.fbWait] = v.coerceIn(1, 600) }
+    suspend fun setCurrentSession(id: Long) = ctx.settingsStore.edit { it[K.session] = id }
     suspend fun setChoice(v: ModelChoice) = ctx.settingsStore.edit {
         it[K.choice] = v.encode()
         if (v is ModelChoice.Remote) it[K.model] = v.modelId
