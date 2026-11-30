@@ -33,6 +33,20 @@ class ImeController(
     private var job: Job? = null
     private var info: EditorInfo? = null
     private var neverAi: Set<String> = emptySet()
+    /** Every field is SENSITIVE until the never-AI list has loaded (fail-closed). */
+    private var neverAiLoaded = false
+
+    init { scope.launch { reloadNeverAi() } }
+
+    /** Call after any never_ai_packages change. Re-runs Gate 0 for the current field. */
+    suspend fun reloadNeverAi() {
+        neverAi = db.neverAi().toSet(); neverAiLoaded = true
+        if (classify(info) != state.sensitive) onStart(info)
+    }
+
+    private fun classify(e: EditorInfo?): Boolean = !neverAiLoaded || SensitivityGate.classify(
+        e?.inputType ?: 0, e?.imeOptions ?: 0, e != null, e?.packageName, neverAi,
+    ) == Sensitivity.SENSITIVE
     private var selStart = -1
     private var selEnd = -1
 
@@ -43,15 +57,13 @@ class ImeController(
         selStart = editorInfo?.initialSelStart ?: -1
         selEnd = editorInfo?.initialSelEnd ?: -1
         state.hasSelection = selStart >= 0 && selEnd > selStart
-        state.sensitive = SensitivityGate.classify(
-            editorInfo?.inputType ?: 0, editorInfo?.imeOptions ?: 0, editorInfo != null, editorInfo?.packageName, neverAi,
-        ) == Sensitivity.SENSITIVE
+        state.sensitive = classify(editorInfo)
         if (state.sensitive) { state.drawerOpen = false; return }
         engines.nano.newSession()
         state.nano = engines.nano.state
         val pkg = editorInfo?.packageName
         state.view = prefs.getString(pkg ?: "", null)?.let { n -> DrawerView.entries.firstOrNull { it.name == n } } ?: DrawerView.LIBRARY
-        scope.launch { neverAi = db.neverAi().toSet(); refreshGemma() }
+        scope.launch { refreshGemma() }
     }
 
     fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData() }
@@ -75,7 +87,7 @@ class ImeController(
 
     /** Run [spec] on the scope (selection, else current sentence). Text-before and after are both read. */
     fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = false, input: String? = null, toBuffer: Boolean = false) {
-        if (state.sensitive) return
+        if (classify(info)) { onStart(info); return } // re-check Gate 0 before any read
         val ed = FieldPortImpl.identity(info) ?: return
         val src: SourceRange? = if (input != null) null else {
             val forceSentence = state.scope == ScopePick.SENTENCE && state.view in setOf(DrawerView.TONE, DrawerView.TRANSLATE)

@@ -34,4 +34,15 @@ class ArchRulesTest {
         val f = File(javaClass.classLoader.getResource("arch/Violation.kt.txt")!!.toURI())
         assertEquals(listOf(f), violations(listOf(f)))
     }
+
+    /** Only ImeController.apply() may mint a DiffApproval (spec 4.4). */
+    @Test fun only_controller_apply_calls_approve() {
+        val files = imeDir().walk().filter { it.extension == "kt" }.toList()
+        val callers = files.filter { Regex("\\.approve\\(").containsMatchIn(it.readText()) }
+        assertEquals(listOf("ImeController.kt"), callers.map { it.name })
+        val src = callers.single().readText()
+        val applyBody = src.substringAfter("fun apply()").substringBefore("\n    fun ")
+        assertEquals(1, Regex("\\.approve\\(").findAll(src).count())
+        assertTrue(Regex("\\.approve\\(").containsMatchIn(applyBody))
+    }
 }

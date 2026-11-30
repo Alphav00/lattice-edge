@@ -9,14 +9,15 @@ class ApplyGuardTest {
 
     class FakePort(var text: String, var editor: EditorIdentity?) : FieldPort {
         val log = mutableListOf<String>()
+        var failSel = false; var failCommit = false
         var depth = 0
         private var sel = 0 to 0
         override fun beginBatchEdit(): Boolean { depth++; log += "begin"; return true }
         override fun endBatchEdit(): Boolean { depth--; log += "end"; return true }
         override fun readRange(start: Int, end: Int) = if (end <= text.length) text.substring(start, end) else null
-        override fun setSelection(start: Int, end: Int): Boolean { check(depth > 0); sel = start to end; log += "sel"; return true }
+        override fun setSelection(start: Int, end: Int): Boolean { check(depth > 0); sel = start to end; log += "sel"; return !failSel }
         override fun commitText(text: String): Boolean {
-            check(depth > 0); log += "commit"
+            check(depth > 0); log += "commit"; if (failCommit) return false
             this.text = this.text.substring(0, sel.first) + text + this.text.substring(sel.second); return true
         }
         override fun currentEditor() = editor
@@ -79,5 +80,15 @@ class ApplyGuardTest {
         val u3 = (u3w.apply(u3w.approve("b", SourceRange(0, 3, "aaa", ed)), "b") as WriteResult.Applied).undo
         u3w.invalidate() // onStartInputView clears undo
         assertTrue(u3w.undo(u3) is WriteResult.Refused)
+    }
+
+    @Test fun failed_write_refused_and_no_undo_minted() {
+        for (which in listOf("sel", "commit")) {
+            val p = FakePort("aaa", ed).apply { if (which == "sel") failSel = true else failCommit = true }
+            val w = FieldWriter(p)
+            val res = w.apply(w.approve("b", SourceRange(0, 3, "aaa", ed)), "b")
+            assertTrue(res is WriteResult.Refused)
+            assertEquals("end", p.log.last())
+        }
     }
 }

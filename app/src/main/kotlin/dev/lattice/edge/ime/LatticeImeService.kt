@@ -32,7 +32,7 @@ class LatticeImeService : InputMethodService() {
         super.onCreate()
         owner.onCreate()
         val port = FieldPortImpl({ currentInputConnection }, { FieldPortImpl.identity(currentInputEditorInfo) })
-        controller = ImeController(this, graph, scope, port, KeyWriter { currentInputConnection })
+        controller = ImeController(this, graph, scope, port, KeyWriter({ currentInputConnection }))
     }
 
     override fun onCreateInputView(): View {

@@ -59,8 +59,7 @@ class FieldWriter(private val port: FieldPort) {
         try {
             if (port.currentEditor() != r.editor) return WriteResult.Refused("Text changed, rerun")
             if (port.readRange(r.start, r.end) != r.text) return WriteResult.Refused("Text changed, rerun")
-            port.setSelection(r.start, r.end)
-            port.commitText(candidate)
+            if (!port.setSelection(r.start, r.end) || !port.commitText(candidate)) return WriteResult.Refused("Write failed")
         } finally { port.endBatchEdit() }
         val undo = UndoApproval(sha256(candidate), r.start, candidate.length, r.text, r.editor)
         undoSlot = undo
@@ -76,8 +75,7 @@ class FieldWriter(private val port: FieldPort) {
             if (port.currentEditor() != approval.editor) return WriteResult.Refused("Text changed, can't undo")
             val now = port.readRange(approval.start, approval.start + approval.length)
             if (now == null || sha256(now) != approval.appliedHash) return WriteResult.Refused("Text changed, can't undo")
-            port.setSelection(approval.start, approval.start + approval.length)
-            port.commitText(approval.original)
+            if (!port.setSelection(approval.start, approval.start + approval.length) || !port.commitText(approval.original)) return WriteResult.Refused("Write failed")
         } finally { port.endBatchEdit() }
         return WriteResult.Undone
     }
