@@ -104,7 +104,7 @@ class GemmaEngine(
         lock.withLock {
             val eng = ensureEngine()
             val config = ConversationConfig(
-                systemInstruction = Contents.of(SYSTEM_PROMPT),
+                systemInstruction = Contents.of(LocalPrompt.system(history, SYSTEM_PROMPT)),
                 initialMessages = prior,
                 tools = if (tools.isEmpty()) emptyList() else listOf(tool(toolSet)),
             )
