@@ -251,4 +251,41 @@ class OwuiEngineTest {
         assertTrue(events.first() is ChatEvent.Working)
         assertTrue(events.last() is ChatEvent.Error)
     }
+
+    /**
+     * FallbackPolicy: waitMillis is how long to wait for first output before falling back. An
+     * Open WebUI that accepts the request and then sends nothing must not hold the chat until
+     * the HTTP read gives up.
+     */
+    @Test fun stalled_owui_falls_back_within_wait() = kotlinx.coroutines.runBlocking {
+        noTools()
+        server.enqueue(
+            MockResponse.Builder().headersDelay(8, java.util.concurrent.TimeUnit.SECONDS)
+                .addHeader("Content-Type", "text/event-stream").body("data: [DONE]\n\n").build(),
+        )
+        val local = object : ChatEngine {
+            override val id = dev.lattice.edge.model.EngineId.NANO
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                kotlinx.coroutines.flow.flowOf(ChatEvent.Token("local"), ChatEvent.Done)
+        }
+        val router = dev.lattice.edge.router.Router(
+            engines = mapOf(dev.lattice.edge.model.EngineId.OWUI to engine(), local.id to local),
+            network = { true }, tools = LocalTools.specs,
+        )
+        val start = System.nanoTime()
+        var fellBackMs = -1L
+        router.run(
+            dev.lattice.edge.router.RouteRequest(
+                listOf(ChatMsg(Role.USER, "hello")),
+                fallback = dev.lattice.edge.router.FallbackPolicy(pin = dev.lattice.edge.model.EngineId.OWUI, waitMillis = 500),
+            ),
+        ).collect {
+            if (it is dev.lattice.edge.router.RouterEvent.FellBack && fellBackMs < 0) {
+                fellBackMs = (System.nanoTime() - start) / 1_000_000
+                assertTrue(it.reason, it.reason.contains("no reply within 500 ms"))
+            }
+        }
+        assertTrue("fell back after $fellBackMs ms, wanted about 500 ms", fellBackMs in 0..3_000)
+    }
 }

@@ -185,4 +185,26 @@ class RouterTest {
         r.run(RouteRequest(listOf(ChatMsg(dev.lattice.edge.model.Role.USER, "x")), mode = dev.lattice.edge.model.RouteMode.REMOTE)).toList()
         assertEquals(false, seen)
     }
+
+    /** A timed-out engine that throws while being cancelled still falls back for the timeout. */
+    @Test fun timeout_reason_survives_engine_throwing_on_cancel() = runTest {
+        val stuckOwui = object : ChatEngine {
+            override val id = EngineId.OWUI
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+                // Like a cancelled HTTP call: cancellation surfaces as an IOException.
+                try { kotlinx.coroutines.awaitCancellation() } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw java.io.IOException("Canceled")
+                }
+            }
+        }
+        val gemma = FakeEngine(EngineId.GEMMA)
+        val r = Router(mapOf(EngineId.OWUI to stuckOwui, EngineId.GEMMA to gemma), { true }, LocalTools.specs)
+        val events = r.run(
+            RouteRequest(user("hi"), mode = RouteMode.REMOTE, fallback = FallbackPolicy(waitMillis = 1_000)),
+        ).toList()
+        val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
+        assertTrue(fb.reason, fb.reason.contains("no reply within"))
+        assertEquals(1, gemma.calls)
+    }
 }
