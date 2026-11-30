@@ -7,25 +7,38 @@ import dev.lattice.edge.model.Role
  * Prompt pieces for the on-device engines (Nano, Gemma).
  * SYSTEM messages in the history carry the keyboard's instructions (KEYBOARD_SPEC 2.2:
  * `[SYSTEM(prompt), USER(field text)]`), so they replace the engine's default system prompt.
- * The chat app sends no SYSTEM messages and keeps the default.
+ * The chat app sends no SYSTEM messages and keeps the default. LocalPromptTest pins that both
+ * engines build their prompt here.
  */
 object LocalPrompt {
     fun system(history: List<ChatMsg>, default: String): String =
-        history.filter { it.role == Role.SYSTEM }.joinToString("\n\n") { it.content }.ifBlank { default }
+        history.filter { it.role == Role.SYSTEM && it.content.isNotBlank() }
+            .joinToString("\n\n") { it.content }.ifBlank { default }
 
-    /** Nano's single text prompt: system text, then the newest turns that fit in [maxChars]. */
+    /**
+     * Nano's single text prompt: system text, then the newest turns that fit in what is left of [maxChars].
+     * A turn too long for the budget keeps its end, so long field text loses its oldest part, never its tail
+     * (KEYBOARD_SPEC F12).
+     */
     fun nano(history: List<ChatMsg>, default: String, maxChars: Int): String {
+        val sys = system(history, default)
+        val budget = (maxChars - sys.length).coerceAtLeast(0)
         val turns = ArrayDeque<String>()
         var size = 0
         for (m in history.asReversed()) {
-            val line = when (m.role) {
-                Role.USER -> "User: ${m.content}"
-                Role.ASSISTANT -> "Assistant: ${m.content}"
+            val prefix = when (m.role) {
+                Role.USER -> "User: "
+                Role.ASSISTANT -> "Assistant: "
                 else -> continue
             }
-            if (size + line.length > maxChars && turns.isNotEmpty()) break
-            turns.addFirst(line.take(maxChars)); size += line.length
+            val line = prefix + m.content
+            if (size + line.length > budget && turns.isNotEmpty()) break
+            turns.addFirst(
+                if (line.length <= budget) line
+                else prefix + m.content.takeLast((budget - prefix.length).coerceAtLeast(0))
+            )
+            size += line.length
         }
-        return system(history, default) + "\n\n" + turns.joinToString("\n") + "\nAssistant:"
+        return sys + "\n\n" + turns.joinToString("\n") + "\nAssistant:"
     }
 }

@@ -8,6 +8,7 @@ import dev.lattice.edge.model.Role
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** The keyboard's instructions travel as a SYSTEM message; on-device engines must keep them (KEYBOARD_SPEC 2.2). */
 class LocalPromptTest {
@@ -34,8 +35,36 @@ class LocalPromptTest {
 
     @Test fun turn_budget_still_drops_oldest_turns_but_never_the_system_text() {
         val h = listOf(ChatMsg(Role.SYSTEM, "SYS")) + (1..5).map { ChatMsg(Role.USER, "x".repeat(10) + it) }
-        val p = LocalPrompt.nano(h, default, 40) // each turn is 17 chars: two fit
+        val p = LocalPrompt.nano(h, default, 40) // 37 left after "SYS"; each turn is 17 chars: two fit
         assertTrue(p, p.startsWith("SYS\n\n"))
         assertTrue(p, "xxxxxxxxxx5" in p && "xxxxxxxxxx4" in p && "xxxxxxxxxx3" !in p)
+    }
+
+    @Test fun blank_system_messages_add_no_stray_separators() {
+        val h = listOf(ChatMsg(Role.SYSTEM, "A"), ChatMsg(Role.SYSTEM, "  "), ChatMsg(Role.SYSTEM, "B"), ChatMsg(Role.USER, "u"))
+        assertEquals("A\n\nB", LocalPrompt.system(h, default))
+    }
+
+    @Test fun long_system_text_counts_against_the_budget_and_long_text_keeps_its_end() {
+        val sys = "S".repeat(3_000)
+        val text = "start " + "m".repeat(3_000) + " THE END"
+        val p = LocalPrompt.nano(listOf(ChatMsg(Role.SYSTEM, sys), ChatMsg(Role.USER, text)), default, 4_000)
+        assertTrue(p.startsWith(sys))
+        assertTrue(p, p.endsWith(" THE END\nAssistant:"))
+        assertTrue("start " !in p)
+        // system + turn stay within the budget; only the fixed separators and "Assistant:" sit outside it
+        assertEquals(4_000 + "\n\n".length + "\nAssistant:".length, p.length)
+    }
+
+    /** The bug lived in the app engines' wiring, so pin that both build their prompt through LocalPrompt. */
+    @Test fun nano_and_gemma_build_their_prompt_with_local_prompt() {
+        var d = File("").absoluteFile
+        while (!File(d, "app").isDirectory && d.parentFile != null) d = d.parentFile
+        val dir = File(d, "app/src/main/kotlin/dev/lattice/edge/engine")
+        val nano = File(dir, "NanoEngine.kt").readText()
+        val gemma = File(dir, "GemmaEngine.kt").readText()
+        assertTrue("NanoEngine must call LocalPrompt.nano", "LocalPrompt.nano(" in nano)
+        assertTrue("GemmaEngine must call LocalPrompt.system", "LocalPrompt.system(" in gemma)
+        assertTrue("GemmaEngine must not hard-code its system instruction", "Contents.of(SYSTEM_PROMPT)" !in gemma)
     }
 }
