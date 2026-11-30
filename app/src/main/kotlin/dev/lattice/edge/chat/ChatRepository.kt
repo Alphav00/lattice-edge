@@ -19,6 +19,8 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
+import dev.lattice.edge.router.ReplyTracker
+import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -116,7 +118,8 @@ class ChatRepository(
 
     private val oneAtATime = Mutex()
 
-    suspend fun send(text: String): String = oneAtATime.withLock {
+    /** Sends [text] and returns the reply as saved (an error row when it did not finish). */
+    suspend fun send(text: String): StoredReply = oneAtATime.withLock {
         val session = ensureSession()
         val s = settings.snapshot()
         val sessionRow = sessions.get(session)
@@ -128,20 +131,24 @@ class ChatRepository(
             ChatMsg(Role.valueOf(it.role), it.content, it.engine?.let { e -> runCatching { EngineId.valueOf(e) }.getOrNull() })
         }
         var reply = StreamingReply()
-        var error: String? = null
+        val tracker = ReplyTracker()
+        var thrown: String? = null
+        var cancelled = false
+        lateinit var stored: StoredReply
         _streaming.value = reply
         try {
             router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session)))).collect { ev ->
+                tracker.on(ev)
                 reply = when (ev) {
                     is RouterEvent.Started -> reply.copy(engine = ev.engine, reason = ev.decision.reason)
                     is RouterEvent.FellBack -> reply.copy(
-                        text = "", engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
+                        text = tracker.text, engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
                         switchReason = listOfNotNull(reply.switchReason, ev.reason).joinToString(", then "),
                     )
                     is RouterEvent.Event -> when (val e = ev.event) {
-                        is ChatEvent.Token -> reply.copy(text = reply.text + e.text)
+                        is ChatEvent.Token -> reply.copy(text = tracker.text)
                         is ChatEvent.ToolCall -> reply.copy(toolNote = listOfNotNull(reply.toolNote, e.name).joinToString(", "))
-                        is ChatEvent.Error -> { error = e.message; reply }
+                        is ChatEvent.Error -> reply
                         is ChatEvent.Working -> reply.copy(toolNote = reply.toolNote ?: e.note)
                         ChatEvent.Done -> reply
                     }
@@ -149,30 +156,30 @@ class ChatRepository(
                 _streaming.value = reply
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
-            error = "Cancelled"
+            cancelled = true
             throw e
         } catch (e: Exception) {
-            error = e.message ?: e.javaClass.simpleName
+            thrown = e.message ?: e.javaClass.simpleName
         } finally {
             withContext(NonCancellable) {
-                val failed = reply.text.isBlank()
+                stored = tracker.finish(thrown, cancelled)
                 dao.insert(
                     MessageEntity(
                         role = Role.ASSISTANT.name,
-                        content = if (failed) "[error] ${error ?: "no reply"}" else reply.text,
+                        content = stored.content,
                         engine = reply.engine?.name,
                         fallbackFrom = reply.fallbackFrom?.name,
                         routeReason = listOfNotNull(
                             reply.reason, reply.switchReason?.let { SWITCH_PREFIX + it }, reply.toolNote?.let { "tools: $it" },
                         ).joinToString("; "),
-                        isError = failed,
+                        isError = stored.isError,
                         sessionId = session,
                     ),
                 )
                 _streaming.value = null
             }
         }
-        reply.text.ifBlank { "[error] ${error ?: "no reply"}" }
+        stored
     }
 
     private companion object { const val HISTORY_LIMIT = 40 }
