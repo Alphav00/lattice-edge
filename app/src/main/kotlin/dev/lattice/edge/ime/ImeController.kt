@@ -54,8 +54,9 @@ class ImeController(
     fun onStart(editorInfo: EditorInfo?) {
         cancelRun(); writer.invalidate(); state.clearFieldData()
         info = editorInfo
-        selStart = editorInfo?.initialSelStart ?: -1
-        selEnd = editorInfo?.initialSelEnd ?: -1
+        val a = editorInfo?.initialSelStart ?: -1
+        val b = editorInfo?.initialSelEnd ?: -1
+        selStart = minOf(a, b); selEnd = maxOf(a, b) // a selection can be reported backwards
         state.hasSelection = selStart >= 0 && selEnd > selStart
         state.sensitive = classify(editorInfo)
         if (state.sensitive) { state.drawerOpen = false; return }
@@ -69,8 +70,8 @@ class ImeController(
     fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData() }
 
     fun onSelection(newStart: Int, newEnd: Int) {
-        selStart = newStart; selEnd = newEnd
-        state.hasSelection = newEnd > newStart
+        selStart = minOf(newStart, newEnd); selEnd = maxOf(newStart, newEnd) // a selection can be reported backwards
+        state.hasSelection = selStart >= 0 && selEnd > selStart
         if (!state.hasSelection && state.scope == ScopePick.SELECTION) state.scope = ScopePick.SENTENCE
     }
 
@@ -91,9 +92,8 @@ class ImeController(
         val ed = FieldPortImpl.identity(info) ?: return
         val src: SourceRange? = if (input != null) null else {
             val forceSentence = state.scope == ScopePick.SENTENCE && state.view in setOf(DrawerView.TONE, DrawerView.TRANSLATE)
-            val sel = if (forceSentence) null else port.selected()
-            val (s, e) = if (forceSentence) selStart to selStart else selStart to selEnd
-            when (val r = ScopeReader.resolve(sel, port.before(READ), port.after(READ), READ, s, e, ed)) {
+            val sel = if (selEnd > selStart) port.selected() else null
+            when (val r = ScopeReader.resolve(sel, port.before(READ), port.after(READ), READ, selStart, selEnd, ed, sentenceOnly = forceSentence)) {
                 is ScopeReader.Result.Ok -> r.range
                 is ScopeReader.Result.Refused -> { state.message = r.reason; return }
             }
