@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -183,6 +184,8 @@ class OwuiEngine(
             // Cancel the HTTP call as soon as this flow starts cancelling (for example when the
             // router's first-output wait runs out). A plain invokeOnCompletion fires only after
             // the job finishes, which never happens while this thread is blocked in the read.
+            // The watcher is a child of this flow's job; on normal completion it is cancelled
+            // below, and its call.cancel() on a finished call does nothing.
             val watcher = CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
                 try { awaitCancellation() } finally { call.cancel() }
             }
@@ -214,6 +217,11 @@ class OwuiEngine(
                         }
                     }
                 }
+            } catch (e: java.io.IOException) {
+                // A call the watcher cancelled fails with an IOException; report it as the
+                // cancellation it is, not as an engine failure.
+                currentCoroutineContext().ensureActive()
+                throw e
             } finally {
                 watcher.cancel()
             }

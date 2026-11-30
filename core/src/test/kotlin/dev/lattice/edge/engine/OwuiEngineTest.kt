@@ -283,7 +283,7 @@ class OwuiEngineTest {
         ).collect {
             if (it is dev.lattice.edge.router.RouterEvent.FellBack && fellBackMs < 0) {
                 fellBackMs = (System.nanoTime() - start) / 1_000_000
-                assertTrue(it.reason, it.reason.contains("no reply within"))
+                assertTrue(it.reason, it.reason.contains("no reply within 500 ms"))
             }
         }
         assertTrue("fell back after $fellBackMs ms, wanted about 500 ms", fellBackMs in 0..3_000)

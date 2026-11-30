@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.produceIn
@@ -182,7 +184,7 @@ class Router(
                             withTimeoutOrNull(req.fallback.waitMillis) { ch.receiveCatching() }
                         } else ch.receiveCatching()
                         if (r == null) {
-                            failure = "no reply within ${req.fallback.waitMillis / 1000} s"
+                            failure = "no reply within ${waitText(req.fallback.waitMillis)}"
                             ch.cancel()
                             break
                         }
@@ -197,6 +199,8 @@ class Router(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // A user cancel can surface as the engine's own exception; never fall back then.
+                currentCoroutineContext().ensureActive()
                 // Keep the reason already found (a timeout or an Error event): cancelling the
                 // engine can make it throw, and that exception is not why it failed.
                 failure = failure ?: e.message ?: e.javaClass.simpleName
@@ -212,6 +216,8 @@ class Router(
             ),
         )
     }
+
+    private fun waitText(ms: Long): String = if (ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
 
     private suspend fun localChain(needsTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
         val nanoOk = engines[EngineId.NANO]?.available() == true
