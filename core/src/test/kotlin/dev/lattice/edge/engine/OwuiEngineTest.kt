@@ -253,6 +253,43 @@ class OwuiEngineTest {
     }
 
     /**
+     * ChatEngine.stream: tools is empty when tools are not wanted for this engine. A tool call
+     * the server sends anyway must not run on the phone.
+     */
+    @Test fun tool_calls_are_not_run_when_no_tools_were_offered() = runTest {
+        noTools()
+        server.enqueue(sse(
+            """{"choices":[{"delta":{"content":"ok"}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"set_timer","arguments":"{\"seconds\":5}"}}]}}]}""",
+        ))
+        // Answer to the follow-up request the engine would make after running the tool.
+        server.enqueue(sse("""{"choices":[{"delta":{"content":" more"}}]}"""))
+        var runs = 0
+        val events = engine(runner = { _, _ -> runs++; "ok" }, sendPhoneTools = false)
+            .stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(0, runs)
+        assertTrue(events.none { it is ChatEvent.ToolCall })
+        assertEquals(listOf(ChatEvent.Token("ok"), ChatEvent.Done), events)
+    }
+
+    /** A reply that is only an unrequested tool call is an error, so the router can fall back. */
+    @Test fun unrequested_tool_call_with_no_text_is_an_error() = runTest {
+        noTools()
+        server.enqueue(sse(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"get_time","arguments":"{}"}}]}}]}""",
+        ))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"later"}}]}"""))
+        var runs = 0
+        // As the router calls it with tools on: specs offered, but phone tools are off for OWUI.
+        val events = engine(runner = { _, _ -> runs++; "ok" }, sendPhoneTools = false)
+            .stream(listOf(ChatMsg(Role.USER, "time?")), LocalTools.specs).toList()
+        assertEquals(0, runs)
+        val err = events.single() as ChatEvent.Error
+        assertTrue(err.message, err.message.contains("get_time"))
+        assertEquals("model lookup and one chat call, no follow-up", 2, server.requestCount)
+    }
+
+    /**
      * FallbackPolicy: waitMillis is how long to wait for first output before falling back. An
      * Open WebUI that accepts the request and then sends nothing must not hold the chat until
      * the HTTP read gives up.
