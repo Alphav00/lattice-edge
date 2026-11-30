@@ -271,4 +271,20 @@ class OwuiEngineTest {
         assertTrue(events.none { it is ChatEvent.ToolCall })
         assertEquals(listOf(ChatEvent.Token("ok"), ChatEvent.Done), events)
     }
+
+    /** A reply that is only an unrequested tool call is an error, so the router can fall back. */
+    @Test fun unrequested_tool_call_with_no_text_is_an_error() = runTest {
+        noTools()
+        server.enqueue(sse(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"get_time","arguments":"{}"}}]}}]}""",
+        ))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"later"}}]}"""))
+        var runs = 0
+        // As the router calls it with tools on: specs offered, but phone tools are off for OWUI.
+        val events = engine(runner = { _, _ -> runs++; "ok" }, sendPhoneTools = false)
+            .stream(listOf(ChatMsg(Role.USER, "time?")), LocalTools.specs).toList()
+        assertEquals(0, runs)
+        val err = events.single() as ChatEvent.Error
+        assertTrue(err.message, err.message.contains("get_time"))
+    }
 }

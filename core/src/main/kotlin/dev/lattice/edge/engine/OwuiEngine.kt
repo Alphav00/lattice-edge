@@ -177,6 +177,7 @@ class OwuiEngine(
                     .build(),
             )
             val calls = sortedMapOf<Int, ToolCallAcc>()
+            var gotText = false
             val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
             try {
                 call.execute().use { r ->
@@ -202,7 +203,7 @@ class OwuiEngine(
                             var token: String? = null
                             val err = parseChunk(data, calls, isFull = false) { token = it }
                             if (err != null) { emit(ChatEvent.Error(err)); return@flow }
-                            token?.let { emit(ChatEvent.Token(it)) }
+                            token?.let { gotText = true; emit(ChatEvent.Token(it)) }
                         }
                     }
                 }
@@ -211,8 +212,14 @@ class OwuiEngine(
             }
 
             // Run tool calls only when this request offered phone tools. A server that streams
-            // tool_calls anyway (a pipe, filter or proxy) gets its reply ended here instead.
-            if (calls.isEmpty() || toolRunner == null || toolJson == null) {
+            // tool_calls anyway (a pipe, filter or proxy) never gets them run: its text so far is
+            // the reply, and with no text it is an error, so the router can fall back.
+            if (calls.isNotEmpty() && toolJson == null) {
+                if (gotText) emit(ChatEvent.Done)
+                else emit(ChatEvent.Error("Open WebUI asked to run ${calls.values.joinToString { it.name }}, but no phone tools were offered"))
+                return@flow
+            }
+            if (calls.isEmpty() || toolRunner == null) {
                 emit(ChatEvent.Done); return@flow
             }
             val wireCalls = calls.values.mapIndexed { i, c ->
