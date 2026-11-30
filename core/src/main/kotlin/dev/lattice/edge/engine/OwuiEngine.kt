@@ -143,7 +143,8 @@ class OwuiEngine(
         val messages = history.filter { it.role != Role.TOOL }.map { it.toWire() }.toMutableList()
 
         // Server-side tools path: only when phone tools are not sent and the model has attached tools.
-        if (!sendPhoneToolsToOwui()) {
+        // Ephemeral (keyboard) requests never create an OWUI chat record.
+        if (!sendPhoneToolsToOwui() && currentCoroutineContext()[OwuiEphemeralKey] == null) {
             val st = OwuiServerTools(client, { path -> request(cfg, path) }, chatStore, pollIntervalMs, pollTimeoutMs)
             try {
                 // Older OWUI or no such endpoint: fall back to plain streaming. Access rejection still fails.
@@ -152,6 +153,8 @@ class OwuiEngine(
                 } catch (e: kotlinx.serialization.SerializationException) { emptyList() }
                 if (ids.isNotEmpty()) {
                     val userText = history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
+                    // Early signal so the Router's first-output watch doesn't fall back mid-task.
+                    emit(ChatEvent.Working("Open WebUI is running tools"))
                     val text = st.turn(sessionIdProvider(), cfg.model, messages, userText, ids)
                     emit(ChatEvent.Token(text)); emit(ChatEvent.Done); return@flow
                 }

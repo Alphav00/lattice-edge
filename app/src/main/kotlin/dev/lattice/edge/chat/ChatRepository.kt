@@ -142,6 +142,7 @@ class ChatRepository(
                         is ChatEvent.Token -> reply.copy(text = reply.text + e.text)
                         is ChatEvent.ToolCall -> reply.copy(toolNote = listOfNotNull(reply.toolNote, e.name).joinToString(", "))
                         is ChatEvent.Error -> { error = e.message; reply }
+                        is ChatEvent.Working -> reply.copy(toolNote = reply.toolNote ?: e.note)
                         ChatEvent.Done -> reply
                     }
                 }

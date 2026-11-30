@@ -1,6 +1,7 @@
 package dev.lattice.edge.engine
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flowOn
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
@@ -210,7 +211,7 @@ class OwuiEngineTest {
         server.takeRequest(); server.takeRequest() // two task polls
         server.enqueue(chatWith(asstId, "done1"))
         val events = job.await()
-        assertEquals(listOf(ChatEvent.Token("done1"), ChatEvent.Done), events)
+        assertEquals(listOf(ChatEvent.Working("Open WebUI is running tools"), ChatEvent.Token("done1"), ChatEvent.Done), events)
         assertEquals("/api/v1/chats/c9", server.takeRequest().url.encodedPath)
 
         // Turn 2: same session reuses chat c9 (update, not new).
@@ -225,7 +226,29 @@ class OwuiEngineTest {
         val asst2 = Regex("\"id\":\"([0-9a-f-]{36})\",\"user_message\"").find(comp2)!!.groupValues[1]
         server.takeRequest(); server.takeRequest()
         server.enqueue(chatWith(asst2, "done2"))
-        assertEquals(ChatEvent.Token("done2"), job2.await().first())
+        assertEquals(ChatEvent.Token("done2"), job2.await()[1])
         assertEquals(OwuiChatLink("c9", asst2), store.get("s1"))
+    }
+
+    /** Keyboard (ephemeral): plain completion only, never the /api/v1/chats endpoints or the model lookup. */
+    @Test fun ephemeral_request_never_touches_chats() = runTest {
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "polish this")), emptyList())
+            .flowOn(OwuiEphemeral).toList()
+        assertEquals(listOf(ChatEvent.Token("ok"), ChatEvent.Done), events)
+        assertEquals(1, server.requestCount)
+        val req = server.takeRequest()
+        assertEquals("/api/chat/completions", req.url.encodedPath)
+        val body = req.body!!.utf8()
+        assertFalse(body.contains("chat_id")); assertFalse(body.contains("session_id"))
+        assertEquals(null, store.get("s1"))
+    }
+
+    @Test fun server_tools_path_emits_working_first() = runTest {
+        server.enqueue(jsonResp("""{"id":"rex","meta":{"toolIds":["t"]}}"""))
+        server.enqueue(MockResponse.Builder().code(500).build())
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "x")), emptyList()).toList()
+        assertTrue(events.first() is ChatEvent.Working)
+        assertTrue(events.last() is ChatEvent.Error)
     }
 }

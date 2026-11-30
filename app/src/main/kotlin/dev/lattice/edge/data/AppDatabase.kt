@@ -138,7 +138,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [MessageEntity::class, NoteEntity::class, SessionEntity::class], version = 2, exportSchema = false)
+@Database(entities = [MessageEntity::class, NoteEntity::class, SessionEntity::class], version = 2, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun noteDao(): NoteDao

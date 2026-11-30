@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.delay
@@ -148,7 +149,20 @@ fun ChatContent(
     var overlay by remember { mutableStateOf(initialOverlay) }
     var copied by remember { mutableStateOf(initialCopied) }
     val clipboard = LocalClipboardManager.current
-    val copy: (String) -> Unit = { t -> clipboard.setText(AnnotatedString(t)); copied = true }
+    val context = LocalContext.current
+    val copy: (String) -> Unit = { t ->
+        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+        if (cm != null) {
+            val clip = android.content.ClipData.newPlainText("Lattice Edge", t)
+            // Private-mode text is marked sensitive so the system clipboard preview hides it.
+            // ClipDescription.EXTRA_IS_SENSITIVE is API 33+; the same key is a no-op on 31-32.
+            if (privateMode) clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+            cm.setPrimaryClip(clip)
+        } else clipboard.setText(AnnotatedString(t))
+        copied = true
+    }
     if (copied && !LocalInspectionMode.current) {
         LaunchedEffect(Unit) { delay(1500); copied = false }
     }

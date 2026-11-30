@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -52,6 +53,8 @@ data class RouteRequest(
     val toolsEnabled: Boolean = true,
     val choice: ModelChoice = ModelChoice.Auto,
     val fallback: FallbackPolicy = FallbackPolicy(),
+    /** Never stored server-side (keyboard). OWUI uses plain streaming, no chat record. */
+    val ephemeral: Boolean = false,
 )
 
 data class RouteDecision(
@@ -170,7 +173,9 @@ class Router(
             val watch = req.fallback.enabled && id != d.order.last()
             try {
                 coroutineScope {
-                    val ch = engine.stream(req.history, engineTools).buffer(Channel.UNLIMITED).produceIn(this)
+                    val ch = engine.stream(req.history, engineTools)
+                        .let { if (req.ephemeral) it.flowOn(dev.lattice.edge.engine.OwuiEphemeral) else it }
+                        .buffer(Channel.UNLIMITED).produceIn(this)
                     var first = true
                     while (true) {
                         val r = if (first && watch) {

@@ -22,6 +22,8 @@ sealed interface ChatEvent {
     data class Token(val text: String) : ChatEvent
     data class ToolCall(val id: String, val name: String, val argumentsJson: String) : ChatEvent
     data object Done : ChatEvent
+    /** Engine accepted the request and is working (e.g. OWUI server-side tools); no text yet. */
+    data class Working(val note: String) : ChatEvent
     data class Error(val message: String, val cause: Throwable? = null) : ChatEvent
 }
 

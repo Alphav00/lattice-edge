@@ -143,4 +143,46 @@ class RouterTest {
         }
         assertEquals(ModelChoice.Auto, ModelChoice.decode("local:OWUI"))
     }
+
+    /** Server-side tools: an early Working event satisfies the first-output watch, so no fallback. */
+    @Test fun working_event_prevents_first_output_fallback() = runTest {
+        val slowOwui = object : ChatEngine {
+            override val id = EngineId.OWUI
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+                emit(ChatEvent.Working("Open WebUI is running tools"))
+                kotlinx.coroutines.delay(60_000)
+                emit(ChatEvent.Token("done")); emit(ChatEvent.Done)
+            }
+        }
+        val gemma = FakeEngine(EngineId.GEMMA)
+        val r = Router(mapOf(EngineId.OWUI to slowOwui, EngineId.GEMMA to gemma), { true }, LocalTools.specs)
+        val events = r.run(
+            dev.lattice.edge.router.RouteRequest(
+                listOf(ChatMsg(dev.lattice.edge.model.Role.USER, "hi")),
+                mode = dev.lattice.edge.model.RouteMode.REMOTE,
+                fallback = FallbackPolicy(waitMillis = 1_000),
+            ),
+        ).toList()
+        assertTrue(events.none { it is RouterEvent.FellBack })
+        assertEquals(0, gemma.calls)
+        assertTrue(events.any { it is RouterEvent.Event && it.event == ChatEvent.Token("done") })
+    }
+
+    @Test fun ephemeral_request_runs_engine_with_owui_ephemeral_context() = runTest {
+        var seen: Boolean? = null
+        val owui = object : ChatEngine {
+            override val id = EngineId.OWUI
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+                seen = kotlinx.coroutines.currentCoroutineContext()[dev.lattice.edge.engine.OwuiEphemeralKey] != null
+                emit(ChatEvent.Done)
+            }
+        }
+        val r = Router(mapOf(EngineId.OWUI to owui), { true }, emptyList())
+        r.run(RouteRequest(listOf(ChatMsg(dev.lattice.edge.model.Role.USER, "x")), mode = dev.lattice.edge.model.RouteMode.REMOTE, ephemeral = true)).toList()
+        assertEquals(true, seen)
+        r.run(RouteRequest(listOf(ChatMsg(dev.lattice.edge.model.Role.USER, "x")), mode = dev.lattice.edge.model.RouteMode.REMOTE)).toList()
+        assertEquals(false, seen)
+    }
 }

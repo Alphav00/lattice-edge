@@ -31,5 +31,6 @@ object ImeRouterPolicy {
         private = !cloudAllowed,
         toolsEnabled = false,
         choice = ModelChoice.Auto,
+        ephemeral = true,
     )
 }

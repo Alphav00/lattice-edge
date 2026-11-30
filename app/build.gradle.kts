@@ -15,9 +15,12 @@ android {
         }
     }
 
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+
     defaultConfig {
         applicationId = "dev.lattice.edge"
         minSdk = 31
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
@@ -57,6 +60,9 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.room.testing)
     implementation(libs.datastore.preferences)
     implementation(libs.work.runtime.ktx)
     implementation(libs.tink.android)
@@ -67,3 +73,5 @@ dependencies {
 
     testImplementation(libs.junit)
 }
+
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }

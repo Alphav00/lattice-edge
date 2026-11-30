@@ -29,7 +29,7 @@ class ImeRouterPolicyTest {
         val router = Router(mapOf(EngineId.OWUI to owui, EngineId.GEMMA to gemma), { true }, emptyList())
         val allowed = ImeRouterPolicy.cloudAllowed(emptyList(), "com.app", ImeAction.Refine(RefineAction.POLISH))
         val req = ImeRouterPolicy.request("s", "u", allowed)
-        assertTrue(req.private); assertFalse(req.toolsEnabled)
+        assertTrue(req.private); assertFalse(req.toolsEnabled); assertTrue(req.ephemeral)
         assertEquals("private: on-device only", router.decide(req).reason)
         router.run(req).toList()
         assertEquals(0, owui.calls); assertEquals(1, gemma.calls)
