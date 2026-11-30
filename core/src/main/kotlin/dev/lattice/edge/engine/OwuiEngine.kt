@@ -7,12 +7,15 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.tools.ToolRunner
 import dev.lattice.edge.tools.toOpenAiTool
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -177,7 +180,12 @@ class OwuiEngine(
                     .build(),
             )
             val calls = sortedMapOf<Int, ToolCallAcc>()
-            val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+            // Cancel the HTTP call as soon as this flow starts cancelling (for example when the
+            // router's first-output wait runs out). A plain invokeOnCompletion fires only after
+            // the job finishes, which never happens while this thread is blocked in the read.
+            val watcher = CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
+                try { awaitCancellation() } finally { call.cancel() }
+            }
             try {
                 call.execute().use { r ->
                     if (isAccessRejection(r)) {
@@ -207,7 +215,7 @@ class OwuiEngine(
                     }
                 }
             } finally {
-                handle?.dispose()
+                watcher.cancel()
             }
 
             if (calls.isEmpty() || toolRunner == null) {

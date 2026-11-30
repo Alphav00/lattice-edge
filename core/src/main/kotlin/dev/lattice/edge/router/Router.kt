@@ -197,7 +197,9 @@ class Router(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failure = e.message ?: e.javaClass.simpleName
+                // Keep the reason already found (a timeout or an Error event): cancelling the
+                // engine can make it throw, and that exception is not why it failed.
+                failure = failure ?: e.message ?: e.javaClass.simpleName
             }
             val f = failure ?: return@flow
             previous = id
