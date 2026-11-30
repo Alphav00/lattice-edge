@@ -178,7 +178,7 @@ private fun DiffDeck(state: ImeState, a: DrawerActions) {
         }
         BasicText(text, style = TextStyle(color = cs.onSurface, fontSize = 14.sp), modifier = Modifier.fillMaxWidth().height(120.dp).verticalScroll(rememberScrollState()))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!state.bufferMode) Pill(if (state.streaming) "…" else "Apply", !state.streaming && cand != null) { if (!state.streaming) a.apply() }
+            if (!state.bufferMode) Pill(if (state.streaming) "…" else "Apply", !state.streaming && state.applyable != null) { if (!state.streaming) a.apply() }
             Pill("Cycle", false) { a.cycle() }
             Pill("Save Prompt", false) { a.savePrompt() }
             Pill("✕", false) { a.cancel() }

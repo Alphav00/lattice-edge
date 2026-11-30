@@ -28,7 +28,7 @@ class ImeState {
     var langFrom by mutableStateOf("English")
     var langTo by mutableStateOf("Spanish")
 
-    val candidates = mutableStateListOf<String>()
+    val candidates = mutableStateListOf<Candidate>()
     var index by mutableIntStateOf(0)
     var source by mutableStateOf<SourceRange?>(null)
     var streaming by mutableStateOf(false)
@@ -42,7 +42,9 @@ class ImeState {
     var nano by mutableStateOf(NanoState.READY)
     var gemmaState by mutableStateOf("unknown")
 
-    val visible: String? get() = candidates.getOrNull(index)
+    val visible: String? get() = candidates.getOrNull(index)?.text
+    /** The visible candidate only when its stream finished with Done (spec 3.4: no Apply before Done). */
+    val applyable: String? get() = candidates.getOrNull(index)?.takeIf { it.done }?.text
 
     /** Clears every field-derived value (spec 4.1 switch to SENSITIVE, F9, F10). */
     fun clearFieldData() {

@@ -122,31 +122,28 @@ class ImeController(
         val cloud = ImeRouterPolicy.cloudAllowed(rules, info?.packageName ?: "", action, savedAllowsCloud)
         val req = ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud)
         state.streaming = true
-        state.candidates.add(""); state.index = state.candidates.lastIndex
+        var cand = Candidate()
+        state.candidates.add(cand); state.index = state.candidates.lastIndex
         val slot = state.index
-        val sb = StringBuilder()
         try {
             engines.router.run(req).collect { ev ->
+                cand = cand.on(ev); state.candidates[slot] = cand
                 when (ev) {
                     is RouterEvent.Started -> { state.badge = "via ${ev.engine.label}"; state.cloudUsed = !ev.engine.local }
-                    is RouterEvent.FellBack -> { state.badge = "via ${ev.to.label} (fallback from ${ev.from.label})"; sb.clear(); state.cloudUsed = !ev.to.local }
-                    is RouterEvent.Event -> when (val e = ev.event) {
-                        is ChatEvent.Token -> { sb.append(e.text); state.candidates[slot] = sb.toString() }
-                        is ChatEvent.Error -> state.message = e.message
-                        else -> Unit
-                    }
+                    is RouterEvent.FellBack -> { state.badge = "via ${ev.to.label} (fallback from ${ev.from.label})"; state.cloudUsed = !ev.to.local }
+                    is RouterEvent.Event -> (ev.event as? ChatEvent.Error)?.let { state.message = it.message }
                 }
             }
         } finally {
             state.streaming = false
             state.nano = engines.nano.state
-            if (state.bufferMode && sb.isNotEmpty()) { state.buffer = sb.toString() }
+            if (state.bufferMode && cand.done && cand.text.isNotEmpty()) { state.buffer = cand.text }
         }
     }
 
     /** Apply handler: the only place a DiffApproval is minted (spec 4.4). */
     fun apply() {
-        val c = state.visible ?: return
+        val c = state.applyable ?: return
         if (state.streaming || state.bufferMode) return
         when (val r = writer.apply(writer.approve(c, state.source), c)) {
             is WriteResult.Applied -> { state.undo = r.undo; state.candidates.clear(); state.drawerOpen = false }
@@ -170,7 +167,7 @@ class ImeController(
         writer.invalidate()
         state.bufferMode = false
         state.source = SourceRange(selEnd, selEnd, "", ed)
-        state.candidates.clear(); state.candidates.add(b); state.index = 0; state.badge = "buffer"
+        state.candidates.clear(); state.candidates.add(Candidate(b, done = true)); state.index = 0; state.badge = "buffer"
         show(DrawerView.DIFF)
     }
 
