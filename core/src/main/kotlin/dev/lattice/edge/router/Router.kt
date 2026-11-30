@@ -217,7 +217,7 @@ class Router(
         )
     }
 
-    private fun waitText(ms: Long): String = if (ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
+    private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
 
     private suspend fun localChain(needsTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
         val nanoOk = engines[EngineId.NANO]?.available() == true
