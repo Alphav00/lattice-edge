@@ -60,7 +60,7 @@ class AssistantService : Service() {
         nm.notify(Notifications.ID_ASSISTANT, Notifications.assistant(this, "You: $text\n\nThinking..."))
         scope.launch {
             val answer = graph.chat.send(text)
-            nm.notify(Notifications.ID_ASSISTANT, Notifications.assistant(this@AssistantService, "You: $text\n\n${answer.take(1_500)}"))
+            nm.notify(Notifications.ID_ASSISTANT, Notifications.assistant(this@AssistantService, "You: $text\n\n${answer.preview(1_500)}"))
         }
     }
 

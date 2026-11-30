@@ -7,12 +7,16 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.tools.ToolRunner
 import dev.lattice.edge.tools.toOpenAiTool
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -178,7 +182,14 @@ class OwuiEngine(
             )
             val calls = sortedMapOf<Int, ToolCallAcc>()
             var gotText = false
-            val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+            // Cancel the HTTP call as soon as this flow starts cancelling (for example when the
+            // router's first-output wait runs out). A plain invokeOnCompletion fires only after
+            // the job finishes, which never happens while this thread is blocked in the read.
+            // The watcher is a child of this flow's job; on normal completion it is cancelled
+            // below, and its call.cancel() on a finished call does nothing.
+            val watcher = CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
+                try { awaitCancellation() } finally { call.cancel() }
+            }
             try {
                 call.execute().use { r ->
                     if (isAccessRejection(r)) {
@@ -207,8 +218,13 @@ class OwuiEngine(
                         }
                     }
                 }
+            } catch (e: java.io.IOException) {
+                // A call the watcher cancelled fails with an IOException; report it as the
+                // cancellation it is, not as an engine failure.
+                currentCoroutineContext().ensureActive()
+                throw e
             } finally {
-                handle?.dispose()
+                watcher.cancel()
             }
 
             // Run tool calls only when this request offered phone tools. A server that streams
