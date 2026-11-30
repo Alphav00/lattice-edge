@@ -18,7 +18,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Validate design tokens against JSON Schema
+      - name: Validate design tokens and keyboard layout against JSON Schema
         run: |
           python3 -m pip install --quiet "jsonschema==4.26.0"
           python3 - <<'PY'
@@ -26,6 +26,8 @@ jobs:
           schema = json.load(open('docs/design-tokens.schema.json'))
           tokens = json.load(open('docs/design-tokens.json'))
           errors = list(jsonschema.Draft202012Validator(schema).iter_errors(tokens))
+          kb = json.load(open('docs/keyboard.schema.json'))
+          errors += list(jsonschema.Draft202012Validator(kb).iter_errors(json.load(open('docs/keyboard-layout.json'))))
           for e in errors:
               print(f'[TOKEN_VALIDATION_ERROR] {e.json_path}: {e.message}')
           raise SystemExit(1 if errors else 0)

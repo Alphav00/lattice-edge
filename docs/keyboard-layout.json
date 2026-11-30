@@ -1,0 +1,147 @@
+{
+  "schema_version": "1.0.0",
+  "theme_tokens": {
+    "themes": [
+      "OBSIDIAN_DARK",
+      "PLAZA_HUB_LIGHT"
+    ],
+    "default_theme": "OBSIDIAN_DARK",
+    "collapsed_handle_present": true
+  },
+  "drawer_looks": [
+    {
+      "id": "PROMPT_LIBRARY_DRAWER",
+      "rank": 1,
+      "title": "Prompt Library Drawer",
+      "surface_mode": "EXPANDED_DRAWER_WITH_MINI_QWERTY",
+      "qwerty_behavior": "DOCKED_MINI_ROW",
+      "focus_model": "NON_FOCUSABLE_DRAWER_INPUT",
+      "primary_controls": [
+        "Read-Only Search",
+        "Category Chips",
+        "+ Custom",
+        "Prompt Cards"
+      ],
+      "actions": [
+        "Run Prompt",
+        "Edit",
+        "Pin",
+        "Duplicate",
+        "Delete"
+      ]
+    },
+    {
+      "id": "MACRO_GRID_3X4",
+      "rank": 2,
+      "title": "3x4 Composable Macro Grid",
+      "surface_mode": "EXPANDED_DRAWER_FULL_DECK",
+      "qwerty_behavior": "REPLACED_MATCHED_HEIGHT",
+      "focus_model": "SELECTION_OR_FIELD_READONLY",
+      "primary_controls": [
+        "Live Prompt Preview",
+        "Token Counter",
+        "12 Macro Tiles"
+      ],
+      "actions": [
+        "Run",
+        "Save as Prompt"
+      ]
+    },
+    {
+      "id": "INLINE_WRITING_DIFF",
+      "rank": 3,
+      "title": "Inline Writing Diff",
+      "surface_mode": "DOCKED_ABOVE_QWERTY",
+      "qwerty_behavior": "VISIBLE_BELOW_DIFF",
+      "focus_model": "SOURCE_RANGE_LOCKED",
+      "primary_controls": [
+        "Engine Badge",
+        "Candidate Counter",
+        "Strike/Insert Diff"
+      ],
+      "actions": [
+        "Apply",
+        "Cycle",
+        "Save Prompt",
+        "Cancel"
+      ]
+    },
+    {
+      "id": "TONE_LENGTH",
+      "rank": 4,
+      "title": "Tone & Length",
+      "surface_mode": "EXPANDED_DRAWER_FULL_DECK",
+      "qwerty_behavior": "REPLACED_MATCHED_HEIGHT",
+      "focus_model": "SELECTION_OR_FIELD_READONLY",
+      "primary_controls": [
+        "Scope Pills",
+        "Tone Dial",
+        "Length Dial"
+      ],
+      "actions": [
+        "Preview Diff"
+      ]
+    },
+    {
+      "id": "TRANSLATE_REWRITE",
+      "rank": 5,
+      "title": "Translate + Rewrite",
+      "surface_mode": "EXPANDED_DRAWER_FULL_DECK",
+      "qwerty_behavior": "REPLACED_MATCHED_HEIGHT",
+      "focus_model": "SELECTION_OR_FIELD_READONLY",
+      "primary_controls": [
+        "Language Pair",
+        "Swap",
+        "Tone Chip",
+        "Two-Pane Preview"
+      ],
+      "actions": [
+        "Preview Diff",
+        "To Buffer"
+      ]
+    },
+    {
+      "id": "BUFFER_ENGINE_CLOUD",
+      "rank": 6,
+      "title": "Buffer & Engine/Cloud",
+      "surface_mode": "EXPANDED_DRAWER_FULL_DECK",
+      "qwerty_behavior": "REPLACED_MATCHED_HEIGHT",
+      "focus_model": "NON_FOCUSABLE_DRAWER_INPUT",
+      "primary_controls": [
+        "Buffer Chip",
+        "Model States",
+        "Cloud Rule Switch"
+      ],
+      "actions": [
+        "Read",
+        "Use as Input",
+        "Insert via Diff"
+      ]
+    }
+  ],
+  "routing_and_gates": {
+    "gate_0_sensitivity_fail_closed": true,
+    "gate_1_local_chain": [
+      "GEMINI_NANO",
+      "GEMMA_4_E2B"
+    ],
+    "gate_2_cloud_default_deny": true,
+    "gate_3_apply_writers": [
+      "KeyWriter",
+      "FieldWriter"
+    ],
+    "tools_enabled": false
+  },
+  "storage_schema": {
+    "database_name": "lattice_ime.db",
+    "tables": [
+      "saved_prompts",
+      "macro_presets",
+      "cloud_rules",
+      "never_ai_packages",
+      "custom_macros"
+    ],
+    "sync_enabled": false,
+    "persists_field_or_diff_text": false
+  }
+}

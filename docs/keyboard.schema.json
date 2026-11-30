@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pathofphi.com/schemas/lattice-edge-keyboard.v1.schema.json",
+  "title": "LatticeEdgeKeyboardSchema",
+  "description": "Lattice Edge Keyboard drawer views, routing/privacy gates and Room storage. Adapted from Chi's v1 schema to the built keyboard (6 views, custom_macros, package dev.lattice.edge.ime).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "theme_tokens",
+    "drawer_looks",
+    "routing_and_gates",
+    "storage_schema"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "theme_tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "themes",
+        "default_theme",
+        "collapsed_handle_present"
+      ],
+      "properties": {
+        "themes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "OBSIDIAN_DARK",
+              "PLAZA_HUB_LIGHT"
+            ]
+          },
+          "minItems": 2,
+          "uniqueItems": true
+        },
+        "default_theme": {
+          "enum": [
+            "OBSIDIAN_DARK",
+            "PLAZA_HUB_LIGHT"
+          ]
+        },
+        "collapsed_handle_present": {
+          "type": "boolean"
+        }
+      }
+    },
+    "drawer_looks": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "$ref": "#/$defs/DrawerLookSpec"
+      }
+    },
+    "routing_and_gates": {
+      "$ref": "#/$defs/RoutingAndGatesSpec"
+    },
+    "storage_schema": {
+      "$ref": "#/$defs/RoomStorageSpec"
+    }
+  },
+  "$defs": {
+    "DrawerLookSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "rank",
+        "title",
+        "surface_mode",
+        "qwerty_behavior",
+        "focus_model",
+        "primary_controls",
+        "actions"
+      ],
+      "properties": {
+        "id": {
+          "enum": [
+            "PROMPT_LIBRARY_DRAWER",
+            "MACRO_GRID_3X4",
+            "INLINE_WRITING_DIFF",
+            "TONE_LENGTH",
+            "TRANSLATE_REWRITE",
+            "BUFFER_ENGINE_CLOUD"
+          ]
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "surface_mode": {
+          "enum": [
+            "EXPANDED_DRAWER_WITH_MINI_QWERTY",
+            "EXPANDED_DRAWER_FULL_DECK",
+            "DOCKED_ABOVE_QWERTY"
+          ]
+        },
+        "qwerty_behavior": {
+          "enum": [
+            "DOCKED_MINI_ROW",
+            "REPLACED_MATCHED_HEIGHT",
+            "VISIBLE_BELOW_DIFF"
+          ]
+        },
+        "focus_model": {
+          "enum": [
+            "NON_FOCUSABLE_DRAWER_INPUT",
+            "SELECTION_OR_FIELD_READONLY",
+            "SOURCE_RANGE_LOCKED"
+          ]
+        },
+        "primary_controls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "RoutingAndGatesSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gate_0_sensitivity_fail_closed",
+        "gate_1_local_chain",
+        "gate_2_cloud_default_deny",
+        "gate_3_apply_writers",
+        "tools_enabled"
+      ],
+      "properties": {
+        "gate_0_sensitivity_fail_closed": {
+          "const": true
+        },
+        "gate_1_local_chain": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "GEMINI_NANO",
+              "GEMMA_4_E2B"
+            ]
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "gate_2_cloud_default_deny": {
+          "const": true
+        },
+        "gate_3_apply_writers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "KeyWriter",
+              "FieldWriter"
+            ]
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "tools_enabled": {
+          "const": false
+        }
+      }
+    },
+    "RoomStorageSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "database_name",
+        "tables",
+        "sync_enabled",
+        "persists_field_or_diff_text"
+      ],
+      "properties": {
+        "database_name": {
+          "const": "lattice_ime.db"
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "saved_prompts",
+              "macro_presets",
+              "cloud_rules",
+              "never_ai_packages",
+              "custom_macros"
+            ]
+          },
+          "minItems": 5,
+          "maxItems": 5,
+          "uniqueItems": true
+        },
+        "sync_enabled": {
+          "const": false
+        },
+        "persists_field_or_diff_text": {
+          "const": false
+        }
+      }
+    }
+  }
+}
