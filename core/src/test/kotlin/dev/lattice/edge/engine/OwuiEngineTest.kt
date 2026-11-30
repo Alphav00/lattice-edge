@@ -286,5 +286,6 @@ class OwuiEngineTest {
         assertEquals(0, runs)
         val err = events.single() as ChatEvent.Error
         assertTrue(err.message, err.message.contains("get_time"))
+        assertEquals("model lookup and one chat call, no follow-up", 2, server.requestCount)
     }
 }

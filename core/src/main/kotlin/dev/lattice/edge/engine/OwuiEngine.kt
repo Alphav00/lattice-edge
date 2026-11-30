@@ -216,7 +216,7 @@ class OwuiEngine(
             // the reply, and with no text it is an error, so the router can fall back.
             if (calls.isNotEmpty() && toolJson == null) {
                 if (gotText) emit(ChatEvent.Done)
-                else emit(ChatEvent.Error("Open WebUI asked to run ${calls.values.joinToString { it.name }}, but no phone tools were offered"))
+                else emit(ChatEvent.Error("Server asked to run ${calls.values.joinToString { it.name.ifBlank { "a tool" } }}, but no phone tools were offered"))
                 return@flow
             }
             if (calls.isEmpty() || toolRunner == null) {
