@@ -43,7 +43,11 @@ object ScopeReader {
             cursor > 0 -> cursor - 1
             else -> 0
         }
-        val endProbe = if (first >= 0) cursor + mid.indexOfLast { c -> !c.isWhitespace() } else if (mid.isNotEmpty()) cursor + mid.length - 1 else probe
+        val endProbe = when {
+            first >= 0 -> cursor + mid.indexOfLast { c -> !c.isWhitespace() }
+            mid.isNotEmpty() -> cursor + mid.length - 1
+            else -> probe
+        }
         val startB = if (text.isEmpty()) 0 else it.preceding(probe + 1).let { s -> if (s == BreakIterator.DONE) 0 else s }
         val endB = if (text.isEmpty()) 0 else it.following(endProbe).let { e -> if (e == BreakIterator.DONE) text.length else e }
         // A boundary must be proven inside the read, or the read must reach the field edge:

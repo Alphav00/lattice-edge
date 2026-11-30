@@ -71,7 +71,7 @@ class ImeController(
 
     fun onSelection(newStart: Int, newEnd: Int) {
         selStart = minOf(newStart, newEnd); selEnd = maxOf(newStart, newEnd) // a selection can be reported backwards
-        state.hasSelection = selEnd > selStart
+        state.hasSelection = selStart >= 0 && selEnd > selStart
         if (!state.hasSelection && state.scope == ScopePick.SELECTION) state.scope = ScopePick.SENTENCE
     }
 

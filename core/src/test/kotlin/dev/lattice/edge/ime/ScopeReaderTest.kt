@@ -76,4 +76,14 @@ class ScopeReaderTest {
         val plain = (ScopeReader.resolve("am here", null, null, 2000, e, s, ed) as ScopeReader.Result.Ok).range
         assertEquals(s, plain.start); assertEquals(e, plain.end)
     }
+    @Test fun sentence_scope_with_whitespace_or_punctuation_only_selection() {
+        assertEquals("Hi there.", (sentenceAround(" ") as ScopeReader.Result.Ok).range.text)
+        val dot = field.indexOf("now.") + 3
+        val r = ScopeReader.resolve(".", field.substring(0, dot), field.substring(dot + 1), 2000, dot, dot + 1, ed, sentenceOnly = true)
+        assertEquals("I am here now.", (r as ScopeReader.Result.Ok).range.text)
+    }
+    @Test fun unknown_offset_in_either_order_refused() {
+        assertTrue(ScopeReader.resolve("x", "a", "b", 10, 5, -1, ed) is ScopeReader.Result.Refused)
+        assertTrue(ScopeReader.resolve("x", "a", "b", 10, -1, 5, ed) is ScopeReader.Result.Refused)
+    }
 }
