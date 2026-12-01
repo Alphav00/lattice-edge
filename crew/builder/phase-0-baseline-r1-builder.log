@@ -1,0 +1,74 @@
+milestone: Phase 0: Baseline
+round: 1/3
+role: Builder (Phase 0: reads and reports only)
+agent and model: fresh Builder agent (one run), Sonnet 5.5 (claude-sonnet-5-5)
+hooks-restore: not run, refused by the platform; Chi said Phase 0 runs without it (23:59Z)
+
+read
+- /home/claude/crew-brief/P-031.md, RULINGS.md (full); crew/scout/phase-0-baseline-r1-scout.log (full)
+- docs/HANDOVER.md (175 lines, full, cat -n)
+- git log (this worktree, main 460b92e); git diff --stat 2bdc403 460b92e
+- Code: ime/ImeController.kt (setCloudRule, stream), ime/views/Drawer.kt (BufferView), ime/LatticeImeService.kt (runSpec, onRefine), ime/data/ImeDatabase.kt, core ime/ImeRouterPolicy.kt, docs/KEYBOARD_SPEC.md (cloud lines)
+- gh GET: actions/runs (sha/conclusion/date only), actions/workflows, pulls open, pulls/3 and /6 merged_at
+- Not read: PR bodies, Router.kt, SPEC/DESIGN, Linear, Drive.
+
+did
+- Step 2 diff of HANDOVER vs P-031; step 3 check of Current state lines; step 1 support for [OPEN] fields. Nothing built or run. Only write: this log.
+
+evidence
+- gh actions/runs by sha: 2bdc403 success 17:05:55Z; fc72313 success 16:24:48Z; 4a4f099 failure 16:12:48Z; no run listed for 460b92e in first 60 runs. Workflow state disabled_manually. Open PRs: 0.
+- gh pulls/3 merged_at 2026-11-30T20:02:38Z; pulls/6 merged_at 23:58:06Z.
+- grep -c "@Test" over core/src/test and app/src/test = 115 total (count of annotations, not a pass result).
+- git diff 2bdc403..460b92e on Drawer.kt: 4 changed lines; on ImeController.kt cloud/rule lines changed: only the FellBack event line (state.cloudUsed), not rule logic.
+
+findings
+STEP 2: HANDOVER vs P-031 differences (HANDOVER.md line numbers)
+1. Role framing: HANDOVER is a single-agent "Expert Project Architect and Autonomous Execution Engine" (line 3) with no seats/rounds; P-031 is five seats x three rounds (15 runs per phase). P-031 wins by RULINGS/P-031.
+2. Done checks (lines 17-23): six checks, all "on the real phone, with screenshots". P-031 DoD lists D1-D4 + sessions/K1-K18 line. Differences: HANDOVER 6 requires "CI is green" (line 23); P-031/RULINGS says no GitHub Actions, CI not evidence -> check 6 cannot hold as written. HANDOVER 3 requires "Rex uses his attached server tools" (line 20); P-031 DoD does not list it and P-031 puts attaching tools to Rex out of scope (HANDOVER line 50 also says it needs Chi's yes). HANDOVER 2 combines Gemma and Nano; P-031 D3 is Gemma only. HANDOVER has no D4 check; D4 is a defect (line 66) and plan step 4 (lines 84-88). P-031 has U2-U4, U10-U12 held/failed; HANDOVER says "resolve U1-U12" (line 89).
+3. Phase order: HANDOVER plan (lines 74-96) = D1, D2, D3 (Gemma), D4 (token+QR), K1-K18/U1-U12, leftovers. P-031 = Phase 1 D2, Phase 2 D1, Phase 3 D4, Phase 4 D3 (out of this run), final pass. D2 and D1 swapped, D4 moved before D3. HANDOVER line 169: "Do not change UI code before seeing [D1 screenshot]" - P-031 Phase 1 builds D2 UI before Phase 2 asks for screenshots; conflict for Chi to rule (the D2 sheet is keyboard UI).
+4. Leftovers (lines 90-96: YAML import, FTS search, custom macros in runs, prompt-card long-press, persist OWUI chat map, sendPhoneToolsToOwui toggle) are absent from P-031; P-031 out of scope names NanoBridgeActivity, run log, Undo timer (not in HANDOVER).
+5. Gates/process: HANDOVER line 109 "Approved: pushing to main for this project" vs P-031 "PRs only, Chi merges" (Process HARD) and RULINGS (logs on branch, never main). HANDOVER "Chi's yes required" list (lines 104-108: Access minting, Rex change, PC installs, destructive ops) is narrower than P-031 (anything that sends, pays, deletes, installs on bld-golden/PC/phone; any model call). P-031 wins (stricter, newer).
+6. Reviewer: both require different agent (line 110); P-031 adds per-seat roles, Red-Teamer, Steward and "no agent runs twice".
+7. Initialization: HANDOVER lines 167-171 = check head fc72313+, check CI green (red = step 0), ask D1 screenshot, post task list, after each item test+review+push+status. P-031: read-only Phase 0 first; CI step conflicts with no-Actions ruling.
+8. Environment: HANDOVER gives PC JAVA_HOME C:\Program Files\Microsoft\jdk-21.0.13.103-hotspot, SDK platform 37.2, cloud workspace ANDROID_HOME /home/claude/android-sdk, Desktop Commander 140 s timeout, run long jobs detached (lines 123-126). P-031 gives SDK path, android-37.2, JDK 21 but not the JAVA_HOME path, cloud ANDROID_HOME, or the 140 s limit. HANDOVER adb: pair Wi-Fi with Cloudflare One paused (lines 82, 145); RULINGS: wireless, later. HANDOVER says Cloudflare Access token candidates CF_TOKEN_ACCESS/CF_API_TOKEN/CF_TOKEN_DEPLOY (line 85); P-031 names none.
+9. Constraints in HANDOVER not in P-031 matrix: scripts start with { set +x; } 2>/dev/null (line 113); keys never deleted (line 114); Chi's style (lines 127-132). Keyboard invariants (lines 115-121) match P-031 Privacy HARD.
+10. HANDOVER risks R3 (CF_TOKEN_ACCESS returned null, line 144-145 region R3 line 144), R5 server-tools shapes UNVERIFIED (line 146): P-031 risk list lacks them.
+11. D2 location: HANDOVER places picker and confirm sheet in "Buffer & Engine/Cloud view" (line 78); P-031 Phase 1 "per-app allow cloud here switch + model picker" - same target, P-031 does not name the view. Code today: switches already exist in BufferView (Drawer.kt:229-244).
+
+STEP 3: P-031 "Current state" lines vs main
+A. "repo made via Composio" - UNVERIFIABLE (chat only). First commit 21b8370 lattice-edge v0.1 exists (git log) but not who made it.
+B. Commits 8565c7f..e160650, dee0f97, 5a1926c, e268d3f, 4a4f099, fc72313 - HELD: every sha present in git log with matching subjects (keyboard spec, ime v1, never-AI gate, redesigned screens/sessions, ephemeral fix, JDK 21).
+C. "Java 21 fc72313, which built on the PC" - fc72313 HELD (git log); "built on the PC" UNVERIFIABLE here (HANDOVER line 45 reports build.log; not seen). Note CI on fc72313 = success (gh runs) - CHANGED vs HANDOVER line 43 ("not yet seen green").
+D. "Nothing tested on the phone" - UNVERIFIABLE (no phone); no contrary evidence in repo.
+E. "docs/HANDOVER.md pushed in 2bdc403" - HELD (git log; 2bdc403 docs: cold handover mega prompt). "lists D1 bare UI, D2 no OWUI in keyboard, D3 Gemma won't load, D4 no token" - HELD (HANDOVER lines 58-66).
+F. "PRs #1-#3 merged on Chi's 'Merge them' ~20:00Z" - HELD for time (#3 merged 20:02:38Z); wording of Chi's message UNVERIFIABLE. CHANGED overall: main now has PRs #1-#6 (#4-#6 merged 23:56-23:58Z), head 460b92e; 0 open PRs.
+G. "loop runs daily until Dec 14" - UNVERIFIABLE (schedule not in repo or gh reads).
+H. "cloud-rule switches do nothing: fix in round 2 or leave" - question still unanswered by anything read; see cloud finding below.
+I. "Rex tools include no terminal, Drive, Lattice" - HELD only as HANDOVER line 50 (2026-11-30 live probe); live state UNVERIFIABLE here (no OWUI call allowed).
+J. Environment line: "CI on GitHub Actions" - CHANGED: workflow disabled_manually (gh), RULINGS: no Actions, CI not evidence. PC paths/JDK - UNVERIFIABLE here. "OWUI at webui.pathofphi.com behind Cloudflare Access" - HELD only as report (HANDOVER lines 66, 86); no network read made. "adb pairing failed while Cloudflare One on" - HELD as report (HANDOVER line 145).
+K. Test counts: HANDOVER line 44 says core 62/0, app 17/0; I counted 115 @Test annotations now (tests added by #1-#6); no run -> pass state UNVERIFIABLE.
+L. App compile since #4-#6 - UNVERIFIABLE (no SDK).
+
+CLOUD-RULE SWITCHES finding (on main 460b92e)
+12. Not fixed by #1-#6 in rule logic: grep of the #1-#6 diff finds no change to setCloudRule, upsertRule, cloudAllowed or the BufferView switches. Code: switch UI = app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt:229-244 (Switch at :242 calls a.setCloudRule(act, it)); handler = ime/ImeController.kt:200-203 (upserts CloudRuleEntity("$pkg|$action") using info?.packageName); read path = ImeController.kt:121-122 -> core ime/ImeRouterPolicy.kt:23-26 (cloudAllowed matches action.key and package or "*"; false if savedAllowsCloud false); route = ImeRouterPolicy.kt:28-35 (mode AUTO, private=false when allowed; choice = ModelChoice.Auto).
+13. Reading of the code (not run): a switch does write a row and the lookup keys line up for TIGHTEN/POLISH/DECONSTRUCT (RefineAction names, Macros.kt:36-39, ImeAction.Refine key = a.name, ImeRouterPolicy.kt:10), MACRO, TONE_LENGTH, TRANSLATE (ImeRouterPolicy.kt:12-15; LatticeImeService.kt:100). So on paper the switches are not inert. Candidate reasons they "do nothing" for Chi: (a) the switches render only if a host package exists (`a.hostPackage ?: return@Column`, Drawer.kt:236) and only inside Buffer view; (b) ModelChoice.Auto (ImeRouterPolicy.kt:33) with no keyboard model picker - nothing in ime/ selects an OWUI model (grep for picker/ModelChoice in ime/ found only this default); whether Auto reaches OWUI depends on Router.kt/app model setting, which I did not read; (c) saved prompts need their own allowCloud (ImeRouterPolicy.kt:24). Cause UNVERIFIED; needs a phone test (K7, KEYBOARD_SPEC line 276). Phase 1 step 2 (picker) addresses (b).
+14. Also note: spec line 160 says turning a switch on shows a confirm sheet naming package and action; Drawer.kt:242 calls setCloudRule directly with no sheet -> spec/code gap on main.
+
+STEP 1 support: [OPEN] fields
+- Six done checks: filled from HANDOVER lines 18-23 (Scout finding 1 confirmed by my read). Check 6 conflicts with no-Actions ruling; replacement needs Chi.
+- adb route: closed by Chi (RULINGS 23:59Z, wireless, later).
+- Golden Keys slot for the phone token: no source read names it. HANDOVER line 86 gives token NAME lattice-edge-pixel to mint, and candidate bldkeys slots for the minting token (line 85) - those are not the phone-token slot. Only Chi can close (or Phase 3 mints on her yes).
+- Linear issue: not found in anything read; only Chi (or "none" / tell Steward to make).
+- Drive project folder under Transfer Station: RULINGS says none found; only Chi.
+- 15-log location: closed by Chi (RULINGS 23:58Z).
+- Whether each work order is its own milestone: only Chi.
+- Cloud-rule fix owner (Phase 1 step 1): only Chi; code evidence above.
+
+questions for Chi
+1. HANDOVER check 6 "CI is green" vs your no-Actions ruling: replace with local test results on the PC?
+2. Check 3 "Rex uses his attached tools" and HANDOVER leftovers (YAML import, FTS, etc.): in or out of v1 scope?
+3. Phase order: HANDOVER says no UI code before your D1 screenshot; P-031 builds D2 keyboard UI first. Keep P-031 order?
+4. HANDOVER says pushing to main is approved; P-031 says PRs only, you merge. Which holds?
+5. Which Golden Keys slot name for the phone token?
+6. Linear issue / Drive folder: give one, "none", or tell the Steward to make them?
+7. Cloud-rule switches: fix in Phase 1 or leave to the bug loop? (Code shows no confirm sheet and no model picker on main.)

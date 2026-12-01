@@ -1,0 +1,71 @@
+milestone: Phase 0: Baseline
+round: 1/3
+role: Reviewer (includes Phase 0 step 4: one review of the P-031 framework)
+agent and model: fresh Reviewer agent (one run), Opus 5.5 (claude-opus-5-5)
+hooks-restore: not run, refused by the platform; Chi said Phase 0 runs without it (23:59Z)
+
+read
+- /home/claude/crew-brief/P-031.md and RULINGS.md (full)
+- crew/scout/phase-0-baseline-r1-scout.log and crew/builder/phase-0-baseline-r1-builder.log (full)
+- docs/HANDOVER.md (175 lines, full, cat -n)
+- Code (worktree /home/claude/le-crew, HEAD 460b92e): ime/views/Drawer.kt 215-245; ime/ImeController.kt 100-140, 190-211; ime/LatticeImeService.kt 95-127 (grep); core ime/ImeRouterPolicy.kt (full); core ime/Macros.kt 30-42; core router/Router.kt 40-150, 222-232; docs/KEYBOARD_SPEC.md 155-163, 270-319 (test and U tables)
+- git: log, worktree list, rev-parse, is-shallow, diff --shortstat/--numstat and hunk headers only (no diff text kept)
+- gh GET: actions/runs (all 60), runs/<id>/jobs (step counts), check-runs/<job>/annotations (one main run), pulls/1-6, pulls?state=open, actions/workflows, branches, commits/main
+- Not read: SPEC.md, DESIGN.md, PR bodies, Linear, Drive, chat/session sources.
+
+did
+- Re-ran the Scout's and Builder's checks and graded each claim. Read Router.kt, which the Builder left unread, to settle its open cloud-rule question in code. Reviewed P-031 against RULINGS (step 4). No Gradle, no live write, no edit except this log.
+
+evidence
+E1 git worktree list: /home/claude/lattice-edge = 4718c23 [main]; /home/claude/le-crew = 460b92e [crew-logs/phase-0-baseline]. origin/main = 460b92e. git -C lattice-edge status: "behind 'origin/main' by 3 commits". rev-parse --is-shallow-repository: false. origin/main history = 23 commits.
+E2 gh commits/main = 460b92e51383...; pulls/1-6 all closed, merged true, merged_by Alphav00; merged_at #1 20:02:23Z, #2 20:02:28Z, #3 20:02:38Z, #4 23:56:17Z, #5 23:56:20Z, #6 23:58:06Z; open PRs 0; workflow android = disabled_manually (updated 23:58:08Z); branches = main + six fix/*.
+E3 gh actions/runs total_count 60. Failures with 0 executed steps (job never started): 17a8f12 x2, 56f67a5, e6999e6, d7185fb x2, 0b541cc x2, 0a11b4e x2, 4ae2889 x2 (all from 22:13:01Z on). Annotation on the 56f67a5 main run: job not started because account payments failed or the spending limit needs raising (billing). Failures with real steps: 4a4f099 (12 steps; failing step "Unit tests and debug APK"), bc514d8 (12), e268d3f (12), 21b8370 (11). Last success on main: 4718c23 at 20:02:41Z. PR final heads: #4 0b541cc, #5 d7185fb, #6 17a8f12 - none has a run that executed. No run for 460b92e.
+E4 git diff 2bdc403..460b92e: 20 files, +700 -70; docs/ unchanged. numstat: ImeController.kt 20/18, Drawer.kt 2/2, Router.kt 10/2, ImeRouterPolicy.kt and ImeDatabase.kt 0. Changed lines naming CloudRule/cloudAllowed/setCloudRule/upsertRule: 3, all in two new test files. Router.kt hunks at old lines 17, 185, 200, 213 (run/fallback area, commit e6999e6 #4); decide() (lines 95-131) untouched.
+E5 ls app/src/test/snapshots/images = 30; @Test annotations in core/src/test + app/src/test = 115.
+E6 Code facts (main 460b92e): Drawer.kt:226 BufferView; :236 switches hidden when hostPackage null; :238 six action keys; :242 Switch calls setCloudRule directly (no confirm sheet). ImeController.kt:200-203 upserts the rule keyed package|action; :121-122 reads rules and calls cloudAllowed; :117 cycle() runs ImeAction.MacroRun with savedAllowsCloud=false. ImeRouterPolicy.kt:24 returns false when savedAllowsCloud is false; :30-33 allowed -> mode AUTO, private false, choice ModelChoice.Auto. LatticeImeService.kt:100 runSpec maps keys other than TONE_LENGTH/TRANSLATE to MacroRun; :125-127 refine pills use ImeAction.Refine (keys TIGHTEN/POLISH/DECONSTRUCT). Router.kt:115 OWUI goes first only for ModelChoice.Remote or tokens > localTokenLimit (3000, line 31); :119-123 otherwise order = on-device chain + OWUI last; :231 on-device engines filtered by available().
+E7 KEYBOARD_SPEC.md:160 switch on shows a confirm sheet naming package and action; :276 K7 "Cloud gate" is the rule test; :285 K17 import default-deny.
+E8 ls /home/claude/android-sdk: absent; ANDROID_HOME unset; java present. No local schema-validation script outside .github/workflows/android.yml (step at line 21).
+
+findings
+A. Round reports (Scout, Builder)
+A1 Scout "commits/main 460b92e matches local main": WRONG. Local branch main (worktree /home/claude/lattice-edge) is 4718c23, 3 behind origin/main (E1). 460b92e is origin/main and this worktree's HEAD. Fix: say origin/main.
+A2 Scout "git -C lattice-edge log | wc -l -> 20 (shallow)": WRONG. Not shallow (E1); 20 because that worktree's main stops at #3. Any seat reading history via /home/claude/lattice-edge on main sees stale main (Directive 1 plan-drift risk).
+A3 Scout "newest 10+ runs all completed/failure": CONFIRMED as stated, but MISREAD by both seats: the 12 newest failures never started (billing block, E3). They say nothing about the code. Consequence neither seat reported: PRs #4-#6 merged with no executed CI on their final heads, and main has had no executed CI since 4718c23 (E3). Supports RULINGS "app not compiled since #4-#6".
+A4 Scout finding 4 and Builder C repeat HANDOVER line 43 "CI green through 4a4f099": WRONG at source, missed by both. 4a4f099 failed at "Unit tests and debug APK" (E3); fc72313 is the first green after e268d3f. Builder correctly noted fc72313 green vs line 43, but not the 4a4f099 failure.
+A5 Scout finding 6 "cloud-rule code in ImeDatabase, ImeRouterPolicy, ImportValidator (no UI file named)": PARTLY WRONG. The grep pattern is unstated; a case-insensitive "cloudrule" grep also hits Drawer.kt, ImeController.kt, LatticeImeService.kt (UI and controller). Builder corrected it.
+A6 Scout findings 1, 2, 5, 7, 8, 9, 11, 12 and its HANDOVER line cites (9-35, 17-23, 43, 46, 50, 54-68, 84-88, 85-86, 144-145, 167): CONFIRMED (E2, E5, HANDOVER read).
+A7 Builder step 2 differences 1-11 and their HANDOVER cites (3, 17-23, 50, 66, 74-96, 78, 89, 104-110, 113-114, 123-132, 144-146, 167-171): CONFIRMED. Line 169 (no UI code before D1 screenshot) vs P-031 Phase 1 first: CONFIRMED conflict.
+A8 Builder Current-state verdicts A-L: CONFIRMED (B shas all present in git log; E pushed in 2bdc403 and HANDOVER 58-66; F #3 merged 20:02:38Z; J workflow disabled_manually; K 115 @Test; "no run for 460b92e" CONFIRMED, total is 60). Add to F/J: #4-#6 had no executed CI (A3).
+A9 Builder 12 "no change to rule logic in #1-#6": CONFIRMED (E4). Builder's cited lines Drawer.kt:229-244/:236/:242, ImeController.kt:121-122/:200-203, ImeRouterPolicy.kt:10-15/:23-26/:28-35, Macros.kt:36-39, LatticeImeService.kt:100: CONFIRMED (E6).
+A10 Builder 13(b) left open "whether Auto reaches OWUI depends on Router.kt, not read": UNSUPPORTED as left; now settled in code (not on phone). With a switch on, a short keyboard request is ModelChoice.Auto, so Router.kt:119-123 runs Nano/Gemma first and OWUI only as last fallback; OWUI leads only with ModelChoice.Remote or >3000 tokens (Router.kt:115). So an enabled switch normally changes nothing the user sees unless no on-device engine is available or both fail. Strongest code-level cause of "switches do nothing"; still UNVERIFIED on the phone (K7).
+A11 Builder missed a further cause: cycle() (ImeController.kt:117) always passes savedAllowsCloud=false, so Cycle is local-only whatever the switches say (ImeRouterPolicy.kt:24).
+A12 Builder 14 (no confirm sheet, spec line 160): CONFIRMED (E6, E7).
+A13 Both logs: no secrets, field text or diff text seen. Both carry the RULINGS hooks-restore line. Agent/model stated. OK.
+
+B. P-031 framework review (step 4)
+B1 Precedence contradiction (Constraint matrix): HARD constraints outrank "Chi's latest command". Chi's rulings (no hooks-restore, 23:59Z; no GitHub Actions, 23:55Z) collide with Process HARD "hooks-restore first" and Technical HARD "tokens pass docs/design-tokens.schema.json in CI". By P-031's own order the HARD rules win, so every seat is in breach. Fix: amend P-031 so Chi's explicit written rulings can amend a named HARD constraint, and rewrite both constraints.
+B2 RULINGS cover Phase 0 only ("Phase 0 runs WITHOUT hooks-restore"). Phases 1-3 start with Process HARD unmet. Fix: Chi rules for Phases 1-3; also name a replacement control for what the hooks guarded (secret scan of logs/diffs by the Red-Teamer).
+B3 CI is woven through P-031 (Environment "CI on GitHub Actions"; Scout role "reads ... CI"; Phase 0 step 3 "against ... CI"; Technical HARD; HANDOVER done check 6). No local substitute exists (E8). Fix: replace every CI reference with a named local command, host and logged output; Phase 1 gate "tests green" must say where tests run.
+B4 Execution environment unnamed for Phases 1-3. This container has no SDK, phone, Golden Keys, bld-golden or Cloudflare (RULINGS; E8). Phase 1 tests, Phase 2 emulation (412x915) and Phase 3 minting cannot run here. Fix: name the host and tool each seat uses (P-031 says builds go through Desktop Commander on the PC) and whether seats have it.
+B5 Yes-timing deadlock: live writes run "in the round where Chi gave that step's yes", but the Steward asks Chi last in each round, after that round's Builder. Read literally, the Builder can never act on a yes. Fix: a yes given after round N's Steward run applies to round N+1's Builder.
+B6 Phase 1 tests miss the cloud test: D2 names K2 and K6; Phase 1 step 4 names K2, K5, K6. K7 "Cloud gate" (spec :276) is the test of the D2 rule; K17 (import default-deny) also guards it. D2 and Phase 1 also disagree with each other on K5. Fix: one list in both places, adding K7 (and K17).
+B7 Phase 1 step 2 is stale against main: the per-app switch already exists (Drawer.kt:242). The real gaps are the missing confirm sheet (spec :160), no picker that sets ModelChoice.Remote (Router.kt:115-123), and Cycle forcing local (A11). Fix: reword step 2; name the view (HANDOVER :78).
+B8 P-031 does not say it overrides HANDOVER, which seats read as a source: HANDOVER :109 allows pushing to main, :169 bars UI code before the D1 screenshot, and its order is D1 first. Fix: one line stating P-031 and RULINGS win over HANDOVER on order, push rights and gates (Chi to confirm the Phase 1-before-2 order).
+B9 Phone route unresolved for Phases 1-2: K tests and Phase 2 reinstall need an install path; adb is "wireless, later" (RULINGS). Fix: Chi names the route and when it starts; until then Phase 1 step 4 cannot run.
+B10 Base unverified: main 460b92e has no executed test run since #3 (A3). Phase 1 builds on it. Fix: add a Phase 1 step 0, a local test and assemble of main on the named host, before new work.
+B11 Gate wording differs: Directive 5 "for PR gates, Chi's merge" (a merge alone) vs roadmap "Chi merges and gives her explicit yes". Fix: use the roadmap wording in both.
+B12 Risk list lacks HANDOVER R3 (a minting token returned no apps; never mint without the policy target found) and R5/R6; Phase 3 depends on R3. Fix: add R3 to Phase 3's risks.
+B13 Log naming for Phases 1-3 is unspecified (RULINGS fixes only phase-0-baseline and its branch). Fix: give each phase's slug and branch now.
+B14 Workable as written: five seats, three rounds, Builder-only live writes, Steward-only questions, 15-log gate, read-only Phase 0, privacy HARD rules (keyboard requests ephemeral: ImeRouterPolicy.kt:34). No change needed there.
+
+verdicts
+- Round 1 reports (Scout + Builder): PASS WITH FIXES (A1, A2, A3, A4, A5 in round 2; carry A10, A11 into the cloud-rule question).
+- P-031 framework (step 4): REVISE before Phase 1 starts (B1-B13). Phase 0 rounds 2-3 may continue under RULINGS.
+
+questions for Chi
+1. Do your no-hooks and no-Actions rulings hold for Phases 1-3, and may they override P-031's HARD rules (hooks-restore first; tokens validated in CI)?
+2. Where do Phase 1-3 builds and tests run (PC via Desktop Commander?), and who may run them? This container has no Android SDK.
+3. GitHub Actions stopped starting jobs at 22:13Z for billing, so PRs #4-#6 merged with no test run. Run a local test of main before Phase 1?
+4. Add K7 (cloud gate) and K17 to Phase 1's phone tests?
+5. If you give a yes after a round's Steward run, may the next round's Builder act on it?
+6. Which phone install route for Phases 1-2, since adb is "wireless, later"?

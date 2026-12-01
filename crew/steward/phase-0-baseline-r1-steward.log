@@ -1,0 +1,54 @@
+milestone: Phase 0: Baseline
+round: 1/3
+role: Steward
+agent and model: fresh Steward agent (one run), Sonnet 5.5 (claude-sonnet-5-5), self-reported; no session id available
+hooks-restore: not run, refused by the platform; Chi said Phase 0 runs without it (23:59Z)
+
+read
+- /home/claude/crew-brief/P-031.md and RULINGS.md (full, incl. the section on Chi's memory updated 00:08Z)
+- The four round-1 logs: scout, builder, reviewer, red-teamer (full)
+- Not read: repo code, HANDOVER, gh, Linear, Drive, memory files. Every fact below is as the four logs report it.
+
+did
+- Checked the round against the constraint matrix and Records line; merged and ranked the questions; wrote this log; filed the five logs in one local commit on crew-logs/phase-0-baseline (no push). No other write.
+
+evidence
+- Logs on disk (bytes before this log): scout 7274, builder 10840, reviewer 12319, red-teamer 10537.
+- Each of the four logs carries the RULINGS hooks-restore line and states model; writes reported: own log only (Red-Teamer made then removed a /tmp scan script).
+- Red-Teamer E5/E6: secret scan of tree and 23+19 commits found no secret; no logging of field/diff/key text in code.
+- Reviewer E3 and Red-Teamer E2/E4: workflow disabled_manually; 12 newest runs never started (billing); no run for 460b92e.
+
+constraint check (HARD only)
+- Security: KEPT. Seats cite names only; Red-Teamer scan output redacted; no token, key or field/diff text reported in any log. Not phone/host tested (out of Phase 0).
+- Privacy: KEPT in Phase 0 (no code run, nothing sent, no model call). Code-level read: Gate 0 fails closed, default-deny holds (Red-Teamer E7/E8); Private-beats-Remote gap for the keyboard is a finding (RT 3), not a break by the round.
+- Process: hooks-restore first: NOT RUN, allowed by RULINGS exception (Chi 23:59Z). One agent one role: no overlap visible, but UNAUDITABLE (logs give only self-reported model, no agent id; RT 12). Different agent reviews: Reviewer is a separate run. PRs only, Chi merges: nothing pushed or merged by seats. Ask before send/pay/delete/install: no live write run; Phase 0 read-only; only reads by gh GET. No placeholders/expected-output: no commands handed to Chi this round. One note for Chi: Chi's memory says Opus-and-up orchestrate, not execute, unless she approves; Reviewer and Red-Teamer ran on Opus 5.5 and executed reads. Needs her word.
+- Technical: package, six views, schema in CI: not exercised. "tokens pass the schema in CI" cannot hold: no GitHub Actions per RULINGS (exception; Reviewer B3, E8: no local substitute named). "UI done only after emulation + phone screenshot": no UI claimed done.
+- Records line: task cards / HANDOVER / PR bodies fine; Linear issue and Drive folder still [OPEN] by the logs (memory lines in RULINGS say no Linear, Drive folder wanted, below). Log location: filed per Chi's 23:58Z answer, now contested by the 00:08Z memory.
+- Result: no HARD constraint broken by the round; two RULINGS exceptions in force (no hooks-restore, no Actions); one unauditable item (role overlap).
+
+findings (Steward-level)
+- The 00:08:38Z memory lines postdate Chi's 23:58Z answer and conflict with P-031 and RULINGS on rounds (one vs three) and log path (docs/crew/<phase>/ vs crew/<role>/). Per crew protocol: no seat acts on either until Chi answers. Logs filed here under the RULINGS path as the existing binding answer; if Chi picks the other path they move.
+- All four seats left the Golden Keys slot, Linear, Drive folder and per-PR milestone fields [OPEN]; Red-Teamer found the memory file that states them (not read by Scout/Builder/Reviewer; it was updated after they ran).
+- The Scout and Builder CI readings were misread (billing block, not code failure); Reviewer verdict on the reports: PASS WITH FIXES; on P-031: REVISE before Phase 1. Both go to round 2 as fixes.
+- Phase 0 gate needs "no [OPEN] field left": not yet met.
+
+questions for Chi: top 3 (ranked; she takes at most 3)
+Q1. Rounds and log path. Raised by: Red-Teamer (Q1), orchestrator note. Source: P-031 and RULINGS say three rounds and logs in crew/<role>/ (answered by Chi 23:58Z); memory /areas/android-edge-ai.md (00:08:38Z, [stated]) says one round per milestone and logs under docs/crew/<phase>/. Memory says "one round, docs/crew/<phase>/", needs Chi's confirmation because it postdates and conflicts with her 23:58Z answer. Decides whether Phase 0 continues to rounds 2 and 3 and where all logs live.
+Q2. Do her no-hooks and no-GitHub-Actions rulings hold for Phases 1-3 and override P-031's HARD rules ("hooks-restore first"; "tokens pass the schema in CI")? And what replaces "CI is green" (HANDOVER check 6) and "tests green in CI": local tests, run where? Raised by: Reviewer (Q1, Q2, Q3), Scout (Q1), Builder (Q1). Source: RULINGS covers Phase 0 hooks and all-phase Actions only; nothing names a local test host. Ranked 2 because the matrix says HARD beats her latest command, so every seat is formally in breach until she amends it.
+Q3. Are the memory lines her current answers to the open fields: Golden Keys slots LATTICE_EDGE_PIXEL_CLIENT_ID / LATTICE_EDGE_PIXEL_SECRET; one PR per phase (so a work order is not its own milestone); a Drive folder under Transfer Station (RULINGS says none exists yet: make it?); no Linear issue. Raised by: Scout (Q2-Q5), Builder (Q5, Q6), Red-Teamer (Q2). Source: memory file (00:08:38Z, [stated]); needs Chi's confirmation because it postdates the seats' reads and is a retelling from another chat. Closes four [OPEN] fields at once.
+
+deferred (wait for next round; 12)
+4. Rex's attached tools and the HANDOVER leftovers (YAML import, FTS, etc.): in or out of v1? (Builder Q2; no source)
+5. Phase order: HANDOVER bars UI code before her D1 screenshot and puts D1 first, P-031 builds D2 first; and which wins on push rights (HANDOVER: push to main; P-031: PRs only). (Builder Q3, Q4, Reviewer B8; P-031 and RULINGS answer push rights)
+6. Cloud-rule switches: fix in Phase 1 or leave to the bug loop? Evidence now: switches exist on main (since dee0f97), no confirm sheet, no Remote picker, Cycle forced local; HANDOVER's "no UI to add a rule" premise was false. (Scout Q6, Builder Q7, Red-Teamer 4; P-031 Phase 1 step 1 asks her)
+7. Where do Phase 1-3 builds and tests run (PC via Desktop Commander?); this container has no SDK. (Reviewer Q2; P-031 environment line names the PC)
+8. Run a local test and assemble of main 460b92e before Phase 1 (no executed test since #3). (Reviewer Q3, B10)
+9. Add K7 (cloud gate) and K17 to Phase 1 phone tests. (Reviewer Q4; KEYBOARD_SPEC lines 276, 285)
+10. May a yes given after a round's Steward run be used by the next round's Builder? (Reviewer Q5; protocol reads as deadlock)
+11. Phone install route and start time for Phases 1-2 (adb is "wireless, later" per RULINGS). (Reviewer Q6)
+12. Should the app Private toggle also block keyboard cloud use ("Private beats Remote")? (Red-Teamer Q3)
+13. Should never-AI apps be settable in v1 (no screen writes the list today)? (Red-Teamer Q4)
+14. Do merges by Alphav00 count as her merge, given agents also act under that account? (Red-Teamer Q5)
+15. Approve the P-031 revisions the Reviewer lists (B1-B13: HARD-amendment rule, one K list, gate wording, HANDOVER R3 risk, log slugs for Phases 1-3). (Reviewer verdict REVISE)
+Orchestrator item (not Chi's): role-overlap audit needs agent ids in logs; Opus-vs-orchestrate preference check.
+Count: 3 top, 12 deferred (numbers 4-15); the orchestrator item is separate.

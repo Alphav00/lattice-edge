@@ -1,0 +1,55 @@
+milestone: Phase 0: Baseline
+round: 1/3
+role: Red-Teamer
+agent and model: fresh Red-Teamer agent (one run), Opus 5.5 (claude-opus-5-5), self-reported; no session id is available to log
+hooks-restore: not run, refused by the platform; Chi said Phase 0 runs without it (23:59Z)
+
+read
+- /home/claude/crew-brief/P-031.md and RULINGS.md (full)
+- crew/scout, crew/builder, crew/reviewer phase-0-baseline-r1 logs (full)
+- docs/HANDOVER.md (175 lines, cat -n); docs/KEYBOARD_SPEC.md 155-232, 254-290 and greps
+- Code on origin/main 460b92e (worktree /home/claude/le-crew): SensitivityGate.kt, ImeRouterPolicy.kt, ImeController.kt, ImeState.kt, LatticeImeService.kt, ImeEngines.kt, Router.kt (full), OwuiEphemeral.kt, OwuiEngine.kt 140-200 and greps, Drawer.kt 215-245, ImeDatabase.kt entities/DAO, SettingsScreen.kt secret fields, AndroidManifest.xml, data_extraction_rules.xml, lattice_ime.xml, .gitignore
+- gh GET: actions/runs (all 60), runs/46540970226/jobs + check-run annotations, actions/workflows, pulls/1-6 (merge, reviews, comment headlines, body lines matching test/review/CI), pulls/N/commits, commits/<sha> for the 19 PR-branch commits, compare for the post-CI commits of #4-#6
+- Memory (P-031 Sources line names both): claude.ai /areas/android-edge-ai.md (updated 2026-12-01T00:08:38Z); project /MEMORY.md
+- Not read: SPEC.md, DESIGN.md, full PR bodies, Linear, Drive, chat/session sources.
+
+did
+- Re-checked the three reports' facts and line cites; looked for HANDOVER vs P-031 differences they missed; probed main read-only for cloud bypass, stored/logged text, secrets and never-AI/password handling.
+- Secret scans printed file:line and kind only, values redacted. No Gradle, no live write, no push. A temporary scan script in /tmp/rt was created and removed; the only file left is this log.
+
+evidence
+E1 git: origin/main = HEAD = 460b92e; 23 commits; local main in /home/claude/lattice-edge = 4718c23; not shallow. Matches Reviewer A1/A2.
+E2 gh actions/runs: 60 runs; last main success 4718c23 20:02:41Z; 12 failures from 22:13:01Z on; job 142279219882 (run for 56f67a5): 0 steps, annotation = job not started, account payments failed or spending limit; workflow android disabled_manually 23:58:08Z; no run for 460b92e. Matches Reviewer E3.
+E3 gh pulls/1-6: author and merged_by both Alphav00 for all six; GitHub reviews = 0 on every PR; comments: coderabbitai[bot] on each, plus Alphav00 comments at 22:25:13-15Z on #4-#6 reporting the CI billing refusal (agent-written status posted under Chi's account).
+E4 PR #6: commits b08900a, 4ae2889, 0a11b4e, 17a8f12; 17a8f12 = "Merge main into fix/owui-unoffered-tools" (parents 0a11b4e, 56f67a5). Body line 24: "CI green on b08900a. The two later commits ... Local :core:test on 0a11b4e: 87 tests, 0 failures." #4 body line 14 and #5 line 20 report local :core:test / CI on earlier heads (claims, unverified).
+E5 Secret scan, tree (158 files) + all 23 reachable commits (git grep) + 19 PR-branch commits (gh commits patches, added lines): patterns gh/github_pat, sk-, AKIA, AIza, PRIVATE KEY, xox, JWT, AGE-SECRET-KEY, CF access client id, secret/key/password assignments. Hits: 64-hex SHA-256 checksums at README.md:115-116 and gradle/wrapper/gradle-wrapper.properties:8 (font/wrapper checksums, not secrets); OwuiEngineTest.kt:25-27 (test dummies, commented "not real credentials"). No other hit. History filenames: no .env/keystore/jks/pem/local.properties; .gitignore excludes them.
+E6 Logging: grep Log./println/Timber/printStackTrace over app/src/main and core/src/main = 0; no HttpLoggingInterceptor, Crashlytics, Sentry, Firebase. Manifest allowBackup=false, fullBackupContent=false; data_extraction_rules excludes all domains.
+E7 Gate 0: SensitivityGate.kt:33-46 matches KEYBOARD_SPEC 4.1 (null EditorInfo, TYPE_NULL, NO_PERSONALIZED_LEARNING, never-AI host, text/web/visible password, numberPassword). Called from LatticeImeService.kt:51 and :56; ImeController.kt:47 fails closed until never-AI list loads; :91 re-checks before every run(). KeyboardRoot.kt:57 composes AI UI only when not sensitive. SettingsScreen.kt:385 secret fields use KeyboardType.Password.
+E8 Cloud default-deny: ImeRouterPolicy.kt:24-25, :30-31 (no rule -> LOCAL + private); Router.kt:108 private -> local only, :140 OWUI pin ignored when private, :125 OWUI-only fallback requires !private. Ephemeral: Router.kt:179 flowOn(OwuiEphemeral); OwuiEngine.kt:151 skips the server-tools (chat record) path when ephemeral. ImeEngines.kt:46 tools = empty.
+E9 git grep addNeverAi / NeverAiEntity( on origin/main: only ImeDatabase.kt:41 (entity) and :62 (DAO). No caller. SettingsScreen.kt has no keyboard, cloud-rule or never-AI section (grep). KEYBOARD_SPEC.md:230 requires one.
+E10 SettingsRepository.kt:31/:57 privateMode exists; ChatRepository.kt:140 passes it to the Router; nothing under app/.../ime reads it (grep).
+E11 git blame Drawer.kt:236-242 -> all dee0f97 (2026-11-30T15:30:30Z); HANDOVER commit 2bdc403 is 17:05:50Z.
+E12 memory /areas/android-edge-ai.md [stated] lines (dated 2026-11-30): Golden Keys slots LATTICE_EDGE_PIXEL_CLIENT_ID / LATTICE_EDGE_PIXEL_SECRET; crew logs in repo under docs/crew/<phase>/; P-031 run "one round per milestone, only one PR per phase"; "project records in a Drive folder under Transfer Station, no Linear issue".
+
+findings
+1. Critical. Trigger: P-031 Sources names /areas/android-edge-ai.md; no seat read it. Evidence: E12. It holds Chi [stated] lines that (a) fill the Golden Keys slot field all three seats left [OPEN] ("no source read names it"); (b) answer Linear = none and Drive folder = wanted, and one PR per phase, all left [OPEN]; (c) contradict binding rules: "one round per milestone" vs P-031's three rounds (this run is 1/3), and logs at docs/crew/<phase>/ vs RULINGS crew/<role>/ (Chi 23:58Z). The file was last updated 00:08:38Z, after the Scout and Builder ran, so which lines they could have seen is unknown. Per P-031 crew protocol, the Steward must take the clash to Chi before any seat acts on either.
+2. Important. Trigger: never-AI apps (Directive 6, Gate 0) cannot be set. Evidence: E9. The never_ai_packages table has no writer and Settings has no keyboard section, so the never-AI branch of Gate 0 (SensitivityGate.kt:36) always sees an empty set. KEYBOARD_SPEC U8's fix ("add host to never_ai_packages") cannot be done. Missed by all seats.
+3. Important. Trigger: "Private beats Remote" (P-031 Privacy HARD). Evidence: E10, E8. The keyboard sets private only from cloud rules; the app's Private toggle is ignored. With app Private on and a keyboard cloud switch on, keyboard text can still reach OWUI (as last fallback). Whether the rule covers the keyboard is for Chi; not a phone-tested result.
+4. Important. Trigger: HANDOVER difference missed. Evidence: E11, HANDOVER.md:62. HANDOVER says D2 is because "there is no UI to add a cloud rule", but the switches were on main 1.5 h before HANDOVER was written. HANDOVER's D2 premise was false when written, and P-031 Phase 1 step 2 inherits it. The Builder and Reviewer noted the switches exist (B11, B7) but not that the source is wrong, nor that it clashes with P-031's "switches do nothing" report.
+5. Important. Trigger: "Chi's merge" as gate evidence; Directive 7 review. Evidence: E3. Alphav00 authored and merged #1-#6, and agents also post as Alphav00, so merged_by cannot show that Chi merged. No PR has a GitHub review; "independent review" exists only as text in PR bodies by the same account. The Reviewer logged merged_by Alphav00 as fact without this limit.
+6. Important. Trigger: test claims. Evidence: E4. The #6 head is a merge of main (#4, #5) made after its body; the body's local :core:test was on 0a11b4e and says "two later commits" (there are three). So main 460b92e as merged has no test record of any kind, CI or claimed local. This sharpens Reviewer A3. Its question 3 ("merged with no test run") overstates: the bodies claim local :core:test 87/0 on earlier heads (unverified).
+7. Minor. Wrong line cites: Scout gives HANDOVER R4 as line 144; R4 is line 145 (144 is R3), and Reviewer A6 confirmed "144-145" without catching it. Reviewer E6 gives BufferView as Drawer.kt:226; :226 is @Composable, the function is :227.
+8. Minor. Trigger: CI dependence. Evidence: KEYBOARD_SPEC.md:289 "Release DONE-WHEN: all unit tests green in CI". This is missing from Reviewer B3's list of CI references that the no-Actions ruling breaks.
+9. Minor. Latent cloud widening: ImeRouterPolicy.kt:25 treats hostPackage "*" as matching every app. No code writes "*" today: setCloudRule uses the real package (ImeController.kt:201), ImportValidator.kt:36 rejects cloud_rules, and import is not wired into the app. A future import or Settings path could open every app at once.
+10. Minor. cycle() (ImeController.kt:111-118) skips the Gate 0 re-check that run() does at :91. It relies on onStart clearing state.source (ImeState.kt:53-55). It is local-only (savedAllowsCloud=false). Defense-in-depth gap, not a leak.
+11. Minor (D2 gap, no leak). Spec 4.3 actions (KEYBOARD_SPEC.md:201) differ from the switches (Drawer.kt:238 adds TONE_LENGTH, TRANSLATE). There is no SAVED:<id> switch, and every SavedPromptEntity is built with allowCloud=false (ImeController.kt:183, LatticeImeService.kt:96). Saved prompts can never use cloud.
+12. Minor. Role overlap (P-031 risk) cannot be audited: every log, this one included, gives only a self-reported model name, with no agent or session id.
+13. Held (no finding): no secrets in tree or history (E5); no logging of field, diff or key text (E6); Gate 0 matches spec and fails closed (E7); cloud default-deny and ephemeral paths hold in code (E8). Not phone-tested (K2, K7).
+- Reviewer claims re-run and confirmed: A1, A2, A3 counts, E3 billing annotation, Router.kt:31/:115/:119-123/:231, ImeController.kt:117/:121-122/:200-203, ImeRouterPolicy.kt:24/:30-34, KEYBOARD_SPEC :160/:276/:285, diff 20 files +700 -70, 115 @Test.
+
+questions for Chi
+1. Your memory says "one round per milestone" and logs in docs/crew/<phase>/; RULINGS says three rounds and crew/<role>/. Which holds now?
+2. Memory names Golden Keys slots LATTICE_EDGE_PIXEL_CLIENT_ID / LATTICE_EDGE_PIXEL_SECRET, one PR per phase, a Drive folder, and no Linear issue. Are these your current answers to those [OPEN] fields?
+3. Should the app's Private toggle also block keyboard cloud use ("Private beats Remote")?
+4. Should never-AI apps be settable in v1? No screen adds them today.
+5. Do PR merges by Alphav00 count as your merge, given that agents also act under that account?

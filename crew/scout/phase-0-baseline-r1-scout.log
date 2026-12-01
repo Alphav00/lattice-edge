@@ -1,0 +1,67 @@
+milestone: Phase 0: Baseline
+round: 1/3
+role: Scout
+agent and model: fresh Scout agent (one run), model Sonnet 5.5 (claude-sonnet-5-5)
+hooks-restore: not run, refused by the platform; Chi said Phase 0 runs without it (23:59Z)
+
+read
+- /home/claude/crew-brief/P-031.md and RULINGS.md (full)
+- docs/HANDOVER.md (175 lines, full) in worktree /home/claude/le-crew (main 460b92e)
+- git log, git diff --stat 2bdc403..460b92e (file names only), .github/workflows/android.yml (step names only)
+- gh GET: pulls/1-6, pulls?state=open, actions/workflows, actions/runs, branches, commits/main
+- Not read: KEYBOARD_SPEC, SPEC, source bodies, Linear, Drive, chat/session sources named in P-031.
+
+did
+- Listed facts and [OPEN] fields with sources. Changed nothing except this log.
+
+evidence
+- git log --oneline | head: 460b92e (#6) 56f67a5 (#5) e6999e6 (#4) 4718c23 (#3) 0f3dd13 (#2) e75791f (#1) 2bdc403 fc72313 4a4f099 ...
+- gh api commits/main -> sha 460b92e51383c2b7b341f099ab644ed680483e4b (matches local main)
+- gh pulls/1..6 -> all state closed, merged true; merge shas e75791f, 0f3dd13, 4718c23, e6999e6, 56f67a5, 460b92e; branches fix/*
+- gh pulls?state=open -> length 0
+- gh actions/workflows -> android, .github/workflows/android.yml, disabled_manually
+- gh actions/runs -> total_count 60; newest 10+ listed all completed/failure (latest 17a8f12 at 23:57:27Z; 56f67a5 and e6999e6 failure at 23:56Z)
+- git diff --stat 2bdc403 460b92e -> 20 files, +700 -70 (non-doc; docs/ unchanged since 2bdc403)
+- ls app/src/test/snapshots/images | wc -l -> 30
+- git branch -a -> crew-logs/phase-0-baseline (checked out), main, origin/main
+- git -C lattice-edge log --oneline | wc -l -> 20 (shallow)
+
+findings
+1. HANDOVER section 1 (lines 9-35), six done checks, "all must be shown on the real phone, with screenshots" (line 17):
+   (1) line 18: app opens on Pixel with redesigned Obsidian/Plaza Hub UI, not default Material; matches app/src/test/snapshots/images/*.
+   (2) line 19: downloaded Gemma model loads and answers; Nano answers when available.
+   (3) line 20: OWUI models answer in the app through Access; Rex uses his attached server tools.
+   (4) line 21: keyboard enabled system-wide, types in another app, Refine shows diff before Apply; OWUI model selectable in keyboard once cloud allowed for that app/action; password fields stay AI-free.
+   (5) line 22: sessions (new/switch/rename/clear/delete), fallback off/pin/wait, Copy work on device.
+   (6) line 23: CI is green; a different agent reviewed every change (no self-review).
+   Source: docs/HANDOVER.md cat -n.
+2. Difference P-031 vs HANDOVER: P-031 says DoD is D1-D4 plus a sessions/K1-K18 line and marks the six checks "unread here" [OPEN]. HANDOVER's six checks differ: it requires CI green (item 6) and Rex's server tools in-app (item 3), which P-031 does not list; and it puts Gemma+Nano (2) and OWUI-in-app (3) as separate checks. P-031 D4 (phone token by QR) is a defect/work item (HANDOVER line 66, plan step 4 at lines 84-88), not a done check. Source: P-031 Core schema; HANDOVER lines 17-23, 54-68.
+3. Item 6 (CI green) conflicts with Chi's ruling: no GitHub Actions; workflow disabled; CI is not evidence (RULINGS 23:55Z). Live state: workflow disabled_manually, 60 runs, newest all failure. Source: RULINGS; gh actions/workflows and runs. The six-check set needs a replacement for "CI green" (local verification) - only Chi can say.
+4. HANDOVER says head fc72313 at handover (lines 12, 167) and CI "green through 4a4f099" (line 43); but handover commit 2bdc403 sits above fc72313 (2026-11-30 17:05:50Z). Minor drift inside the file. Source: git log.
+5. Main beyond P-031 "Current state" (last named commit 2bdc403): six commits, PRs #1-#6, all merged (gh pulls): #1 keyboard instructions kept on Nano and Gemma; #2 only a finished candidate can be applied; #3 sentence scope keeps selected words (merged 20:02Z); #4 OWUI stalled fallback; #5 partial reply saved as error row; #6 no tool calls when no tools offered (merged 23:56-23:58Z). Touches app engines, chat, ime, router, core owui; 20 files, +700 -70, includes new tests. Source: git log, diff --stat, gh pulls. No docs changed.
+6. P-031 says PRs #1-#3 merged "on Chi's 'Merge them'" ~20:00Z and the "cloud-rule switches do nothing" finding is unanswered. Confirmed #1-#3 merged 20:02Z. Whether #1-#6 fix it: [OPEN]; I did not read the PR bodies or code. Grep of file names finds cloud-rule code in ImeDatabase.kt, ImeRouterPolicy.kt, ImportValidator.kt (no UI file named). Source: gh pulls, grep -il.
+7. Open PRs: none (length 0). So no PR collision with Phase 1 files today. Source: gh pulls?state=open. Bug loop "runs daily until Dec 14" is a P-031 report; not checked.
+8. Branch state: only main plus six merged fix/* branches on origin; no feature branches. Source: gh branches.
+9. Snapshots: 30 PNGs present in repo (matches HANDOVER line 46). They are renders; per directive 3 not evidence of D1. Source: ls.
+10. Compile state: P-031 and RULINGS say app module not compiled since #4-#6; I cannot compile (no SDK). [UNVERIFIED].
+11. Rex tools: HANDOVER line 50 lists asset_forge, chroma_key, comfier, server:mcp:memory, server:mcp:searxing, server:forge-toold; terminal/Drive/Lattice not attached. P-031 says same (chat t179). Source: HANDOVER.
+12. HANDOVER secret slot candidates: CF_TOKEN_ACCESS, CF_API_TOKEN, CF_TOKEN_DEPLOY (line 85) are for minting the Access token (names only), not the phone token slot. Phone slot name (lattice-edge-pixel is the proposed token name, line 86 and P-031 Phase 3) - slot name still [OPEN].
+
+[OPEN] fields in P-031
+- the six done checks in HANDOVER section 1: CLOSED by a source (findings 1-3). Note item 6 conflicts with the no-Actions ruling.
+- adb route: CLOSED by Chi (RULINGS): wireless, later, not Phase 0. Pairing failed under Cloudflare One (P-031; HANDOVER R4 line 144).
+- Golden Keys slot for the phone token: not closed by anything read. Only Chi (or bld-golden, out of Phase 0).
+- Linear issue (Records): not closed; I did not search Linear (no ask). Only Chi, or a Steward lookup.
+- Drive project folder under Transfer Station: RULINGS says none found by Drive search 23:59Z; only Chi can say if one should be made.
+- where the 15 logs are filed: CLOSED by Chi: repo crew/<role>/phase-0-baseline-r<round>-<role>.log on branch crew-logs/phase-0-baseline (RULINGS 23:58Z). Dir crew/{scout,builder,reviewer,red-teamer,steward} exist and are empty.
+- whether each work order is its own milestone (multi-PR phases): only Chi.
+- pre-flight "environment" missing field (how Pixel connects, token slot): adb = wireless later (closed); slot open.
+- Extra: P-031 note "Chi says unanswered: fix cloud-rule switches in round 2 or leave" and the Phase 1 Steward question - only Chi.
+
+questions for Chi
+1. HANDOVER done check 6 says "CI is green"; you ruled no GitHub Actions. What replaces it (local gradle test result on the PC)?
+2. Which Golden Keys slot name holds the phone token (or should Phase 3 mint a new one, named by you)?
+3. Linear issue for Records: give an id, or tell the Steward to make one, or "none".
+4. Drive folder: create "lattice-edge" under Transfer Station, or "none"?
+5. Is each PR/work order its own milestone?
+6. Cloud-rule switches finding: fix in Phase 1 or leave to the bug loop?
