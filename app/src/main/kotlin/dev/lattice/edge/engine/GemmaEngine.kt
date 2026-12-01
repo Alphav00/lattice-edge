@@ -29,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import dev.lattice.edge.data.Backend as BackendChoice
 
 /**
@@ -48,41 +49,99 @@ class GemmaEngine(
     private val lock = Mutex()
     private var engine: Engine? = null
     private var engineBackend: BackendChoice? = null
+    private var requestedBackend: BackendChoice? = null
+    private var fallbackReason: String? = null
 
     private val _state = MutableStateFlow("Not loaded")
     val state: StateFlow<String> = _state.asStateFlow()
 
-    override suspend fun available(): Boolean = modelFile.isFile && modelFile.length() > 0
+    override suspend fun available(): Boolean = isValidModelFile(modelFile)
 
     /** Loads the model (up to ~10 s) off the main thread so the first reply is fast. */
     suspend fun warmUp() {
-        if (!available()) { _state.value = "No model file"; return }
-        runCatching { lock.withLock { ensureEngine() } }
-            .onFailure { _state.value = "Load failed: ${it.message}" }
+        val invalid = validateModelFile(modelFile)
+        if (invalid != null) {
+            _state.value = if (!modelFile.isFile) "No model file" else "Invalid model: $invalid"
+            return
+        }
+        try {
+            lock.withLock { ensureEngine() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            _state.value = "Load failed: ${friendlyError(t, null)}"
+        }
     }
 
     /** Frees native memory; also required before replacing the model file. */
     suspend fun release() = lock.withLock {
-        engine?.close(); engine = null; engineBackend = null
+        engine?.let { runCatching { it.close() } }
+        engine = null
+        engineBackend = null
+        requestedBackend = null
+        fallbackReason = null
         _state.value = "Not loaded"
     }
 
     private suspend fun ensureEngine(): Engine {
+        validateModelFile(modelFile)?.let { throw IllegalStateException(it) }
         val wanted = settings.snapshot().backend
-        engine?.let { if (engineBackend == wanted) return it; it.close(); engine = null }
-        _state.value = "Loading on $wanted..."
-        val e = withContext(Dispatchers.Default) {
-            Engine(
-                EngineConfig(
-                    modelPath = modelFile.absolutePath,
-                    backend = backendFor(wanted),
-                    cacheDir = ctx.cacheDir.absolutePath,
-                ),
-            ).also { it.initialize() }
+        engine?.let {
+            if (requestedBackend == wanted) return it
+            runCatching { it.close() }
+            engine = null
+            engineBackend = null
+            requestedBackend = null
+            fallbackReason = null
         }
-        engine = e; engineBackend = wanted
-        _state.value = "Ready on $wanted"
-        return e
+        _state.value = "Loading on $wanted..."
+        val result = withContext(Dispatchers.Default) {
+            try {
+                Triple(initEngine(wanted), wanted, null as String?)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (wanted == BackendChoice.CPU) throw t
+                val reason = friendlyError(t, wanted)
+                _state.value = "Loading on CPU ($wanted failed: $reason)..."
+                try {
+                    Triple(initEngine(BackendChoice.CPU), BackendChoice.CPU, reason)
+                } catch (cpuErr: Throwable) {
+                    if (cpuErr is CancellationException) throw cpuErr
+                    throw IllegalStateException(
+                        "Gemma failed on $wanted ($reason) and CPU fallback (${friendlyError(cpuErr, BackendChoice.CPU)})",
+                        cpuErr,
+                    )
+                }
+            }
+        }
+        val (loaded, actual, fbReason) = result
+        engine = loaded
+        engineBackend = actual
+        requestedBackend = wanted
+        fallbackReason = fbReason
+        _state.value = if (fbReason != null) {
+            "Ready on CPU (fallback from $wanted: $fbReason)"
+        } else {
+            "Ready on $actual"
+        }
+        return loaded
+    }
+
+    private fun initEngine(choice: BackendChoice): Engine {
+        val candidate = Engine(
+            EngineConfig(
+                modelPath = modelFile.absolutePath,
+                backend = backendFor(choice),
+                cacheDir = ctx.cacheDir.absolutePath,
+            ),
+        )
+        try {
+            candidate.initialize()
+            return candidate
+        } catch (t: Throwable) {
+            runCatching { candidate.close() }
+            throw t
+        }
     }
 
     private fun backendFor(b: BackendChoice): Backend = when (b) {
@@ -118,7 +177,7 @@ class GemmaEngine(
         emit(ChatEvent.Done)
     }.catch { e ->
         if (e is CancellationException) throw e
-        emit(ChatEvent.Error("Gemma: ${e.message ?: e.javaClass.simpleName}", e))
+        emit(ChatEvent.Error("Gemma: ${friendlyError(e, engineBackend)}", e))
     }.flowOn(Dispatchers.Default)
 
     /** A SYSTEM message replaces the identity line; the tool rule stays whenever tools are offered. */
@@ -127,8 +186,61 @@ class GemmaEngine(
         return if (tools.isEmpty()) base else "$base\n\n$TOOL_RULE"
     }
 
-    private companion object {
+    internal companion object {
         const val IDENTITY = "You are Lattice Edge, Chi's personal assistant running on her phone. Be concise."
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
+        const val MIN_MODEL_BYTES = 1_000_000L
+        private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
+
+        fun isValidModelFile(file: File): Boolean = validateModelFile(file) == null
+
+        fun validateModelFile(file: File): String? {
+            if (!file.isFile) return "Model file not found"
+            if (!file.canRead()) return "Model file is not readable"
+            val len = file.length()
+            if (len < MIN_MODEL_BYTES) return "Model file is empty or truncated ($len bytes)"
+            val header = ByteArray(LITERTLM_MAGIC.size)
+            val read = try {
+                FileInputStream(file).use { it.read(header) }
+            } catch (e: Exception) {
+                return "Cannot read model header: ${e.message ?: e.javaClass.simpleName}"
+            }
+            if (read < LITERTLM_MAGIC.size) return "Model file header is truncated"
+            if (!header.contentEquals(LITERTLM_MAGIC)) {
+                val first = header[0].toInt().toChar()
+                return if (first == '<' || first == '{') {
+                    "File is not a .litertlm model (looks like HTML/JSON)"
+                } else {
+                    "Invalid .litertlm file header (corrupt or unsupported format)"
+                }
+            }
+            return null
+        }
+
+        fun friendlyError(t: Throwable, backend: BackendChoice?): String {
+            val raw = generateSequence(t) { it.cause }
+                .mapNotNull { it.message?.takeIf(String::isNotBlank) ?: it.javaClass.simpleName }
+                .joinToString(" | ")
+            val lower = raw.lowercase()
+            return when {
+                t is OutOfMemoryError || "bad_alloc" in lower || "cannot allocate memory" in lower || "out of memory" in lower || "enomem" in lower ->
+                    "Not enough memory to load model"
+                "opencl" in lower || "cl_device" in lower || "cl_out_of" in lower || "libopencl" in lower ||
+                    (backend == BackendChoice.GPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "gpu" in lower)) ->
+                    "GPU/OpenCL is unavailable or unsupported on this device"
+                "npu" in lower || "htp" in lower || "qnn" in lower || "hexagon" in lower || "neuron" in lower ||
+                    "literttops" in lower || "plugin" in lower ||
+                    (backend == BackendChoice.NPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "delegate" in lower)) ->
+                    "NPU plugin or driver is unavailable on this device"
+                t is UnsatisfiedLinkError || "dlopen failed" in lower || "unsatisfiedlinkerror" in lower ->
+                    "Native runtime library failed to load on this device"
+                "unsupported or unknown file format" in lower || "invalid_argument" in lower || "flatbuffer" in lower ||
+                    "magic" in lower || "corrupt" in lower || "truncated" in lower ->
+                    "Model file is corrupt or unsupported; re-download or import a valid .litertlm file"
+                "no such file" in lower || "enoent" in lower ->
+                    "Model file not found"
+                else -> t.message?.takeIf(String::isNotBlank) ?: t.javaClass.simpleName
+            }
+        }
     }
 }

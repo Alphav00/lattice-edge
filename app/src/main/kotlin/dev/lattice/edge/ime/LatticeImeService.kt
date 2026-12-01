@@ -1,11 +1,23 @@
 package dev.lattice.edge.ime
 
 import android.content.ComponentCallbacks2
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.lattice.edge.data.AppSettings
+import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.views.DrawerActions
@@ -27,21 +39,45 @@ class LatticeImeService : InputMethodService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var controller: ImeController
     private var idleJob: Job? = null
+    private var currentConfig by mutableStateOf(Configuration())
+    private var currentThemeMode by mutableStateOf(ThemeMode.SYSTEM)
 
     override fun onCreate() {
         super.onCreate()
         owner.onCreate()
+        currentConfig = Configuration(resources.configuration)
+        scope.launch {
+            graph.settings.flow.collect { s ->
+                currentThemeMode = s.themeMode
+                syncWindowTheme(s.themeMode, currentConfig)
+            }
+        }
         val port = FieldPortImpl({ currentInputConnection }, { FieldPortImpl.identity(currentInputEditorInfo) })
         controller = ImeController(this, graph, scope, port, KeyWriter({ currentInputConnection }))
     }
 
     override fun onCreateInputView(): View {
-        window.window?.decorView?.let(owner::attachTo)
+        window?.window?.decorView?.let(owner::attachTo)
+        syncWindowTheme(currentThemeMode, currentConfig)
         return ComposeView(this).apply {
             owner.attachTo(this)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            setContent { LatticeTheme { KeyboardRoot(controller.state, actions) } }
+            setContent {
+                val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings(themeMode = currentThemeMode))
+                LaunchedEffect(s.themeMode, currentConfig) {
+                    syncWindowTheme(s.themeMode, currentConfig)
+                }
+                CompositionLocalProvider(LocalConfiguration provides currentConfig) {
+                    LatticeTheme(s.themeMode) { KeyboardRoot(controller.state, actions) }
+                }
+            }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        currentConfig = Configuration(newConfig)
+        syncWindowTheme(currentThemeMode, currentConfig)
     }
 
     override fun onEvaluateFullscreenMode() = false
@@ -53,6 +89,8 @@ class LatticeImeService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        currentConfig = Configuration(resources.configuration)
+        syncWindowTheme(currentThemeMode, currentConfig)
         controller.onStart(info)
         owner.onStartInputView()
     }
@@ -77,6 +115,18 @@ class LatticeImeService : InputMethodService() {
     }
 
     override fun onDestroy() { owner.onDestroy(); scope.cancel(); super.onDestroy() }
+
+    private fun syncWindowTheme(mode: ThemeMode, config: Configuration) {
+        val isDark = when (mode) {
+            ThemeMode.OBSIDIAN -> true
+            ThemeMode.PLAZA -> false
+            ThemeMode.SYSTEM -> (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
+        val w = window?.window ?: return
+        val bg = if (isDark) 0xFF0B0E15.toInt() else 0xFFFFFFFF.toInt()
+        w.setBackgroundDrawable(ColorDrawable(bg))
+        WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = !isDark
+    }
 
     /** Idle TTL: release Gemma 5 min after the last keyboard AI run (spec 4.2). */
     private fun touchIdle() {

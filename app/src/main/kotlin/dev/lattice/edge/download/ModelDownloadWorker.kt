@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.graph
 import dev.lattice.edge.service.Notifications
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +87,10 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
                 }
             }
             if (total > 0 && done != total) return Result.retry()
+        }
+        GemmaEngine.validateModelFile(part)?.let { err ->
+            part.delete()
+            return Result.failure(workDataOf(KEY_ERROR to err))
         }
         gemma.release()
         if (target.exists() && !target.delete()) return Result.failure(workDataOf(KEY_ERROR to "Could not replace old model"))
