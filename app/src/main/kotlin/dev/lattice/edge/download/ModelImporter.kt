@@ -43,6 +43,7 @@ class ModelImporter(
                         }
                     }
                 }
+                GemmaEngine.validateModelFile(part)?.let { error(it) }
                 gemma.release()
                 if (target.exists()) target.delete()
                 check(part.renameTo(target)) { "Could not move model into place" }

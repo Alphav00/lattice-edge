@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
+import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -98,7 +99,10 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
     suspend fun setBackend(v: Backend) = ctx.settingsStore.edit { it[K.backend] = v.name }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
-    suspend fun setThemeMode(v: ThemeMode) = ctx.settingsStore.edit { it[K.theme] = v.name }
+    suspend fun setThemeMode(v: ThemeMode) {
+        ctx.settingsStore.edit { it[K.theme] = v.name }
+        LatticeWidget.refresh(ctx)
+    }
     suspend fun setServiceEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.service] = v }
     suspend fun setFallbackEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.fbOn] = v }
     suspend fun setFallbackPin(v: EngineId?) = ctx.settingsStore.edit { if (v == null) it.remove(K.fbPin) else it[K.fbPin] = v.name }
