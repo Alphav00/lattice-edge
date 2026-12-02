@@ -156,7 +156,8 @@ class OwuiEngineTest {
 
         assertEquals(listOf("get_time {}"), ran)
         assertEquals(ChatEvent.ToolCall("c1", "get_time", "{}"), events[0])
-        assertEquals(ChatEvent.Token("It is noon."), events[1])
+        assertEquals(ChatEvent.ToolResult("c1", "get_time", "12:00"), events[1])
+        assertEquals(ChatEvent.Token("It is noon."), events[2])
         assertEquals(ChatEvent.Done, events.last())
 
         val first = server.takeRequest().body!!.utf8()
@@ -352,5 +353,26 @@ class OwuiEngineTest {
         assertTrue(events[1] is ChatEvent.Working)
         assertTrue((events[1] as ChatEvent.Working).note.contains("queued"))
         assertEquals(ChatEvent.Done, events[2])
+    }
+
+    @Test fun reasoning_and_thinking_deltas_emit_thinking_events() = runTest {
+        noTools()
+        server.enqueue(
+            sse(
+                """{"choices":[{"delta":{"reasoning_content":"step 1 "}}]}""",
+                """{"choices":[{"delta":{"thinking":"step 2"}}]}""",
+                """{"choices":[{"delta":{"content":"Answer."},"finish_reason":"stop"}]}""",
+            ),
+        )
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "think")), emptyList()).toList()
+        assertEquals(
+            listOf(
+                ChatEvent.Thinking("step 1 "),
+                ChatEvent.Thinking("step 2"),
+                ChatEvent.Token("Answer."),
+                ChatEvent.Done,
+            ),
+            events,
+        )
     }
 }
