@@ -21,6 +21,8 @@ import dev.lattice.edge.tools.LocalTools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
 class AppGraph(app: Application) {
@@ -34,7 +36,22 @@ class AppGraph(app: Application) {
 
     val nano = NanoEngine()
     val gemma = GemmaEngine(app, settings, GemmaToolSet(toolRunner))
-    val owui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = toolRunner)
+    @Volatile private var sendPhoneToolsCached = false
+    @Volatile private var currentSessionIdCached = 0L
+
+    init {
+        settings.flow.onEach {
+            sendPhoneToolsCached = it.sendPhoneToolsToOwui
+            currentSessionIdCached = it.currentSessionId
+        }.launchIn(appScope)
+    }
+
+    val owui = OwuiEngine(
+        configProvider = ::owuiConfig,
+        toolRunner = toolRunner,
+        sendPhoneToolsToOwui = { sendPhoneToolsCached },
+        sessionIdProvider = { currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default" },
+    )
 
     val network = AndroidNetworkMonitor(app)
     val router = Router(
