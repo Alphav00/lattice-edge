@@ -43,6 +43,9 @@ data class AppSettings(
     val fallbackWaitSeconds: Int = 20,
     /** Chat session shown in Chat and used by notification replies. 0 = none yet. */
     val currentSessionId: Long = 0,
+    val systemPrompt: String = "",
+    val agentsMd: String = "",
+    val sendPhoneToolsToOwui: Boolean = false,
 ) {
     companion object {
         /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
@@ -66,6 +69,9 @@ class SettingsRepository(private val ctx: Context) {
         val fbPin = stringPreferencesKey("fallback_pin")
         val fbWait = intPreferencesKey("fallback_wait_s")
         val session = longPreferencesKey("current_session")
+        val systemPrompt = stringPreferencesKey("system_prompt")
+        val agentsMd = stringPreferencesKey("agents_md")
+        val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -89,6 +95,9 @@ class SettingsRepository(private val ctx: Context) {
             fallbackPin = this[K.fbPin]?.let { runCatching { EngineId.valueOf(it) }.getOrNull() },
             fallbackWaitSeconds = this[K.fbWait] ?: d.fallbackWaitSeconds,
             currentSessionId = this[K.session] ?: d.currentSessionId,
+            systemPrompt = this[K.systemPrompt] ?: d.systemPrompt,
+            agentsMd = this[K.agentsMd] ?: d.agentsMd,
+            sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
         )
     }
 
@@ -108,6 +117,9 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setFallbackPin(v: EngineId?) = ctx.settingsStore.edit { if (v == null) it.remove(K.fbPin) else it[K.fbPin] = v.name }
     suspend fun setFallbackWaitSeconds(v: Int) = ctx.settingsStore.edit { it[K.fbWait] = v.coerceIn(1, 600) }
     suspend fun setCurrentSession(id: Long) = ctx.settingsStore.edit { it[K.session] = id }
+    suspend fun setSystemPrompt(v: String) = ctx.settingsStore.edit { it[K.systemPrompt] = v }
+    suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
+    suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
     suspend fun setChoice(v: ModelChoice) = ctx.settingsStore.edit {
         it[K.choice] = v.encode()
         if (v is ModelChoice.Remote) it[K.model] = v.modelId

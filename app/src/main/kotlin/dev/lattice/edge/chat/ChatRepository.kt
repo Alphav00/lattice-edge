@@ -127,9 +127,14 @@ class ChatRepository(
         // A new chat is named after its first message.
         if (sessionRow != null && sessionRow.title == "New chat") sessions.update(sessionRow.copy(title = text.trim().take(40)))
         sessions.touch(session)
-        val history = dao.recentForHistory(session, HISTORY_LIMIT).map {
+        val systemHeader = listOfNotNull(
+            s.systemPrompt.trim().takeIf { it.isNotEmpty() },
+            s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
+        ).joinToString("\n\n")
+        val dbHistory = dao.recentForHistory(session, HISTORY_LIMIT).map {
             ChatMsg(Role.valueOf(it.role), it.content, it.engine?.let { e -> runCatching { EngineId.valueOf(e) }.getOrNull() })
         }
+        val history = if (systemHeader.isNotEmpty()) listOf(ChatMsg(Role.SYSTEM, systemHeader)) + dbHistory else dbHistory
         var reply = StreamingReply()
         val tracker = ReplyTracker()
         var thrown: String? = null

@@ -166,8 +166,7 @@ class Router(
 
             val engineTools = when {
                 id == EngineId.NANO -> emptyList()
-                id == EngineId.OWUI && req.toolsEnabled -> tools
-                d.needsTools -> tools
+                req.toolsEnabled && tools.isNotEmpty() -> tools
                 else -> emptyList()
             }
             var failure: String? = null
