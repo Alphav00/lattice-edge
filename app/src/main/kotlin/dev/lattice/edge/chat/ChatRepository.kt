@@ -29,9 +29,22 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class ToolCallRecord(
+    val id: String = "",
+    val name: String,
+    val arguments: String = "",
+    val result: String? = null,
+)
 
 data class StreamingReply(
     val text: String = "",
+    val reasoning: String = "",
+    val toolCalls: List<ToolCallRecord> = emptyList(),
     val engine: EngineId? = null,
     val fallbackFrom: EngineId? = null,
     val reason: String? = null,
@@ -147,12 +160,26 @@ class ChatRepository(
                 reply = when (ev) {
                     is RouterEvent.Started -> reply.copy(engine = ev.engine, reason = ev.decision.reason)
                     is RouterEvent.FellBack -> reply.copy(
-                        text = tracker.text, engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
+                        text = tracker.text, reasoning = "", toolCalls = emptyList(),
+                        engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
                         switchReason = listOfNotNull(reply.switchReason, ev.reason).joinToString(", then "),
                     )
                     is RouterEvent.Event -> when (val e = ev.event) {
                         is ChatEvent.Token -> reply.copy(text = tracker.text)
-                        is ChatEvent.ToolCall -> reply.copy(toolNote = listOfNotNull(reply.toolNote, e.name).joinToString(", "))
+                        is ChatEvent.Thinking -> reply.copy(reasoning = reply.reasoning + e.text)
+                        is ChatEvent.ToolCall -> reply.copy(
+                            toolCalls = reply.toolCalls + ToolCallRecord(e.id, e.name, e.argumentsJson),
+                            toolNote = listOfNotNull(reply.toolNote, e.name).joinToString(", "),
+                        )
+                        is ChatEvent.ToolResult -> {
+                            val idx = reply.toolCalls.indexOfLast { (e.id.isNotBlank() && it.id == e.id) || (it.name == e.name && it.result == null) }
+                            val updated = if (idx >= 0) {
+                                reply.toolCalls.toMutableList().also { it[idx] = it[idx].copy(result = e.output) }
+                            } else {
+                                reply.toolCalls + ToolCallRecord(e.id, e.name, result = e.output)
+                            }
+                            reply.copy(toolCalls = updated)
+                        }
                         is ChatEvent.Error -> reply
                         is ChatEvent.Working -> reply.copy(toolNote = reply.toolNote ?: e.note)
                         ChatEvent.Done -> reply
@@ -179,6 +206,8 @@ class ChatRepository(
                         ).joinToString("; "),
                         isError = stored.isError,
                         sessionId = session,
+                        reasoning = reply.reasoning.takeIf { it.isNotBlank() },
+                        toolCallsJson = reply.toolCalls.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
                     ),
                 )
                 _streaming.value = null

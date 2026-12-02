@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -63,6 +63,7 @@ fun AppRoot(graph: AppGraph) {
     // In-app confirmation for any tool with side effects (set_timer, open_url, remember).
     pending?.let { req ->
         AlertDialog(
+            shape = RectangleShape,
             onDismissRequest = { graph.broker.answer(req.id, false) },
             title = { Text("Allow ${req.tool}?") },
             text = { Text(req.summary) },
@@ -92,16 +93,16 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
             .height(58.dp)
-            .clip(CircleShape)
+            .clip(RectangleShape)
             .background(cs.surfaceContainerLow)
-            .border(1.dp, cs.outlineVariant, CircleShape)
+            .border(1.dp, cs.outlineVariant, RectangleShape)
             .bevel()
             .padding(5.dp),
     ) {
         val slot = maxWidth / tabs.size
         // The highlight slides to the chosen tab with the token's spring; it jumps under reduced motion.
         val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = SpringBounce), label = "dock")
-        Box(Modifier.offset(x = x).width(slot).fillMaxHeight().clip(CircleShape).background(cs.primaryContainer).bevel(glossy = true))
+        Box(Modifier.offset(x = x).width(slot).fillMaxHeight().clip(RectangleShape).background(cs.primaryContainer).bevel(glossy = true))
         Row(Modifier.fillMaxSize().selectableGroup()) {
             tabs.forEachIndexed { i, label ->
                 val on = i == tab
@@ -111,7 +112,7 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                         .weight(1f)
                         .fillMaxHeight()
                         .pressFeedback(interaction)
-                        .clip(CircleShape)
+                        .clip(RectangleShape)
                         .selectable(on, interaction, null, role = Role.Tab) { onTab(i) },
                     contentAlignment = Alignment.Center,
                 ) {
