@@ -95,6 +95,9 @@ class SettingsActions(
     val onFallbackEnabled: (Boolean) -> Unit = {},
     val onFallbackPin: (EngineId?) -> Unit = {},
     val onFallbackWait: (Int) -> Unit = {},
+    val onSystemPrompt: (String) -> Unit = {},
+    val onAgentsMd: (String) -> Unit = {},
+    val onSendPhoneToolsToOwui: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -161,6 +164,9 @@ fun SettingsScreen(graph: AppGraph) {
             onFallbackEnabled = { v -> scope.launch { graph.settings.setFallbackEnabled(v) } },
             onFallbackPin = { v -> scope.launch { graph.settings.setFallbackPin(v) } },
             onFallbackWait = { v -> scope.launch { graph.settings.setFallbackWaitSeconds(v) } },
+            onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
+            onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
+            onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
         ),
     )
 }
@@ -192,12 +198,20 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
 
+        GroupLabel("Prompt & Agents Alignment")
+        Column(Modifier.padding(horizontal = 16.dp)) { PromptAlignmentCard(ui, actions) }
+
         GroupLabel("Behavior")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Panel {
                 ToggleRow(
                     "On-device tools", "Timers, links and notes. Each action asks first.",
                     ui.settings.toolsEnabled, actions.onTools,
+                )
+                Spacer(Modifier.height(10.dp))
+                ToggleRow(
+                    "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
+                    ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
                 )
             }
             Panel {
@@ -222,6 +236,36 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                 PillButton("Open battery settings", actions.onBattery)
             }
         }
+    }
+}
+
+@Composable
+private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
+    var sysPrompt by remember(ui.settings.systemPrompt) { mutableStateOf(ui.settings.systemPrompt) }
+    var agents by remember(ui.settings.agentsMd) { mutableStateOf(ui.settings.agentsMd) }
+    Panel {
+        Text("System Prompt & AGENTS.md", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            sysPrompt, { sysPrompt = it }, Modifier.fillMaxWidth(),
+            label = { Text("System prompt") },
+            minLines = 3, maxLines = 6,
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            agents, { agents = it }, Modifier.fillMaxWidth(),
+            label = { Text("AGENTS.md") },
+            minLines = 3, maxLines = 8,
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+        )
+        Spacer(Modifier.height(12.dp))
+        PillButton("Save prompt alignment", {
+            actions.onSystemPrompt(sysPrompt)
+            actions.onAgentsMd(agents)
+        }, filled = true)
     }
 }
 
