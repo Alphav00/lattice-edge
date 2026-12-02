@@ -1,0 +1,48 @@
+--- a/core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt
++++ b/core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt
+@@ -1,5 +1,7 @@
+ package dev.lattice.edge.engine
+ 
++import dev.lattice.edge.gate.GateResult
++import dev.lattice.edge.gate.ZeroPlaceholderGate
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.flow
+ 
+@@ -182,6 +184,12 @@ class OwuiEngine {
+     fun stream(prompt: String, macroId: String? = null): Flow<String> = flow {
++        if (macroId != null) {
++            when (val gate = ZeroPlaceholderGate.validatePreDispatch(prompt, macroId)) {
++                is GateResult.HardStop -> throw IllegalStateException("${gate.failure.gateId}:${gate.failure.code}:${gate.failure.message}")
++                is GateResult.Pass -> Unit
++            }
++        }
+         // Existing streaming call proceeds only after ZP gate passes
+     }
+ }
+--- a/app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt
++++ b/app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt
+@@ -1,5 +1,8 @@
+ package dev.lattice.edge.ime
+ 
++import dev.lattice.edge.gate.GateResult
++import dev.lattice.edge.gate.MacroBundle
++import dev.lattice.edge.gate.MacroBundleValidator
+ import dev.lattice.edge.engine.OwuiEngine
+ 
+ class ImeController(
+@@ -34,6 +37,17 @@ class ImeController(
+     private var activeBundle: MacroBundle? = null
+ 
++    fun hydrateMacroBundle(rawBundleJson: String): GateResult<MacroBundle> {
++        return when (val res = MacroBundleValidator.validateAndVerify(rawBundleJson)) {
++            is GateResult.HardStop -> {
++                activeBundle = null
++                res
++            }
++            is GateResult.Pass -> {
++                activeBundle = res.value
++                res
++            }
++        }
++    }
+ }
