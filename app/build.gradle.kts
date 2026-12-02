@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "dev.lattice.edge"
-    // Minor-API form (AGP 8.13+): AndroidX Compose 1.13 requires compiling against 37.1 or later.
+    // Minor-API form (AGP 8.13+): AndroidX Compose 1.13 requiers compiling against 37.1 or later.
     // DSL: https://developer.android.com/about/versions/16/qpr2/setup-sdk
     compileSdk {
         version = release(37) {
@@ -23,12 +23,37 @@ android {
         minSdk = 31
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
-        versionCode = 1
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+            ?: providers.gradleProperty("LATTICE_VERSION_CODE").orNull?.toIntOrNull()
+            ?: 1
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
+    signingConfigs {
+        val ksPath = System.getenv("LATTICE_KEYSTORE_PATH")
+            ?: providers.gradleProperty("LATTICE_KEYSTORE_PATH").orNull
+        val ksFile = ksPath?.let { file(it) }?.takeIf { it.isFile }
+        if (ksFile != null) {
+            getByName("debug") {
+                storeFile = ksFile
+                storePassword = System.getenv("LATTICE_KEYSTORE_PASS")
+                    ?: providers.gradleProperty("LATTICE_KEYSTORE_PASS").orNull
+                    ?: "android"
+                keyAlias = System.getenv("LATTICE_KEY_ALIAS")
+                    ?: providers.gradleProperty("LATTICE_KEY_ALIAS").orNull
+                    ?: "androiddebugkey"
+                keyPassword = System.getenv("LATTICE_KEY_PASS")
+                    ?: providers.gradleProperty("LATTICE_KEY_PASS").orNull
+                    ?: "android"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }

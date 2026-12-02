@@ -33,6 +33,20 @@ jobs:
           raise SystemExit(1 if errors else 0)
           PY
 
+      - name: Decode persistent debug keystore
+        if: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 != '' }}
+        env:
+          ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_DEBUG_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_DEBUG_KEY_PASS }}
+        run: |
+          echo "$ANDROID_DEBUG_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/lattice-debug.keystore"
+          echo "LATTICE_KEYSTORE_PATH=$RUNNER_TEMP/lattice-debug.keystore" >> "$GITHUB_ENV"
+          echo "LATTICE_KEYSTORE_PASS=${KEYSTORE_PASS:-android}" >> "$GITHUB_ENV"
+          echo "LATTICE_KEY_ALIAS=${KEY_ALIAS:-androiddebugkey}" >> "$GITHUB_ENV"
+          echo "LATTICE_KEY_PASS=${KEY_PASS:-android}" >> "$GITHUB_ENV"
+
       # The runner image ships the Android SDK with licenses accepted; AGP downloads
       # platform 37 / build-tools it needs on first use.
       - name: Unit tests and debug APK
