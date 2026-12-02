@@ -1,77 +1,256 @@
 {
   "name": "Obsidian GamePad & Plaza Hub",
-  "version": "1.1.0",
-  "modes": ["Dark (Obsidian)", "Light (Plaza Hub)"],
+  "version": "2.0.0",
+  "modes": [
+    "Dark (Obsidian)",
+    "Light (Plaza Hub)"
+  ],
   "collections": {
     "colors": {
-      "surface": {"$type": "color", "$value": {"Dark (Obsidian)": "#10131a", "Light (Plaza Hub)": "#f7f9ff"}, "$description": "Main devkit canvas backdrop. Dark: deep obsidian matte; Light: clean WaraWara Plaza porcelain"},
-      "surface-dim": {"$type": "color", "$value": {"Dark (Obsidian)": "#10131a", "Light (Plaza Hub)": "#cedbec"}, "$description": "Darkest peripheral framing and recessed border contrast"},
-      "surface-bright": {"$type": "color", "$value": {"Dark (Obsidian)": "#363941", "Light (Plaza Hub)": "#f7f9ff"}, "$description": "Top specular highlights and elevated card bevels"},
-      "surface-container-lowest": {"$type": "color", "$value": {"Dark (Obsidian)": "#0b0e15", "Light (Plaza Hub)": "#ffffff"}, "$description": "Lowest recessed bay level; pure white pill base in Light mode"},
-      "surface-container-low": {"$type": "color", "$value": {"Dark (Obsidian)": "#191c22", "Light (Plaza Hub)": "#edf4ff"}, "$description": "Container low elevation level; soft sky porcelain tint in Plaza Hub"},
-      "surface-container": {"$type": "color", "$value": {"Dark (Obsidian)": "#1d2027", "Light (Plaza Hub)": "#e3eeff"}, "$description": "Standard card body surface"},
-      "surface-container-high": {"$type": "color", "$value": {"Dark (Obsidian)": "#282a31", "Light (Plaza Hub)": "#d8e7fa"}, "$description": "Floating pill action buttons and tactile toggles"},
-      "surface-container-highest": {"$type": "color", "$value": {"Dark (Obsidian)": "#32353c", "Light (Plaza Hub)": "#cedbec"}, "$description": "Highest elevation modal cards, popovers, and menu sheets"},
-      "on-surface": {"$type": "color", "$value": {"Dark (Obsidian)": "#e0e2eb", "Light (Plaza Hub)": "#121c2b"}, "$description": "High contrast primary readable text and icons"},
-      "on-surface-variant": {"$type": "color", "$value": {"Dark (Obsidian)": "#c0c7d4", "Light (Plaza Hub)": "#414754"}, "$description": "Secondary telemetry readouts, units, and sub-labels"},
-      "outline": {"$type": "color", "$value": {"Dark (Obsidian)": "#8a919e", "Light (Plaza Hub)": "#717885"}, "$description": "Subtle border edges and separator strokes"},
-      "outline-variant": {"$type": "color", "$value": {"Dark (Obsidian)": "#404753", "Light (Plaza Hub)": "#c1c7d6"}, "$description": "Inactive track backgrounds and slot gutters"},
-      "primary": {"$type": "color", "$value": {"Dark (Obsidian)": "#00a0e9", "Light (Plaza Hub)": "#006495"}, "$description": "Electric Sky Wii U cyan plaza glow and active indicator"},
-      "on-primary": {"$type": "color", "$value": {"Dark (Obsidian)": "#00344f", "Light (Plaza Hub)": "#ffffff"}, "$description": "Contrast ink on primary action buttons"},
-      "primary-container": {"$type": "color", "$value": {"Dark (Obsidian)": "#004c72", "Light (Plaza Hub)": "#cce5ff"}, "$description": "Muted cyan accent backdrop for badges and tags"},
-      "on-primary-container": {"$type": "color", "$value": {"Dark (Obsidian)": "#c7e7ff", "Light (Plaza Hub)": "#001e30"}, "$description": "High-legibility cyan highlight text on container"},
-      "secondary": {"$type": "color", "$value": {"Dark (Obsidian)": "#00e676", "Light (Plaza Hub)": "#008744"}, "$description": "NPU Zero-latency emerald LED active status"},
-      "on-secondary": {"$type": "color", "$value": {"Dark (Obsidian)": "#003919", "Light (Plaza Hub)": "#ffffff"}, "$description": "High-contrast text on secondary badges"},
-      "tertiary": {"$type": "color", "$value": {"Dark (Obsidian)": "#b388ff", "Light (Plaza Hub)": "#6b4fa2"}, "$description": "Tetractys Harmonic alignment ultraviolet accent"},
-      "on-tertiary": {"$type": "color", "$value": {"Dark (Obsidian)": "#381e72", "Light (Plaza Hub)": "#ffffff"}, "$description": "Contrast text for tertiary harmonic badges"},
-      "error": {"$type": "color", "$value": {"Dark (Obsidian)": "#ff4757", "Light (Plaza Hub)": "#ba1a1a"}, "$description": "Fault coral for tunnel timeouts and watchdog violations"},
-      "on-error": {"$type": "color", "$value": {"Dark (Obsidian)": "#690010", "Light (Plaza Hub)": "#ffffff"}, "$description": "Contrast text on error badges"},
-      "warning": {"$type": "color", "$value": {"Dark (Obsidian)": "#ffc107", "Light (Plaza Hub)": "#825500"}, "$description": "Thermal amber for CPU throttling and standby state"},
-      "on-warning": {"$type": "color", "$value": {"Dark (Obsidian)": "#422b00", "Light (Plaza Hub)": "#ffffff"}, "$description": "Contrast text on warning alerts"}
+      "surface": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#0d0b0c",
+          "Light (Plaza Hub)": "#fdfbf5"
+        },
+        "$description": "Olympus Foundry basalt / Peak sunlit marble"
+      },
+      "surface-dim": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#0d0b0c",
+          "Light (Plaza Hub)": "#e3dcd6"
+        },
+        "$description": "Recessed frame border surface"
+      },
+      "surface-bright": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#382d2a",
+          "Light (Plaza Hub)": "#fdfbf5"
+        },
+        "$description": "Elevated ash rock / marble"
+      },
+      "surface-container-lowest": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#0d0b0c",
+          "Light (Plaza Hub)": "#fdfbf5"
+        },
+        "$description": "Lowest input bed surface"
+      },
+      "surface-container-low": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#1c181a",
+          "Light (Plaza Hub)": "#f3eadf"
+        },
+        "$description": "Scaffold iron / warm alabaster"
+      },
+      "surface-container": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#1c181a",
+          "Light (Plaza Hub)": "#f3eadf"
+        },
+        "$description": "Standard card/row surface"
+      },
+      "surface-container-high": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#382d2a",
+          "Light (Plaza Hub)": "#e3dcd6"
+        },
+        "$description": "Interactive key/toggle surface"
+      },
+      "surface-container-highest": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#382d2a",
+          "Light (Plaza Hub)": "#e3dcd6"
+        },
+        "$description": "Modal / overlay surface"
+      },
+      "on-surface": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#fdfbf5",
+          "Light (Plaza Hub)": "#1c181a"
+        },
+        "$description": "Primary high-contrast ink"
+      },
+      "on-surface-variant": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#b3a9a2",
+          "Light (Plaza Hub)": "#6b5f57"
+        },
+        "$description": "Secondary muted ink"
+      },
+      "outline": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#9c7d49",
+          "Light (Plaza Hub)": "#9c7d49"
+        },
+        "$description": "Tarnished gilt 1px structural border"
+      },
+      "outline-variant": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#382d2a",
+          "Light (Plaza Hub)": "#e3dcd6"
+        },
+        "$description": "Hairline divider stroke"
+      },
+      "primary": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#f6b73c",
+          "Light (Plaza Hub)": "#fad058"
+        },
+        "$description": "Molten gold / gilt primary action"
+      },
+      "on-primary": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#0d0b0c",
+          "Light (Plaza Hub)": "#0d0b0c"
+        },
+        "$description": "High-contrast basalt ink on primary action"
+      },
+      "primary-container": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#382d2a",
+          "Light (Plaza Hub)": "#f3eadf"
+        },
+        "$description": "Muted gold container backdrop"
+      },
+      "on-primary-container": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#fad058",
+          "Light (Plaza Hub)": "#805900"
+        },
+        "$description": "Gold ink on container"
+      },
+      "secondary": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#98a5b8",
+          "Light (Plaza Hub)": "#496185"
+        },
+        "$description": "Sky-ink ok status accent"
+      },
+      "on-secondary": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#0d0b0c",
+          "Light (Plaza Hub)": "#fdfbf5"
+        },
+        "$description": "Contrast ink on ok status"
+      },
+      "tertiary": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#fad058",
+          "Light (Plaza Hub)": "#805900"
+        },
+        "$description": "Gilt highlight accent"
+      },
+      "on-tertiary": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#0d0b0c",
+          "Light (Plaza Hub)": "#fdfbf5"
+        },
+        "$description": "Contrast ink on gilt highlight"
+      },
+      "error": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#ff8f82",
+          "Light (Plaza Hub)": "#a52e1c"
+        },
+        "$description": "Critical hard-stop fault color"
+      },
+      "on-error": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#0d0b0c",
+          "Light (Plaza Hub)": "#fdfbf5"
+        },
+        "$description": "Contrast ink on critical badge"
+      },
+      "warning": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#de7628",
+          "Light (Plaza Hub)": "#9c4810"
+        },
+        "$description": "Warning / blocked gate amber"
+      },
+      "on-warning": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#0d0b0c",
+          "Light (Plaza Hub)": "#fdfbf5"
+        },
+        "$description": "Contrast ink on warning badge"
+      }
     },
     "typography": {
       "fontFamily": {
-        "display": {"$type": "string", "$value": "Plus Jakarta Sans, system-ui, sans-serif"},
-        "body": {"$type": "string", "$value": "Plus Jakarta Sans, system-ui, sans-serif"},
-        "code": {"$type": "string", "$value": "JetBrains Mono, ui-monospace, monospace"}
+        "display": {
+          "$type": "string",
+          "$value": "Marcellus SC, serif"
+        },
+        "body": {
+          "$type": "string",
+          "$value": "Archivo, system-ui, sans-serif"
+        },
+        "code": {
+          "$type": "string",
+          "$value": "Red Hat Mono, ui-monospace, monospace"
+        }
       },
       "fontSize": {
-        "xs": {"$type": "number", "$value": 11, "$unit": "px"},
-        "sm": {"$type": "number", "$value": 13, "$unit": "px"},
-        "base": {"$type": "number", "$value": 15, "$unit": "px"},
-        "lg": {"$type": "number", "$value": 18, "$unit": "px"},
-        "xl": {"$type": "number", "$value": 22, "$unit": "px"},
-        "2xl": {"$type": "number", "$value": 28, "$unit": "px"}
+        "xs": { "$type": "number", "$value": 11, "$unit": "px" },
+        "sm": { "$type": "number", "$value": 13, "$unit": "px" },
+        "base": { "$type": "number", "$value": 15, "$unit": "px" },
+        "lg": { "$type": "number", "$value": 18, "$unit": "px" },
+        "xl": { "$type": "number", "$value": 22, "$unit": "px" },
+        "2xl": { "$type": "number", "$value": 28, "$unit": "px" }
       },
       "fontWeight": {
-        "regular": {"$type": "number", "$value": 400, "$unit": "unitless"},
-        "medium": {"$type": "number", "$value": 500, "$unit": "unitless"},
-        "semibold": {"$type": "number", "$value": 600, "$unit": "unitless"},
-        "bold": {"$type": "number", "$value": 700, "$unit": "unitless"},
-        "black": {"$type": "number", "$value": 900, "$unit": "unitless"}
+        "regular": { "$type": "number", "$value": 400, "$unit": "unitless" },
+        "medium": { "$type": "number", "$value": 500, "$unit": "unitless" },
+        "semibold": { "$type": "number", "$value": 600, "$unit": "unitless" },
+        "bold": { "$type": "number", "$value": 700, "$unit": "unitless" }
       }
     },
     "shape": {
-      "corner-none": {"$type": "number", "$value": 0, "$unit": "px"},
-      "corner-xs": {"$type": "number", "$value": 4, "$unit": "px"},
-      "corner-sm": {"$type": "number", "$value": 8, "$unit": "px"},
-      "corner-md": {"$type": "number", "$value": 14, "$unit": "px"},
-      "corner-squircle-sm": {"$type": "number", "$value": 18, "$unit": "px"},
-      "corner-squircle": {"$type": "number", "$value": 26, "$unit": "px"},
-      "corner-squircle-lg": {"$type": "number", "$value": 36, "$unit": "px"},
-      "corner-full": {"$type": "number", "$value": 9999, "$unit": "px"}
+      "corner-none": { "$type": "number", "$value": 0, "$unit": "px" },
+      "corner-xs": { "$type": "number", "$value": 0, "$unit": "px" },
+      "corner-sm": { "$type": "number", "$value": 0, "$unit": "px" },
+      "corner-md": { "$type": "number", "$value": 0, "$unit": "px" },
+      "corner-squircle-sm": { "$type": "number", "$value": 0, "$unit": "px" },
+      "corner-squircle": { "$type": "number", "$value": 0, "$unit": "px" },
+      "corner-squircle-lg": { "$type": "number", "$value": 0, "$unit": "px" },
+      "corner-full": { "$type": "number", "$value": 0, "$unit": "px" }
     },
     "elevation": {
-      "bevel-subtle": {"$type": "shadow", "$value": {"Dark (Obsidian)": "inset 0 1px 1px 0 rgba(255, 255, 255, 0.12), inset 0 -2px 3px 0 rgba(0, 0, 0, 0.45)", "Light (Plaza Hub)": "inset 0 1px 2px 0 rgba(255, 255, 255, 0.95), inset 0 -2px 3px 0 rgba(0, 100, 149, 0.12), 0 2px 6px 0 rgba(18, 28, 43, 0.05)"}},
-      "bevel-glossy": {"$type": "shadow", "$value": {"Dark (Obsidian)": "inset 0 2px 2px 0 rgba(255, 255, 255, 0.28), inset 0 -3px 5px 0 rgba(0, 0, 0, 0.65)", "Light (Plaza Hub)": "inset 0 2px 3px 0 rgba(255, 255, 255, 1.0), inset 0 -3px 4px 0 rgba(0, 100, 149, 0.20), 0 4px 12px 0 rgba(0, 100, 149, 0.10)"}},
-      "halo-cyan": {"$type": "shadow", "$value": {"Dark (Obsidian)": "0 0 16px 2px rgba(0, 160, 233, 0.42), 0 4px 12px 0 rgba(0, 0, 0, 0.5)", "Light (Plaza Hub)": "0 0 16px 2px rgba(0, 160, 233, 0.35), 0 4px 12px 0 rgba(0, 100, 149, 0.15)"}},
-      "halo-emerald": {"$type": "shadow", "$value": {"Dark (Obsidian)": "0 0 16px 2px rgba(0, 230, 118, 0.38), 0 4px 12px 0 rgba(0, 0, 0, 0.5)", "Light (Plaza Hub)": "0 0 16px 2px rgba(0, 135, 68, 0.30), 0 4px 12px 0 rgba(0, 135, 68, 0.15)"}},
-      "halo-amber": {"$type": "shadow", "$value": {"Dark (Obsidian)": "0 0 16px 2px rgba(255, 193, 7, 0.35), 0 4px 12px 0 rgba(0, 0, 0, 0.5)", "Light (Plaza Hub)": "0 0 16px 2px rgba(217, 119, 6, 0.30), 0 4px 12px 0 rgba(217, 119, 6, 0.15)"}}
+      "bevel-subtle": { "$type": "shadow", "$value": "none", "$description": "Flat Olympus Foundry surface" },
+      "bevel-glossy": { "$type": "shadow", "$value": "none", "$description": "Flat Olympus Foundry surface" },
+      "halo-cyan": { "$type": "shadow", "$value": "none", "$description": "Replaced by 1px #9c7d49 gilt border" },
+      "halo-emerald": { "$type": "shadow", "$value": "none", "$description": "Replaced by 1px #98a5b8 ok border" },
+      "halo-amber": { "$type": "shadow", "$value": "none", "$description": "Replaced by 1px #f6b73c molten border" }
     },
     "motion": {
-      "spring-bounce": {"$type": "string", "$value": "cubic-bezier(0.34, 1.56, 0.64, 1)"},
-      "press-duration": {"$type": "string", "$value": "120ms"},
-      "haptic-feedback": {"$type": "string", "$value": "12ms ERM click"}
+      "spring-bounce": { "$type": "string", "$value": "linear" },
+      "press-duration": { "$type": "string", "$value": "0ms" },
+      "haptic-feedback": { "$type": "string", "$value": "12ms ERM click" }
     }
   }
 }
