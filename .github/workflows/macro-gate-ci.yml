@@ -24,12 +24,21 @@ jobs:
           targets = [
               pathlib.Path("docs/macro-bundle.v1.schema.json"),
               pathlib.Path("core/src/main/kotlin/dev/lattice/edge/gate/MacroBundleGate.kt"),
+              pathlib.Path("core/src/main/kotlin/dev/lattice/edge/tools/ToolRunner.kt"),
+              pathlib.Path("core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt"),
+              pathlib.Path("core/src/main/kotlin/dev/lattice/edge/engine/OwuiServerTools.kt"),
+              pathlib.Path("app/src/main/kotlin/dev/lattice/edge/tools/ConfirmationBroker.kt"),
+              pathlib.Path("app/src/main/kotlin/dev/lattice/edge/tools/AndroidToolRunner.kt"),
+              pathlib.Path("app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt"),
+              pathlib.Path("app/src/main/kotlin/dev/lattice/edge/AppGraph.kt"),
               pathlib.Path("scripts/verify_macro_gate.py"),
           ]
           pats = [
               ("ZP-01", re.compile(r"\b(TODO|FIXME|XXX|TBD|CHANGEME)\b")),
               ("ZP-02", re.compile(r"(?<!\.)\.\.\.(?!\.)")),
               ("ZP-03", re.compile(r"<placeholder[^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}")),
+              ("ZP-05", re.compile(r"\b(NotImplementedError|DUMMY_SECRET|lorem\s+ipsum)\b", re.IGNORECASE)),
+              ("ZP-06", re.compile(r"\[TBD\]|\[Insert\s+[^\]]+\]|\[XX\]%")),
           ]
           violations = 0
           for f in targets:

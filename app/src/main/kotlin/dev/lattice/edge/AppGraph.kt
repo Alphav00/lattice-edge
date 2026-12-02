@@ -3,6 +3,7 @@ package dev.lattice.edge
 import android.app.Application
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
@@ -31,11 +32,8 @@ class AppGraph(app: Application) {
     val db = AppDatabase.build(app)
     val settings = SettingsRepository(app)
     val secrets = SecretStore(app)
-    val broker = ConfirmationBroker()
-    val toolRunner = AndroidToolRunner(app, db.noteDao(), broker)
+    val owuiChatStore = PersistentOwuiChatStore(app)
 
-    val nano = NanoEngine()
-    val gemma = GemmaEngine(app, settings, GemmaToolSet(toolRunner))
     @Volatile private var sendPhoneToolsCached = false
     @Volatile private var currentSessionIdCached = 0L
 
@@ -46,11 +44,25 @@ class AppGraph(app: Application) {
         }.launchIn(appScope)
     }
 
+    private fun activeSessionId(): String =
+        currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default"
+
+    val broker = ConfirmationBroker()
+    val toolRunner = AndroidToolRunner(
+        ctx = app,
+        notes = db.noteDao(),
+        broker = broker,
+        sessionIdProvider = ::activeSessionId,
+    )
+
+    val nano = NanoEngine()
+    val gemma = GemmaEngine(app, settings, GemmaToolSet(toolRunner))
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
         toolRunner = toolRunner,
         sendPhoneToolsToOwui = { sendPhoneToolsCached },
-        sessionIdProvider = { currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default" },
+        sessionIdProvider = ::activeSessionId,
+        chatStore = owuiChatStore,
     )
 
     val network = AndroidNetworkMonitor(app)
