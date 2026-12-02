@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.paparazzi)
 }
@@ -67,6 +68,7 @@ dependencies {
     implementation(libs.work.runtime.ktx)
     implementation(libs.tink.android)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.litertlm.android)
     implementation(libs.mlkit.genai.prompt)
