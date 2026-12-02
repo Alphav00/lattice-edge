@@ -6,93 +6,92 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// "Obsidian GamePad & Plaza Hub" v1.1.0 — values copied from docs/design-tokens.json.
+// "Olympus Foundry & Peak" (design-tokens.json v2.0.0)
 
-/** Mode "Dark (Obsidian)". */
+/** Mode "Dark (Obsidian)" — Olympus Foundry basalt & molten gold. */
 val ObsidianColors = darkColorScheme(
-    surface = Color(0xFF10131A),
-    surfaceDim = Color(0xFF10131A),
-    surfaceBright = Color(0xFF363941),
-    surfaceContainerLowest = Color(0xFF0B0E15),
-    surfaceContainerLow = Color(0xFF191C22),
-    surfaceContainer = Color(0xFF1D2027),
-    surfaceContainerHigh = Color(0xFF282A31),
-    surfaceContainerHighest = Color(0xFF32353C),
-    onSurface = Color(0xFFE0E2EB),
-    onSurfaceVariant = Color(0xFFC0C7D4),
-    outline = Color(0xFF8A919E),
-    outlineVariant = Color(0xFF404753),
-    primary = Color(0xFF00A0E9),
-    onPrimary = Color(0xFF00344F),
-    primaryContainer = Color(0xFF004C72),
-    onPrimaryContainer = Color(0xFFC7E7FF),
-    secondary = Color(0xFF00E676),
-    onSecondary = Color(0xFF003919),
-    tertiary = Color(0xFFB388FF),
-    onTertiary = Color(0xFF381E72),
-    error = Color(0xFFFF4757),
-    onError = Color(0xFF690010),
-    // Not in the token set: derived so default M3 components stay legible.
-    background = Color(0xFF10131A),
-    onBackground = Color(0xFFE0E2EB),
-    surfaceVariant = Color(0xFF282A31),
+    surface = Color(0xFF0D0B0C),
+    surfaceDim = Color(0xFF0D0B0C),
+    surfaceBright = Color(0xFF382D2A),
+    surfaceContainerLowest = Color(0xFF0D0B0C),
+    surfaceContainerLow = Color(0xFF1C181A),
+    surfaceContainer = Color(0xFF1C181A),
+    surfaceContainerHigh = Color(0xFF382D2A),
+    surfaceContainerHighest = Color(0xFF382D2A),
+    onSurface = Color(0xFFFDFBF5),
+    onSurfaceVariant = Color(0xFFB3A9A2),
+    outline = Color(0xFF9C7D49),
+    outlineVariant = Color(0xFF382D2A),
+    primary = Color(0xFFF6B73C),
+    onPrimary = Color(0xFF0D0B0C),
+    primaryContainer = Color(0xFF382D2A),
+    onPrimaryContainer = Color(0xFFFAD058),
+    secondary = Color(0xFF98A5B8),
+    onSecondary = Color(0xFF0D0B0C),
+    tertiary = Color(0xFFFAD058),
+    onTertiary = Color(0xFF0D0B0C),
+    error = Color(0xFFFF8F82),
+    onError = Color(0xFF0D0B0C),
+    background = Color(0xFF0D0B0C),
+    onBackground = Color(0xFFFDFBF5),
+    surfaceVariant = Color(0xFF382D2A),
 )
 
-/** Mode "Light (Plaza Hub)". */
+/** Mode "Light (Plaza Hub)" — Olympus Peak sunlit marble & gilt. */
 val PlazaColors = lightColorScheme(
-    surface = Color(0xFFF7F9FF),
-    surfaceDim = Color(0xFFCEDBEC),
-    surfaceBright = Color(0xFFF7F9FF),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFEDF4FF),
-    surfaceContainer = Color(0xFFE3EEFF),
-    surfaceContainerHigh = Color(0xFFD8E7FA),
-    surfaceContainerHighest = Color(0xFFCEDBEC),
-    onSurface = Color(0xFF121C2B),
-    onSurfaceVariant = Color(0xFF414754),
-    outline = Color(0xFF717885),
-    outlineVariant = Color(0xFFC1C7D6),
-    primary = Color(0xFF006495),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFCCE5FF),
-    onPrimaryContainer = Color(0xFF001E30),
-    secondary = Color(0xFF008744),
-    onSecondary = Color(0xFFFFFFFF),
-    tertiary = Color(0xFF6B4FA2),
-    onTertiary = Color(0xFFFFFFFF),
-    error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
-    background = Color(0xFFF7F9FF),
-    onBackground = Color(0xFF121C2B),
-    surfaceVariant = Color(0xFFD8E7FA),
+    surface = Color(0xFFFDFBF5),
+    surfaceDim = Color(0xFFE3DCD6),
+    surfaceBright = Color(0xFFFDFBF5),
+    surfaceContainerLowest = Color(0xFFFDFBF5),
+    surfaceContainerLow = Color(0xFFF3EADF),
+    surfaceContainer = Color(0xFFF3EADF),
+    surfaceContainerHigh = Color(0xFFE3DCD6),
+    surfaceContainerHighest = Color(0xFFE3DCD6),
+    onSurface = Color(0xFF1C181A),
+    onSurfaceVariant = Color(0xFF6B5F57),
+    outline = Color(0xFF9C7D49),
+    outlineVariant = Color(0xFFE3DCD6),
+    primary = Color(0xFFFAD058),
+    onPrimary = Color(0xFF0D0B0C),
+    primaryContainer = Color(0xFFF3EADF),
+    onPrimaryContainer = Color(0xFF805900),
+    secondary = Color(0xFF496185),
+    onSecondary = Color(0xFFFDFBF5),
+    tertiary = Color(0xFF805900),
+    onTertiary = Color(0xFFFDFBF5),
+    error = Color(0xFFA52E1C),
+    onError = Color(0xFFFDFBF5),
+    background = Color(0xFFFDFBF5),
+    onBackground = Color(0xFF1C181A),
+    surfaceVariant = Color(0xFFE3DCD6),
 )
 
-/** Token colors Material 3 has no slot for, plus the per-engine halo colors. */
+/** Token colors Material 3 has no slot for, plus the per-engine border/accent colors. */
 @Immutable
 data class ExtendedColors(
     val warning: Color,
     val onWarning: Color,
     /** halo-emerald: on-device engines (Nano, Gemma). */
     val haloEmerald: Color,
-    /** halo-cyan: Open WebUI. */
+    /** halo-cyan: Open WebUI / tarnished gilt border. */
     val haloCyan: Color,
-    /** halo-amber: fallback / standby. */
+    /** halo-amber: fallback / molten gold border. */
     val haloAmber: Color,
-    /** Coral: failure (the token `error`). */
+    /** Coral: critical hard-stop fault. */
     val haloCoral: Color,
     val dark: Boolean,
 )
 
 val ObsidianExtended = ExtendedColors(
-    warning = Color(0xFFFFC107), onWarning = Color(0xFF422B00),
-    haloEmerald = Color(0xFF00E676), haloCyan = Color(0xFF00A0E9),
-    haloAmber = Color(0xFFFFC107), haloCoral = Color(0xFFFF4757), dark = true,
+    warning = Color(0xFFDE7628), onWarning = Color(0xFF0D0B0C),
+    haloEmerald = Color(0xFF98A5B8), haloCyan = Color(0xFF9C7D49),
+    haloAmber = Color(0xFFF6B73C), haloCoral = Color(0xFFFF8F82), dark = true,
 )
 
 val PlazaExtended = ExtendedColors(
-    warning = Color(0xFF825500), onWarning = Color(0xFFFFFFFF),
-    haloEmerald = Color(0xFF008744), haloCyan = Color(0xFF00A0E9),
-    haloAmber = Color(0xFFD97706), haloCoral = Color(0xFFBA1A1A), dark = false,
+    warning = Color(0xFF9C4810), onWarning = Color(0xFFFDFBF5),
+    haloEmerald = Color(0xFF496185), haloCyan = Color(0xFF9C7D49),
+    haloAmber = Color(0xFF805900), haloCoral = Color(0xFFA52E1C), dark = false,
 )
 
 val LocalExtendedColors = staticCompositionLocalOf { ObsidianExtended }
