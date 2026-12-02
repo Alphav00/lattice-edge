@@ -74,6 +74,7 @@ dependencies {
     implementation(libs.mlkit.genai.prompt)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
