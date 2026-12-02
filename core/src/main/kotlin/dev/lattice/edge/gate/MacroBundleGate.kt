@@ -1,7 +1,15 @@
 package dev.lattice.edge.gate
 
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.PublicKey
@@ -126,17 +134,21 @@ object MacroBundleValidator {
     private val MODULE_PATTERN = Regex("^[A-Za-z0-9_.-]+$")
     private val SIG_PATTERN = Regex("^[A-Za-z0-9_+/=-]{86,88}$")
 
+    private val canonicalJson = Json { encodeDefaults = true }
+
     fun validateAndVerify(
         rawJson: String,
         keyMap: Map<String, ByteArray> = PinnedEd25519Keys.KEYS
     ): GateResult<MacroBundle> {
-        val root = try {
-            JSONObject(rawJson)
+        val parsed = try {
+            Json.parseToJsonElement(rawJson)
         } catch (e: Exception) {
             return GateResult.HardStop(GateFailure("VR-01", "ERR_INVALID_JSON", "Malformed JSON payload: ${e.message}"))
         }
+        val root = parsed as? JsonObject
+            ?: return GateResult.HardStop(GateFailure("VR-01", "ERR_INVALID_JSON", "Root JSON value must be an object"))
 
-        val rootKeySet = root.keySet()
+        val rootKeySet = root.keys
         val extraRoot = rootKeySet - ROOT_KEYS
         if (extraRoot.isNotEmpty()) {
             return GateResult.HardStop(
@@ -164,11 +176,11 @@ object MacroBundleValidator {
             return GateResult.HardStop(GateFailure("VR-01", "ERR_SIG_MALFORMED", "Malformed Ed25519 signature format"))
         }
 
-        val macrosArray = root.optJSONArray("macros")
+        val macrosArray = root["macros"] as? JsonArray
             ?: return GateResult.HardStop(GateFailure("VR-01", "ERR_SCHEMA_TYPE", "'macros' must be a JSON array"))
-        if (macrosArray.length() != 12) {
+        if (macrosArray.size != 12) {
             return GateResult.HardStop(
-                GateFailure("VR-01", "ERR_SLOT_COUNT", "Expected exactly 12 macro slots, got ${macrosArray.length()}")
+                GateFailure("VR-01", "ERR_SLOT_COUNT", "Expected exactly 12 macro slots, got ${macrosArray.size}")
             )
         }
 
@@ -176,10 +188,10 @@ object MacroBundleValidator {
         val seenSlots = mutableSetOf<Int>()
         val seenIds = mutableSetOf<String>()
 
-        for (i in 0 until macrosArray.length()) {
-            val obj = macrosArray.optJSONObject(i)
+        for (i in 0 until macrosArray.size) {
+            val obj = macrosArray[i] as? JsonObject
                 ?: return GateResult.HardStop(GateFailure("VR-01", "ERR_SCHEMA_TYPE", "Macro at index $i is not an object"))
-            val keys = obj.keySet()
+            val keys = obj.keys
             val extra = keys - SLOT_KEYS
             if (extra.isNotEmpty()) {
                 return GateResult.HardStop(GateFailure("VR-01", "ERR_SCHEMA_ADDITIONAL_PROP", "Unexpected slot keys at index $i: $extra"))
@@ -232,12 +244,12 @@ object MacroBundleValidator {
                 return GateResult.HardStop(GateFailure("VR-01", "ERR_EXPR_BYTES", "Negative expr_bytes on $macroId", listOf(macroId)))
             }
 
-            val depsArr = obj.optJSONArray("deps")
+            val depsArr = obj["deps"] as? JsonArray
                 ?: return GateResult.HardStop(GateFailure("VR-01", "ERR_SCHEMA_TYPE", "'deps' must be an array on $macroId", listOf(macroId)))
             val deps = mutableListOf<String>()
             val seenDeps = mutableSetOf<String>()
-            for (d in 0 until depsArr.length()) {
-                val depId = depsArr.optString(d, "")
+            for (d in 0 until depsArr.size) {
+                val depId = depsArr[d].optString("")
                 if (!ID_PATTERN.matches(depId) || !seenDeps.add(depId)) {
                     return GateResult.HardStop(GateFailure("VR-02", "ERR_DEP_INVALID", "Invalid or duplicate dep '$depId' on $macroId", listOf(macroId)))
                 }
@@ -300,6 +312,25 @@ object MacroBundleValidator {
         return GateResult.Pass(MacroBundle(bundleVersion, keyId, sigStr, slots.sortedBy { it.slotIndex }))
     }
 
+    private fun JsonObject.optString(key: String, default: String): String {
+        val el = this[key] ?: return default
+        return el.optString(default)
+    }
+
+    private fun JsonElement.optString(default: String): String {
+        if (this is JsonNull) return default
+        val prim = this as? JsonPrimitive ?: return default
+        return if (prim.isString) prim.content else default
+    }
+
+    private fun JsonObject.optInt(key: String, default: Int): Int {
+        val el = this[key] ?: return default
+        if (el is JsonNull) return default
+        val prim = el as? JsonPrimitive ?: return default
+        if (prim.isString) return default
+        return prim.intOrNull ?: default
+    }
+
     private fun detectCycle(slots: List<MacroSlot>, byId: Map<String, MacroSlot>): List<String>? {
         val color = HashMap<String, Int>()
         val stack = ArrayList<String>()
@@ -331,24 +362,28 @@ object MacroBundleValidator {
     }
 
     private fun canonicalizeUnsignedPayload(version: String, keyId: String, slots: List<MacroSlot>): String {
-        val sortedMacros = JSONArray()
-        slots.sortedBy { it.slotIndex }.forEach { s ->
-            val obj = JSONObject()
-            obj.put("deps", JSONArray(s.deps))
-            obj.put("expr_bytes", s.exprBytes)
-            obj.put("label", s.label)
-            obj.put("layer", s.layer.wireName)
-            obj.put("macro_id", s.macroId)
-            obj.put("module", s.module)
-            obj.put("prompt_template", s.promptTemplate)
-            obj.put("rank_anchor", s.rankAnchor)
-            obj.put("slot_index", s.slotIndex)
-            sortedMacros.put(obj)
+        val sortedMacros: JsonArray = buildJsonArray {
+            slots.sortedBy { it.slotIndex }.forEach { s ->
+                add(
+                    buildJsonObject {
+                        put("deps", buildJsonArray { s.deps.forEach { d -> add(JsonPrimitive(d)) } })
+                        put("expr_bytes", s.exprBytes)
+                        put("label", s.label)
+                        put("layer", s.layer.wireName)
+                        put("macro_id", s.macroId)
+                        put("module", s.module)
+                        put("prompt_template", s.promptTemplate)
+                        put("rank_anchor", s.rankAnchor)
+                        put("slot_index", s.slotIndex)
+                    }
+                )
+            }
         }
-        val root = JSONObject()
-        root.put("bundle_version", version)
-        root.put("key_id", keyId)
-        root.put("macros", sortedMacros)
-        return root.toString()
+        val root: JsonObject = buildJsonObject {
+            put("bundle_version", version)
+            put("key_id", keyId)
+            put("macros", sortedMacros)
+        }
+        return canonicalJson.encodeToString(JsonObject.serializer(), root)
     }
 }
