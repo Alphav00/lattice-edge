@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Lattice Edge · Gate Hard-Stop Diagnostic Overlay (Olympus Foundry)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Marcellus+SC&family=Archivo:wght@400;500;600;700&family=Red+Hat+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-surface: #0d0b0c;
+      --bg-surface-200: #1c181a;
+      --bg-surface-300: #382d2a;
+      --ink: #fdfbf5;
+      --ink-muted: #b3a9a2;
+      --molten: #f6b73c;
+      --on-molten: #0d0b0c;
+      --gilt: #fad058;
+      --line: #9c7d49;
+      --ok: #98a5b8;
+      --warn: #de7628;
+      --crit: #ff8f82;
+      --crit-bg: #a52e1c;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0px; }
+    html, body {
+      background: #060506;
+      color: var(--ink);
+      font-family: 'Archivo', sans-serif;
+      display: flex;
+      justify-content: center;
+      min-height: 100dvh;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-display { font-family: 'Marcellus SC', serif; }
+    .font-mono {
+      font-family: 'Red Hat Mono', monospace;
+      font-variant-numeric: tabular-nums;
+      font-feature-settings: "tnum" 1;
+    }
+    .oly-chamfer-lg {
+      clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+    }
+    .oly-chamfer-sm {
+      clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+    }
+    .device-frame {
+      width: 100%;
+      max-width: 390px;
+      min-height: 844px;
+      background: var(--bg-surface);
+      border-left: 1px solid var(--line);
+      border-right: 1px solid var(--line);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      padding: 12px;
+      gap: 12px;
+    }
+    .scrim-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(13, 11, 12, 0.88);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .modal-shell {
+      width: 100%;
+      background: var(--bg-surface-200);
+      border: 1px solid var(--line);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .eyebrow-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .crit-tag {
+      background: var(--crit-bg);
+      color: var(--ink);
+      padding: 3px 8px;
+      font-weight: 600;
+    }
+    .gate-code {
+      color: var(--crit);
+      border: 1px solid var(--crit);
+      padding: 2px 6px;
+      font-weight: 600;
+    }
+    .modal-title {
+      font-size: 22px;
+      line-height: 1.2;
+      color: var(--ink);
+      letter-spacing: 0.02em;
+    }
+    .assertive-banner {
+      background: #2a1210;
+      border: 1px solid var(--crit);
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--ink);
+    }
+    .section-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--line);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--gilt);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      border-bottom: 1px solid #382d2a;
+      padding-bottom: 4px;
+    }
+    .matrix-row {
+      display: grid;
+      grid-template-columns: 74px 1fr auto;
+      gap: 8px;
+      align-items: center;
+      font-size: 11px;
+      padding: 4px 0;
+      border-bottom: 1px solid #262021;
+    }
+    .matrix-row:last-child { border-bottom: none; }
+    .st-pass { color: var(--ok); font-weight: 600; }
+    .st-warn { color: var(--warn); font-weight: 600; }
+    .st-fail { color: var(--crit); font-weight: 600; }
+    .receipt-grid {
+      display: grid;
+      grid-template-columns: 118px 1fr;
+      gap: 4px 8px;
+      font-size: 11px;
+    }
+    .rc-k { color: var(--ink-muted); }
+    .rc-v { color: var(--ink); word-break: break-all; }
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .btn-action {
+      height: 40px;
+      background: var(--molten);
+      color: var(--on-molten);
+      border: 1px solid var(--molten);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .btn-ghost {
+      height: 40px;
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid var(--line);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .btn-action:focus-visible, .btn-ghost:focus-visible {
+      outline: 2px solid var(--gilt);
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <main class="device-frame">
+    <div class="scrim-backdrop" role="dialog" aria-modal="true" aria-labelledby="halt-title">
+      <section class="modal-shell oly-chamfer-lg">
+        <div class="eyebrow-row font-mono">
+          <span class="crit-tag oly-chamfer-sm">× GATE HARD-STOP</span>
+          <span class="gate-code">RB-SCHEMA · P0</span>
+        </div>
+        <h1 id="halt-title" class="modal-title font-display">Execution Halted</h1>
+        <div id="assertive-banner" class="assertive-banner font-mono" role="alert" aria-live="assertive" aria-atomic="true">
+          × HALTED BEFORE CURSOR COMMIT: G-01 schema boundary and ZP-03 attestation failed. Buffer preserved untouched.
+        </div>
+
+        <div class="section-card oly-chamfer-sm">
+          <div class="section-head font-mono">
+            <span>GATE DIAGNOSTIC MATRIX</span>
+            <span>G-01 · VR-10 · ZP-01..06</span>
+          </div>
+          <div class="matrix-row font-mono">
+            <span>G-01</span>
+            <span>Draft 2020-12 additionalProperties</span>
+            <span class="st-fail">× FAIL</span>
+          </div>
+          <div class="matrix-row font-mono">
+            <span>VR-10</span>
+            <span>Horus k1/k2 Detached .sig</span>
+            <span class="st-fail">× HALTED</span>
+          </div>
+          <div class="matrix-row font-mono">
+            <span>ZP-01</span>
+            <span>Forbidden Placeholder Tokens</span>
+            <span class="st-pass">✓ PASS</span>
+          </div>
+          <div class="matrix-row font-mono">
+            <span>ZP-02</span>
+            <span>Explicit Unknown Markers</span>
+            <span class="st-pass">✓ PASS</span>
+          </div>
+          <div class="matrix-row font-mono">
+            <span>ZP-03</span>
+            <span>Read-Before-Claim SHA-256</span>
+            <span class="st-fail">× FAIL</span>
+          </div>
+          <div class="matrix-row font-mono">
+            <span>ZP-04</span>
+            <span>Zero Self-Certification</span>
+            <span class="st-warn">! BLOCKED</span>
+          </div>
+          <div class="matrix-row font-mono">
+            <span>ZP-05</span>
+            <span>No-Op Event Handler Check</span>
+            <span class="st-pass">✓ PASS</span>
+          </div>
+          <div class="matrix-row font-mono">
+            <span>ZP-06</span>
+            <span>Live State Hydration Check</span>
+            <span class="st-pass">✓ PASS</span>
+          </div>
+        </div>
+
+        <div class="section-card oly-chamfer-sm">
+          <div class="section-head font-mono">
+            <span>ROLLBACK RECEIPT</span>
+            <span>VERIFIED CHECKPOINT</span>
+          </div>
+          <div class="receipt-grid font-mono">
+            <span class="rc-k">receipt_id</span><span class="rc-v">rcpt_20261202T1108Z_91f4</span>
+            <span class="rc-k">trigger_code</span><span class="rc-v">RB-SCHEMA</span>
+            <span class="rc-k">failed_gate_id</span><span class="rc-v">G-01</span>
+            <span class="rc-k">restored_ckpt</span><span class="rc-v">ckpt_20261201T154300Z_a1b2c3d4</span>
+            <span class="rc-k">restored_hash</span><span class="rc-v">a1b2c3d4e5f60718</span>
+            <span class="rc-k">purged_buffers</span><span class="rc-v">ime_queue, pending_cursor</span>
+            <span class="rc-k">timestamp_utc</span><span class="rc-v">2026-12-02T16:08:35Z</span>
+            <span class="rc-k">seat_actor</span><span class="rc-v">Gemini Neon</span>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="rollback-btn" type="button" class="btn-action oly-chamfer-sm font-mono">EXECUTE ROLLBACK</button>
+          <button id="trace-btn" type="button" class="btn-ghost oly-chamfer-sm font-mono">INSPECT TRACE</button>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script>
+    (function () {
+      const banner = document.getElementById('assertive-banner');
+      const rbBtn = document.getElementById('rollback-btn');
+      const trBtn = document.getElementById('trace-btn');
+
+      rbBtn.addEventListener('click', () => {
+        banner.textContent = '✓ ROLLBACK EXECUTED: Restored ckpt_20261201T154300Z_a1b2c3d4 (a1b2c3d4e5f60718).';
+        rbBtn.textContent = 'RESTORED';
+      });
+
+      trBtn.addEventListener('click', () => {
+        banner.textContent = '× TRACE: G-01 additionalProperties rejected unknown key at ime_queue[0]; RB-SCHEMA armed.';
+      });
+    })();
+  </script>
+</body>
+</html>
