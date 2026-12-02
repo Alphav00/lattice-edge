@@ -325,4 +325,32 @@ class OwuiEngineTest {
         }
         assertTrue("fell back after $fellBackMs ms, wanted about 500 ms", fellBackMs in 0..3_000)
     }
+
+    @Test fun server_tools_pending_queued_returns_working_and_done_without_error() = runTest {
+        server.enqueue(jsonResp("""{"id":"rex","meta":{"toolIds":["terminal"]}}"""))
+        server.enqueue(jsonResp("""{"id":"c_queued"}"""))
+        server.enqueue(jsonResp("""{"status":true,"task_ids":["t_q1"],"chat_id":"c_queued"}"""))
+        server.enqueue(jsonResp("""{"task_ids":["t_q1"]}"""))
+
+        val e = OwuiEngine(
+            configProvider = { config() },
+            toolRunner = null,
+            sendPhoneToolsToOwui = { false },
+            sessionIdProvider = { "s_q" },
+            chatStore = store,
+            pollIntervalMs = 10,
+            pollTimeoutMs = 5,
+            client = OwuiEngine.defaultClient().newBuilder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    chain.proceed(req.newBuilder().url(req.url.newBuilder().scheme("http").build()).build())
+                }.build(),
+        )
+        val events = e.stream(listOf(ChatMsg(Role.USER, "run long job")), emptyList()).toList()
+        assertEquals(3, events.size)
+        assertTrue(events[0] is ChatEvent.Working)
+        assertTrue(events[1] is ChatEvent.Working)
+        assertTrue((events[1] as ChatEvent.Working).note.contains("queued"))
+        assertEquals(ChatEvent.Done, events[2])
+    }
 }

@@ -28,12 +28,25 @@ data class OwuiChatLink(val chatId: String, val lastAssistantId: String?)
 interface OwuiChatStore {
     suspend fun get(sessionId: String): OwuiChatLink?
     suspend fun put(sessionId: String, link: OwuiChatLink)
+    suspend fun delete(sessionId: String) {}
+    suspend fun clear() {}
 }
 
 class InMemoryOwuiChatStore : OwuiChatStore {
     private val map = java.util.concurrent.ConcurrentHashMap<String, OwuiChatLink>()
     override suspend fun get(sessionId: String) = map[sessionId]
     override suspend fun put(sessionId: String, link: OwuiChatLink) { map[sessionId] = link }
+    override suspend fun delete(sessionId: String) { map.remove(sessionId) }
+    override suspend fun clear() { map.clear() }
+}
+
+sealed interface OwuiTurnResult {
+    data class Completed(val content: String) : OwuiTurnResult
+    data class PendingQueued(
+        val chatId: String,
+        val assistantId: String,
+        val pendingTaskIds: List<String>,
+    ) : OwuiTurnResult
 }
 
 /**
@@ -82,8 +95,15 @@ internal class OwuiServerTools(
         return (meta["toolIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
     }
 
-    /** Runs one turn; returns the assistant text. */
-    suspend fun turn(sessionId: String, model: String, messages: List<WireMessage>, userText: String, toolIds: List<String>): String {
+    /** Runs one turn; returns the assistant text or throws if still queued past [timeoutMs]. */
+    suspend fun turn(sessionId: String, model: String, messages: List<WireMessage>, userText: String, toolIds: List<String>): String =
+        when (val res = turnResult(sessionId, model, messages, userText, toolIds)) {
+            is OwuiTurnResult.Completed -> res.content
+            is OwuiTurnResult.PendingQueued -> error("Open WebUI task queued (${res.chatId}): awaiting completion")
+        }
+
+    /** Runs one turn, returning [OwuiTurnResult.PendingQueued] cleanly when [timeoutMs] elapses before tasks finish. */
+    suspend fun turnResult(sessionId: String, model: String, messages: List<WireMessage>, userText: String, toolIds: List<String>): OwuiTurnResult {
         val userId = newId(); val asstId = newId(); val ts = now() / 1000
         val link = store.get(sessionId)
         val userMsg = buildJsonObject {
@@ -131,7 +151,10 @@ internal class OwuiServerTools(
         while (true) {
             val tasks = (get("/api/tasks/chat/$chatId") as? JsonObject)?.get("task_ids") as? JsonArray
             if (tasks == null || tasks.isEmpty()) break
-            if (now() > deadline) error("Open WebUI task timed out")
+            if (now() > deadline) {
+                val pendingIds = tasks.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                return OwuiTurnResult.PendingQueued(chatId, asstId, pendingIds)
+            }
             delay(pollMs)
         }
         val chat = get("/api/v1/chats/$chatId") as? JsonObject
@@ -139,7 +162,7 @@ internal class OwuiServerTools(
             ?.get(asstId)?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
             ?: error("Open WebUI reply not found in chat")
         store.put(sessionId, OwuiChatLink(chatId, asstId))
-        return content
+        return OwuiTurnResult.Completed(content)
     }
 
     companion object { private val JSON = "application/json".toMediaType() }

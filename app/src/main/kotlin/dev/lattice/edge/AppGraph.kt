@@ -3,6 +3,7 @@ package dev.lattice.edge
 import android.app.Application
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
@@ -21,6 +22,9 @@ import dev.lattice.edge.tools.LocalTools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
 class AppGraph(app: Application) {
@@ -29,12 +33,38 @@ class AppGraph(app: Application) {
     val db = AppDatabase.build(app)
     val settings = SettingsRepository(app)
     val secrets = SecretStore(app)
+    val owuiChatStore = PersistentOwuiChatStore(app)
+
+    @Volatile
+    private var activeSessionId: String = "default"
+
+    init {
+        appScope.launch {
+            settings.flow
+                .map { it.currentSessionId }
+                .distinctUntilChanged()
+                .collect { sid ->
+                    activeSessionId = if (sid == 0L) "default" else sid.toString()
+                }
+        }
+    }
+
     val broker = ConfirmationBroker()
-    val toolRunner = AndroidToolRunner(app, db.noteDao(), broker)
+    val toolRunner = AndroidToolRunner(
+        ctx = app,
+        notes = db.noteDao(),
+        broker = broker,
+        sessionIdProvider = { activeSessionId },
+    )
 
     val nano = NanoEngine()
     val gemma = GemmaEngine(app, settings, GemmaToolSet(toolRunner))
-    val owui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = toolRunner)
+    val owui = OwuiEngine(
+        configProvider = ::owuiConfig,
+        toolRunner = toolRunner,
+        sessionIdProvider = { activeSessionId },
+        chatStore = owuiChatStore,
+    )
 
     val network = AndroidNetworkMonitor(app)
     val router = Router(

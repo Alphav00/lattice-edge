@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import android.provider.AlarmClock
 import dev.lattice.edge.data.NoteDao
 import dev.lattice.edge.data.NoteEntity
+import dev.lattice.edge.gate.ZeroPlaceholderGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,18 +23,55 @@ class AndroidToolRunner(
     private val ctx: Context,
     private val notes: NoteDao,
     private val broker: ConfirmationBroker,
+    private val sessionIdProvider: () -> String = { "default" },
+    private val preApprovedTools: Set<String> = emptySet(),
+    private val defaultRpcTimeoutMs: Long = 1_500L,
 ) : ToolRunner {
 
-    override suspend fun run(name: String, argumentsJson: String): String {
+    override suspend fun run(name: String, argumentsJson: String): String =
+        runWithContext(
+            name = name,
+            argumentsJson = argumentsJson,
+            context = ToolExecutionContext(sessionId = sessionIdProvider()),
+        )
+
+    override suspend fun runWithContext(
+        name: String,
+        argumentsJson: String,
+        context: ToolExecutionContext,
+    ): String {
         val obj = runCatching { Json.parseToJsonElement(argumentsJson.ifBlank { "{}" }) as? JsonObject }.getOrNull()
         val args = obj?.mapValues { (_, v) -> (v as? JsonPrimitive)?.content ?: v.toString() } ?: emptyMap()
-        return execute(name, args)
+        return execute(name, args, context)
     }
 
-    suspend fun execute(name: String, args: Map<String, String?>): String {
+    suspend fun execute(
+        name: String,
+        args: Map<String, String?>,
+        context: ToolExecutionContext = ToolExecutionContext(sessionId = sessionIdProvider()),
+    ): String {
         val spec = LocalTools.spec(name) ?: return "Unknown tool: $name"
-        if (spec.sideEffect && !broker.confirm(name, summary(name, args))) {
-            return "The user did not approve $name (or the app was not open to ask). It was NOT done. Tell the user."
+        if (spec.sideEffect) {
+            // Never trust raw model JSON args for bypass; only trusted caller/config policy may pre-approve.
+            val preApproved = context.preApproved || name in preApprovedTools
+            val outcome = broker.confirmWithOutcome(
+                tool = name,
+                summary = summary(name, args),
+                sessionId = context.sessionId,
+                preApproved = preApproved,
+                rpcWaitMs = context.rpcTimeoutMs ?: defaultRpcTimeoutMs,
+                dedupeKey = context.idempotencyKey,
+            )
+            if (!outcome.allowed) {
+                return when (outcome.status) {
+                    ConfirmationStatus.PENDING_QUEUED ->
+                        "PENDING_APPROVAL: tool=$name requestId=${outcome.requestId} status=QUEUED receipt=${outcome.receipt.receiptId}; awaiting user confirmation"
+                    ConfirmationStatus.DENIED, ConfirmationStatus.NO_UI ->
+                        "The user did not approve $name (or the app was not open to ask). It was NOT done. Tell the user."
+                    else ->
+                        "The user did not approve $name. It was NOT done. Tell the user."
+                }
+            }
         }
         return try {
             when (name) {
@@ -83,8 +121,15 @@ class AndroidToolRunner(
     }
 
     private suspend fun remember(note: String): String = withContext(Dispatchers.IO) {
-        if (note.isBlank()) return@withContext "Nothing to remember"
-        notes.insert(NoteEntity(text = note.trim().take(2_000)))
+        val trimmed = note.trim().take(2_000)
+        if (trimmed.isBlank()) return@withContext "Nothing to remember"
+        ZeroPlaceholderGate.scanText(trimmed, "memory.note")?.let { failure ->
+            return@withContext "REFUSED (${failure.gateId}/${failure.code}): ${failure.message}"
+        }
+        if (notes.latest(5).any { it.text == trimmed }) {
+            return@withContext "Already remembered"
+        }
+        notes.insert(NoteEntity(text = trimmed))
         "Saved"
     }
 

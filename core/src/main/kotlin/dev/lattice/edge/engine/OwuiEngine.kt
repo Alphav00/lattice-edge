@@ -5,6 +5,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.tools.ToolExecutionContext
 import dev.lattice.edge.tools.ToolRunner
 import dev.lattice.edge.tools.toOpenAiTool
 import kotlinx.coroutines.CoroutineScope
@@ -159,8 +160,13 @@ class OwuiEngine(
                     val userText = history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
                     // Early signal so the Router's first-output watch doesn't fall back mid-task.
                     emit(ChatEvent.Working("Open WebUI is running tools"))
-                    val text = st.turn(sessionIdProvider(), cfg.model, messages, userText, ids)
-                    emit(ChatEvent.Token(text)); emit(ChatEvent.Done); return@flow
+                    when (val res = st.turnResult(sessionIdProvider(), cfg.model, messages, userText, ids)) {
+                        is OwuiTurnResult.Completed -> emit(ChatEvent.Token(res.content))
+                        is OwuiTurnResult.PendingQueued -> emit(
+                            ChatEvent.Working("Open WebUI task queued (chat=${res.chatId}, tasks=${res.pendingTaskIds.size}); awaiting completion"),
+                        )
+                    }
+                    emit(ChatEvent.Done); return@flow
                 }
             } catch (e: OwuiServerTools.HttpError) {
                 emit(ChatEvent.Error(if (e.accessRejected) ACCESS_REJECTED else "Open WebUI HTTP ${e.code}")); return@flow
@@ -244,7 +250,14 @@ class OwuiEngine(
             messages += WireMessage(role = "assistant", content = null, toolCalls = wireCalls)
             for (c in wireCalls) {
                 emit(ChatEvent.ToolCall(c.id, c.function.name, c.function.arguments))
-                val result = toolRunner.run(c.function.name, c.function.arguments)
+                val result = toolRunner.runWithContext(
+                    c.function.name,
+                    c.function.arguments,
+                    ToolExecutionContext(
+                        sessionId = sessionIdProvider(),
+                        idempotencyKey = c.id.takeIf { it.isNotBlank() },
+                    ),
+                )
                 messages += WireMessage(role = "tool", content = result, toolCallId = c.id, name = c.function.name)
             }
         }
