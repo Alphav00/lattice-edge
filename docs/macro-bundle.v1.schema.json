@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pathofphi.com/schemas/lattice-edge-macro-bundle.v1.schema.json",
+  "title": "LatticeEdge12KeyMacroBundle",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bundle_version", "key_id", "signature_ed25519", "macros"],
+  "properties": {
+    "bundle_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "key_id": {
+      "type": "string",
+      "enum": ["k1", "k2"]
+    },
+    "signature_ed25519": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_+/=-]{86,88}$"
+    },
+    "macros": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "items": { "$ref": "#/$defs/MacroSlot" }
+    }
+  },
+  "$defs": {
+    "MacroSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slot_index",
+        "macro_id",
+        "label",
+        "module",
+        "layer",
+        "rank_anchor",
+        "prompt_template",
+        "expr_bytes",
+        "deps"
+      ],
+      "properties": {
+        "slot_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "macro_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        },
+        "layer": {
+          "type": "string",
+          "enum": ["Context", "Retrospective Coherence"]
+        },
+        "rank_anchor": {
+          "type": "string",
+          "enum": ["context_get", "hypo_cognition"]
+        },
+        "prompt_template": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expr_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deps": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        }
+      }
+    }
+  }
+}
