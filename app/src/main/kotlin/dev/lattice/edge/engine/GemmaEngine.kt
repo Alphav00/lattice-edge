@@ -83,6 +83,20 @@ class GemmaEngine(
         _state.value = "Not loaded"
     }
 
+    /** Releases native resources and deletes [modelFile] (plus any partial download) from disk. */
+    suspend fun deleteModel(): Boolean = lock.withLock {
+        engine?.let { runCatching { it.close() } }
+        engine = null
+        engineBackend = null
+        requestedBackend = null
+        fallbackReason = null
+        val partFile = File(modelFile.parentFile, "${modelFile.name}.part")
+        if (partFile.exists()) runCatching { partFile.delete() }
+        val deleted = if (modelFile.exists()) runCatching { modelFile.delete() }.getOrDefault(false) else true
+        _state.value = if (!modelFile.exists()) "No model file" else "Delete failed"
+        deleted && !modelFile.exists()
+    }
+
     private suspend fun ensureEngine(): Engine {
         validateModelFile(modelFile)?.let { throw IllegalStateException(it) }
         val wanted = settings.snapshot().backend

@@ -12,6 +12,7 @@ import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.NanoEngine
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
+import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.net.AndroidNetworkMonitor
 import dev.lattice.edge.router.Router
@@ -30,6 +31,7 @@ class AppGraph(app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val db = AppDatabase.build(app)
+    val imeDb = ImeDatabase.get(app)
     val settings = SettingsRepository(app)
     val secrets = SecretStore(app)
     val owuiChatStore = PersistentOwuiChatStore(app)
