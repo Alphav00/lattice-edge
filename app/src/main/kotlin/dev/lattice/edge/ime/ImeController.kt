@@ -9,6 +9,7 @@ import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.RouterEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -27,6 +28,8 @@ class ImeController(
     val state = ImeState()
     val db = ImeDatabase.get(ctx).dao()
     private val engines = ImeEngines(graph)
+    /** The refine run without a keyboard in it: gate, scope, prompt, engine. */
+    private val session = RefineSession(port, engines.router) { db.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) } }
     private val gemma = graph.gemma
     val writer = FieldWriter(port)
     private val prefs = ctx.getSharedPreferences("lattice_ime_views", Context.MODE_PRIVATE)
@@ -89,22 +92,39 @@ class ImeController(
     /** Run [spec] on the scope (selection, else current sentence). Text-before and after are both read. */
     fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = false, input: String? = null, toBuffer: Boolean = false) {
         if (classify(info)) { onStart(info); return } // re-check Gate 0 before any read
-        val ed = FieldPortImpl.identity(info) ?: return
-        val src: SourceRange? = if (input != null) null else {
-            val forceSentence = state.scope == ScopePick.SENTENCE && state.view in setOf(DrawerView.TONE, DrawerView.TRANSLATE)
-            val sel = if (selEnd > selStart) port.selected() else null
-            when (val r = ScopeReader.resolve(sel, port.before(READ), port.after(READ), READ, selStart, selEnd, ed, sentenceOnly = forceSentence)) {
-                is ScopeReader.Result.Ok -> r.range
-                is ScopeReader.Result.Refused -> { state.message = r.reason; return }
+        val req = refineRequest(spec, action, savedAllowsCloud, input)
+        lateinit var nextJob: Job
+        nextJob = scope.launch {
+            when (val outcome = session.prepare(req)) {
+                is RefineOutcome.Refused -> state.message = outcome.reason
+                is RefineOutcome.Ready -> {
+                    cancelRun(); writer.invalidate()
+                    job = nextJob
+                    val src = outcome.source
+                    state.candidates.clear(); state.index = 0; state.source = src; state.lastSpec = spec
+                    state.bufferMode = toBuffer || Macro.BUFFER_ONLY in spec.macros || input != null && src == null
+                    state.message = null
+                    if (!state.bufferMode) show(DrawerView.DIFF)
+                    stream(outcome.request)
+                }
             }
         }
-        val text = input ?: src!!.text
-        cancelRun(); writer.invalidate()
-        state.candidates.clear(); state.index = 0; state.source = src; state.lastSpec = spec
-        state.bufferMode = toBuffer || Macro.BUFFER_ONLY in spec.macros || input != null && src == null
-        state.message = null
-        if (!state.bufferMode) show(DrawerView.DIFF)
-        job = scope.launch { stream(spec, action, savedAllowsCloud, text) }
+    }
+
+    /** The run the keyboard asks for. The scope and the gate are decided here, the read is not. */
+    private fun refineRequest(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean, input: String?): RefineRequest {
+        val forceSentence = state.scope == ScopePick.SENTENCE && state.view in setOf(DrawerView.TONE, DrawerView.TRANSLATE)
+        return RefineRequest(
+            sensitivity = if (classify(info)) Sensitivity.SENSITIVE else Sensitivity.NORMAL,
+            spec = spec,
+            action = action,
+            selectionStart = selStart,
+            selectionEnd = selEnd,
+            savedAllowsCloud = savedAllowsCloud,
+            input = input,
+            scope = if (forceSentence) RefineScope.SENTENCE else RefineScope.AUTO,
+            readChars = READ,
+        )
     }
 
     /** Cycle: rerun same prompt, keep up to 3 candidates. */
@@ -114,19 +134,16 @@ class ImeController(
         writer.invalidate()
         if (state.candidates.size >= 3) state.candidates.removeAt(0)
         job?.cancel()
-        job = scope.launch { stream(spec, ImeAction.MacroRun, false, text) }
+        job = scope.launch { stream(session.request(spec, ImeAction.MacroRun, text)) }
     }
 
-    private suspend fun stream(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean, text: String) {
-        val rules = db.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) }
-        val cloud = ImeRouterPolicy.cloudAllowed(rules, info?.packageName ?: "", action, savedAllowsCloud)
-        val req = ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud)
+    private suspend fun stream(req: RouteRequest) {
         state.streaming = true
         var cand = Candidate()
         state.candidates.add(cand); state.index = state.candidates.lastIndex
         val slot = state.index
         try {
-            engines.router.run(req).collect { ev ->
+            session.run(req).collect { ev ->
                 val next = cand.on(ev)
                 if (next !== cand) { cand = next; state.candidates[slot] = cand }
                 when (ev) {
