@@ -32,6 +32,10 @@ class ScopeReaderTest {
         val r = ScopeReader.resolve(null, "Hi. By", "e.", 2000, 6, 6, ed) as ScopeReader.Result.Ok
         assertEquals(SourceRange(4, 8, "Bye.", ed), r.range)
     }
+    @Test fun sentence_ending_exactly_at_the_cap_refused() {
+        // A full-length read may have been cut, so it can't prove the end even when the last char is '.'.
+        assertTrue(ScopeReader.resolve(null, "Hi. By", "e.", 2, 6, 6, ed) is ScopeReader.Result.Refused)
+    }
     @Test fun partial_read_without_boundary_refused() {
         // Absolute cursor 500 but only 10 chars returned, no sentence boundary inside -> refuse.
         assertTrue(ScopeReader.resolve(null, "abcdefghij", " more words", 10, 500, 500, ed) is ScopeReader.Result.Refused)
