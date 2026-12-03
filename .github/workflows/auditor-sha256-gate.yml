@@ -150,5 +150,5 @@ jobs:
           if mismatches > 0:
               sys.exit(1)
 
-          print(f"[PASS] Independendent Auditor sha256_12 gate passed ({len(receipts)} files verified, 0 ZP violations).")
+          print(f"[PASS] Independent Auditor sha256_12 gate passed ({len(receipts)} files verified, 0 ZP violations).")
           PYEOF
