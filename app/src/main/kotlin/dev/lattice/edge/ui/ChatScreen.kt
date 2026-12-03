@@ -31,9 +31,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.sha256
+import kotlinx.coroutines.Dispatchers
+import java.util.UUID
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +66,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.chat.StreamingReply
+import dev.lattice.edge.chat.ToolCallRecord
+import dev.lattice.edge.tools.ConfirmationBroker
+import dev.lattice.edge.ui.theme.CodeStyle
+import kotlinx.serialization.json.Json
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.engine.OwuiModel
@@ -85,10 +93,15 @@ import dev.lattice.edge.ui.theme.pressFeedback
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatScreen(graph: AppGraph) {
+fun ChatScreen(
+    graph: AppGraph,
+    prefillInput: String? = null,
+    onConsumedPrefill: () -> Unit = {},
+) {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val messages by graph.chat.messages.collectAsStateWithLifecycle(initialValue = emptyList())
     val streaming by graph.chat.streaming.collectAsStateWithLifecycle()
+    val queuedConfirmations by graph.broker.queuedRequests.collectAsStateWithLifecycle()
     val sessions by graph.chat.sessionList.collectAsStateWithLifecycle(initialValue = emptyList())
     val current by graph.chat.currentSession.collectAsStateWithLifecycle(initialValue = null)
     var models by remember { mutableStateOf<List<OwuiModel>>(emptyList()) }
@@ -110,6 +123,27 @@ fun ChatScreen(graph: AppGraph) {
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
         // App scope: the reply keeps streaming if the user switches tabs.
         onSend = { text -> graph.appScope.launch { graph.chat.send(text) } },
+        queuedConfirmations = queuedConfirmations,
+        onAnswerConfirmation = { id, allow -> graph.broker.answer(id, allow) },
+        prefillInput = prefillInput,
+        onConsumedPrefill = onConsumedPrefill,
+        onSaveToLibrary = { title, body, tags ->
+            val now = System.currentTimeMillis()
+            scope.launch(Dispatchers.IO) {
+                graph.imeDb.dao().upsertPrompt(
+                    SavedPromptEntity(
+                        id = UUID.randomUUID().toString(),
+                        title = title,
+                        body = body,
+                        tags = tags,
+                        allowCloud = false,
+                        createdAt = now,
+                        updatedAt = now,
+                        sourceHash = sha256(body),
+                    ),
+                )
+            }
+        },
         sessions = ChatSessionsUi(
             current = current,
             list = sessions,
@@ -144,10 +178,22 @@ fun ChatContent(
     initialInput: String = "",
     initialOverlay: ChatOverlay = ChatOverlay.NONE,
     initialCopied: Boolean = false,
+    queuedConfirmations: List<ConfirmationBroker.Request> = emptyList(),
+    onAnswerConfirmation: (Long, Boolean) -> Unit = { _, _ -> },
+    prefillInput: String? = null,
+    onConsumedPrefill: () -> Unit = {},
+    onSaveToLibrary: (title: String, body: String, tags: String) -> Unit = { _, _, _ -> },
 ) {
     var input by rememberSaveable { mutableStateOf(initialInput) }
+    LaunchedEffect(prefillInput) {
+        if (!prefillInput.isNullOrBlank()) {
+            input = prefillInput
+            onConsumedPrefill()
+        }
+    }
     var overlay by remember { mutableStateOf(initialOverlay) }
     var copied by remember { mutableStateOf(initialCopied) }
+    var savePromptDraft by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val copy: (String) -> Unit = { t ->
@@ -220,18 +266,27 @@ fun ChatContent(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(messages, key = { it.id }) { Message(it, copy) }
+                items(messages, key = { it.id }) { Message(it, copy, onSavePrompt = { txt -> savePromptDraft = txt }) }
                 streaming?.let { s ->
                     item(key = "streaming") {
                         AssistantBlock(
                             text = s.text, engine = s.engine, fallbackFrom = s.fallbackFrom,
-                            failed = false, live = true, toolNote = s.toolNote, switchReason = s.switchReason, onCopy = null,
+                            failed = false, live = true, toolNote = s.toolNote,
+                            reasoning = s.reasoning.takeIf { it.isNotBlank() },
+                            toolCalls = s.toolCalls,
+                            switchReason = s.switchReason, onCopy = null,
                         )
                     }
                 }
             }
         }
 
+        if (queuedConfirmations.isNotEmpty()) {
+            PendingConfirmationBanner(
+                requests = queuedConfirmations,
+                onAnswer = onAnswerConfirmation,
+            )
+        }
         Composer(
             value = input,
             onValueChange = { input = it },
@@ -240,6 +295,16 @@ fun ChatContent(
         )
     }
     CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    savePromptDraft?.let { body ->
+        SavePromptDialog(
+            initialBody = body,
+            onDismiss = { savePromptDraft = null },
+            onSave = { title, savedBody, tags ->
+                onSaveToLibrary(title, savedBody, tags)
+                savePromptDraft = null
+            },
+        )
+    }
     }
 }
 
@@ -253,10 +318,10 @@ private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
         Modifier
             .heightIn(min = 46.dp)
             .pressFeedback(interaction)
-            .then(if (on) Modifier.halo(Halo.EMERALD, CircleShape) else Modifier)
-            .clip(CircleShape)
+            .then(if (on) Modifier.halo(Halo.EMERALD, RectangleShape) else Modifier)
+            .clip(RectangleShape)
             .background(if (on) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
-            .border(1.dp, if (on) ink else cs.outlineVariant, CircleShape)
+            .border(1.dp, if (on) ink else cs.outlineVariant, RectangleShape)
             .bevel()
             .clickable(interaction, null, role = SemRole.Switch) { onChange(!on) }
             .semantics { contentDescription = if (on) "Private on" else "Private off" }
@@ -297,7 +362,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
             Modifier
                 .heightIn(min = 36.dp)
                 .widthIn(max = 220.dp)
-                .clip(CircleShape)
+                .clip(RectangleShape)
                 .clickable(role = SemRole.DropdownList) { open = true }
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -344,34 +409,50 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
 }
 
 @Composable
-private fun Message(m: MessageEntity, onCopy: (String) -> Unit) {
+private fun Message(m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null) {
     if (m.role == Role.USER.name) {
-        UserBubble(m.content, onCopy)
+        UserBubble(m.content, onCopy, onSavePrompt)
     } else {
         val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
         val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
-        AssistantBlock(m.content, engine, from, failed = m.isError, live = false, switchReason = switchReasonOf(m.routeReason), onCopy = onCopy)
+        val toolCalls = remember(m.toolCallsJson) {
+            m.toolCallsJson?.let { raw ->
+                runCatching { Json.decodeFromString<List<ToolCallRecord>>(raw) }.getOrNull()
+            }.orEmpty()
+        }
+        AssistantBlock(
+            text = m.content, engine = engine, fallbackFrom = from,
+            failed = m.isError, live = false,
+            reasoning = m.reasoning, toolCalls = toolCalls,
+            switchReason = switchReasonOf(m.routeReason), onCopy = onCopy, onSavePrompt = onSavePrompt,
+        )
     }
 }
 
 @Composable
-private fun UserBubble(text: String, onCopy: (String) -> Unit) {
+private fun UserBubble(text: String, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        if (onSavePrompt != null && text.isNotBlank()) {
+            SavePromptChip { onSavePrompt(text) }
+            Spacer(Modifier.width(4.dp))
+        }
         CopyButton { onCopy(text) }
         Spacer(Modifier.width(4.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-            color = cs.onPrimaryContainer,
+        SelectionContainer(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 26.dp, bottomEnd = 8.dp))
+                .clip(RectangleShape)
                 .background(cs.primaryContainer)
                 .bevel()
-                .combinedClickable(onClickLabel = null, onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {})
                 .padding(horizontal = 16.dp, vertical = 11.dp),
-        )
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                color = cs.onPrimaryContainer,
+            )
+        }
     }
 }
 
@@ -382,13 +463,18 @@ private fun UserBubble(text: String, onCopy: (String) -> Unit) {
 @Composable
 private fun AssistantBlock(
     text: String, engine: EngineId?, fallbackFrom: EngineId?, failed: Boolean, live: Boolean,
-    toolNote: String? = null, switchReason: String? = null, onCopy: ((String) -> Unit)?,
+    toolNote: String? = null, reasoning: String? = null, toolCalls: List<ToolCallRecord> = emptyList(),
+    switchReason: String? = null, onCopy: ((String) -> Unit)?, onSavePrompt: ((String) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
             Spacer(Modifier.weight(1f))
+            if (onSavePrompt != null && text.isNotBlank()) {
+                SavePromptChip { onSavePrompt(text) }
+                Spacer(Modifier.width(4.dp))
+            }
             if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
         }
         switchReason?.let {
@@ -402,19 +488,25 @@ private fun AssistantBlock(
             Modifier
                 .padding(top = 6.dp)
                 .then(if (onCopy != null && text.isNotEmpty()) Modifier.combinedClickable(onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {}) else Modifier)
-                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 26.dp, bottomStart = 26.dp, bottomEnd = 26.dp))
+                .clip(RectangleShape)
                 .background(if (failed) cs.errorContainer else if (LocalExtendedColors.current.dark) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
                 .bevel()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            toolNote?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+            if (!reasoning.isNullOrBlank() || toolCalls.isNotEmpty()) {
+                ReasoningAndToolsCard(reasoning = reasoning, toolCalls = toolCalls, live = live)
+            } else {
+                toolNote?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                }
             }
-            Text(
-                text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
-            )
+            SelectionContainer {
+                Text(
+                    text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                    color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
+                )
+            }
         }
     }
 }
@@ -442,7 +534,7 @@ private fun ChatEmptyState(privateMode: Boolean, onSuggestion: (String) -> Unit,
                     style = MaterialTheme.typography.labelLarge,
                     color = cs.onSurface,
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(RectangleShape)
                         .background(cs.surfaceContainerHigh)
                         .bevel()
                         .clickable(role = SemRole.Button) { onSuggestion(s) }
@@ -483,9 +575,9 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
         Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
-            .clip(RoundedCornerShape(30.dp))
+            .clip(RectangleShape)
             .background(cs.surfaceContainerHigh)
-            .border(1.dp, cs.outlineVariant, RoundedCornerShape(30.dp))
+            .border(1.dp, cs.outlineVariant, RectangleShape)
             .bevel()
             .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -506,8 +598,8 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
             Modifier
                 .size(48.dp)
                 .pressFeedback(interaction)
-                .then(if (canSend) Modifier.halo(Halo.CYAN, CircleShape) else Modifier)
-                .clip(CircleShape)
+                .then(if (canSend) Modifier.halo(Halo.CYAN, RectangleShape) else Modifier)
+                .clip(RectangleShape)
                 .background(if (canSend) cs.primary else cs.surfaceContainerHighest)
                 .bevel(glossy = canSend)
                 .clickable(interaction, null, enabled = canSend, role = SemRole.Button, onClick = onSend)
@@ -522,5 +614,114 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
                 drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.82f, w * 0.47f), sw, StrokeCap.Round)
             }
         }
+    }
+}
+
+@Composable
+private fun ReasoningAndToolsCard(
+    reasoning: String?,
+    toolCalls: List<ToolCallRecord>,
+    live: Boolean,
+) {
+    val cs = MaterialTheme.colorScheme
+    var expanded by rememberSaveable(live) { mutableStateOf(live) }
+    val header = buildList {
+        if (!reasoning.isNullOrBlank()) add("Reasoning (${reasoning.length} chars)")
+        if (toolCalls.isNotEmpty()) add("Tools (${toolCalls.size})")
+    }.joinToString(" • ")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .background(cs.surfaceContainerLow, RectangleShape)
+            .border(1.dp, cs.outline, RectangleShape)
+            .clickable { expanded = !expanded }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(header, style = CodeStyle, color = cs.primary, modifier = Modifier.weight(1f))
+            Text(if (expanded) "Hide" else "Show", style = CodeStyle, color = cs.onSurfaceVariant)
+        }
+        if (expanded) {
+            if (!reasoning.isNullOrBlank()) {
+                Text(
+                    reasoning.trim(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            toolCalls.forEach { tc ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .background(cs.surfaceContainerLowest, RectangleShape)
+                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                        .padding(8.dp),
+                ) {
+                    Text("CALL ${tc.name}", style = CodeStyle, color = cs.tertiary)
+                    if (tc.arguments.isNotBlank() && tc.arguments != "{}") {
+                        Text(tc.arguments, style = CodeStyle, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    tc.result?.let { out ->
+                        Text("RESULT: $out", style = CodeStyle, color = cs.onSurface, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingConfirmationBanner(
+    requests: List<ConfirmationBroker.Request>,
+    onAnswer: (Long, Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(cs.surfaceContainerHigh, RectangleShape)
+            .border(1.dp, cs.primary, RectangleShape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        requests.forEach { req ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("APPROVAL REQUIRED: ${req.tool}", style = CodeStyle, color = cs.primary)
+                Text(req.summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier
+                            .background(cs.primary, RectangleShape)
+                            .clickable(role = SemRole.Button) { onAnswer(req.id, true) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) { Text("Allow", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary) }
+                    Box(
+                        Modifier
+                            .background(cs.surfaceContainerLow, RectangleShape)
+                            .border(1.dp, cs.outline, RectangleShape)
+                            .clickable(role = SemRole.Button) { onAnswer(req.id, false) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) { Text("Deny", style = MaterialTheme.typography.labelLarge, color = cs.onSurface) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavePromptChip(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .background(cs.surfaceContainerLow, RectangleShape)
+            .border(1.dp, cs.outline, RectangleShape)
+            .clickable(role = SemRole.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text("Save", style = MaterialTheme.typography.labelSmall, color = cs.primary)
     }
 }

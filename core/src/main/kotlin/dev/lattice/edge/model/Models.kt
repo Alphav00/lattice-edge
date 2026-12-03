@@ -20,7 +20,9 @@ data class ChatMsg(
 /** Streaming output of an engine. */
 sealed interface ChatEvent {
     data class Token(val text: String) : ChatEvent
+    data class Thinking(val text: String) : ChatEvent
     data class ToolCall(val id: String, val name: String, val argumentsJson: String) : ChatEvent
+    data class ToolResult(val id: String, val name: String, val output: String) : ChatEvent
     data object Done : ChatEvent
     /** Engine accepted the request and is working (e.g. OWUI server-side tools); no text yet. */
     data class Working(val note: String) : ChatEvent

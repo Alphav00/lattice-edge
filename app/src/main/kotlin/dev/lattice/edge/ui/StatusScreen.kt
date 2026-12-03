@@ -19,8 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -163,9 +162,9 @@ private fun EngineTile(engine: EngineId, ok: Boolean?, modifier: Modifier = Modi
     val state = when (ok) { null -> "Checking"; true -> "Ready"; false -> "Offline" }
     Column(
         modifier
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RectangleShape)
             .background(panelColor())
-            .border(1.dp, cs.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(26.dp))
+            .border(1.dp, cs.outlineVariant.copy(alpha = 0.7f), RectangleShape)
             .bevel()
             .padding(horizontal = 14.dp, vertical = 16.dp),
     ) {
@@ -198,7 +197,7 @@ private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
-                        Modifier.size(26.dp).clip(CircleShape)
+                        Modifier.size(26.dp).clip(RectangleShape)
                             .background(if (i == 0) cs.primaryContainer else cs.surfaceContainerHigh).bevel(),
                         contentAlignment = Alignment.Center,
                     ) { Text("${i + 1}", style = CodeStyle, color = if (i == 0) cs.onPrimaryContainer else cs.onSurfaceVariant) }

@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,7 +29,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.sha256
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.util.UUID
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,17 +52,34 @@ import dev.lattice.edge.ui.theme.SpringBounce
 import dev.lattice.edge.ui.theme.bevel
 import dev.lattice.edge.ui.theme.pressFeedback
 
-private val tabs = listOf("Chat", "Settings", "Status")
+private val tabs = listOf("Chat", "Prompts", "Settings", "Status")
 
 @Composable
-fun AppRoot(graph: AppGraph) {
+fun AppRoot(
+    graph: AppGraph,
+    incomingSavePromptText: String? = null,
+    onConsumeIncomingSavePrompt: () -> Unit = {},
+) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     AppFrame(tab, { tab = it }) {
         when (tab) {
-            0 -> ChatScreen(graph)
-            1 -> SettingsScreen(graph)
+            0 -> ChatScreen(
+                graph = graph,
+                prefillInput = prefillPrompt,
+                onConsumedPrefill = { prefillPrompt = null },
+            )
+            1 -> PromptLibraryScreen(
+                graph = graph,
+                onUsePrompt = { prompt ->
+                    prefillPrompt = prompt.body
+                    tab = 0
+                },
+            )
+            2 -> SettingsScreen(graph)
             else -> StatusScreen(graph)
         }
     }
@@ -63,11 +87,39 @@ fun AppRoot(graph: AppGraph) {
     // In-app confirmation for any tool with side effects (set_timer, open_url, remember).
     pending?.let { req ->
         AlertDialog(
+            shape = RectangleShape,
             onDismissRequest = { graph.broker.answer(req.id, false) },
             title = { Text("Allow ${req.tool}?") },
             text = { Text(req.summary) },
             confirmButton = { TextButton(onClick = { graph.broker.answer(req.id, true) }) { Text("Allow") } },
             dismissButton = { TextButton(onClick = { graph.broker.answer(req.id, false) }) { Text("Deny") } },
+        )
+    }
+
+    // Incoming PROCESS_TEXT / SEND intent -> save directly to shared ImeDatabase Prompt Library.
+    incomingSavePromptText?.let { textToSave ->
+        SavePromptDialog(
+            initialBody = textToSave,
+            onDismiss = onConsumeIncomingSavePrompt,
+            onSave = { title, body, tags ->
+                val now = System.currentTimeMillis()
+                scope.launch(Dispatchers.IO) {
+                    graph.imeDb.dao().upsertPrompt(
+                        SavedPromptEntity(
+                            id = UUID.randomUUID().toString(),
+                            title = title,
+                            body = body,
+                            tags = tags,
+                            allowCloud = false,
+                            createdAt = now,
+                            updatedAt = now,
+                            sourceHash = sha256(body),
+                        ),
+                    )
+                }
+                onConsumeIncomingSavePrompt()
+                tab = 1
+            },
         )
     }
 }
@@ -92,16 +144,16 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
             .height(58.dp)
-            .clip(CircleShape)
+            .clip(RectangleShape)
             .background(cs.surfaceContainerLow)
-            .border(1.dp, cs.outlineVariant, CircleShape)
+            .border(1.dp, cs.outlineVariant, RectangleShape)
             .bevel()
             .padding(5.dp),
     ) {
         val slot = maxWidth / tabs.size
         // The highlight slides to the chosen tab with the token's spring; it jumps under reduced motion.
         val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = SpringBounce), label = "dock")
-        Box(Modifier.offset(x = x).width(slot).fillMaxHeight().clip(CircleShape).background(cs.primaryContainer).bevel(glossy = true))
+        Box(Modifier.offset(x = x).width(slot).fillMaxHeight().clip(RectangleShape).background(cs.primaryContainer).bevel(glossy = true))
         Row(Modifier.fillMaxSize().selectableGroup()) {
             tabs.forEachIndexed { i, label ->
                 val on = i == tab
@@ -111,7 +163,7 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                         .weight(1f)
                         .fillMaxHeight()
                         .pressFeedback(interaction)
-                        .clip(CircleShape)
+                        .clip(RectangleShape)
                         .selectable(on, interaction, null, role = Role.Tab) { onTab(i) },
                     contentAlignment = Alignment.Center,
                 ) {

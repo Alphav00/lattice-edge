@@ -20,10 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,6 +91,7 @@ class SettingsActions(
     val onImport: () -> Unit = {},
     val onBackend: (Backend) -> Unit = {},
     val onLoadModel: () -> Unit = {},
+    val onDeleteModel: () -> Unit = {},
     val onNanoDownload: () -> Unit = {},
     val onTools: (Boolean) -> Unit = {},
     val onTheme: (ThemeMode) -> Unit = {},
@@ -157,6 +161,12 @@ fun SettingsScreen(graph: AppGraph) {
             onImport = { picker.launch(arrayOf("*/*")) },
             onBackend = { b -> scope.launch { graph.settings.setBackend(b) } },
             onLoadModel = { scope.launch { graph.gemma.warmUp() } },
+            onDeleteModel = {
+                scope.launch {
+                    graph.gemma.deleteModel()
+                    modelMb = if (graph.gemma.modelFile.isFile) graph.gemma.modelFile.length() / 1_000_000 else null
+                }
+            },
             onNanoDownload = { scope.launch { graph.nano.download().collect { nanoStatus = it } } },
             onTools = { v -> scope.launch { graph.settings.setToolsEnabled(v) } },
             onTheme = { m -> scope.launch { graph.settings.setThemeMode(m) } },
@@ -325,7 +335,32 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             if (running) PillButton("Cancel download", actions.onCancelDownload)
             else PillButton("Download", { actions.onDownload(url) }, filled = true, enabled = url.startsWith("https://"))
             PillButton("Import file", actions.onImport)
-            if (ui.modelFileMb != null) PillButton("Load now", actions.onLoadModel)
+            if (ui.modelFileMb != null) {
+                PillButton("Load now", actions.onLoadModel)
+                var confirmDelete by remember { mutableStateOf(false) }
+                PillButton("Delete model", { confirmDelete = true })
+                if (confirmDelete) {
+                    AlertDialog(
+                        shape = RectangleShape,
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text("Delete Gemma model?") },
+                        text = {
+                            Text(
+                                "This frees ~${ui.modelFileMb} MB by deleting models/gemma.litertlm from this phone. " +
+                                    "You can re-download or import it later.",
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { confirmDelete = false; actions.onDeleteModel() }) {
+                                Text("Delete", color = cs.error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+                        },
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(14.dp))
         Text("Runs on", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)

@@ -55,6 +55,8 @@ data class MessageEntity(
     val isError: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(defaultValue = "1") val sessionId: Long = 1,
+    val reasoning: String? = null,
+    val toolCallsJson: String? = null,
 )
 
 @Entity(tableName = "notes")
@@ -138,7 +140,14 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [MessageEntity::class, NoteEntity::class, SessionEntity::class], version = 2, exportSchema = true)
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `messages` ADD COLUMN `reasoning` TEXT")
+        db.execSQL("ALTER TABLE `messages` ADD COLUMN `toolCallsJson` TEXT")
+    }
+}
+
+@Database(entities = [MessageEntity::class, NoteEntity::class, SessionEntity::class], version = 3, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun noteDao(): NoteDao
@@ -146,6 +155,8 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         fun build(ctx: Context): AppDatabase =
-            Room.databaseBuilder(ctx, AppDatabase::class.java, "lattice-edge.db").addMigrations(MIGRATION_1_2).build()
+            Room.databaseBuilder(ctx, AppDatabase::class.java, "lattice-edge.db")
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .build()
     }
 }

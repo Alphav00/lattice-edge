@@ -28,8 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -180,7 +179,7 @@ fun Led(halo: Halo, busy: Boolean = false, size: Dp = 10.dp) {
         rememberInfiniteTransition(label = "led").animateFloat(1f, 0.3f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "a").value
     } else 1f
     val c = halo.color()
-    Box(Modifier.size(size).halo(halo, CircleShape).clip(CircleShape).background(c.copy(alpha = a)))
+    Box(Modifier.size(size).halo(halo, RectangleShape).clip(RectangleShape).background(c.copy(alpha = a)))
 }
 
 /** Screen title block: one big Jakarta Black line and a quiet sentence under it. */
@@ -200,7 +199,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
 /** A bevelled card on the standard container surface, 26dp squircle. */
 @Composable
 fun Panel(modifier: Modifier = Modifier, accent: Halo? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RectangleShape
     val cs = MaterialTheme.colorScheme
     Column(
         modifier
@@ -212,7 +211,7 @@ fun Panel(modifier: Modifier = Modifier, accent: Halo? = null, content: @Composa
     ) {
         Row(Modifier.fillMaxWidth()) {
             // Engine-colored spine on the leading edge when the card belongs to an engine.
-            accent?.let { Box(Modifier.padding(vertical = 22.dp).width(4.dp).height(28.dp).clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(it.color())) }
+            accent?.let { Box(Modifier.padding(vertical = 22.dp).width(4.dp).height(28.dp).clip(RectangleShape).background(it.color())) }
             Column(Modifier.weight(1f).padding(start = if (accent != null) 14.dp else 18.dp, end = 18.dp, top = 16.dp, bottom = 16.dp), content = content)
         }
     }
@@ -235,9 +234,9 @@ fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSele
     val cs = MaterialTheme.colorScheme
     Row(
         modifier
-            .clip(CircleShape)
+            .clip(RectangleShape)
             .background(wellColor())
-            .border(1.dp, cs.outlineVariant, CircleShape)
+            .border(1.dp, cs.outlineVariant, RectangleShape)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -250,7 +249,7 @@ fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSele
                     .weight(1f)
                     .heightIn(min = 40.dp)
                     .pressFeedback(interaction)
-                    .clip(CircleShape)
+                    .clip(RectangleShape)
                     .background(bg)
                     .then(if (on) Modifier.bevel() else Modifier)
                     .selectable(on, interaction, null, role = Role.Tab) { onSelect(o) },
@@ -279,7 +278,7 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
         modifier
             .heightIn(min = 44.dp)
             .pressFeedback(interaction)
-            .clip(CircleShape)
+            .clip(RectangleShape)
             .background(bg)
             .bevel(glossy = filled && enabled)
             .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
@@ -310,10 +309,10 @@ fun PillSwitch(checked: Boolean) {
     val cs = MaterialTheme.colorScheme
     val track by animateColorAsState(if (checked) cs.primary else cs.surfaceContainerHighest, label = "track")
     Box(
-        Modifier.size(52.dp, 30.dp).clip(CircleShape).background(track).bevel().padding(4.dp),
+        Modifier.size(52.dp, 30.dp).clip(RectangleShape).background(track).bevel().padding(4.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.size(22.dp).clip(CircleShape).background(if (checked) cs.onPrimary else cs.outline).bevel(glossy = true))
+        Box(Modifier.size(22.dp).clip(RectangleShape).background(if (checked) cs.onPrimary else cs.outline).bevel(glossy = true))
     }
 }
 
@@ -326,9 +325,9 @@ fun ProgressPill(fraction: Float?, halo: Halo, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val reduced = rememberReducedMotion()
     val c = halo.color()
-    Box(modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(wellColor()).border(1.dp, cs.outlineVariant, CircleShape)) {
+    Box(modifier.fillMaxWidth().height(10.dp).clip(RectangleShape).background(wellColor()).border(1.dp, cs.outlineVariant, RectangleShape)) {
         if (fraction != null) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0.02f, 1f)).clip(CircleShape).background(c).bevel(glossy = true))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0.02f, 1f)).clip(RectangleShape).background(c).bevel(glossy = true))
         } else {
             val x = if (reduced) 0.3f else rememberInfiniteTransition(label = "ind")
                 .animateFloat(-0.3f, 1f, infiniteRepeatable(tween(1300)), label = "x").value
@@ -356,7 +355,7 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
 fun CopyButton(onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
-        Modifier.size(40.dp).clip(CircleShape)
+        Modifier.size(40.dp).clip(RectangleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Copy message" },
         contentAlignment = Alignment.Center,
@@ -382,12 +381,12 @@ fun CopiedToast(visible: Boolean, modifier: Modifier = Modifier) {
     ) {
         val cs = MaterialTheme.colorScheme
         Row(
-            Modifier.halo(Halo.EMERALD, CircleShape).clip(CircleShape).background(cs.surfaceContainerHighest).bevel()
+            Modifier.halo(Halo.EMERALD, RectangleShape).clip(RectangleShape).background(cs.surfaceContainerHighest).bevel()
                 .semantics { contentDescription = "Copied to clipboard" }
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(Halo.EMERALD.ink()))
+            Box(Modifier.size(8.dp).clip(RectangleShape).background(Halo.EMERALD.ink()))
             Spacer(Modifier.width(8.dp))
             Text("Copied", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
         }

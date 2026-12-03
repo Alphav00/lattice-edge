@@ -2,17 +2,17 @@ package dev.lattice.edge.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 
-// Token corners: xs 4, sm 8, md 14, squircle 26, squircle-lg 36.
-// "Squircle" is approximated with circular corners (Compose has no superellipse shape built in).
+// Olympus Foundry & Peak: strict 0dp sharp geometry across all containers, chips, and bubbles.
 val LatticeShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(36.dp),
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(0.dp),
+    medium = RoundedCornerShape(0.dp),
+    large = RoundedCornerShape(0.dp),
+    extraLarge = RoundedCornerShape(0.dp),
 )
 
-val BubbleShape = RoundedCornerShape(26.dp)
-val ChipShape = RoundedCornerShape(18.dp) // corner-squircle-sm
+val BubbleShape = RectangleShape
+val ChipShape = RectangleShape

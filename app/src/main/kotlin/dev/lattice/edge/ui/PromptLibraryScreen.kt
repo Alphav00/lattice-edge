@@ -1,0 +1,413 @@
+package dev.lattice.edge.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.lattice.edge.AppGraph
+import dev.lattice.edge.ime.ImportValidator
+import dev.lattice.edge.ime.data.CustomMacroEntity
+import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.sha256
+import dev.lattice.edge.ui.components.GroupLabel
+import dev.lattice.edge.ui.components.Panel
+import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.components.PillSegments
+import dev.lattice.edge.ui.components.ScreenHeader
+import dev.lattice.edge.ui.components.wellColor
+import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.Halo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+private enum class LibraryTab(val label: String) {
+    PROMPTS("Prompts"),
+    MACROS("Macros"),
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PromptLibraryScreen(
+    graph: AppGraph,
+    onUsePrompt: (SavedPromptEntity) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val dao = remember(graph) { graph.imeDb.dao() }
+
+    var activeTab by remember { mutableStateOf(LibraryTab.PROMPTS) }
+    var query by remember { mutableStateOf("") }
+    var importBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var showNewPrompt by remember { mutableStateOf(false) }
+    var showNewMacro by remember { mutableStateOf(false) }
+
+    val prompts by remember(query) { dao.searchPrompts(query) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val macros by dao.customMacros().collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            if (bytes == null) {
+                importBanner = false to "Could not read selected file"
+                return@launch
+            }
+            when (val res = ImportValidator.validate(bytes)) {
+                is ImportValidator.Result.Rejected -> {
+                    importBanner = false to "Import rejected: ${res.reason}"
+                }
+                is ImportValidator.Result.Ok -> {
+                    val now = System.currentTimeMillis()
+                    var nextOrder = dao.maxMacroOrder()
+                    withContext(Dispatchers.IO) {
+                        res.bundle.prompts.forEach { p ->
+                            dao.upsertPrompt(
+                                SavedPromptEntity(
+                                    id = UUID.randomUUID().toString(),
+                                    title = p.title,
+                                    body = p.body,
+                                    tags = p.tags.joinToString(","),
+                                    allowCloud = false,
+                                    pinned = p.pinned,
+                                    createdAt = now,
+                                    updatedAt = now,
+                                    sourceHash = sha256(p.body),
+                                ),
+                            )
+                        }
+                        res.bundle.macros.forEach { m ->
+                            nextOrder += 1
+                            dao.upsertMacro(
+                                CustomMacroEntity(
+                                    id = UUID.randomUUID().toString(),
+                                    name = m.name,
+                                    fragment = m.fragment,
+                                    gridOrder = nextOrder,
+                                    createdAt = now,
+                                    updatedAt = now,
+                                    sourceHash = m.sourceHash,
+                                ),
+                            )
+                        }
+                    }
+                    importBanner = true to "Imported ${res.bundle.prompts.size} prompts and ${res.bundle.macros.size} macros"
+                }
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Prompt Library", "Shared with keyboard saved prompts & custom macros")
+
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillSegments(
+                options = LibraryTab.entries,
+                selected = activeTab,
+                label = { it.label },
+                onSelect = { activeTab = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Import JSON", { jsonPicker.launch(arrayOf("application/json", "*/*")) }, filled = true)
+                if (activeTab == LibraryTab.PROMPTS) {
+                    PillButton("+ New prompt", { showNewPrompt = true })
+                } else {
+                    PillButton("+ New macro", { showNewMacro = true })
+                }
+            }
+
+            importBanner?.let { (ok, msg) ->
+                Panel(accent = if (ok) Halo.EMERALD else Halo.CORAL) {
+                    Text(msg, style = MaterialTheme.typography.bodySmall, color = if (ok) cs.onSurface else cs.error)
+                }
+            }
+
+            if (activeTab == LibraryTab.PROMPTS) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Filter prompts or tags") },
+                    singleLine = true,
+                    shape = RectangleShape,
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+                )
+            }
+        }
+
+        GroupLabel(if (activeTab == LibraryTab.PROMPTS) "Saved prompts (${prompts.size})" else "Custom macros (${macros.size})")
+
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (activeTab == LibraryTab.PROMPTS) {
+                if (prompts.isEmpty()) {
+                    item {
+                        Panel {
+                            Text(
+                                "No saved prompts yet. Add one above, import a JSON bundle, or save any message from Chat.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(prompts, key = { it.id }) { p ->
+                        Panel(accent = if (p.pinned) Halo.AMBER else null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    (if (p.pinned) "[PIN] " else "") + p.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    p.sourceHash.take(12),
+                                    style = CodeStyle,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                p.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (p.tags.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text("tags: ${p.tags}", style = CodeStyle, color = cs.primary)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ActionChip("Use in Chat", filled = true) {
+                                    scope.launch {
+                                        dao.markUsed(p.id, System.currentTimeMillis())
+                                        onUsePrompt(p)
+                                    }
+                                }
+                                ActionChip(if (p.pinned) "Unpin" else "Pin", filled = false) {
+                                    scope.launch {
+                                        dao.upsertPrompt(p.copy(pinned = !p.pinned, updatedAt = System.currentTimeMillis()))
+                                    }
+                                }
+                                ActionChip("Delete", filled = false) {
+                                    scope.launch { dao.deletePrompt(p.id) }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (macros.isEmpty()) {
+                    item {
+                        Panel {
+                            Text(
+                                "No custom macros yet. Add a reusable fragment or import a JSON bundle.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(macros, key = { it.id }) { m ->
+                        Panel {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(m.name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
+                                Text(m.sourceHash.take(12), style = CodeStyle, color = cs.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(m.fragment, style = CodeStyle, color = cs.onSurfaceVariant)
+                            Spacer(Modifier.height(8.dp))
+                            ActionChip("Delete", filled = false) {
+                                scope.launch { dao.deleteMacro(m.id) }
+                            }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(12.dp)) }
+        }
+    }
+
+    if (showNewPrompt) {
+        SavePromptDialog(
+            initialBody = "",
+            onDismiss = { showNewPrompt = false },
+            onSave = { title, body, tags ->
+                val now = System.currentTimeMillis()
+                scope.launch {
+                    dao.upsertPrompt(
+                        SavedPromptEntity(
+                            id = UUID.randomUUID().toString(),
+                            title = title,
+                            body = body,
+                            tags = tags,
+                            allowCloud = false,
+                            createdAt = now,
+                            updatedAt = now,
+                            sourceHash = sha256(body),
+                        ),
+                    )
+                    showNewPrompt = false
+                }
+            },
+        )
+    }
+
+    if (showNewMacro) {
+        var name by remember { mutableStateOf("") }
+        var fragment by remember { mutableStateOf("") }
+        AlertDialog(
+            shape = RectangleShape,
+            onDismissRequest = { showNewMacro = false },
+            title = { Text("New custom macro") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        name, { if (it.length <= ImportValidator.MAX_TITLE) name = it },
+                        label = { Text("Name") }, singleLine = true, shape = RectangleShape,
+                    )
+                    OutlinedTextField(
+                        fragment, { if (it.length <= ImportValidator.MAX_FRAGMENT) fragment = it },
+                        label = { Text("Fragment") }, minLines = 3, maxLines = 6, shape = RectangleShape,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank() && fragment.isNotBlank(),
+                    onClick = {
+                        val now = System.currentTimeMillis()
+                        scope.launch {
+                            val order = dao.maxMacroOrder() + 1
+                            dao.upsertMacro(
+                                CustomMacroEntity(
+                                    id = UUID.randomUUID().toString(),
+                                    name = name.trim(),
+                                    fragment = fragment.trim(),
+                                    gridOrder = order,
+                                    createdAt = now,
+                                    updatedAt = now,
+                                    sourceHash = sha256(fragment.trim()),
+                                ),
+                            )
+                            showNewMacro = false
+                        }
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewMacro = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+fun SavePromptDialog(
+    initialBody: String,
+    onDismiss: () -> Unit,
+    onSave: (title: String, body: String, tags: String) -> Unit,
+) {
+    var title by remember(initialBody) {
+        mutableStateOf(initialBody.lineSequence().firstOrNull().orEmpty().trim().take(48))
+    }
+    var body by remember(initialBody) { mutableStateOf(initialBody.take(ImportValidator.MAX_BODY)) }
+    var tags by remember { mutableStateOf("") }
+
+    AlertDialog(
+        shape = RectangleShape,
+        onDismissRequest = onDismiss,
+        title = { Text("Save to Prompt Library") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    title, { if (it.length <= ImportValidator.MAX_TITLE) title = it },
+                    label = { Text("Title") }, singleLine = true, shape = RectangleShape,
+                )
+                OutlinedTextField(
+                    body, { if (it.length <= ImportValidator.MAX_BODY) body = it },
+                    label = { Text("Prompt body") }, minLines = 3, maxLines = 6, shape = RectangleShape,
+                )
+                OutlinedTextField(
+                    tags, { tags = it },
+                    label = { Text("Tags (comma-separated)") }, singleLine = true, shape = RectangleShape,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = title.isNotBlank() && body.isNotBlank(),
+                onClick = { onSave(title.trim(), body.trim(), tags.trim()) },
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ActionChip(label: String, filled: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .background(if (filled) cs.primary else cs.surfaceContainerLow, RectangleShape)
+            .then(if (!filled) Modifier.border(1.dp, cs.outline, RectangleShape) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (filled) cs.onPrimary else cs.onSurface,
+        )
+    }
+}

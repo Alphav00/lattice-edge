@@ -18,8 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -97,7 +96,7 @@ internal fun SessionBar(title: String, open: Boolean, onOpen: () -> Unit, onNew:
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).clip(CircleShape).clickable(role = Role.Button, onClick = onOpen)
+            Modifier.weight(1f).clip(RectangleShape).clickable(role = Role.Button, onClick = onOpen)
                 .semantics { contentDescription = "Chats. Current: $title" }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -107,7 +106,7 @@ internal fun SessionBar(title: String, open: Boolean, onOpen: () -> Unit, onNew:
             Text(if (open) "Close" else "Chats", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(cs.surfaceContainerHigh).bevel()
+            Modifier.size(44.dp).clip(RectangleShape).background(cs.surfaceContainerHigh).bevel()
                 .clickable(role = Role.Button, onClick = onNew).semantics { contentDescription = "New chat" },
             contentAlignment = Alignment.Center,
         ) { Text("+", style = MaterialTheme.typography.titleLarge, color = cs.onSurface) }
@@ -123,9 +122,9 @@ internal fun FallbackPill(f: FallbackUi, overridden: Boolean, onClick: () -> Uni
         append(if (f.enabled) "fallback ${f.waitSeconds} s" else "no fallback")
     }
     Row(
-        Modifier.heightIn(min = 36.dp).clip(CircleShape)
+        Modifier.heightIn(min = 36.dp).clip(RectangleShape)
             .background(if (overridden) cs.primaryContainer else panelColor())
-            .border(1.dp, cs.outlineVariant, CircleShape)
+            .border(1.dp, cs.outlineVariant, RectangleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -166,6 +165,7 @@ internal fun SessionsPanel(ui: ChatSessionsUi, a: ChatSessionActions, onClose: (
     renaming?.let { s ->
         var text by remember(s.id) { mutableStateOf(s.title) }
         AlertDialog(
+            shape = RectangleShape,
             onDismissRequest = { renaming = null },
             title = { Text("Rename chat") },
             text = { OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Name") }) },
@@ -175,6 +175,7 @@ internal fun SessionsPanel(ui: ChatSessionsUi, a: ChatSessionActions, onClose: (
     }
     confirm?.let { (what, s) ->
         AlertDialog(
+            shape = RectangleShape,
             onDismissRequest = { confirm = null },
             title = { Text(if (what == "delete") "Delete \"${s.title}\"?" else "Clear \"${s.title}\"?") },
             text = {
@@ -197,7 +198,7 @@ internal fun SessionsPanel(ui: ChatSessionsUi, a: ChatSessionActions, onClose: (
 private fun SessionRow(s: SessionSummary, current: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onClear: () -> Unit, onDelete: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RectangleShape
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (current) cs.primaryContainer else panelColor())
@@ -216,7 +217,7 @@ private fun SessionRow(s: SessionSummary, current: Boolean, onOpen: () -> Unit, 
         }
         Box {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { menu = true }
+                Modifier.size(44.dp).clip(RectangleShape).clickable(role = Role.Button) { menu = true }
                     .semantics { contentDescription = "More for ${s.title}" },
                 contentAlignment = Alignment.Center,
             ) { Text("•••", style = MaterialTheme.typography.labelLarge, color = if (current) cs.onPrimaryContainer else cs.onSurfaceVariant) }

@@ -25,7 +25,7 @@ class AndroidToolRunner(
     private val broker: ConfirmationBroker,
     private val sessionIdProvider: () -> String = { "default" },
     private val preApprovedTools: Set<String> = emptySet(),
-    private val defaultRpcTimeoutMs: Long = 1_500L,
+    private val defaultRpcTimeoutMs: Long = 60_000L,
 ) : ToolRunner {
 
     override suspend fun run(name: String, argumentsJson: String): String =

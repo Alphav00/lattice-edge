@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.graph
@@ -14,26 +16,43 @@ import dev.lattice.edge.service.AssistantService
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var incomingSavePromptText by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleStartExtra(intent)
+        handleIntent(intent)
         setContent {
             val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
-            LatticeTheme(s.themeMode) { AppRoot(graph) }
+            LatticeTheme(s.themeMode) {
+                AppRoot(
+                    graph = graph,
+                    incomingSavePromptText = incomingSavePromptText,
+                    onConsumeIncomingSavePrompt = { incomingSavePromptText = null },
+                )
+            }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleStartExtra(intent)
+        handleIntent(intent)
     }
 
-    /** From the "Tap to start" notification or the tile: we are in the foreground, so FGS start is allowed. */
-    private fun handleStartExtra(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_START_SERVICE, false) == true) {
+    /** Handles service start extras plus PROCESS_TEXT / SEND text-to-prompt-library intents. */
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_START_SERVICE, false)) {
             graph.appScope.launch { graph.settings.setServiceEnabled(true) }
             runCatching { AssistantService.start(this) }
+        }
+        val text = when (intent.action) {
+            Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            Intent.ACTION_SEND -> if (intent.type == "text/plain") intent.getStringExtra(Intent.EXTRA_TEXT) else null
+            else -> null
+        }?.trim()
+        if (!text.isNullOrEmpty()) {
+            incomingSavePromptText = text
         }
     }
 
