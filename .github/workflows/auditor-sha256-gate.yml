@@ -81,7 +81,7 @@ jobs:
               sys.exit(1)
 
           block = pr_body[auditor_hdr.start():]
-          next_hdr = re.search(r"(?m)^#{1,3}\s+(?!Independent\s+Auditor)", block[len(auditor_hdr.group(0)):])
+          next_hdr = re.search(r"(?m)^#{1,4}\s+(?!Independent\s+Auditor)", block[len(auditor_hdr.group(0)):])
           if next_hdr:
               block = block[: len(auditor_hdr.group(0)) + next_hdr.start()]
 
@@ -93,8 +93,8 @@ jobs:
               print("[FAIL] Independent Auditor block missing explicit AUDIT_PASS / VERDICT: PASS sign-off.")
               sys.exit(1)
 
-          builder_m = re.search(r"(?im)^[-*\s]*Builder\s*:\s*`?([^`\n]+?)`?\s*$", pr_body)
-          auditor_m = re.search(r"(?im)^[-*\s]*Auditor\s*:\s*`?([^`\n]+?)`?\s*$", block)
+          builder_m = re.search(r"(?im)^[-*\s]*(?:\*\*)?Builder(?:\*\*)?\s*:\s*(?:\*\*)?`?([^`*\n]+?)`?(?:\*\*)?\s*$", pr_body)
+          auditor_m = re.search(r"(?im)^[-*\s]*(?:\*\*)?Auditor(?:\*\*)?\s*:\s*(?:\*\*)?`?([^`*\n]+?)`?(?:\*\*)?\s*$", block)
           if builder_m and auditor_m:
               b_id = builder_m.group(1).strip().lower()
               a_id = auditor_m.group(1).strip().lower()
@@ -103,13 +103,13 @@ jobs:
                   sys.exit(1)
 
           receipt_pat = re.compile(
-              r"`?([A-Za-z0-9_./-]+\.[A-Za-z0-9_.-]+)`?[^\n]*?sha256_12\s*[:=]\s*`?([0-9a-fA-F]{12})`?",
+              r"(?:`([A-Za-z0-9_./-]+)`|([A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+|[A-Za-z0-9_.-]+\.[A-Za-z0-9_.-]+))[^\n]*?`?sha256_12`?\s*[:=]\s*`?([0-9a-fA-F]{12})`?",
               re.IGNORECASE,
           )
           receipts = {}
           for m in receipt_pat.finditer(block):
-              fpath = m.group(1).strip()
-              digest = m.group(2).lower()
+              fpath = (m.group(1) or m.group(2)).strip()
+              digest = m.group(3).lower()
               if fpath in receipts and receipts[fpath] != digest:
                   print(f"[FAIL] Conflicting sha256_12 receipts for {fpath} in Independent Auditor block.")
                   sys.exit(1)
@@ -150,5 +150,5 @@ jobs:
           if mismatches > 0:
               sys.exit(1)
 
-          print(f"[PASS] Independent Auditor sha256_12 gate passed ({len(receipts)} files verified, 0 ZP violations).")
+          print(f"[PASS] Independendent Auditor sha256_12 gate passed ({len(receipts)} files verified, 0 ZP violations).")
           PYEOF
