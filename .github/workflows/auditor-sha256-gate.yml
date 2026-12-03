@@ -1,0 +1,154 @@
+name: Independent Auditor sha256_12 Gate
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+
+permissions:
+  contents: read
+
+jobs:
+  auditor-sha256-gate:
+    name: auditor-sha256-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR head with base history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify Independent Auditor sha256_12 sign-off and ZP-01..06
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          python3 - <<'PYEOF'
+          import hashlib
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+
+          pr_body = os.environ.get("PR_BODY") or ""
+          base_ref = os.environ.get("BASE_REF") or "main"
+
+          if not pr_body.strip():
+              print("[FAIL] PR body is empty. Independent Auditor sha256_12 verification block is required.")
+              sys.exit(1)
+
+          if pr_body.startswith("\ufeff") or "\ufeff" in pr_body:
+              print("[FAIL] UTF-8 BOM detected in PR body.")
+              sys.exit(1)
+
+          entity_pat = re.compile(r"&(?:amp|lt|gt|quot|apos|nbsp|#\d+|#x[0-9a-fA-F]+);")
+          entity_match = entity_pat.search(pr_body)
+          if entity_match:
+              print(f"[FAIL] HTML entity detected in PR body: {entity_match.group(0)}")
+              sys.exit(1)
+
+          zp_patterns = [
+              ("ZP-01", re.compile(r"\b(TODO|FIXME|XXX|TBD|CHANGEME)\b")),
+              ("ZP-02", re.compile(r"(?<!\.)\.\.\.(?!\.)")),
+              ("ZP-03", re.compile(r"<placeholder[^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}")),
+              ("ZP-05", re.compile(r"\b(NotImplementedError|DUMMY_SECRET|lorem\s+ipsum)\b", re.IGNORECASE)),
+              ("ZP-06", re.compile(r"\[TBD\]|\[Insert\s+[^\]]+\]|\[XX\]")),
+          ]
+          for gid, pat in zp_patterns:
+              m = pat.search(pr_body)
+              if m:
+                  print(f"[FAIL] {gid} placeholder detected in PR body: {m.group(0)}")
+                  sys.exit(1)
+
+          auditor_hdr = re.search(
+              r"(?im)^(?:#{1,4}\s*|\*\*\s*)?Independent\s+Auditor(?:\s+Sign[- ]?Off|\s+Verification|\s+Audit)?\b.*$",
+              pr_body,
+          )
+          if not auditor_hdr:
+              print("[FAIL] Missing 'Independent Auditor' verification block in PR body.")
+              sys.exit(1)
+
+          block = pr_body[auditor_hdr.start():]
+          next_hdr = re.search(r"(?m)^#{1,3}\s+(?!Independent\s+Auditor)", block[len(auditor_hdr.group(0)):])
+          if next_hdr:
+              block = block[: len(auditor_hdr.group(0)) + next_hdr.start()]
+
+          if re.search(r"(?i)\b(CHANGES_REQUESTED|AUDIT_FAIL|not_verified|VERDICT:\s*FAIL)\b", block):
+              print("[FAIL] Independent Auditor block indicates failure or unverified state.")
+              sys.exit(1)
+
+          if not re.search(r"(?i)\b(AUDIT_PASS|VERDICT:\s*PASS|SIGN[- ]?OFF:\s*PASS|SIGNED_OFF)\b", block):
+              print("[FAIL] Independent Auditor block missing explicit AUDIT_PASS / VERDICT: PASS sign-off.")
+              sys.exit(1)
+
+          builder_m = re.search(r"(?im)^[-*\s]*Builder\s*:\s*`?([^`\n]+?)`?\s*$", pr_body)
+          auditor_m = re.search(r"(?im)^[-*\s]*Auditor\s*:\s*`?([^`\n]+?)`?\s*$", block)
+          if builder_m and auditor_m:
+              b_id = builder_m.group(1).strip().lower()
+              a_id = auditor_m.group(1).strip().lower()
+              if b_id == a_id:
+                  print(f"[FAIL] Seat separation violated: Builder and Auditor are identical ({b_id}).")
+                  sys.exit(1)
+
+          receipt_pat = re.compile(
+              r"`?([A-Za-z0-9_./-]+\.[A-Za-z0-9_.-]+)`?[^\n]*?sha256_12\s*[:=]\s*`?([0-9a-fA-F]{12})`?",
+              re.IGNORECASE,
+          )
+          receipts = {}
+          for m in receipt_pat.finditer(block):
+              fpath = m.group(1).strip()
+              digest = m.group(2).lower()
+              if fpath in receipts and receipts[fpath] != digest:
+                  print(f"[FAIL] Conflicting sha256_12 receipts for {fpath} in Independent Auditor block.")
+                  sys.exit(1)
+              receipts[fpath] = digest
+
+          if not receipts:
+              print("[FAIL] No valid '<file_path> | sha256_12[:=]<12-hex>' receipts found in Independent Auditor block.")
+              sys.exit(1)
+
+          mismatches = 0
+          for fpath, expected in sorted(receipts.items()):
+              p = pathlib.Path(fpath)
+              if not p.is_file():
+                  print(f"[FAIL] Audited file not found in repository: {fpath}")
+                  mismatches += 1
+                  continue
+              actual = hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+              if actual != expected:
+                  print(f"[FAIL] sha256_12 mismatch for {fpath}: expected={expected}, actual={actual}")
+                  mismatches += 1
+              else:
+                  print(f"[PASS] {fpath}: sha256_12={actual}")
+
+          merge_base = subprocess.check_output(
+              ["git", "merge-base", f"origin/{base_ref}", "HEAD"],
+              text=True,
+          ).strip()
+          diff_out = subprocess.check_output(
+              ["git", "diff", "--name-only", "--diff-filter=ACMR", merge_base, "HEAD"],
+              text=True,
+          ).splitlines()
+          changed_files = [line.strip() for line in diff_out if line.strip()]
+          missing_changed = [f for f in changed_files if f not in receipts]
+          if missing_changed:
+              print(f"[FAIL] Changed PR files missing from Independent Auditor sha256_12 block: {missing_changed}")
+              mismatches += len(missing_changed)
+
+          if mismatches > 0:
+              sys.exit(1)
+
+          print(f"[PASS] Independent Auditor sha256_12 gate passed ({len(receipts)} files verified, 0 ZP violations).")
+          PYEOF
