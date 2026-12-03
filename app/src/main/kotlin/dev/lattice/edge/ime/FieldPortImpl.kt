@@ -4,8 +4,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 
-/** InputConnection adapter for [FieldWriter] and scope reads (spec 2.1 FieldReader). */
-class FieldPortImpl(private val ic: () -> InputConnection?, private val editor: () -> EditorIdentity?) : FieldPort {
+/** InputConnection adapter for [FieldWriter], [RefineSession] and scope reads (spec 2.1 FieldReader). */
+class FieldPortImpl(private val ic: () -> InputConnection?, private val editor: () -> EditorIdentity?) : RefinePort {
     override fun beginBatchEdit() = ic()?.beginBatchEdit() ?: false
     override fun endBatchEdit() = ic()?.endBatchEdit() ?: false
     override fun currentEditor() = editor()
@@ -21,9 +21,10 @@ class FieldPortImpl(private val ic: () -> InputConnection?, private val editor: 
         return txt.subSequence(s, e).toString()
     }
 
-    fun selected(): String? = ic()?.getSelectedText(0)?.toString()
-    fun before(n: Int): String? = ic()?.getTextBeforeCursor(n, 0)?.toString()
-    fun after(n: Int): String? = ic()?.getTextAfterCursor(n, 0)?.toString()
+    override fun selected(): String? = ic()?.getSelectedText(0)?.toString()
+    override fun before(n: Int): String? = ic()?.getTextBeforeCursor(n, 0)?.toString()
+    override fun after(n: Int): String? = ic()?.getTextAfterCursor(n, 0)?.toString()
+    override fun hostPackage(): String? = editor()?.packageName?.takeIf { it.isNotEmpty() }
 
     companion object {
         fun identity(info: EditorInfo?): EditorIdentity? = info?.let { EditorIdentity(it.packageName ?: "", it.fieldId) }
