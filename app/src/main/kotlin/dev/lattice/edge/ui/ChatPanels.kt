@@ -176,7 +176,7 @@ internal fun SessionsPanel(ui: ChatSessionsUi, a: ChatSessionActions, onClose: (
     confirm?.let { (what, s) ->
         AlertDialog(
             shape = RectangleShape,
-            onDismissReque|Ý = { confirm = null },
+            onDismissRequest = { confirm = null },
             title = { Text(if (what == "delete") "Delete \"${s.title}\"?" else "Clear \"${s.title}\"?") },
             text = {
                 Text(

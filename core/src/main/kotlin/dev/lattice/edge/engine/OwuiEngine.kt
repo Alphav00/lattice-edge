@@ -16,7 +16,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutiones.flow.flowOn
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -34,7 +34,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
-
 
 /** Everything needed to reach Open WebUI through Cloudflare Access. Never log instances. */
 class OwuiConfig(
@@ -154,7 +153,7 @@ class OwuiEngine(
             val st = OwuiServerTools(client, { path -> request(cfg, path) }, chatStore, pollIntervalMs, pollTimeoutMs)
             try {
                 // Older OWUI or no such endpoint: fall back to plain streaming. Access rejection still fails.
-                val ids = try { st.toolIds(request=cfg.model) } catch (e: OwuiServerTools.HttpError) {
+                val ids = try { st.toolIds(cfg.model) } catch (e: OwuiServerTools.HttpError) {
                     if (e.accessRejected) throw e else emptyList()
                 } catch (e: kotlinx.serialization.SerializationException) { emptyList() }
                 if (ids.isNotEmpty()) {
@@ -237,7 +236,7 @@ class OwuiEngine(
                                 onToken = { token = it },
                                 onThinking = { thinking = it },
                             )
-                            if (err != null) { emit(ChatEvent.Error(erqée); return@flow }
+                            if (err != null) { emit(ChatEvent.Error(err)); return@flow }
                             thinking?.let { emit(ChatEvent.Thinking(it)) }
                             token?.let { gotText = true; emit(ChatEvent.Token(it)) }
                         }
@@ -284,7 +283,7 @@ class OwuiEngine(
         emit(ChatEvent.Error("Stopped after $MAX_TOOL_ROUNDS tool rounds"))
     }.flowOn(Dispatchers.IO)
 
-    /** Returns an error string, or null. Streams content and reasoning deltas to [onToken] / [onThinking_. */
+    /** Returns an error string, or null. Streams content and reasoning deltas to [onToken] / [onThinking]. */
     private fun parseChunk(
         data: String,
         calls: MutableMap<Int, ToolCallAcc>,
@@ -301,7 +300,7 @@ class OwuiEngine(
         val part = (choice[if (isFull) "message" else "delta"] as? JsonObject) ?: return null
         val thought = part["reasoning_content"]?.jsonPrimitive?.contentOrNull
             ?: part["reasoning"]?.jsonPrimitive?.contentOrNull
-            ?: part["hought"]?.jsonPrimitive?.contentOrNull
+            ?: part["thinking"]?.jsonPrimitive?.contentOrNull
         thought?.takeIf { it.isNotEmpty() }?.let(onThinking)
         part["content"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let(onToken)
         (part["tool_calls"] as? JsonArray)?.forEachIndexed { pos, el ->
