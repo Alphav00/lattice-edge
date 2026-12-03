@@ -97,7 +97,6 @@ fun ChatScreen(
     graph: AppGraph,
     prefillInput: String? = null,
     onConsumedPrefill: () -> Unit = {},
-    onSaveToLibrary: (title: String, body: String, tags: String) -> Unit = { _, _, _ -> },
 ) {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val messages by graph.chat.messages.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -183,6 +182,7 @@ fun ChatContent(
     initialCopied: Boolean = false,
     prefillInput: String? = null,
     onConsumedPrefill: () -> Unit = {},
+    onSaveToLibrary: (title: String, body: String, tags: String) -> Unit = { _, _, _ -> },
 ) {
     var input by rememberSaveable { mutableStateOf(initialInput) }
     LaunchedEffect(prefillInput) {
