@@ -130,22 +130,39 @@ class MacroBundleGateTest {
             """{"deps":[],"expr_bytes":19,"label":"Synthesize","layer":"Retrospective Coherence","macro_id":"SYNTHESIZE","module":"Coherence.Macros","prompt_template":"Run step SYNTHESIZE","rank_anchor":"hypo_cognition","slot_index":10},""" +
             """{"deps":[],"expr_bytes":39,"label":"Think_Then_Lock","layer":"Retrospective Coherence","macro_id":"THINK_THEN_LOCK","module":"Coherence.Macros","prompt_template":"Reason briefly \u2014 then lock the answer","rank_anchor":"hypo_cognition","slot_index":11}]}"""
 
-    @Test fun non_ascii_bundle_signed_by_python_reference_signer_passes() {
+    /** Same bundle with DEL, U+2028 and an astral emoji, as python3 json.dumps writes them (all escaped). */
+    private val pythonCanonicalEdgeChars: String =
+        pythonCanonicalNonAscii.substringBefore("""{"deps":[],"expr_bytes":39,"label":"Think_Then_Lock"""") +
+            """{"deps":[],"expr_bytes":31,"label":"Think_Then_Lock","layer":"Retrospective Coherence","macro_id":"THINK_THEN_LOCK","module":"Coherence.Macros","prompt_template":"Edge \u007f del \u2028 ls \ud83d\ude00 emoji \u00e9","rank_anchor":"hypo_cognition","slot_index":11}]}"""
+
+    /** Signs [canonical] (python3 output) and checks the gate accepts the matching wire bundle. */
+    private fun verifyPythonSigned(canonical: String): GateResult<*> {
         val kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val spki = kp.public.encoded
         val keyMap = mapOf("k1" to spki.copyOfRange(spki.size - 32, spki.size))
 
         val signer = Signature.getInstance("Ed25519")
         signer.initSign(kp.private)
-        signer.update(pythonCanonicalNonAscii.toByteArray(StandardCharsets.UTF_8))
+        signer.update(canonical.toByteArray(StandardCharsets.UTF_8))
         val sig = Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign())
 
-        // The wire bundle carries the same values, with the accented letters and the em dash as real characters.
-        val unsigned = json.parseToJsonElement(pythonCanonicalNonAscii) as JsonObject
+        // The wire bundle carries the same values, with the non-ASCII characters as real characters.
+        val unsigned = json.parseToJsonElement(canonical) as JsonObject
         val wire = JsonObject(unsigned + ("signature_ed25519" to JsonPrimitive(sig))).toString()
-        assertTrue("Fixture must contain raw non-ASCII text", wire.contains("R\u00e9sum\u00e9") && wire.contains("\u2014"))
+        return MacroBundleValidator.validateAndVerify(wire, keyMap)
+    }
 
-        val res = MacroBundleValidator.validateAndVerify(wire, keyMap)
-        assertTrue("Expected Pass, got $res", res is GateResult.Pass)
+    @Test fun non_ascii_bundle_signed_by_python_reference_signer_passes() {
+        val unsigned = json.parseToJsonElement(pythonCanonicalNonAscii).toString()
+        assertTrue("Fixture must contain raw non-ASCII text", unsigned.contains("R\u00e9sum\u00e9") && unsigned.contains("\u2014"))
+        val res = verifyPythonSigned(pythonCanonicalNonAscii)
+        assertTrue("Expected Pass, got $res", res is GateResult.Pass<*>)
+    }
+
+    @Test fun del_line_separator_and_emoji_signed_by_python_reference_signer_pass() {
+        val unsigned = json.parseToJsonElement(pythonCanonicalEdgeChars).toString()
+        assertTrue("Fixture must contain raw DEL, U+2028 and an emoji", unsigned.contains("\u007f") && unsigned.contains("\u2028") && unsigned.contains("\ud83d\ude00"))
+        val res = verifyPythonSigned(pythonCanonicalEdgeChars)
+        assertTrue("Expected Pass, got $res", res is GateResult.Pass<*>)
     }
 }
