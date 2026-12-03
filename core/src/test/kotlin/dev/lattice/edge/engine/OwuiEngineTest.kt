@@ -1,6 +1,7 @@
 package dev.lattice.edge.engine
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flowOn
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -325,6 +326,64 @@ class OwuiEngineTest {
             }
         }
         assertTrue("fell back after $fellBackMs ms, wanted about 500 ms", fellBackMs in 0..3_000)
+    }
+
+    /**
+     * The app path first asks OWUI for the model's tool ids. An Open WebUI that stalls on that
+     * lookup must fall back within the wait too, not when the HTTP read gives up.
+     */
+    @Test fun stalled_model_lookup_falls_back_within_wait() = kotlinx.coroutines.runBlocking {
+        server.enqueue(
+            MockResponse.Builder().headersDelay(8, java.util.concurrent.TimeUnit.SECONDS)
+                .addHeader("Content-Type", "application/json").body("""{"id":"llama3","meta":{"toolIds":[]}}""").build(),
+        )
+        val local = object : ChatEngine {
+            override val id = dev.lattice.edge.model.EngineId.NANO
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                kotlinx.coroutines.flow.flowOf(ChatEvent.Token("local"), ChatEvent.Done)
+        }
+        val router = dev.lattice.edge.router.Router(
+            engines = mapOf(dev.lattice.edge.model.EngineId.OWUI to engine(), local.id to local),
+            network = { true }, tools = LocalTools.specs,
+        )
+        val start = System.nanoTime()
+        var fellBackMs = -1L
+        router.run(
+            dev.lattice.edge.router.RouteRequest(
+                listOf(ChatMsg(Role.USER, "hello")),
+                fallback = dev.lattice.edge.router.FallbackPolicy(pin = dev.lattice.edge.model.EngineId.OWUI, waitMillis = 500),
+            ),
+        ).collect {
+            if (it is dev.lattice.edge.router.RouterEvent.FellBack && fellBackMs < 0) {
+                fellBackMs = (System.nanoTime() - start) / 1_000_000
+            }
+        }
+        assertTrue("fell back after $fellBackMs ms, wanted about 500 ms", fellBackMs in 0..3_000)
+    }
+
+    /** Stop while Open WebUI runs tools: a stalled task poll must not hold the cancel until the read gives up. */
+    @Test fun stop_during_stalled_server_tools_poll_ends_promptly() = kotlinx.coroutines.runBlocking {
+        server.enqueue(jsonResp("""{"id":"rex","meta":{"toolIds":["terminal"]}}"""))
+        server.enqueue(jsonResp("""{"id":"c_stall"}"""))
+        server.enqueue(jsonResp("""{"status":true,"task_id":"t1"}"""))
+        server.enqueue(
+            MockResponse.Builder().headersDelay(8, java.util.concurrent.TimeUnit.SECONDS)
+                .addHeader("Content-Type", "application/json").body("""{"task_ids":[]}""").build(),
+        )
+        val working = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val job = launch(kotlinx.coroutines.Dispatchers.IO) {
+            engine().stream(listOf(ChatMsg(Role.USER, "ls my drive")), emptyList()).collect {
+                if (it is ChatEvent.Working) working.complete(Unit)
+            }
+        }
+        working.await()
+        repeat(4) { server.takeRequest() } // model lookup, new chat, completion ack, then the stalled poll
+        val start = System.nanoTime()
+        job.cancel()
+        job.join()
+        val stopMs = (System.nanoTime() - start) / 1_000_000
+        assertTrue("stop took $stopMs ms, wanted well under the stalled read", stopMs < 3_000)
     }
 
     @Test fun server_tools_pending_queued_returns_working_and_done_without_error() = runTest {
