@@ -15,6 +15,7 @@ import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -357,6 +358,7 @@ class OwuiEngineTest {
         ).collect {
             if (it is dev.lattice.edge.router.RouterEvent.FellBack && fellBackMs < 0) {
                 fellBackMs = (System.nanoTime() - start) / 1_000_000
+                assertTrue(it.reason, it.reason.contains("no reply within 500 ms"))
             }
         }
         assertTrue("fell back after $fellBackMs ms, wanted about 500 ms", fellBackMs in 0..3_000)
@@ -377,8 +379,9 @@ class OwuiEngineTest {
                 if (it is ChatEvent.Working) working.complete(Unit)
             }
         }
-        working.await()
-        repeat(4) { server.takeRequest() } // model lookup, new chat, completion ack, then the stalled poll
+        kotlinx.coroutines.withTimeout(5_000) { working.await() }
+        // Model lookup, new chat, completion ack, then the stalled poll.
+        repeat(4) { i -> assertNotNull("request ${i + 1} of 4", server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)) }
         val start = System.nanoTime()
         job.cancel()
         job.join()
