@@ -33,6 +33,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.sha256
+import kotlinx.coroutines.Dispatchers
+import java.util.UUID
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -88,7 +93,12 @@ import dev.lattice.edge.ui.theme.pressFeedback
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatScreen(graph: AppGraph) {
+fun ChatScreen(
+    graph: AppGraph,
+    prefillInput: String? = null,
+    onConsumedPrefill: () -> Unit = {},
+    onSaveToLibrary: (title: String, body: String, tags: String) -> Unit = { _, _, _ -> },
+) {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val messages by graph.chat.messages.collectAsStateWithLifecycle(initialValue = emptyList())
     val streaming by graph.chat.streaming.collectAsStateWithLifecycle()
@@ -116,6 +126,25 @@ fun ChatScreen(graph: AppGraph) {
         onSend = { text -> graph.appScope.launch { graph.chat.send(text) } },
         queuedConfirmations = queuedConfirmations,
         onAnswerConfirmation = { id, allow -> graph.broker.answer(id, allow) },
+        prefillInput = prefillInput,
+        onConsumedPrefill = onConsumedPrefill,
+        onSaveToLibrary = { title, body, tags ->
+            val now = System.currentTimeMillis()
+            scope.launch(Dispatchers.IO) {
+                graph.imeDb.dao().upsertPrompt(
+                    SavedPromptEntity(
+                        id = UUID.randomUUID().toString(),
+                        title = title,
+                        body = body,
+                        tags = tags,
+                        allowCloud = false,
+                        createdAt = now,
+                        updatedAt = now,
+                        sourceHash = sha256(body),
+                    ),
+                )
+            }
+        },
         sessions = ChatSessionsUi(
             current = current,
             list = sessions,
@@ -152,10 +181,19 @@ fun ChatContent(
     initialInput: String = "",
     initialOverlay: ChatOverlay = ChatOverlay.NONE,
     initialCopied: Boolean = false,
+    prefillInput: String? = null,
+    onConsumedPrefill: () -> Unit = {},
 ) {
     var input by rememberSaveable { mutableStateOf(initialInput) }
+    LaunchedEffect(prefillInput) {
+        if (!prefillInput.isNullOrBlank()) {
+            input = prefillInput
+            onConsumedPrefill()
+        }
+    }
     var overlay by remember { mutableStateOf(initialOverlay) }
     var copied by remember { mutableStateOf(initialCopied) }
+    var savePromptDraft by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val copy: (String) -> Unit = { t ->
@@ -228,7 +266,7 @@ fun ChatContent(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(messages, key = { it.id }) { Message(it, copy) }
+                items(messages, key = { it.id }) { Message(it, copy, onSavePrompt = { txt -> savePromptDraft = txt }) }
                 streaming?.let { s ->
                     item(key = "streaming") {
                         AssistantBlock(
@@ -257,6 +295,16 @@ fun ChatContent(
         )
     }
     CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    savePromptDraft?.let { body ->
+        SavePromptDialog(
+            initialBody = body,
+            onDismiss = { savePromptDraft = null },
+            onSave = { title, savedBody, tags ->
+                onSaveToLibrary(title, savedBody, tags)
+                savePromptDraft = null
+            },
+        )
+    }
     }
 }
 
@@ -312,7 +360,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
     Box {
         Row(
             Modifier
-               .heightIn(min = 36.dp)
+                .heightIn(min = 36.dp)
                 .widthIn(max = 220.dp)
                 .clip(RectangleShape)
                 .clickable(role = SemRole.DropdownList) { open = true }
@@ -361,9 +409,9 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
 }
 
 @Composable
-private fun Message(m: MessageEntity, onCopy: (String) -> Unit) {
+private fun Message(m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null) {
     if (m.role == Role.USER.name) {
-        UserBubble(m.content, onCopy)
+        UserBubble(m.content, onCopy, onSavePrompt)
     } else {
         val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
         val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
@@ -376,47 +424,57 @@ private fun Message(m: MessageEntity, onCopy: (String) -> Unit) {
             text = m.content, engine = engine, fallbackFrom = from,
             failed = m.isError, live = false,
             reasoning = m.reasoning, toolCalls = toolCalls,
-            switchReason = switchReasonOf(m.routeReason), onCopy = onCopy,
+            switchReason = switchReasonOf(m.routeReason), onCopy = onCopy, onSavePrompt = onSavePrompt,
         )
     }
 }
 
 @Composable
-private fun UserBubble(text: String, onCopy: (String) -> Unit) {
+private fun UserBubble(text: String, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        if (onSavePrompt != null && text.isNotBlank()) {
+            SavePromptChip { onSavePrompt(text) }
+            Spacer(Modifier.width(4.dp))
+        }
         CopyButton { onCopy(text) }
         Spacer(Modifier.width(4.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-            color = cs.onPrimaryContainer,
+        SelectionContainer(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .clip(RectangleShape)
                 .background(cs.primaryContainer)
                 .bevel()
-                .combinedClickable(onClickLabel = null, onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {})
                 .padding(horizontal = 16.dp, vertical = 11.dp),
-        )
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                color = cs.onPrimaryContainer,
+            )
+        }
     }
 }
 
 /**
- J Assistant reply: a raised slab with the route badge riding its top edge, so every answer says
+ * Assistant reply: a raised slab with the route badge riding its top edge, so every answer says
  * which engine produced it before you read it.
  */
 @Composable
 private fun AssistantBlock(
     text: String, engine: EngineId?, fallbackFrom: EngineId?, failed: Boolean, live: Boolean,
     toolNote: String? = null, reasoning: String? = null, toolCalls: List<ToolCallRecord> = emptyList(),
-    switchReason: String? = null, onCopy: ((String) -> Unit)?,
+    switchReason: String? = null, onCopy: ((String) -> Unit)?, onSavePrompt: ((String) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
             Spacer(Modifier.weight(1f))
+            if (onSavePrompt != null && text.isNotBlank()) {
+                SavePromptChip { onSavePrompt(text) }
+                Spacer(Modifier.width(4.dp))
+            }
             if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
         }
         switchReason?.let {
@@ -442,11 +500,13 @@ private fun AssistantBlock(
                     Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
                 }
             }
-            Text(
-                text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
-            )
+            SelectionContainer {
+                Text(
+                    text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                    color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
+                )
+            }
         }
     }
 }
@@ -548,10 +608,10 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
         ) {
             val ink = if (canSend) cs.onPrimary else cs.outline
             Canvas(Modifier.size(18.dp)) {
-                val w = size.width; val ws = w * 0.13f
-                drawLine(ink, Offset(w / 2, w * 0.85f), Offset(w / 2, w * 0.15f), ws, StrokeCap.Round)
-                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.18f, w * 0.47f), ws, StrokeCap.Round)
-                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.82f, w * 0.47f), ws, StrokeCap.Round)
+                val w = size.width; val sw = w * 0.13f
+                drawLine(ink, Offset(w / 2, w * 0.85f), Offset(w / 2, w * 0.15f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.18f, w * 0.47f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.82f, w * 0.47f), sw, StrokeCap.Round)
             }
         }
     }
@@ -643,11 +703,25 @@ private fun PendingConfirmationBanner(
                         Modifier
                             .background(cs.surfaceContainerLow, RectangleShape)
                             .border(1.dp, cs.outline, RectangleShape)
-                            .clickkable(role = SemRole.Button) { onAnswer(req.id, false) }
+                            .clickable(role = SemRole.Button) { onAnswer(req.id, false) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) { Text("Deny", style = MaterialTheme.typography.labelLarge, color = cs.onSurface) }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SavePromptChip(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .background(cs.surfaceContainerLow, RectangleShape)
+            .border(1.dp, cs.outline, RectangleShape)
+            .clickable(role = SemRole.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text("Save", style = MaterialTheme.typography.labelSmall, color = cs.primary)
     }
 }

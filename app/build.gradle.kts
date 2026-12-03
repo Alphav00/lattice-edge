@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "dev.lattice.edge"
-    // Minor-API form (AGP 8.13+): AndroidX Compose 1.13 requiers compiling against 37.1 or later.
+    // Minor-API form (AGP 8.13+): AndroidX Compose 1.13 requires compiling against 37.1 or later.
     // DSL: https://developer.android.com/about/versions/16/qpr2/setup-sdk
     compileSdk {
         version = release(37) {
@@ -26,7 +26,7 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
             ?: providers.gradleProperty("LATTICE_VERSION_CODE").orNull?.toIntOrNull()
             ?: 1
-        versionName = "0.1.0"
+        versionName = "1.0.3"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
