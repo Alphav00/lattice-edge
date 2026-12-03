@@ -37,8 +37,17 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.sha256
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import java.util.UUID
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -174,6 +183,545 @@ fun ChatContent(
     initialCopied: Boolean = false,
     prefillInput: String? = null,
     onConsumedPrefill: () -> Unit = {},
-    onSaveToLibrary: (title: String, body: String, tags: String) -> Unit = { _, _, _ -> },
 ) {
-    val scope/ready
+    var input by rememberSaveable { mutableStateOf(initialInput) }
+    LaunchedEffect(prefillInput) {
+        if (!prefillInput.isNullOrBlank()) {
+            input = prefillInput
+            onConsumedPrefill()
+        }
+    }
+    var overlay by remember { mutableStateOf(initialOverlay) }
+    var copied by remember { mutableStateOf(initialCopied) }
+    var savePromptDraft by remember { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val copy: (String) -> Unit = { t ->
+        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+        if (cm != null) {
+            val clip = android.content.ClipData.newPlainText("Lattice Edge", t)
+            // Private-mode text is marked sensitive so the system clipboard preview hides it.
+            // ClipDescription.EXTRA_IS_SENSITIVE is API 33+; the same key is a no-op on 31-32.
+            if (privateMode) clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+            cm.setPrimaryClip(clip)
+        } else clipboard.setText(AnnotatedString(t))
+        copied = true
+    }
+    if (copied && !LocalInspectionMode.current) {
+        LaunchedEffect(Unit) { delay(1500); copied = false }
+    }
+    val fallback = sessions.effective()
+    val listState = rememberLazyListState()
+    val reduced = rememberReducedMotion()
+
+    LaunchedEffect(messages.size, streaming?.text?.length) {
+        val count = messages.size + if (streaming != null) 1 else 0
+        if (count > 0) {
+            if (reduced) listState.scrollToItem(count - 1) else listState.animateScrollToItem(count - 1)
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
+        SessionBar(
+            title = sessions.current?.title ?: "New chat",
+            open = overlay == ChatOverlay.SESSIONS,
+            onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
+            onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
+        )
+        // Control deck: route mode + privacy on one line, model and fallback under it.
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            PillSegments(
+                options = RouteMode.entries, selected = routeMode,
+                label = { it.name.lowercase().replaceFirstChar(Char::uppercase) },
+                onSelect = onRouteMode, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            PrivatePill(privateMode, onPrivate)
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ModelPicker(choice, models, onPick)
+            Spacer(Modifier.weight(1f))
+            FallbackPill(fallback, sessions.current?.let { it.fallbackEnabled != null } == true) {
+                overlay = if (overlay == ChatOverlay.FALLBACK) ChatOverlay.NONE else ChatOverlay.FALLBACK
+            }
+        }
+
+        if (overlay == ChatOverlay.SESSIONS) {
+            SessionsPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
+        } else if (overlay == ChatOverlay.FALLBACK) {
+            ChatFallbackPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
+        } else if (messages.isEmpty() && streaming == null) {
+            ChatEmptyState(
+                privateMode = privateMode,
+                onSuggestion = { input = it },
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(messages, key = { it.id }) { Message(it, copy, onSavePrompt = { txt -> savePromptDraft = txt }) }
+                streaming?.let { s ->
+                    item(key = "streaming") {
+                        AssistantBlock(
+                            text = s.text, engine = s.engine, fallbackFrom = s.fallbackFrom,
+                            failed = false, live = true, toolNote = s.toolNote,
+                            reasoning = s.reasoning.takeIf { it.isNotBlank() },
+                            toolCalls = s.toolCalls,
+                            switchReason = s.switchReason, onCopy = null,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (queuedConfirmations.isNotEmpty()) {
+            PendingConfirmationBanner(
+                requests = queuedConfirmations,
+                onAnswer = onAnswerConfirmation,
+            )
+        }
+        Composer(
+            value = input,
+            onValueChange = { input = it },
+            canSend = input.isNotBlank() && streaming == null,
+            onSend = { val t = input.trim(); input = ""; onSend(t) },
+        )
+    }
+    CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    savePromptDraft?.let { body ->
+        SavePromptDialog(
+            initialBody = body,
+            onDismiss = { savePromptDraft = null },
+            onSave = { title, savedBody, tags ->
+                onSaveToLibrary(title, savedBody, tags)
+                savePromptDraft = null
+            },
+        )
+    }
+    }
+}
+
+/** Private toggle as a pill: emerald (on-device) when on. */
+@Composable
+private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val ink = if (on) Halo.EMERALD.ink() else cs.onSurfaceVariant
+    Row(
+        Modifier
+            .heightIn(min = 46.dp)
+            .pressFeedback(interaction)
+            .then(if (on) Modifier.halo(Halo.EMERALD, RectangleShape) else Modifier)
+            .clip(RectangleShape)
+            .background(if (on) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
+            .border(1.dp, if (on) ink else cs.outlineVariant, RectangleShape)
+            .bevel()
+            .clickable(interaction, null, role = SemRole.Switch) { onChange(!on) }
+            .semantics { contentDescription = if (on) "Private on" else "Private off" }
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LockGlyph(ink, closed = on)
+        Spacer(Modifier.width(7.dp))
+        Text("Private", style = MaterialTheme.typography.labelLarge, color = ink)
+    }
+}
+
+@Composable
+private fun LockGlyph(color: androidx.compose.ui.graphics.Color, closed: Boolean) {
+    Canvas(Modifier.size(12.dp, 14.dp)) {
+        val w = size.width; val h = size.height; val s = w * 0.16f
+        drawRoundRect(color, topLeft = Offset(0f, h * 0.45f), size = androidx.compose.ui.geometry.Size(w, h * 0.55f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f))
+        val right = if (closed) w * 0.8f else w * 1.05f
+        drawLine(color, Offset(w * 0.2f, h * 0.48f), Offset(w * 0.2f, h * 0.25f), s, StrokeCap.Round)
+        drawArc(color, 180f, 180f, false, topLeft = Offset(w * 0.2f, h * 0.02f),
+            size = androidx.compose.ui.geometry.Size(w * 0.6f, h * 0.46f), style = androidx.compose.ui.graphics.drawscope.Stroke(s))
+        drawLine(color, Offset(w * 0.8f, h * 0.25f), Offset(right, if (closed) h * 0.48f else h * 0.3f), s, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (ModelChoice) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    val (engine, label) = when (choice) {
+        ModelChoice.Auto -> null to "Auto"
+        is ModelChoice.Local -> choice.engine to choice.engine.label
+        is ModelChoice.Remote -> EngineId.OWUI to (models.firstOrNull { it.id == choice.modelId }?.name ?: choice.modelId)
+    }
+    Box {
+        Row(
+            Modifier
+                .heightIn(min = 36.dp)
+                .widthIn(max = 220.dp)
+                .clip(RectangleShape)
+                .clickable(role = SemRole.DropdownList) { open = true }
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val halo = when (engine) { null -> Halo.AMBER; EngineId.OWUI -> Halo.CYAN; else -> Halo.EMERALD }
+            EngineSigil(engine, halo.ink(), 9.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Model ", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(6.dp))
+            val chev = cs.onSurfaceVariant
+            Canvas(Modifier.size(10.dp, 6.dp)) {
+                drawLine(chev, Offset(0f, 0f), Offset(size.width / 2, size.height), 3f, StrokeCap.Round)
+                drawLine(chev, Offset(size.width / 2, size.height), Offset(size.width, 0f), 3f, StrokeCap.Round)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Auto (router decides)") }, onClick = { open = false; onPick(ModelChoice.Auto) })
+            listOf(EngineId.NANO, EngineId.GEMMA).forEach { e ->
+                DropdownMenuItem(
+                    leadingIcon = { EngineSigil(e, Halo.EMERALD.ink(), 9.dp) },
+                    text = { Text("${e.label} (on-device)") }, onClick = { open = false; onPick(ModelChoice.Local(e)) },
+                )
+            }
+            if (models.isEmpty()) {
+                DropdownMenuItem(text = { Text("No OWUI models (check Settings)") }, onClick = { open = false }, enabled = false)
+            }
+            models.forEach { m ->
+                DropdownMenuItem(
+                    leadingIcon = { EngineSigil(EngineId.OWUI, Halo.CYAN.ink(), 9.dp) },
+                    text = {
+                        Column(Modifier.widthIn(max = 300.dp)) {
+                            Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (m.name != m.id) {
+                                Text(m.id, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    },
+                    onClick = { open = false; onPick(ModelChoice.Remote(m.id)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Message(m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null) {
+    if (m.role == Role.USER.name) {
+        UserBubble(m.content, onCopy, onSavePrompt)
+    } else {
+        val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
+        val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
+        val toolCalls = remember(m.toolCallsJson) {
+            m.toolCallsJson?.let { raw ->
+                runCatching { Json.decodeFromString<List<ToolCallRecord>>(raw) }.getOrNull()
+            }.orEmpty()
+        }
+        AssistantBlock(
+            text = m.content, engine = engine, fallbackFrom = from,
+            failed = m.isError, live = false,
+            reasoning = m.reasoning, toolCalls = toolCalls,
+            switchReason = switchReasonOf(m.routeReason), onCopy = onCopy, onSavePrompt = onSavePrompt,
+        )
+    }
+}
+
+@Composable
+private fun UserBubble(text: String, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        if (onSavePrompt != null && text.isNotBlank()) {
+            SavePromptChip { onSavePrompt(text) }
+            Spacer(Modifier.width(4.dp))
+        }
+        CopyButton { onCopy(text) }
+        Spacer(Modifier.width(4.dp))
+        SelectionContainer(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clip(RectangleShape)
+                .background(cs.primaryContainer)
+                .bevel()
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                color = cs.onPrimaryContainer,
+            )
+        }
+    }
+}
+
+/**
+ * Assistant reply: a raised slab with the route badge riding its top edge, so every answer says
+ * which engine produced it before you read it.
+ */
+@Composable
+private fun AssistantBlock(
+    text: String, engine: EngineId?, fallbackFrom: EngineId?, failed: Boolean, live: Boolean,
+    toolNote: String? = null, reasoning: String? = null, toolCalls: List<ToolCallRecord> = emptyList(),
+    switchReason: String? = null, onCopy: ((String) -> Unit)?, onSavePrompt: ((String) -> Unit)? = null,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
+            Spacer(Modifier.weight(1f))
+            if (onSavePrompt != null && text.isNotBlank()) {
+                SavePromptChip { onSavePrompt(text) }
+                Spacer(Modifier.width(4.dp))
+            }
+            if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
+        }
+        switchReason?.let {
+            Text(
+                "Switched because $it",
+                style = MaterialTheme.typography.bodySmall, color = Halo.AMBER.ink(),
+                modifier = Modifier.padding(start = 14.dp, top = 4.dp),
+            )
+        }
+        Column(
+            Modifier
+                .padding(top = 6.dp)
+                .then(if (onCopy != null && text.isNotEmpty()) Modifier.combinedClickable(onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {}) else Modifier)
+                .clip(RectangleShape)
+                .background(if (failed) cs.errorContainer else if (LocalExtendedColors.current.dark) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
+                .bevel()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            if (!reasoning.isNullOrBlank() || toolCalls.isNotEmpty()) {
+                ReasoningAndToolsCard(reasoning = reasoning, toolCalls = toolCalls, live = live)
+            } else {
+                toolNote?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                }
+            }
+            SelectionContainer {
+                Text(
+                    text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                    color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
+                )
+            }
+        }
+    }
+}
+
+/** Empty chat: explains the three engines as the actual routing map, then offers starters. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChatEmptyState(privateMode: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
+        Text("Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
+        Text(
+            "Each reply is tagged with the engine that wrote it.",
+            style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp, bottom = 22.dp),
+        )
+        RouteLine(EngineId.NANO, "Short questions", "On this phone", enabled = true)
+        RouteLine(EngineId.GEMMA, "Timers, links, notes", "On this phone", enabled = true)
+        RouteLine(EngineId.OWUI, "Long chats, cloud models", if (privateMode) "Off while Private is on" else "Your home server", enabled = !privateMode, last = true)
+        Spacer(Modifier.padding(top = 22.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Set a 10 minute timer", "Remember my locker is 214", "Explain this error").forEach { s ->
+                Text(
+                    s,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.onSurface,
+                    modifier = Modifier
+                        .clip(RectangleShape)
+                        .background(cs.surfaceContainerHigh)
+                        .bevel()
+                        .clickable(role = SemRole.Button) { onSuggestion(s) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+/** One stop on the route map: sigil on a vertical rail, task on the left, where it runs on the right. */
+@Composable
+private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Boolean, last: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
+    val halo = if (engine.local) Halo.EMERALD else Halo.CYAN
+    Row(Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f), verticalAlignment = Alignment.Top) {
+        Column(Modifier.width(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.padding(top = 5.dp)) { EngineSigil(engine, halo.ink(), 12.dp) }
+            if (!last) Box(Modifier.padding(vertical = 4.dp).width(2.dp).heightIn(min = 30.dp).background(cs.outlineVariant))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f).padding(bottom = if (last) 0.dp else 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(engine.label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Spacer(Modifier.width(8.dp))
+                Text(where, style = MaterialTheme.typography.labelSmall, color = halo.ink())
+            }
+            Text(task, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+/** Pill composer with a round send key, like the keyboard mockups' enter key. */
+@Composable
+private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
+            .clip(RectangleShape)
+            .background(cs.surfaceContainerHigh)
+            .border(1.dp, cs.outlineVariant, RectangleShape)
+            .bevel()
+            .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            if (value.isEmpty()) Text("Message", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+            BasicTextField(
+                value, onValueChange,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                cursorBrush = SolidColor(cs.primary),
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        val interaction = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .size(48.dp)
+                .pressFeedback(interaction)
+                .then(if (canSend) Modifier.halo(Halo.CYAN, RectangleShape) else Modifier)
+                .clip(RectangleShape)
+                .background(if (canSend) cs.primary else cs.surfaceContainerHighest)
+                .bevel(glossy = canSend)
+                .clickable(interaction, null, enabled = canSend, role = SemRole.Button, onClick = onSend)
+                .semantics { contentDescription = "Send" },
+            contentAlignment = Alignment.Center,
+        ) {
+            val ink = if (canSend) cs.onPrimary else cs.outline
+            Canvas(Modifier.size(18.dp)) {
+                val w = size.width; val sw = w * 0.13f
+                drawLine(ink, Offset(w / 2, w * 0.85f), Offset(w / 2, w * 0.15f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.18f, w * 0.47f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.82f, w * 0.47f), sw, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReasoningAndToolsCard(
+    reasoning: String?,
+    toolCalls: List<ToolCallRecord>,
+    live: Boolean,
+) {
+    val cs = MaterialTheme.colorScheme
+    var expanded by rememberSaveable(live) { mutableStateOf(live) }
+    val header = buildList {
+        if (!reasoning.isNullOrBlank()) add("Reasoning (${reasoning.length} chars)")
+        if (toolCalls.isNotEmpty()) add("Tools (${toolCalls.size})")
+    }.joinToString(" • ")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .background(cs.surfaceContainerLow, RectangleShape)
+            .border(1.dp, cs.outline, RectangleShape)
+            .clickable { expanded = !expanded }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(header, style = CodeStyle, color = cs.primary, modifier = Modifier.weight(1f))
+            Text(if (expanded) "Hide" else "Show", style = CodeStyle, color = cs.onSurfaceVariant)
+        }
+        if (expanded) {
+            if (!reasoning.isNullOrBlank()) {
+                Text(
+                    reasoning.trim(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            toolCalls.forEach { tc ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .background(cs.surfaceContainerLowest, RectangleShape)
+                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                        .padding(8.dp),
+                ) {
+                    Text("CALL ${tc.name}", style = CodeStyle, color = cs.tertiary)
+                    if (tc.arguments.isNotBlank() && tc.arguments != "{}") {
+                        Text(tc.arguments, style = CodeStyle, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    tc.result?.let { out ->
+                        Text("RESULT: $out", style = CodeStyle, color = cs.onSurface, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingConfirmationBanner(
+    requests: List<ConfirmationBroker.Request>,
+    onAnswer: (Long, Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(cs.surfaceContainerHigh, RectangleShape)
+            .border(1.dp, cs.primary, RectangleShape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        requests.forEach { req ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("APPROVAL REQUIRED: ${req.tool}", style = CodeStyle, color = cs.primary)
+                Text(req.summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier
+                            .background(cs.primary, RectangleShape)
+                            .clickable(role = SemRole.Button) { onAnswer(req.id, true) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) { Text("Allow", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary) }
+                    Box(
+                        Modifier
+                            .background(cs.surfaceContainerLow, RectangleShape)
+                            .border(1.dp, cs.outline, RectangleShape)
+                            .clickable(role = SemRole.Button) { onAnswer(req.id, false) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) { Text("Deny", style = MaterialTheme.typography.labelLarge, color = cs.onSurface) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavePromptChip(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .background(cs.surfaceContainerLow, RectangleShape)
+            .border(1.dp, cs.outline, RectangleShape)
+            .clickable(role = SemRole.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text("Save", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+    }
+}

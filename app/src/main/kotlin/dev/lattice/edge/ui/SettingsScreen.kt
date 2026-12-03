@@ -2,6 +2,7 @@ package dev.lattice.edge.ui
 
 import android.content.Intent
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
@@ -13,8 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -250,7 +251,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
 @Composable
 private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
-    val sysPrompt by remember(ui.settings.systemPrompt) { mutableStateOf(ui.settings.systemPrompt) }
+    var sysPrompt by remember(ui.settings.systemPrompt) { mutableStateOf(ui.settings.systemPrompt) }
     var agents by remember(ui.settings.agentsMd) { mutableStateOf(ui.settings.agentsMd) }
     Panel {
         Text("System Prompt & AGENTS.md", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
