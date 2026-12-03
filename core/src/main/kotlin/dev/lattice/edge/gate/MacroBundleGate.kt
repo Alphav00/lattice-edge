@@ -434,9 +434,15 @@ object MacroBundleValidator {
                 slotIndex = s.slotIndex
             )
         }
-        return strictJson.encodeToString(
+        val encoded = strictJson.encodeToString(
             CanonicalUnsignedBundle.serializer(),
             CanonicalUnsignedBundle(bundleVersion = version, keyId = keyId, macros = canonicalSlots)
         )
+        // Python json.dumps defaults to ensure_ascii=True: every non-ASCII UTF-16 unit becomes \uXXXX (lowercase hex).
+        return buildString(encoded.length) {
+            for (c in encoded) {
+                if (c.code > 0x7F) append("\\u").append(c.code.toString(16).padStart(4, '0')) else append(c)
+            }
+        }
     }
 }
