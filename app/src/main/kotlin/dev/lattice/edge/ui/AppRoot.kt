@@ -28,8 +28,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.sha256
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.util.UUID
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,17 +51,34 @@ import dev.lattice.edge.ui.theme.SpringBounce
 import dev.lattice.edge.ui.theme.bevel
 import dev.lattice.edge.ui.theme.pressFeedback
 
-private val tabs = listOf("Chat", "Settings", "Status")
+private val tabs = listOf("Chat", "Prompts", "Settings", "Status")
 
 @Composable
-fun AppRoot(graph: AppGraph) {
+fun AppRoot(
+    graph: AppGraph,
+    incomingSavePromptText: String? = null,
+    onConsumeIncomingSavePrompt: () -> Unit = {},
+) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     AppFrame(tab, { tab = it }) {
         when (tab) {
-            0 -> ChatScreen(graph)
-            1 -> SettingsScreen(graph)
+            0 -> ChatScreen(
+                graph = graph,
+                prefillInput = prefillPrompt,
+                onConsumedPrefill = { prefillPrompt = null },
+            )
+            1 -> PromptLibraryScreen(
+                graph = graph,
+                onUsePrompt = { prompt ->
+                    prefillPrompt = prompt.body
+                    tab = 0
+                },
+            )
+            2 -> SettingsScreen(graph)
             else -> StatusScreen(graph)
         }
     }
@@ -69,6 +92,33 @@ fun AppRoot(graph: AppGraph) {
             text = { Text(req.summary) },
             confirmButton = { TextButton(onClick = { graph.broker.answer(req.id, true) }) { Text("Allow") } },
             dismissButton = { TextButton(onClick = { graph.broker.answer(req.id, false) }) { Text("Deny") } },
+        )
+    }
+
+    // Incoming PROCESS_TEXT / SEND intent -> save directly to shared ImeDatabase Prompt Library.
+    incomingSavePromptText?.let { textToSave ->
+        SavePromptDialog(
+            initialBody = textToSave,
+            onDismiss = onConsumeIncomingSavePrompt,
+            onSave = { title, body, tags ->
+                val now = System.currentTimeMillis()
+                scope.launch(Dispatchers.IO) {
+                    graph.imeDb.dao().upsertPrompt(
+                        SavedPromptEntity(
+                            id = UUID.randomUUID().toString(),
+                            title = title,
+                            body = body,
+                            tags = tags,
+                            allowCloud = false,
+                            createdAt = now,
+                            updatedAt = now,
+                            sourceHash = sha256(body),
+                        ),
+                    )
+                }
+                onConsumeIncomingSavePrompt()
+                tab = 1
+            },
         )
     }
 }
