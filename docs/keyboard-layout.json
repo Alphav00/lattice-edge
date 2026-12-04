@@ -13,12 +13,11 @@
       "id": "PROMPT_LIBRARY_DRAWER",
       "rank": 1,
       "title": "Prompt Library Drawer",
-      "surface_mode": "EXPANDED_DRAWER_WITH_MINI_QWERTY",
-      "qwerty_behavior": "DOCKED_MINI_ROW",
+      "surface_mode": "EXPANDED_DRAWER_FULL_DECK",
+      "qwerty_behavior": "REPLACED_MATCHED_HEIGHT",
       "focus_model": "NON_FOCUSABLE_DRAWER_INPUT",
       "primary_controls": [
-        "Read-Only Search",
-        "Category Chips",
+        "Tag Filter Chips",
         "+ Custom",
         "Prompt Cards"
       ],
@@ -40,7 +39,7 @@
       "primary_controls": [
         "Live Prompt Preview",
         "Token Counter",
-        "12 Macro Tiles"
+        "12 Macro Tiles (;dec..;thk)"
       ],
       "actions": [
         "Run",
@@ -51,8 +50,8 @@
       "id": "INLINE_WRITING_DIFF",
       "rank": 3,
       "title": "Inline Writing Diff",
-      "surface_mode": "DOCKED_ABOVE_QWERTY",
-      "qwerty_behavior": "VISIBLE_BELOW_DIFF",
+      "surface_mode": "EXPANDED_DRAWER_FULL_DECK",
+      "qwerty_behavior": "REPLACED_MATCHED_HEIGHT",
       "focus_model": "SOURCE_RANGE_LOCKED",
       "primary_controls": [
         "Engine Badge",
