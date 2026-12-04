@@ -178,7 +178,7 @@ class OwuiEngine(
         }
         val toolJson = tools.takeIf { it.isNotEmpty() && toolRunner != null && sendPhoneToolsToOwui() }?.map { it.toOpenAiTool() }
 
-        repeat(MAX_TOOL_ROUNDS + 1) {
+        repeat(MAX_TOOL_ROUNDS + 1) { round ->
             val body = json.encodeToString(WireRequest.serializer(), WireRequest(cfg.model, messages, true, toolJson))
             val call = client.newCall(
                 request(cfg, "/api/chat/completions")
@@ -262,6 +262,8 @@ class OwuiEngine(
             if (calls.isEmpty() || toolRunner == null) {
                 emit(ChatEvent.Done); return@flow
             }
+            // Last allowed request: no request is left to send these tools' results, so don't run them.
+            if (round == MAX_TOOL_ROUNDS) return@repeat
             val wireCalls = calls.values.mapIndexed { i, c ->
                 WireToolCall(c.id.ifBlank { "call_$i" }, function = WireFunction(c.name, c.args.toString().ifBlank { "{}" }))
             }
