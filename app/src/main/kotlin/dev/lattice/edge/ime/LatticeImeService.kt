@@ -33,7 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-/** System-wide keyboard (docs/KEYBOARD_SPEC.md). */
+/** System-wide 12-key macro & refine IME (docs/KEYBOARD_SPEC.md). */
 class LatticeImeService : InputMethodService() {
     private val owner = ImeLifecycleOwner()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -53,7 +53,7 @@ class LatticeImeService : InputMethodService() {
             }
         }
         val port = FieldPortImpl({ currentInputConnection }, { FieldPortImpl.identity(currentInputEditorInfo) })
-        controller = ImeController(this, graph, scope, port, KeyWriter({ currentInputConnection }))
+        controller = ImeController(this, graph, scope, port, KeyWriter { currentInputConnection })
     }
 
     override fun onCreateInputView(): View {
@@ -167,10 +167,11 @@ class LatticeImeService : InputMethodService() {
     private var useBufferNext = false
 
     private val actions = object : KeyboardActions {
-        override fun onChar(c: String) = controller.keys.char(c)
-        override fun onBackspace() = controller.keys.backspace()
-        override fun onEnter() = controller.keys.enter(currentInputEditorInfo)
-        override fun onSwitchIme() { switchToNextInputMethod(false) }
+        override fun onSwitchIme() {
+            if (!switchToPreviousInputMethod()) {
+                switchToNextInputMethod(false)
+            }
+        }
         override val showSwitchKey get() = shouldOfferSwitchingToNextInputMethod()
         override fun onRefine(a: RefineAction) {
             touchIdle()
