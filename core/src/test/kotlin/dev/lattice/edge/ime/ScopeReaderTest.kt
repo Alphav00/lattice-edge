@@ -104,6 +104,12 @@ class ScopeReaderTest {
         val r = ScopeReader.resolve(null, "Hello world. Foo bar", " baz.", 100, 2, 2, ed)
         assertEquals(ScopeReader.Result.Refused("Can't locate text in this field"), r)
     }
+    @Test fun stale_cursor_offset_with_non_negative_start_refuses_not_shifts() {
+        // selStart lags the real cursor by 5, but the sentence start still maps to a non-negative offset (4):
+        // without the check this was Ok with the range shifted 5 chars left of the real sentence.
+        val r = ScopeReader.resolve(null, "One two. Three fo", "ur five. Six.", 100, 12, 12, ed)
+        assertEquals(ScopeReader.Result.Refused("Can't locate text in this field"), r)
+    }
     @Test fun stale_selection_offset_in_sentence_scope_refuses_not_throws() {
         val r = ScopeReader.resolve("am", "Hi there. I ", " here now.", 100, 0, 2, ed, sentenceOnly = true)
         assertEquals(ScopeReader.Result.Refused("Can't locate text in this field"), r)
