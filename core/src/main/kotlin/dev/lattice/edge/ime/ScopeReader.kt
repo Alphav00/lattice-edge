@@ -27,6 +27,8 @@ object ScopeReader {
         if (selStart != selEnd && (selected == null || selected.length != selEnd - selStart)) return Result.Refused("Can't read this field")
         if (selStart != selEnd && !sentenceOnly) return Result.Ok(SourceRange(selStart, selEnd, selected!!, editor))
         if (before == null || after == null) return Result.Refused("Can't read this field")
+        // More text before the selection than its start offset allows: the offset is stale (it lags the cursor).
+        if (before.length > selStart) return Result.Refused("Can't locate text in this field")
         // The selected text sits between the two reads; without it the sentence would have a hole.
         val mid = if (selStart != selEnd) selected!! else ""
         val text = before + mid + after

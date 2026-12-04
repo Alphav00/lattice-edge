@@ -98,6 +98,16 @@ class ScopeReaderTest {
         val r = ScopeReader.resolve(".", field.substring(0, dot), field.substring(dot + 1), 2000, dot, dot + 1, ed, sentenceOnly = true)
         assertEquals("I am here now.", (r as ScopeReader.Result.Ok).range.text)
     }
+    @Test fun stale_cursor_offset_refuses_not_throws() {
+        // selStart lags the real cursor (pill tapped before onUpdateSelection): the before-read holds more
+        // chars than can sit before offset 2, so the offsets can't be trusted.
+        val r = ScopeReader.resolve(null, "Hello world. Foo bar", " baz.", 100, 2, 2, ed)
+        assertEquals(ScopeReader.Result.Refused("Can't locate text in this field"), r)
+    }
+    @Test fun stale_selection_offset_in_sentence_scope_refuses_not_throws() {
+        val r = ScopeReader.resolve("am", "Hi there. I ", " here now.", 100, 0, 2, ed, sentenceOnly = true)
+        assertEquals(ScopeReader.Result.Refused("Can't locate text in this field"), r)
+    }
     @Test fun unknown_offset_in_either_order_refused() {
         assertTrue(ScopeReader.resolve("x", "a", "b", 10, 5, -1, ed) is ScopeReader.Result.Refused)
         assertTrue(ScopeReader.resolve("x", "a", "b", 10, -1, 5, ed) is ScopeReader.Result.Refused)
