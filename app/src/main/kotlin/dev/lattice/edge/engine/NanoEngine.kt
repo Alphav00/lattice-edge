@@ -64,9 +64,23 @@ class NanoEngine(private val policy: NanoPolicy = NanoPolicy()) : ChatEngine {
         check(ToolBinding.forNano(tools).bound.isEmpty()) { "Nano adapter has no tool-calling path" }
         val request = generateContentRequest(TextPart(buildPrompt(history))) {}
         val chunks = StreamChunkNormalizer()
-        model.generateContentStream(request).collect { resp ->
-            val delta = chunks.next(resp.candidates.firstOrNull()?.text.orEmpty())
-            if (delta.isNotEmpty()) emit(ChatEvent.Token(delta))
+        var emitting = false
+        try {
+            model.generateContentStream(request).collect { resp ->
+                val delta = chunks.next(resp.candidates.firstOrNull()?.text.orEmpty())
+                if (delta.isNotEmpty()) {
+                    emitting = true
+                    emit(ChatEvent.Token(delta))
+                    emitting = false
+                }
+            }
+        } catch (e: Throwable) {
+            // Upstream failure: emit held text before the error. Skipped for cancellation and for
+            // failures raised by a downstream emit, where emitting again is not allowed.
+            if (e !is CancellationException && !emitting) {
+                chunks.finish().takeIf { it.isNotEmpty() }?.let { emit(ChatEvent.Token(it)) }
+            }
+            throw e
         }
         chunks.finish().takeIf { it.isNotEmpty() }?.let { emit(ChatEvent.Token(it)) }
         emit(ChatEvent.Done)

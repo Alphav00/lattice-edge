@@ -3,30 +3,29 @@ package dev.lattice.edge.engine
 /**
  * Turns a text stream whose chunks are either deltas ("Hel", "lo") or cumulative snapshots
  * ("Hel", "Hello") into deltas. Use one instance per stream: pass each chunk to [next], emit what
- * it returns, and emit what [finish] returns when the stream ends.
+ * it returns, and emit what [finish] returns when the stream ends (or fails).
  *
  * Deltas are the default, because the ML Kit Prompt API sample appends every chunk
  * (`fullResponse += newChunkReceived`). The stream counts as cumulative only on strong evidence.
  *
- * Rules (S is the latest snapshot, N the next non-empty chunk; empty chunks change nothing):
- * - The first chunk is emitted whole.
- * - Until the mode is known, a chunk that extends S (starts with S and is longer) or repeats S is
- *   held back, not emitted. The second extension in one run of held chunks switches to
- *   [Mode.CUMULATIVE] and emits only the text past what was already emitted.
- * - A chunk that "revises" S (at least as long as S, shares a non-empty prefix with it, but does
- *   not extend it) after at least one held extension also switches to CUMULATIVE: the held
- *   extension's new text is emitted, and the revision becomes the new snapshot without
- *   being emitted, because emitted text cannot be taken back.
- * - Any other chunk switches to [Mode.DELTA] for good: the held chunks are emitted whole, then N.
- *   [finish] emits held chunks the same way when the stream ends undecided.
- * - In CUMULATIVE mode, an extension emits its new suffix. A repeat or a stale (shorter) snapshot
- *   emits nothing, and a revision becomes the new snapshot and emits nothing. Anything else is new
- *   text: the mode switches to DELTA for good and the chunk is emitted whole.
- * - Text is never emitted twice under the reading that is chosen.
+ * Rules (S is the latest snapshot; empty chunks change nothing):
+ * - The first chunk is emitted whole and becomes S.
+ * - Until the mode is known, a chunk that extends S (starts with all of S and is longer) or repeats
+ *   S is held back, not emitted. Two chunks in a row that each extend S switch to
+ *   [Mode.CUMULATIVE] (a repeat in between restarts the count); the second one emits only the
+ *   text past what was already emitted, and the held chunks, earlier snapshots, are dropped.
+ * - Any other chunk switches to [Mode.DELTA] for good: the held chunks are emitted whole, then the
+ *   chunk. [finish] emits held chunks the same way when the stream ends undecided.
+ * - In CUMULATIVE mode a chunk that extends S emits its new suffix. Any other chunk (a repeat, a
+ *   shorter or rewritten snapshot, or plain new text) switches to DELTA for good and is emitted
+ *   whole, so no chunk is ever silently dropped.
  *
- * Ambiguity that the text cannot resolve: a delta stream whose chunks each start with the whole
- * reply so far ("a", "ab", "abc") reads as cumulative; a cumulative stream that ends after one
- * extension ("Hel", "Hello") reads as deltas.
+ * Ambiguity that the text cannot resolve:
+ * - A delta stream whose chunks each start with the whole reply so far ("a", "ab", "abc") reads as
+ *   cumulative.
+ * - A cumulative stream that ends after one extension ("Hel", "Hello") reads as deltas.
+ * - A cumulative stream that repeats or rewrites its snapshot reads as deltas from that chunk on,
+ *   which shows text twice instead of losing it.
  */
 class StreamChunkNormalizer {
     enum class Mode { UNKNOWN, DELTA, CUMULATIVE }
@@ -71,25 +70,20 @@ class StreamChunkNormalizer {
         return when {
             chunk == snapshot -> {
                 held += chunk
+                extensions = 0
                 ""
             }
             extends(snapshot, chunk) -> {
                 extensions++
+                snapshot = chunk
                 if (extensions >= 2) {
-                    becomeCumulative()
-                    snapshot = chunk
+                    mode = Mode.CUMULATIVE
+                    held.clear()
                     chunk.substring(text.length)
                 } else {
                     held += chunk
-                    snapshot = chunk
                     ""
                 }
-            }
-            extensions >= 1 && revises(snapshot, chunk) -> {
-                becomeCumulative()
-                val out = snapshot.substring(text.length)
-                snapshot = chunk
-                out
             }
             else -> {
                 mode = Mode.DELTA
@@ -100,23 +94,13 @@ class StreamChunkNormalizer {
         }
     }
 
-    private fun becomeCumulative() {
-        mode = Mode.CUMULATIVE
-        held.clear()
-    }
-
-    private fun cumulative(chunk: String): String = when {
-        extends(snapshot, chunk) -> chunk.substring(snapshot.length).also { snapshot = chunk }
-        snapshot.startsWith(chunk) -> ""
-        revises(snapshot, chunk) -> "".also { snapshot = chunk }
-        else -> {
+    private fun cumulative(chunk: String): String =
+        if (extends(snapshot, chunk)) {
+            chunk.substring(snapshot.length).also { snapshot = chunk }
+        } else {
             mode = Mode.DELTA
             chunk
         }
-    }
 
     private fun extends(prev: String, next: String) = next.length > prev.length && next.startsWith(prev)
-
-    private fun revises(prev: String, next: String) =
-        next.length >= prev.length && next != prev && prev.commonPrefixWith(next).isNotEmpty()
 }
