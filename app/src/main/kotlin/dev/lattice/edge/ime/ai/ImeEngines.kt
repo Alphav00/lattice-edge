@@ -41,7 +41,12 @@ class ImeEngines(graph: AppGraph) {
     val nano = SessionNano(graph.nano)
     val gemma = graph.gemma
     val router = Router(
-        engines = mapOf(EngineId.NANO to nano, EngineId.GEMMA to graph.gemma, EngineId.OWUI to graph.owui),
+        engines = mapOf(
+            EngineId.NANO to nano,
+            EngineId.GEMMA to graph.gemma,
+            EngineId.GGUF to graph.gguf,
+            EngineId.OWUI to graph.owui,
+        ),
         network = graph.network,
         tools = emptyList(),
     )
