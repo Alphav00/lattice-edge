@@ -1,6 +1,5 @@
 package dev.lattice.edge.engine
 
-import android.content.Context
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -8,14 +7,15 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
-import com.google.ai.edge.litertlm.ToolSet
-import com.google.ai.edge.litertlm.tool
-import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.tools.GemmaToolSet
+import dev.lattice.edge.tools.ToolBinding
+import dev.lattice.edge.tools.ToolDispatch
+import dev.lattice.edge.tools.ToolRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,17 +34,26 @@ import dev.lattice.edge.data.Backend as BackendChoice
 
 /**
  * Gemma 4 E2B on LiteRT-LM. The .litertlm file is downloaded/imported at runtime into
- * app-specific storage ([modelFile]); it is never bundled. Tools are native LiteRT-LM tools
- * (automatic tool calling) backed by [toolSet].
+ * app-specific storage ([modelFile]); it is never bundled. Platform inputs arrive as a [Runtime]
+ * resolved by the caller. Tools are native LiteRT-LM tools (automatic tool calling): each call binds
+ * only the requested tools ([ToolBinding.forGemma]) and runs them through [toolRunner] via [ToolDispatch].
  */
 class GemmaEngine(
-    private val ctx: Context,
-    private val settings: SettingsRepository,
-    private val toolSet: ToolSet,
+    private val runtime: Runtime,
+    private val toolRunner: ToolRunner,
 ) : ChatEngine {
+    /** Paths and settings from the platform, so the engine holds no Context or SettingsRepository. */
+    class Runtime(
+        val modelFile: File,
+        val cacheDir: String,
+        val nativeLibraryDir: String,
+        /** Read each time the engine (re)loads, so a backend change in Settings takes effect. */
+        val backend: suspend () -> BackendChoice,
+    )
+
     override val id: EngineId = EngineId.GEMMA
 
-    val modelFile: File = File(ctx.filesDir, "models/gemma.litertlm")
+    val modelFile: File = runtime.modelFile
 
     private val lock = Mutex()
     private var engine: Engine? = null
@@ -99,7 +108,7 @@ class GemmaEngine(
 
     private suspend fun ensureEngine(): Engine {
         validateModelFile(modelFile)?.let { throw IllegalStateException(it) }
-        val wanted = settings.snapshot().backend
+        val wanted = runtime.backend()
         engine?.let {
             if (requestedBackend == wanted) return it
             runCatching { it.close() }
@@ -146,7 +155,7 @@ class GemmaEngine(
             EngineConfig(
                 modelPath = modelFile.absolutePath,
                 backend = backendFor(choice),
-                cacheDir = ctx.cacheDir.absolutePath,
+                cacheDir = runtime.cacheDir,
             ),
         )
         try {
@@ -161,12 +170,12 @@ class GemmaEngine(
     private fun backendFor(b: BackendChoice): Backend = when (b) {
         BackendChoice.CPU -> Backend.CPU()
         BackendChoice.GPU -> Backend.GPU()
-        BackendChoice.NPU -> Backend.NPU(nativeLibraryDir = ctx.applicationInfo.nativeLibraryDir)
+        BackendChoice.NPU -> Backend.NPU(nativeLibraryDir = runtime.nativeLibraryDir)
     }
 
-    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = channelFlow {
         val lastUserIdx = history.indexOfLast { it.role == Role.USER }
-        if (lastUserIdx < 0) { emit(ChatEvent.Error("Gemma: no user message")); return@flow }
+        if (lastUserIdx < 0) { send(ChatEvent.Error("Gemma: no user message")); return@channelFlow }
         val prior = history.subList(0, lastUserIdx).mapNotNull {
             when (it.role) {
                 Role.USER -> Message.user(it.content)
@@ -174,21 +183,25 @@ class GemmaEngine(
                 else -> null
             }
         }
+        val binding = ToolBinding.forGemma(tools)
+        // LiteRT-LM runs tool calls itself (automatic tool calling) and does not stream them back,
+        // so the dispatch reports each call and its result as ChatEvent.ToolCall / ToolResult.
+        val dispatch = ToolDispatch(binding, toolRunner, onEvent = { send(it) }, idPrefix = "gemma")
         lock.withLock {
             val eng = ensureEngine()
             val config = ConversationConfig(
-                systemInstruction = Contents.of(systemText(history, tools)),
+                systemInstruction = Contents.of(systemText(history, binding.bound)),
                 initialMessages = prior,
-                tools = if (tools.isEmpty()) emptyList() else listOf(tool(toolSet)),
+                tools = GemmaToolSet.providers(binding, dispatch),
             )
             eng.createConversation(config).use { conversation ->
                 conversation.sendMessageAsync(history[lastUserIdx].content).collect { msg ->
                     val text = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
-                    if (text.isNotEmpty()) emit(ChatEvent.Token(text))
+                    for (event in LocalStream.events(text, msg.channels)) send(event)
                 }
             }
         }
-        emit(ChatEvent.Done)
+        send(ChatEvent.Done)
     }.catch { e ->
         if (e is CancellationException) throw e
         emit(ChatEvent.Error("Gemma: ${friendlyError(e, engineBackend)}", e))

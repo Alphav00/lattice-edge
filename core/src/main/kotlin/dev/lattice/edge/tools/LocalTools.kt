@@ -11,9 +11,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * The single source of truth for the on-device tool set. Gemma sees the same tools through
- * `GemmaToolSet` (@Tool methods, names converted camelCase -> snake_case by LiteRT-LM);
- * Open WebUI sees them as OpenAI function schemas via [toOpenAiTool].
+ * The single source of truth for the on-device tool set. Gemma and Open WebUI both see them as
+ * OpenAI function schemas via [toOpenAiTool] (Gemma through `GemmaToolSet`, bound per call by
+ * [ToolBinding]).
  */
 object LocalTools {
     const val GET_TIME = "get_time"
