@@ -3,6 +3,7 @@ package dev.lattice.edge.tools
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ToolSpec
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Engine-to-tool binding shared by the on-device engines.
@@ -47,13 +48,15 @@ data class ToolBinding(
  * Runs the tools of one [ToolBinding] for one engine stream. Every call goes through [runner]
  * (in the app: AndroidToolRunner, which asks ConfirmationBroker before any side-effect tool) and is
  * reported to [onEvent] as a [ChatEvent.ToolCall] followed by its [ChatEvent.ToolResult] with the
- * same id. A call to a tool outside the binding is refused without reaching [runner].
+ * same id. A call to a tool outside the binding is refused without reaching [runner]. A call made
+ * after the stream stopped ([isActive] false) throws [CancellationException] and runs nothing.
  */
 class ToolDispatch(
     binding: ToolBinding,
     private val runner: ToolRunner,
     private val onEvent: suspend (ChatEvent) -> Unit,
     private val idPrefix: String = "call",
+    private val isActive: () -> Boolean = { true },
 ) {
     private val allowed = binding.names
     private val seq = AtomicInteger()
@@ -63,6 +66,7 @@ class ToolDispatch(
         val args = argumentsJson.ifBlank { "{}" }
         onEvent(ChatEvent.ToolCall(id, name, args))
         val result = if (name in allowed) {
+            if (!isActive()) throw CancellationException("Stream stopped; $name was not run")
             runner.run(name, args)
         } else {
             "Tool $name was not offered for this request. It was NOT run."

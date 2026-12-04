@@ -3,7 +3,9 @@ package dev.lattice.edge.engine
 // ML Kit GenAI Prompt API (Gemini Nano via AICore) is BETA. Every ML Kit symbol used by this
 // app is confined to THIS file. Signatures below were checked with `javap` against
 // com.google.mlkit:genai-prompt:1.0.0-beta5 / genai-common:1.0.0-beta5 on 2026-11-30.
-// StreamChunkNormalizer handles delta and cumulative chunks; on-device confirmation on a Pixel is still pending.
+// TODO(runtime-verify): confirm on a Pixel that generateContentStream() emits deltas, as the docs sample
+// assumes (`fullResponse += newChunkReceived`, https://developers.google.com/ml-kit/genai/prompt/android/get-started).
+// StreamChunkNormalizer reads chunks as deltas unless the stream shows strong evidence of cumulative text.
 
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
@@ -66,6 +68,7 @@ class NanoEngine(private val policy: NanoPolicy = NanoPolicy()) : ChatEngine {
             val delta = chunks.next(resp.candidates.firstOrNull()?.text.orEmpty())
             if (delta.isNotEmpty()) emit(ChatEvent.Token(delta))
         }
+        chunks.finish().takeIf { it.isNotEmpty() }?.let { emit(ChatEvent.Token(it)) }
         emit(ChatEvent.Done)
     }.catch { e ->
         if (e is CancellationException) throw e

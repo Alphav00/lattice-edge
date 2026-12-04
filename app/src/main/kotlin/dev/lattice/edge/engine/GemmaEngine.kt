@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -186,7 +187,9 @@ class GemmaEngine(
         val binding = ToolBinding.forGemma(tools)
         // LiteRT-LM runs tool calls itself (automatic tool calling) and does not stream them back,
         // so the dispatch reports each call and its result as ChatEvent.ToolCall / ToolResult.
-        val dispatch = ToolDispatch(binding, toolRunner, onEvent = { send(it) }, idPrefix = "gemma")
+        // The tool thread checks the stream job, so no tool starts after Stop.
+        val streamJob = coroutineContext.job
+        val dispatch = ToolDispatch(binding, toolRunner, onEvent = { send(it) }, idPrefix = "gemma", isActive = { streamJob.isActive })
         lock.withLock {
             val eng = ensureEngine()
             val config = ConversationConfig(

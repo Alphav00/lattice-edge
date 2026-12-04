@@ -47,7 +47,8 @@ class LocalEngineContractTest {
         assertTrue("Nano must normalize chunks", "StreamChunkNormalizer()" in nano)
         assertTrue("Nano must read its prompt inputs from NanoPolicy", "policy.defaultSystem" in nano && "policy.maxPromptChars" in nano)
         assertTrue("Nano must bind through ToolBinding", "ToolBinding.forNano(tools)" in nano)
-        assertFalse("runtime-verify marker must be resolved", "TODO(runtime-verify)" in nano)
+        assertTrue("Nano must flush held chunks at the end", "chunks.finish()" in nano)
+        assertTrue("the on-device check stays searchable", "TODO(runtime-verify)" in nano)
 
         assertTrue("Gemma must bind only requested tools", "ToolBinding.forGemma(tools)" in gemma)
         assertTrue("Gemma must run tools through ToolDispatch", "ToolDispatch(" in gemma)

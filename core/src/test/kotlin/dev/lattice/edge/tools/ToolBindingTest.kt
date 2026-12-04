@@ -3,8 +3,15 @@ package dev.lattice.edge.tools
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ToolSpec
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import kotlin.coroutines.cancellation.CancellationException
 import org.junit.Test
 
 class ToolBindingTest {
@@ -96,5 +103,34 @@ class ToolBindingTest {
                 else -> error("unexpected $it")
             }
         })
+    }
+
+    @Test fun dispatch_runs_nothing_once_the_stream_has_stopped() = runTest {
+        var ran = 0
+        var active = true
+        val dispatch = ToolDispatch(ToolBinding.forGemma(LocalTools.specs), { _, _ -> ran++; "ran" }, {}, isActive = { active })
+        assertEquals("ran", dispatch.call(LocalTools.GET_TIME, "{}"))
+        active = false
+        try {
+            dispatch.call(LocalTools.GET_TIME, "{}")
+            fail("expected CancellationException")
+        } catch (e: CancellationException) {
+            assertTrue(e.message.orEmpty(), "not run" in e.message.orEmpty())
+        }
+        assertEquals(1, ran)
+    }
+
+    @Test fun openapi_function_json_is_the_schema_gemma_binds() {
+        val timer = Json.parseToJsonElement(spec(LocalTools.SET_TIMER).toOpenApiFunctionJson()).jsonObject
+        assertEquals(LocalTools.SET_TIMER, timer.getValue("name").jsonPrimitive.content)
+        assertFalse("must be the bare function object", "function" in timer)
+        val params = timer.getValue("parameters").jsonObject
+        assertEquals("object", params.getValue("type").jsonPrimitive.content)
+        assertTrue("label" in params.getValue("properties").jsonObject)
+        val required = params.getValue("required").jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("seconds"), required)
+
+        val time = Json.parseToJsonElement(spec(LocalTools.GET_TIME).toOpenApiFunctionJson()).jsonObject
+        assertTrue("parameters" in time)
     }
 }

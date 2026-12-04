@@ -57,6 +57,9 @@ object LocalTools {
     fun spec(name: String): ToolSpec? = specs.firstOrNull { it.name == name }
 }
 
+/** The `function` object of [toOpenAiTool] as a JSON string: the OpenAPI-style tool description LiteRT-LM reads. */
+fun ToolSpec.toOpenApiFunctionJson(): String = toOpenAiTool().getValue("function").toString()
+
 /** OpenAI Chat Completions `tools[]` entry for this spec. */
 fun ToolSpec.toOpenAiTool(): JsonObject = buildJsonObject {
     put("type", "function")

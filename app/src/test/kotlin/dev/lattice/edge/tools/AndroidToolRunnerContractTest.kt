@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import dev.lattice.edge.data.NoteDao
 import dev.lattice.edge.data.NoteEntity
 import dev.lattice.edge.model.ChatEvent
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -17,6 +18,7 @@ import org.junit.Test
  * tools are confirmed (unless a trusted caller pre-approves), and refusals come back as strings.
  * Every path here returns before AndroidToolRunner touches its Context.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class AndroidToolRunnerContractTest {
     private class FakeNotes : NoteDao {
         val saved = mutableListOf<NoteEntity>()
@@ -62,6 +64,12 @@ class AndroidToolRunnerContractTest {
         val receipt = broker.auditLog.value.single()
         assertEquals(ConfirmationStatus.PRE_APPROVED_BYPASS, receipt.status)
         assertEquals("s-9", receipt.sessionId)
+    }
+
+    @Test fun json_null_argument_is_missing_not_the_string_null() = runTest {
+        val out = runner.runWithContext(LocalTools.REMEMBER, """{"note":null}""", ToolExecutionContext(preApproved = true))
+        assertEquals("Nothing to remember", out)
+        assertTrue(notes.saved.isEmpty())
     }
 
     @Test fun short_rpc_wait_returns_a_queued_status_and_keeps_the_request() = runTest {

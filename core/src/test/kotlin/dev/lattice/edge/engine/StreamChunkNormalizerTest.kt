@@ -5,93 +5,121 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class StreamChunkNormalizerTest {
-    /** Feeds [chunks] through one normalizer; returns what each step emitted and the final mode. */
-    private fun run(vararg chunks: String): Pair<List<String>, Mode> {
+    private data class Run(val steps: List<String>, val tail: String, val mode: Mode) {
+        val full get() = steps.joinToString("") + tail
+    }
+
+    /** Feeds [chunks] through one normalizer, then calls finish(), as NanoEngine does. */
+    private fun run(vararg chunks: String): Run {
         val n = StreamChunkNormalizer()
-        val out = chunks.map { n.next(it) }
-        assertEquals(out.joinToString(""), n.text)
-        return out to n.mode
+        val steps = chunks.map { n.next(it) }
+        val tail = n.finish()
+        val r = Run(steps, tail, n.mode)
+        assertEquals(r.full, n.text)
+        return r
     }
 
     @Test fun delta_stream_passes_through_unchanged() {
-        val (out, mode) = run("Hel", "lo", ", wor", "ld")
-        assertEquals(listOf("Hel", "lo", ", wor", "ld"), out)
-        assertEquals(Mode.DELTA, mode)
+        val r = run("Hel", "lo", ", wor", "ld")
+        assertEquals(listOf("Hel", "lo", ", wor", "ld"), r.steps)
+        assertEquals(Mode.DELTA, r.mode)
     }
 
-    @Test fun cumulative_stream_emits_only_each_new_suffix() {
-        val (out, mode) = run("Hel", "Hello", "Hello, wor", "Hello, world")
-        assertEquals(listOf("Hel", "lo", ", wor", "ld"), out)
-        assertEquals(Mode.CUMULATIVE, mode)
+    @Test fun cumulative_stream_is_confirmed_by_two_extensions_and_emits_each_new_suffix() {
+        val r = run("Hel", "Hello", "Hello, wor", "Hello, world")
+        assertEquals(listOf("Hel", "", "lo, wor", "ld"), r.steps)
+        assertEquals("Hello, world", r.full)
+        assertEquals(Mode.CUMULATIVE, r.mode)
     }
 
     @Test fun empty_chunks_emit_nothing_and_do_not_decide_the_mode() {
-        val (out, mode) = run("", "Hel", "", "Hello", "")
-        assertEquals(listOf("", "Hel", "", "lo", ""), out)
-        assertEquals(Mode.CUMULATIVE, mode)
-        assertEquals(Mode.UNKNOWN, run("", "").second)
+        val r = run("", "Hel", "", "Hello", "", "Hello!")
+        assertEquals(listOf("", "Hel", "", "", "", "lo!"), r.steps)
+        assertEquals(Mode.CUMULATIVE, r.mode)
+        assertEquals(Run(listOf("", ""), "", Mode.UNKNOWN), run("", ""))
+    }
+
+    /** Review counter-example (a): deltas that start like the text so far must all be kept. */
+    @Test fun delta_chunks_that_extend_earlier_text_are_not_mistaken_for_snapshots() {
+        val r = run("ha", "haha", "ha", " that's funny")
+        assertEquals("hahahaha that's funny", r.full)
+        assertEquals(Mode.DELTA, r.mode)
+    }
+
+    /** Review counter-example (b): a snapshot that rewrites earlier text must not re-emit it. */
+    @Test fun snapshot_that_rewrites_earlier_text_does_not_re_emit_it() {
+        val r = run("Hello wor", "Hello world", "Hello, world!", "Hello, world! Bye")
+        assertEquals(listOf("Hello wor", "", "ld", " Bye"), r.steps)
+        assertEquals("Hello world Bye", r.full)
+        assertEquals(Mode.CUMULATIVE, r.mode)
+    }
+
+    @Test fun rewrite_after_cumulative_is_confirmed_does_not_re_emit_either() {
+        val r = run("Hel", "Hello", "Hello wor", "Hello, world!", "Hello, world! Bye")
+        assertEquals("Hello wor Bye", r.full)
+        assertEquals(Mode.CUMULATIVE, r.mode)
     }
 
     @Test fun repeated_chunk_in_a_delta_stream_is_real_text() {
-        val (out, _) = run("Ha", "! ", "ha", "ha", "ha")
-        assertEquals("Ha! hahaha", out.joinToString(""))
+        assertEquals("Ha! hahaha", run("Ha", "! ", "ha", "ha", "ha").full)
     }
 
     @Test fun repeated_snapshot_in_a_cumulative_stream_adds_nothing() {
-        val (out, _) = run("Hi", "Hi there", "Hi there", "Hi there!")
-        assertEquals(listOf("Hi", " there", "", "!"), out)
+        val r = run("Hi", "Hi there", "Hi there!", "Hi there!", "Hi there! Bye")
+        assertEquals(listOf("Hi", "", " there!", "", " Bye"), r.steps)
     }
 
-    @Test fun held_repeat_is_flushed_when_the_stream_turns_out_to_be_delta() {
-        val (out, mode) = run("ha", "ha", "!")
-        assertEquals(listOf("ha", "", "ha!"), out)
-        assertEquals(Mode.DELTA, mode)
+    @Test fun held_repeat_is_emitted_when_the_stream_turns_out_to_be_delta() {
+        val r = run("ha", "ha", "!")
+        assertEquals(listOf("ha", "", "ha!"), r.steps)
+        assertEquals(Mode.DELTA, r.mode)
     }
 
     @Test fun held_repeat_is_dropped_when_the_stream_turns_out_to_be_cumulative() {
-        val (out, mode) = run("Hel", "Hel", "Hello")
-        assertEquals("Hello", out.joinToString(""))
-        assertEquals(Mode.CUMULATIVE, mode)
+        val r = run("Hel", "Hel", "Hello", "Hello w")
+        assertEquals("Hello w", r.full)
+        assertEquals(Mode.CUMULATIVE, r.mode)
     }
 
-    @Test fun repeat_with_no_deciding_chunk_is_read_as_an_unchanged_snapshot() {
-        val (out, mode) = run("Done.", "Done.")
-        assertEquals("Done.", out.joinToString(""))
-        assertEquals(Mode.UNKNOWN, mode)
+    @Test fun stream_that_ends_undecided_is_read_as_deltas() {
+        val repeat = run("Done.", "Done.")
+        assertEquals(listOf("Done.", ""), repeat.steps)
+        assertEquals("Done.", repeat.tail)
+        assertEquals(Mode.DELTA, repeat.mode)
+        // Documented limit: one extension is not enough evidence for a cumulative stream.
+        assertEquals("HelHello", run("Hel", "Hello").full)
     }
 
     @Test fun delta_that_begins_like_earlier_text_is_kept_whole_once_delta_is_known() {
-        // "The " starts every later delta that repeats the opening; locked DELTA keeps it whole.
-        val (out, _) = run("The ", "cat. ", "The cat. ", "The end")
-        assertEquals("The cat. The cat. The end", out.joinToString(""))
+        assertEquals("The cat. The cat. The end", run("The ", "cat. ", "The cat. ", "The end").full)
     }
 
-    @Test fun shorter_delta_after_the_first_chunk_decides_delta() {
-        val (out, mode) = run("Hello", "He", "llo")
-        assertEquals("HelloHello", out.joinToString(""))
-        assertEquals(Mode.DELTA, mode)
+    @Test fun shorter_chunk_decides_delta() {
+        val r = run("Hello", "He", "llo")
+        assertEquals("HelloHello", r.full)
+        assertEquals(Mode.DELTA, r.mode)
     }
 
-    @Test fun ambiguous_second_chunk_that_extends_the_first_reads_as_cumulative() {
-        // Documented limit: a delta stream "ha", "hah" cannot be told apart from a cumulative one.
-        val (out, mode) = run("ha", "hah")
-        assertEquals(listOf("ha", "h"), out)
-        assertEquals(Mode.CUMULATIVE, mode)
+    @Test fun deltas_that_each_extend_the_whole_reply_read_as_cumulative() {
+        // Documented limit: "a", "ab", "abc" cannot be told apart from a cumulative stream.
+        val r = run("a", "ab", "abc")
+        assertEquals("abc", r.full)
+        assertEquals(Mode.CUMULATIVE, r.mode)
     }
 
     @Test fun wrong_cumulative_guess_switches_to_delta_and_keeps_later_text() {
-        val (out, mode) = run("a", "an", " apple")
-        assertEquals(listOf("a", "n", " apple"), out)
-        assertEquals(Mode.DELTA, mode)
+        val r = run("a", "ab", "abc", " cat")
+        assertEquals("abc cat", r.full)
+        assertEquals(Mode.DELTA, r.mode)
     }
 
     @Test fun stale_shorter_snapshot_in_a_cumulative_stream_adds_nothing() {
-        val (out, mode) = run("Hel", "Hello", "Hel", "Hello!")
-        assertEquals("Hello!", out.joinToString(""))
-        assertEquals(Mode.CUMULATIVE, mode)
+        assertEquals("Hello!!", run("Hel", "Hello", "Hello!", "Hel", "Hello!!").full)
     }
 
     @Test fun single_chunk_stream_is_emitted_whole() {
-        assertEquals(listOf("Hello there"), run("Hello there").first)
+        val r = run("Hello there")
+        assertEquals(listOf("Hello there"), r.steps)
+        assertEquals("", r.tail)
     }
 }
