@@ -3,8 +3,9 @@ package dev.lattice.edge.engine
 // ML Kit GenAI Prompt API (Gemini Nano via AICore) is BETA. Every ML Kit symbol used by this
 // app is confined to THIS file. Signatures below were checked with `javap` against
 // com.google.mlkit:genai-prompt:1.0.0-beta5 / genai-common:1.0.0-beta5 on 2026-11-30.
-// TODO(runtime-verify): whether generateContentStream() emits deltas or cumulative text was not
-// confirmed on a device; [deltaOf] handles both.
+// TODO(runtime-verify): confirm on a Pixel that generateContentStream() emits deltas, as the docs sample
+// assumes (`fullResponse += newChunkReceived`, https://developers.google.com/ml-kit/genai/prompt/android/get-started).
+// StreamChunkNormalizer reads chunks as deltas unless the stream shows strong evidence of cumulative text.
 
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
@@ -16,13 +17,15 @@ import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.tools.ToolBinding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
-class NanoEngine : ChatEngine {
+/** [policy] carries the default system text and prompt budget; tools bind through [ToolBinding.forNano]. */
+class NanoEngine(private val policy: NanoPolicy = NanoPolicy()) : ChatEngine {
     override val id: EngineId = EngineId.NANO
 
     private val model: GenerativeModel by lazy { Generation.getClient() }
@@ -56,29 +59,37 @@ class NanoEngine : ChatEngine {
     }.catch { emit("Download failed: ${it.message}") }
 
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+        // Nano's adapter binds none of [tools] (ToolBinding.NANO_BINDABLE is empty), so the request stays
+        // text-only. The check fails loudly if NANO_BINDABLE gains a name this adapter does not wire up.
+        check(ToolBinding.forNano(tools).bound.isEmpty()) { "Nano adapter has no tool-calling path" }
         val request = generateContentRequest(TextPart(buildPrompt(history))) {}
-        var acc = ""
-        model.generateContentStream(request).collect { resp ->
-            val text = resp.candidates.firstOrNull()?.text.orEmpty()
-            val delta = deltaOf(acc, text)
-            acc += delta
-            if (delta.isNotEmpty()) emit(ChatEvent.Token(delta))
+        val chunks = StreamChunkNormalizer()
+        var emitting = false
+        try {
+            model.generateContentStream(request).collect { resp ->
+                val delta = chunks.next(resp.candidates.firstOrNull()?.text.orEmpty())
+                if (delta.isNotEmpty()) {
+                    emitting = true
+                    emit(ChatEvent.Token(delta))
+                    emitting = false
+                }
+            }
+        } catch (e: Throwable) {
+            // Upstream failure: emit held text before the error. Skipped for cancellation and for
+            // failures raised by a downstream emit, where emitting again is not allowed.
+            if (e !is CancellationException && !emitting) {
+                chunks.finish().takeIf { it.isNotEmpty() }?.let { emit(ChatEvent.Token(it)) }
+            }
+            throw e
         }
+        chunks.finish().takeIf { it.isNotEmpty() }?.let { emit(ChatEvent.Token(it)) }
         emit(ChatEvent.Done)
     }.catch { e ->
         if (e is CancellationException) throw e
         emit(ChatEvent.Error("Gemini Nano: ${e.message ?: e.javaClass.simpleName}", e))
     }
 
-    private fun deltaOf(acc: String, chunk: String): String =
-        if (acc.isNotEmpty() && chunk.length > acc.length && chunk.startsWith(acc)) chunk.substring(acc.length) else chunk
-
-    /** Nano has a small context: keep the newest turns that fit in ~[MAX_PROMPT_CHARS]. */
+    /** Nano has a small context: keep the newest turns that fit in ~[NanoPolicy.maxPromptChars]. */
     private fun buildPrompt(history: List<ChatMsg>): String =
-        LocalPrompt.nano(history, DEFAULT_SYSTEM, MAX_PROMPT_CHARS)
-
-    private companion object {
-        const val MAX_PROMPT_CHARS = 4_000
-        const val DEFAULT_SYSTEM = "You are Lattice Edge, Chi's concise personal assistant."
-    }
+        LocalPrompt.nano(history, policy.defaultSystem, policy.maxPromptChars)
 }
