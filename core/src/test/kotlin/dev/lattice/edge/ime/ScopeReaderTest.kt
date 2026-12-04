@@ -20,6 +20,22 @@ class ScopeReaderTest {
     @Test fun null_read_refused() {
         assertTrue(ScopeReader.resolve(null, null, "x", 100, 0, 0, ed) is ScopeReader.Result.Refused)
     }
+    @Test fun read_cut_at_requested_on_a_period_refused() {
+        // F2: the after-read hit the 15-char cap right after "3." of "3.5", so the sentence end is not proven.
+        val field = "We ship version 3.5 today."
+        val r = ScopeReader.resolve(null, field.substring(0, 3), field.substring(3, 18), 15, 3, 3, ed)
+        assertTrue("capped read taken as a full sentence: $r", r is ScopeReader.Result.Refused)
+        val full = ScopeReader.resolve(null, field.substring(0, 3), field.substring(3), 100, 3, 3, ed) as ScopeReader.Result.Ok
+        assertEquals(field, full.range.text)
+    }
+    @Test fun last_sentence_ending_in_period_short_read_ok() {
+        val r = ScopeReader.resolve(null, "Hi. By", "e.", 2000, 6, 6, ed) as ScopeReader.Result.Ok
+        assertEquals(SourceRange(4, 8, "Bye.", ed), r.range)
+    }
+    @Test fun sentence_ending_exactly_at_the_cap_refused() {
+        // A full-length read may have been cut, so it can't prove the end even when the last char is '.'.
+        assertTrue(ScopeReader.resolve(null, "Hi. By", "e.", 2, 6, 6, ed) is ScopeReader.Result.Refused)
+    }
     @Test fun partial_read_without_boundary_refused() {
         // Absolute cursor 500 but only 10 chars returned, no sentence boundary inside -> refuse.
         assertTrue(ScopeReader.resolve(null, "abcdefghij", " more words", 10, 500, 500, ed) is ScopeReader.Result.Refused)
