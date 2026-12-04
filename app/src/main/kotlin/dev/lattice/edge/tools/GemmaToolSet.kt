@@ -18,7 +18,7 @@ object GemmaToolSet {
     fun providers(binding: ToolBinding, dispatch: ToolDispatch): List<ToolProvider> =
         binding.bound.map { tool(SpecTool(it, dispatch)) }
 
-    internal class SpecTool(private val spec: ToolSpec, private val dispatch: ToolDispatch) : OpenApiTool {
+    private class SpecTool(private val spec: ToolSpec, private val dispatch: ToolDispatch) : OpenApiTool {
         private val description = spec.toOpenAiTool().getValue("function").jsonObject.toString()
 
         override fun getToolDescriptionJsonString(): String = description
