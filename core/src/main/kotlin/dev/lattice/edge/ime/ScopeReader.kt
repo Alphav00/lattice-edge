@@ -56,7 +56,7 @@ object ScopeReader {
         // can end on a '.' mid-sentence ("version 3." of "version 3.5").
         val reachedStart = startB > 0 || before.length == selStart
         val reachedEnd = endB < text.length || after.isEmpty() ||
-            after.length < requested && text.substring(startB, endB).trimEnd().lastOrNull() in setOf('.', '!', '?')
+            (after.length < requested && text.substring(startB, endB).trimEnd().lastOrNull() in setOf('.', '!', '?'))
         if (!reachedStart || !reachedEnd) return Result.Refused("Can't read the full sentence")
         val raw = text.substring(startB, endB)
         val sentence = raw.trimEnd()
