@@ -1,0 +1,56 @@
+# Thor: Claude on demand. Runs ONLY when the repo owner comments "/thor" then a question
+# on an issue or PR. Never on push. Spend is capped by the Console workspace limit.
+name: thor
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  id-token: write
+  contents: read
+  issues: write
+  pull-requests: write
+concurrency:
+  group: thor-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  thor:
+    if: >-
+      startsWith(github.event.comment.body, '/thor ') &&
+      github.event.comment.author_association == 'OWNER'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch GitHub OIDC token
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const token = await core.getIDToken('https://api.anthropic.com');
+            core.setSecret(token);
+            core.exportVariable('JWT', token);
+      - name: Ask Claude and reply
+        env:
+          ASK: ${{ github.event.comment.body }}
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          PROMPT=$(printf '%s' "${ASK#/thor }" | head -c 8000)
+          ACCESS_TOKEN=$(jq -n --arg a "$JWT" '{
+              grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+              assertion: $a,
+              federation_rule_id: "fdrl_01J4oupjcgtAAVEJQhPF8hun",
+              organization_id: "3c43a6f9-c754-4163-8637-b9125e5c6f09",
+              service_account_id: "svac_015dfrefpW246i2NwX7Qibt9",
+              workspace_id: "wrkspc_014sQXsY4HZxVL8eopaJ7mwr"}' \
+            | curl -sS https://api.anthropic.com/v1/oauth/token \
+                -H "content-type: application/json" --data @- \
+            | jq -er '.access_token // error(tojson)')
+          echo "::add-mask::$ACCESS_TOKEN"
+          REPLY=$(jq -n --arg p "$PROMPT" '{model: "claude-sonnet-5-5", max_tokens: 1024,
+              messages: [{role: "user", content: $p}]}' \
+            | curl -sS https://api.anthropic.com/v1/messages \
+                -H "authorization: Bearer $ACCESS_TOKEN" \
+                -H "anthropic-version: 2026-10-21" \
+                -H "content-type: application/json" --data @- \
+            | jq -er 'if .type == "error" then error(tojson) else .content[0].text end')
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "$REPLY"
