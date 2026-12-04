@@ -465,6 +465,13 @@ class OwuiEngineTest {
         assertEquals(listOf(ChatEvent.Error("Open WebUI error: model not found")), events)
     }
 
+    @Test fun streamed_error_object_without_message_falls_back_to_its_json() = runTest {
+        noTools()
+        server.enqueue(sse("""{"error":{"code":500}}"""))
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: {\"code\":500}")), events)
+    }
+
     @Test fun full_json_error_string_still_becomes_error_event() = runTest {
         noTools()
         server.enqueue(jsonResp("""{"error":"rate limited"}"""))
