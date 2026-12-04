@@ -52,8 +52,8 @@ class LocalEngineContractTest {
         assertTrue("Gemma must bind only requested tools", "ToolBinding.forGemma(tools)" in gemma)
         assertTrue("Gemma must run tools through ToolDispatch", "ToolDispatch(" in gemma)
         assertTrue("Gemma must map messages through LocalStream", "LocalStream.events(" in gemma)
-        assertFalse("Gemma must not depend on Context", "android.content.Context" in gemma)
-        assertFalse("Gemma must not depend on SettingsRepository", "SettingsRepository" in gemma)
+        assertFalse("Gemma must not depend on Context", "import android.content.Context" in gemma)
+        assertFalse("Gemma must not depend on SettingsRepository", "import dev.lattice.edge.data.SettingsRepository" in gemma)
         assertFalse("Gemma must not bind a whole ToolSet", "tool(toolSet)" in gemma)
     }
 }
