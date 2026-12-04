@@ -437,4 +437,39 @@ class OwuiEngineTest {
             events,
         )
     }
+
+    /** OpenAI-style servers may send "error": null on a normal chunk; that is not an error. */
+    @Test fun streamed_null_error_field_does_not_abort_stream() = runTest {
+        noTools()
+        server.enqueue(
+            sse(
+                """{"error":null,"choices":[{"delta":{"content":"Hel"}}]}""",
+                """{"error":null,"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}""",
+            ),
+        )
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Token("Hel"), ChatEvent.Token("lo"), ChatEvent.Done), events)
+    }
+
+    @Test fun full_json_null_error_field_does_not_abort_reply() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"error":null,"choices":[{"message":{"content":"hi"}}]}"""))
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Token("hi"), ChatEvent.Done), events)
+    }
+
+    @Test fun streamed_error_object_still_becomes_error_event() = runTest {
+        noTools()
+        server.enqueue(sse("""{"error":{"message":"model not found"}}"""))
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: model not found")), events)
+    }
+
+    @Test fun full_json_error_string_still_becomes_error_event() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"error":"rate limited"}"""))
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        val err = events.single() as ChatEvent.Error
+        assertTrue(err.message, err.message.startsWith("Open WebUI error: ") && err.message.contains("rate limited"))
+    }
 }
