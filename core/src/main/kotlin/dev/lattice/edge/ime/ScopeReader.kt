@@ -52,8 +52,11 @@ object ScopeReader {
         val endB = if (text.isEmpty()) 0 else it.following(endProbe).let { e -> if (e == BreakIterator.DONE) text.length else e }
         // A boundary must be proven inside the read, or the read must reach the field edge:
         // start edge = the whole prefix was returned; end edge = nothing after the cursor.
+        // End punctuation counts only when the read stopped short of [requested]: a read cut at the cap
+        // can end on a '.' mid-sentence ("version 3." of "version 3.5").
         val reachedStart = startB > 0 || before.length == selStart
-        val reachedEnd = endB < text.length || after.isEmpty() || text.substring(startB, endB).trimEnd().lastOrNull() in setOf('.', '!', '?')
+        val reachedEnd = endB < text.length || after.isEmpty() ||
+            (after.length < requested && text.substring(startB, endB).trimEnd().lastOrNull() in setOf('.', '!', '?'))
         if (!reachedStart || !reachedEnd) return Result.Refused("Can't read the full sentence")
         val raw = text.substring(startB, endB)
         val sentence = raw.trimEnd()
