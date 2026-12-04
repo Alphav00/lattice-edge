@@ -172,6 +172,33 @@ class OwuiEngineTest {
         assertTrue(second.contains("\"content\":\"12:00\""))
     }
 
+    /**
+     * A server that asks for a tool on every reply. Each tool round that runs must have its
+     * result sent back to the model; a round with no request left to carry it must not run.
+     */
+    @Test fun tool_loop_runs_no_round_whose_result_is_never_sent() = runTest {
+        val max = OwuiEngine.MAX_TOOL_ROUNDS
+        repeat(max + 2) { i ->
+            server.enqueue(sse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c$i","type":"function","function":{"name":"get_time","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}""",
+            ))
+        }
+        val ran = mutableListOf<String>()
+        val events = engine({ _, _ -> ran += "run"; "12:00" }, sendPhoneTools = true)
+            .stream(listOf(ChatMsg(Role.USER, "loop")), LocalTools.specs).toList()
+
+        val runIds = events.filterIsInstance<ChatEvent.ToolResult>().map { it.id }
+        assertEquals(ran.size, runIds.size)
+        assertTrue("tool rounds run=${ran.size}, max=$max", ran.size <= max)
+        val bodies = List(server.requestCount) { server.takeRequest().body!!.utf8() }
+        runIds.forEach { id ->
+            val i = id.removePrefix("c").toInt()
+            assertTrue("result of $id never sent (requests=${bodies.size})", i + 1 < bodies.size)
+            assertTrue("request ${i + 1} lacks result of $id", bodies[i + 1].contains("\"tool_call_id\":\"$id\""))
+        }
+        assertEquals(ChatEvent.Error("Stopped after ${ran.size} tool rounds"), events.last())
+    }
+
     @Test fun phone_tools_not_sent_to_owui_by_default() = runTest {
         noTools()
         server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))

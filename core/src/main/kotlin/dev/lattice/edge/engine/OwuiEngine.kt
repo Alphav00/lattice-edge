@@ -262,6 +262,8 @@ class OwuiEngine(
             if (calls.isEmpty() || toolRunner == null) {
                 emit(ChatEvent.Done); return@flow
             }
+            // Last allowed request: no request is left to send these tools' results, so don't run them.
+            if (it == MAX_TOOL_ROUNDS) return@repeat
             val wireCalls = calls.values.mapIndexed { i, c ->
                 WireToolCall(c.id.ifBlank { "call_$i" }, function = WireFunction(c.name, c.args.toString().ifBlank { "{}" }))
             }
