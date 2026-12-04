@@ -434,9 +434,16 @@ object MacroBundleValidator {
                 slotIndex = s.slotIndex
             )
         }
-        return strictJson.encodeToString(
+        val encoded = strictJson.encodeToString(
             CanonicalUnsignedBundle.serializer(),
             CanonicalUnsignedBundle(bundleVersion = version, keyId = keyId, macros = canonicalSlots)
         )
+        // Python json.dumps defaults to ensure_ascii=True: every UTF-16 unit outside 0x20-0x7E that kotlinx
+        // leaves raw (DEL and all non-ASCII) becomes \uXXXX (lowercase hex). Controls below 0x20 are already escaped.
+        return buildString(encoded.length) {
+            for (c in encoded) {
+                if (c.code >= 0x7F) append("\\u").append(c.code.toString(16).padStart(4, '0')) else append(c)
+            }
+        }
     }
 }

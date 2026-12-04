@@ -1,6 +1,8 @@
 package dev.lattice.edge.gate
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,5 +111,58 @@ class MacroBundleGateTest {
         val blankRes = ZeroPlaceholderGate.validatePreDispatch("   ", "TEST_MACRO")
         assertTrue(blankRes is GateResult.HardStop)
         assertEquals("ZP-04", (blankRes as GateResult.HardStop).failure.gateId)
+    }
+
+    // Produced by Python json.dumps(payload, sort_keys=True, separators=(",", ":")), the reference
+    // signer in scripts/verify_macro_gate.py (ensure_ascii defaults to True: non-ASCII -> \uXXXX).
+    private val pythonCanonicalNonAscii: String =
+        """{"bundle_version":"1.0.0","key_id":"k1","macros":[""" +
+            """{"deps":[],"expr_bytes":20,"label":"Deconstruct","layer":"Context","macro_id":"DECONSTRUCT","module":"Context.Macros","prompt_template":"Run step DECONSTRUCT","rank_anchor":"context_get","slot_index":0},""" +
+            """{"deps":[],"expr_bytes":14,"label":"Audit","layer":"Context","macro_id":"AUDIT","module":"Context.Macros","prompt_template":"Run step AUDIT","rank_anchor":"context_get","slot_index":1},""" +
+            """{"deps":[],"expr_bytes":16,"label":"R\u00e9sum\u00e9","layer":"Context","macro_id":"EXTRACT","module":"Context.Macros","prompt_template":"Run step EXTRACT","rank_anchor":"context_get","slot_index":2},""" +
+            """{"deps":[],"expr_bytes":17,"label":"Compress","layer":"Context","macro_id":"COMPRESS","module":"Context.Macros","prompt_template":"Run step COMPRESS","rank_anchor":"context_get","slot_index":3},""" +
+            """{"deps":[],"expr_bytes":14,"label":"Table","layer":"Context","macro_id":"TABLE","module":"Context.Macros","prompt_template":"Run step TABLE","rank_anchor":"context_get","slot_index":4},""" +
+            """{"deps":[],"expr_bytes":18,"label":"Yaml_Spec","layer":"Context","macro_id":"YAML_SPEC","module":"Context.Macros","prompt_template":"Run step YAML_SPEC","rank_anchor":"context_get","slot_index":5},""" +
+            """{"deps":[],"expr_bytes":19,"label":"Diff_Patch","layer":"Retrospective Coherence","macro_id":"DIFF_PATCH","module":"Coherence.Macros","prompt_template":"Run step DIFF_PATCH","rank_anchor":"hypo_cognition","slot_index":6},""" +
+            """{"deps":[],"expr_bytes":16,"label":"Runbook","layer":"Retrospective Coherence","macro_id":"RUNBOOK","module":"Coherence.Macros","prompt_template":"Run step RUNBOOK","rank_anchor":"hypo_cognition","slot_index":7},""" +
+            """{"deps":[],"expr_bytes":20,"label":"Buffer_Only","layer":"Retrospective Coherence","macro_id":"BUFFER_ONLY","module":"Coherence.Macros","prompt_template":"Run step BUFFER_ONLY","rank_anchor":"hypo_cognition","slot_index":8},""" +
+            """{"deps":[],"expr_bytes":20,"label":"Verify_Cove","layer":"Retrospective Coherence","macro_id":"VERIFY_COVE","module":"Coherence.Macros","prompt_template":"Run step VERIFY_COVE","rank_anchor":"hypo_cognition","slot_index":9},""" +
+            """{"deps":[],"expr_bytes":19,"label":"Synthesize","layer":"Retrospective Coherence","macro_id":"SYNTHESIZE","module":"Coherence.Macros","prompt_template":"Run step SYNTHESIZE","rank_anchor":"hypo_cognition","slot_index":10},""" +
+            """{"deps":[],"expr_bytes":39,"label":"Think_Then_Lock","layer":"Retrospective Coherence","macro_id":"THINK_THEN_LOCK","module":"Coherence.Macros","prompt_template":"Reason briefly \u2014 then lock the answer","rank_anchor":"hypo_cognition","slot_index":11}]}"""
+
+    /** Same bundle with DEL, U+2028 and an astral emoji, as python3 json.dumps writes them (all escaped). */
+    private val pythonCanonicalEdgeChars: String =
+        pythonCanonicalNonAscii.substringBefore("""{"deps":[],"expr_bytes":39,"label":"Think_Then_Lock"""") +
+            """{"deps":[],"expr_bytes":31,"label":"Think_Then_Lock","layer":"Retrospective Coherence","macro_id":"THINK_THEN_LOCK","module":"Coherence.Macros","prompt_template":"Edge \u007f del \u2028 ls \ud83d\ude00 emoji \u00e9","rank_anchor":"hypo_cognition","slot_index":11}]}"""
+
+    /** Signs [canonical] (python3 output) and checks the gate accepts the matching wire bundle. */
+    private fun verifyPythonSigned(canonical: String): GateResult<*> {
+        val kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val spki = kp.public.encoded
+        val keyMap = mapOf("k1" to spki.copyOfRange(spki.size - 32, spki.size))
+
+        val signer = Signature.getInstance("Ed25519")
+        signer.initSign(kp.private)
+        signer.update(canonical.toByteArray(StandardCharsets.UTF_8))
+        val sig = Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign())
+
+        // The wire bundle carries the same values, with the non-ASCII characters as real characters.
+        val unsigned = json.parseToJsonElement(canonical) as JsonObject
+        val wire = JsonObject(unsigned + ("signature_ed25519" to JsonPrimitive(sig))).toString()
+        return MacroBundleValidator.validateAndVerify(wire, keyMap)
+    }
+
+    @Test fun non_ascii_bundle_signed_by_python_reference_signer_passes() {
+        val unsigned = json.parseToJsonElement(pythonCanonicalNonAscii).toString()
+        assertTrue("Fixture must contain raw non-ASCII text", unsigned.contains("R\u00e9sum\u00e9") && unsigned.contains("\u2014"))
+        val res = verifyPythonSigned(pythonCanonicalNonAscii)
+        assertTrue("Expected Pass, got $res", res is GateResult.Pass<*>)
+    }
+
+    @Test fun del_line_separator_and_emoji_signed_by_python_reference_signer_pass() {
+        val unsigned = json.parseToJsonElement(pythonCanonicalEdgeChars).toString()
+        assertTrue("Fixture must contain raw DEL, U+2028 and an emoji", unsigned.contains("\u007f") && unsigned.contains("\u2028") && unsigned.contains("\ud83d\ude00"))
+        val res = verifyPythonSigned(pythonCanonicalEdgeChars)
+        assertTrue("Expected Pass, got $res", res is GateResult.Pass<*>)
     }
 }
