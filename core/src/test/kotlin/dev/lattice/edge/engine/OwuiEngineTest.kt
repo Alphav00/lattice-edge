@@ -191,6 +191,8 @@ class OwuiEngineTest {
         assertEquals(ran.size, runIds.size)
         assertTrue("tool rounds run=${ran.size}, max=$max", ran.size <= max)
         val bodies = List(server.requestCount) { server.takeRequest().body!!.utf8() }
+        assertEquals("tool rounds run", max, ran.size)
+        assertEquals("chat requests sent", max + 1, bodies.size)
         runIds.forEach { id ->
             val i = id.removePrefix("c").toInt()
             assertTrue("result of $id never sent (requests=${bodies.size})", i + 1 < bodies.size)
