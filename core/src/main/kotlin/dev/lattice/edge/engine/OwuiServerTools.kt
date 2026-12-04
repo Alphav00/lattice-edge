@@ -1,6 +1,12 @@
 package dev.lattice.edge.engine
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -76,20 +82,36 @@ internal class OwuiServerTools(
 
     class HttpError(val code: Int, val accessRejected: Boolean) : Exception("HTTP $code")
 
-    private fun send(b: Request.Builder): JsonElement? {
-        client.newCall(b.build()).execute().use { r ->
-            val html = r.header("Content-Type").orEmpty().startsWith("text/html")
-            if (r.isRedirect || html) throw HttpError(r.code, true)
-            if (!r.isSuccessful) throw HttpError(r.code, false)
-            val s = r.body.string()
-            return if (s.isBlank()) null else json.parseToJsonElement(s)
+    /**
+     * Cancels the HTTP call as soon as the caller starts cancelling (router wait ran out, or Stop),
+     * as OwuiEngine does for the stream; a blocked read otherwise holds on until the read timeout.
+     */
+    private suspend fun send(b: Request.Builder): JsonElement? {
+        val call = client.newCall(b.build())
+        val watcher = CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
+        try {
+            call.execute().use { r ->
+                val html = r.header("Content-Type").orEmpty().startsWith("text/html")
+                if (r.isRedirect || html) throw HttpError(r.code, true)
+                if (!r.isSuccessful) throw HttpError(r.code, false)
+                val s = r.body.string()
+                return if (s.isBlank()) null else json.parseToJsonElement(s)
+            }
+        } catch (e: java.io.IOException) {
+            // A call the watcher cancelled fails with an IOException: report it as cancellation.
+            currentCoroutineContext().ensureActive()
+            throw e
+        } finally {
+            watcher.cancel()
         }
     }
 
-    private fun post(path: String, body: JsonObject) = send(request(path).post(body.toString().toRequestBody(JSON)))
-    private fun get(path: String) = send(request(path).get())
+    private suspend fun post(path: String, body: JsonObject) = send(request(path).post(body.toString().toRequestBody(JSON)))
+    private suspend fun get(path: String) = send(request(path).get())
 
-    fun toolIds(model: String): List<String> {
+    suspend fun toolIds(model: String): List<String> {
         val root = get("/api/v1/models/model?id=" + java.net.URLEncoder.encode(model, "UTF-8")) as? JsonObject ?: return emptyList()
         val meta = (root["meta"] ?: (root["info"] as? JsonObject)?.get("meta")) as? JsonObject ?: return emptyList()
         return (meta["toolIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
