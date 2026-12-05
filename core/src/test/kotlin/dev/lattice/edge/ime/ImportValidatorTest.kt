@@ -30,13 +30,17 @@ class ImportValidatorTest {
         assertTrue(r.bundle.prompts.single().pinned)
     }
 
-    @Test fun pinned_as_string_is_rejected() {
-        for (bad in listOf("\"true\"", "\"false\"", "\"TRUE\"", "1", "null")) {
+    @Test fun pinned_non_boolean_is_rejected() {
+        // Quoted strings and unquoted wrong-case tokens (raw JSON text, not strings) must all be rejected.
+        // `1` and `null` were already rejected on main; they stay as regression guards.
+        for (bad in listOf("\"true\"", "\"false\"", "\"TRUE\"", "TRUE", "True", "FALSE", "1", "null")) {
             val r = v("""{"prompts":[{"title":"T","body":"B","pinned":$bad}]}""")
             assertTrue("pinned=$bad should be rejected, got $r", r is ImportValidator.Result.Rejected)
             assertEquals("prompts[0].pinned must be boolean", (r as ImportValidator.Result.Rejected).reason)
         }
-        val ok = v("""{"prompts":[{"title":"T","body":"B","pinned":false}]}""") as ImportValidator.Result.Ok
-        assertFalse(ok.bundle.prompts.single().pinned)
+        val no = v("""{"prompts":[{"title":"T","body":"B","pinned":false}]}""") as ImportValidator.Result.Ok
+        assertFalse(no.bundle.prompts.single().pinned)
+        val yes = v("""{"prompts":[{"title":"T","body":"B","pinned":true}]}""") as ImportValidator.Result.Ok
+        assertTrue(yes.bundle.prompts.single().pinned)
     }
 }
