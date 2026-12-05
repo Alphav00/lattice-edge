@@ -66,6 +66,13 @@ android {
 
     buildFeatures { compose = true }
 
+    // liblattice_gguf.so: llama.cpp JNI bridge for GgufEngine (issue #31); ABIs come from defaultConfig.ndk.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
     packaging {
         // Extract native libs to nativeLibraryDir so LiteRT-LM's NPU backend can find them.
         jniLibs { useLegacyPackaging = true }
