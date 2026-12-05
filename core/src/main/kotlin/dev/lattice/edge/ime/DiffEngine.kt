@@ -7,7 +7,11 @@ sealed interface DiffSpan {
     data class Insert(override val text: String) : DiffSpan
 }
 
-/** Word-level diff (tokens = runs of whitespace or non-whitespace). LCS-based, deterministic. */
+/**
+ * Word-level diff (tokens = runs of whitespace or non-whitespace). LCS-based, deterministic.
+ * Inputs whose LCS table would exceed the cell cap keep the common prefix and suffix and fall back to a whole
+ * delete+insert for the middle (valid but not minimal).
+ */
 object DiffEngine {
     fun tokenize(s: String): List<String> = Regex("\\s+|\\S+").findAll(s).map { it.value }.toList()
 
@@ -15,7 +19,7 @@ object DiffEngine {
      * Largest LCS table (cells) [diff] builds. A long selection would otherwise allocate n*m ints on the
      * UI thread (2,000 words a side = ~64 MB; 10,000 = ~1.6 GB) and crash the keyboard with OutOfMemoryError.
      */
-    const val MAX_CELLS = 1_000_000L
+    private const val MAX_CELLS = 1_000_000L
 
     fun diff(old: String, new: String): List<DiffSpan> {
         val a = tokenize(old); val b = tokenize(new)

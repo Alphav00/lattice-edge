@@ -2,6 +2,7 @@ package dev.lattice.edge.ime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.lang.management.ManagementFactory
@@ -42,6 +43,7 @@ class DiffEngineTest {
     /** Bytes the current thread allocates while running [block] (JVM-only measurement). */
     private fun allocatedBy(block: () -> Unit): Long {
         val mx = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        assumeTrue("thread allocation measurement unsupported", mx.isThreadAllocatedMemorySupported && mx.isThreadAllocatedMemoryEnabled)
         val id = Thread.currentThread().id
         val before = mx.getThreadAllocatedBytes(id)
         block()
