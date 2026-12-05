@@ -179,11 +179,12 @@ class Router(
                         .buffer(Channel.UNLIMITED).produceIn(this)
                     var first = true
                     while (true) {
-                        val r = if (first && watch) {
-                            withTimeoutOrNull(req.fallback.waitMillis) { ch.receiveCatching() }
+                        val waitMs = if (watch) req.fallback.waitMillis else MAX_FIRST_TOKEN_WAIT_MS
+                        val r = if (first) {
+                            withTimeoutOrNull(waitMs) { ch.receiveCatching() }
                         } else ch.receiveCatching()
                         if (r == null) {
-                            failure = "no reply within ${waitText(req.fallback.waitMillis)}"
+                            failure = "no reply within ${waitText(waitMs)}"
                             ch.cancel()
                             break
                         }
@@ -217,6 +218,10 @@ class Router(
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
+
+    companion object {
+        private const val MAX_FIRST_TOKEN_WAIT_MS = 90_000L
+    }
 
     private suspend fun localChain(needsTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
         val nanoOk = engines[EngineId.NANO]?.available() == true

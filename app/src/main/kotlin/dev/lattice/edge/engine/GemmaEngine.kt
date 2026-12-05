@@ -18,6 +18,10 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +32,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.FileInputStream
 import dev.lattice.edge.data.Backend as BackendChoice
@@ -174,18 +179,28 @@ class GemmaEngine(
                 else -> null
             }
         }
-        lock.withLock {
-            val eng = ensureEngine()
-            val config = ConversationConfig(
-                systemInstruction = Contents.of(systemText(history, tools)),
-                initialMessages = prior,
-                tools = if (tools.isEmpty()) emptyList() else listOf(tool(toolSet)),
-            )
-            eng.createConversation(config).use { conversation ->
+        val eng = lock.withLock { ensureEngine() }
+        val config = ConversationConfig(
+            systemInstruction = Contents.of(systemText(history, tools)),
+            initialMessages = prior,
+            tools = if (tools.isEmpty()) emptyList() else listOf(tool(toolSet)),
+        )
+        val conversation = eng.createConversation(config)
+        try {
+            withTimeout(INFERENCE_TIMEOUT_MS) {
                 conversation.sendMessageAsync(history[lastUserIdx].content).collect { msg ->
+                    currentCoroutineContext().ensureActive()
                     val text = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
                     if (text.isNotEmpty()) emit(ChatEvent.Token(text))
                 }
+            }
+        } catch (t: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            emit(ChatEvent.Error("Gemma: inference timed out after ${INFERENCE_TIMEOUT_MS / 1000} s", t))
+            return@flow
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { conversation.close() }
             }
         }
         emit(ChatEvent.Done)
@@ -204,6 +219,7 @@ class GemmaEngine(
         const val IDENTITY = "You are Lattice Edge, Chi's personal assistant running on her phone. Be concise."
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
         const val MIN_MODEL_BYTES = 1_000_000L
+        const val INFERENCE_TIMEOUT_MS = 60_000L
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
 
         fun isValidModelFile(file: File): Boolean = validateModelFile(file) == null

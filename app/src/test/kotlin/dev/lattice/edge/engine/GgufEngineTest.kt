@@ -38,11 +38,12 @@ class GgufEngineTest {
     private class FakeBackend(
         private val tokens: List<String> = listOf("Hello", " GGUF"),
         private val delayMs: Long = 0L,
+        private val nativeAvailable: Boolean = true,
     ) : GgufBackend {
         var loadCalls = 0
         var unloadCalls = 0
         var lastPath: String? = null
-        override fun isNativeAvailable() = true
+        override fun isNativeAvailable() = nativeAvailable
         override suspend fun load(modelPath: String, threads: Int) {
             loadCalls++
             lastPath = modelPath
@@ -124,5 +125,22 @@ class GgufEngineTest {
         job.join()
         assertTrue("CancellationException must propagate", caughtCancellation)
         assertFalse(engine.state.value.startsWith("Load failed"))
+    }
+
+    @Test fun unavailable_native_runtime_gates_available_and_warmup() = runTest {
+        val dir = tmp.newFolder("app_nonative")
+        val model = File(dir, "models/model.gguf")
+        writeValidGguf(model, totalBytes = 64)
+        val backend = FakeBackend(nativeAvailable = false)
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
+
+        assertFalse(engine.isNativeAvailable())
+        assertFalse(engine.available())
+        assertEquals(GgufEngine.NATIVE_UNAVAILABLE_MSG, engine.validateRuntimeAndModel())
+
+        engine.warmUp()
+        assertTrue(engine.state.value.startsWith("Load failed:"))
+        assertTrue(engine.state.value.contains("liblattice_gguf.so"))
+        assertEquals(0, backend.loadCalls)
     }
 }
