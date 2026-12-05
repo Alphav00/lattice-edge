@@ -219,9 +219,6 @@ class Router(
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
 
-    companion object {
-        private const val MAX_FIRST_TOKEN_WAIT_MS = 90_000L
-    }
 
     private suspend fun localChain(needsTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
         val nanoOk = engines[EngineId.NANO]?.available() == true
@@ -241,6 +238,8 @@ class Router(
     }
 
     companion object {
+        private const val MAX_FIRST_TOKEN_WAIT_MS = 90_000L
+
         /** Rough size estimate: ~4 characters per token. */
         fun estimateTokens(history: List<ChatMsg>): Int = history.sumOf { it.content.length } / 4 + 1
     }
