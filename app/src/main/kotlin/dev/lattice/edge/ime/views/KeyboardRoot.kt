@@ -39,7 +39,7 @@ import dev.lattice.edge.ime.RefineAction
 import dev.lattice.edge.ui.theme.ChipShape
 import dev.lattice.edge.ui.theme.CodeStyle
 
-/** Callbacks from views. Views never see the InputConnection or KeyWriter. */
+/** Callbacks from views. Views never touch the platform editor connection directly. */
 interface KeyboardActions {
     fun onSwitchIme()
     val showSwitchKey: Boolean
@@ -136,7 +136,7 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         }
         if (state.streaming) {
             Spacer(Modifier.width(6.dp))
-            Text("Refining…", color = cs.primary, fontSize = 11.sp)
+            Text("Refining", color = cs.primary, fontSize = 11.sp)
         }
     }
 }
