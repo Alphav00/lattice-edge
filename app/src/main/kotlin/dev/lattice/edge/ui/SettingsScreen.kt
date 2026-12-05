@@ -50,6 +50,8 @@ import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
+import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.FallbackControls
 import dev.lattice.edge.ui.components.GroupLabel
@@ -70,6 +72,13 @@ import kotlinx.coroutines.launch
 data class DownloadUi(val running: Boolean, val fraction: Float?, val text: String, val failed: Boolean = false)
 
 /** Everything the settings screen shows. */
+data class GgufUi(
+    val state: String = "Not loaded",
+    val fileName: String? = null,
+    val fileMb: Long? = null,
+    val modelError: String? = null,
+)
+
 data class SettingsUi(
     val settings: AppSettings = AppSettings(),
     val savedSecrets: Set<SecretKey> = emptySet(),
@@ -80,6 +89,7 @@ data class SettingsUi(
     val importStatus: String? = null,
     val nanoStatus: String = "checking",
     val batteryExempt: Boolean = false,
+    val gguf: GgufUi? = null,
 )
 
 /** Actions from the settings screen. Secret values are passed once and never read back. */
@@ -102,6 +112,10 @@ class SettingsActions(
     val onSystemPrompt: (String) -> Unit = {},
     val onAgentsMd: (String) -> Unit = {},
     val onSendPhoneToolsToOwui: (Boolean) -> Unit = {},
+    val onSelectChoice: (ModelChoice) -> Unit = {},
+    val onImportGguf: () -> Unit = {},
+    val onLoadGguf: () -> Unit = {},
+    val onDeleteGguf: () -> Unit = {},
 )
 
 @Composable
@@ -116,17 +130,27 @@ fun SettingsScreen(graph: AppGraph) {
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val importStatus by graph.importer.status.collectAsStateWithLifecycle()
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
+    val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
+    val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
     var modelMb by remember { mutableStateOf<Long?>(null) }
+    var ggufFileName by remember { mutableStateOf<String?>(null) }
+    var ggufFileMb by remember { mutableStateOf<Long?>(null) }
     var nanoStatus by remember { mutableStateOf("checking") }
     var batteryExempt by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.import(it) }
     }
+    val ggufPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { graph.importer.importGguf(it) }
+    }
 
-    LaunchedEffect(downloads, importStatus, gemmaState) {
+    LaunchedEffect(downloads, importStatus, gemmaState, ggufState, settings.ggufModelPath) {
         val f = graph.gemma.modelFile
         modelMb = if (f.isFile) f.length() / 1_000_000 else null
+        val gf = graph.gguf.activeModelFile()
+        ggufFileName = if (gf.isFile) gf.name else null
+        ggufFileMb = if (gf.isFile) gf.length() / 1_000_000 else null
     }
     LaunchedEffect(Unit) {
         nanoStatus = graph.nano.status().name
@@ -134,7 +158,7 @@ fun SettingsScreen(graph: AppGraph) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError)),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -177,6 +201,22 @@ fun SettingsScreen(graph: AppGraph) {
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
+            onSelectChoice = { c -> scope.launch { graph.settings.setChoice(c) } },
+            onImportGguf = { ggufPicker.launch(arrayOf("*/*")) },
+            onLoadGguf = {
+                scope.launch {
+                    graph.coordinator.prepareFor(EngineId.GGUF)
+                    graph.gguf.warmUp()
+                }
+            },
+            onDeleteGguf = {
+                scope.launch {
+                    graph.gguf.deleteModel()
+                    graph.settings.setGgufModelPath("")
+                    ggufFileName = null
+                    ggufFileMb = null
+                }
+            },
         ),
     )
 }
@@ -189,7 +229,13 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
         GroupLabel("On-device models")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (ui.gguf != null) {
+                ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
+            }
             GemmaCard(ui, actions)
+            if (ui.gguf != null) {
+                GgufCard(ui.gguf, ui.importStatus, actions)
+            }
             NanoCard(ui.nanoStatus, actions.onNanoDownload)
         }
 
@@ -199,6 +245,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                 FallbackControls(
                     ui.settings.fallbackEnabled, ui.settings.fallbackPin, ui.settings.fallbackWaitSeconds,
                     actions.onFallbackEnabled, actions.onFallbackPin, actions.onFallbackWait,
+                    availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
                 )
                 Spacer(Modifier.height(10.dp))
                 Text("Each chat can override this from its fallback pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -479,5 +526,83 @@ private fun toUi(w: WorkInfo): DownloadUi {
         WorkInfo.State.FAILED -> DownloadUi(false, null, "Download failed: " + (w.outputData.getString(ModelDownloadWorker.KEY_ERROR) ?: "unknown"), failed = true)
         WorkInfo.State.CANCELLED -> DownloadUi(false, null, "Download cancelled")
         else -> DownloadUi(false, null, w.state.name)
+    }
+}
+
+
+@Composable
+private fun ModelSwitcherCard(
+    choice: ModelChoice,
+    modelError: String?,
+    onSelect: (ModelChoice) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val options: List<ModelChoice> = listOf(
+        ModelChoice.Auto,
+        ModelChoice.Local(EngineId.NANO),
+        ModelChoice.Local(EngineId.GEMMA),
+        ModelChoice.Local(EngineId.GGUF),
+    )
+    val selected = if (choice is ModelChoice.Remote) ModelChoice.Auto else choice
+    Panel(accent = if (modelError != null) Halo.CORAL else Halo.EMERALD) {
+        Text("Active runtime", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+        Text("Switching local engines releases prior native memory automatically.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        PillSegments(
+            options = options,
+            selected = selected,
+            label = { c ->
+                when (c) {
+                    ModelChoice.Auto -> "Auto"
+                    is ModelChoice.Local -> c.engine.short
+                    is ModelChoice.Remote -> "OWUI"
+                }
+            },
+            onSelect = onSelect,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (modelError != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(modelError, style = MaterialTheme.typography.bodySmall, color = cs.error)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    val ready = gguf.state.startsWith("Ready")
+    val halo = when {
+        gguf.state.startsWith("Load failed") || gguf.state.startsWith("Invalid") -> Halo.CORAL
+        gguf.state.startsWith("Loading") -> Halo.AMBER
+        gguf.fileMb != null -> Halo.EMERALD
+        else -> null
+    }
+    Panel(accent = halo) {
+        CardTitle(EngineId.GGUF, "GGUF Local", "llama.cpp quantized weights (.gguf)", halo ?: Halo.AMBER)
+        Spacer(Modifier.height(12.dp))
+        if (gguf.fileMb == null) {
+            Text(
+                "No .gguf model imported yet. Import a GGUF file from device storage.",
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+        } else {
+            Readout("Model file", "${gguf.fileName ?: "model.gguf"} (${gguf.fileMb} MB)")
+            Readout("Engine", gguf.state, valueColor = if (ready) Halo.EMERALD.ink() else cs.onSurface)
+            Spacer(Modifier.height(10.dp))
+        }
+        importStatus?.takeIf { "GGUF" in it }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall,
+                color = if (it.startsWith("GGUF import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Import .gguf", actions.onImportGguf, filled = true)
+            if (gguf.fileMb != null) {
+                PillButton("Load now", actions.onLoadGguf)
+                PillButton("Delete model", actions.onDeleteGguf)
+            }
+        }
     }
 }
