@@ -183,6 +183,8 @@ internal class OwuiServerTools(
         val content = chat?.get("chat")?.jsonObject?.get("history")?.jsonObject?.get("messages")?.jsonObject
             ?.get(asstId)?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
             ?: error("Open WebUI reply not found in chat")
+        // Tasks done but nothing saved: no answer, so fail (the router can fall back) and keep the old parent.
+        if (content.isBlank()) error("Open WebUI reply was empty")
         store.put(sessionId, OwuiChatLink(chatId, asstId))
         return OwuiTurnResult.Completed(content)
     }
