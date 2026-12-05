@@ -78,14 +78,26 @@ class LlamaCppJniBackend : GgufBackend {
  * `0x47 0x47 0x55 0x46` ("GGUF") magic-byte validation, [Flow] streaming, and [CancellationException] propagation.
  */
 class GgufEngine(
-    private val ctx: Context,
-    private val settings: SettingsRepository,
+    filesDir: File,
+    private val modelPathProvider: suspend () -> String,
     private val backend: GgufBackend = LlamaCppJniBackend(),
     private val minModelBytes: Long = MIN_MODEL_BYTES,
 ) : ChatEngine {
+    constructor(
+        ctx: Context,
+        settings: SettingsRepository,
+        backend: GgufBackend = LlamaCppJniBackend(),
+        minModelBytes: Long = MIN_MODEL_BYTES,
+    ) : this(
+        filesDir = ctx.filesDir,
+        modelPathProvider = { runCatching { settings.snapshot().ggufModelPath }.getOrDefault("") },
+        backend = backend,
+        minModelBytes = minModelBytes,
+    )
+
     override val id: EngineId = EngineId.GGUF
 
-    val defaultModelFile: File = File(ctx.filesDir, "models/model.gguf")
+    val defaultModelFile: File = File(filesDir, "models/model.gguf")
 
     private val lock = Mutex()
     private var loadedPath: String? = null
@@ -94,7 +106,7 @@ class GgufEngine(
     val state: StateFlow<String> = _state.asStateFlow()
 
     suspend fun activeModelFile(): File {
-        val configured = runCatching { settings.snapshot().ggufModelPath }.getOrDefault("")
+        val configured = runCatching { modelPathProvider() }.getOrDefault("")
         return if (configured.isNotBlank()) File(configured) else defaultModelFile
     }
 
@@ -148,7 +160,7 @@ class GgufEngine(
                 runCatching { backend.unload() }
                 loadedPath = null
             }
-            _state.value = "Loading ${file.name}…"
+            _state.value = "Loading ${file.name}"
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
             backend.load(path, threads)
             loadedPath = path

@@ -1,7 +1,5 @@
 package dev.lattice.edge.engine
 
-import android.content.Context
-import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
@@ -20,24 +18,12 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.FileOutputStream
-import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class GgufEngineTest {
     @get:Rule
     val tmp = TemporaryFolder()
-
-    private fun fakeContext(filesDir: File): Context = Proxy.newProxyInstance(
-        Context::class.java.classLoader,
-        arrayOf(Context::class.java),
-    ) { _, m, _ ->
-        when (m.name) {
-            "getFilesDir" -> filesDir
-            "getApplicationContext" -> null
-            else -> null
-        }
-    } as Context
 
     private fun writeValidGguf(file: File, version: Int = 3, tensors: Long = 12L, kvs: Long = 8L, totalBytes: Int = 64) {
         file.parentFile?.mkdirs()
@@ -102,9 +88,8 @@ class GgufEngineTest {
         val dir = tmp.newFolder("app")
         val model = File(dir, "models/model.gguf")
         writeValidGguf(model, totalBytes = 64)
-        val ctx = fakeContext(dir)
         val backend = FakeBackend()
-        val engine = GgufEngine(ctx, SettingsRepository(ctx), backend = backend, minModelBytes = 24L)
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
 
         assertTrue(engine.available())
         val events = engine.stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
@@ -123,9 +108,8 @@ class GgufEngineTest {
         val dir = tmp.newFolder("app_cancel")
         val model = File(dir, "models/model.gguf")
         writeValidGguf(model, totalBytes = 64)
-        val ctx = fakeContext(dir)
         val backend = FakeBackend(tokens = listOf("one", "two"), delayMs = 5_000L)
-        val engine = GgufEngine(ctx, SettingsRepository(ctx), backend = backend, minModelBytes = 24L)
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
 
         var caughtCancellation = false
         val job = launch {
