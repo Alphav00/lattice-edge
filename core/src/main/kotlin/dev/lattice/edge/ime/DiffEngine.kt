@@ -11,32 +11,71 @@ sealed interface DiffSpan {
 object DiffEngine {
     fun tokenize(s: String): List<String> = Regex("\\s+|\\S+").findAll(s).map { it.value }.toList()
 
+    /**
+     * Largest LCS table (cells) [diff] builds. A long selection would otherwise allocate n*m ints on the
+     * UI thread (2,000 words a side = ~64 MB; 10,000 = ~1.6 GB) and crash the keyboard with OutOfMemoryError.
+     */
+    const val MAX_CELLS = 1_000_000L
+
     fun diff(old: String, new: String): List<DiffSpan> {
         val a = tokenize(old); val b = tokenize(new)
+        val out = Spans()
+        if (fits(a, b)) { lcs(a, b, out); return out.build() }
+        // Too big: keep the common prefix and suffix, diff the middle if it fits, else replace the middle whole.
+        var p = 0
+        while (p < a.size && p < b.size && a[p] == b[p]) p++
+        var q = 0
+        while (q < a.size - p && q < b.size - p && a[a.size - 1 - q] == b[b.size - 1 - q]) q++
+        val midA = a.subList(p, a.size - q); val midB = b.subList(p, b.size - q)
+        for (k in 0 until p) out.add(DiffSpan.Equal(a[k]))
+        if (fits(midA, midB)) lcs(midA, midB, out) else {
+            midA.forEach { out.add(DiffSpan.Delete(it)) }
+            midB.forEach { out.add(DiffSpan.Insert(it)) }
+        }
+        for (k in a.size - q until a.size) out.add(DiffSpan.Equal(a[k]))
+        return out.build()
+    }
+
+    private fun fits(a: List<String>, b: List<String>) = (a.size + 1).toLong() * (b.size + 1) <= MAX_CELLS
+
+    private fun lcs(a: List<String>, b: List<String>, out: Spans) {
         val n = a.size; val m = b.size
         val lcs = Array(n + 1) { IntArray(m + 1) }
         for (i in n - 1 downTo 0) for (j in m - 1 downTo 0)
             lcs[i][j] = if (a[i] == b[j]) lcs[i + 1][j + 1] + 1 else maxOf(lcs[i + 1][j], lcs[i][j + 1])
-        val out = mutableListOf<DiffSpan>()
-        fun add(s: DiffSpan) {
-            val last = out.lastOrNull()
-            if (last != null && last::class == s::class) out[out.lastIndex] = when (s) {
-                is DiffSpan.Equal -> DiffSpan.Equal(last.text + s.text)
-                is DiffSpan.Delete -> DiffSpan.Delete(last.text + s.text)
-                is DiffSpan.Insert -> DiffSpan.Insert(last.text + s.text)
-            } else out += s
-        }
         var i = 0; var j = 0
         while (i < n && j < m) {
             when {
-                a[i] == b[j] -> { add(DiffSpan.Equal(a[i])); i++; j++ }
-                lcs[i + 1][j] >= lcs[i][j + 1] -> { add(DiffSpan.Delete(a[i])); i++ }
-                else -> { add(DiffSpan.Insert(b[j])); j++ }
+                a[i] == b[j] -> { out.add(DiffSpan.Equal(a[i])); i++; j++ }
+                lcs[i + 1][j] >= lcs[i][j + 1] -> { out.add(DiffSpan.Delete(a[i])); i++ }
+                else -> { out.add(DiffSpan.Insert(b[j])); j++ }
             }
         }
-        while (i < n) add(DiffSpan.Delete(a[i++]))
-        while (j < m) add(DiffSpan.Insert(b[j++]))
-        return out
+        while (i < n) out.add(DiffSpan.Delete(a[i++]))
+        while (j < m) out.add(DiffSpan.Insert(b[j++]))
+    }
+
+    /** Merges adjacent spans of one kind; a builder per run keeps long runs linear, not quadratic. */
+    private class Spans {
+        private val out = mutableListOf<DiffSpan>()
+        private var kind: Class<out DiffSpan>? = null
+        private val run = StringBuilder()
+
+        fun add(s: DiffSpan) {
+            if (s.javaClass != kind) { flush(); kind = s.javaClass }
+            run.append(s.text)
+        }
+
+        private fun flush() {
+            when (kind) {
+                DiffSpan.Equal::class.java -> out += DiffSpan.Equal(run.toString())
+                DiffSpan.Delete::class.java -> out += DiffSpan.Delete(run.toString())
+                DiffSpan.Insert::class.java -> out += DiffSpan.Insert(run.toString())
+            }
+            run.setLength(0)
+        }
+
+        fun build(): List<DiffSpan> { flush(); kind = null; return out }
     }
 
     fun applyNew(spans: List<DiffSpan>): String = spans.filter { it !is DiffSpan.Delete }.joinToString("") { it.text }
