@@ -151,6 +151,8 @@ class GemmaEngine(
             EngineConfig(
                 modelPath = modelFile.absolutePath,
                 backend = backendFor(choice),
+                // Caps input + output tokens so the KV cache cannot grow past what the phone can hold (#33).
+                maxNumTokens = MAX_NUM_TOKENS,
                 cacheDir = ctx.cacheDir.absolutePath,
             ),
         )
@@ -186,6 +188,7 @@ class GemmaEngine(
             tools = if (tools.isEmpty()) emptyList() else listOf(tool(toolSet)),
         )
         val conversation = eng.createConversation(config)
+        var finished = false
         try {
             withTimeout(INFERENCE_TIMEOUT_MS) {
                 conversation.sendMessageAsync(history[lastUserIdx].content).collect { msg ->
@@ -194,12 +197,16 @@ class GemmaEngine(
                     if (text.isNotEmpty()) emit(ChatEvent.Token(text))
                 }
             }
+            finished = true
         } catch (t: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             emit(ChatEvent.Error("Gemma: inference timed out after ${INFERENCE_TIMEOUT_MS / 1000} s", t))
             return@flow
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {
+                // The Flow form of sendMessageAsync ends with awaitClose {}, which does not stop native
+                // decoding. Stop it before close() on timeout, cancel or error (#33).
+                if (!finished) runCatching { conversation.cancelProcess() }
                 runCatching { conversation.close() }
             }
         }
@@ -220,6 +227,8 @@ class GemmaEngine(
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
         const val MIN_MODEL_BYTES = 1_000_000L
         const val INFERENCE_TIMEOUT_MS = 60_000L
+        /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.0). */
+        const val MAX_NUM_TOKENS = 4096
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
 
         fun isValidModelFile(file: File): Boolean = validateModelFile(file) == null
