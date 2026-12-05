@@ -4,7 +4,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 data class ImportedPrompt(val title: String, val body: String, val tags: List<String>, val pinned: Boolean, val allowCloud: Boolean = false)
@@ -47,7 +46,12 @@ object ImportValidator {
             if (title.length > MAX_TITLE || body.length > MAX_BODY) return Result.Rejected("prompts[$i] too long")
             val tags = (o["tags"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return Result.Rejected("prompts[$i].tags must be strings") }
                 ?: if (o["tags"] == null) emptyList() else return Result.Rejected("prompts[$i].tags must be a list")
-            val pinned = o["pinned"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: return Result.Rejected("prompts[$i].pinned must be boolean") } ?: false
+            // Exact JSON tokens only: the lenient parser hands back unquoted TRUE/True as non-string primitives
+            // and booleanOrNull is case-insensitive, so match the content ourselves.
+            val pinned = o["pinned"]?.let {
+                (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.content?.let { c -> when (c) { "true" -> true; "false" -> false; else -> null } }
+                    ?: return Result.Rejected("prompts[$i].pinned must be boolean")
+            } ?: false
             ImportedPrompt(title, body, tags, pinned, allowCloud = false) // imports are always default-deny
         }
         val ms = macros.mapIndexed { i, e ->
