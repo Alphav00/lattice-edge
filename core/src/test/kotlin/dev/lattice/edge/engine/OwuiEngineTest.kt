@@ -470,7 +470,7 @@ class OwuiEngineTest {
                 ),
             ).toList()
         }
-        // OWUI health check, model lookup and new chat come first.
+        // Requests before the completion call (model lookup, new chat) are skipped.
         var req = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)!!
         while (req.url.encodedPath != "/api/chat/completions") req = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)!!
         val asstId = Regex("\"id\":\"([0-9a-f-]{36})\",\"user_message\"").find(req.body!!.utf8())!!.groupValues[1]
