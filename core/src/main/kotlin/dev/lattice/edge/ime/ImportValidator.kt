@@ -47,7 +47,7 @@ object ImportValidator {
             if (title.length > MAX_TITLE || body.length > MAX_BODY) return Result.Rejected("prompts[$i] too long")
             val tags = (o["tags"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return Result.Rejected("prompts[$i].tags must be strings") }
                 ?: if (o["tags"] == null) emptyList() else return Result.Rejected("prompts[$i].tags must be a list")
-            val pinned = o["pinned"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: return Result.Rejected("prompts[$i].pinned must be boolean") } ?: false
+            val pinned = o["pinned"]?.let { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.booleanOrNull ?: return Result.Rejected("prompts[$i].pinned must be boolean") } ?: false
             ImportedPrompt(title, body, tags, pinned, allowCloud = false) // imports are always default-deny
         }
         val ms = macros.mapIndexed { i, e ->
