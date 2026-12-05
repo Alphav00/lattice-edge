@@ -16,13 +16,24 @@ enum class NanoState { READY, BLOCKED, BUSY, QUOTA, UNAVAILABLE }
 /**
  * Wraps Nano so BACKGROUND_USE_BLOCKED or quota errors turn it off for the rest of this IME session.
  * The Router then falls back to Gemma (F4).
+ *
+ * [backgroundBlocked] = true (issue #34): AICore rejects every Prompt API call made from an
+ * InputMethodService with "[ErrorCode 30] Background usage is blocked", so Nano starts BLOCKED,
+ * stays BLOCKED across [newSession], and is never called. The Router goes straight to Gemma/OWUI
+ * instead of spending the first call of each keyboard session on a guaranteed failure.
  */
-class SessionNano(private val inner: ChatEngine) : ChatEngine {
+class SessionNano(
+    private val inner: ChatEngine,
+    private val backgroundBlocked: Boolean = false,
+) : ChatEngine {
     override val id = EngineId.NANO
-    var state = NanoState.READY; private set
-    fun newSession() { if (state != NanoState.UNAVAILABLE) state = NanoState.READY }
+    var state = if (backgroundBlocked) NanoState.BLOCKED else NanoState.READY; private set
+    fun newSession() {
+        if (backgroundBlocked) { state = NanoState.BLOCKED; return }
+        if (state != NanoState.UNAVAILABLE) state = NanoState.READY
+    }
     override suspend fun available(): Boolean {
-        if (state == NanoState.BLOCKED || state == NanoState.QUOTA) return false
+        if (backgroundBlocked || state == NanoState.BLOCKED || state == NanoState.QUOTA) return false
         return inner.available().also { if (!it) state = NanoState.UNAVAILABLE }
     }
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
@@ -43,7 +54,8 @@ class SessionNano(private val inner: ChatEngine) : ChatEngine {
 
 /** Keyboard router: same engines and network monitor as the app, no tools ever. */
 class ImeEngines(graph: AppGraph) {
-    val nano = SessionNano(graph.nano)
+    // The keyboard is always an InputMethodService with no foreground Activity: AICore blocks Nano there.
+    val nano = SessionNano(graph.nano, backgroundBlocked = true)
     val gemma = graph.gemma
     val router = Router(
         engines = mapOf(

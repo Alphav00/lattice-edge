@@ -50,4 +50,24 @@ class ImeEnginesTest {
         busy.stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
         assertEquals(NanoState.BUSY, busy.state)
     }
+
+    @Test fun background_blocked_nano_is_never_called_and_survives_new_session() = runTest {
+        var availableCalls = 0
+        var streamCalls = 0
+        val inner = object : ChatEngine {
+            override val id = EngineId.NANO
+            override suspend fun available(): Boolean { availableCalls++; return true }
+            override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                flowOf<ChatEvent>(ChatEvent.Done).also { streamCalls++ }
+        }
+        val session = SessionNano(inner, backgroundBlocked = true)
+        assertEquals(NanoState.BLOCKED, session.state)
+        assertFalse(session.available())
+
+        session.newSession()
+        assertEquals(NanoState.BLOCKED, session.state)
+        assertFalse(session.available())
+        assertEquals(0, availableCalls)
+        assertEquals(0, streamCalls)
+    }
 }
