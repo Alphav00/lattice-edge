@@ -105,6 +105,7 @@ fun ChatScreen(
     val sessions by graph.chat.sessionList.collectAsStateWithLifecycle(initialValue = emptyList())
     val current by graph.chat.currentSession.collectAsStateWithLifecycle(initialValue = null)
     var models by remember { mutableStateOf<List<OwuiModel>>(emptyList()) }
+    val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     // Picks up the migrated "First chat" (or makes one) so Chat never shows a session-less view.
@@ -127,6 +128,7 @@ fun ChatScreen(
         onAnswerConfirmation = { id, allow -> graph.broker.answer(id, allow) },
         prefillInput = prefillInput,
         onConsumedPrefill = onConsumedPrefill,
+        localModelError = localModelError,
         onSaveToLibrary = { title, body, tags ->
             val now = System.currentTimeMillis()
             scope.launch(Dispatchers.IO) {
@@ -183,6 +185,7 @@ fun ChatContent(
     prefillInput: String? = null,
     onConsumedPrefill: () -> Unit = {},
     onSaveToLibrary: (title: String, body: String, tags: String) -> Unit = { _, _, _ -> },
+    localModelError: String? = null,
 ) {
     var input by rememberSaveable { mutableStateOf(initialInput) }
     LaunchedEffect(prefillInput) {
@@ -281,6 +284,22 @@ fun ChatContent(
             }
         }
 
+        if (localModelError != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    localModelError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
         if (queuedConfirmations.isNotEmpty()) {
             PendingConfirmationBanner(
                 requests = queuedConfirmations,
@@ -381,7 +400,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Auto (router decides)") }, onClick = { open = false; onPick(ModelChoice.Auto) })
-            listOf(EngineId.NANO, EngineId.GEMMA).forEach { e ->
+            listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF).forEach { e ->
                 DropdownMenuItem(
                     leadingIcon = { EngineSigil(e, Halo.EMERALD.ink(), 9.dp) },
                     text = { Text("${e.label} (on-device)") }, onClick = { open = false; onPick(ModelChoice.Local(e)) },

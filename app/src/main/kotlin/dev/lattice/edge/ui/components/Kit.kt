@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -86,7 +87,7 @@ fun panelColor(): Color = if (LocalExtendedColors.current.dark) MaterialTheme.co
 fun wellColor(): Color = if (LocalExtendedColors.current.dark) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerLow
 
 /** Short engine name used on badges: Nano, Gemma, OWUI. */
-val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "Gemma"; EngineId.OWUI -> "OWUI" }
+val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "Gemma"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "OWUI" }
 
 /**
  * Text-safe ink for a halo. The raw halo colors are tuned for glow; on the light Plaza surface the
@@ -127,6 +128,7 @@ fun EngineSigil(engine: EngineId?, tint: Color, size: Dp = 10.dp, pulse: Boolean
                 },
                 c,
             )
+            EngineId.GGUF -> drawRect(c, topLeft = Offset(r * 0.28f, r * 0.28f), size = Size(this.size.width - r * 0.56f, this.size.height - r * 0.56f))
             EngineId.OWUI -> drawCircle(c, r * 0.72f, style = Stroke(width = r * 0.42f))
             null -> drawLine(c, Offset(0f, center.y), Offset(this.size.width, center.y), strokeWidth = r * 0.5f)
         }
@@ -401,6 +403,7 @@ val FallbackWaits = listOf(10, 20, 30, 60)
 fun FallbackControls(
     enabled: Boolean, pin: EngineId?, waitSeconds: Int,
     onEnabled: (Boolean) -> Unit, onPin: (EngineId?) -> Unit, onWait: (Int) -> Unit,
+    availableEngines: List<EngineId> = listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
 ) {
     val cs = MaterialTheme.colorScheme
     ToggleRow(
@@ -411,7 +414,7 @@ fun FallbackControls(
     Spacer(Modifier.height(14.dp))
     Text("Start with", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
     Spacer(Modifier.height(6.dp))
-    PillSegments(listOf(null) + EngineId.entries, pin, { it?.short ?: "Auto" }, onPin, Modifier.fillMaxWidth())
+    PillSegments(listOf(null) + availableEngines, pin, { it?.short ?: "Auto" }, onPin, Modifier.fillMaxWidth())
     if (enabled) {
         Spacer(Modifier.height(14.dp))
         Text("Wait for a first reply", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
