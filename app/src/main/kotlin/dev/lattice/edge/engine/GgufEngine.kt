@@ -9,6 +9,8 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,12 +18,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Parsed GGUF binary header (magic "GGUF", version 1..3, tensor count, metadata KV count). */
 data class GgufHeader(
@@ -36,6 +41,14 @@ interface GgufBackend {
     suspend fun load(modelPath: String, threads: Int)
     suspend fun generate(prompt: String, onToken: suspend (String) -> Unit)
     suspend fun unload()
+
+    /** Formats (role, content) turns with the loaded model's own chat template; null = use the generic prompt. */
+    suspend fun formatChat(turns: List<Pair<String, String>>): String? = null
+}
+
+/** Called from native code for each decoded UTF-8 chunk; return false to stop generation. */
+interface GgufTokenSink {
+    fun onBytes(bytes: ByteArray): Boolean
 }
 
 /**
@@ -53,24 +66,73 @@ class LlamaCppJniBackend : GgufBackend {
         if (!nativeLoaded) {
             throw IllegalStateException(GgufEngine.NATIVE_UNAVAILABLE_MSG)
         }
-        check(nativeLoad(modelPath, threads)) { "Failed to initialize GGUF model at $modelPath" }
+        val ok = withContext(Dispatchers.IO) { nativeLoad(modelPath.encodeToByteArray(), threads) }
+        check(ok) { "Failed to initialize GGUF model at $modelPath" }
     }
 
+    override suspend fun formatChat(turns: List<Pair<String, String>>): String? {
+        if (!nativeLoaded || turns.isEmpty()) return null
+        val roles = Array(turns.size) { turns[it].first.encodeToByteArray() }
+        val contents = Array(turns.size) { turns[it].second.encodeToByteArray() }
+        return withContext(Dispatchers.IO) { nativeFormatChat(roles, contents) }?.decodeToString()
+    }
+
+    /**
+     * Runs the blocking native decode loop on [Dispatchers.IO] and hands each UTF-8 chunk to [onToken]
+     * through a channel. When the collector is cancelled, [stop] makes the next native sink call return
+     * false, so llama.cpp stops within one token (or one prompt batch) and the engine lock is released.
+     */
     override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) {
         if (!nativeLoaded) {
             throw IllegalStateException(GgufEngine.NATIVE_UNAVAILABLE_MSG)
         }
-        val output = nativeGenerate(prompt)
-        if (output.isNotEmpty()) onToken(output)
+        coroutineScope {
+            val chunks = Channel<ByteArray>(Channel.UNLIMITED)
+            val stop = AtomicBoolean(false)
+            val sink = object : GgufTokenSink {
+                override fun onBytes(bytes: ByteArray): Boolean {
+                    if (stop.get()) return false
+                    if (bytes.isNotEmpty()) chunks.trySend(bytes)
+                    return true
+                }
+            }
+            launch(Dispatchers.IO) {
+                try {
+                    val rc = nativeGenerate(prompt.encodeToByteArray(), MAX_NEW_TOKENS, sink)
+                    chunks.close(if (rc < 0) IllegalStateException(errorText(rc)) else null)
+                } catch (t: Throwable) {
+                    chunks.close(t)
+                }
+            }
+            try {
+                for (bytes in chunks) onToken(bytes.decodeToString())
+            } finally {
+                stop.set(true)
+            }
+        }
     }
 
     override suspend fun unload() {
-        if (nativeLoaded) runCatching { nativeUnload() }
+        if (nativeLoaded) runCatching { withContext(Dispatchers.IO) { nativeUnload() } }
     }
 
-    private external fun nativeLoad(modelPath: String, threads: Int): Boolean
-    private external fun nativeGenerate(prompt: String): String
+    private external fun nativeLoad(modelPathUtf8: ByteArray, threads: Int): Boolean
+    private external fun nativeFormatChat(roles: Array<ByteArray>, contents: Array<ByteArray>): ByteArray?
+    private external fun nativeGenerate(promptUtf8: ByteArray, maxTokens: Int, sink: GgufTokenSink): Int
     private external fun nativeUnload()
+
+    companion object {
+        const val MAX_NEW_TOKENS = 1024
+
+        /** Mirrors the kErr* codes in app/src/main/cpp/lattice_gguf.cpp. */
+        fun errorText(rc: Int): String = when (rc) {
+            -1 -> "GGUF model is not loaded"
+            -2 -> "GGUF prompt could not be tokenized"
+            -3 -> "GGUF decode failed (context full or out of memory)"
+            -4 -> "GGUF native token callback is missing"
+            else -> "GGUF generation failed (code $rc)"
+        }
+    }
 }
 
 /**
@@ -185,10 +247,10 @@ class GgufEngine(
             emit(ChatEvent.Error("GGUF: no user message"))
             return@flow
         }
-        val prompt = buildPrompt(history)
         lock.withLock {
             val file = activeModelFile()
             ensureLoaded(file)
+            val prompt = backend.formatChat(chatTurns(history)) ?: buildPrompt(history)
             backend.generate(prompt) { token ->
                 if (token.isNotEmpty()) emit(ChatEvent.Token(token))
             }
@@ -198,6 +260,13 @@ class GgufEngine(
         if (e is CancellationException) throw e
         emit(ChatEvent.Error("GGUF: ${friendlyError(e)}", e))
     }.flowOn(Dispatchers.Default)
+
+    /** System turn first, then user/assistant turns in order, as (role, content) for the model's chat template. */
+    private fun chatTurns(history: List<ChatMsg>): List<Pair<String, String>> =
+        listOf("system" to LocalPrompt.system(history, IDENTITY)) +
+            history.filter { it.role == Role.USER || it.role == Role.ASSISTANT }.map { msg ->
+                (if (msg.role == Role.USER) "user" else "assistant") to msg.content
+            }
 
     private fun buildPrompt(history: List<ChatMsg>): String = buildString {
         val sys = LocalPrompt.system(history, IDENTITY)
