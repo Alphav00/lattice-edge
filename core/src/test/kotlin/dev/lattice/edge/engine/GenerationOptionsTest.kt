@@ -50,4 +50,14 @@ class GenerationOptionsTest {
         assertEquals(m, GenerationOptions.decodeMap(GenerationOptions.encodeMap(m)))
         assertEquals(emptyMap<Long, GenerationOptions>(), GenerationOptions.decodeMap(null))
     }
+
+    @Test fun thinking_off_maps_to_think_false_for_ollama_and_reasoning_effort_none_otherwise() {
+        val off = GenerationOptions(thinking = false)
+        assertEquals(JsonPrimitive(false), off.owuiParams(ollama = true)!!["think"])
+        assertEquals(JsonPrimitive("none"), off.owuiParams(ollama = false)!!["reasoning_effort"])
+        assertEquals(JsonPrimitive(true), GenerationOptions(thinking = true).owuiParams(ollama = true)!!["think"])
+        assertNull(GenerationOptions(thinking = true).owuiParams(ollama = false))
+        assertEquals(false, GenerationOptions(thinking = true).overriddenBy(off).thinking)
+        assertEquals(true, GenerationOptions(thinking = true).overriddenBy(GenerationOptions()).thinking)
+    }
 }

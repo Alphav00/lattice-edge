@@ -281,14 +281,21 @@ class GgufEngine(
             val prompt = backend.formatChat(chatTurns(history)) ?: buildPrompt(history)
             val options = optionsProvider()
             val filter = TurnMarkerFilter(TurnMarkerFilter.DEFAULT_MARKERS + options.clamped().stop)
+            val thinkStripper = if (options.thinking == false) ThinkBlockStripper() else null
             try {
-                backend.generate(prompt, options) { token ->
+                backend.generate(prompt, options) { raw ->
+                    val token = thinkStripper?.push(raw) ?: raw
                     val text = filter.push(token)
                     if (text.isNotEmpty()) emit(ChatEvent.Token(text))
                     if (filter.reachedMarker) throw TurnMarkerReached()
                 }
             } catch (_: TurnMarkerReached) {
                 // The model wrote a turn marker as text: the reply is complete (#47).
+            }
+            val held = thinkStripper?.finish().orEmpty()
+            if (held.isNotEmpty() && !filter.reachedMarker) {
+                val t = filter.push(held)
+                if (t.isNotEmpty()) emit(ChatEvent.Token(t))
             }
             val tail = filter.finish()
             if (tail.isNotEmpty()) emit(ChatEvent.Token(tail))

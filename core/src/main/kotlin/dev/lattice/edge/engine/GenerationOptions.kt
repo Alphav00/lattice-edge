@@ -23,6 +23,8 @@ data class GenerationOptions(
     val repeatPenalty: Double? = null,
     val seed: Int? = null,
     val stop: List<String> = emptyList(),
+    /** Model thinking/reasoning (#51): null = model default, false = off, true = on. */
+    val thinking: Boolean? = null,
 ) {
     val isDefault: Boolean get() = this == GenerationOptions()
 
@@ -35,6 +37,7 @@ data class GenerationOptions(
         repeatPenalty = chat.repeatPenalty ?: repeatPenalty,
         seed = chat.seed ?: seed,
         stop = chat.stop.ifEmpty { stop },
+        thinking = chat.thinking ?: thinking,
     )
 
     /** Values pulled into [RANGES]; blank stop strings dropped. */
@@ -46,6 +49,7 @@ data class GenerationOptions(
         repeatPenalty = repeatPenalty?.coerceIn(RANGES.repeatPenalty),
         seed = seed?.coerceAtLeast(0),
         stop = stop.filter { it.isNotEmpty() }.take(MAX_STOP),
+        thinking = thinking,
     )
 
     /**
@@ -65,6 +69,10 @@ data class GenerationOptions(
             if (ollama) {
                 o.topK?.let { put("top_k", JsonPrimitive(it)) }
                 o.repeatPenalty?.let { put("repeat_penalty", JsonPrimitive(it)) }
+                // Open WebUI moves options.think to the Ollama request root.
+                o.thinking?.let { put("think", JsonPrimitive(it)) }
+            } else if (o.thinking == false) {
+                put("reasoning_effort", JsonPrimitive("none"))
             }
         }
         return obj.takeIf { it.isNotEmpty() }

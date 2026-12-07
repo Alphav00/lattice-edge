@@ -149,6 +149,7 @@ class ChatRepository(
         }
         val history = if (systemHeader.isNotEmpty()) listOf(ChatMsg(Role.SYSTEM, systemHeader)) + dbHistory else dbHistory
         var reply = StreamingReply()
+        val thinkingOff = s.genDefaults.overriddenBy(s.chatGenOptions[session]).thinking == false
         val tracker = ReplyTracker()
         var thrown: String? = null
         var cancelled = false
@@ -166,7 +167,8 @@ class ChatRepository(
                     )
                     is RouterEvent.Event -> when (val e = ev.event) {
                         is ChatEvent.Token -> reply.copy(text = tracker.text)
-                        is ChatEvent.Thinking -> reply.copy(reasoning = reply.reasoning + e.text)
+                        // Thinking off (#51): no reasoning block is shown or stored.
+                        is ChatEvent.Thinking -> if (thinkingOff) reply else reply.copy(reasoning = reply.reasoning + e.text)
                         is ChatEvent.ToolCall -> reply.copy(
                             toolCalls = reply.toolCalls + ToolCallRecord(e.id, e.name, e.argumentsJson),
                             toolNote = listOfNotNull(reply.toolNote, e.name).joinToString(", "),

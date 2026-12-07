@@ -9,6 +9,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.ToolSet
 import com.google.ai.edge.litertlm.tool
 import dev.lattice.edge.data.SettingsRepository
@@ -192,6 +193,7 @@ class GemmaEngine(
             tools = if (tools.isEmpty()) emptyList() else listOf(tool(toolSet)),
             samplerConfig = samplerConfigFor(options),
             maxOutputToken = options.maxTokens,
+            thinkingConfig = options.thinking?.let { ThinkingConfig(enableThinking = it) },
         )
         val conversation = eng.createConversation(config)
         var finished = false
