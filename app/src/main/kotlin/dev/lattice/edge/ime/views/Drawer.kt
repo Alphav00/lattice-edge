@@ -60,6 +60,8 @@ interface DrawerActions {
     fun newCustomPrompt(title: String, body: String)
     /** Opens the app's Prompt Library editor for [p] (the keyboard has no text fields of its own). */
     fun editPrompt(p: SavedPromptEntity)
+    /** Opens the app's Prompt Library editor for custom macro [m]. */
+    fun editMacro(m: CustomMacroEntity)
     fun runSpec(spec: PromptBuilder.Spec, actionKey: String, toBuffer: Boolean = false)
     fun apply()
     fun cycle()
@@ -141,7 +143,12 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
                 }
             }
         }
-        if (custom.isNotEmpty()) Text("Custom: " + custom.joinToString { "${it.name} (${it.sourceHash.take(8)})" }, fontSize = 11.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(4.dp))
+        if (custom.isNotEmpty()) {
+            Text("Custom macros (tap to edit)", fontSize = 11.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp)) {
+                custom.forEach { m -> Pill("✎ ${m.name}", false) { a.editMacro(m) } }
+            }
+        }
         Row { Pill("Run", true) { a.runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros) }; Pill("Save as Prompt", false) { state.lastSpec = spec; a.newCustomPrompt("Macros: " + state.macros.joinToString("+"), PromptBuilder.system(spec) + "\n\n{{text}}") } }
     }
 }

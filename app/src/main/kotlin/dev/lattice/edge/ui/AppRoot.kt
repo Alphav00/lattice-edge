@@ -61,13 +61,14 @@ fun AppRoot(
     incomingSavePromptText: String? = null,
     onConsumeIncomingSavePrompt: () -> Unit = {},
     editPromptId: String? = null,
+    editMacroId: String? = null,
     onConsumeEditRequest: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(editPromptId) { if (editPromptId != null) tab = 1 }
+    LaunchedEffect(editPromptId, editMacroId) { if (editPromptId != null || editMacroId != null) tab = 1 }
 
     AppFrame(tab, { tab = it }) {
         when (tab) {
@@ -83,6 +84,7 @@ fun AppRoot(
                     tab = 0
                 },
                 editPromptId = editPromptId,
+                editMacroId = editMacroId,
                 onConsumeEditRequest = onConsumeEditRequest,
             )
             2 -> SettingsScreen(graph)

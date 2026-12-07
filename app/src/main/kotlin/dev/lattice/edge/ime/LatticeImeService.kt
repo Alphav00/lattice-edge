@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
+import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.views.DrawerActions
 import dev.lattice.edge.ime.views.KeyboardActions
@@ -152,6 +153,14 @@ class LatticeImeService : InputMethodService() {
             startActivity(
                 Intent(this@LatticeImeService, MainActivity::class.java)
                     .putExtra(MainActivity.EXTRA_EDIT_PROMPT_ID, p.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }
+        override fun editMacro(m: CustomMacroEntity) {
+            requestHideSelf(0)
+            startActivity(
+                Intent(this@LatticeImeService, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_EDIT_MACRO_ID, m.id)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
         }
