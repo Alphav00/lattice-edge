@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SettingsRepository
+import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.debug.TurnRecorder
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -81,6 +83,8 @@ class ChatRepository(
     private val sessions: SessionDao,
     private val router: Router,
     private val settings: SettingsRepository,
+    /** Debug panel (#61): timings and errors of each turn; never prompt or reply text. */
+    private val debugLog: DebugLog? = null,
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -151,6 +155,7 @@ class ChatRepository(
         var reply = StreamingReply()
         val thinkingOff = s.genDefaults.overriddenBy(s.chatGenOptions[session]).thinking == false
         val tracker = ReplyTracker()
+        val turnRecorder = debugLog?.let { TurnRecorder(it) }
         var thrown: String? = null
         var cancelled = false
         lateinit var stored: StoredReply
@@ -158,6 +163,7 @@ class ChatRepository(
         try {
             router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session)))).collect { ev ->
                 tracker.on(ev)
+                turnRecorder?.on(ev)
                 reply = when (ev) {
                     is RouterEvent.Started -> reply.copy(engine = ev.engine, reason = ev.decision.reason)
                     is RouterEvent.FellBack -> reply.copy(
@@ -194,6 +200,7 @@ class ChatRepository(
             throw e
         } catch (e: Exception) {
             thrown = e.message ?: e.javaClass.simpleName
+            debugLog?.add("error", detail = "chat turn failed: $thrown")
         } finally {
             withContext(NonCancellable) {
                 stored = tracker.finish(thrown, cancelled)
