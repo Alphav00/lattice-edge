@@ -126,7 +126,10 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeFormatChat(
     std::lock_guard<std::mutex> lock(g_mu);
     if (g_model == nullptr || roles == nullptr || contents == nullptr) return nullptr;
     const char *tmpl = llama_model_chat_template(g_model, nullptr);
-    if (tmpl == nullptr) return nullptr;
+    if (tmpl == nullptr) {
+        LOGI("chat template: none in model, using generic prompt");
+        return nullptr;
+    }
 
     const jsize n = std::min(env->GetArrayLength(roles), env->GetArrayLength(contents));
     std::vector<std::string> role_store, content_store;
@@ -151,7 +154,10 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeFormatChat(
     std::vector<char> buf(2 * total + 256);
     int32_t len = llama_chat_apply_template(tmpl, msgs.data(), msgs.size(), true,
                                             buf.data(), static_cast<int32_t>(buf.size()));
-    if (len < 0) return nullptr;
+    if (len < 0) {
+        LOGI("chat template: not supported by llama.cpp, using generic prompt");
+        return nullptr;
+    }
     if (static_cast<size_t>(len) > buf.size()) {
         buf.resize(static_cast<size_t>(len));
         len = llama_chat_apply_template(tmpl, msgs.data(), msgs.size(), true,
@@ -232,9 +238,13 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
         std::string pending;
         std::vector<char> piece(256);
         jint generated = 0;
+        // Last tokens of the reply, logged at the end to diagnose stray marker text (#47).
+        constexpr size_t kTailLog = 8;
+        std::vector<std::pair<llama_token, std::string>> tail_log;
+        llama_token stop_token = LLAMA_TOKEN_NULL;
         while (generated < budget) {
             const llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
-            if (llama_vocab_is_eog(vocab, tok)) break;
+            if (llama_vocab_is_eog(vocab, tok)) { stop_token = tok; break; }
             int32_t n = llama_token_to_piece(vocab, tok, piece.data(), static_cast<int32_t>(piece.size()), 0, false);
             if (n < 0) {
                 piece.resize(static_cast<size_t>(-n));
@@ -242,6 +252,8 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
             }
             if (n > 0) pending.append(piece.data(), static_cast<size_t>(n));
             ++generated;
+            tail_log.emplace_back(tok, n > 0 ? std::string(piece.data(), static_cast<size_t>(n)) : std::string());
+            if (tail_log.size() > kTailLog) tail_log.erase(tail_log.begin());
 
             const size_t ready = utf8_complete_prefix(pending);
             if (ready > 0) {
@@ -258,6 +270,8 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
             if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) { result = kErrDecode; goto done; }
         }
         if (!pending.empty()) emit(env, sink, on_bytes, pending.data(), pending.size());
+        for (const auto &[id, text] : tail_log) LOGI("tail token %d piece=\"%s\"", id, text.c_str());
+        LOGI("generated %d tokens, stop token %d", generated, stop_token);
         result = generated;
     }
 

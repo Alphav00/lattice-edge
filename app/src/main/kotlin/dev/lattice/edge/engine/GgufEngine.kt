@@ -251,9 +251,18 @@ class GgufEngine(
             val file = activeModelFile()
             ensureLoaded(file)
             val prompt = backend.formatChat(chatTurns(history)) ?: buildPrompt(history)
-            backend.generate(prompt) { token ->
-                if (token.isNotEmpty()) emit(ChatEvent.Token(token))
+            val filter = TurnMarkerFilter()
+            try {
+                backend.generate(prompt) { token ->
+                    val text = filter.push(token)
+                    if (text.isNotEmpty()) emit(ChatEvent.Token(text))
+                    if (filter.reachedMarker) throw TurnMarkerReached()
+                }
+            } catch (_: TurnMarkerReached) {
+                // The model wrote a turn marker as text: the reply is complete (#47).
             }
+            val tail = filter.finish()
+            if (tail.isNotEmpty()) emit(ChatEvent.Token(tail))
         }
         emit(ChatEvent.Done)
     }.catch { e ->
@@ -277,6 +286,9 @@ class GgufEngine(
         }
         append("<|assistant|>\n")
     }
+
+    /** Thrown from the token callback to stop generation once a turn marker was seen. */
+    private class TurnMarkerReached : RuntimeException()
 
     companion object {
         const val IDENTITY = "You are Lattice Edge, running locally via GGUF. Be concise."
