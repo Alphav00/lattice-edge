@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,11 +60,14 @@ fun AppRoot(
     graph: AppGraph,
     incomingSavePromptText: String? = null,
     onConsumeIncomingSavePrompt: () -> Unit = {},
+    editPromptId: String? = null,
+    onConsumeEditRequest: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    LaunchedEffect(editPromptId) { if (editPromptId != null) tab = 1 }
 
     AppFrame(tab, { tab = it }) {
         when (tab) {
@@ -78,6 +82,8 @@ fun AppRoot(
                     prefillPrompt = prompt.body
                     tab = 0
                 },
+                editPromptId = editPromptId,
+                onConsumeEditRequest = onConsumeEditRequest,
             )
             2 -> SettingsScreen(graph)
             else -> StatusScreen(graph)

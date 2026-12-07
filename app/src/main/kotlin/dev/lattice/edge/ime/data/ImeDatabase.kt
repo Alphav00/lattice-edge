@@ -50,6 +50,7 @@ data class CustomMacroEntity(
 interface ImeDao {
     @Query("SELECT * FROM saved_prompts WHERE (:q = '' OR title LIKE '%' || :q || '%' OR body LIKE '%' || :q || '%' OR tags LIKE '%' || :q || '%') ORDER BY pinned DESC, pinnedOrder, lastUsedAt DESC")
     fun searchPrompts(q: String): Flow<List<SavedPromptEntity>>
+    @Query("SELECT * FROM saved_prompts WHERE id = :id") suspend fun promptById(id: String): SavedPromptEntity?
     @Upsert suspend fun upsertPrompt(p: SavedPromptEntity)
     @Query("DELETE FROM saved_prompts WHERE id = :id") suspend fun deletePrompt(id: String)
     @Query("UPDATE saved_prompts SET useCount = useCount + 1, lastUsedAt = :at WHERE id = :id") suspend fun markUsed(id: String, at: Long)

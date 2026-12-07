@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import dev.lattice.edge.AppGraph
 import dev.lattice.edge.ime.ImportValidator
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.data.edited
 import dev.lattice.edge.ime.sha256
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.Panel
@@ -67,6 +69,9 @@ private enum class LibraryTab(val label: String) {
 fun PromptLibraryScreen(
     graph: AppGraph,
     onUsePrompt: (SavedPromptEntity) -> Unit,
+    /** Prompt id to open in the editor once (from the keyboard drawer's Edit). */
+    editPromptId: String? = null,
+    onConsumeEditRequest: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -78,10 +83,19 @@ fun PromptLibraryScreen(
     var importBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var showNewPrompt by remember { mutableStateOf(false) }
     var showNewMacro by remember { mutableStateOf(false) }
+    var editingPrompt by remember { mutableStateOf<SavedPromptEntity?>(null) }
 
     val prompts by remember(query) { dao.searchPrompts(query) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val macros by dao.customMacros().collectAsStateWithLifecycle(initialValue = emptyList())
+
+    // Edit request from the keyboard drawer: open the editor for that prompt.
+    LaunchedEffect(editPromptId) {
+        val id = editPromptId ?: return@LaunchedEffect
+        activeTab = LibraryTab.PROMPTS
+        editingPrompt = withContext(Dispatchers.IO) { dao.promptById(id) }
+        onConsumeEditRequest()
+    }
 
     val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -232,6 +246,7 @@ fun PromptLibraryScreen(
                                         onUsePrompt(p)
                                     }
                                 }
+                                ActionChip("Edit", filled = false) { editingPrompt = p }
                                 ActionChip(if (p.pinned) "Unpin" else "Pin", filled = false) {
                                     scope.launch {
                                         dao.upsertPrompt(p.copy(pinned = !p.pinned, updatedAt = System.currentTimeMillis()))
@@ -301,6 +316,22 @@ fun PromptLibraryScreen(
         )
     }
 
+    editingPrompt?.let { p ->
+        SavePromptDialog(
+            initialBody = p.body,
+            initialTitle = p.title,
+            initialTags = p.tags,
+            dialogTitle = "Edit prompt",
+            onDismiss = { editingPrompt = null },
+            onSave = { title, body, tags ->
+                scope.launch {
+                    dao.upsertPrompt(p.edited(title, body, tags, System.currentTimeMillis()))
+                    editingPrompt = null
+                }
+            },
+        )
+    }
+
     if (showNewMacro) {
         var name by remember { mutableStateOf("") }
         var fragment by remember { mutableStateOf("") }
@@ -355,17 +386,23 @@ fun SavePromptDialog(
     initialBody: String,
     onDismiss: () -> Unit,
     onSave: (title: String, body: String, tags: String) -> Unit,
+    initialTitle: String? = null,
+    initialTags: String = "",
+    dialogTitle: String = "Save to Prompt Library",
 ) {
-    var title by remember(initialBody) {
-        mutableStateOf(initialBody.lineSequence().firstOrNull().orEmpty().trim().take(48))
+    var title by remember(initialBody, initialTitle) {
+        mutableStateOf(
+            (initialTitle ?: initialBody.lineSequence().firstOrNull().orEmpty().trim().take(48))
+                .take(ImportValidator.MAX_TITLE),
+        )
     }
     var body by remember(initialBody) { mutableStateOf(initialBody.take(ImportValidator.MAX_BODY)) }
-    var tags by remember { mutableStateOf("") }
+    var tags by remember(initialTags) { mutableStateOf(initialTags) }
 
     AlertDialog(
         shape = RectangleShape,
         onDismissRequest = onDismiss,
-        title = { Text("Save to Prompt Library") },
+        title = { Text(dialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

@@ -1,0 +1,21 @@
+package dev.lattice.edge.ime
+
+import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.data.edited
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class LibraryEditsTest {
+    @Test fun prompt_edit_keeps_identity_pin_and_order() {
+        val p = SavedPromptEntity(
+            id = "p1", title = "Old", body = "old body", tags = "a", allowCloud = true,
+            pinned = true, pinnedOrder = 3, useCount = 7, createdAt = 10, updatedAt = 10,
+            lastUsedAt = 20, sourceHash = sha256("old body"),
+        )
+        val e = p.edited(title = "New", body = "new body", tags = "a,b", now = 99)
+        assertEquals(
+            p.copy(title = "New", body = "new body", tags = "a,b", updatedAt = 99, sourceHash = sha256("new body")),
+            e,
+        )
+    }
+}

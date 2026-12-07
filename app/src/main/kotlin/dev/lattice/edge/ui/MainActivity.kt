@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var incomingSavePromptText by mutableStateOf<String?>(null)
+    private var editPromptId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +30,8 @@ class MainActivity : ComponentActivity() {
                     graph = graph,
                     incomingSavePromptText = incomingSavePromptText,
                     onConsumeIncomingSavePrompt = { incomingSavePromptText = null },
+                    editPromptId = editPromptId,
+                    onConsumeEditRequest = { editPromptId = null },
                 )
             }
         }
@@ -46,6 +49,7 @@ class MainActivity : ComponentActivity() {
             graph.appScope.launch { graph.settings.setServiceEnabled(true) }
             runCatching { AssistantService.start(this) }
         }
+        intent.getStringExtra(EXTRA_EDIT_PROMPT_ID)?.let { editPromptId = it }
         val text = when (intent.action) {
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             Intent.ACTION_SEND -> if (intent.type == "text/plain") intent.getStringExtra(Intent.EXTRA_TEXT) else null
@@ -68,5 +72,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_START_SERVICE = "start_service"
+        /** Saved prompt id to open in the Prompt Library editor (sent by the keyboard drawer). */
+        const val EXTRA_EDIT_PROMPT_ID = "edit_prompt_id"
     }
 }

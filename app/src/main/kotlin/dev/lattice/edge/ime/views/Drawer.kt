@@ -58,6 +58,8 @@ interface DrawerActions {
     fun cloudRules(): Flow<List<CloudRuleEntity>>
     fun runSaved(p: SavedPromptEntity)
     fun newCustomPrompt(title: String, body: String)
+    /** Opens the app's Prompt Library editor for [p] (the keyboard has no text fields of its own). */
+    fun editPrompt(p: SavedPromptEntity)
     fun runSpec(spec: PromptBuilder.Spec, actionKey: String, toBuffer: Boolean = false)
     fun apply()
     fun cycle()
@@ -106,9 +108,12 @@ private fun LibraryView(state: ImeState, a: DrawerActions) {
         }
         LazyColumn(Modifier.height(170.dp)) {
             items(items, key = { it.id }) { p ->
-                Column(Modifier.fillMaxWidth().padding(4.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainer).clickable { a.runSaved(p) }.padding(8.dp)) {
-                    Text((if (p.pinned) "📌 " else "") + p.title, color = cs.onSurface, fontSize = 14.sp)
-                    Text(p.body, color = cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 2)
+                Row(Modifier.fillMaxWidth().padding(4.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainer), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { a.runSaved(p) }.padding(8.dp)) {
+                        Text((if (p.pinned) "📌 " else "") + p.title, color = cs.onSurface, fontSize = 14.sp)
+                        Text(p.body, color = cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 2)
+                    }
+                    Text("Edit", color = cs.primary, fontSize = 12.sp, modifier = Modifier.clickable { a.editPrompt(p) }.padding(horizontal = 12.dp, vertical = 16.dp))
                 }
             }
         }
