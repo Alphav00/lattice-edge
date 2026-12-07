@@ -303,7 +303,7 @@ object MacroBundleValidator {
             if (!ID_PATTERN.matches(w.macroId) || !seenIds.add(w.macroId)) {
                 return GateResult.HardStop(GateFailure("VR-02", "ERR_MACRO_ID", "Invalid or duplicate macro_id: ${w.macroId}", listOf(w.macroId)))
             }
-            if (w.label.isEmpty() || w.label.length > 32) {
+            if (w.label.isEmpty() || w.label.codePointCount(0, w.label.length) > 32) {
                 return GateResult.HardStop(GateFailure("VR-01", "ERR_LABEL_LENGTH", "Invalid label length for ${w.macroId}", listOf(w.macroId)))
             }
             if (!MODULE_PATTERN.matches(w.module)) {
