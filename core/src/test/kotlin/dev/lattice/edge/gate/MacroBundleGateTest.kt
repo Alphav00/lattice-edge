@@ -168,7 +168,7 @@ class MacroBundleGateTest {
     }
 
     /**
-     * Round 7 (SMALL): ZP-01 must match scripts/verify_macro_gate.py, where Python's \\b is
+     * ZP-01 must match scripts/verify_macro_gate.py, where Python's \\b is
      * Unicode-aware. On the JVM \\b is ASCII-only, so a letter like 'É' or 'Δ' right before a marker
      * counts as a word boundary and a bundle the reference validator accepts is hard-stopped.
      */
@@ -178,6 +178,13 @@ class MacroBundleGateTest {
         }
         // Real markers are still caught.
         assertEquals("ZP-01", ZeroPlaceholderGate.scanText("\u00C9t\u00E9 TODO here", "M")?.gateId)
+    }
+
+    /** ASCII word characters (digits, underscore) glued to a marker do not fire ZP-01, as in Python. */
+    @Test fun zp01_does_not_fire_on_marker_glued_to_ascii_word_characters() {
+        for (s in listOf("1TODO", "TODO2", "_TODO", "TODO_")) {
+            assertNull("ZP-01 fired on '$s' but Python's \\b does not", ZeroPlaceholderGate.scanText(s, "M"))
+        }
     }
 
     /** Guard for the (?U) flag: plain ASCII markers still fire ZP-01 exactly as before. */

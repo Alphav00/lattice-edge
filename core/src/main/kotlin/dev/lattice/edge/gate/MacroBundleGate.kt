@@ -120,7 +120,10 @@ object PinnedEd25519Keys {
 }
 
 object ZeroPlaceholderGate {
-    // (?U): Unicode \b, as Python re uses in scripts/verify_macro_gate.py (JVM \b is ASCII-only).
+    // (?U) makes \b Unicode-aware, like Python's str-pattern \b (scripts/verify_macro_gate.py), for
+    // letters, digits and CJK. Known gaps: next to combining marks or ZWJ Python fires and the JVM does
+    // not; next to No-category digits such as \u00B2 the JVM fires and Python does not. Android uses ICU
+    // regex; not checked on a device.
     private val ZP_01_MARKER = Regex("""(?U)\b(TODO|FIXME|XXX|TBD|CHANGEME)\b""")
     private val ZP_02_ELLIPSIS = Regex("""(?<!\.)\.\.\.(?!\.)""")
     private val ZP_03_TEMPLATE = Regex("""<placeholder[^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}""")
