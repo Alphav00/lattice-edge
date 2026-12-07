@@ -25,6 +25,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -305,7 +306,8 @@ class OwuiEngine(
     ): String? {
         val obj = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return null
         obj["error"]?.takeIf { it !is JsonNull }?.let { e ->
-            val msg = (e as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull ?: e.toString()
+            // message may be an object on some proxies; jsonPrimitive would throw out of the flow.
+            val msg = ((e as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull ?: e.toString()
             return "Open WebUI error: $msg"
         }
         val choice = (obj["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null

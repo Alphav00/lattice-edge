@@ -737,4 +737,27 @@ class OwuiEngineTest {
         val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
         assertEquals(listOf(ChatEvent.Token("\n\n"), ChatEvent.Token("Answer."), ChatEvent.Done), events)
     }
+
+    /**
+     * Round 7 (MEDIUM): some OpenAI-compatible proxies put an object, not a string, in
+     * error.message. The engine must still end with a clean ChatEvent.Error (ChatEngine contract),
+     * not throw "Element class JsonObject is not a JsonPrimitive" out of the flow.
+     */
+    @Test fun streamed_error_with_object_message_becomes_error_event_not_exception() = runTest {
+        noTools()
+        server.enqueue(sse("""{"error":{"message":{"detail":"model not found"}}}"""))
+        val events = runCatching { engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList() }
+        assertTrue("stream threw instead of emitting Error: ${events.exceptionOrNull()}", events.isSuccess)
+        val err = events.getOrThrow().single() as ChatEvent.Error
+        assertTrue(err.message, err.message.startsWith("Open WebUI error: ") && err.message.contains("model not found"))
+    }
+
+    @Test fun full_json_error_with_object_message_becomes_error_event_not_exception() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"error":{"message":{"detail":"rate limited"}}}"""))
+        val events = runCatching { engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList() }
+        assertTrue("stream threw instead of emitting Error: ${events.exceptionOrNull()}", events.isSuccess)
+        val err = events.getOrThrow().single() as ChatEvent.Error
+        assertTrue(err.message, err.message.contains("rate limited"))
+    }
 }
