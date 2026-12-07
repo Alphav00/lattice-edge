@@ -9,13 +9,19 @@ import java.util.Base64
  * The schema (docs/macro-bundle.v1.schema.json) caps label at maxLength 32, which JSON Schema counts in
  * code points; the reference verifier scripts/verify_macro_gate.py (jsonschema) does the same.
  *
- * Fixtures were produced with scripts/verify_macro_gate.py and its shipped test key, no new key:
- *   b = make_valid_bundle(); b["macros"][0]["label"] = "\U0001F600" * n; b = sign_bundle(b, _TEST_K1_PRIV)
- *   json.dumps(b, separators=(",", ":"))
- * n = 20: validate_macro_bundle(b, schema, TEST_KEYS) -> (True, 'PASS', 'OK').
- * n = 33: validate_macro_bundle(...) -> (False, 'VR-01', "ERR_SCHEMA: ... is too long"); its signature is valid,
- *         so the label cap is the only thing that rejects it. Ed25519 is deterministic, so rerunning the
- *         snippet reproduces both signatures exactly.
+ * Fixtures were produced with scripts/verify_macro_gate.py and its shipped test key, no new key.
+ * Run from the repo root with `python3 -c "..."` or as a script there (needs `cryptography` and `jsonschema`):
+ *   import json, sys; sys.path.insert(0, "scripts")
+ *   from verify_macro_gate import make_valid_bundle, sign_bundle, validate_macro_bundle, _TEST_K1_PRIV, TEST_KEYS, SCHEMA_PATH
+ *   schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+ *   for n in (20, 32, 33):
+ *       b = make_valid_bundle(); b["macros"][0]["label"] = "\U0001F600" * n; b = sign_bundle(b, _TEST_K1_PRIV)
+ *       print(n, validate_macro_bundle(b, schema, key_map=TEST_KEYS), json.dumps(b, separators=(",", ":")))
+ * n = 20 and n = 32: (True, 'PASS', 'OK'). n = 32 is 64 UTF-16 units, exactly at the cap.
+ * n = 33: (False, 'VR-01', "ERR_SCHEMA: ... is too long"). Its signature is valid, so in Python maxLength is the
+ *         only failing check. In Kotlin the label check (MacroBundleGate) runs before signature verification,
+ *         so that test only guards that the label is rejected, not that the signature would otherwise pass.
+ * Ed25519 is deterministic, so rerunning the snippet reproduces all three signatures exactly.
  */
 class MacroBundleLabelCodePointTest {
     // Public key of _TEST_K1_PRIV (RFC 8032 test vector 1).
@@ -30,6 +36,19 @@ class MacroBundleLabelCodePointTest {
     private val pythonSignedEmojiLabel33 = pythonSignedEmojiLabel
         .replace("\"label\":\"$emoji20\"", "\"label\":\"$emoji33\"")
         .replace(Regex("\"signature_ed25519\":\"[^\"]+\""), "\"signature_ed25519\":\"uozVI3EGhrMsfRtonccgnQj3zeDyTtio365dvIMa1ZM3pk79yQrs3yOCEtVb71fyjsQ5a0D3yzc52TP8S9yiBw\"")
+
+    private val emoji32 = "\\ud83d\\ude00".repeat(32)
+
+    /** Same bundle with label = 32 x U+1F600 (64 UTF-16 units), signed by the same Python signer and key. */
+    private val pythonSignedEmojiLabel32 = pythonSignedEmojiLabel
+        .replace("\"label\":\"$emoji20\"", "\"label\":\"$emoji32\"")
+        .replace(Regex("\"signature_ed25519\":\"[^\"]+\""), "\"signature_ed25519\":\"8pEZaL19HX6XsFIbwoyBWvlubfgLC74vjwGf3PgN8OzwqGRFh8zivz8YI30kbiEmw-mG7vJ0OBqmJ5tVVo1cCA\"")
+
+    @Test fun label_of_exactly_32_astral_code_points_is_at_the_cap_and_passes() {
+        assertTrue("fixture rewrite did not apply", pythonSignedEmojiLabel32.contains(emoji32) && !pythonSignedEmojiLabel32.contains(emoji33))
+        val res = MacroBundleValidator.validateAndVerify(pythonSignedEmojiLabel32, keys)
+        assertTrue("Expected Pass for a 32-code-point (64 UTF-16 unit) label, got $res", res is GateResult.Pass<*>)
+    }
 
     @Test fun label_of_20_astral_code_points_is_within_the_32_character_cap() {
         val res = MacroBundleValidator.validateAndVerify(pythonSignedEmojiLabel, keys)
