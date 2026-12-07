@@ -50,12 +50,31 @@ android {
         }
     }
 
+    // Release key (issue #32): set only where LATTICE_RELEASE_KEYSTORE_PATH points at a real file
+    // (CI decodes ANDROID_RELEASE_KEYSTORE_B64; BLD uses gradle.properties outside the repo).
+    // Without it, assembleRelease still builds an unsigned APK.
+    val releaseKs = (System.getenv("LATTICE_RELEASE_KEYSTORE_PATH")
+        ?: providers.gradleProperty("LATTICE_RELEASE_KEYSTORE_PATH").orNull)
+        ?.let { file(it) }?.takeIf { it.isFile }
+    if (releaseKs != null) {
+        signingConfigs.create("release") {
+            storeFile = releaseKs
+            storePassword = System.getenv("LATTICE_RELEASE_KEYSTORE_PASS")
+                ?: providers.gradleProperty("LATTICE_RELEASE_KEYSTORE_PASS").orNull
+            keyAlias = System.getenv("LATTICE_RELEASE_KEY_ALIAS")
+                ?: providers.gradleProperty("LATTICE_RELEASE_KEY_ALIAS").orNull
+            keyPassword = System.getenv("LATTICE_RELEASE_KEY_PASS")
+                ?: providers.gradleProperty("LATTICE_RELEASE_KEY_PASS").orNull
+        }
+    }
+
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = false
+            if (releaseKs != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 
