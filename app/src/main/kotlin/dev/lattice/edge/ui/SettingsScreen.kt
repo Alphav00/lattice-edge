@@ -366,7 +366,7 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             ProgressPill(null, Halo.AMBER)
             Spacer(Modifier.height(6.dp))
         }
-        ui.importStatus?.let {
+        ui.importStatus?.takeIf { "GGUF" !in it }?.let {
             Text(it, style = MaterialTheme.typography.bodySmall,
                 color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
         }

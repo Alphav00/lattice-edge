@@ -22,7 +22,7 @@ class EngineCoordinator(
         releaseGemma = { gemma.release() },
         releaseGguf = { gguf.release() },
         validateGemma = { GemmaEngine.validateModelFile(gemma.modelFile) },
-        validateGguf = { GgufEngine.validateModelFile(gguf.activeModelFile()) },
+        validateGguf = { gguf.validateRuntimeAndModel() },
     )
 
     private val lock = Mutex()
