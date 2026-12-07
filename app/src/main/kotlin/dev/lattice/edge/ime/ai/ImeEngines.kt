@@ -27,11 +27,16 @@ class SessionNano(private val inner: ChatEngine) : ChatEngine {
     }
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
         inner.stream(history, emptyList()).onEach { ev ->
-            if (ev is ChatEvent.Error) state = when {
-                "BACKGROUND_USE_BLOCKED" in ev.message -> NanoState.BLOCKED
-                "QUOTA" in ev.message -> NanoState.QUOTA
-                "BUSY" in ev.message -> NanoState.BUSY
-                else -> state
+            if (ev is ChatEvent.Error) {
+                val msg = ev.message
+                state = when {
+                    msg.contains("BACKGROUND_USE_BLOCKED", ignoreCase = true) ||
+                        msg.contains("ErrorCode 30", ignoreCase = true) ||
+                        msg.contains("Background usage is blocked", ignoreCase = true) -> NanoState.BLOCKED
+                    msg.contains("QUOTA", ignoreCase = true) -> NanoState.QUOTA
+                    msg.contains("BUSY", ignoreCase = true) -> NanoState.BUSY
+                    else -> state
+                }
             }
         }
 }
