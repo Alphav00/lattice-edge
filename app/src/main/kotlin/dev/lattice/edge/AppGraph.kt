@@ -7,6 +7,9 @@ import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
+import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.debug.DebugStore
+import dev.lattice.edge.debug.ExitReasons
 import dev.lattice.edge.download.ModelImporter
 import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
@@ -27,6 +30,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -95,7 +100,20 @@ class AppGraph(app: Application) {
         network = network,
         tools = LocalTools.specs,
     )
-    val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings)
+    /** Debug panel events (#61): persisted, so they are still there after a crash. */
+    private val debugStore = DebugStore(app)
+    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save)
+
+    init {
+        // How the process ended last time: native crash, ANR, low-memory kill.
+        ExitReasons.record(app, debugLog)
+        // Engine load states ("Loading on GPU...", "Ready on GPU", "Load failed: ..."). Download
+        // progress lines carry a percent sign and would flood the list, so they are skipped.
+        gemma.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GEMMA.name, detail = it) }.launchIn(appScope)
+        gguf.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GGUF.name, detail = it) }.launchIn(appScope)
+    }
+
+    val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, debugLog)
     val importer = ModelImporter(app, gemma, gguf, settings, appScope)
 
     suspend fun owuiConfig(): OwuiConfig {
