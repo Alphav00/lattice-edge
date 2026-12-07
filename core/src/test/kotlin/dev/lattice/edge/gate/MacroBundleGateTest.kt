@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.charset.StandardCharsets
@@ -164,5 +165,25 @@ class MacroBundleGateTest {
         assertTrue("Fixture must contain raw DEL, U+2028 and an emoji", unsigned.contains("\u007f") && unsigned.contains("\u2028") && unsigned.contains("\ud83d\ude00"))
         val res = verifyPythonSigned(pythonCanonicalEdgeChars)
         assertTrue("Expected Pass, got $res", res is GateResult.Pass<*>)
+    }
+
+    /**
+     * Round 7 (SMALL): ZP-01 must match scripts/verify_macro_gate.py, where Python's \\b is
+     * Unicode-aware. On the JVM \\b is ASCII-only, so a letter like 'É' or 'Δ' right before a marker
+     * counts as a word boundary and a bundle the reference validator accepts is hard-stopped.
+     */
+    @Test fun zp01_word_boundary_matches_python_reference_for_non_ascii_letters() {
+        for (s in listOf("\u00C9TODO", "TODO\u00E9", "\u0394XXX", "na\u00EFveFIXME\u00E9")) {
+            assertNull("ZP-01 fired on '$s' but Python's \\b does not", ZeroPlaceholderGate.scanText(s, "M"))
+        }
+        // Real markers are still caught.
+        assertEquals("ZP-01", ZeroPlaceholderGate.scanText("\u00C9t\u00E9 TODO here", "M")?.gateId)
+    }
+
+    /** Guard for the (?U) flag: plain ASCII markers still fire ZP-01 exactly as before. */
+    @Test fun zp01_still_fires_on_plain_ascii_markers() {
+        for (s in listOf("TODO", "x TODO y", "(FIXME)", "see XXX.")) {
+            assertEquals("ZP-01 missed '$s'", "ZP-01", ZeroPlaceholderGate.scanText(s, "M")?.gateId)
+        }
     }
 }

@@ -120,7 +120,8 @@ object PinnedEd25519Keys {
 }
 
 object ZeroPlaceholderGate {
-    private val ZP_01_MARKER = Regex("""\b(TODO|FIXME|XXX|TBD|CHANGEME)\b""")
+    // (?U): Unicode \b, as Python re uses in scripts/verify_macro_gate.py (JVM \b is ASCII-only).
+    private val ZP_01_MARKER = Regex("""(?U)\b(TODO|FIXME|XXX|TBD|CHANGEME)\b""")
     private val ZP_02_ELLIPSIS = Regex("""(?<!\.)\.\.\.(?!\.)""")
     private val ZP_03_TEMPLATE = Regex("""<placeholder[^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}""")
     private val ZP_05_STUB = Regex("""\b(NotImplementedError|DUMMY_SECRET|lorem\s+ipsum)\b|UnsupportedOperationException\("stub"\)""", RegexOption.IGNORE_CASE)
