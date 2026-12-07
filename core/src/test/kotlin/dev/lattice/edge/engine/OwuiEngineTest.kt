@@ -547,4 +547,93 @@ class OwuiEngineTest {
         val err = events.single() as ChatEvent.Error
         assertTrue(err.message, err.message.startsWith("Open WebUI error: ") && err.message.contains("rate limited"))
     }
+
+    /** A plain stream that only reasons, then stops for length: content never arrives. */
+    private fun reasoningOnly() = sse(
+        """{"choices":[{"delta":{"reasoning_content":"Let me think about"}}]}""",
+        """{"choices":[{"delta":{},"finish_reason":"length"}]}""",
+    )
+
+    private val localNano = object : ChatEngine {
+        override val id = dev.lattice.edge.model.EngineId.NANO
+        override suspend fun available() = true
+        override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+            kotlinx.coroutines.flow.flowOf(ChatEvent.Token("local answer"), ChatEvent.Done)
+    }
+
+    /** No content is no answer: an error, like the server-tools path, so the router can fall back. */
+    @Test fun plain_stream_with_no_content_is_an_error() = runTest {
+        noTools()
+        server.enqueue(reasoningOnly())
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Thinking("Let me think about"), ChatEvent.Error("Open WebUI reply was empty")), events)
+
+        noTools()
+        server.enqueue(sse())
+        val bare = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Error("Open WebUI reply was empty")), bare)
+    }
+
+    @Test fun empty_owui_stream_falls_back_to_local() = kotlinx.coroutines.runBlocking {
+        noTools()
+        server.enqueue(reasoningOnly())
+        val router = dev.lattice.edge.router.Router(
+            mapOf(dev.lattice.edge.model.EngineId.OWUI to engine(), localNano.id to localNano), { true }, emptyList(),
+        )
+        val events = router.run(
+            dev.lattice.edge.router.RouteRequest(
+                listOf(ChatMsg(Role.USER, "hello")),
+                fallback = dev.lattice.edge.router.FallbackPolicy(pin = dev.lattice.edge.model.EngineId.OWUI, waitMillis = 10_000),
+            ),
+        ).toList()
+        val tokens = events.filterIsInstance<dev.lattice.edge.router.RouterEvent.Event>().map { it.event }
+            .filterIsInstance<ChatEvent.Token>().map { it.text }
+        assertEquals("events=$events", listOf("local answer"), tokens)
+        val fell = events.filterIsInstance<dev.lattice.edge.router.RouterEvent.FellBack>().single()
+        assertTrue(fell.reason, fell.reason.contains("empty"))
+    }
+
+    /** Keyboard: an empty reply must never be applyable, or Apply would replace the user's text with "". */
+    @Test fun keyboard_candidate_from_empty_owui_reply_is_not_applyable() = kotlinx.coroutines.runBlocking {
+        server.enqueue(reasoningOnly())
+        // Cloud allowed, OWUI is the only engine (Gemini Nano not ready on this phone).
+        val router = dev.lattice.edge.router.Router(mapOf(dev.lattice.edge.model.EngineId.OWUI to engine()), { true }, emptyList())
+        val req = dev.lattice.edge.ime.ImeRouterPolicy.request("Polish the text.", "My whole carefully written sentence.", cloudAllowed = true)
+            .copy(fallback = dev.lattice.edge.router.FallbackPolicy(waitMillis = 10_000))
+        var cand = dev.lattice.edge.ime.Candidate()
+        router.run(req).collect { cand = cand.on(it) }
+        assertFalse("candidate done with empty text: Apply would erase the user's sentence ($cand)", cand.done && cand.text.isEmpty())
+    }
+
+    /** Guard: reasoning followed by real content still ends Done, even when cut off for length. */
+    @Test fun stream_with_content_after_reasoning_still_ends_done() = runTest {
+        noTools()
+        server.enqueue(
+            sse(
+                """{"choices":[{"delta":{"reasoning_content":"Let me think"}}]}""",
+                """{"choices":[{"delta":{"content":"Short answer"},"finish_reason":"length"}]}""",
+            ),
+        )
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Thinking("Let me think"), ChatEvent.Token("Short answer"), ChatEvent.Done), events)
+    }
+
+    /**
+     * Guard: after a phone tool has run, an empty final message still ends Done. An error here
+     * would make the router fall back and run the tool a second time.
+     */
+    @Test fun empty_final_reply_after_tool_round_still_ends_done() = runTest {
+        server.enqueue(
+            sse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"set_timer","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}""",
+            ),
+        )
+        server.enqueue(sse())
+        val ran = mutableListOf<String>()
+        val events = engine({ name, _ -> ran += name; "timer set" }, sendPhoneTools = true)
+            .stream(listOf(ChatMsg(Role.USER, "set a timer")), LocalTools.specs).toList()
+        assertEquals(listOf("set_timer"), ran)
+        assertEquals(ChatEvent.Done, events.last())
+        assertTrue("events=$events", events.none { it is ChatEvent.Error })
+    }
 }

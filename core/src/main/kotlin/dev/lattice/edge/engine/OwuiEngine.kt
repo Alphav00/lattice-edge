@@ -261,7 +261,12 @@ class OwuiEngine(
                 return@flow
             }
             if (calls.isEmpty() || toolRunner == null) {
-                emit(ChatEvent.Done); return@flow
+                // No content (only reasoning, only [DONE], or a filter blanked it) is no answer:
+                // fail so the router can fall back, as the server-tools path does. Only before any
+                // phone tool ran, so a fallback never re-runs a tool that already acted.
+                if (!gotText && round == 0) emit(ChatEvent.Error("Open WebUI reply was empty"))
+                else emit(ChatEvent.Done)
+                return@flow
             }
             // Last allowed request: no request is left to send these tools' results, so don't run them.
             if (round == MAX_TOOL_ROUNDS) return@repeat
