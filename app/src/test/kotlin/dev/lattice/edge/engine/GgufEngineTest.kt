@@ -143,4 +143,36 @@ class GgufEngineTest {
         assertTrue(engine.state.value.contains("liblattice_gguf.so"))
         assertEquals(0, backend.loadCalls)
     }
+
+    @Test fun stream_uses_model_chat_template_when_backend_provides_one() = runTest {
+        val dir = tmp.newFolder("templated")
+        File(dir, "models").mkdirs()
+        writeValidGguf(File(dir, "models/model.gguf"))
+        var seenTurns: List<Pair<String, String>> = emptyList()
+        var seenPrompt: String? = null
+        val backend = object : GgufBackend {
+            override fun isNativeAvailable() = true
+            override suspend fun load(modelPath: String, threads: Int) = Unit
+            override suspend fun formatChat(turns: List<Pair<String, String>>): String {
+                seenTurns = turns
+                return "TEMPLATED"
+            }
+            override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) {
+                seenPrompt = prompt
+                onToken("ok")
+            }
+            override suspend fun unload() = Unit
+        }
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
+
+        val events = engine.stream(
+            listOf(ChatMsg(Role.USER, "hi"), ChatMsg(Role.ASSISTANT, "hello"), ChatMsg(Role.USER, "again")),
+            emptyList(),
+        ).toList()
+
+        assertEquals("TEMPLATED", seenPrompt)
+        assertEquals(listOf("system", "user", "assistant", "user"), seenTurns.map { it.first })
+        assertEquals("again", seenTurns.last().second)
+        assertEquals(listOf(ChatEvent.Token("ok"), ChatEvent.Done), events)
+    }
 }

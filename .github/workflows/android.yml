@@ -53,16 +53,55 @@ jobs:
             echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 not set; falling back to ephemeral ~/.android/debug.keystore (install-overtop may fail with INSTALL_FAILED_UPDATE_INCOMPATIBLE)."
           fi
 
+      - name: Decode release keystore
+        env:
+          ANDROID_RELEASE_KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+          RELEASE_KEYSTORE_PASS: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASS: ${{ secrets.ANDROID_RELEASE_KEY_PASS }}
+        run: |
+          if [ -n "$ANDROID_RELEASE_KEYSTORE_B64" ]; then
+            echo "$ANDROID_RELEASE_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/lattice-release.keystore"
+            echo "LATTICE_RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/lattice-release.keystore" >> "$GITHUB_ENV"
+            echo "LATTICE_RELEASE_KEYSTORE_PASS=$RELEASE_KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "LATTICE_RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "LATTICE_RELEASE_KEY_PASS=$RELEASE_KEY_PASS" >> "$GITHUB_ENV"
+            echo "LATTICE_RELEASE_SIGNED=1" >> "$GITHUB_ENV"
+          else
+            echo "::notice::ANDROID_RELEASE_KEYSTORE_B64 not set; release APK step is skipped."
+          fi
+
       # The runner image ships the Android SDK with licenses accepted; AGP downloads
       # platform 37 / build-tools it needs on first use.
       - name: Unit tests and debug APK
         run: ./gradlew --no-daemon :core:test testDebugUnitTest assembleDebug
+
+      - name: Verify liblattice_gguf.so is packaged for both ABIs
+        run: |
+          apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          for abi in arm64-v8a x86_64; do
+            unzip -l "$apk" "lib/$abi/liblattice_gguf.so" | grep -q "liblattice_gguf.so" \
+              || { echo "::error::lib/$abi/liblattice_gguf.so missing from $apk"; exit 1; }
+            echo "OK lib/$abi/liblattice_gguf.so"
+          done
 
       - name: Print APK signing certificate fingerprint
         run: |
           APK_PATH=$(ls -1 app/build/outputs/apk/debug/*.apk | head -n 1)
           echo "Inspecting signing certificate for $APK_PATH"
           keytool -printcert -jarfile "$APK_PATH" | grep -E "Owner:|Issuer:|SHA256:" || true
+
+      - name: Signed release APK
+        if: env.LATTICE_RELEASE_SIGNED == '1'
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Upload release APK
+        if: env.LATTICE_RELEASE_SIGNED == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: lattice-edge-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
 
       - name: Upload test reports
         if: always()
