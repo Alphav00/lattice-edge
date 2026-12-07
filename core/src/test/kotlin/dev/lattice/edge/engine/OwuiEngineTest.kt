@@ -739,25 +739,32 @@ class OwuiEngineTest {
     }
 
     /**
-     * Round 7 (MEDIUM): some OpenAI-compatible proxies put an object, not a string, in
-     * error.message. The engine must still end with a clean ChatEvent.Error (ChatEngine contract),
-     * not throw "Element class JsonObject is not a JsonPrimitive" out of the flow.
+     * Some OpenAI-compatible proxies put an object, not a string, in error.message. The engine must
+     * still end with one ChatEvent.Error (ChatEngine contract) that shows the nested text, not throw
+     * "Element class JsonObject is not a JsonPrimitive" out of the flow.
      */
     @Test fun streamed_error_with_object_message_becomes_error_event_not_exception() = runTest {
         noTools()
         server.enqueue(sse("""{"error":{"message":{"detail":"model not found"}}}"""))
         val events = runCatching { engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList() }
         assertTrue("stream threw instead of emitting Error: ${events.exceptionOrNull()}", events.isSuccess)
-        val err = events.getOrThrow().single() as ChatEvent.Error
-        assertTrue(err.message, err.message.startsWith("Open WebUI error: ") && err.message.contains("model not found"))
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: model not found")), events.getOrThrow())
     }
 
     @Test fun full_json_error_with_object_message_becomes_error_event_not_exception() = runTest {
         noTools()
-        server.enqueue(jsonResp("""{"error":{"message":{"detail":"rate limited"}}}"""))
+        server.enqueue(jsonResp("""{"error":{"message":{"message":"rate limited"}}}"""))
         val events = runCatching { engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList() }
         assertTrue("stream threw instead of emitting Error: ${events.exceptionOrNull()}", events.isSuccess)
-        val err = events.getOrThrow().single() as ChatEvent.Error
-        assertTrue(err.message, err.message.contains("rate limited"))
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: rate limited")), events.getOrThrow())
+    }
+
+    /** An object message with neither a message nor a detail string falls back to the object's JSON text. */
+    @Test fun error_with_object_message_without_text_field_shows_the_object() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"error":{"message":{"code":404}}}"""))
+        val events = runCatching { engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList() }
+        assertTrue("stream threw instead of emitting Error: ${events.exceptionOrNull()}", events.isSuccess)
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: {\"code\":404}")), events.getOrThrow())
     }
 }

@@ -306,8 +306,14 @@ class OwuiEngine(
     ): String? {
         val obj = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return null
         obj["error"]?.takeIf { it !is JsonNull }?.let { e ->
-            // message may be an object on some proxies; jsonPrimitive would throw out of the flow.
-            val msg = ((e as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull ?: e.toString()
+            // Some proxies put an object in message; read it with safe casts so nothing throws out of the flow.
+            val msg = when (val m = (e as? JsonObject)?.get("message")) {
+                is JsonObject -> (m["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?: (m["detail"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?: m.toString()
+                is JsonPrimitive -> m.contentOrNull ?: e.toString()
+                else -> e.toString()
+            }
             return "Open WebUI error: $msg"
         }
         val choice = (obj["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
