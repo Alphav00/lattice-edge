@@ -15,7 +15,7 @@ import java.util.Locale
  */
 data class DebugEvent(
     val atMillis: Long,
-    /** Short machine word: route, first_token, done, fallback, error, engine_state, crash_native, ... */
+    /** Short machine word: route, first_token, done, fallback, error, engine_state, crash_native and similar. */
     val kind: String,
     val engine: String? = null,
     val durationMs: Long? = null,
