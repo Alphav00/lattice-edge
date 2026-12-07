@@ -89,7 +89,9 @@ jobs:
         run: |
           APK_PATH=$(ls -1 app/build/outputs/apk/debug/*.apk | head -n 1)
           echo "Inspecting signing certificate for $APK_PATH"
-          keytool -printcert -jarfile "$APK_PATH" | grep -E "Owner:|Issuer:|SHA256:" || true
+          # keytool -jarfile reads only v1 (JAR) signatures; the debug APK is v2-signed, so use apksigner.
+          APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK_PATH" | grep -E "certificate (DN|SHA-256 digest)"
 
       - name: Signed release APK
         if: env.LATTICE_RELEASE_SIGNED == '1'
