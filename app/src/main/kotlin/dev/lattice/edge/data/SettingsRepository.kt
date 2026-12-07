@@ -31,7 +31,7 @@ data class AppSettings(
     val routeMode: RouteMode = RouteMode.AUTO,
     val privateMode: Boolean = false,
     val toolsEnabled: Boolean = true,
-    val backend: Backend = Backend.GPU,
+    val backend: Backend = Backend.CPU,
     val modelUrl: String = "",
     val ggufModelPath: String = "",
     val serviceEnabled: Boolean = false,

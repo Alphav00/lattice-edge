@@ -51,14 +51,14 @@ class LlamaCppJniBackend : GgufBackend {
 
     override suspend fun load(modelPath: String, threads: Int) {
         if (!nativeLoaded) {
-            throw IllegalStateException("GGUF native runtime (liblattice_gguf.so) is not available on this device")
+            throw IllegalStateException(GgufEngine.NATIVE_UNAVAILABLE_MSG)
         }
         check(nativeLoad(modelPath, threads)) { "Failed to initialize GGUF model at $modelPath" }
     }
 
     override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) {
         if (!nativeLoaded) {
-            throw IllegalStateException("GGUF native runtime (liblattice_gguf.so) is not available on this device")
+            throw IllegalStateException(GgufEngine.NATIVE_UNAVAILABLE_MSG)
         }
         val output = nativeGenerate(prompt)
         if (output.isNotEmpty()) onToken(output)
@@ -110,11 +110,21 @@ class GgufEngine(
         return if (configured.isNotBlank()) File(configured) else defaultModelFile
     }
 
+    fun isNativeAvailable(): Boolean = backend.isNativeAvailable()
+
+    suspend fun validateRuntimeAndModel(): String? =
+        if (!backend.isNativeAvailable()) NATIVE_UNAVAILABLE_MSG
+        else validateModelFile(activeModelFile(), minModelBytes)
+
     override suspend fun available(): Boolean = runCatching {
-        isValidModelFile(activeModelFile(), minModelBytes)
+        backend.isNativeAvailable() && isValidModelFile(activeModelFile(), minModelBytes)
     }.getOrDefault(false)
 
     suspend fun warmUp() {
+        if (!backend.isNativeAvailable()) {
+            _state.value = "Load failed: $NATIVE_UNAVAILABLE_MSG"
+            return
+        }
         val file = activeModelFile()
         val invalid = validateModelFile(file, minModelBytes)
         if (invalid != null) {
@@ -201,6 +211,7 @@ class GgufEngine(
 
     companion object {
         const val IDENTITY = "You are Lattice Edge, running locally via GGUF. Be concise."
+        const val NATIVE_UNAVAILABLE_MSG = "GGUF native runtime (liblattice_gguf.so) is not available on this device"
         const val MIN_MODEL_BYTES = 1_000_000L
         /** ASCII "GGUF": 0x47 0x47 0x55 0x46 */
         val GGUF_MAGIC = byteArrayOf(0x47, 0x47, 0x55, 0x46)
