@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.ui.components.PillSegments
 
 /** One line for a panel or pill: the values that are set, or "engine defaults". */
 fun GenerationOptions.summary(): String = buildList {
@@ -32,11 +33,14 @@ fun GenerationOptions.summary(): String = buildList {
     repeatPenalty?.let { add("repeat $it") }
     seed?.let { add("seed $it") }
     if (stop.isNotEmpty()) add("stop ×${stop.size}")
+    thinking?.let { add(if (it) "thinking on" else "thinking off") }
 }.joinToString(" · ").ifEmpty { "engine defaults" }
 
 /** Which engine applies which setting; shown under the fields so nothing is silently ignored. */
 const val GENERATION_SUPPORT_NOTE =
-    "Open WebUI: all (top_k and repeat penalty only for Ollama models). " +
+    "Thinking off: Open WebUI sends think=false (Ollama) or reasoning_effort=none, Gemma turns it off, " +
+        "GGUF hides <think> blocks, Nano has no thinking mode. " +
+        "Open WebUI: all (top_k and repeat penalty only for Ollama models). " +
         "GGUF: all. Gemma: temperature, top_p, top_k, max tokens, seed. " +
         "Nano: temperature, top_k, max tokens, seed. Other values are not available on that engine."
 
@@ -61,6 +65,7 @@ fun GenerationOptionsDialog(
     var repeat by remember { mutableStateOf(initial.repeatPenalty?.toString().orEmpty()) }
     var seed by remember { mutableStateOf(initial.seed?.toString().orEmpty()) }
     var stop by remember { mutableStateOf(initial.stop.joinToString("\n")) }
+    var thinking by remember { mutableStateOf(initial.thinking) }
 
     fun build() = GenerationOptions(
         temperature = temperature.trim().toDoubleOrNull(),
@@ -70,6 +75,7 @@ fun GenerationOptionsDialog(
         repeatPenalty = repeat.trim().toDoubleOrNull(),
         seed = seed.trim().toIntOrNull(),
         stop = stop.lines().filter { it.isNotEmpty() },
+        thinking = thinking,
     ).clamped()
 
     AlertDialog(
@@ -90,6 +96,14 @@ fun GenerationOptionsDialog(
                     NumberField("Repeat penalty 1–2", repeat, inherited.repeatPenalty, Modifier.weight(1f)) { repeat = it }
                     NumberField("Seed", seed, inherited.seed, Modifier.weight(1f), integer = true) { seed = it }
                 }
+                Text("Thinking", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PillSegments(
+                    options = listOf<Boolean?>(null, true, false),
+                    selected = thinking,
+                    label = { when (it) { null -> "Default"; true -> "On"; false -> "Off" } },
+                    onSelect = { thinking = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 OutlinedTextField(
                     stop, { stop = it },
                     label = { Text("Stop sequences (one per line, max ${GenerationOptions.MAX_STOP})") },

@@ -263,13 +263,20 @@ fun ChatContent(
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             ModelPicker(choice, models, onPick)
             Spacer(Modifier.weight(1f))
-            if (gen != null) {
-                Spacer(Modifier.width(8.dp))
-                PillButton(if (gen.chat != null) "Params*" else "Params", { editingGen = true }, filled = gen.chat != null)
-            }
-            Spacer(Modifier.width(8.dp))
             FallbackPill(fallback, sessions.current?.let { it.fallbackEnabled != null } == true) {
                 overlay = if (overlay == ChatOverlay.FALLBACK) ChatOverlay.NONE else ChatOverlay.FALLBACK
+            }
+        }
+        if (gen != null) {
+            // Generation row: quick thinking toggle (#51) and per-chat sampling (#52).
+            val thinkingOff = gen.defaults.overriddenBy(gen.chat).thinking == false
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                PillButton(if (thinkingOff) "Think off" else "Think", {
+                    gen.onSave((gen.chat ?: GenerationOptions()).copy(thinking = thinkingOff))
+                }, filled = thinkingOff)
+                Spacer(Modifier.width(8.dp))
+                PillButton(if (gen.chat != null) "Params*" else "Params", { editingGen = true }, filled = gen.chat != null)
             }
         }
         if (gen != null && editingGen) {
