@@ -43,4 +43,32 @@ class ImportValidatorTest {
         val yes = v("""{"prompts":[{"title":"T","body":"B","pinned":true}]}""") as ImportValidator.Result.Ok
         assertTrue(yes.bundle.prompts.single().pinned)
     }
+
+    /** A Windows-1252 export: "Résumé" stored as 52 E9 73 75 6D E9 (0xE9 is not valid UTF-8 here). */
+    @Test fun a_file_that_is_not_utf8_is_rejected_not_silently_corrupted() {
+        val bytes = """{"prompts":[{"title":"Résumé","body":"Résumé tips"}]}""".toByteArray(Charsets.ISO_8859_1)
+        val res = ImportValidator.validate(bytes)
+        assertTrue("Invalid UTF-8 imported with U+FFFD replacement: $res", res is ImportValidator.Result.Rejected)
+        assertEquals("File is not valid UTF-8", (res as ImportValidator.Result.Rejected).reason)
+    }
+
+    @Test fun a_truncated_multibyte_sequence_is_rejected() {
+        val bytes = """{"macros":[{"name":"x","fragment":"caf""".toByteArray() + byteArrayOf(0xC3.toByte()) + "\"}]}".toByteArray()
+        val res = ImportValidator.validate(bytes)
+        assertTrue("Truncated UTF-8 accepted: $res", res is ImportValidator.Result.Rejected)
+        assertEquals("File is not valid UTF-8", (res as ImportValidator.Result.Rejected).reason)
+    }
+
+    @Test fun valid_non_ascii_utf8_imports_unchanged() {
+        val r = ImportValidator.validate("""{"prompts":[{"title":"Résumé","body":"Résumé tips 😀"}]}""".toByteArray(Charsets.UTF_8))
+        assertTrue("Valid UTF-8 rejected: $r", r is ImportValidator.Result.Ok)
+        val p = (r as ImportValidator.Result.Ok).bundle.prompts.single()
+        assertEquals("Résumé", p.title)
+        assertEquals("Résumé tips 😀", p.body)
+    }
+
+    @Test fun size_check_still_runs_before_decoding() {
+        val r = ImportValidator.validate(ByteArray(256 * 1024 + 1) { 0xE9.toByte() })
+        assertEquals("File over 256 KB", (r as ImportValidator.Result.Rejected).reason)
+    }
 }
