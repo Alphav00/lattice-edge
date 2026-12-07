@@ -446,6 +446,45 @@ class OwuiEngineTest {
         assertEquals(ChatEvent.Done, events[2])
     }
 
+    /**
+     * Open WebUI finished its tasks but saved an empty assistant message: that is no answer, so
+     * the engine reports an error and the router falls back instead of ending on a blank reply.
+     */
+    @Test fun server_tools_empty_reply_is_an_error_and_falls_back() = kotlinx.coroutines.runBlocking {
+        enqueueServerTurn("c_empty", newChat = true, reply = "") { "" }
+        val local = object : ChatEngine {
+            override val id = dev.lattice.edge.model.EngineId.NANO
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                kotlinx.coroutines.flow.flowOf(ChatEvent.Token("local"), ChatEvent.Done)
+        }
+        val router = dev.lattice.edge.router.Router(
+            engines = mapOf(dev.lattice.edge.model.EngineId.OWUI to engine(), local.id to local),
+            network = { true }, tools = LocalTools.specs,
+        )
+        val job = async(kotlinx.coroutines.Dispatchers.IO) {
+            router.run(
+                dev.lattice.edge.router.RouteRequest(
+                    listOf(ChatMsg(Role.USER, "ls my drive")),
+                    fallback = dev.lattice.edge.router.FallbackPolicy(pin = dev.lattice.edge.model.EngineId.OWUI, waitMillis = 10_000),
+                ),
+            ).toList()
+        }
+        // Requests before the completion call (model lookup, new chat) are skipped.
+        var req = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)!!
+        while (req.url.encodedPath != "/api/chat/completions") req = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)!!
+        val asstId = Regex("\"id\":\"([0-9a-f-]{36})\",\"user_message\"").find(req.body!!.utf8())!!.groupValues[1]
+        server.enqueue(chatWith(asstId, ""))
+        val events = kotlinx.coroutines.withTimeout(10_000) { job.await() }
+        val fell = events.filterIsInstance<dev.lattice.edge.router.RouterEvent.FellBack>().single()
+        assertTrue(fell.reason, fell.reason.contains("empty"))
+        val tokens = events.filterIsInstance<dev.lattice.edge.router.RouterEvent.Event>().map { it.event }
+            .filterIsInstance<ChatEvent.Token>().map { it.text }
+        assertEquals(listOf("local"), tokens)
+        // The empty turn is not the parent of the next one.
+        assertEquals(OwuiChatLink("c_empty", null), store.get("s1"))
+    }
+
     @Test fun reasoning_and_thinking_deltas_emit_thinking_events() = runTest {
         noTools()
         server.enqueue(
@@ -465,5 +504,47 @@ class OwuiEngineTest {
             ),
             events,
         )
+    }
+
+    /** OpenAI-style servers may send "error": null on a normal chunk; that is not an error. */
+    @Test fun streamed_null_error_field_does_not_abort_stream() = runTest {
+        noTools()
+        server.enqueue(
+            sse(
+                """{"error":null,"choices":[{"delta":{"content":"Hel"}}]}""",
+                """{"error":null,"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}""",
+            ),
+        )
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Token("Hel"), ChatEvent.Token("lo"), ChatEvent.Done), events)
+    }
+
+    @Test fun full_json_null_error_field_does_not_abort_reply() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"error":null,"choices":[{"message":{"content":"hi"}}]}"""))
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Token("hi"), ChatEvent.Done), events)
+    }
+
+    @Test fun streamed_error_object_still_becomes_error_event() = runTest {
+        noTools()
+        server.enqueue(sse("""{"error":{"message":"model not found"}}"""))
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: model not found")), events)
+    }
+
+    @Test fun streamed_error_object_without_message_falls_back_to_its_json() = runTest {
+        noTools()
+        server.enqueue(sse("""{"error":{"code":500}}"""))
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: {\"code\":500}")), events)
+    }
+
+    @Test fun full_json_error_string_still_becomes_error_event() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"error":"rate limited"}"""))
+        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        val err = events.single() as ChatEvent.Error
+        assertTrue(err.message, err.message.startsWith("Open WebUI error: ") && err.message.contains("rate limited"))
     }
 }
