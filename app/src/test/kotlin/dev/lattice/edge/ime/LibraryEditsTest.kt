@@ -1,5 +1,6 @@
 package dev.lattice.edge.ime
 
+import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.data.edited
 import org.junit.Assert.assertEquals
@@ -16,6 +17,17 @@ class LibraryEditsTest {
         assertEquals(
             p.copy(title = "New", body = "new body", tags = "a,b", updatedAt = 99, sourceHash = sha256("new body")),
             e,
+        )
+    }
+
+    @Test fun macro_edit_keeps_identity_and_grid_order() {
+        val m = CustomMacroEntity(
+            id = "m1", name = "Old", fragment = "old", gridOrder = 4,
+            createdAt = 1, updatedAt = 1, sourceHash = sha256("old"),
+        )
+        assertEquals(
+            m.copy(name = "New", fragment = "new", updatedAt = 50, sourceHash = sha256("new")),
+            m.edited(name = "New", fragment = "new", now = 50),
         )
     }
 }

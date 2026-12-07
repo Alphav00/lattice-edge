@@ -63,6 +63,7 @@ interface ImeDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addNeverAi(e: NeverAiEntity)
 
     @Query("SELECT * FROM custom_macros ORDER BY gridOrder, id") fun customMacros(): Flow<List<CustomMacroEntity>>
+    @Query("SELECT * FROM custom_macros WHERE id = :id") suspend fun macroById(id: String): CustomMacroEntity?
     @Upsert suspend fun upsertMacro(m: CustomMacroEntity)
     @Query("DELETE FROM custom_macros WHERE id = :id") suspend fun deleteMacro(id: String)
     @Query("SELECT COALESCE(MAX(gridOrder), 0) FROM custom_macros") suspend fun maxMacroOrder(): Int

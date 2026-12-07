@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var incomingSavePromptText by mutableStateOf<String?>(null)
     private var editPromptId by mutableStateOf<String?>(null)
+    private var editMacroId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,7 +32,8 @@ class MainActivity : ComponentActivity() {
                     incomingSavePromptText = incomingSavePromptText,
                     onConsumeIncomingSavePrompt = { incomingSavePromptText = null },
                     editPromptId = editPromptId,
-                    onConsumeEditRequest = { editPromptId = null },
+                    editMacroId = editMacroId,
+                    onConsumeEditRequest = { editPromptId = null; editMacroId = null },
                 )
             }
         }
@@ -50,6 +52,7 @@ class MainActivity : ComponentActivity() {
             runCatching { AssistantService.start(this) }
         }
         intent.getStringExtra(EXTRA_EDIT_PROMPT_ID)?.let { editPromptId = it }
+        intent.getStringExtra(EXTRA_EDIT_MACRO_ID)?.let { editMacroId = it }
         val text = when (intent.action) {
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             Intent.ACTION_SEND -> if (intent.type == "text/plain") intent.getStringExtra(Intent.EXTRA_TEXT) else null
@@ -74,5 +77,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_START_SERVICE = "start_service"
         /** Saved prompt id to open in the Prompt Library editor (sent by the keyboard drawer). */
         const val EXTRA_EDIT_PROMPT_ID = "edit_prompt_id"
+        /** Custom macro id to open in the Prompt Library editor (sent by the keyboard drawer). */
+        const val EXTRA_EDIT_MACRO_ID = "edit_macro_id"
     }
 }
