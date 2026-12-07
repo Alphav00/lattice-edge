@@ -49,6 +49,7 @@ import dev.lattice.edge.data.Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
+import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.ui.components.short
@@ -116,6 +117,7 @@ class SettingsActions(
     val onImportGguf: () -> Unit = {},
     val onLoadGguf: () -> Unit = {},
     val onDeleteGguf: () -> Unit = {},
+    val onGenDefaults: (GenerationOptions) -> Unit = {},
 )
 
 @Composable
@@ -198,6 +200,7 @@ fun SettingsScreen(graph: AppGraph) {
             onFallbackEnabled = { v -> scope.launch { graph.settings.setFallbackEnabled(v) } },
             onFallbackPin = { v -> scope.launch { graph.settings.setFallbackPin(v) } },
             onFallbackWait = { v -> scope.launch { graph.settings.setFallbackWaitSeconds(v) } },
+            onGenDefaults = { v -> scope.launch { graph.settings.setGenDefaults(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
@@ -251,6 +254,9 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                 Text("Each chat can override this from its fallback pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+
+        GroupLabel("Generation")
+        Column(Modifier.padding(horizontal = 16.dp)) { GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults) }
 
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
@@ -604,5 +610,26 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
                 PillButton("Delete model", actions.onDeleteGguf)
             }
         }
+    }
+}
+
+/** App-wide sampling defaults (#52); each chat can override them from its Params pill. */
+@Composable
+private fun GenerationDefaultsCard(defaults: GenerationOptions, onSave: (GenerationOptions) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    Panel {
+        Text("Default sampling: ${defaults.summary()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(6.dp))
+        Text("Each chat can override these from its Params pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        PillButton("Edit defaults", { editing = true })
+    }
+    if (editing) {
+        GenerationOptionsDialog(
+            title = "Default sampling",
+            initial = defaults,
+            onDismiss = { editing = false },
+            onSave = { onSave(it); editing = false },
+        )
     }
 }

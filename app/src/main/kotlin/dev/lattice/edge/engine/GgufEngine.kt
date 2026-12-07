@@ -42,6 +42,10 @@ interface GgufBackend {
     suspend fun generate(prompt: String, onToken: suspend (String) -> Unit)
     suspend fun unload()
 
+    /** Like [generate], with sampling settings (#52); backends that cannot apply them ignore them. */
+    suspend fun generate(prompt: String, options: GenerationOptions, onToken: suspend (String) -> Unit) =
+        generate(prompt, onToken)
+
     /** Formats (role, content) turns with the loaded model's own chat template; null = use the generic prompt. */
     suspend fun formatChat(turns: List<Pair<String, String>>): String? = null
 }
@@ -82,7 +86,11 @@ class LlamaCppJniBackend : GgufBackend {
      * through a channel. When the collector is cancelled, [stop] makes the next native sink call return
      * false, so llama.cpp stops within one token (or one prompt batch) and the engine lock is released.
      */
-    override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) {
+    override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) =
+        generate(prompt, GenerationOptions(), onToken)
+
+    override suspend fun generate(prompt: String, options: GenerationOptions, onToken: suspend (String) -> Unit) {
+        val o = options.clamped()
         if (!nativeLoaded) {
             throw IllegalStateException(GgufEngine.NATIVE_UNAVAILABLE_MSG)
         }
@@ -98,7 +106,16 @@ class LlamaCppJniBackend : GgufBackend {
             }
             launch(Dispatchers.IO) {
                 try {
-                    val rc = nativeGenerate(prompt.encodeToByteArray(), MAX_NEW_TOKENS, sink)
+                    val rc = nativeGenerate(
+                        prompt.encodeToByteArray(),
+                        o.maxTokens ?: MAX_NEW_TOKENS,
+                        (o.temperature ?: DEFAULT_TEMPERATURE).toFloat(),
+                        (o.topP ?: DEFAULT_TOP_P).toFloat(),
+                        o.topK ?: DEFAULT_TOP_K,
+                        (o.repeatPenalty ?: 1.0).toFloat(),
+                        o.seed ?: -1,
+                        sink,
+                    )
                     chunks.close(if (rc < 0) IllegalStateException(errorText(rc)) else null)
                 } catch (t: Throwable) {
                     chunks.close(t)
@@ -118,11 +135,18 @@ class LlamaCppJniBackend : GgufBackend {
 
     private external fun nativeLoad(modelPathUtf8: ByteArray, threads: Int): Boolean
     private external fun nativeFormatChat(roles: Array<ByteArray>, contents: Array<ByteArray>): ByteArray?
-    private external fun nativeGenerate(promptUtf8: ByteArray, maxTokens: Int, sink: GgufTokenSink): Int
+    private external fun nativeGenerate(
+        promptUtf8: ByteArray, maxTokens: Int,
+        temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, seed: Int,
+        sink: GgufTokenSink,
+    ): Int
     private external fun nativeUnload()
 
     companion object {
         const val MAX_NEW_TOKENS = 1024
+        const val DEFAULT_TEMPERATURE = 0.7
+        const val DEFAULT_TOP_P = 0.95
+        const val DEFAULT_TOP_K = 40
 
         /** Mirrors the kErr* codes in app/src/main/cpp/lattice_gguf.cpp. */
         fun errorText(rc: Int): String = when (rc) {
@@ -144,17 +168,21 @@ class GgufEngine(
     private val modelPathProvider: suspend () -> String,
     private val backend: GgufBackend = LlamaCppJniBackend(),
     private val minModelBytes: Long = MIN_MODEL_BYTES,
+    /** Sampling settings for the current chat (#52). */
+    private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
 ) : ChatEngine {
     constructor(
         ctx: Context,
         settings: SettingsRepository,
         backend: GgufBackend = LlamaCppJniBackend(),
         minModelBytes: Long = MIN_MODEL_BYTES,
+        optionsProvider: () -> GenerationOptions = { GenerationOptions() },
     ) : this(
         filesDir = ctx.filesDir,
         modelPathProvider = { runCatching { settings.snapshot().ggufModelPath }.getOrDefault("") },
         backend = backend,
         minModelBytes = minModelBytes,
+        optionsProvider = optionsProvider,
     )
 
     override val id: EngineId = EngineId.GGUF
@@ -251,9 +279,26 @@ class GgufEngine(
             val file = activeModelFile()
             ensureLoaded(file)
             val prompt = backend.formatChat(chatTurns(history)) ?: buildPrompt(history)
-            backend.generate(prompt) { token ->
-                if (token.isNotEmpty()) emit(ChatEvent.Token(token))
+            val options = optionsProvider()
+            val filter = TurnMarkerFilter(TurnMarkerFilter.DEFAULT_MARKERS + options.clamped().stop)
+            val thinkStripper = if (options.thinking == false) ThinkBlockStripper() else null
+            try {
+                backend.generate(prompt, options) { raw ->
+                    val token = thinkStripper?.push(raw) ?: raw
+                    val text = filter.push(token)
+                    if (text.isNotEmpty()) emit(ChatEvent.Token(text))
+                    if (filter.reachedMarker) throw TurnMarkerReached()
+                }
+            } catch (_: TurnMarkerReached) {
+                // The model wrote a turn marker as text: the reply is complete (#47).
             }
+            val held = thinkStripper?.finish().orEmpty()
+            if (held.isNotEmpty() && !filter.reachedMarker) {
+                val t = filter.push(held)
+                if (t.isNotEmpty()) emit(ChatEvent.Token(t))
+            }
+            val tail = filter.finish()
+            if (tail.isNotEmpty()) emit(ChatEvent.Token(tail))
         }
         emit(ChatEvent.Done)
     }.catch { e ->
@@ -277,6 +322,9 @@ class GgufEngine(
         }
         append("<|assistant|>\n")
     }
+
+    /** Thrown from the token callback to stop generation once a turn marker was seen. */
+    private class TurnMarkerReached : RuntimeException()
 
     companion object {
         const val IDENTITY = "You are Lattice Edge, running locally via GGUF. Be concise."

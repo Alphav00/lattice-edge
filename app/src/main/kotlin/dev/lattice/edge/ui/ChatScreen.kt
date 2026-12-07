@@ -72,6 +72,7 @@ import dev.lattice.edge.ui.theme.CodeStyle
 import kotlinx.serialization.json.Json
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.MessageEntity
+import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.OwuiModel
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
@@ -81,6 +82,7 @@ import dev.lattice.edge.chat.switchReasonOf
 import dev.lattice.edge.ui.components.CopiedToast
 import dev.lattice.edge.ui.components.CopyButton
 import dev.lattice.edge.ui.components.EngineSigil
+import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.RouteBadge
 import dev.lattice.edge.ui.components.ink
@@ -159,8 +161,20 @@ fun ChatScreen(
             onDelete = { id -> scope.launch { graph.chat.delete(id) } },
             onFallback = { id, o -> scope.launch { graph.chat.setSessionFallback(id, o?.enabled, o?.let { it.pin?.name ?: "AUTO" }, o?.waitSeconds) } },
         ),
+        gen = current?.id?.let { sid ->
+            ChatGenUi(settings.chatGenOptions[sid], settings.genDefaults) { o ->
+                scope.launch { graph.settings.setChatGenOptions(sid, o) }
+            }
+        },
     )
 }
+
+/** This chat's sampling override (#52), the Settings defaults under it, and how to save a new override. */
+data class ChatGenUi(
+    val chat: GenerationOptions?,
+    val defaults: GenerationOptions,
+    val onSave: (GenerationOptions) -> Unit,
+)
 
 /** Stateless chat screen; [ChatScreen] wires it to the app graph. */
 @Composable
@@ -186,7 +200,9 @@ fun ChatContent(
     onConsumedPrefill: () -> Unit = {},
     onSaveToLibrary: (title: String, body: String, tags: String) -> Unit = { _, _, _ -> },
     localModelError: String? = null,
+    gen: ChatGenUi? = null,
 ) {
+    var editingGen by remember { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf(initialInput) }
     LaunchedEffect(prefillInput) {
         if (!prefillInput.isNullOrBlank()) {
@@ -250,6 +266,27 @@ fun ChatContent(
             FallbackPill(fallback, sessions.current?.let { it.fallbackEnabled != null } == true) {
                 overlay = if (overlay == ChatOverlay.FALLBACK) ChatOverlay.NONE else ChatOverlay.FALLBACK
             }
+        }
+        if (gen != null) {
+            // Generation row: quick thinking toggle (#51) and per-chat sampling (#52).
+            val thinkingOff = gen.defaults.overriddenBy(gen.chat).thinking == false
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                PillButton(if (thinkingOff) "Think off" else "Think", {
+                    gen.onSave((gen.chat ?: GenerationOptions()).copy(thinking = thinkingOff))
+                }, filled = thinkingOff)
+                Spacer(Modifier.width(8.dp))
+                PillButton(if (gen.chat != null) "Params*" else "Params", { editingGen = true }, filled = gen.chat != null)
+            }
+        }
+        if (gen != null && editingGen) {
+            GenerationOptionsDialog(
+                title = "Sampling for this chat",
+                initial = gen.chat ?: GenerationOptions(),
+                inherited = gen.defaults,
+                onDismiss = { editingGen = false },
+                onSave = { gen.onSave(it); editingGen = false },
+            )
         }
 
         if (overlay == ChatOverlay.SESSIONS) {

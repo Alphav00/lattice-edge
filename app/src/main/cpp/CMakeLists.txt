@@ -1,6 +1,7 @@
 # liblattice_gguf.so: JNI bridge from GgufEngine (LlamaCppJniBackend) to llama.cpp (issue #31).
 # llama.cpp is fetched at a pinned tag and checked against its commit SHA, then linked statically,
-# so the APK carries one .so per ABI (arm64-v8a, x86_64) with no extra libllama/libggml files.
+# so the APK carries one .so per ABI with no extra libllama/libggml files. ABIs come from
+# app/build.gradle.kts: arm64-v8a by default, plus x86_64 with -PwithX86=true (issue #66).
 cmake_minimum_required(VERSION 3.22.1)
 project(lattice_gguf LANGUAGES C CXX)
 
