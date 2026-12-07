@@ -84,8 +84,8 @@ class CandidateTest {
     }
 
     /**
-     * Round 7 (LARGE): an on-device engine (Nano/Gemma/GGUF) that finishes with no text, or only
-     * whitespace, still ends Done. That candidate must not be applyable: Apply would replace the
+     * An on-device engine (Nano/Gemma/GGUF) that finishes with no text, or only whitespace, still
+     * ends Done. That candidate must not be applyable: Apply would replace the
      * user's sentence with nothing. OWUI already turns a blank reply into an error; local engines do not.
      */
     @Test fun blank_finished_reply_from_a_local_engine_is_not_applyable() = runTest {
@@ -95,14 +95,20 @@ class CandidateTest {
         }
     }
 
-    /** Guard for the blank check: surrounding whitespace is still a real reply, and a fallback still resets. */
-    @Test fun whitespace_padded_reply_is_applyable_and_fallback_after_blank_done_resets() = runTest {
+    /**
+     * Guard for the blank check: surrounding whitespace is still a real reply, and a blank Done does not
+     * stick, so a later engine's real reply after a fallback still becomes applyable.
+     */
+    @Test fun whitespace_padded_reply_is_applyable_and_real_reply_after_blank_done_and_fallback_is_applyable() = runTest {
         val padded = keyboardRun(nano = listOf(ChatEvent.Token("\n Clean rewrite. \n"), ChatEvent.Done), gemma = null)
         assertEquals(Candidate("\n Clean rewrite. \n", done = true), padded)
 
-        val blankDone = Candidate()
+        val afterFallback = Candidate()
             .on(RouterEvent.Event(EngineId.NANO, ChatEvent.Token("  ")))
             .on(RouterEvent.Event(EngineId.NANO, ChatEvent.Done))
-        assertEquals(Candidate(), blankDone.on(RouterEvent.FellBack(EngineId.NANO, EngineId.GEMMA, "blank")))
+            .on(RouterEvent.FellBack(EngineId.NANO, EngineId.GEMMA, "blank"))
+            .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("Fixed sentence.")))
+            .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
+        assertEquals(Candidate("Fixed sentence.", done = true), afterFallback)
     }
 }
