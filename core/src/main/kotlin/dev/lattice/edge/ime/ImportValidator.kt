@@ -5,6 +5,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 
 data class ImportedPrompt(val title: String, val body: String, val tags: List<String>, val pinned: Boolean, val allowCloud: Boolean = false)
 data class ImportedMacro(val name: String, val fragment: String) { val sourceHash get() = sha256(fragment) }
@@ -30,7 +33,14 @@ object ImportValidator {
 
     fun validate(bytes: ByteArray): Result {
         if (bytes.size > MAX_BYTES) return Result.Rejected("File over 256 KB")
-        val root = try { Json.parseToJsonElement(bytes.decodeToString()) } catch (e: Exception) { return Result.Rejected("Not valid JSON") }
+        // Strict decode: decodeToString() would swap malformed bytes (e.g. a Windows-1252 export) for U+FFFD.
+        val text = try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (e: CharacterCodingException) { return Result.Rejected("File is not valid UTF-8") }
+        val root = try { Json.parseToJsonElement(text) } catch (e: Exception) { return Result.Rejected("Not valid JSON") }
         if (root !is JsonObject) return Result.Rejected("Top level must be an object")
         if ("cloud_rules" in root || "never_ai_packages" in root) return Result.Rejected("File contains cloud rules or never-AI lists")
         (root.keys - TOP).firstOrNull()?.let { return Result.Rejected("Unknown key: $it") }
