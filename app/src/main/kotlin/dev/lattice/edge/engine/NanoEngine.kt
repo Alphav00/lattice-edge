@@ -24,8 +24,15 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
-/** [policy] carries the default system text and prompt budget; tools bind through [ToolBinding.forNano]. */
-class NanoEngine(private val policy: NanoPolicy = NanoPolicy()) : ChatEngine {
+/**
+ * [policy] carries the default system text and prompt budget; tools bind through [ToolBinding.forNano].
+ * [optionsProvider] gives the sampling settings for the current chat (#52): Nano takes temperature,
+ * topK, seed and max tokens.
+ */
+class NanoEngine(
+    private val policy: NanoPolicy = NanoPolicy(),
+    private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
+) : ChatEngine {
     override val id: EngineId = EngineId.NANO
 
     private val model: GenerativeModel by lazy { Generation.getClient() }
@@ -62,7 +69,13 @@ class NanoEngine(private val policy: NanoPolicy = NanoPolicy()) : ChatEngine {
         // Nano's adapter binds none of [tools] (ToolBinding.NANO_BINDABLE is empty), so the request stays
         // text-only. The check fails loudly if NANO_BINDABLE gains a name this adapter does not wire up.
         check(ToolBinding.forNano(tools).bound.isEmpty()) { "Nano adapter has no tool-calling path" }
-        val request = generateContentRequest(TextPart(buildPrompt(history))) {}
+        val o = optionsProvider().clamped()
+        val request = generateContentRequest(TextPart(buildPrompt(history))) {
+            o.temperature?.let { temperature = it.toFloat() }
+            o.topK?.let { topK = it }
+            o.seed?.let { seed = it }
+            o.maxTokens?.let { maxOutputTokens = it }
+        }
         val chunks = StreamChunkNormalizer()
         var emitting = false
         try {

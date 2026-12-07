@@ -8,7 +8,10 @@ import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.download.ModelImporter
+import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
+import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.NanoEngine
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
@@ -22,7 +25,9 @@ import dev.lattice.edge.tools.LocalTools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import java.io.File
 
@@ -38,13 +43,8 @@ class AppGraph(app: Application) {
 
     @Volatile private var sendPhoneToolsCached = false
     @Volatile private var currentSessionIdCached = 0L
-
-    init {
-        settings.flow.onEach {
-            sendPhoneToolsCached = it.sendPhoneToolsToOwui
-            currentSessionIdCached = it.currentSessionId
-        }.launchIn(appScope)
-    }
+    /** Settings default overridden by the current chat's values (#52); read by every engine. */
+    @Volatile private var genOptionsCached = GenerationOptions()
 
     private fun activeSessionId(): String =
         currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default"
@@ -57,7 +57,7 @@ class AppGraph(app: Application) {
         sessionIdProvider = ::activeSessionId,
     )
 
-    val nano = NanoEngine()
+    val nano = NanoEngine(optionsProvider = { genOptionsCached })
     val gemma = GemmaEngine(
         GemmaEngine.Runtime(
             modelFile = File(app.filesDir, "models/gemma.litertlm"),
@@ -66,23 +66,46 @@ class AppGraph(app: Application) {
             backend = { settings.snapshot().backend },
         ),
         toolRunner,
+        optionsProvider = { genOptionsCached },
     )
+    val gguf = GgufEngine(app, settings, optionsProvider = { genOptionsCached })
+    val coordinator = EngineCoordinator(gemma, gguf)
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
         toolRunner = toolRunner,
         sendPhoneToolsToOwui = { sendPhoneToolsCached },
         sessionIdProvider = ::activeSessionId,
         chatStore = owuiChatStore,
+        optionsProvider = { genOptionsCached },
     )
+
+    init {
+        settings.flow.onEach {
+            sendPhoneToolsCached = it.sendPhoneToolsToOwui
+            currentSessionIdCached = it.currentSessionId
+            genOptionsCached = it.genDefaults.overriddenBy(it.chatGenOptions[it.currentSessionId])
+        }.launchIn(appScope)
+
+        settings.flow
+            .map { it.choice to it.ggufModelPath }
+            .distinctUntilChanged()
+            .onEach { (choice, _) -> coordinator.onChoiceChanged(choice) }
+            .launchIn(appScope)
+    }
 
     val network = AndroidNetworkMonitor(app)
     val router = Router(
-        engines = mapOf(EngineId.NANO to nano, EngineId.GEMMA to gemma, EngineId.OWUI to owui),
+        engines = mapOf(
+            EngineId.NANO to nano,
+            EngineId.GEMMA to gemma,
+            EngineId.GGUF to gguf,
+            EngineId.OWUI to owui,
+        ),
         network = network,
         tools = LocalTools.specs,
     )
     val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings)
-    val importer = ModelImporter(app, gemma, appScope)
+    val importer = ModelImporter(app, gemma, gguf, settings, appScope)
 
     suspend fun owuiConfig(): OwuiConfig {
         val s = settings.snapshot()

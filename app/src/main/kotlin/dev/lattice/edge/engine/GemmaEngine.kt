@@ -7,6 +7,8 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -18,6 +20,10 @@ import dev.lattice.edge.tools.ToolDispatch
 import dev.lattice.edge.tools.ToolRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +35,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.FileInputStream
 import dev.lattice.edge.data.Backend as BackendChoice
@@ -42,6 +49,8 @@ import dev.lattice.edge.data.Backend as BackendChoice
 class GemmaEngine(
     private val runtime: Runtime,
     private val toolRunner: ToolRunner,
+    /** Sampling settings for the current chat (#52). */
+    private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
 ) : ChatEngine {
     /** Paths and settings from the platform, so the engine holds no Context or SettingsRepository. */
     class Runtime(
@@ -156,6 +165,8 @@ class GemmaEngine(
             EngineConfig(
                 modelPath = modelFile.absolutePath,
                 backend = backendFor(choice),
+                // Caps input + output tokens so the KV cache cannot grow past what the phone can hold (#33).
+                maxNumTokens = MAX_NUM_TOKENS,
                 cacheDir = runtime.cacheDir,
             ),
         )
@@ -190,18 +201,37 @@ class GemmaEngine(
         // The tool thread checks the stream job, so no tool starts after Stop.
         val streamJob = coroutineContext.job
         val dispatch = ToolDispatch(binding, toolRunner, onEvent = { send(it) }, idPrefix = "gemma", isActive = { streamJob.isActive })
-        lock.withLock {
-            val eng = ensureEngine()
-            val config = ConversationConfig(
-                systemInstruction = Contents.of(systemText(history, binding.bound)),
-                initialMessages = prior,
-                tools = GemmaToolSet.providers(binding, dispatch),
-            )
-            eng.createConversation(config).use { conversation ->
+        val eng = lock.withLock { ensureEngine() }
+        val options = optionsProvider().clamped()
+        val config = ConversationConfig(
+            systemInstruction = Contents.of(systemText(history, binding.bound)),
+            initialMessages = prior,
+            tools = GemmaToolSet.providers(binding, dispatch),
+            samplerConfig = samplerConfigFor(options),
+            maxOutputToken = options.maxTokens,
+            thinkingConfig = options.thinking?.let { ThinkingConfig(enableThinking = it) },
+        )
+        val conversation = eng.createConversation(config)
+        var finished = false
+        try {
+            withTimeout(INFERENCE_TIMEOUT_MS) {
                 conversation.sendMessageAsync(history[lastUserIdx].content).collect { msg ->
+                    currentCoroutineContext().ensureActive()
                     val text = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
                     for (event in LocalStream.events(text, msg.channels)) send(event)
                 }
+            }
+            finished = true
+        } catch (t: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            send(ChatEvent.Error("Gemma: inference timed out after ${INFERENCE_TIMEOUT_MS / 1000} s", t))
+            return@channelFlow
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                // The Flow form of sendMessageAsync ends with awaitClose {}, which does not stop native
+                // decoding. Stop it before close() on timeout, cancel or error (#33).
+                if (!finished) runCatching { conversation.cancelProcess() }
+                runCatching { conversation.close() }
             }
         }
         send(ChatEvent.Done)
@@ -216,10 +246,30 @@ class GemmaEngine(
         return if (tools.isEmpty()) base else "$base\n\n$TOOL_RULE"
     }
 
+    /**
+     * LiteRT-LM needs topK, topP and temperature together, so unset ones take Gemma's published
+     * defaults; null when nothing was set keeps the model's own sampler. Repeat penalty and stop
+     * strings have no LiteRT-LM setting and are not applied here.
+     */
+    private fun samplerConfigFor(o: GenerationOptions): SamplerConfig? =
+        if (o.temperature == null && o.topP == null && o.topK == null && o.seed == null) null
+        else SamplerConfig(
+            topK = o.topK ?: GEMMA_TOP_K,
+            topP = o.topP ?: GEMMA_TOP_P,
+            temperature = o.temperature ?: GEMMA_TEMPERATURE,
+            seed = o.seed ?: 0,
+        )
+
     internal companion object {
+        const val GEMMA_TOP_K = 64
+        const val GEMMA_TOP_P = 0.95
+        const val GEMMA_TEMPERATURE = 1.0
         const val IDENTITY = "You are Lattice Edge, Chi's personal assistant running on her phone. Be concise."
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
         const val MIN_MODEL_BYTES = 1_000_000L
+        const val INFERENCE_TIMEOUT_MS = 60_000L
+        /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.0). */
+        const val MAX_NUM_TOKENS = 4096
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
 
         fun isValidModelFile(file: File): Boolean = validateModelFile(file) == null

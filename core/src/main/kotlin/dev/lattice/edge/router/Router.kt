@@ -8,16 +8,16 @@ import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.withTimeoutOrNull
@@ -79,7 +79,7 @@ sealed interface RouterEvent {
  *  3. Auto: offline or OWUI health check fails -> on-device.
  *  4. Auto: long context (> localTokenLimit) or a cloud model picked -> OWUI, on-device as fallback.
  *  5. Auto otherwise -> on-device first, OWUI as last fallback when online.
- * Within on-device: Gemma when tools are needed or Nano is unavailable; Nano for short plain chat.
+ * Within on-device: Gemma when tools are needed or Nano is unavailable; Nano for short plain chat; GGUF as configured local runtime.
  * If an engine fails (before or mid-stream), the next engine in the order answers and the
  * reply is marked with the engine that actually answered.
  */
@@ -165,7 +165,7 @@ class Router(
             else emit(RouterEvent.FellBack(previous, id, lastError))
 
             val engineTools = when {
-                id == EngineId.NANO -> emptyList()
+                id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
                 req.toolsEnabled && tools.isNotEmpty() -> tools
                 else -> emptyList()
             }
@@ -221,13 +221,18 @@ class Router(
     private suspend fun localChain(needsTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
         val nanoOk = engines[EngineId.NANO]?.available() == true
         val gemmaOk = engines[EngineId.GEMMA]?.available() == true
+        val ggufOk = engines[EngineId.GGUF]?.available() == true
         val base = when {
-            preferred != null -> listOf(preferred) + listOf(EngineId.GEMMA, EngineId.NANO).filter { it != preferred }
-            needsTools -> listOf(EngineId.GEMMA, EngineId.NANO)
-            tokens <= config.nanoTokenLimit -> listOf(EngineId.NANO, EngineId.GEMMA)
-            else -> listOf(EngineId.GEMMA, EngineId.NANO)
+            preferred != null -> listOf(preferred) + listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF).filter { it != preferred }
+            needsTools -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
+            tokens <= config.nanoTokenLimit -> listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF)
+            else -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
         }
-        return base.filter { (it == EngineId.NANO && nanoOk) || (it == EngineId.GEMMA && gemmaOk) }
+        return base.filter {
+            (it == EngineId.NANO && nanoOk) ||
+                (it == EngineId.GEMMA && gemmaOk) ||
+                (it == EngineId.GGUF && ggufOk)
+        }
     }
 
     companion object {

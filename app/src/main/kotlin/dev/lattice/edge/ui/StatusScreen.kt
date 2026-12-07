@@ -67,8 +67,17 @@ fun StatusScreen(graph: AppGraph) {
     val running by AssistantService.running.collectAsStateWithLifecycle()
     val decision by graph.router.lastDecision.collectAsStateWithLifecycle()
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
+    val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     var refresh by remember { mutableIntStateOf(0) }
     var engines by remember { mutableStateOf<Map<EngineId, Boolean>>(emptyMap()) }
+
+    // Installed version, e.g. "1.0.3 (build 224)"; the build number is the CI run number.
+    val appVersion = remember {
+        runCatching {
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            "${info.versionName} (build ${info.longVersionCode})"
+        }.getOrDefault("unknown")
+    }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -76,6 +85,7 @@ fun StatusScreen(graph: AppGraph) {
         engines = mapOf(
             EngineId.NANO to graph.nano.available(),
             EngineId.GEMMA to graph.gemma.available(),
+            EngineId.GGUF to graph.gguf.available(),
             EngineId.OWUI to (graph.network.isOnline() && graph.owui.available()),
         )
     }
@@ -84,6 +94,8 @@ fun StatusScreen(graph: AppGraph) {
         running = running,
         engines = engines,
         gemmaState = gemmaState,
+        ggufState = ggufState,
+        appVersion = appVersion,
         online = graph.network.isOnline(),
         decision = decision,
         onService = { on ->
@@ -111,6 +123,8 @@ fun StatusContent(
     decision: RouteDecision?,
     onService: (Boolean) -> Unit,
     onRefresh: () -> Unit,
+    ggufState: String? = null,
+    appVersion: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -130,10 +144,22 @@ fun StatusContent(
 
         GroupLabel("Engines")
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            EngineId.entries.forEach { e -> EngineTile(e, engines[e], Modifier.weight(1f)) }
+            listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI).forEach { e -> EngineTile(e, engines[e], Modifier.weight(1f)) }
+        }
+        if (EngineId.GGUF in engines) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                EngineTile(EngineId.GGUF, engines[EngineId.GGUF], Modifier.fillMaxWidth())
+            }
         }
         Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
+            if (appVersion != null) {
+                Readout("App version", appVersion)
+            }
             Readout("Gemma engine", gemmaState)
+            if (ggufState != null) {
+                Readout("GGUF engine", ggufState)
+            }
             Readout("Network", if (online) "online" else "offline", valueColor = if (online) Halo.EMERALD.ink() else Halo.AMBER.ink())
         }
 

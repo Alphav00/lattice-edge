@@ -45,9 +45,9 @@ import dev.lattice.edge.ime.data.CloudRuleEntity
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.sha256
-import dev.lattice.edge.router.Router
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
+import dev.lattice.edge.router.Router
 import dev.lattice.edge.ui.theme.LocalExtendedColors
 import kotlinx.coroutines.flow.Flow
 
@@ -58,6 +58,10 @@ interface DrawerActions {
     fun cloudRules(): Flow<List<CloudRuleEntity>>
     fun runSaved(p: SavedPromptEntity)
     fun newCustomPrompt(title: String, body: String)
+    /** Opens the app's Prompt Library editor for [p] (the keyboard has no text fields of its own). */
+    fun editPrompt(p: SavedPromptEntity)
+    /** Opens the app's Prompt Library editor for custom macro [m]. */
+    fun editMacro(m: CustomMacroEntity)
     fun runSpec(spec: PromptBuilder.Spec, actionKey: String, toBuffer: Boolean = false)
     fun apply()
     fun cycle()
@@ -93,41 +97,29 @@ private fun LibraryView(state: ImeState, a: DrawerActions) {
     val cs = MaterialTheme.colorScheme
     val items by remember(state.query) { a.prompts(state.query) }.collectAsState(initial = emptyList())
     Column {
-        // Read-only search text driven by the mini-QWERTY below (spec S2): never a focusable TextField.
-        Text(if (state.query.isEmpty()) "Search prompts…" else state.query, color = if (state.query.isEmpty()) cs.onSurfaceVariant else cs.onSurface,
-            modifier = Modifier.fillMaxWidth().padding(6.dp).clip(MaterialTheme.shapes.small).background(cs.surfaceContainer).padding(8.dp))
         val tags = items.flatMap { it.tags.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp)) {
+            if (state.query.isNotEmpty()) {
+                Pill("All", false) { state.query = "" }
+            }
             Pill("+ Custom", false) {
                 if (state.lastSpec != null) a.newCustomPrompt("Custom ${items.size + 1}", PromptBuilder.system(state.lastSpec!!) + "\n\n{{text}}")
                 else a.newCustomPrompt("Custom ${items.size + 1}", "Rewrite: {{text}}")
             }
             tags.forEach { t -> Pill(t, state.query == t) { state.query = if (state.query == t) "" else t } }
         }
-        LazyColumn(Modifier.height(110.dp)) {
+        LazyColumn(Modifier.height(170.dp)) {
             items(items, key = { it.id }) { p ->
-                Column(Modifier.fillMaxWidth().padding(4.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainer).clickable { a.runSaved(p) }.padding(8.dp)) {
-                    Text((if (p.pinned) "📌 " else "") + p.title, color = cs.onSurface, fontSize = 14.sp)
-                    Text(p.body, color = cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 2)
+                Row(Modifier.fillMaxWidth().padding(4.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainer), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { a.runSaved(p) }.padding(8.dp)) {
+                        Text((if (p.pinned) "📌 " else "") + p.title, color = cs.onSurface, fontSize = 14.sp)
+                        Text(p.body, color = cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 2)
+                    }
+                    Text("Edit", color = cs.primary, fontSize = 12.sp, modifier = Modifier.clickable { a.editPrompt(p) }.padding(horizontal = 12.dp, vertical = 16.dp))
                 }
             }
         }
-        MiniQwerty(state)
     }
-}
-
-@Composable
-private fun MiniQwerty(state: ImeState) {
-    val noop = object : KeyboardActions {
-        override fun onChar(c: String) {}
-        override fun onBackspace() {}
-        override fun onEnter() {}
-        override fun onSwitchIme() {}
-        override val showSwitchKey = false
-        override fun onRefine(a: dev.lattice.edge.ime.RefineAction) {}
-        override fun drawer(): DrawerActions = error("unused")
-    }
-    Qwerty(state, noop, onKey = { state.query += it }, onBack = { state.query = state.query.dropLast(1) })
 }
 
 @Composable
@@ -143,14 +135,20 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { m ->
                     val on = m in state.macros
+                    val (code, label) = m.gridMeta()
                     Box(Modifier.weight(1f).padding(2.dp).clip(MaterialTheme.shapes.medium).background(if (on) cs.primary else cs.surfaceContainer)
                         .clickable { state.macros = PromptBuilder.toggle(state.macros, m) }.padding(8.dp), contentAlignment = Alignment.Center) {
-                        Text(m.name, color = if (on) cs.onPrimary else cs.onSurface, fontSize = 11.sp)
+                        Text("$code $label", color = if (on) cs.onPrimary else cs.onSurface, fontSize = 11.sp)
                     }
                 }
             }
         }
-        if (custom.isNotEmpty()) Text("Custom: " + custom.joinToString { "${it.name} (${it.sourceHash.take(8)})" }, fontSize = 11.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(4.dp))
+        if (custom.isNotEmpty()) {
+            Text("Custom macros (tap to edit)", fontSize = 11.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp)) {
+                custom.forEach { m -> Pill("✎ ${m.name}", false) { a.editMacro(m) } }
+            }
+        }
         Row { Pill("Run", true) { a.runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros) }; Pill("Save as Prompt", false) { state.lastSpec = spec; a.newCustomPrompt("Macros: " + state.macros.joinToString("+"), PromptBuilder.system(spec) + "\n\n{{text}}") } }
     }
 }

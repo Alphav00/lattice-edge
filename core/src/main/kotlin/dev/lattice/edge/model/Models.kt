@@ -3,10 +3,11 @@ package dev.lattice.edge.model
 /** Who wrote a message in the shared conversation. */
 enum class Role { SYSTEM, USER, ASSISTANT, TOOL }
 
-/** The three engines the router can choose between. */
+/** The engines the router can choose between. */
 enum class EngineId(val label: String, val local: Boolean) {
     NANO("Gemini Nano", local = true),
     GEMMA("Gemma 4 E2B", local = true),
+    GGUF("GGUF Local", local = true),
     OWUI("Open WebUI", local = false),
 }
 

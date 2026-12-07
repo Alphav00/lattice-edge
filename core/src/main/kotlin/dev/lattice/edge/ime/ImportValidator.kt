@@ -4,8 +4,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 
 data class ImportedPrompt(val title: String, val body: String, val tags: List<String>, val pinned: Boolean, val allowCloud: Boolean = false)
 data class ImportedMacro(val name: String, val fragment: String) { val sourceHash get() = sha256(fragment) }
@@ -31,7 +33,14 @@ object ImportValidator {
 
     fun validate(bytes: ByteArray): Result {
         if (bytes.size > MAX_BYTES) return Result.Rejected("File over 256 KB")
-        val root = try { Json.parseToJsonElement(bytes.decodeToString()) } catch (e: Exception) { return Result.Rejected("Not valid JSON") }
+        // Strict decode: decodeToString() would swap malformed bytes (e.g. a Windows-1252 export) for U+FFFD.
+        val text = try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (e: CharacterCodingException) { return Result.Rejected("File is not valid UTF-8") }
+        val root = try { Json.parseToJsonElement(text) } catch (e: Exception) { return Result.Rejected("Not valid JSON") }
         if (root !is JsonObject) return Result.Rejected("Top level must be an object")
         if ("cloud_rules" in root || "never_ai_packages" in root) return Result.Rejected("File contains cloud rules or never-AI lists")
         (root.keys - TOP).firstOrNull()?.let { return Result.Rejected("Unknown key: $it") }
@@ -47,7 +56,12 @@ object ImportValidator {
             if (title.length > MAX_TITLE || body.length > MAX_BODY) return Result.Rejected("prompts[$i] too long")
             val tags = (o["tags"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return Result.Rejected("prompts[$i].tags must be strings") }
                 ?: if (o["tags"] == null) emptyList() else return Result.Rejected("prompts[$i].tags must be a list")
-            val pinned = o["pinned"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: return Result.Rejected("prompts[$i].pinned must be boolean") } ?: false
+            // Exact JSON tokens only: the lenient parser hands back unquoted TRUE/True as non-string primitives
+            // and booleanOrNull is case-insensitive, so match the content ourselves.
+            val pinned = o["pinned"]?.let {
+                (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.content?.let { c -> when (c) { "true" -> true; "false" -> false; else -> null } }
+                    ?: return Result.Rejected("prompts[$i].pinned must be boolean")
+            } ?: false
             ImportedPrompt(title, body, tags, pinned, allowCloud = false) // imports are always default-deny
         }
         val ms = macros.mapIndexed { i, e ->

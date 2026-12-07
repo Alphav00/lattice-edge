@@ -16,9 +16,7 @@ enum class ScopePick { SENTENCE, SELECTION }
 class ImeState {
     var sensitive by mutableStateOf(true)
     var drawerOpen by mutableStateOf(false)
-    var view by mutableStateOf(DrawerView.LIBRARY)
-    var shift by mutableStateOf(false)
-    var symbols by mutableStateOf(false)
+    var view by mutableStateOf(DrawerView.MACROS)
     var query by mutableStateOf("")
     var macros by mutableStateOf(emptySet<Macro>())
     var tone by mutableStateOf(Tone.NEUTRAL)
