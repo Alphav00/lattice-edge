@@ -24,7 +24,6 @@ import dev.lattice.edge.net.AndroidNetworkMonitor
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
-import dev.lattice.edge.tools.GemmaToolSet
 import dev.lattice.edge.tools.LocalTools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +34,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import java.io.File
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
 class AppGraph(app: Application) {
@@ -63,7 +63,16 @@ class AppGraph(app: Application) {
     )
 
     val nano = NanoEngine(optionsProvider = { genOptionsCached })
-    val gemma = GemmaEngine(app, settings, GemmaToolSet(toolRunner), optionsProvider = { genOptionsCached })
+    val gemma = GemmaEngine(
+        GemmaEngine.Runtime(
+            modelFile = File(app.filesDir, "models/gemma.litertlm"),
+            cacheDir = app.cacheDir.absolutePath,
+            nativeLibraryDir = app.applicationInfo.nativeLibraryDir,
+            backend = { settings.snapshot().backend },
+        ),
+        toolRunner,
+        optionsProvider = { genOptionsCached },
+    )
     val gguf = GgufEngine(app, settings, optionsProvider = { genOptionsCached })
     val coordinator = EngineCoordinator(gemma, gguf)
     val owui = OwuiEngine(
