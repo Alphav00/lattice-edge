@@ -1,0 +1,102 @@
+package dev.lattice.edge.engine
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+
+/**
+ * Sampling and generation settings sent to whichever engine answers (issue #52).
+ * Every field is optional: null (or an empty list) means "use the engine's or model's default".
+ * App-wide defaults live in Settings; a chat can override any field ([overriddenBy]).
+ */
+@Serializable
+data class GenerationOptions(
+    val temperature: Double? = null,
+    val topP: Double? = null,
+    val topK: Int? = null,
+    val maxTokens: Int? = null,
+    val repeatPenalty: Double? = null,
+    val seed: Int? = null,
+    val stop: List<String> = emptyList(),
+) {
+    val isDefault: Boolean get() = this == GenerationOptions()
+
+    /** Field-by-field: a value set in [chat] wins, otherwise this (the app default) is kept. */
+    fun overriddenBy(chat: GenerationOptions?): GenerationOptions = if (chat == null) this else GenerationOptions(
+        temperature = chat.temperature ?: temperature,
+        topP = chat.topP ?: topP,
+        topK = chat.topK ?: topK,
+        maxTokens = chat.maxTokens ?: maxTokens,
+        repeatPenalty = chat.repeatPenalty ?: repeatPenalty,
+        seed = chat.seed ?: seed,
+        stop = chat.stop.ifEmpty { stop },
+    )
+
+    /** Values pulled into [RANGES]; blank stop strings dropped. */
+    fun clamped(): GenerationOptions = GenerationOptions(
+        temperature = temperature?.coerceIn(RANGES.temperature),
+        topP = topP?.coerceIn(RANGES.topP),
+        topK = topK?.coerceIn(RANGES.topK),
+        maxTokens = maxTokens?.coerceIn(RANGES.maxTokens),
+        repeatPenalty = repeatPenalty?.coerceIn(RANGES.repeatPenalty),
+        seed = seed?.coerceAtLeast(0),
+        stop = stop.filter { it.isNotEmpty() }.take(MAX_STOP),
+    )
+
+    /**
+     * Open WebUI `params` object for /api/chat/completions. Open WebUI moves `params` into Ollama
+     * `options` for Ollama models (max_tokens becomes num_predict) and to top-level body fields for
+     * OpenAI-compatible models, so [ollama] = false leaves out top_k and repeat_penalty, which the
+     * OpenAI API does not accept.
+     */
+    fun owuiParams(ollama: Boolean): JsonObject? {
+        val o = clamped()
+        val obj = buildJsonObject {
+            o.temperature?.let { put("temperature", JsonPrimitive(it)) }
+            o.topP?.let { put("top_p", JsonPrimitive(it)) }
+            o.maxTokens?.let { put("max_tokens", JsonPrimitive(it)) }
+            o.seed?.let { put("seed", JsonPrimitive(it)) }
+            if (o.stop.isNotEmpty()) put("stop", JsonArray(o.stop.map { JsonPrimitive(it) }))
+            if (ollama) {
+                o.topK?.let { put("top_k", JsonPrimitive(it)) }
+                o.repeatPenalty?.let { put("repeat_penalty", JsonPrimitive(it)) }
+            }
+        }
+        return obj.takeIf { it.isNotEmpty() }
+    }
+
+    fun encode(): String = CODEC.encodeToString(serializer(), this)
+
+    object RANGES {
+        val temperature = 0.0..2.0
+        val topP = 0.0..1.0
+        val topK = 1..200
+        val maxTokens = 1..8192
+        val repeatPenalty = 1.0..2.0
+    }
+
+    companion object {
+        const val MAX_STOP = 4
+        private val CODEC = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = false }
+
+        fun decode(s: String?): GenerationOptions =
+            s?.let { runCatching { CODEC.decodeFromString(serializer(), it) }.getOrNull() } ?: GenerationOptions()
+
+        private val MAP = MapSerializer(String.serializer(), serializer())
+
+        /** Per-chat overrides, keyed by chat session id. */
+        fun encodeMap(m: Map<Long, GenerationOptions>): String =
+            CODEC.encodeToString(MAP, m.mapKeys { it.key.toString() })
+
+        fun decodeMap(s: String?): Map<Long, GenerationOptions> = s?.let { raw ->
+            runCatching {
+                CODEC.decodeFromString(MAP, raw).mapNotNull { (k, v) -> k.toLongOrNull()?.let { it to v } }.toMap()
+            }.getOrNull()
+        } ?: emptyMap()
+    }
+}

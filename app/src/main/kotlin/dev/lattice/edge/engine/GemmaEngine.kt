@@ -8,6 +8,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ToolSet
 import com.google.ai.edge.litertlm.tool
 import dev.lattice.edge.data.SettingsRepository
@@ -46,6 +47,8 @@ class GemmaEngine(
     private val ctx: Context,
     private val settings: SettingsRepository,
     private val toolSet: ToolSet,
+    /** Sampling settings for the current chat (#52). */
+    private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
 ) : ChatEngine {
     override val id: EngineId = EngineId.GEMMA
 
@@ -182,10 +185,13 @@ class GemmaEngine(
             }
         }
         val eng = lock.withLock { ensureEngine() }
+        val options = optionsProvider().clamped()
         val config = ConversationConfig(
             systemInstruction = Contents.of(systemText(history, tools)),
             initialMessages = prior,
             tools = if (tools.isEmpty()) emptyList() else listOf(tool(toolSet)),
+            samplerConfig = samplerConfigFor(options),
+            maxOutputToken = options.maxTokens,
         )
         val conversation = eng.createConversation(config)
         var finished = false
@@ -222,7 +228,24 @@ class GemmaEngine(
         return if (tools.isEmpty()) base else "$base\n\n$TOOL_RULE"
     }
 
+    /**
+     * LiteRT-LM needs topK, topP and temperature together, so unset ones take Gemma's published
+     * defaults; null when nothing was set keeps the model's own sampler. Repeat penalty and stop
+     * strings have no LiteRT-LM setting and are not applied here.
+     */
+    private fun samplerConfigFor(o: GenerationOptions): SamplerConfig? =
+        if (o.temperature == null && o.topP == null && o.topK == null && o.seed == null) null
+        else SamplerConfig(
+            topK = o.topK ?: GEMMA_TOP_K,
+            topP = o.topP ?: GEMMA_TOP_P,
+            temperature = o.temperature ?: GEMMA_TEMPERATURE,
+            seed = o.seed ?: 0,
+        )
+
     internal companion object {
+        const val GEMMA_TOP_K = 64
+        const val GEMMA_TOP_P = 0.95
+        const val GEMMA_TEMPERATURE = 1.0
         const val IDENTITY = "You are Lattice Edge, Chi's personal assistant running on her phone. Be concise."
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
         const val MIN_MODEL_BYTES = 1_000_000L
