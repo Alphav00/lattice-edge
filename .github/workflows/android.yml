@@ -16,10 +16,9 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # Enhanced caching (v6 default): proprietary gradle-actions-caching, free for public repos.
+      # Set `with: cache-provider: basic` to go back to the MIT actions/cache wrapper.
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          # v6 defaults to a proprietary caching provider; "basic" is the MIT actions/cache wrapper (same as v4).
-          cache-provider: basic
 
       - name: Validate design tokens and keyboard layout against JSON Schema
         run: |
