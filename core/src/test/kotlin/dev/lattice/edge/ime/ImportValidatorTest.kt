@@ -59,6 +59,21 @@ class ImportValidatorTest {
         assertEquals("File is not valid UTF-8", (res as ImportValidator.Result.Rejected).reason)
     }
 
+    /** Byte sequences a lenient decoder might accept but strict UTF-8 forbids, each inside an otherwise valid import. */
+    @Test fun overlong_surrogate_and_above_max_code_point_are_rejected() {
+        val cases = mapOf(
+            "overlong '/' (C0 AF)" to byteArrayOf(0xC0.toByte(), 0xAF.toByte()),
+            "encoded lone surrogate U+D800 (ED A0 80)" to byteArrayOf(0xED.toByte(), 0xA0.toByte(), 0x80.toByte()),
+            "code point above U+10FFFF (F4 90 80 80)" to byteArrayOf(0xF4.toByte(), 0x90.toByte(), 0x80.toByte(), 0x80.toByte()),
+        )
+        for ((label, seq) in cases) {
+            val bytes = """{"prompts":[{"title":"T","body":"a""".toByteArray() + seq + "b\"}]}".toByteArray()
+            val res = ImportValidator.validate(bytes)
+            assertTrue("$label accepted: $res", res is ImportValidator.Result.Rejected)
+            assertEquals("$label: wrong reason", "File is not valid UTF-8", (res as ImportValidator.Result.Rejected).reason)
+        }
+    }
+
     @Test fun valid_non_ascii_utf8_imports_unchanged() {
         val r = ImportValidator.validate("""{"prompts":[{"title":"Résumé","body":"Résumé tips 😀"}]}""".toByteArray(Charsets.UTF_8))
         assertTrue("Valid UTF-8 rejected: $r", r is ImportValidator.Result.Ok)
