@@ -8,7 +8,9 @@ import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.download.ModelImporter
+import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
+import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.NanoEngine
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
@@ -23,7 +25,9 @@ import dev.lattice.edge.tools.LocalTools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
@@ -39,13 +43,6 @@ class AppGraph(app: Application) {
     @Volatile private var sendPhoneToolsCached = false
     @Volatile private var currentSessionIdCached = 0L
 
-    init {
-        settings.flow.onEach {
-            sendPhoneToolsCached = it.sendPhoneToolsToOwui
-            currentSessionIdCached = it.currentSessionId
-        }.launchIn(appScope)
-    }
-
     private fun activeSessionId(): String =
         currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default"
 
@@ -59,6 +56,8 @@ class AppGraph(app: Application) {
 
     val nano = NanoEngine()
     val gemma = GemmaEngine(app, settings, GemmaToolSet(toolRunner))
+    val gguf = GgufEngine(app, settings)
+    val coordinator = EngineCoordinator(gemma, gguf)
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
         toolRunner = toolRunner,
@@ -67,14 +66,32 @@ class AppGraph(app: Application) {
         chatStore = owuiChatStore,
     )
 
+    init {
+        settings.flow.onEach {
+            sendPhoneToolsCached = it.sendPhoneToolsToOwui
+            currentSessionIdCached = it.currentSessionId
+        }.launchIn(appScope)
+
+        settings.flow
+            .map { it.choice to it.ggufModelPath }
+            .distinctUntilChanged()
+            .onEach { (choice, _) -> coordinator.onChoiceChanged(choice) }
+            .launchIn(appScope)
+    }
+
     val network = AndroidNetworkMonitor(app)
     val router = Router(
-        engines = mapOf(EngineId.NANO to nano, EngineId.GEMMA to gemma, EngineId.OWUI to owui),
+        engines = mapOf(
+            EngineId.NANO to nano,
+            EngineId.GEMMA to gemma,
+            EngineId.GGUF to gguf,
+            EngineId.OWUI to owui,
+        ),
         network = network,
         tools = LocalTools.specs,
     )
     val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings)
-    val importer = ModelImporter(app, gemma, appScope)
+    val importer = ModelImporter(app, gemma, gguf, settings, appScope)
 
     suspend fun owuiConfig(): OwuiConfig {
         val s = settings.snapshot()

@@ -31,8 +31,9 @@ data class AppSettings(
     val routeMode: RouteMode = RouteMode.AUTO,
     val privateMode: Boolean = false,
     val toolsEnabled: Boolean = true,
-    val backend: Backend = Backend.GPU,
+    val backend: Backend = Backend.CPU,
     val modelUrl: String = "",
+    val ggufModelPath: String = "",
     val serviceEnabled: Boolean = false,
     val choice: ModelChoice = ModelChoice.Auto,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -62,6 +63,7 @@ class SettingsRepository(private val ctx: Context) {
         val tools = booleanPreferencesKey("tools_enabled")
         val backend = stringPreferencesKey("backend")
         val modelUrl = stringPreferencesKey("model_url")
+        val ggufModelPath = stringPreferencesKey("gguf_model_path")
         val service = booleanPreferencesKey("service_enabled")
         val choice = stringPreferencesKey("model_choice")
         val theme = stringPreferencesKey("theme_mode")
@@ -88,6 +90,7 @@ class SettingsRepository(private val ctx: Context) {
             toolsEnabled = this[K.tools] ?: d.toolsEnabled,
             backend = this[K.backend]?.let { runCatching { Backend.valueOf(it) }.getOrNull() } ?: d.backend,
             modelUrl = this[K.modelUrl] ?: d.modelUrl,
+            ggufModelPath = this[K.ggufModelPath] ?: d.ggufModelPath,
             serviceEnabled = this[K.service] ?: d.serviceEnabled,
             choice = ModelChoice.decode(this[K.choice]),
             themeMode = this[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.themeMode,
@@ -108,6 +111,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
     suspend fun setBackend(v: Backend) = ctx.settingsStore.edit { it[K.backend] = v.name }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
+    suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
     suspend fun setThemeMode(v: ThemeMode) {
         ctx.settingsStore.edit { it[K.theme] = v.name }
         LatticeWidget.refresh(ctx)
