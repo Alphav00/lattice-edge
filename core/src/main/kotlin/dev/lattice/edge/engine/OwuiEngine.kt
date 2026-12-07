@@ -189,6 +189,9 @@ class OwuiEngine(
             )
             val calls = sortedMapOf<Int, ToolCallAcc>()
             var gotText = false
+            // Content that is only whitespace (e.g. "\n\n" left after a think block) is no answer
+            // either: track it apart from gotText so tokens still stream as they arrive.
+            var gotNonBlank = false
             // Cancel the HTTP call as soon as this flow starts cancelling (for example when the
             // router's first-output wait runs out). A plain invokeOnCompletion fires only after
             // the job finishes, which never happens while this thread is blocked in the read.
@@ -219,7 +222,7 @@ class OwuiEngine(
                         )
                         if (err != null) { emit(ChatEvent.Error(err)); return@flow }
                         fullThinking?.let { emit(ChatEvent.Thinking(it)) }
-                        fullToken?.let { gotText = true; emit(ChatEvent.Token(it)) }
+                        fullToken?.let { gotText = true; if (it.isNotBlank()) gotNonBlank = true; emit(ChatEvent.Token(it)) }
                     } else {
                         val source = r.body.source()
                         while (true) {
@@ -239,7 +242,7 @@ class OwuiEngine(
                             )
                             if (err != null) { emit(ChatEvent.Error(err)); return@flow }
                             thinking?.let { emit(ChatEvent.Thinking(it)) }
-                            token?.let { gotText = true; emit(ChatEvent.Token(it)) }
+                            token?.let { gotText = true; if (it.isNotBlank()) gotNonBlank = true; emit(ChatEvent.Token(it)) }
                         }
                     }
                 }
@@ -261,7 +264,13 @@ class OwuiEngine(
                 return@flow
             }
             if (calls.isEmpty() || toolRunner == null) {
-                emit(ChatEvent.Done); return@flow
+                // No content, or only whitespace (only reasoning, only [DONE], or a filter blanked
+                // it), is no answer: fail so the router can fall back, as the server-tools path
+                // does with content.isBlank(). Only before any phone tool ran, so a fallback never
+                // re-runs a tool that already acted.
+                if (!gotNonBlank && round == 0) emit(ChatEvent.Error("Open WebUI reply was empty"))
+                else emit(ChatEvent.Done)
+                return@flow
             }
             // Last allowed request: no request is left to send these tools' results, so don't run them.
             if (round == MAX_TOOL_ROUNDS) return@repeat
