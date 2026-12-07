@@ -76,14 +76,16 @@ jobs:
       - name: Unit tests and debug APK
         run: ./gradlew --no-daemon :core:test testDebugUnitTest assembleDebug
 
-      - name: Verify liblattice_gguf.so is packaged for both ABIs
+      - name: Verify liblattice_gguf.so is packaged for arm64-v8a only
         run: |
           apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
-          for abi in arm64-v8a x86_64; do
-            unzip -l "$apk" "lib/$abi/liblattice_gguf.so" | grep -q "liblattice_gguf.so" \
-              || { echo "::error::lib/$abi/liblattice_gguf.so missing from $apk"; exit 1; }
-            echo "OK lib/$abi/liblattice_gguf.so"
-          done
+          unzip -l "$apk" "lib/arm64-v8a/liblattice_gguf.so" | grep -q "liblattice_gguf.so" \
+            || { echo "::error::lib/arm64-v8a/liblattice_gguf.so missing from $apk"; exit 1; }
+          echo "OK lib/arm64-v8a/liblattice_gguf.so"
+          # x86_64 is opt-in (-PwithX86=true, issue #66); CI builds without it.
+          if unzip -l "$apk" | grep -q "lib/x86_64/"; then
+            echo "::error::lib/x86_64/ found in $apk; CI should build arm64-v8a only"; exit 1
+          fi
 
       - name: Print APK signing certificate fingerprint
         run: |
