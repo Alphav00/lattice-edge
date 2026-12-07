@@ -107,7 +107,7 @@ class AppGraph(app: Application) {
     init {
         // How the process ended last time: native crash, ANR, low-memory kill.
         ExitReasons.record(app, debugLog)
-        // Engine load states ("Loading on GPU...", "Ready on GPU", "Load failed: ..."). Download
+        // Engine load states (loading, "Ready on GPU", load failures). Download
         // progress lines carry a percent sign and would flood the list, so they are skipped.
         gemma.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GEMMA.name, detail = it) }.launchIn(appScope)
         gguf.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GGUF.name, detail = it) }.launchIn(appScope)
