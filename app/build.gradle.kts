@@ -27,7 +27,11 @@ android {
             ?: providers.gradleProperty("LATTICE_VERSION_CODE").orNull?.toIntOrNull()
             ?: 1
         versionName = "1.0.3"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // arm64-v8a (Pixel 10) by default; add x86_64 for the emulator with -PwithX86=true (issue #66).
+        ndk {
+            abiFilters += "arm64-v8a"
+            if (providers.gradleProperty("withX86").orNull?.toBoolean() == true) abiFilters += "x86_64"
+        }
     }
 
     signingConfigs {
