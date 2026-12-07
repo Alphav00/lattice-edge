@@ -175,4 +175,28 @@ class GgufEngineTest {
         assertEquals("again", seenTurns.last().second)
         assertEquals(listOf(ChatEvent.Token("ok"), ChatEvent.Done), events)
     }
+
+    @Test fun stream_passes_generation_options_and_cuts_at_a_stop_sequence() = runTest {
+        val dir = tmp.newFolder("opts")
+        writeValidGguf(File(dir, "models/model.gguf"))
+        var seen: GenerationOptions? = null
+        val backend = object : GgufBackend {
+            override fun isNativeAvailable() = true
+            override suspend fun load(modelPath: String, threads: Int) = Unit
+            override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) = error("options overload expected")
+            override suspend fun generate(prompt: String, options: GenerationOptions, onToken: suspend (String) -> Unit) {
+                seen = options
+                for (t in listOf("one ", "two", " END", " three")) onToken(t)
+            }
+            override suspend fun unload() = Unit
+        }
+        val opts = GenerationOptions(temperature = 0.2, topK = 5, stop = listOf("END"))
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L, optionsProvider = { opts })
+
+        val events = engine.stream(listOf(ChatMsg(Role.USER, "count")), emptyList()).toList()
+
+        assertEquals(opts, seen)
+        assertEquals("one two", events.filterIsInstance<ChatEvent.Token>().joinToString("") { it.text })
+        assertEquals(ChatEvent.Done, events.last())
+    }
 }

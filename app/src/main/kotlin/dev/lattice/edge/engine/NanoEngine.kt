@@ -22,7 +22,10 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
-class NanoEngine : ChatEngine {
+class NanoEngine(
+    /** Sampling settings for the current chat (#52); Nano takes temperature, topK, seed and max tokens. */
+    private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
+) : ChatEngine {
     override val id: EngineId = EngineId.NANO
 
     private val model: GenerativeModel by lazy { Generation.getClient() }
@@ -56,7 +59,13 @@ class NanoEngine : ChatEngine {
     }.catch { emit("Download failed: ${it.message}") }
 
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
-        val request = generateContentRequest(TextPart(buildPrompt(history))) {}
+        val o = optionsProvider().clamped()
+        val request = generateContentRequest(TextPart(buildPrompt(history))) {
+            o.temperature?.let { temperature = it.toFloat() }
+            o.topK?.let { topK = it }
+            o.seed?.let { seed = it }
+            o.maxTokens?.let { maxOutputTokens = it }
+        }
         var acc = ""
         model.generateContentStream(request).collect { resp ->
             val text = resp.candidates.firstOrNull()?.text.orEmpty()

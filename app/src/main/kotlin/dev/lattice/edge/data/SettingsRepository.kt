@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
@@ -47,6 +48,10 @@ data class AppSettings(
     val systemPrompt: String = "",
     val agentsMd: String = "",
     val sendPhoneToolsToOwui: Boolean = false,
+    /** App-wide sampling defaults (#52); empty = each engine's own defaults. */
+    val genDefaults: GenerationOptions = GenerationOptions(),
+    /** Per-chat sampling overrides by session id; a set field wins over [genDefaults]. */
+    val chatGenOptions: Map<Long, GenerationOptions> = emptyMap(),
 ) {
     companion object {
         /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
@@ -74,6 +79,8 @@ class SettingsRepository(private val ctx: Context) {
         val systemPrompt = stringPreferencesKey("system_prompt")
         val agentsMd = stringPreferencesKey("agents_md")
         val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
+        val genDefaults = stringPreferencesKey("gen_options_default")
+        val chatGen = stringPreferencesKey("gen_options_per_chat")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -101,6 +108,8 @@ class SettingsRepository(private val ctx: Context) {
             systemPrompt = this[K.systemPrompt] ?: d.systemPrompt,
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
+            genDefaults = GenerationOptions.decode(this[K.genDefaults]),
+            chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
         )
     }
 
@@ -124,6 +133,15 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setSystemPrompt(v: String) = ctx.settingsStore.edit { it[K.systemPrompt] = v }
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
     suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
+    suspend fun setGenDefaults(v: GenerationOptions) = ctx.settingsStore.edit { it[K.genDefaults] = v.clamped().encode() }
+
+    /** Sets (or with null / all-default values, clears) the sampling override for chat [sessionId]. */
+    suspend fun setChatGenOptions(sessionId: Long, v: GenerationOptions?) = ctx.settingsStore.edit {
+        val m = GenerationOptions.decodeMap(it[K.chatGen]).toMutableMap()
+        if (v == null || v.isDefault) m.remove(sessionId) else m[sessionId] = v.clamped()
+        it[K.chatGen] = GenerationOptions.encodeMap(m)
+    }
+
     suspend fun setChoice(v: ModelChoice) = ctx.settingsStore.edit {
         it[K.choice] = v.encode()
         if (v is ModelChoice.Remote) it[K.model] = v.modelId
