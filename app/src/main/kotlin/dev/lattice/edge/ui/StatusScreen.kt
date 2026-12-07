@@ -71,6 +71,14 @@ fun StatusScreen(graph: AppGraph) {
     var refresh by remember { mutableIntStateOf(0) }
     var engines by remember { mutableStateOf<Map<EngineId, Boolean>>(emptyMap()) }
 
+    // Installed version, e.g. "1.0.3 (build 224)"; the build number is the CI run number.
+    val appVersion = remember {
+        runCatching {
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            "${info.versionName} (build ${info.longVersionCode})"
+        }.getOrDefault("unknown")
+    }
+
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     LaunchedEffect(refresh) {
@@ -87,6 +95,7 @@ fun StatusScreen(graph: AppGraph) {
         engines = engines,
         gemmaState = gemmaState,
         ggufState = ggufState,
+        appVersion = appVersion,
         online = graph.network.isOnline(),
         decision = decision,
         onService = { on ->
@@ -115,6 +124,7 @@ fun StatusContent(
     onService: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     ggufState: String? = null,
+    appVersion: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -143,6 +153,9 @@ fun StatusContent(
             }
         }
         Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
+            if (appVersion != null) {
+                Readout("App version", appVersion)
+            }
             Readout("Gemma engine", gemmaState)
             if (ggufState != null) {
                 Readout("GGUF engine", ggufState)
