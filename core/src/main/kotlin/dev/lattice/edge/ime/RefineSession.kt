@@ -26,7 +26,12 @@ data class RefineRequest(
     /** Selection offsets in the field, or -1 when the host knows none. */
     val selectionStart: Int = -1,
     val selectionEnd: Int = -1,
-    /** A saved prompt may carry its own cloud permission; every other action is false. */
+    /**
+     * The saved prompt's own cloud permission. Defaults, in one place:
+     * this core type and [RefineSession.request] default to false (deny); the keyboard's
+     * `ImeController.run` defaults to true because only a saved prompt can forbid the cloud
+     * (it passes its own `allowCloud`); every built-in action leaves the decision to the rules and the flag.
+     */
     val savedAllowsCloud: Boolean = false,
     /** Text supplied by the host; null means the text comes from the field. */
     val input: String? = null,
@@ -56,13 +61,25 @@ interface RefinePort : FieldPort {
     fun hostPackage(): String?
 }
 
+/**
+ * What a rerun (Cycle) needs, as one immutable record. The host writes it only from a
+ * [RefineOutcome.Ready], so a refused or failed attempt can never change what a rerun sends.
+ */
+data class RefineRun(
+    val spec: PromptBuilder.Spec,
+    val action: ImeAction,
+    val savedAllowsCloud: Boolean,
+    val engine: KeyboardEngine,
+    val remoteModel: String?,
+)
+
 /** The result of preparing a run. */
 sealed interface RefineOutcome {
     /**
      * The run may start. [source] is the range the candidate will replace, or null when the run
      * works on text the host supplied.
      */
-    data class Ready(val source: SourceRange?, val text: String, val request: RouteRequest) : RefineOutcome
+    data class Ready(val source: SourceRange?, val text: String, val request: RouteRequest, val run: RefineRun) : RefineOutcome
 
     /** The run must not start. [reason] is safe to show to the user. */
     data class Refused(val reason: String) : RefineOutcome
@@ -117,11 +134,12 @@ class RefineSession(
             }
         }
         val text = req.input ?: source!!.text
-        return RefineOutcome.Ready(source, text, request(req.spec, req.action, text, req.savedAllowsCloud, req.engine, req.remoteModel))
+        val run = RefineRun(req.spec, req.action, req.savedAllowsCloud, req.engine, req.remoteModel)
+        return RefineOutcome.Ready(source, text, request(run, text), run)
     }
 
     /** Gate 2 for this host and [action]: the flag, or a matching rule. False when the host package is unknown. */
-    private suspend fun cloudAllowed(action: ImeAction, savedAllowsCloud: Boolean): Boolean {
+    suspend fun cloudAllowed(action: ImeAction, savedAllowsCloud: Boolean): Boolean {
         val pkg = port.hostPackage()?.takeIf { it.isNotBlank() } ?: return false
         return ImeRouterPolicy.cloudAllowed(cloudRules(), pkg, action, savedAllowsCloud, cloudEverywhere())
     }
@@ -142,6 +160,10 @@ class RefineSession(
         val cloud = cloudAllowed(action, savedAllowsCloud)
         return ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud, engine, remoteModel)
     }
+
+    /** The request for a rerun of [run] on [text]. The gate is evaluated now, with the flag and rules as they are now. */
+    suspend fun request(run: RefineRun, text: String): RouteRequest =
+        request(run.spec, run.action, text, run.savedAllowsCloud, run.engine, run.remoteModel)
 
     /** Runs a prepared request. The router's own events pass through unchanged. */
     fun run(request: RouteRequest): Flow<RouterEvent> = router.run(request)

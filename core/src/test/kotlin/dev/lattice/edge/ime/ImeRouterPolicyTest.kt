@@ -144,6 +144,14 @@ class ImeRouterPolicyTest {
         }
     }
 
+    @Test fun cloud_open_for_needs_the_flag_or_a_rule_for_that_host() {
+        val rules = listOf(CloudRule("com.app", "POLISH", true), CloudRule("com.off", "POLISH", false))
+        assertTrue(ImeRouterPolicy.cloudOpenFor(rules, "com.app", false))
+        assertFalse(ImeRouterPolicy.cloudOpenFor(rules, "com.off", false))
+        assertFalse(ImeRouterPolicy.cloudOpenFor(rules, "com.other", false))
+        assertTrue(ImeRouterPolicy.cloudOpenFor(emptyList(), "com.other", true))
+    }
+
     @Test fun log_words_carry_no_text_or_app() {
         assertEquals("cloud=denied; choice=device", ImeRouterPolicy.logWords(false, KeyboardEngine.DEVICE))
         assertEquals("cloud=allowed; choice=owui", ImeRouterPolicy.logWords(true, KeyboardEngine.OWUI))

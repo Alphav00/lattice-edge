@@ -287,7 +287,7 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
         Pill("Insert via Diff", false) { a.insertBuffer() }
     }
     Text("Gemma: ${state.gemmaState} · Nano: ${state.nano.name.lowercase()} (retries next session)", fontSize = 12.sp, color = cs.onSurfaceVariant)
-    CloudSection(state, a)
+    CloudSection(state, a, rules)
     val pkg = a.hostPackage ?: return@Column
     Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning)
     listOf("TIGHTEN", "POLISH", "DECONSTRUCT", "MACRO", "TONE_LENGTH", "TRANSLATE").forEach { act ->
@@ -301,7 +301,7 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
 
 /** Top of the cloud section (spec 3.7): the allow-everywhere switch, the engine choice, the Open WebUI model. */
 @Composable
-private fun CloudSection(state: ImeState, a: DrawerActions) {
+private fun CloudSection(state: ImeState, a: DrawerActions, rules: List<CloudRuleEntity>) {
     val cs = MaterialTheme.colorScheme
     var confirm by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -326,11 +326,11 @@ private fun CloudSection(state: ImeState, a: DrawerActions) {
         Pill("Open WebUI", state.engine == KeyboardEngine.OWUI) { if (state.engine != KeyboardEngine.OWUI) a.toggleEngine() }
     }
     if (state.engine == KeyboardEngine.OWUI) {
-        LaunchedEffect(Unit) { if (state.owuiModels == null) a.refreshModels() }
+        // The controller loads the list only while cloud is open for this app; otherwise it sets a note.
+        LaunchedEffect(state.cloudEverywhere, rules, state.engine) { a.refreshModels() }
         val models = state.owuiModels
-        if (state.owuiModelsFailed) {
-            Text("Model list unavailable: using the app's default model.", fontSize = 12.sp, color = cs.onSurfaceVariant)
-        } else if (models != null) {
+        state.modelsNote?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariant) }
+        if (models != null && !state.owuiModelsFailed) {
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 Pill("App default", state.remoteModel == null) { a.pickModel(null) }
                 models.forEach { m -> Pill(m.name.take(28), state.remoteModel == m.id) { a.pickModel(m.id) } }

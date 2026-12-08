@@ -37,18 +37,27 @@ class ImeController(
     val state = ImeState()
     val db = ImeDatabase.get(ctx).dao()
     private val engines = ImeEngines(graph)
-    /** The refine run without a keyboard in it: gate, scope, prompt, engine. */
     /** Keyboard cloud settings: engine, model pick and the allow-everywhere flag. Cloud is off by default. */
     private val cloudPrefs = ctx.getSharedPreferences("lattice_ime_cloud", Context.MODE_PRIVATE)
+    /** The refine run without a keyboard in it: gate, scope, prompt, engine. */
     private val session = RefineSession(
         port, engines.router,
         cloudRules = { db.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) } },
         // Read from the store on every run, so turning it off takes effect on the next run.
         cloudEverywhere = { cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false) },
     )
-    private var lastAction: ImeAction = ImeAction.MacroRun
-    private var lastSavedAllows = true
+    /** What Cycle reruns. Written only from a Ready outcome, so a refused attempt never changes it. */
+    private var lastRun: RefineRun? = null
+    /** True while the streaming run was routed with a non-private request. */
+    @Volatile private var runCloud = false
+    private var rulesCache: List<CloudRule> = emptyList()
     init {
+        scope.launch {
+            db.cloudRulesFlow().collect { rows ->
+                rulesCache = rows.map { CloudRule(it.hostPackage, it.action, it.enabled) }
+                recomputeCloudOpen()
+            }
+        }
         state.engine = KeyboardEngine.decode(cloudPrefs.getString(CLOUD_ENGINE, null))
         state.cloudEverywhere = cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false)
         state.remoteModel = cloudPrefs.getString(CLOUD_MODEL, null)?.takeIf { it.isNotBlank() }
@@ -80,6 +89,7 @@ class ImeController(
     fun onStart(editorInfo: EditorInfo?) {
         cancelRun(); writer.invalidate(); state.clearFieldData()
         info = editorInfo
+        recomputeCloudOpen()
         val a = editorInfo?.initialSelStart ?: -1
         val b = editorInfo?.initialSelEnd ?: -1
         selStart = minOf(a, b); selEnd = maxOf(a, b) // a selection can be reported backwards
@@ -118,7 +128,6 @@ class ImeController(
      */
     fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = true, input: String? = null, toBuffer: Boolean = false) {
         if (classify(info)) { onStart(info); return } // re-check Gate 0 before any read
-        lastAction = action; lastSavedAllows = savedAllowsCloud
         val req = refineRequest(spec, action, savedAllowsCloud, input)
         lateinit var nextJob: Job
         nextJob = scope.launch {
@@ -135,6 +144,7 @@ class ImeController(
                     cancelRun(); writer.invalidate()
                     job = nextJob
                     val src = outcome.source
+                    lastRun = outcome.run
                     state.candidates.clear(); state.index = 0; state.source = src; state.lastSpec = spec
                     state.bufferMode = toBuffer || Macro.BUFFER_ONLY in spec.macros || input != null && src == null
                     state.message = null
@@ -165,16 +175,17 @@ class ImeController(
 
     /** Cycle: rerun same prompt, keep up to 3 candidates. */
     fun cycle() {
-        val spec = state.lastSpec ?: return
+        val run = lastRun ?: return
         val text = state.source?.text ?: return
         writer.invalidate()
         if (state.candidates.size >= 3) state.candidates.removeAt(0)
         job?.cancel()
-        job = scope.launch { stream(session.request(spec, lastAction, text, lastSavedAllows, state.engine, effectiveModel())) }
+        job = scope.launch { stream(session.request(run, text)) }
     }
 
     private suspend fun stream(prepared: RouteRequest) {
         state.streaming = true
+        runCloud = !prepared.private
         // Debug panel (#83): timings and errors of the keyboard run; sizes only, never the text.
         graph.debugLog.add(
             "ime_run",
@@ -211,6 +222,7 @@ class ImeController(
             }
         } finally {
             state.streaming = false
+            runCloud = false
             state.nano = engines.nano.state
             if (state.bufferMode && cand.done && cand.text.isNotEmpty()) { state.buffer = cand.text }
         }
@@ -297,6 +309,22 @@ class ImeController(
     fun setCloudRule(action: String, enabled: Boolean) = scope.launch {
         val pkg = info?.packageName ?: return@launch
         db.upsertRule(CloudRuleEntity("$pkg|$action", pkg, action, enabled, System.currentTimeMillis()))
+        stopCloudRunIfClosed()
+    }
+
+    /** HUD state: is any cloud permission open for the current host app (flag, or an enabled rule)? */
+    private fun recomputeCloudOpen() {
+        val pkg = info?.packageName
+        state.cloudOpen = pkg != null && ImeRouterPolicy.cloudOpenFor(rulesCache, pkg, cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false))
+    }
+
+    /** Cancels a running keyboard run that went out as non-private once its permission is gone. */
+    private suspend fun stopCloudRunIfClosed() {
+        val run = lastRun ?: return
+        if (!runCloud || job?.isActive != true) return
+        if (session.cloudAllowed(run.action, run.savedAllowsCloud)) return
+        cancelRun()
+        state.message = "Stopped: cloud was turned off"
     }
 
     val hostPackage: String? get() = info?.packageName
@@ -319,6 +347,8 @@ class ImeController(
         state.cloudEverywhere = on
         cloudPrefs.edit().putBoolean(CLOUD_EVERYWHERE, on).putLong(CLOUD_EVERYWHERE_AT, System.currentTimeMillis()).apply()
         graph.debugLog.add("ime_cloud", detail = "allow everywhere=${if (on) "on" else "off"}")
+        recomputeCloudOpen()
+        if (!on) scope.launch { stopCloudRunIfClosed() }
     }
 
     /** [id] null means the app's default model. */
@@ -330,14 +360,24 @@ class ImeController(
     /** Loads the app's Open WebUI model list. An empty or failed load means the app's default model is used. */
     fun refreshModels() {
         scope.launch {
+            // No contact with the server unless cloud is open for this host app (flag, or an enabled rule).
+            val pkg = info?.packageName
+            val rules = db.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) }
+            if (pkg == null || !ImeRouterPolicy.cloudOpenFor(rules, pkg, cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false))) {
+                state.modelsNote = "Cloud is off for this app: using the app's default model."
+                return@launch
+            }
+            if (state.owuiModels != null && !state.owuiModelsFailed) { state.modelsNote = null; return@launch }
             try {
                 val list = graph.owui.listModels()
                 state.owuiModels = list
                 state.owuiModelsFailed = list.isEmpty()
+                state.modelsNote = if (list.isEmpty()) MODELS_UNAVAILABLE else null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 state.owuiModelsFailed = true
+                state.modelsNote = MODELS_UNAVAILABLE
             }
         }
     }
@@ -345,6 +385,7 @@ class ImeController(
     companion object {
         const val READ = 2000
         const val MACRO_SET_VERSION = "macroSetVersion"
+        const val MODELS_UNAVAILABLE = "Model list unavailable: using the app's default model."
         const val CLOUD_ENGINE = "engine"
         const val CLOUD_MODEL = "owui_model"
         const val CLOUD_EVERYWHERE = "allow_everywhere"

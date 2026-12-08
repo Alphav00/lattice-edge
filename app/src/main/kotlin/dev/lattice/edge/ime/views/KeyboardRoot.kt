@@ -136,12 +136,23 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The glyph shows the cloud as soon as Open WebUI is chosen or a run is routed there, before any text is sent.
-        val cloud = state.cloudUsed || state.engine == KeyboardEngine.OWUI
+        // Open WebUI chosen but cloud closed for this app: shield and "OWUI off", the run stays on the phone.
+        val owui = state.engine == KeyboardEngine.OWUI
+        val cloud = state.cloudUsed || (owui && state.cloudOpen)
         Text(
             if (cloud) "☁" else "🛡",
-            modifier = Modifier.padding(end = 2.dp).semantics { contentDescription = if (cloud) "Cloud engine" else "Local only" },
+            modifier = Modifier.padding(end = 2.dp).semantics {
+                contentDescription = when {
+                    cloud -> "Cloud engine"
+                    owui -> "Open WebUI chosen, cloud is off here, runs stay on this phone"
+                    else -> "Local only"
+                }
+            },
         )
-        Pill(if (state.engine == KeyboardEngine.OWUI) "OWUI" else "Local", state.engine == KeyboardEngine.OWUI) { actions.drawer().toggleEngine() }
+        Pill(
+            when { !owui -> "Local"; state.cloudOpen -> "OWUI"; else -> "OWUI off" },
+            owui && state.cloudOpen,
+        ) { actions.drawer().toggleEngine() }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }

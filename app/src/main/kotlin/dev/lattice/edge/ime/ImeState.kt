@@ -35,6 +35,10 @@ class ImeState {
     var remoteModel by mutableStateOf<String?>(null)
     /** Models from the app's Open WebUI list; null until loaded. */
     var owuiModels by mutableStateOf<List<OwuiModel>?>(null)
+    /** One line shown under the model picker when the list is not used (cloud closed here, or the load failed). */
+    var modelsNote by mutableStateOf<String?>(null)
+    /** True when some cloud permission is open for the current host app (flag or an enabled rule). HUD only. */
+    var cloudOpen by mutableStateOf(false)
     /** True when the last model-list load failed; the keyboard then uses the app's default model. */
     var owuiModelsFailed by mutableStateOf(false)
 

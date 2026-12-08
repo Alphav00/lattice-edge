@@ -50,6 +50,10 @@ object ImeRouterPolicy {
         return rules.any { it.enabled && it.action == action.key && (it.hostPackage == pkg || it.hostPackage == "*") }
     }
 
+    /** True when some cloud permission is open for [pkg]: the flag, or any enabled rule for it (or `*`). Used to decide whether to contact the server for a model list. */
+    fun cloudOpenFor(rules: List<CloudRule>, pkg: String, allowEverywhere: Boolean): Boolean =
+        allowEverywhere || rules.any { it.enabled && (it.hostPackage == pkg || it.hostPackage == "*") }
+
     /**
      * Cloud not allowed: private, on-device only, whatever [engine] is.
      * Allowed and [engine] is OWUI: remote first with the on-device engines as fallback.

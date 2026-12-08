@@ -210,7 +210,7 @@ Not allowed → `private = true` → Router rule 1 keeps it on-device, whatever 
 
 Choosing Open WebUI while cloud is not allowed for the current app and action does not run anything: the keyboard shows "Cloud is off for this app and action" and opens the Buffer tab's cloud section. For a saved prompt that forbids cloud the line says so instead.
 
-Cloud sends show a cloud glyph on the HUD row and the diff header before streaming, so the user sees it before text leaves: as soon as Open WebUI is chosen, and again when a run is routed there. The Debug panel `ime_run` record adds `cloud=allowed|denied` and `choice=device|owui` (words only; no text, no app name).
+Cloud sends show a cloud glyph on the HUD row and the diff header before streaming, so the user sees it before text leaves: when Open WebUI is chosen and cloud is open for the current app (flag on, or an enabled rule for it), and again when a run is routed there. When Open WebUI is chosen but cloud is closed for the app, the HUD keeps the shield and reads "OWUI off", so it is clear the run stays on the phone. Turning the flag or a rule off cancels a running keyboard run that was sent as non-private. The Open WebUI model list is fetched only while cloud is open for the current app; otherwise a one-line note says the app default is used. Cycle reruns the last run that actually started (prompt, action, saved-prompt flag, engine, model); a refused attempt never changes it, and the gate is re-evaluated at Cycle time. The Debug panel `ime_run` record adds `cloud=allowed|denied` and `choice=device|owui` (words only; no text, no app name).
 
 ### 4.4 Gate 3: Apply
 Two writers, no shared code path:
@@ -225,10 +225,10 @@ Two writers, no shared code path:
 | `saved_prompts` | `id` (UUID, PK), `title`, `body`, `tags` (JSON array), `macroPresetId` (nullable FK), `allowCloud` (bool, default false), `pinned` (bool), `pinnedOrder` (int), `useCount`, `createdAt`, `updatedAt`, `lastUsedAt`, `sourceHash` (SHA-256 of body) | FTS4 shadow table on `title, body, tags`. |
 | `macro_presets` | `id`, `name`, `macros` (ordered list of enum names), `macroSetVersion` | Version guards against changed macro text. |
 | `cloud_rules` | `id`, `hostPackage`, `action`, `enabled`, `createdAt` | Default empty. |
-
-The keyboard's own settings (engine choice, Open WebUI model pick, the allow-everywhere flag and the time it last changed) live in app-private preferences `lattice_ime_cloud`, not in this table; defaults are On-device, no pick, flag off.
 | `custom_macros` | `id`, `name`, `fragment`, `gridOrder`, `createdAt`, `updatedAt`, `sourceHash` | User macros (3.8). |
 | `never_ai_packages` | `hostPackage` (PK) | Extra Gate 0 list. |
+
+The keyboard's own settings (engine choice, Open WebUI model pick, the allow-everywhere flag and the time it last changed) live in app-private preferences `lattice_ime_cloud`, not in this table; defaults are On-device, no pick, flag off.
 
 - Never stored: field text, candidate text, diffs (kept in memory only, cleared on `onFinishInputView`).
 - Backup: excluded, same as the app (`allowBackup=false`, `data_extraction_rules.xml`).

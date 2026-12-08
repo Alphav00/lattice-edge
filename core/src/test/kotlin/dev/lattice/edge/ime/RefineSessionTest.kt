@@ -6,6 +6,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
@@ -182,10 +183,10 @@ class RefineSessionTest {
     }
 
     /**
-     * Today a rule alone does not open the cloud: the saved-prompt flag gates every action.
-     * KEYBOARD_SPEC section 4.3 asks for the flag only when a saved prompt is used, so the
-     * built-in actions cannot reach OWUI even with a rule. This test pins the behaviour as it
-     * is; the policy itself changes with D2, not with this refactor.
+     * The core default for [RefineRequest.savedAllowsCloud] is false (deny), so a request that
+     * does not set it stays private even with a matching rule. The keyboard's ImeController passes
+     * true for every action except a saved prompt that forbids the cloud, so on a device a rule
+     * alone does open the cloud for a built-in action. This test pins the core default only.
      */
     @Test fun a_rule_alone_does_not_open_the_cloud_for_a_built_in_action() = runTest {
         val port = FakePort(selStart = 0, selEnd = 5)
@@ -262,6 +263,36 @@ class RefineSessionTest {
         val session = RefineSession(port, router(Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
         val ready = session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)) as RefineOutcome.Ready
         assertTrue(ready.request.private)
+    }
+
+    /** Review blocker: a refused attempt must not change what Cycle sends. */
+    @Test fun cycle_after_a_refused_attempt_still_uses_the_last_ready_run_and_stays_private() = runTest {
+        var flag = false
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { flag }) { emptyList() }
+        val saved = ImeAction.Saved("p")
+        // 1. A saved prompt that forbids the cloud runs on device.
+        val first = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = false).copy(action = saved)
+        ) as RefineOutcome.Ready
+        assertTrue(first.request.private)
+        var lastRun = first.run
+        // 2. Open WebUI is chosen and Tighten is tapped: refused, so the record is not touched.
+        val refused = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)
+                .copy(action = ImeAction.Refine(RefineAction.TIGHTEN), engine = KeyboardEngine.OWUI)
+        )
+        assertTrue(refused is RefineOutcome.Refused)
+        if (refused is RefineOutcome.Ready) lastRun = refused.run
+        // 3. Allow everywhere is turned on, then Cycle.
+        flag = true
+        val cycled = session.request(lastRun.copy(engine = KeyboardEngine.OWUI), first.text)
+        assertTrue(cycled.private)
+        assertEquals(RouteMode.LOCAL, cycled.mode)
+        session.run(cycled).toList()
+        assertEquals(0, owui.calls)
     }
 
     @Test fun a_reversed_selection_is_normalized_instead_of_ignored() = runTest {
