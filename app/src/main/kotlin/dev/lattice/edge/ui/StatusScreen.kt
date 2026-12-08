@@ -160,7 +160,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         }
     }
     var voiceHealth by remember { mutableStateOf<ChatterboxStatus?>(null) }
-    // How Chatterbox did on the last reply it was tried for (first audio, or why it fell back).
+    // How Chatterbox did on the last chunk it was tried for (first audio, or why it fell back).
     val lastVoiceReply by graph.speech.lastRemote.collectAsStateWithLifecycle()
     val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
     // The network and saved secrets the last probe ran with; a change makes the cached result stale.
@@ -284,7 +284,10 @@ data class VoiceBackendUi(
     val apiKeySaved: Boolean,
     val chosen: Boolean,
     val health: ChatterboxStatus?,
-    /** How Chatterbox did on the last reply it was tried for; null: none since the app started. */
+    /**
+     * How Chatterbox did on the last chunk it was tried for (for a reply of several chunks, its last
+     * chunk); null: none since the app started.
+     */
     val lastReply: RemoteSpeechOutcome? = null,
     val onConfigure: () -> Unit = {},
 )

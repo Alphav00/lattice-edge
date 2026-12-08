@@ -133,8 +133,9 @@ class ChatterboxSpeechException(
 
 /**
  * Chatterbox as a #112 [SpeechSynthesizer] (#114). Each chunk from SpeechPlayer is cut into pieces
- * at sentence ends that grow ([SpeechText.growingSizes]: a short first piece of at most 120
- * characters so the first audio comes back quickly, then 200, then [maxPiece]); the next piece is
+ * at sentence ends that grow ([SpeechText.growingSizes]: a short first piece of at most 80
+ * characters, cut at a clause if need be, so the first audio comes back quickly, then 200, then
+ * [maxPiece]); the next piece is
  * synthesized while the current one plays, and the pieces of a chunk share one audio output so there
  * is no gap between them.
  *
@@ -146,8 +147,9 @@ class ChatterboxSpeechException(
  * failure is thrown as a [ChatterboxSpeechException] carrying the unplayed text, which SpeechPlayer
  * hands to the on-device voice.
  *
- * Each chunk's outcome goes to [report]: the first-audio latency, or the failure label, phase, piece
- * length and time waited. The text goes only to [synthesize]; it is never logged, reported or put in
+ * Each chunk's outcome goes to [report]: the first-audio latency (time to the first audio, reported
+ * once the sink has played it without error), or the failure label, phase, piece length and time
+ * waited. A chunk reports at most one of each, and never a first audio when its first piece failed. The text goes only to [synthesize]; it is never logged, reported or put in
  * an exception message.
  * [SpeechOptions.voice] names an on-device voice, so the Chatterbox voice comes from [voiceName].
  */
@@ -231,13 +233,16 @@ class ChatterboxSynthesizer(
                     val audio = withTimeoutOrNull(allowance) {
                         if (i == 0) firstAudio(health, current) else audioOrThrow(current.await())
                     } ?: throw ChatterboxSpeechException(ChatterboxFailure.Timeout)
-                    if (i == 0) emit(RemoteSpeechOutcome.FirstAudio(TtsProvider.CHATTERBOX, clock() - start))
+                    // Latency is to when the first audio came back; it is reported only once the sink
+                    // has taken it, so a play failure reports a fallback and never a first audio too.
+                    val latency = clock() - start
                     // Fetch the next piece while this one plays.
                     val last = i + 1 == pieces.size
                     if (!last) next = async { synthesize(pieces[i + 1], voice) }
                     // This piece is heard after whatever is still buffered.
                     audioEnd = maxOf(clock(), audioEnd) + audio.audio.durationMs
                     sink.play(audio.audio, last)
+                    if (i == 0) emit(RemoteSpeechOutcome.FirstAudio(TtsProvider.CHATTERBOX, latency))
                 }
                 at = pieces.size
                 // A probe still in flight is not waited for (or cached) once speech has finished.

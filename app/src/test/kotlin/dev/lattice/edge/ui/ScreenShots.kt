@@ -201,7 +201,7 @@ class ScreenShots {
                 voice = VoiceBackendUi(
                     endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
                     chosen = true, health = ChatterboxStatus.OFFLINE,
-                    lastReply = RemoteSpeechOutcome.FellBack(TtsProvider.CHATTERBOX, "Timed out", SpeechPhase.FIRST_PIECE, 118, 8_000),
+                    lastReply = RemoteSpeechOutcome.FellBack(TtsProvider.CHATTERBOX, "Timed out", SpeechPhase.FIRST_PIECE, 78, 8_000),
                 ),
             )
         }

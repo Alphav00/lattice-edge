@@ -79,7 +79,11 @@ class SpeechController(
 
     private val _lastRemote = MutableStateFlow<RemoteSpeechOutcome?>(null)
 
-    /** How the remote voice did on the last reply it was tried for (Status "Last reply"); null: not tried yet. */
+    /**
+     * The outcome of the last chunk the remote voice was tried for (Status "Last reply"): a reply
+     * long enough to be split into chunks shows how its last chunk went, not the first. Null: not
+     * tried yet.
+     */
     val lastRemote: StateFlow<RemoteSpeechOutcome?> = _lastRemote.asStateFlow()
 
     /** Chatterbox (#114), played through an AudioTrack with the same attributes as the focus request. */

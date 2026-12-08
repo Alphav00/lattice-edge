@@ -14,8 +14,9 @@ enum class SpeechPhase(val label: String) {
 
 /**
  * How a remote voice (Chatterbox) did on one chunk of a reply, for the Debug panel and the Status
- * "Last reply" readout. Holds timings, a failure label and a piece length only: never reply text,
- * voice names or secrets.
+ * "Last reply" readout. That readout shows the latest chunk's outcome, so for a reply of several
+ * chunks it reflects the last chunk. Holds timings, a failure label and a piece length only: never
+ * reply text, voice names or secrets.
  */
 sealed interface RemoteSpeechOutcome {
     val provider: TtsProvider
@@ -58,7 +59,7 @@ sealed interface RemoteSpeechOutcome {
         }
     }
 
-    /** Status readout, e.g. "Chatterbox, first audio 2.1 s" or "Fell back: Timed out on a 280-char first piece after 8.0 s". */
+    /** Status readout, e.g. "Chatterbox, first audio 2.1 s" or "Fell back: Timed out on a 78-char first piece after 8.0 s". */
     fun summary(): String = when (this) {
         is FirstAudio -> "${provider.label}, first audio ${seconds(latencyMs)}"
         is FellBack -> if (pieceChars == null) {

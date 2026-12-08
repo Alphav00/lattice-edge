@@ -105,6 +105,7 @@ class ChatterboxSpeechTest {
             sink = sink,
             voiceName = { "Emily" },
             maxPiece = 25,
+            clock = { testScheduler.currentTime },
         )
         // opts.voice is an on-device voice name and must not reach the server.
         synth.speak("First sentence is here. Second one follows.", SpeechOptions(voice = "en-us-x-local"))
@@ -121,6 +122,7 @@ class ChatterboxSpeechTest {
             synthesize = { _, _ -> started += testScheduler.currentTime; delay(500); audio() },
             sink = sink,
             maxPiece = 10,
+            clock = { testScheduler.currentTime },
         )
         synth.speak("Aaaa. Bbbb. Cccc.", SpeechOptions())
         // Second request starts when the first piece starts playing (t=500), not after it ends.
@@ -129,7 +131,7 @@ class ChatterboxSpeechTest {
     }
 
     @Test fun failure_is_thrown_typed() = runTest {
-        val synth = ChatterboxSynthesizer(synthesize = { _, _ -> ChatterboxFailure.Unauthorized(401) }, sink = FakeSink())
+        val synth = ChatterboxSynthesizer(synthesize = { _, _ -> ChatterboxFailure.Unauthorized(401) }, sink = FakeSink(), clock = { testScheduler.currentTime })
         try {
             synth.speak("Hi.", SpeechOptions())
             fail("expected a failure")
@@ -144,6 +146,7 @@ class ChatterboxSpeechTest {
             synthesize = { _, _ -> delay(60_000); audio() },
             sink = FakeSink(),
             noAudioTimeoutMs = 8_000,
+            clock = { testScheduler.currentTime },
         )
         val start = testScheduler.currentTime
         try {
@@ -156,7 +159,7 @@ class ChatterboxSpeechTest {
     }
 
     @Test fun health_down_skips_chatterbox_but_a_wrong_health_path_does_not() = runTest {
-        fun synth(h: HealthResult) = ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = FakeSink(), precheck = { h })
+        fun synth(h: HealthResult) = ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = FakeSink(), precheck = { h }, clock = { testScheduler.currentTime })
         synth(ChatterboxOnline).speak("Hi.", SpeechOptions())
         synth(ChatterboxFailure.HttpError(404)).speak("Hi.", SpeechOptions())
         for (f in listOf(ChatterboxFailure.Offline, ChatterboxFailure.BlockedPrivate, ChatterboxFailure.AccessRejected, ChatterboxFailure.NotConfigured, ChatterboxFailure.Timeout)) {
@@ -177,6 +180,7 @@ class ChatterboxSpeechTest {
             synthesize = { _, _ -> started += testScheduler.currentTime; delay(100); audio() },
             sink = sink,
             precheck = { delay(2_000); ChatterboxFailure.AccessRejected },
+            clock = { testScheduler.currentTime },
         )
         val start = testScheduler.currentTime
         try {
@@ -197,6 +201,7 @@ class ChatterboxSpeechTest {
             sink = FakeSink(),
             precheck = { awaitCancellation() },
             noAudioTimeoutMs = 8_000,
+            clock = { testScheduler.currentTime },
         )
         val start = testScheduler.currentTime
         try {
@@ -226,6 +231,7 @@ class ChatterboxSpeechTest {
                     }
                 },
                 cachedHealth = { cached },
+                clock = { testScheduler.currentTime },
             ),
             sys,
         )
@@ -250,6 +256,7 @@ class ChatterboxSpeechTest {
             sink = FakeSink(),
             precheck = { yield(); ChatterboxFailure.Unauthorized(401) },
             cachedHealth = { ChatterboxFailure.Unauthorized(401) },
+            clock = { testScheduler.currentTime },
         )
         try {
             synth.speak("Hi there.", SpeechOptions())
@@ -264,6 +271,7 @@ class ChatterboxSpeechTest {
             synthesize = { _, _ -> synthCalls++; audio() },
             sink = FakeSink(),
             cachedHealth = { ChatterboxFailure.HttpError(404) },
+            clock = { testScheduler.currentTime },
         ).speak("Hi.", SpeechOptions())
         assertEquals(1, synthCalls)
     }
@@ -274,6 +282,7 @@ class ChatterboxSpeechTest {
             sink = FakeSink(),
             cachedHealth = { cached },
             quickGate = { gate },
+            clock = { testScheduler.currentTime },
         )
         synth(null, null).prepare()
         synth(null, ChatterboxOnline).prepare()
@@ -302,7 +311,7 @@ class ChatterboxSpeechTest {
             override suspend fun finish() { finishes++ }
             override fun stop() = Unit
         }
-        val synth = ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = sink, maxPiece = 10)
+        val synth = ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = sink, maxPiece = 10, clock = { testScheduler.currentTime })
         try {
             synth.speak("Aaaa. Bbbb. Cccc.", SpeechOptions())
             fail("expected a failure")
@@ -320,6 +329,7 @@ class ChatterboxSpeechTest {
             synthesize = { _, _ -> if (n++ == 0) audio() else ChatterboxFailure.Offline },
             sink = sink,
             maxPiece = 10,
+            clock = { testScheduler.currentTime },
         )
         try {
             synth.speak("Aaaa. Bbbb. Cccc.", SpeechOptions())
@@ -339,7 +349,7 @@ class ChatterboxSpeechTest {
             override suspend fun play(audio: PcmAudio, last: Boolean) { awaitCancellation() }
             override fun stop() { stops++ }
         }
-        val synth = ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = sink)
+        val synth = ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = sink, clock = { testScheduler.currentTime })
         val job = launch { synth.speak("Hi.", SpeechOptions()) }
         runCurrent()
         job.cancel()
@@ -446,6 +456,34 @@ class ChatterboxSpeechTest {
         }
     }
 
+    @Test fun first_piece_play_failure_reports_only_the_fallback() = runTest {
+        val events = mutableListOf<RemoteSpeechOutcome>()
+        val sink = object : PcmSink {
+            override suspend fun play(audio: PcmAudio, last: Boolean) {
+                throw IllegalStateException("Audio write failed (-6)")
+            }
+            override fun stop() = Unit
+        }
+        val synth = ChatterboxSynthesizer(
+            synthesize = { _, _ -> delay(1_200); audio() },
+            sink = sink,
+            maxPiece = 10,
+            clock = { testScheduler.currentTime },
+            report = { events += it },
+        )
+        try {
+            synth.speak("Aaaa. Bbbb.", SpeechOptions())
+            fail("expected a failure")
+        } catch (e: ChatterboxSpeechException) {
+            assertEquals("Aaaa. Bbbb.", e.remaining)
+        }
+        // No tts_first_audio: the audio never reached the speaker, so only the fallback is logged.
+        val fb = events.single() as RemoteSpeechOutcome.FellBack
+        assertEquals(SpeechPhase.FIRST_PIECE, fb.phase)
+        assertEquals("Bad audio (playback failed)", fb.reason)
+        assertEquals(5, fb.pieceChars)
+    }
+
     @Test fun first_piece_timeout_and_prepare_failures_are_reported() = runTest {
         val events = mutableListOf<RemoteSpeechOutcome>()
         ChatterboxSynthesizer(
@@ -469,6 +507,7 @@ class ChatterboxSpeechTest {
             sink = FakeSink(),
             quickGate = { ChatterboxFailure.BlockedPrivate },
             report = { events += it },
+            clock = { testScheduler.currentTime },
         ).let { synth ->
             try {
                 synth.prepare()
@@ -532,7 +571,7 @@ class ChatterboxSpeechTest {
     @Test fun chatterbox_speaks_when_allowed() = runTest {
         val sys = SystemSynth()
         val sink = FakeSink()
-        val p = player(ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = sink), sys)
+        val p = player(ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = sink, clock = { testScheduler.currentTime }), sys)
         p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.CHATTERBOX))
         advanceUntilIdle()
         assertEquals(1, sink.played.size)
@@ -544,7 +583,7 @@ class ChatterboxSpeechTest {
         for ((priv, online) in listOf(true to true, false to false)) {
             val sys = SystemSynth()
             var calls = 0
-            val p = player(ChatterboxSynthesizer(synthesize = { _, _ -> calls++; audio() }, sink = FakeSink(), precheck = { calls++; ChatterboxOnline }), sys)
+            val p = player(ChatterboxSynthesizer(synthesize = { _, _ -> calls++; audio() }, sink = FakeSink(), precheck = { calls++; ChatterboxOnline }, clock = { testScheduler.currentTime }), sys)
             p.speak(SpeechRequest("m", "Secret.", preferred = TtsProvider.CHATTERBOX, privateMode = priv, online = online))
             advanceUntilIdle()
             assertEquals(0, calls)
@@ -560,7 +599,7 @@ class ChatterboxSpeechTest {
         )
         for (s in failing) {
             val sys = SystemSynth()
-            val p = player(ChatterboxSynthesizer(synthesize = s, sink = FakeSink()), sys)
+            val p = player(ChatterboxSynthesizer(synthesize = s, sink = FakeSink(), clock = { testScheduler.currentTime }), sys)
             p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.CHATTERBOX))
             advanceTimeBy(ChatterboxSynthesizer.NO_AUDIO_TIMEOUT_MS + 1)
             advanceUntilIdle()
@@ -578,6 +617,7 @@ class ChatterboxSpeechTest {
                 synthesize = { _, _ -> if (n++ == 0) audio() else ChatterboxFailure.Offline },
                 sink = sink,
                 maxPiece = 10,
+                clock = { testScheduler.currentTime },
             ),
             sys,
         )
@@ -592,7 +632,7 @@ class ChatterboxSpeechTest {
         val sys = SystemSynth()
         var calls = 0
         val p = player(
-            ChatterboxSynthesizer(synthesize = { _, _ -> calls++; audio() }, sink = FakeSink(), precheck = { ChatterboxFailure.Offline }),
+            ChatterboxSynthesizer(synthesize = { _, _ -> calls++; audio() }, sink = FakeSink(), precheck = { ChatterboxFailure.Offline }, clock = { testScheduler.currentTime }),
             sys,
         )
         p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.CHATTERBOX))
@@ -617,6 +657,7 @@ class ChatterboxSpeechTest {
                     precheck = { calls++; yield(); ChatterboxFailure.Offline },
                     cachedHealth = { if (gate == null) ChatterboxFailure.Offline else null },
                     quickGate = { gate },
+                    clock = { testScheduler.currentTime },
                 ),
                 sys,
                 hooks,
