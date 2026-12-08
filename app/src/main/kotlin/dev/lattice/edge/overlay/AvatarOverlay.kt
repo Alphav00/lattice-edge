@@ -84,7 +84,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var atlas by mutableStateOf<AvatarSprite?>(null)
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
     private var panel by mutableStateOf(PanelState())
-    private var name by mutableStateOf(CompanionName.DEFAULT)
+    // Not "name": its generated setter would clash with setName(String) on the JVM.
+    private var companionName by mutableStateOf(CompanionName.DEFAULT)
     private var sizeDp by mutableIntStateOf(EdgeDock.BUBBLE_DP)
 
     val isShowing: Boolean get() = bubbleView != null
@@ -102,7 +103,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     /** The companion's name (#108) for the panel, the TalkBack label and the clipboard label. */
     fun setName(raw: String) {
-        name = CompanionName.normalize(raw)
+        companionName = CompanionName.normalize(raw)
         updateLabel()
     }
 
@@ -150,7 +151,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     /** TalkBack label follows the pose, whichever path changed it (signal or timeout). */
     private fun updateLabel() {
         val v = bubbleView ?: return
-        val label = "$name, ${pose.label}. Tap to ask, long-press to open the app."
+        val label = "$companionName, ${pose.label}. Tap to ask, long-press to open the app."
         if (v.contentDescription != label) v.contentDescription = label
     }
 
@@ -171,7 +172,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             owner.attachTo(this)
             // The frame around it is the one accessible node (a button); the drawing is decoration.
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            setContent { LatticeTheme(themeMode) { AvatarBubble(name, pose, frame, atlas, sizeDp.dp) } }
+            setContent { LatticeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp) } }
         }
         val frameView = BubbleFrame(ctx).apply {
             owner.attachTo(this)
@@ -305,7 +306,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 LatticeTheme(themeMode) {
                     Box {
                         AvatarPanel(
-                            name, pose, frame, atlas, panel, maxHeight = maxDp,
+                            companionName, pose, frame, atlas, panel, maxHeight = maxDp,
                             onInput = { v ->
                                 panel = panel.copy(input = v.take(MAX_INPUT))
                                 if (v.isNotBlank()) signal(AvatarSignal.Typing)
@@ -366,7 +367,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     private fun copyAnswer() {
         val a = panel.answer ?: return
-        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(name, a))
+        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(companionName, a))
         signal(AvatarSignal.Kept)
     }
 
