@@ -280,10 +280,21 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
             Panel {
                 Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(10.dp))
+                // Five segments do not fit one row at 412 dp, so two rows of the same control.
+                val themeLabel: (ThemeMode) -> String = {
+                    when (it) {
+                        ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza"
+                        ThemeMode.HORUS -> "Horus Light"; ThemeMode.HORUS_DARK -> "Horus Dark"
+                    }
+                }
                 PillSegments(
-                    ThemeMode.entries, ui.settings.themeMode,
-                    { when (it) { ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza" } },
-                    actions.onTheme, Modifier.fillMaxWidth(),
+                    listOf(ThemeMode.SYSTEM, ThemeMode.OBSIDIAN, ThemeMode.PLAZA), ui.settings.themeMode,
+                    themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                PillSegments(
+                    listOf(ThemeMode.HORUS, ThemeMode.HORUS_DARK), ui.settings.themeMode,
+                    themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
                 )
             }
             Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {

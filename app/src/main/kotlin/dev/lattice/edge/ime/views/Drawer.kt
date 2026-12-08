@@ -1,11 +1,14 @@
 package dev.lattice.edge.ime.views
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -34,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.ApplyFeedback
 import dev.lattice.edge.ime.DiffEngine
 import dev.lattice.edge.ime.DiffSpan
+import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
 import dev.lattice.edge.ime.Length
@@ -48,6 +53,8 @@ import dev.lattice.edge.ime.sha256
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.Router
+import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.LocalControlStyle
 import dev.lattice.edge.ui.theme.LocalExtendedColors
 import kotlinx.coroutines.flow.Flow
 
@@ -130,29 +137,58 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
     val custom by remember { a.customMacros() }.collectAsState(initial = emptyList())
     val spec = PromptBuilder.Spec(macros = state.macros)
     val preview = PromptBuilder.preview(spec, "{{text}}")
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text(preview, color = cs.onSurface, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().height(70.dp).padding(6.dp).background(cs.surfaceContainer).padding(4.dp).verticalScroll(rememberScrollState()))
-        Text("~${Router.estimateTokens(listOf(ChatMsg(Role.SYSTEM, preview)))} tokens · ${sha256(preview).take(12)}", color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
-        Macro.entries.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { m ->
-                    MacroButton(
-                        macro = m,
-                        active = state.macros,
-                        onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
-                        modifier = Modifier.weight(1f).padding(2.dp),
-                        compact = true,
-                    )
+    val onRun = { a.runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros) }
+    val onSave = { state.lastSpec = spec; a.newCustomPrompt("Macros: " + state.macros.joinToString("+"), PromptBuilder.system(spec) + "\n\n{{text}}") }
+    // Sizes come from DrawerMetrics, so DRAWER_MAX is exactly the height of this tab without custom macros.
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = DrawerMetrics.CONTENT_VPAD.dp),
+        verticalArrangement = Arrangement.spacedBy(DrawerMetrics.GAP.dp),
+    ) {
+        // One height for every theme (84 dp, was 70 + 14). Horus: ink border, surface fill, mono 12sp.
+        // Other themes keep the old fill, no border and 11sp body text.
+        val horus = LocalControlStyle.current.outlined
+        val boxBase = Modifier.fillMaxWidth()
+        Column((if (horus) boxBase.background(cs.surface).border(1.dp, cs.outline) else boxBase.background(cs.surfaceContainer)).padding(8.dp)) {
+            Text(
+                preview, color = cs.onSurface,
+                style = if (horus) CodeStyle else LocalTextStyle.current,
+                fontSize = if (horus) 12.sp else 11.sp, lineHeight = 16.sp,
+                modifier = Modifier.fillMaxWidth().height(48.dp).verticalScroll(rememberScrollState()),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "~${Router.estimateTokens(listOf(ChatMsg(Role.SYSTEM, preview)))} tokens · ${sha256(preview).take(12)}",
+                color = cs.onSurfaceVariant,
+                style = if (horus) CodeStyle else LocalTextStyle.current,
+                fontSize = if (horus) 12.sp else 11.sp, lineHeight = 16.sp, maxLines = 1,
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(DrawerMetrics.TILE_GAP.dp)) {
+            Macro.entries.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DrawerMetrics.TILE_GAP.dp)) {
+                    row.forEach { m ->
+                        MacroButton(
+                            macro = m,
+                            active = state.macros,
+                            onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
+                            modifier = Modifier.weight(1f).heightIn(min = DrawerMetrics.TILE.dp),
+                        )
+                    }
                 }
             }
         }
         if (custom.isNotEmpty()) {
-            Text("Custom macros (tap to edit)", fontSize = 11.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp)) {
-                custom.forEach { m -> Pill("✎ ${m.name}", false) { a.editMacro(m) } }
+            Column {
+                Text("Custom macros (tap to edit)", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    custom.forEach { m -> Pill("✎ ${m.name}", false) { a.editMacro(m) } }
+                }
             }
         }
-        Row { Pill("Run", true) { a.runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros) }; Pill("Save as Prompt", false) { state.lastSpec = spec; a.newCustomPrompt("Macros: " + state.macros.joinToString("+"), PromptBuilder.system(spec) + "\n\n{{text}}") } }
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ActionButton("Run", true, onRun, Modifier.weight(1f))
+            ActionButton("Save as Prompt", false, onSave, Modifier.weight(1f))
+        }
     }
 }
 

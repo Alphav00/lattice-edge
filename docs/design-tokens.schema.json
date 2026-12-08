@@ -9,7 +9,7 @@
   "properties": {
     "name": {"type": "string", "const": "Obsidian GamePad & Plaza Hub"},
     "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
-    "modes": {"type": "array", "items": {"type": "string", "enum": ["Dark (Obsidian)", "Light (Plaza Hub)"]}, "minItems": 1},
+    "modes": {"type": "array", "items": {"type": "string", "enum": ["Dark (Obsidian)", "Light (Plaza Hub)", "Light (Horus Lighthouse)", "Dark (Horus Lighthouse)"]}, "minItems": 1},
     "collections": {
       "type": "object",
       "required": ["colors", "typography", "shape", "elevation", "motion"],
@@ -53,7 +53,7 @@
     }
   },
   "$defs": {
-    "modeKey": {"type": "string", "enum": ["Dark (Obsidian)", "Light (Plaza Hub)"]},
+    "modeKey": {"type": "string", "enum": ["Dark (Obsidian)", "Light (Plaza Hub)", "Light (Horus Lighthouse)", "Dark (Horus Lighthouse)"]},
     "hexOrRgbaColor": {"type": "string", "pattern": "^(#[0-9a-fA-F]{6,8}|rgba?\\([^)]+\\))$"},
     "shadowString": {"type": "string", "minLength": 1},
     "figmaColorToken": {

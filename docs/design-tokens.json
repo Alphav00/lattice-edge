@@ -1,9 +1,11 @@
 {
   "name": "Obsidian GamePad & Plaza Hub",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "modes": [
     "Dark (Obsidian)",
-    "Light (Plaza Hub)"
+    "Light (Plaza Hub)",
+    "Light (Horus Lighthouse)",
+    "Dark (Horus Lighthouse)"
   ],
   "collections": {
     "colors": {
@@ -11,7 +13,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5"
+          "Light (Plaza Hub)": "#fdfbf5",
+          "Light (Horus Lighthouse)": "#ffffff",
+          "Dark (Horus Lighthouse)": "#111827"
         },
         "$description": "Olympus Foundry basalt / Peak sunlit marble"
       },
@@ -19,7 +23,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#e3dcd6"
+          "Light (Plaza Hub)": "#e3dcd6",
+          "Light (Horus Lighthouse)": "#f4f4f5",
+          "Dark (Horus Lighthouse)": "#0b101b"
         },
         "$description": "Recessed frame border surface"
       },
@@ -27,7 +33,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#fdfbf5"
+          "Light (Plaza Hub)": "#fdfbf5",
+          "Light (Horus Lighthouse)": "#ffffff",
+          "Dark (Horus Lighthouse)": "#1c222b"
         },
         "$description": "Elevated ash rock / marble"
       },
@@ -35,7 +43,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5"
+          "Light (Plaza Hub)": "#fdfbf5",
+          "Light (Horus Lighthouse)": "#ffffff",
+          "Dark (Horus Lighthouse)": "#111827"
         },
         "$description": "Lowest input bed surface"
       },
@@ -43,7 +53,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#1c181a",
-          "Light (Plaza Hub)": "#f3eadf"
+          "Light (Plaza Hub)": "#f3eadf",
+          "Light (Horus Lighthouse)": "#fafafa",
+          "Dark (Horus Lighthouse)": "#1c222b"
         },
         "$description": "Scaffold iron / warm alabaster"
       },
@@ -51,7 +63,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#1c181a",
-          "Light (Plaza Hub)": "#f3eadf"
+          "Light (Plaza Hub)": "#f3eadf",
+          "Light (Horus Lighthouse)": "#f4f4f5",
+          "Dark (Horus Lighthouse)": "#1c222b"
         },
         "$description": "Standard card/row surface"
       },
@@ -59,7 +73,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#e3dcd6"
+          "Light (Plaza Hub)": "#e3dcd6",
+          "Light (Horus Lighthouse)": "#e4e4e7",
+          "Dark (Horus Lighthouse)": "#0f2a4d"
         },
         "$description": "Interactive key/toggle surface"
       },
@@ -67,7 +83,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#e3dcd6"
+          "Light (Plaza Hub)": "#e3dcd6",
+          "Light (Horus Lighthouse)": "#e4e4e7",
+          "Dark (Horus Lighthouse)": "#0f2a4d"
         },
         "$description": "Modal / overlay surface"
       },
@@ -75,7 +93,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#fdfbf5",
-          "Light (Plaza Hub)": "#1c181a"
+          "Light (Plaza Hub)": "#1c181a",
+          "Light (Horus Lighthouse)": "#09090b",
+          "Dark (Horus Lighthouse)": "#ffffff"
         },
         "$description": "Primary high-contrast ink"
       },
@@ -83,7 +103,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#b3a9a2",
-          "Light (Plaza Hub)": "#6b5f57"
+          "Light (Plaza Hub)": "#6b5f57",
+          "Light (Horus Lighthouse)": "#52525b",
+          "Dark (Horus Lighthouse)": "#e5e7eb"
         },
         "$description": "Secondary muted ink"
       },
@@ -91,7 +113,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#9c7d49",
-          "Light (Plaza Hub)": "#9c7d49"
+          "Light (Plaza Hub)": "#9c7d49",
+          "Light (Horus Lighthouse)": "#18181b",
+          "Dark (Horus Lighthouse)": "#374151"
         },
         "$description": "Tarnished gilt 1px structural border"
       },
@@ -99,7 +123,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#e3dcd6"
+          "Light (Plaza Hub)": "#e3dcd6",
+          "Light (Horus Lighthouse)": "#d4d4d8",
+          "Dark (Horus Lighthouse)": "#1f2937"
         },
         "$description": "Hairline divider stroke"
       },
@@ -107,7 +133,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#f6b73c",
-          "Light (Plaza Hub)": "#fad058"
+          "Light (Plaza Hub)": "#fad058",
+          "Light (Horus Lighthouse)": "#0052ff",
+          "Dark (Horus Lighthouse)": "#7aa7ff"
         },
         "$description": "Molten gold / gilt primary action"
       },
@@ -115,7 +143,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#0d0b0c"
+          "Light (Plaza Hub)": "#0d0b0c",
+          "Light (Horus Lighthouse)": "#ffffff",
+          "Dark (Horus Lighthouse)": "#0b101b"
         },
         "$description": "High-contrast basalt ink on primary action"
       },
@@ -123,7 +153,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#f3eadf"
+          "Light (Plaza Hub)": "#f3eadf",
+          "Light (Horus Lighthouse)": "#0052ff",
+          "Dark (Horus Lighthouse)": "#0047bb"
         },
         "$description": "Muted gold container backdrop"
       },
@@ -131,15 +163,29 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#fad058",
-          "Light (Plaza Hub)": "#805900"
+          "Light (Plaza Hub)": "#805900",
+          "Light (Horus Lighthouse)": "#ffffff",
+          "Dark (Horus Lighthouse)": "#ffffff"
         },
         "$description": "Gold ink on container"
+      },
+      "primary-tint": {
+        "$type": "color",
+        "$value": {
+          "Dark (Obsidian)": "#382d2a",
+          "Light (Plaza Hub)": "#f3eadf",
+          "Light (Horus Lighthouse)": "#eff6ff",
+          "Dark (Horus Lighthouse)": "#0f2a4d"
+        },
+        "$description": "Pressed-tile tint"
       },
       "secondary": {
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#98a5b8",
-          "Light (Plaza Hub)": "#496185"
+          "Light (Plaza Hub)": "#496185",
+          "Light (Horus Lighthouse)": "#0f766e",
+          "Dark (Horus Lighthouse)": "#00d8d8"
         },
         "$description": "Sky-ink ok status accent"
       },
@@ -147,7 +193,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5"
+          "Light (Plaza Hub)": "#fdfbf5",
+          "Light (Horus Lighthouse)": "#ffffff",
+          "Dark (Horus Lighthouse)": "#0b101b"
         },
         "$description": "Contrast ink on ok status"
       },
@@ -155,7 +203,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#fad058",
-          "Light (Plaza Hub)": "#805900"
+          "Light (Plaza Hub)": "#805900",
+          "Light (Horus Lighthouse)": "#0f766e",
+          "Dark (Horus Lighthouse)": "#00d8d8"
         },
         "$description": "Gilt highlight accent"
       },
@@ -163,7 +213,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5"
+          "Light (Plaza Hub)": "#fdfbf5",
+          "Light (Horus Lighthouse)": "#ffffff",
+          "Dark (Horus Lighthouse)": "#0b101b"
         },
         "$description": "Contrast ink on gilt highlight"
       },
@@ -171,7 +223,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#ff8f82",
-          "Light (Plaza Hub)": "#a52e1c"
+          "Light (Plaza Hub)": "#a52e1c",
+          "Light (Horus Lighthouse)": "#b91c1c",
+          "Dark (Horus Lighthouse)": "#f87171"
         },
         "$description": "Critical hard-stop fault color"
       },
@@ -179,7 +233,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5"
+          "Light (Plaza Hub)": "#fdfbf5",
+          "Light (Horus Lighthouse)": "#ffffff",
+          "Dark (Horus Lighthouse)": "#0b101b"
         },
         "$description": "Contrast ink on critical badge"
       },
@@ -187,7 +243,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#de7628",
-          "Light (Plaza Hub)": "#9c4810"
+          "Light (Plaza Hub)": "#9c4810",
+          "Light (Horus Lighthouse)": "#b45309",
+          "Dark (Horus Lighthouse)": "#ffc72c"
         },
         "$description": "Warning / blocked gate amber"
       },
@@ -195,7 +253,9 @@
         "$type": "color",
         "$value": {
           "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5"
+          "Light (Plaza Hub)": "#fdfbf5",
+          "Light (Horus Lighthouse)": "#ffffff",
+          "Dark (Horus Lighthouse)": "#0b101b"
         },
         "$description": "Contrast ink on warning badge"
       }
