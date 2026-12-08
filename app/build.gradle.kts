@@ -130,6 +130,14 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+
+    // guava-android arrives transitively on the release runtime classpath (it ships in the APK).
+    // Dependabot alert 11: fixed in 33.7.2. CI step "Check for known-vulnerable dependencies".
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("Dependabot alert 11 (high): guava fixed in 33.7.2")
+        }
+    }
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
