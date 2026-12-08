@@ -291,7 +291,7 @@ class RefineSessionTest {
 
     @Test fun the_sentence_scope_still_takes_one_sentence_with_nothing_selected() = runTest {
         val field = "First thought. Second thought. Third."
-        val c = field.indexOf("Second")
+        val c = field.indexOf("Second") + 3 // inside the word; a cursor on the boundary belongs to the sentence before
         val port = FakePort(buffer = field, selStart = c, selEnd = c, beforeText = field.substring(0, c), afterText = field.substring(c))
         val session = RefineSession(port, router(Counting(EngineId.GEMMA))) { emptyList() }
         val ready = session.prepare(req(selectionStart = c, selectionEnd = c, scope = RefineScope.SENTENCE)) as RefineOutcome.Ready

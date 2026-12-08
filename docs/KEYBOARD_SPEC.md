@@ -101,7 +101,7 @@ flowchart LR
 | 5 Translate + Rewrite | 3.6 |
 | 6 Buffer & Engine/Cloud | 3.7 |
 
-**Scope rule (all Refine actions, views 4 and 5):** act on the selection; if none, the whole message (Chi, 2026-12-08, #94), trimmed of blank space at both ends, read up to 8000 chars each side of the cursor. A field longer than that read is refused ("Message too long to rewrite whole. Select the part to rewrite"), never cut. Views 4 and 5 keep their **Current Sentence** pill, which takes the sentence around the cursor (sentence bounds from `java.text.BreakIterator.getSentenceInstance` over text read before and after the cursor, 2000 chars each side). A scope note says what a run uses before it starts.
+**Scope rule (all Refine actions, views 4 and 5):** act on the selection; if none, the whole message (Chi, 2026-12-08, #94), trimmed of blank space at both ends, up to 4000 chars in all (about 1000 tokens, so the reply fits Gemma's 4096-token window). A longer field is refused ("Message too long to rewrite whole. Select the part to rewrite"), never cut. Views 4 and 5 keep their **Current Sentence** pill, which takes the sentence around the cursor (sentence bounds from `java.text.BreakIterator.getSentenceInstance` over text read before and after the cursor, 2000 chars each side). A scope note says what a run uses before it starts.
 
 ### 3.1 Base: Refine pills over QWERTY (default)
 - Layout: one row of pills over a standard QWERTY (4 rows + space row). Pills: **Tighten**, **Polish**, **Deconstruct**, **Library**.

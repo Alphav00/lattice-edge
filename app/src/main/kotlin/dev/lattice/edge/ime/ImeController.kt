@@ -274,8 +274,8 @@ class ImeController(
 
     companion object {
         const val READ = 2000
-        /** Each side of the cursor for a whole-message run; a longer field is refused, never cut (#94). */
-        const val WHOLE_READ = 8000
+        /** Each side of the cursor for a whole-message run; over ScopeReader.WHOLE_MAX in all is refused, never cut (#94). */
+        const val WHOLE_READ = ScopeReader.WHOLE_MAX + 2
         const val MACRO_SET_VERSION = "macroSetVersion"
     }
 }

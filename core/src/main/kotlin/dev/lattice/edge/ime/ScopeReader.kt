@@ -81,18 +81,27 @@ object ScopeReader {
     /**
      * No selection, AUTO scope: the whole field, trimmed of blank space at both ends. The read must prove both
      * field edges ([before] is the whole prefix, [after] came back short of [requested]); a field too long to
-     * read whole is refused rather than cut, so a run never rewrites part of a message by surprise.
+     * read whole, or longer than [maxChars], is refused rather than cut, so a run never rewrites part of a message by surprise.
      * A selection still wins; callers pass it to [resolve].
      */
-    fun whole(before: String?, after: String?, requested: Int, rawStart: Int, rawEnd: Int, editor: EditorIdentity): Result {
+    fun whole(
+        before: String?, after: String?, requested: Int, rawStart: Int, rawEnd: Int, editor: EditorIdentity,
+        maxChars: Int = WHOLE_MAX,
+    ): Result {
         val selStart = minOf(rawStart, rawEnd)
         val selEnd = maxOf(rawStart, rawEnd)
         if (selStart < 0 || selEnd < 0) return Result.Refused("Can't locate text in this field")
         if (selStart != selEnd) return Result.Refused("Can't read this field")
         if (before == null || after == null) return Result.Refused("Can't read this field")
         if (before.length > selStart) return Result.Refused("Can't locate text in this field")
-        if (before.length < selStart || after.length >= requested) return Result.Refused(TOO_LONG)
+        // A short read before the cursor with room to spare means the offset is stale, not that the field is long.
+        if (before.length < selStart && before.length < requested - 1) return Result.Refused("Can't locate text in this field")
+        // Start edge: the whole prefix came back. End edge: the after-read stopped at least two short of the
+        // request, so a host that drops one char to keep a surrogate pair whole can't pass a cut read as the end.
+        if (before.length < selStart || after.length > requested - 2) return Result.Refused(TOO_LONG)
         val text = before + after
+        // A total cap, so the limit doesn't depend on where the cursor sits and the run fits the engines' budgets.
+        if (text.length > maxChars) return Result.Refused(TOO_LONG)
         val first = text.indexOfFirst { c -> !c.isWhitespace() }
         if (first < 0) return Result.Refused("Nothing to refine")
         val last = text.indexOfLast { c -> !c.isWhitespace() }
@@ -100,5 +109,7 @@ object ScopeReader {
         return Result.Ok(SourceRange(first, first + body.length, body, editor), text.length, wholeField = true)
     }
 
+    /** Whole-message cap: about 1000 tokens in, leaving room for the reply in Gemma's 4096-token window. */
+    const val WHOLE_MAX = 4000
     const val TOO_LONG = "Message too long to rewrite whole. Select the part to rewrite"
 }
