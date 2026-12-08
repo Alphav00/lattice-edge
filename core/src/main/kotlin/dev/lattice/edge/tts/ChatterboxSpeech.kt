@@ -100,6 +100,12 @@ enum class ChatterboxStatus(
 /** Plays decoded PCM. The app's implementation is an AudioTrack with USAGE_ASSISTANT attributes. */
 interface PcmSink {
     /**
+     * Starts a new chunk: clears an earlier [stop], so a stop is only ever forgotten here and never
+     * in the middle of a chunk's pieces.
+     */
+    fun begin() {}
+
+    /**
      * Plays [audio]. With [last] true it returns once the audio has been heard and the output is
      * released. With [last] false the output stays open so the next piece follows with no gap, and
      * this may return while the end of [audio] is still in the output buffer; the caller then ends
@@ -119,8 +125,11 @@ interface PcmSink {
  * system voice. [remaining] is the part of the chunk not yet played (the failed piece and everything
  * after it), so the fallback does not repeat what was already heard. It is never in [message].
  */
-class ChatterboxSpeechException(val failure: ChatterboxFailure, val remaining: String? = null) :
-    Exception("Chatterbox: " + ChatterboxStatus.of(failure).label)
+class ChatterboxSpeechException(
+    val failure: ChatterboxFailure,
+    val remaining: String? = null,
+    cause: Throwable? = null,
+) : Exception("Chatterbox: " + ChatterboxStatus.of(failure).label, cause)
 
 /**
  * Chatterbox as a #112 [SpeechSynthesizer] (#114). Each chunk from SpeechPlayer is cut into short
@@ -145,20 +154,44 @@ class ChatterboxSynthesizer(
      * probe included), so a server known to be down falls back at once.
      */
     private val precheck: suspend () -> HealthResult = { ChatterboxOnline },
+    /**
+     * The client's fresh cached health verdict, read without suspending (null: none). A cached
+     * verdict that blocks speech fails [prepare] and [speak] before any request is sent.
+     */
+    private val cachedHealth: () -> HealthResult? = { null },
+    /**
+     * Cheap, non-suspending reasons not to try at all (private mode, no network); null: go ahead.
+     * Checked in [prepare] so SpeechPlayer falls back before it takes audio focus.
+     */
+    private val quickGate: () -> ChatterboxFailure? = { null },
     private val noAudioTimeoutMs: Long = NO_AUDIO_TIMEOUT_MS,
     private val maxPiece: Int = MAX_PIECE,
 ) : SpeechSynthesizer {
+
+    /**
+     * Fails at once, with no network use, when Chatterbox cannot speak now: private mode, offline, or
+     * a cached health verdict that blocks speech. SpeechPlayer then uses the system voice from the
+     * start, before audio focus is taken.
+     */
+    override suspend fun prepare() {
+        quickGate()?.let { throw ChatterboxSpeechException(it) }
+        cachedHealth()?.let { checkHealth(it) }
+    }
 
     override suspend fun speak(text: String, opts: SpeechOptions) {
         val pieces = SpeechText.pieces(text, maxPiece)
         if (pieces.isEmpty()) return
         val voice = voiceName()
+        sink.begin()
         // Index of the piece being fetched or played; everything before it has been played.
         var at = 0
         fun rest(): String = if (at == 0) text else pieces.drop(at).joinToString(" ")
         try {
             coroutineScope {
-                // Undispatched: a cached verdict is known before any synthesis request is sent.
+                // A fresh cached verdict that blocks speech ends the chunk before any request (the real
+                // probe suspends on settings even when cached, so it cannot be relied on for this).
+                cachedHealth()?.let { checkHealth(it) }
+                // Undispatched: a probe that answers without suspending is known before synthesis too.
                 val health = async(start = CoroutineStart.UNDISPATCHED) { precheck() }
                 if (health.isCompleted) checkHealth(health.await())
                 var next: Deferred<SynthesisResult> = async { synthesize(pieces[0], voice) }
@@ -185,8 +218,9 @@ class ChatterboxSynthesizer(
             runCatching { sink.finish() }
             throw ChatterboxSpeechException(e.failure, rest())
         } catch (e: Exception) {
+            // Anything else (an audio output failure, say) still hands over only the unplayed text.
             runCatching { sink.finish() }
-            throw e
+            throw ChatterboxSpeechException(ChatterboxFailure.BadAudio("playback failed"), rest(), e)
         }
     }
 

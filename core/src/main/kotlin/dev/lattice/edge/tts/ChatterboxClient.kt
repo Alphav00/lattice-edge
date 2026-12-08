@@ -210,6 +210,16 @@ class ChatterboxClient(
         return result
     }
 
+    /**
+     * The cached [health] result while it is fresh, without suspending or sending anything; null when
+     * there is none (never probed, expired, or dropped by [invalidateHealth]). It does not apply the
+     * private-mode or network gate: callers check those themselves.
+     */
+    fun cachedHealth(): HealthResult? = synchronized(healthLock) {
+        val at = healthAt
+        if (at != 0L && clock() - at < healthTtlMs) healthCached else null
+    }
+
     /** Forget the cached health result (e.g. after settings change), including one still in flight. */
     fun invalidateHealth() {
         synchronized(healthLock) {

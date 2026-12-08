@@ -80,8 +80,18 @@ class SpeechController(
             sink = AndroidPcmPlayer(attrs),
             voiceName = { chatterboxVoice },
             precheck = { c.health() },
+            cachedHealth = { c.cachedHealth() },
+            quickGate = {
+                when {
+                    privateMode -> ChatterboxFailure.BlockedPrivate
+                    !runCatching { network.isOnline() }.getOrDefault(false) -> ChatterboxFailure.Offline
+                    else -> null
+                }
+            },
         )
         object : SpeechSynthesizer {
+            // No network here: fails fast so SpeechPlayer falls back before taking audio focus.
+            override suspend fun prepare() = inner.prepare()
             override suspend fun speak(text: String, opts: SpeechOptions) = chatterboxSession { inner.speak(text, opts) }
             override fun stop() = inner.stop()
         }

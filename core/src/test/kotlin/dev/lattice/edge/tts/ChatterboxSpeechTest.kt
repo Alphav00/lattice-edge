@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -208,7 +209,8 @@ class ChatterboxSpeechTest {
     }
 
     @Test fun hung_server_second_reply_falls_back_at_once_from_the_cached_probe() = runTest {
-        // Mirrors ChatterboxClient.health(): a probe cut off by its own limit is cached as Timeout.
+        // Mirrors ChatterboxClient.health(): a probe cut off by its own limit is cached as Timeout, and
+        // even a cached answer suspends first (settings are read through DataStore before the cache).
         var cached: HealthResult? = null
         var synthCalls = 0
         val sys = SystemSynth()
@@ -217,11 +219,13 @@ class ChatterboxSpeechTest {
                 synthesize = { _, _ -> synthCalls++; awaitCancellation() },
                 sink = FakeSink(),
                 precheck = {
+                    yield()
                     cached ?: run {
                         delay(ChatterboxClient.HEALTH_TIMEOUT_MS)
                         ChatterboxFailure.Timeout.also { cached = it }
                     }
                 },
+                cachedHealth = { cached },
             ),
             sys,
         )
@@ -237,6 +241,76 @@ class ChatterboxSpeechTest {
         assertEquals(listOf("First reply.", "Second reply."), sys.spoken)
         assertEquals(t1, testScheduler.currentTime)
         assertEquals(1, synthCalls) // the cached verdict is known before any request is sent
+    }
+
+    @Test fun cached_blocking_verdict_sends_no_request_even_when_the_probe_suspends() = runTest {
+        var synthCalls = 0
+        val synth = ChatterboxSynthesizer(
+            synthesize = { _, _ -> synthCalls++; audio() },
+            sink = FakeSink(),
+            precheck = { yield(); ChatterboxFailure.Unauthorized(401) },
+            cachedHealth = { ChatterboxFailure.Unauthorized(401) },
+        )
+        try {
+            synth.speak("Hi there.", SpeechOptions())
+            fail("expected a failure")
+        } catch (e: ChatterboxSpeechException) {
+            assertEquals(ChatterboxFailure.Unauthorized(401), e.failure)
+            assertEquals("Hi there.", e.remaining)
+        }
+        assertEquals(0, synthCalls)
+        // A cached wrong health path (HTTP error) does not block speech.
+        ChatterboxSynthesizer(
+            synthesize = { _, _ -> synthCalls++; audio() },
+            sink = FakeSink(),
+            cachedHealth = { ChatterboxFailure.HttpError(404) },
+        ).speak("Hi.", SpeechOptions())
+        assertEquals(1, synthCalls)
+    }
+
+    @Test fun prepare_fails_fast_on_the_gate_or_a_cached_verdict() = runTest {
+        fun synth(gate: ChatterboxFailure?, cached: HealthResult?) = ChatterboxSynthesizer(
+            synthesize = { _, _ -> audio() },
+            sink = FakeSink(),
+            cachedHealth = { cached },
+            quickGate = { gate },
+        )
+        synth(null, null).prepare()
+        synth(null, ChatterboxOnline).prepare()
+        for ((gate, cached) in listOf<Pair<ChatterboxFailure?, HealthResult?>>(
+            ChatterboxFailure.BlockedPrivate to ChatterboxOnline,
+            ChatterboxFailure.Offline to null,
+            null to ChatterboxFailure.Timeout,
+        )) {
+            try {
+                synth(gate, cached).prepare()
+                fail("expected prepare to fail")
+            } catch (e: ChatterboxSpeechException) {
+                assertEquals(gate ?: cached, e.failure)
+                assertEquals(null, e.remaining)
+            }
+        }
+    }
+
+    @Test fun sink_failure_on_a_later_piece_carries_only_the_unplayed_text() = runTest {
+        var plays = 0
+        val sink = object : PcmSink {
+            var finishes = 0
+            override suspend fun play(audio: PcmAudio, last: Boolean) {
+                if (plays++ == 1) throw IllegalStateException("Audio write failed (-6)")
+            }
+            override suspend fun finish() { finishes++ }
+            override fun stop() = Unit
+        }
+        val synth = ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = sink, maxPiece = 10)
+        try {
+            synth.speak("Aaaa. Bbbb. Cccc.", SpeechOptions())
+            fail("expected a failure")
+        } catch (e: ChatterboxSpeechException) {
+            assertEquals("Bbbb. Cccc.", e.remaining)
+            assertTrue(e.cause is IllegalStateException)
+        }
+        assertEquals(1, sink.finishes)
     }
 
     @Test fun failure_after_a_played_piece_carries_only_the_unplayed_text() = runTest {
@@ -287,10 +361,14 @@ class ChatterboxSpeechTest {
 
     @After fun cancelPlayers() = scopes.forEach { it.cancel() }
 
-    private fun TestScope.player(cb: ChatterboxSynthesizer, sys: SystemSynth): SpeechPlayer {
+    private fun TestScope.player(
+        cb: ChatterboxSynthesizer,
+        sys: SystemSynth,
+        hooks: PlaybackHooks = PlaybackHooks.None,
+    ): SpeechPlayer {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         scopes += scope
-        return SpeechPlayer(scope, mapOf(TtsProvider.SYSTEM to sys, TtsProvider.CHATTERBOX to cb))
+        return SpeechPlayer(scope, mapOf(TtsProvider.SYSTEM to sys, TtsProvider.CHATTERBOX to cb), hooks)
     }
 
     @Test fun chatterbox_speaks_when_allowed() = runTest {
@@ -363,5 +441,33 @@ class ChatterboxSpeechTest {
         advanceUntilIdle()
         assertEquals(0, calls)
         assertEquals(listOf("Hello there."), sys.spoken)
+    }
+
+    @Test fun blocked_chatterbox_falls_back_before_focus_is_taken() = runTest {
+        val sys = SystemSynth()
+        var calls = 0
+        val requestsAtFocus = mutableListOf<Int>()
+        val hooks = object : PlaybackHooks {
+            override fun acquire(): Boolean { requestsAtFocus += calls; return true }
+            override fun release() = Unit
+        }
+        for (gate in listOf<ChatterboxFailure?>(ChatterboxFailure.BlockedPrivate, null)) {
+            val p = player(
+                ChatterboxSynthesizer(
+                    synthesize = { _, _ -> calls++; audio() },
+                    sink = FakeSink(),
+                    precheck = { calls++; yield(); ChatterboxFailure.Offline },
+                    cachedHealth = { if (gate == null) ChatterboxFailure.Offline else null },
+                    quickGate = { gate },
+                ),
+                sys,
+                hooks,
+            )
+            p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.CHATTERBOX))
+            advanceUntilIdle()
+        }
+        assertEquals(0, calls)
+        assertEquals(listOf(0, 0), requestsAtFocus)
+        assertEquals(listOf("Hello there.", "Hello there."), sys.spoken)
     }
 }

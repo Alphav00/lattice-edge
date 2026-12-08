@@ -149,7 +149,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
 
     // Chatterbox voice backend (#114). Probed only while it is the chosen voice; the client's
     // own gate answers private mode and offline without a request.
-    val savedSecrets by graph.secrets.saved.collectAsStateWithLifecycle(initialValue = emptySet())
+    // Null until the store has answered, so its first real value is not taken for a change.
+    val savedSecrets by graph.secrets.saved.collectAsStateWithLifecycle(initialValue = null as Set<SecretKey>?)
     // Network state, re-read every few seconds while Status is shown (it has no change callback here).
     val online by produceState(initialValue = graph.network.isOnline()) {
         while (true) {
@@ -163,11 +164,13 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     val probedWith = remember { arrayOfNulls<Any>(2) }
     LaunchedEffect(refresh, chatterboxChosen, settings?.privateMode, settings?.chatterboxBaseUrl, settings?.chatterboxHealthPath, online, savedSecrets) {
         voiceHealth = null
-        if (probedWith[0] != null && (probedWith[0] != online || probedWith[1] != savedSecrets)) {
+        // Wait for the saved secrets; the effect runs again once they arrive.
+        val secretsNow = savedSecrets ?: return@LaunchedEffect
+        if (probedWith[0] != null && (probedWith[0] != online || probedWith[1] != secretsNow)) {
             graph.chatterbox.invalidateHealth()
         }
         probedWith[0] = online
-        probedWith[1] = savedSecrets
+        probedWith[1] = secretsNow
         if (chatterboxChosen) voiceHealth = ChatterboxStatus.of(graph.chatterbox.health())
     }
 
@@ -217,8 +220,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         voice = settings?.let { s ->
             VoiceBackendUi(
                 endpoint = s.chatterboxBaseUrl,
-                cfTokenSaved = savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET)),
-                apiKeySaved = SecretKey.CHATTERBOX_API_KEY in savedSecrets,
+                cfTokenSaved = savedSecrets.orEmpty().containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET)),
+                apiKeySaved = SecretKey.CHATTERBOX_API_KEY in savedSecrets.orEmpty(),
                 chosen = chatterboxChosen,
                 health = voiceHealth,
                 onConfigure = onOpenSettings,

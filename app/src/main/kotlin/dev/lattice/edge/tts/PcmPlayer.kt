@@ -30,7 +30,12 @@ class AndroidPcmPlayer(private val attrs: AudioAttributes) : PcmSink {
     private var open: Open? = null
     /** True while play()/finish() uses [open]; [stop] then leaves the release to that call. */
     private var busy = false
+    /** Set by [stop]; cleared only by [begin], once per chunk, so a stop is never lost mid-chunk. */
     @Volatile private var stopped = false
+
+    override fun begin() {
+        stopped = false
+    }
 
     override suspend fun play(audio: PcmAudio, last: Boolean) = withContext<Unit>(Dispatchers.IO) {
         val mask = when (audio.channels) {
@@ -42,15 +47,23 @@ class AndroidPcmPlayer(private val attrs: AudioAttributes) : PcmSink {
         claim()
         try {
             var o = synchronized(lock) { open }
-            if (o != null && (stopped || o.sampleRate != audio.sampleRate || o.channels != audio.channels)) {
+            if (stopped) {
+                // Stopped since this chunk began (between pieces, or during a format-change drain):
+                // play nothing and keep no output open.
+                o?.let { release(it) }
+                return@withContext
+            }
+            if (o != null && (o.sampleRate != audio.sampleRate || o.channels != audio.channels)) {
                 // A new format needs a new track; what is queued on the old one is heard first.
-                if (!stopped) drain(o)
+                drain(o)
                 release(o)
                 o = null
+                // A stop() during the drain ends the chunk here; no new track is opened.
+                if (stopped) return@withContext
             }
             if (o == null) {
                 o = create(audio.sampleRate, audio.channels, mask)
-                synchronized(lock) { open = o; stopped = false }
+                synchronized(lock) { open = o }
                 o.track.play()
             }
             val pcm = audio.pcm
