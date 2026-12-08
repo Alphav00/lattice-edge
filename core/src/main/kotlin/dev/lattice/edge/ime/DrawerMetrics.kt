@@ -57,20 +57,20 @@ object DrawerMetrics {
     /** Keyboard except the drawer with the drawer closed: handle, refine strip, macro pad, bottom padding. */
     const val KEYBOARD_CHROME_CLOSED = HANDLE + HUD + PAD + BOTTOM_PAD
 
+    /** Clear and Run row under the refine strip. Always present while the drawer is open, so nothing moves when the macro count changes. */
+    const val ACTION_ROW = PILL
+
     /**
-     * Keyboard except the drawer with the drawer open: handle, refine strip, bottom padding. The macro pad
-     * is hidden then, because the Macros tab shows the same twelve macros. This is the figure the height guard uses.
+     * Keyboard except the drawer with the drawer open: handle, refine strip, Clear and Run row, bottom padding.
+     * The macro pad is hidden then, because the Macros tab shows the same twelve macros. The height guard uses this figure.
      */
-    const val KEYBOARD_CHROME = HANDLE + HUD + BOTTOM_PAD
+    const val KEYBOARD_CHROME = HANDLE + HUD + ACTION_ROW + BOTTOM_PAD
 
     /** Largest share of the reported screen height the whole keyboard should take on short screens. */
     const val MAX_SCREEN_PERCENT = 80
 
     /** Undo row under the drawer: one pill. */
     const val UNDO_ROW = PILL
-
-    /** Clear and Run row under the refine strip while the drawer is open and macros are selected: one pill. */
-    const val ACTION_ROW = PILL
 
     /** Message line under the drawer: three 12 sp lines (about 16 dp each) plus 2 dp padding above and below. */
     const val MESSAGE_LINE = 3 * 16 + 2 * 2
@@ -79,14 +79,13 @@ object DrawerMetrics {
      * Drawer cap for a reported screen height of [screenHeightDp] (the IME's configuration excludes
      * system bars, so a tall phone reports a little under its real height). It is the largest value that
      * keeps the keyboard within [MAX_SCREEN_PERCENT] of the height, at most [MACRO_DRAWER], but not under
-     * min([LEGACY_MAX], half the height), so the handle stays on screen in landscape. [undoShown],
-     * [messageShown] and [actionRowShown] reserve the Undo row, the message line and the Clear and Run row,
-     * which sit outside [KEYBOARD_CHROME].
+     * min([LEGACY_MAX], half the height) less [ACTION_ROW], so the handle stays on screen in landscape and the
+     * keyboard is no taller than it was before the action row. [undoShown] and [messageShown] reserve the
+     * Undo row and the message line, which sit outside [KEYBOARD_CHROME].
      */
-    fun maxHeightDp(screenHeightDp: Int, undoShown: Boolean = false, messageShown: Boolean = false, actionRowShown: Boolean = false): Int {
-        val floor = minOf(LEGACY_MAX, screenHeightDp / 2)
-        val chrome = KEYBOARD_CHROME + (if (undoShown) UNDO_ROW else 0) + (if (messageShown) MESSAGE_LINE else 0) +
-            (if (actionRowShown) ACTION_ROW else 0)
+    fun maxHeightDp(screenHeightDp: Int, undoShown: Boolean = false, messageShown: Boolean = false): Int {
+        val floor = (minOf(LEGACY_MAX, screenHeightDp / 2) - ACTION_ROW).coerceAtLeast(0)
+        val chrome = KEYBOARD_CHROME + (if (undoShown) UNDO_ROW else 0) + (if (messageShown) MESSAGE_LINE else 0)
         return minOf(MACRO_DRAWER, screenHeightDp * MAX_SCREEN_PERCENT / 100 - chrome).coerceAtLeast(floor)
     }
 }
