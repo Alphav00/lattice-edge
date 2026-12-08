@@ -113,13 +113,12 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
             if (state.drawerOpen) {
                 // The pad's Run and Clear, in a row that is always there while the drawer is open, so nothing
                 // moves when the macro count changes. Run sits at the left, where the closed pad's Run (n) is;
-                // Clear is at the far right. The Macros tab has its own Run, so that slot stays empty there.
+                // Clear is at the far right. Run shows on every tab: in landscape the Macros tab's own Run is
+                // below the fold of a short drawer, so it can't be the only one there.
                 val n = state.macros.size
                 Row(Modifier.fillMaxWidth().height(DrawerMetrics.ACTION_ROW.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (state.view != DrawerView.MACROS) {
-                        Pill(if (n > 0) "Run ($n)" else "Run", n > 0, enabled = n > 0) {
-                            actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
-                        }
+                    Pill(if (n > 0) "Run ($n)" else "Run", n > 0, enabled = n > 0) {
+                        actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
                     }
                     Spacer(Modifier.weight(1f))
                     Pill(if (n > 0) "Clear ($n)" else "Clear", false, enabled = n > 0) { state.macros = emptySet() }
