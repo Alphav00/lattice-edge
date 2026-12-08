@@ -14,6 +14,8 @@ import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.CallWatcher
 import dev.lattice.edge.tts.PlaybackState
@@ -63,7 +65,12 @@ class AssistantService : Service() {
         )
         _running.value = true
         graph.appScope.launch { LatticeWidget.refresh(this@AssistantService) }
-        scope.launch { graph.gemma.warmUp() }
+        scope.launch {
+            // Warming loads the LiteRT-LM model, which unloads GGUF (EngineCoordinator.prepareFor),
+            // so only warm it when it is the engine the user will get: Auto or a Local LiteRT-LM pick.
+            val choice = runCatching { graph.settings.snapshot().choice }.getOrNull()
+            if (choice == ModelChoice.Auto || choice == ModelChoice.Local(EngineId.GEMMA)) graph.gemma.warmUp()
+        }
         startAvatarOverlay()
     }
 

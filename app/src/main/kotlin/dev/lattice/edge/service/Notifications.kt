@@ -88,7 +88,7 @@ object Notifications {
     fun download(ctx: Context, text: String, progress: Int?): Notification =
         NotificationCompat.Builder(ctx, CH_DOWNLOAD)
             .setSmallIcon(R.drawable.ic_stat_edge)
-            .setContentTitle("Gemma model download")
+            .setContentTitle("LiteRT-LM model download")
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

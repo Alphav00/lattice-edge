@@ -39,8 +39,9 @@ import java.io.File
 import java.io.FileInputStream
 
 /**
- * Gemma 4 E2B on LiteRT-LM. The .litertlm file is downloaded/imported at runtime into
- * app-specific storage ([modelFile]); it is never bundled. Platform inputs arrive as a [Runtime]
+ * LiteRT-LM runtime (EngineId.GEMMA). Loads whichever .litertlm file is active (#113), read from
+ * [Runtime.modelFile] on each load; files are downloaded/imported at runtime into app-specific
+ * storage and never bundled. Platform inputs arrive as a [Runtime]
  * resolved by the caller. Tools are native LiteRT-LM tools (automatic tool calling): each call binds
  * only the requested tools ([ToolBinding.forGemma]) and runs them through [toolRunner] via [ToolDispatch].
  */
@@ -52,16 +53,23 @@ class GemmaEngine(
 ) : ChatEngine {
     /** Paths and settings from the platform, so the engine holds no Context or SettingsRepository. */
     class Runtime(
-        val modelFile: File,
+        /** The active .litertlm file, read on each load and check, so a model switch takes effect (#113). */
+        val modelFile: suspend () -> File,
         val cacheDir: String,
         val nativeLibraryDir: String,
         /** Read each time the engine (re)loads, so a backend change in Settings takes effect. */
         val backend: suspend () -> GemmaBackend,
+        /**
+         * Called before a load, with none of this engine's locks held, so the EngineCoordinator can
+         * release the other heavy local engine first (also under Auto and fallback).
+         */
+        val beforeLoad: suspend () -> Unit = {},
     )
 
     override val id: EngineId = EngineId.GEMMA
 
-    val modelFile: File = runtime.modelFile
+    /** The .litertlm file the next load uses (it may not exist). */
+    suspend fun activeModelFile(): File = runtime.modelFile()
 
     /**
      * Guards [engine], [engineBackend] and the other load state.
@@ -80,6 +88,8 @@ class GemmaEngine(
     /** Backend the loaded engine runs on; null when it is on the internal CPU safety fallback. */
     private var engineBackend: GemmaBackend? = null
     private var requestedBackend: GemmaBackend? = null
+    /** Absolute path of the file [engine] was loaded from; a different active file forces a reload. */
+    private var loadedPath: String? = null
     @Volatile private var fallbackReason: String? = null
 
     /**
@@ -92,16 +102,18 @@ class GemmaEngine(
     private val _state = MutableStateFlow("Not loaded")
     val state: StateFlow<String> = _state.asStateFlow()
 
-    override suspend fun available(): Boolean = isValidModelFile(modelFile)
+    override suspend fun available(): Boolean = isValidModelFile(activeModelFile())
 
     /** Loads the model (up to ~10 s) off the main thread so the first reply is fast. */
     suspend fun warmUp() {
-        val invalid = validateModelFile(modelFile)
+        val file = activeModelFile()
+        val invalid = validateModelFile(file)
         if (invalid != null) {
-            _state.value = if (!modelFile.isFile) "No model file" else "Invalid model: $invalid"
+            _state.value = if (!file.isFile) "No model file" else "Invalid model: $invalid"
             return
         }
         try {
+            runtime.beforeLoad()
             convLock.withLock { lock.withLock { ensureEngine() } }
         } catch (e: CancellationException) {
             throw e
@@ -112,43 +124,47 @@ class GemmaEngine(
 
     /** Frees native memory; also required before replacing the model file. */
     suspend fun release() = convLock.withLock { lock.withLock {
-        engine?.let { runCatching { it.close() } }
-        engine = null
-        engineBackend = null
-        requestedBackend = null
-        fallbackReason = null
+        closeEngine()
         _state.value = "Not loaded"
     } }
 
-    /** Releases native resources and deletes [modelFile] (plus any partial download) from disk. */
-    suspend fun deleteModel(): Boolean = convLock.withLock { lock.withLock {
+    /**
+     * Releases native resources and deletes [file] (plus any partial download) from disk. Only that
+     * one file is removed; the caller clears or moves the active path afterwards.
+     */
+    suspend fun deleteModel(file: File): Boolean = convLock.withLock { lock.withLock {
+        closeEngine()
+        val partFile = File(file.parentFile, "${file.name}.part")
+        if (partFile.exists()) runCatching { partFile.delete() }
+        val deleted = if (file.exists()) runCatching { file.delete() }.getOrDefault(false) else true
+        _state.value = if (!file.exists()) "Not loaded" else "Delete failed"
+        deleted && !file.exists()
+    } }
+
+    /** Closes the loaded engine, if any. Callers hold [convLock] and [lock]. */
+    private fun closeEngine() {
         engine?.let { runCatching { it.close() } }
         engine = null
         engineBackend = null
         requestedBackend = null
+        loadedPath = null
         fallbackReason = null
-        val partFile = File(modelFile.parentFile, "${modelFile.name}.part")
-        if (partFile.exists()) runCatching { partFile.delete() }
-        val deleted = if (modelFile.exists()) runCatching { modelFile.delete() }.getOrDefault(false) else true
-        _state.value = if (!modelFile.exists()) "No model file" else "Delete failed"
-        deleted && !modelFile.exists()
-    } }
+    }
 
     private suspend fun ensureEngine(): Engine {
-        validateModelFile(modelFile)?.let { throw IllegalStateException(it) }
+        val file = activeModelFile()
+        validateModelFile(file)?.let { throw IllegalStateException(it) }
         val wanted = runtime.backend()
+        val path = file.absolutePath
         engine?.let {
-            if (requestedBackend == wanted) return it
-            runCatching { it.close() }
-            engine = null
-            engineBackend = null
-            requestedBackend = null
-            fallbackReason = null
+            // Same backend and same file: keep it. Otherwise release before loading the new one (#113).
+            if (requestedBackend == wanted && loadedPath == path) return it
+            closeEngine()
         }
-        _state.value = "Loading on $wanted..."
+        _state.value = "Loading ${file.name} on $wanted..."
         val result = withContext(Dispatchers.Default) {
             try {
-                Triple(initEngine(backendFor(wanted)), wanted, null as String?)
+                Triple(initEngine(file, backendFor(wanted)), wanted, null as String?)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 // CPU is no longer a user choice (#68), but a GPU/NPU init failure is still recoverable:
@@ -156,7 +172,7 @@ class GemmaEngine(
                 val reason = friendlyError(t, wanted)
                 _state.value = "Loading on CPU ($wanted failed: $reason)..."
                 try {
-                    Triple(initEngine(Backend.CPU()), null, reason)
+                    Triple(initEngine(file, Backend.CPU()), null, reason)
                 } catch (cpuErr: Throwable) {
                     if (cpuErr is CancellationException) throw cpuErr
                     throw IllegalStateException(
@@ -170,6 +186,7 @@ class GemmaEngine(
         engine = loaded
         engineBackend = actual
         requestedBackend = wanted
+        loadedPath = path
         fallbackReason = fbReason
         _state.value = if (fbReason != null) {
             "Ready on CPU (fallback from $wanted: $fbReason)"
@@ -179,10 +196,10 @@ class GemmaEngine(
         return loaded
     }
 
-    private fun initEngine(backend: Backend): Engine {
+    private fun initEngine(file: File, backend: Backend): Engine {
         val candidate = Engine(
             EngineConfig(
-                modelPath = modelFile.absolutePath,
+                modelPath = file.absolutePath,
                 backend = backend,
                 // Caps input + output tokens so the KV cache cannot grow past what the phone can hold (#33).
                 maxNumTokens = MAX_NUM_TOKENS,
@@ -219,6 +236,8 @@ class GemmaEngine(
         // The tool thread checks the stream job, so no tool starts after Stop.
         val streamJob = coroutineContext.job
         val dispatch = ToolDispatch(binding, toolRunner, onEvent = { send(it) }, idPrefix = "gemma", isActive = { streamJob.isActive })
+        // Mutual exclusion with GGUF before any load, outside this engine's locks (see [Runtime.beforeLoad]).
+        runtime.beforeLoad()
         // One conversation per native Engine, held through the cleanup below (see [convLock]). A user
         // cancel while waiting here exits before any conversation exists, so nothing is cancelled twice.
         convLock.withLock {

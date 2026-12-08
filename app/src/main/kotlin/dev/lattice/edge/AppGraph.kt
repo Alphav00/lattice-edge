@@ -15,6 +15,7 @@ import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.GgufEngine
+import dev.lattice.edge.engine.LiteRtModels
 import dev.lattice.edge.engine.NanoEngine
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
@@ -66,19 +67,32 @@ class AppGraph(app: Application) {
         sessionIdProvider = ::activeSessionId,
     )
 
+    /** Where imported and downloaded models live. */
+    val modelsDir = File(app.filesDir, "models")
+
+    /** The active .litertlm file (#113): the configured path if it exists, else legacy gemma.litertlm. */
+    suspend fun activeLitertlmFile(): File =
+        LiteRtModels.resolveOrLegacy(runCatching { settings.snapshot().litertlmModelPath }.getOrDefault(""), modelsDir)
+
     val nano = NanoEngine(optionsProvider = { genOptionsCached })
-    val gemma = GemmaEngine(
+    // Explicit types: the beforeLoad lambdas read [coordinator], which is built from gemma and gguf.
+    val gemma: GemmaEngine = GemmaEngine(
         GemmaEngine.Runtime(
-            modelFile = File(app.filesDir, "models/gemma.litertlm"),
+            modelFile = { activeLitertlmFile() },
             cacheDir = app.cacheDir.absolutePath,
             nativeLibraryDir = app.applicationInfo.nativeLibraryDir,
             backend = { settings.snapshot().backend },
+            beforeLoad = { coordinator.prepareFor(EngineId.GEMMA) },
         ),
         toolRunner,
         optionsProvider = { genOptionsCached },
     )
-    val gguf = GgufEngine(app, settings, optionsProvider = { genOptionsCached })
-    val coordinator = EngineCoordinator(gemma, gguf)
+    val gguf: GgufEngine = GgufEngine(
+        app, settings,
+        optionsProvider = { genOptionsCached },
+        beforeLoad = { coordinator.prepareFor(EngineId.GGUF) },
+    )
+    val coordinator: EngineCoordinator = EngineCoordinator(gemma, gguf)
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
         toolRunner = toolRunner,
@@ -96,9 +110,9 @@ class AppGraph(app: Application) {
         }.launchIn(appScope)
 
         settings.flow
-            .map { it.choice to it.ggufModelPath }
+            .map { Triple(it.choice, it.ggufModelPath, it.litertlmModelPath) }
             .distinctUntilChanged()
-            .onEach { (choice, _) -> coordinator.onChoiceChanged(choice) }
+            .onEach { (choice, _, _) -> coordinator.onChoiceChanged(choice) }
             .launchIn(appScope)
     }
 
@@ -113,6 +127,7 @@ class AppGraph(app: Application) {
         network = network,
         tools = LocalTools.specs,
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
+        gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
     )
     /** Debug panel events (#61): persisted, so they are still there after a crash. */
     private val debugStore = DebugStore(app)

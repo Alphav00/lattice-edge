@@ -1,5 +1,6 @@
 package dev.lattice.edge.engine
 
+import dev.lattice.edge.net.CfAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
@@ -93,8 +94,7 @@ internal class OwuiServerTools(
         }
         try {
             call.execute().use { r ->
-                val html = r.header("Content-Type").orEmpty().startsWith("text/html")
-                if (r.isRedirect || html) throw HttpError(r.code, true)
+                if (CfAccess.isAccessRejection(r)) throw HttpError(r.code, true)
                 if (!r.isSuccessful) throw HttpError(r.code, false)
                 val s = r.body.string()
                 return if (s.isBlank()) null else json.parseToJsonElement(s)

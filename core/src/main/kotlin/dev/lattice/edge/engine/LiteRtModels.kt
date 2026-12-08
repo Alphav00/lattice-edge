@@ -1,0 +1,65 @@
+package dev.lattice.edge.engine
+
+import java.io.File
+
+/**
+ * Which .litertlm file the LiteRT-LM engine (EngineId.GEMMA) loads, and how imported or
+ * downloaded files are named (#113). Pure file logic, so it is unit-tested on the JVM.
+ */
+object LiteRtModels {
+    const val EXTENSION = ".litertlm"
+
+    /** The fixed file name used before #113; still loaded when no other file is set. */
+    const val LEGACY_NAME = "gemma.litertlm"
+
+    /**
+     * The file to load: [configuredPath] when it is set and exists, else the legacy
+     * `models/gemma.litertlm` in [modelsDir] when present, else null (no model).
+     */
+    fun resolve(configuredPath: String, modelsDir: File): File? {
+        val configured = configuredPath.trim()
+        if (configured.isNotEmpty()) {
+            val f = File(configured)
+            if (f.isFile) return f
+        }
+        return File(modelsDir, LEGACY_NAME).takeIf { it.isFile }
+    }
+
+    /** Like [resolve], but never null: the legacy path stands in, so validation reports "not found". */
+    fun resolveOrLegacy(configuredPath: String, modelsDir: File): File =
+        resolve(configuredPath, modelsDir) ?: File(modelsDir, LEGACY_NAME)
+
+    /**
+     * LiteRT-LM native tool calling is only known to work with Gemma builds, so tool specs are
+     * sent only when the file name starts with "gemma" (case-insensitive).
+     */
+    fun supportsTools(fileName: String?): Boolean =
+        fileName != null && fileName.startsWith("gemma", ignoreCase = true)
+
+    /**
+     * A safe file name for models/: characters outside [A-Za-z0-9._-] become "_". Null when the
+     * name does not end with .litertlm or has nothing before the extension.
+     */
+    fun sanitizeName(raw: String?): String? {
+        val name = raw?.trim()?.substringAfterLast('/')?.replace(Regex("[^A-Za-z0-9._-]"), "_") ?: return null
+        if (!name.endsWith(EXTENSION, ignoreCase = true)) return null
+        val stem = name.dropLast(EXTENSION.length).trimStart('.')
+        if (stem.isEmpty()) return null
+        return stem + EXTENSION
+    }
+
+    /** The file name a download URL points at (last path segment, query and fragment dropped), sanitized. */
+    fun nameFromUrl(url: String): String? {
+        val path = url.substringBefore('#').substringBefore('?').trimEnd('/')
+        val last = path.substringAfterLast('/')
+        val decoded = runCatching { java.net.URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
+        return sanitizeName(decoded)
+    }
+
+    /** The .litertlm files in [modelsDir], by name. Partial downloads and imports are skipped. */
+    fun list(modelsDir: File): List<File> =
+        modelsDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(EXTENSION, ignoreCase = true) }
+            ?.sortedBy { it.name.lowercase() }
+            .orEmpty()
+}
