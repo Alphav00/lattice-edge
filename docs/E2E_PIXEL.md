@@ -1,0 +1,116 @@
+# End-to-end test on every Pixel connect
+
+*One command checks a Lattice Edge build on the real phone, from "adb sees it" to "the keyboard opens", and writes a report. A watcher can start it each time the Pixel is plugged in.*
+
+```mermaid
+flowchart LR
+  A["0 Pixel authorized"] --> B["1 read version"] --> C["2 back up data"] --> D["3 get APK"]
+  D --> E{"4 signer + version ok?"}
+  E -- yes --> F["5 install -r"] --> G["6 androidTest"] --> H["7 launch"] --> I["8 keyboard"] --> J["9 log scan"] --> K["10 manual K-cases"] --> R["report.md"]
+  E -- no --> S["stop: phone untouched"]
+```
+
+**Legend:** boxes 0 to 5 are gates: a failure there stops the run before anything that could lose data. From 6 on, a failure is recorded and the run goes on.
+**ELI5:** it photocopies the app's drawers, checks the new app wears the same name tag, swaps it in, opens it, opens the keyboard, reads the crash log, then asks you about the things only a person can judge.
+
+## Where it runs
+
+On the computer the Pixel is plugged into (the BLD PC), because it needs `adb` and, for `-Source Build`, Gradle. Cloud sandboxes cannot run Gradle. The scripts work in Windows PowerShell 5.1 and PowerShell 7 on Windows, macOS and Linux.
+
+Needs: Android SDK platform-tools and build-tools (found on PATH, `ANDROID_HOME`, `~/Android/Sdk` or `%LOCALAPPDATA%\Android\Sdk`), Windows `tar` (built into Windows 10 and 11), and `gh` logged in for `-Source Ci`.
+
+## Run it once
+
+From the repo folder, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `-Source Ci` | yes | Downloads `lattice-edge-debug-apk` from the latest green `android` run on `main`. |
+| `-Source Build` | | Runs host unit tests, builds the app and the androidTest APK from this checkout. Needed for stage 6. |
+| `-Source Apk -Apk <file> [-TestApk <file>]` | | Installs an APK you already have. |
+| `-Source Installed` | | Tests what is on the phone now; installs nothing. |
+| `-SwitchIme` | off | Stage 8 switches to the Lattice keyboard, taps a text field, checks it opens, then switches back to your keyboard. |
+| `-Interactive` | off | Stage 10 asks pass / fail / skip for each manual case and saves your notes. |
+| `-BackupModels` | off | Also copies `files/models` (about 2.5 GB, 3 minutes). |
+| `-SkipBackup` | off | Skips stage 2. Use only when the phone has nothing to keep. |
+| `-Serial <id>` | auto | Needed only when more than one Pixel is connected. |
+| `-OutRoot <folder>` | `~/lattice-edge-e2e` | Where run folders go. Kept outside the repo because logcat can hold personal text. |
+| `-ExpectedCertDigest <64 hex>` | | Full signer digest to compare. Without it, the known start `892bb2ac` and end `f919e0` of the BLD PC debug key are checked. |
+
+**Expected:** the last line reads `Verdict: PASS (...)` and names `report.md`. Exit code 0 = no failures, 1 = something failed, 2 = stopped at a gate.
+
+## Run it on every connect
+
+The watcher polls `adb devices -l` every 5 seconds. When a Pixel turns up as `device` (authorized), it runs the test once. Unplug and plug back in for another run; a reconnect within 10 minutes of the last run is ignored so a loose cable does not start a second one.
+
+Try it in a window first:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e-watch.ps1 -Source Ci
+```
+
+Then start it at every logon (one time, PowerShell, from the repo folder):
+
+```powershell
+$repo = (Get-Location).Path
+$act = New-ScheduledTaskAction -Execute 'powershell.exe' `
+  -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$repo\scripts\pixel-e2e-watch.ps1`" -Source Ci"
+$trg = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+Register-ScheduledTask -TaskName 'Lattice Edge Pixel E2E' -Action $act -Trigger $trg -Description 'Runs scripts\pixel-e2e.ps1 when the Pixel connects'
+Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
+```
+
+- **Expected:** `Get-ScheduledTask 'Lattice Edge Pixel E2E'` shows `Running`, and plugging in the phone creates a new folder under `~/lattice-edge-e2e`.
+- **To stop it:** `Unregister-ScheduledTask 'Lattice Edge Pixel E2E' -Confirm:$false`.
+- The watcher never passes `-Interactive`. Run the manual cases by hand with `-Source Installed -Interactive` when you have the phone in hand.
+
+## What each stage checks
+
+| Stage | Check | Pass means | On fail |
+|---|---|---|---|
+| 0 | One authorized Pixel | model, Android version, battery and free space recorded | stop |
+| 1 | Installed version | `versionCode` read (a missing app is a warning) | continue |
+| 2 | Back up app data | `run-as tar` of every data folder except caches and `files/models` gives a readable archive | stop |
+| 3 | Get APK | APK from CI, a local build (plus host unit tests), or your file | stop |
+| 4 | Signer and version | signer is the BLD PC debug key; APK `versionCode` not lower than the phone's | stop |
+| 5 | Install over | `adb install -r` says `Success`; every database from the backup is still there | stop |
+| 6 | Instrumented tests | `am instrument` on the androidTest APK prints `OK (n tests)` | record |
+| 7 | Launch | cold start time, pid stable for 8 s, app window in the UI dump, screenshot | record |
+| 8 | Keyboard | IME registered and enabled; with `-SwitchIme`, it is shown on a text field and nothing crashed (K1, automated part) | record |
+| 9 | Log scan | no `FATAL EXCEPTION`, `ANR` or native `Fatal signal` for `dev.lattice.edge` | record |
+| 10 | Manual cases | M1 model loads, M2 chat reply, K1 to K18 from `docs/KEYBOARD_SPEC.md` 8.2 | asked or listed |
+
+## What it never does
+
+- Uninstall the app. `INSTALL_FAILED_UPDATE_INCOMPATIBLE` stops the run and points to `docs/device-update.md` step 6, which needs Chi's yes.
+- Run Gradle's `connectedDebugAndroidTest`. That task uninstalls the app after the tests, which wipes its data. Stage 6 installs the test APK and calls `am instrument` instead.
+- Leave a different keyboard selected. Stage 8 restores the previous keyboard in a `finally` block, even when the check fails.
+- Write anything into the repo. Every output goes to the run folder.
+
+## Reading the result
+
+Each run folder (`~/lattice-edge-e2e/<UTC time>/`) holds:
+
+| File | Contents |
+|---|---|
+| `report.md` | verdict, device facts and one row per check |
+| `results.json` | the same, for scripts |
+| `run.log` | everything printed during the run |
+| `lattice-edge-data.tar` (+ `.list.txt`) | the stage 2 backup; restore with `docs/device-update.md` step 6 |
+| `launch.png`, `keyboard.png`, `*.xml` | screenshots and UI dumps |
+| `logcat.txt`, `logcat-crash.txt`, `crash-lines.txt` | full logs and the matched crash lines |
+| `instrumented.txt`, `gradle.log`, `meminfo.txt`, `input_method.txt` | raw output of those stages |
+
+For every FAIL, open one GitHub issue: what was done, what was seen, what was expected, and the files above as evidence (`docs/device-update.md` step 8). Each run keeps a data backup, so delete old run folders now and then.
+
+## Limits (not verified on the phone yet)
+
+- The scripts were written and reviewed without a phone or PowerShell at hand. The first real run is the check. Expect small fixes.
+- Stage 8 reads `mInputShown=true` or `mIsInputViewShown=true` from `dumpsys input_method`. Field names there differ between Android versions.
+- Stage 8 taps the first text field on the app's opening screen. If that screen has none, the check fails with "no text field found".
+- K2 to K18 need a person, or debug fakes the spec calls for (counting engines, forced Nano error) that the app does not have yet. Automating them is the next step: one UiAutomator test per case in `app/src/androidTest`, which stage 6 then runs with no change to these scripts.
+- CI does not publish an androidTest APK, so stage 6 runs only with `-Source Build` or `-TestApk`.

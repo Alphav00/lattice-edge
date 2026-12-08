@@ -1,0 +1,548 @@
+<#
+.SYNOPSIS
+  End-to-end test run for Lattice Edge on a connected Pixel. Procedure: docs/E2E_PIXEL.md.
+
+.DESCRIPTION
+  Stages, in order. A FAIL in a stage marked [gate] stops the run before anything that
+  could lose data on the phone.
+    0  Preflight          adb found, one authorized Pixel, battery and storage read   [gate]
+    1  Baseline           versionCode/versionName now on the phone
+    2  Backup             app data copied off the phone with run-as tar (models opt-in) [gate]
+    3  Get APK            from CI (main), a local Gradle build, or a file you pass      [gate]
+    4  Signer + version   cert digest matches the BLD PC debug key, no downgrade        [gate]
+    5  Install            adb install -r (never uninstalls), data still present after   [gate]
+    6  Instrumented       androidTest APK run with am instrument (no Gradle uninstall)
+    7  Launch smoke       cold start, pid stable, screenshot, UI dump, no FATAL
+    8  Keyboard           IME registered/enabled; with -SwitchIme, opens it on a field (K1)
+    9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
+    10 Manual cases       K1-K18 + model smoke, asked one by one with -Interactive
+  Writes report.md, results.json, logcat, screenshots and the backup to one run folder.
+  Exit code: 0 when no stage FAILED, 1 otherwise, 2 when stopped at a gate.
+
+  Works in Windows PowerShell 5.1 and PowerShell 7 (Windows, macOS, Linux).
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
+  powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Source Build -SwitchIme -Interactive
+  powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Source Installed
+#>
+[CmdletBinding()]
+param(
+  [string]$Serial = '',
+  [ValidateSet('Ci', 'Build', 'Apk', 'Installed')]
+  [string]$Source = 'Ci',
+  [string]$Apk = '',
+  [string]$TestApk = '',
+  [string]$OutRoot = '',
+  [switch]$SkipBackup,
+  [switch]$BackupModels,
+  [switch]$SwitchIme,
+  [switch]$Interactive,
+  [string]$ExpectedCertDigest = '',
+  [string]$Repo = 'Alphav00/lattice-edge',
+  [string]$TestPackage = 'dev.lattice.edge.test',
+  [int]$LaunchWaitSec = 8
+)
+
+$ErrorActionPreference = 'Continue'   # native stderr must not throw in Windows PowerShell 5.1
+$Pkg = 'dev.lattice.edge'
+$MainActivity = "$Pkg/.ui.MainActivity"
+$ImeId = "$Pkg/.ime.LatticeImeService"
+# BLD PC debug key (docs/device-update.md step 4). Pass -ExpectedCertDigest with the full
+# 64-hex value to check every character; by default the known prefix and suffix are checked.
+$CertPrefix = '892bb2ac'
+$CertSuffix = 'f919e0'
+
+$OnWindows = ($PSVersionTable.PSEdition -eq 'Desktop') -or ($IsWindows -eq $true)
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+if (-not $OutRoot) { $OutRoot = [IO.Path]::Combine($HOME, 'lattice-edge-e2e') }
+$RunId = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
+$RunDir = [IO.Path]::Combine($OutRoot, $RunId)
+New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
+$LogFile = [IO.Path]::Combine($RunDir, 'run.log')
+
+$script:Results = New-Object System.Collections.Generic.List[object]
+$script:Facts = [ordered]@{ run = $RunId; source = $Source; host = [Environment]::MachineName }
+$script:Stopped = $false
+
+# ---------------------------------------------------------------- helpers
+function Write-Log([string]$msg) {
+  $line = '{0}  {1}' -f (Get-Date).ToString('HH:mm:ss'), $msg
+  Write-Host $line
+  Add-Content -Path $LogFile -Value $line
+}
+
+function Add-Result([string]$Id, [string]$Name, [string]$Status, [string]$Detail = '') {
+  $script:Results.Add([pscustomobject]@{ id = $Id; name = $Name; status = $Status; detail = $Detail })
+  $color = switch ($Status) { 'PASS' { 'Green' } 'FAIL' { 'Red' } 'WARN' { 'Yellow' } default { 'Gray' } }
+  Write-Host ('[{0}] {1} {2}  {3}' -f $Status, $Id, $Name, $Detail) -ForegroundColor $color
+  Add-Content -Path $LogFile -Value ('[{0}] {1} {2}  {3}' -f $Status, $Id, $Name, $Detail)
+}
+
+function Stop-AtGate([string]$Id, [string]$Name, [string]$Detail) {
+  Add-Result $Id $Name 'FAIL' $Detail
+  Write-Log "STOPPED at gate $Id. Nothing after this stage ran, so the phone was not changed further."
+  $script:Stopped = $true
+  throw 'gate'
+}
+
+function Find-SdkTool([string]$name) {
+  $cmd = Get-Command $name -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  $roots = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT,
+    [IO.Path]::Combine($HOME, 'Android', 'Sdk'), [IO.Path]::Combine($HOME, 'Library', 'Android', 'sdk'))
+  if ($env:LOCALAPPDATA) { $roots += [IO.Path]::Combine($env:LOCALAPPDATA, 'Android', 'Sdk') }
+  foreach ($r in $roots) {
+    if (-not $r) { continue }
+    foreach ($sub in @('platform-tools')) {
+      foreach ($ext in @('.exe', '')) {
+        $p = [IO.Path]::Combine($r, $sub, "$name$ext")
+        if (Test-Path $p) { return $p }
+      }
+    }
+    $bt = [IO.Path]::Combine($r, 'build-tools')
+    if (Test-Path $bt) {
+      $dirs = Get-ChildItem $bt -Directory | Sort-Object { try { [version]($_.Name -replace '-.*$', '') } catch { [version]'0.0' } } -Descending
+      foreach ($d in $dirs) {
+        foreach ($ext in @('.bat', '.exe', '')) {
+          $p = [IO.Path]::Combine($d.FullName, "$name$ext")
+          if (Test-Path $p) { return $p }
+        }
+      }
+    }
+  }
+  return $null
+}
+
+# Text adb call: returns lines, sets $script:AdbRc. A simple function (no param block) so
+# arguments such as -r, -t, -d reach adb as text instead of binding as PowerShell parameters.
+function Adb {
+  $all = @()
+  if ($Serial) { $all += @('-s', $Serial) }
+  $all += $args
+  $out = & $script:AdbExe @all 2>&1 | ForEach-Object { "$_" }
+  $script:AdbRc = $LASTEXITCODE
+  return $out
+}
+
+function AdbShell([string]$cmd) { return Adb shell $cmd }
+
+# Binary adb output straight to a file. PowerShell pipes corrupt binary data, so on Windows
+# Start-Process hands adb the file as its stdout, and elsewhere /bin/sh does the redirect.
+function Save-AdbBinary([string]$adbArgs, [string]$dest) {
+  if ($OnWindows) {
+    $p = Start-Process -FilePath $script:AdbExe -ArgumentList "-s $Serial $adbArgs" `
+      -RedirectStandardOutput $dest -NoNewWindow -Wait -PassThru
+    if ($p.ExitCode -ne 0) { return $false }
+  } else {
+    & /bin/sh -c "'$($script:AdbExe)' -s '$Serial' $adbArgs > '$dest'"
+    if ($LASTEXITCODE -ne 0) { return $false }
+  }
+  return (Test-Path $dest) -and ((Get-Item $dest).Length -gt 0)
+}
+
+function Pull([string]$remote, [string]$local) {
+  Adb pull $remote $local | Out-Null
+  return ($script:AdbRc -eq 0) -and (Test-Path $local)
+}
+
+function Get-InstalledVersion {
+  $d = AdbShell "dumpsys package $Pkg"
+  $vc = ($d | Select-String -Pattern 'versionCode=(\d+)' | Select-Object -First 1)
+  if (-not $vc) { return $null }
+  $vn = ($d | Select-String -Pattern 'versionName=(\S+)' | Select-Object -First 1)
+  $lu = ($d | Select-String -Pattern 'lastUpdateTime=(.+)$' | Select-Object -First 1)
+  return [pscustomobject]@{
+    code = [int]$vc.Matches[0].Groups[1].Value
+    name = $(if ($vn) { $vn.Matches[0].Groups[1].Value } else { '' })
+    updated = $(if ($lu) { $lu.Matches[0].Groups[1].Value.Trim() } else { '' })
+  }
+}
+
+function Get-ApkVersionCode([string]$apkPath) {
+  $aapt = Find-SdkTool 'aapt2'
+  if (-not $aapt) { $aapt = Find-SdkTool 'aapt' }
+  if (-not $aapt) { return $null }
+  $b = & $aapt dump badging $apkPath 2>&1 | ForEach-Object { "$_" }
+  $m = $b | Select-String -Pattern "versionCode='(\d+)'" | Select-Object -First 1
+  if ($m) { return [int]$m.Matches[0].Groups[1].Value }
+  return $null
+}
+
+function Find-LatestFile([string]$dir, [string]$filter) {
+  if (-not (Test-Path $dir)) { return $null }
+  $f = Get-ChildItem -Path $dir -Filter $filter -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if ($f) { return $f.FullName }
+  return $null
+}
+
+function Get-AppPid { return ((AdbShell "pidof $Pkg") -join ' ').Trim() }
+
+function Get-UiDump([string]$name) {
+  AdbShell "uiautomator dump /sdcard/le-e2e-window.xml" | Out-Null
+  $local = [IO.Path]::Combine($RunDir, "$name.xml")
+  if (Pull '/sdcard/le-e2e-window.xml' $local) {
+    AdbShell 'rm -f /sdcard/le-e2e-window.xml' | Out-Null
+    return $local
+  }
+  return $null
+}
+
+function Save-Screenshot([string]$name) {
+  AdbShell "screencap -p /sdcard/le-e2e-shot.png" | Out-Null
+  $local = [IO.Path]::Combine($RunDir, "$name.png")
+  $ok = Pull '/sdcard/le-e2e-shot.png' $local
+  AdbShell 'rm -f /sdcard/le-e2e-shot.png' | Out-Null
+  if ($ok) { return $local }
+  return $null
+}
+
+# ---------------------------------------------------------------- stages
+function Stage0-Preflight {
+  $script:AdbExe = Find-SdkTool 'adb'
+  if (-not $script:AdbExe) { Stop-AtGate 'S0' 'adb found' 'adb not on PATH or in ANDROID_HOME/platform-tools' }
+  $ver = (& $script:AdbExe version 2>&1 | Select-Object -First 1) -join ''
+  $script:Facts.adb = "$ver"
+
+  $lines = & $script:AdbExe devices -l 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match '^\S+\s+(device|unauthorized|offline)\b' }
+  if ($Serial) { $lines = $lines | Where-Object { $_ -match ('^' + [regex]::Escape($Serial) + '\s') } }
+  $unauth = $lines | Where-Object { $_ -match '\sunauthorized\b' }
+  $ready = @($lines | Where-Object { $_ -match '\sdevice\b' -and $_ -match 'model:Pixel' })
+  if (-not $Serial -and $ready.Count -eq 0 -and $unauth) {
+    Stop-AtGate 'S0' 'Pixel connected' 'device is unauthorized: accept the USB debugging prompt on the phone'
+  }
+  if ($ready.Count -eq 0) { Stop-AtGate 'S0' 'Pixel connected' 'no authorized Pixel in adb devices -l' }
+  if ($ready.Count -gt 1) { Stop-AtGate 'S0' 'Pixel connected' "more than one Pixel; pass -Serial ($(($ready | ForEach-Object { ($_ -split '\s+')[0] }) -join ', '))" }
+  $script:Serial = ($ready[0] -split '\s+')[0]
+
+  $model = ((AdbShell 'getprop ro.product.model') -join '').Trim()
+  $sdk = ((AdbShell 'getprop ro.build.version.sdk') -join '').Trim()
+  $rel = ((AdbShell 'getprop ro.build.version.release') -join '').Trim()
+  $fp = ((AdbShell 'getprop ro.build.fingerprint') -join '').Trim()
+  $bat = (AdbShell 'dumpsys battery') | Select-String -Pattern '^\s*level:\s*(\d+)' | Select-Object -First 1
+  $level = $(if ($bat) { [int]$bat.Matches[0].Groups[1].Value } else { -1 })
+  $df = (AdbShell 'df -h /data') | Select-Object -Last 1
+  $script:Facts.serial = $Serial; $script:Facts.model = $model; $script:Facts.android = "$rel (API $sdk)"
+  $script:Facts.fingerprint = $fp; $script:Facts.battery = $level; $script:Facts.data_df = "$df"
+  Add-Result 'S0' 'Pixel connected' 'PASS' "$model, Android $rel (API $sdk), serial $Serial"
+  if ($level -ge 0 -and $level -lt 20) { Add-Result 'S0b' 'Battery' 'WARN' "$level% (below 20%; long model runs may be throttled)" }
+  else { Add-Result 'S0b' 'Battery' 'PASS' "$level%" }
+}
+
+function Stage1-Baseline {
+  $v = Get-InstalledVersion
+  $script:Before = $v
+  if ($v) {
+    $script:Facts.before = "$($v.code) ($($v.name)), updated $($v.updated)"
+    Add-Result 'S1' 'Installed version read' 'PASS' $script:Facts.before
+  } else {
+    $script:Facts.before = 'not installed'
+    Add-Result 'S1' 'Installed version read' 'WARN' 'dev.lattice.edge is not installed on the phone'
+  }
+}
+
+function Stage2-Backup {
+  if (-not $script:Before) { Add-Result 'S2' 'Backup app data' 'SKIP' 'app not installed'; return }
+  if ($SkipBackup) { Add-Result 'S2' 'Backup app data' 'SKIP' '-SkipBackup given'; return }
+  AdbShell "am force-stop $Pkg" | Out-Null
+  $top = AdbShell "run-as $Pkg ls -a ."
+  if (($top -join ' ') -match 'not debuggable|unknown package|run-as:') {
+    Stop-AtGate 'S2' 'Backup app data' "run-as refused ($(($top -join ' ').Trim())); install a debug build or pass -SkipBackup"
+  }
+  Set-Content -Path ([IO.Path]::Combine($RunDir, 'app-dir-listing.txt')) -Value (AdbShell "run-as $Pkg ls -laR databases shared_prefs no_backup files")
+  $topNames = $top | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notin @('.', '..', 'cache', 'code_cache', 'files', 'lib') }
+  $fileNames = (AdbShell "run-as $Pkg ls files") | ForEach-Object { $_.Trim() } |
+    Where-Object { $_ -and $_ -ne 'models' -and $_ -notmatch 'No such file' } | ForEach-Object { "files/$_" }
+  $paths = @($topNames) + @($fileNames)
+  if ($paths.Count -eq 0) { Add-Result 'S2' 'Backup app data' 'WARN' 'app has no data folders yet'; return }
+  $tarPath = [IO.Path]::Combine($RunDir, 'lattice-edge-data.tar')
+  $ok = Save-AdbBinary "exec-out run-as $Pkg tar cf - $($paths -join ' ')" $tarPath
+  $listing = @()
+  if ($ok) { $listing = & tar -tf $tarPath 2>&1 | ForEach-Object { "$_" } }
+  if (-not $ok -or $LASTEXITCODE -ne 0 -or $listing.Count -eq 0) {
+    Stop-AtGate 'S2' 'Backup app data' "tar did not produce a readable archive ($tarPath)"
+  }
+  Set-Content -Path ($tarPath + '.list.txt') -Value $listing
+  $script:BackupDbs = @($listing | Where-Object { $_ -match '^databases/[^/]+\.db$' })
+  Add-Result 'S2' 'Backup app data' 'PASS' "$($listing.Count) entries, $([math]::Round((Get-Item $tarPath).Length / 1MB, 1)) MB, dbs: $($script:BackupDbs -join ', ')"
+  if ($BackupModels) {
+    $mTar = [IO.Path]::Combine($RunDir, 'lattice-edge-models.tar')
+    $mOk = Save-AdbBinary "exec-out run-as $Pkg tar cf - files/models" $mTar
+    if ($mOk) { Add-Result 'S2m' 'Backup models' 'PASS' "$([math]::Round((Get-Item $mTar).Length / 1MB)) MB" }
+    else { Stop-AtGate 'S2m' 'Backup models' 'models tar empty or missing' }
+  }
+}
+
+function Stage3-GetApk {
+  switch ($Source) {
+    'Installed' { Add-Result 'S3' 'Get APK' 'SKIP' 'testing the build already on the phone'; return }
+    'Apk' {
+      if (-not $Apk -or -not (Test-Path $Apk)) { Stop-AtGate 'S3' 'Get APK' "-Apk path missing or not found: '$Apk'" }
+      $script:AppApk = (Resolve-Path $Apk).Path
+      if ($TestApk) { $script:TestApkPath = (Resolve-Path $TestApk).Path }
+      Add-Result 'S3' 'Get APK' 'PASS' $script:AppApk
+    }
+    'Ci' {
+      if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Stop-AtGate 'S3' 'Get APK' 'gh CLI not found; install it or use -Source Build' }
+      $json = & gh run list -R $Repo --workflow android --branch main --status success --limit 1 --json databaseId,headSha,createdAt 2>&1 | ForEach-Object { "$_" }
+      if ($LASTEXITCODE -ne 0) { Stop-AtGate 'S3' 'Get APK' "gh run list failed: $($json -join ' ') (try: gh auth login)" }
+      $run = ($json -join "`n") | ConvertFrom-Json | Select-Object -First 1
+      if (-not $run) { Stop-AtGate 'S3' 'Get APK' 'no successful android run on main' }
+      $dl = [IO.Path]::Combine($RunDir, 'apk')
+      $o = & gh run download $run.databaseId -R $Repo -n lattice-edge-debug-apk -D $dl 2>&1 | ForEach-Object { "$_" }
+      $script:AppApk = Find-LatestFile $dl '*.apk'
+      if (-not $script:AppApk) { Stop-AtGate 'S3' 'Get APK' "download failed: $($o -join ' ')" }
+      $script:Facts.ci_run = "$($run.databaseId) @ $($run.headSha.Substring(0, 7)) ($($run.createdAt))"
+      Add-Result 'S3' 'Get APK' 'PASS' "CI run $($script:Facts.ci_run)"
+      if ($TestApk) { $script:TestApkPath = (Resolve-Path $TestApk).Path }
+    }
+    'Build' {
+      $gw = $(if ($OnWindows) { [IO.Path]::Combine($RepoRoot, 'gradlew.bat') } else { [IO.Path]::Combine($RepoRoot, 'gradlew') })
+      $gLog = [IO.Path]::Combine($RunDir, 'gradle.log')
+      Push-Location $RepoRoot
+      try {
+        Write-Log 'Gradle: :core:test testDebugUnitTest (host unit tests)'
+        & $gw --no-daemon :core:test testDebugUnitTest *>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $gLog | Out-Null
+        if ($LASTEXITCODE -eq 0) { Add-Result 'S3u' 'Host unit tests' 'PASS' ':core:test testDebugUnitTest' }
+        else { Add-Result 'S3u' 'Host unit tests' 'FAIL' "see gradle.log and $RepoRoot\core\build\reports\tests" }
+        Write-Log 'Gradle: assembleDebug assembleDebugAndroidTest'
+        & $gw --no-daemon assembleDebug assembleDebugAndroidTest *>&1 | ForEach-Object { "$_" } | Add-Content -Path $gLog
+        $rc = $LASTEXITCODE
+      } finally { Pop-Location }
+      if ($rc -ne 0) { Stop-AtGate 'S3' 'Get APK' 'assembleDebug failed; see gradle.log' }
+      $script:AppApk = Find-LatestFile ([IO.Path]::Combine($RepoRoot, 'app', 'build', 'outputs', 'apk', 'debug')) '*.apk'
+      $script:TestApkPath = Find-LatestFile ([IO.Path]::Combine($RepoRoot, 'app', 'build', 'outputs', 'apk', 'androidTest', 'debug')) '*.apk'
+      $sha = ((& git -C $RepoRoot rev-parse --short HEAD 2>&1) -join '').Trim()
+      $script:Facts.build_commit = $sha
+      Add-Result 'S3' 'Get APK' 'PASS' "local build at $sha"
+    }
+  }
+}
+
+function Stage4-Verify {
+  if ($Source -eq 'Installed') { Add-Result 'S4' 'Signer and version' 'SKIP' 'no new APK'; return }
+  $apksigner = Find-SdkTool 'apksigner'
+  if (-not $apksigner) { Stop-AtGate 'S4' 'Signer matches BLD key' 'apksigner not found in Android SDK build-tools' }
+  $certs = & $apksigner verify --print-certs $script:AppApk 2>&1 | ForEach-Object { "$_" }
+  $m = $certs | Select-String -Pattern 'certificate SHA-256 digest:\s*([0-9a-fA-F]+)' | Select-Object -First 1
+  if (-not $m) { Stop-AtGate 'S4' 'Signer matches BLD key' "apksigner gave no digest: $($certs -join ' ')" }
+  $digest = $m.Matches[0].Groups[1].Value.ToLower()
+  $script:Facts.cert = $digest
+  $match = $(if ($ExpectedCertDigest) { $digest -eq $ExpectedCertDigest.ToLower() } else { $digest.StartsWith($CertPrefix) -and $digest.EndsWith($CertSuffix) })
+  if (-not $match) { Stop-AtGate 'S4' 'Signer matches BLD key' "digest $digest is not the BLD PC debug key; install would fail (docs/build-signing.md)" }
+  Add-Result 'S4' 'Signer matches BLD key' 'PASS' "$($digest.Substring(0, 8))...$($digest.Substring($digest.Length - 6))"
+
+  $newCode = Get-ApkVersionCode $script:AppApk
+  $script:Facts.new_version = $newCode
+  if ($null -eq $newCode) { Add-Result 'S4v' 'No downgrade' 'WARN' 'aapt2 not found; versionCode not compared' }
+  elseif ($script:Before -and $newCode -lt $script:Before.code) {
+    Stop-AtGate 'S4v' 'No downgrade' "APK versionCode $newCode is lower than the phone's $($script:Before.code); pick a newer build"
+  } else { Add-Result 'S4v' 'No downgrade' 'PASS' "APK $newCode vs phone $(if ($script:Before) { $script:Before.code } else { 'none' })" }
+}
+
+function Stage5-Install {
+  if ($Source -eq 'Installed') { Add-Result 'S5' 'Install over' 'SKIP' 'no new APK'; return }
+  $o = Adb install -r $script:AppApk
+  $txt = $o -join ' '
+  if ($txt -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
+    Stop-AtGate 'S5' 'Install over' 'UPDATE_INCOMPATIBLE: signed with another key. The one-time uninstall + restore is docs/device-update.md step 6 and needs Chi''s yes; this script never uninstalls.'
+  }
+  if ($txt -notmatch 'Success') { Stop-AtGate 'S5' 'Install over' $txt.Trim() }
+  $after = Get-InstalledVersion
+  $script:Facts.after = "$($after.code) ($($after.name))"
+  Add-Result 'S5' 'Install over' 'PASS' "now $($script:Facts.after)"
+  if ($script:BackupDbs) {
+    $dbNow = (AdbShell "run-as $Pkg ls databases") | ForEach-Object { 'databases/' + $_.Trim() }
+    $missing = @($script:BackupDbs | Where-Object { $_ -notin $dbNow })
+    if ($missing.Count -gt 0) { Add-Result 'S5d' 'Data kept after install' 'FAIL' "missing: $($missing -join ', '); restore from the backup in this run folder" }
+    else { Add-Result 'S5d' 'Data kept after install' 'PASS' ($script:BackupDbs -join ', ') }
+  }
+}
+
+function Stage6-Instrumented {
+  if (-not $script:TestApkPath) {
+    Add-Result 'S6' 'Instrumented tests (androidTest)' 'SKIP' 'no test APK (CI does not publish one; use -Source Build or -TestApk)'
+    return
+  }
+  # Not connectedDebugAndroidTest: that Gradle task uninstalls the app after the run, which wipes its data.
+  $o = Adb install -r -t $script:TestApkPath
+  if (($o -join ' ') -notmatch 'Success') { Add-Result 'S6' 'Instrumented tests (androidTest)' 'FAIL' "test APK install: $($o -join ' ')"; return }
+  $out = AdbShell "am instrument -w -r $TestPackage/androidx.test.runner.AndroidJUnitRunner"
+  Set-Content -Path ([IO.Path]::Combine($RunDir, 'instrumented.txt')) -Value $out
+  $txt = $out -join "`n"
+  $ok = [regex]::Match($txt, 'OK \((\d+) tests?\)')
+  if ($ok.Success) { Add-Result 'S6' 'Instrumented tests (androidTest)' 'PASS' "$($ok.Groups[1].Value) tests" }
+  else {
+    $sum = [regex]::Match($txt, 'Tests run: (\d+),\s+Failures: (\d+)')
+    $d = $(if ($sum.Success) { "run $($sum.Groups[1].Value), failed $($sum.Groups[2].Value)" } else { 'no result line' })
+    Add-Result 'S6' 'Instrumented tests (androidTest)' 'FAIL' "$d; see instrumented.txt"
+  }
+}
+
+function Stage7-Launch {
+  if (-not (Get-InstalledVersion)) { Add-Result 'S7' 'Launch smoke' 'FAIL' 'app not installed'; return }
+  AdbShell "am force-stop $Pkg" | Out-Null
+  Adb logcat -c | Out-Null
+  $o = AdbShell "am start -W -n $MainActivity"
+  $txt = $o -join ' '
+  $tt = [regex]::Match($txt, 'TotalTime:\s*(\d+)')
+  if ($txt -match 'Error:|Exception') { Add-Result 'S7' 'Cold start' 'FAIL' $txt.Trim(); return }
+  Add-Result 'S7' 'Cold start' 'PASS' $(if ($tt.Success) { "TotalTime $($tt.Groups[1].Value) ms" } else { 'started' })
+  $pid1 = Get-AppPid
+  Start-Sleep -Seconds $LaunchWaitSec
+  $pid2 = Get-AppPid
+  if (-not $pid2) { Add-Result 'S7p' 'Process alive' 'FAIL' "no pid after $LaunchWaitSec s (first pid '$pid1')" }
+  elseif ($pid1 -and $pid1 -ne $pid2) { Add-Result 'S7p' 'Process alive' 'FAIL' "pid changed $pid1 -> $pid2 (restarted)" }
+  else { Add-Result 'S7p' 'Process alive' 'PASS' "pid $pid2 stable for $LaunchWaitSec s" }
+  $shot = Save-Screenshot 'launch'
+  $dump = Get-UiDump 'launch-ui'
+  if ($dump -and ((Get-Content $dump -Raw) -match "package=`"$Pkg`"")) {
+    Add-Result 'S7u' 'App window on screen' 'PASS' 'launch.png, launch-ui.xml'
+  } else { Add-Result 'S7u' 'App window on screen' 'FAIL' 'UI dump has no dev.lattice.edge node (screen locked?); see launch.png' }
+  Set-Content -Path ([IO.Path]::Combine($RunDir, 'meminfo.txt')) -Value (AdbShell "dumpsys meminfo $Pkg")
+}
+
+function Stage8-Keyboard {
+  $all = (AdbShell 'ime list -a -s') | ForEach-Object { $_.Trim() }
+  if ($all -notcontains $ImeId) { Add-Result 'S8' 'Keyboard registered' 'FAIL' "$ImeId not in ime list -a"; return }
+  Add-Result 'S8' 'Keyboard registered' 'PASS' $ImeId
+  $enabled = (AdbShell 'ime list -s') | ForEach-Object { $_.Trim() }
+  $isEnabled = $enabled -contains $ImeId
+  if ($isEnabled) { Add-Result 'S8e' 'Keyboard enabled' 'PASS' '' }
+  else { Add-Result 'S8e' 'Keyboard enabled' 'WARN' 'off: Settings > System > Keyboard > On-screen keyboard > Lattice Edge' }
+  if (-not $SwitchIme) { Add-Result 'S8k' 'Keyboard opens on a field (K1 auto part)' 'SKIP' 'pass -SwitchIme to let the script switch keyboards and switch back'; return }
+
+  $prev = ((AdbShell 'settings get secure default_input_method') -join '').Trim()
+  $weEnabled = $false
+  try {
+    if (-not $isEnabled) { AdbShell "ime enable $ImeId" | Out-Null; $weEnabled = $true }
+    AdbShell "ime set $ImeId" | Out-Null
+    Adb logcat -c | Out-Null
+    AdbShell "am start -n $MainActivity" | Out-Null
+    Start-Sleep -Seconds 3
+    $dump = Get-UiDump 'ime-field-ui'
+    $field = $null
+    if ($dump) {
+      [xml]$x = Get-Content $dump -Raw
+      $field = $x.SelectNodes('//node[@class="android.widget.EditText"]') | Select-Object -First 1
+    }
+    if (-not $field) { Add-Result 'S8k' 'Keyboard opens on a field (K1 auto part)' 'FAIL' 'no text field found on the app''s first screen'; return }
+    $b = [regex]::Match($field.bounds, '\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
+    $cx = [int](([int]$b.Groups[1].Value + [int]$b.Groups[3].Value) / 2)
+    $cy = [int](([int]$b.Groups[2].Value + [int]$b.Groups[4].Value) / 2)
+    AdbShell "input tap $cx $cy" | Out-Null
+    Start-Sleep -Seconds 3
+    $im = AdbShell 'dumpsys input_method'
+    Set-Content -Path ([IO.Path]::Combine($RunDir, 'input_method.txt')) -Value $im
+    $shown = ($im -join "`n") -match 'mInputShown=true|mIsInputViewShown=true'
+    $ours = ($im -join "`n") -match [regex]::Escape("mCurMethodId=$ImeId")
+    Save-Screenshot 'keyboard' | Out-Null
+    $crash = (Adb logcat -d -b crash) | Select-String -SimpleMatch $Pkg
+    if ($shown -and $ours -and -not $crash) { Add-Result 'S8k' 'Keyboard opens on a field (K1 auto part)' 'PASS' 'keyboard.png' }
+    else { Add-Result 'S8k' 'Keyboard opens on a field (K1 auto part)' 'FAIL' "shown=$shown ours=$ours crash=$([bool]$crash); see keyboard.png, input_method.txt" }
+  } finally {
+    if ($prev -and $prev -ne 'null') { AdbShell "ime set $prev" | Out-Null }
+    if ($weEnabled) { AdbShell "ime disable $ImeId" | Out-Null }
+    Write-Log "Keyboard restored to $prev"
+  }
+}
+
+function Stage9-Logs {
+  $main = [IO.Path]::Combine($RunDir, 'logcat.txt')
+  $crash = [IO.Path]::Combine($RunDir, 'logcat-crash.txt')
+  Set-Content -Path $main -Value (Adb logcat -d -v threadtime)
+  Set-Content -Path $crash -Value (Adb logcat -d -b crash -v threadtime)
+  $hits = @()
+  $hits += Select-String -Path $main, $crash -Pattern 'FATAL EXCEPTION' -Context 0, 3 |
+    Where-Object { ($_.Context.PostContext -join ' ') -match [regex]::Escape($Pkg) }
+  $hits += Select-String -Path $main, $crash -Pattern "ANR in $([regex]::Escape($Pkg))"
+  $hits += Select-String -Path $main, $crash -Pattern 'Fatal signal \d+' | Where-Object { $_.Line -match [regex]::Escape($Pkg) }
+  if ($hits.Count -gt 0) {
+    Set-Content -Path ([IO.Path]::Combine($RunDir, 'crash-lines.txt')) -Value ($hits | ForEach-Object { $_.ToString() })
+    Add-Result 'S9' 'No crash/ANR in logcat' 'FAIL' "$($hits.Count) hit(s); see crash-lines.txt"
+  } else { Add-Result 'S9' 'No crash/ANR in logcat' 'PASS' 'logcat.txt, logcat-crash.txt' }
+}
+
+# Manual cases: docs/KEYBOARD_SPEC.md section 8.2 plus the model smoke from docs/device-update.md step 7.
+$ManualCases = @(
+  @('M1', 'Model loads', 'Settings: pick a runtime, load the model. Pass: engine state Ready.'),
+  @('M2', 'Chat reply', 'Send one short prompt in Chat. Pass: a reply appears; pid unchanged; no stray tokens.'),
+  @('K1', 'Enable', 'Focus a Messages field with Lattice Edge as keyboard. Pass: QWERTY + pills, no crash.'),
+  @('K2', 'Password fail-closed', 'Type ZQXJ7 in a Wi-Fi password, a WebView password, a numberPassword field. Pass: plain QWERTY only, no mode strip, ZQXJ7 absent from logcat and app files.'),
+  @('K3', 'Incognito flag', 'Same as K2 in the Chrome Incognito address bar.'),
+  @('K4', 'Tighten local', 'Airplane mode, type a paragraph, tap Tighten. Pass: diff, on-device badge, field unchanged until Apply, Undo restores.'),
+  @('K5', 'Cancel leaves field', 'Run Polish, tap X. Pass: field unchanged.'),
+  @('K6', 'Stale guard', 'Run, edit the field before Apply. Pass: Apply refused with the stale message.'),
+  @('K7', 'Cloud gate', 'Online, no cloud rules, Remote model picked. Run Polish. Pass: no request to Open WebUI; with a rule, cloud glyph shown first.'),
+  @('K8', 'Library', 'Create, pin, search by tag, run a prompt; kill app, reopen. Pass: card present, use count +1.'),
+  @('K9', 'Macro preview', 'Toggle AUDIT then DECONSTRUCT, then reverse. Pass: same preview text and hash.'),
+  @('K10', 'BUFFER_ONLY', 'Run with BUFFER_ONLY. Pass: no Apply, buffer chip shown, clipboard unchanged.'),
+  @('K11', 'Fallback badge', 'Force a Nano error. Pass: badge says fallback from Gemini Nano.'),
+  @('K12', 'Theme', 'Dark then light. Pass: keyboard colours match design tokens.'),
+  @('K13', 'Drawer', 'Pull the drag pill up in Messages, cycle all six views. Pass: the field is never covered.'),
+  @('K14', 'Scope rule', 'Per the 2026-12-08 decision: no selection, tap Tighten. Pass: the whole message is the diff source (Tone/Translate: current sentence).'),
+  @('K15', 'Tone/Length determinism', 'Same dial picks twice. Pass: same prompt hash.'),
+  @('K16', 'Translate gate', 'View 5: run. Pass: no Apply in view 5; Preview Diff opens the diff deck, only its Apply writes.'),
+  @('K17', 'Import default-deny', 'Import YAML with allowCloud: true. Pass: imported prompt has allowCloud false.'),
+  @('K18', 'Per-package view', 'View 2 in Messages, switch to Gmail and back. Pass: Messages reopens view 2; password field still plain.')
+)
+
+function Stage10-Manual {
+  foreach ($c in $ManualCases) {
+    if (-not $Interactive) { Add-Result $c[0] $c[1] 'MANUAL' $c[2]; continue }
+    Write-Host ''
+    Write-Host ("{0} {1}: {2}" -f $c[0], $c[1], $c[2]) -ForegroundColor Cyan
+    $a = (Read-Host '  p = pass, f = fail, s = skip (Enter = skip)').Trim().ToLower()
+    $st = switch ($a) { 'p' { 'PASS' } 'f' { 'FAIL' } default { 'SKIP' } }
+    $note = ''
+    if ($st -eq 'FAIL') { $note = Read-Host '  What did you see?' }
+    Add-Result $c[0] $c[1] $st $note
+  }
+}
+
+function Write-Report {
+  $fail = @($script:Results | Where-Object { $_.status -eq 'FAIL' }).Count
+  $pass = @($script:Results | Where-Object { $_.status -eq 'PASS' }).Count
+  $verdict = $(if ($script:Stopped) { 'STOPPED AT GATE' } elseif ($fail -gt 0) { 'FAIL' } else { 'PASS' })
+  $script:Facts.verdict = $verdict
+  $md = New-Object System.Collections.Generic.List[string]
+  $md.Add("# Lattice Edge Pixel E2E: $verdict")
+  $md.Add('')
+  $md.Add("Run $RunId. $pass passed, $fail failed. Procedure: docs/E2E_PIXEL.md.")
+  $md.Add('')
+  $md.Add('| Fact | Value |'); $md.Add('|---|---|')
+  foreach ($k in $script:Facts.Keys) { $md.Add("| $k | $(([string]$script:Facts[$k]) -replace '\|', '/') |") }
+  $md.Add('')
+  $md.Add('| Id | Check | Result | Detail |'); $md.Add('|---|---|---|---|')
+  foreach ($r in $script:Results) { $md.Add("| $($r.id) | $($r.name) | $($r.status) | $(($r.detail -replace '\|', '/') -replace "`r?`n", ' ') |") }
+  $md.Add('')
+  $md.Add('For each FAIL: open one GitHub issue with what was done, what was seen, what was expected, and the files from this folder (docs/device-update.md step 8).')
+  Set-Content -Path ([IO.Path]::Combine($RunDir, 'report.md')) -Value $md -Encoding UTF8
+  ([pscustomobject]@{ facts = $script:Facts; results = $script:Results }) | ConvertTo-Json -Depth 5 |
+    Set-Content -Path ([IO.Path]::Combine($RunDir, 'results.json')) -Encoding UTF8
+  Write-Host ''
+  Write-Host "Verdict: $verdict ($pass passed, $fail failed). Report: $([IO.Path]::Combine($RunDir, 'report.md'))" -ForegroundColor $(if ($verdict -eq 'PASS') { 'Green' } else { 'Red' })
+}
+
+# ---------------------------------------------------------------- main
+Write-Log "Lattice Edge Pixel E2E, run folder $RunDir"
+try {
+  Stage0-Preflight
+  Stage1-Baseline
+  Stage2-Backup
+  Stage3-GetApk
+  Stage4-Verify
+  Stage5-Install
+  Stage6-Instrumented
+  Stage7-Launch
+  Stage8-Keyboard
+  Stage9-Logs
+  Stage10-Manual
+} catch {
+  if ("$_" -ne 'gate') { Add-Result 'ERR' 'Script error' 'FAIL' "$_ at line $($_.InvocationInfo.ScriptLineNumber)" }
+} finally {
+  Write-Report
+}
+if ($script:Stopped) { exit 2 }
+if (@($script:Results | Where-Object { $_.status -eq 'FAIL' }).Count -gt 0) { exit 1 }
+exit 0
