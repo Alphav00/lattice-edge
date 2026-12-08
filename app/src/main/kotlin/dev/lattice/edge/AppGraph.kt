@@ -74,7 +74,8 @@ class AppGraph(app: Application) {
         LiteRtModels.resolveOrLegacy(runCatching { settings.snapshot().litertlmModelPath }.getOrDefault(""), modelsDir)
 
     val nano = NanoEngine(optionsProvider = { genOptionsCached })
-    val gemma = GemmaEngine(
+    // Explicit types: the beforeLoad lambdas read [coordinator], which is built from gemma and gguf.
+    val gemma: GemmaEngine = GemmaEngine(
         GemmaEngine.Runtime(
             modelFile = { activeLitertlmFile() },
             cacheDir = app.cacheDir.absolutePath,
@@ -85,12 +86,12 @@ class AppGraph(app: Application) {
         toolRunner,
         optionsProvider = { genOptionsCached },
     )
-    val gguf = GgufEngine(
+    val gguf: GgufEngine = GgufEngine(
         app, settings,
         optionsProvider = { genOptionsCached },
         beforeLoad = { coordinator.prepareFor(EngineId.GGUF) },
     )
-    val coordinator = EngineCoordinator(gemma, gguf)
+    val coordinator: EngineCoordinator = EngineCoordinator(gemma, gguf)
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
         toolRunner = toolRunner,

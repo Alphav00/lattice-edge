@@ -148,7 +148,8 @@ fun StatusScreen(graph: AppGraph) {
         litertlmFile = if (f.isFile) f.name else null
     }
 
-    LaunchedEffect(refresh) {
+    // The active .litertlm path changes which file GEMMA checks, so it re-runs this too (#113).
+    LaunchedEffect(refresh, settings?.litertlmModelPath) {
         engines = mapOf(
             EngineId.NANO to graph.nano.available(),
             EngineId.GEMMA to graph.gemma.available(),

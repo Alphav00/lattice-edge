@@ -33,11 +33,9 @@ class ModelImporter(
      */
     fun import(uri: Uri) {
         scope.launch(Dispatchers.IO) {
-            val name = LiteRtModels.sanitizeName(resolveDisplayName(uri))
-            if (name == null) {
-                _status.value = "Import failed: file name must end with .litertlm"
-                return@launch
-            }
+            // Some providers give no display name or one without .litertlm; the header check below
+            // still rejects a file that is not a .litertlm model.
+            val name = LiteRtModels.sanitizeName(resolveDisplayName(uri)) ?: FALLBACK_LITERTLM_NAME
             val target = File(ctx.filesDir, "models/$name")
             target.parentFile?.mkdirs()
             val part = File(target.parentFile, "$name.import")
@@ -108,4 +106,9 @@ class ModelImporter(
             if (c.moveToFirst()) c.getString(0) else null
         }
     }.getOrNull()
+
+    private companion object {
+        /** Import name when the picker gives no usable .litertlm display name. */
+        const val FALLBACK_LITERTLM_NAME = "imported.litertlm"
+    }
 }

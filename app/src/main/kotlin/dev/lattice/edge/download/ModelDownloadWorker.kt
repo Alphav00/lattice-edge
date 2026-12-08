@@ -102,6 +102,11 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         if (target.exists() && !target.delete()) return Result.failure(workDataOf(KEY_ERROR to "Could not replace old model"))
         if (!part.renameTo(target)) return Result.failure(workDataOf(KEY_ERROR to "Could not move model into place"))
         graph.settings.setLitertlmModelPath(target.absolutePath)
+        // A download interrupted before #113 left models/gemma.litertlm.part; a download under
+        // another name never resumes it, so drop it. The legacy gemma.litertlm itself is kept.
+        if (name != LiteRtModels.LEGACY_NAME) {
+            runCatching { File(graph.modelsDir, LiteRtModels.LEGACY_NAME + ".part").delete() }
+        }
         return Result.success(workDataOf(KEY_DONE to target.length(), KEY_TOTAL to target.length()))
     }
 

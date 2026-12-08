@@ -113,7 +113,10 @@ class Router(
         val needsTools = req.toolsEnabled && ToolIntent.matches(lastUser)
         val tokens = estimateTokens(req.history)
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
-        val local = localChain(needsTools, tokens, preferredLocal)
+        // Gemma goes first for tools only when the active .litertlm file takes them (#113);
+        // otherwise the request follows the normal on-device order.
+        val gemmaForTools = needsTools && gemmaSupportsTools()
+        val local = localChain(gemmaForTools, tokens, preferredLocal)
         val online = network.isOnline()
 
         suspend fun owuiHealthy() = online && (engines[EngineId.OWUI]?.available() == true)
@@ -134,7 +137,11 @@ class Router(
             }
             else -> RouteDecision(
                 local + EngineId.OWUI,
-                if (needsTools) "tools needed: Gemma" else "short plain chat: on-device",
+                when {
+                    gemmaForTools -> "tools needed: Gemma"
+                    needsTools -> "tools needed, but the active LiteRT-LM model takes none: on-device"
+                    else -> "short plain chat: on-device"
+                },
                 needsTools,
             )
         }
@@ -275,13 +282,13 @@ class Router(
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
 
-    private suspend fun localChain(needsTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
+    private suspend fun localChain(gemmaForTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
         val nanoOk = engines[EngineId.NANO]?.available() == true
         val gemmaOk = engines[EngineId.GEMMA]?.available() == true
         val ggufOk = engines[EngineId.GGUF]?.available() == true
         val base = when {
             preferred != null -> listOf(preferred) + listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF).filter { it != preferred }
-            needsTools -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
+            gemmaForTools -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
             tokens <= config.nanoTokenLimit -> listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF)
             else -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
         }
