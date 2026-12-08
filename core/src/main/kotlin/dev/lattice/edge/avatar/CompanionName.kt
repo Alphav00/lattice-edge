@@ -19,21 +19,29 @@ object CompanionName {
     fun normalize(raw: String?): String {
         if (raw == null) return DEFAULT
         val cleaned = buildString {
-            for (c in raw) {
+            for ((i, c) in raw.withIndex()) {
                 when {
                     c.isWhitespace() -> append(' ')
                     // Zero-width joiners hold emoji sequences and some scripts together: keep them.
                     c == '\u200C' || c == '\u200D' -> append(c)
+                    // Half a surrogate pair (e.g. from a cut paste) draws as a box: drop it.
+                    c.isHighSurrogate() -> if (i + 1 < raw.length && raw[i + 1].isLowSurrogate()) append(c)
+                    c.isLowSurrogate() -> if (i > 0 && raw[i - 1].isHighSurrogate()) append(c)
                     Character.getType(c).let { it == Character.CONTROL.toInt() || it == Character.FORMAT.toInt() } -> Unit
                     else -> append(c)
                 }
             }
         }.replace(Regex(" +"), " ").trim()
+        var name = cleaned
+        if (name.length > MAX_LENGTH) {
+            var end = MAX_LENGTH
+            if (Character.isHighSurrogate(name[end - 1])) end--
+            name = name.substring(0, end)
+        }
+        // A cut can leave a dangling joiner or space at the end.
+        name = name.trimEnd { it == ' ' || it == '\u200C' || it == '\u200D' }
         // Joiners alone draw nothing: a name needs at least one visible character.
-        if (cleaned.all { it == ' ' || it == '\u200C' || it == '\u200D' }) return DEFAULT
-        if (cleaned.length <= MAX_LENGTH) return cleaned
-        var end = MAX_LENGTH
-        if (Character.isHighSurrogate(cleaned[end - 1])) end--
-        return cleaned.substring(0, end).trimEnd()
+        if (name.all { it == ' ' || it == '\u200C' || it == '\u200D' }) return DEFAULT
+        return name
     }
 }

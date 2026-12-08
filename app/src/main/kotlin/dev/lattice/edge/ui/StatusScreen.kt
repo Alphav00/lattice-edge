@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -293,6 +294,8 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
 private fun CompanionNameRow(name: String, onName: (String) -> Unit) {
     var draft by remember(name) { mutableStateOf(name) }
     val changed = CompanionName.normalize(draft) != name
+    val focus = LocalFocusManager.current
+    val save = { if (changed) onName(draft); focus.clearFocus() }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = draft,
@@ -302,11 +305,11 @@ private fun CompanionNameRow(name: String, onName: (String) -> Unit) {
             label = { Text("Name your companion") },
             placeholder = { Text(CompanionName.DEFAULT) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (changed) onName(draft) }),
+            keyboardActions = KeyboardActions(onDone = { save() }),
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        PillButton("Save", { onName(draft) }, enabled = changed)
+        PillButton("Save", save, enabled = changed)
     }
 }
 
@@ -320,7 +323,8 @@ private fun BubbleSizeRow(sizeDp: Int, onSize: (Int) -> Unit) {
         Slider(
             value = value,
             onValueChange = { value = it },
-            onValueChangeFinished = { if (shown != sizeDp) onSize(shown) },
+            // Read the state here, not [shown]: a tap can finish before the next recomposition.
+            onValueChangeFinished = { val d = EdgeDock.bubbleDp(value.roundToInt()); if (d != sizeDp) onSize(d) },
             valueRange = EdgeDock.MIN_BUBBLE_DP.toFloat()..EdgeDock.MAX_BUBBLE_DP.toFloat(),
             steps = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / EdgeDock.BUBBLE_STEP_DP - 1,
         )

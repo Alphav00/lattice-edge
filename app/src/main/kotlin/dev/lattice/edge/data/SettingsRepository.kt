@@ -160,10 +160,10 @@ class SettingsRepository(private val ctx: Context) {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
         it[K.avatarY] = if (y.isNaN()) 0.38f else y.coerceIn(0f, 1f)
     }
-    /** Stores the normalized name; blank input clears it, so the default name comes back. */
+    /** Stores the normalized name; anything that cleans down to the default (blank, too) clears the key. */
     suspend fun setCompanionName(v: String) = ctx.settingsStore.edit {
         val name = CompanionName.normalize(v)
-        if (v.isBlank()) it.remove(K.companionName) else it[K.companionName] = name
+        if (name == CompanionName.DEFAULT) it.remove(K.companionName) else it[K.companionName] = name
     }
     suspend fun setAvatarSizeDp(v: Int) = ctx.settingsStore.edit { it[K.avatarSize] = EdgeDock.bubbleDp(v) }
     suspend fun setGenDefaults(v: GenerationOptions) = ctx.settingsStore.edit { it[K.genDefaults] = v.clamped().encode() }

@@ -30,6 +30,13 @@ class CompanionNameTest {
         assertEquals("Ada $coder", CompanionName.normalize("Ada $coder"))
     }
 
+    @Test fun lone_surrogates_and_dangling_joiners_are_dropped() {
+        assertEquals("Ab", CompanionName.normalize("A\uD83Db"))
+        assertEquals("Ab", CompanionName.normalize("A\uDE00b"))
+        // The cut lands right after a joiner: it goes too.
+        assertEquals("A".repeat(23), CompanionName.normalize("A".repeat(23) + "\u200D\uD83D\uDCBB"))
+    }
+
     @Test fun ordinary_names_are_kept_as_typed() {
         for (n in listOf("Val", "Clippy", "Zoë", "ヴァル", "R2 😀")) assertEquals(n, CompanionName.normalize(n))
     }
