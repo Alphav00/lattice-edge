@@ -4,6 +4,7 @@ import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -57,6 +58,28 @@ class ChatterboxBadBaseUrlTest {
             val c = ChatterboxClient(configProvider = { ChatterboxConfig(baseUrl = base) }, client = http)
             assertEquals(ChatterboxOnline, c.health())
             assertEquals("/tts/health", server.takeRequest().url.encodedPath)
+        }
+    }
+
+    @Test fun a_speech_path_with_a_query_string_reaches_the_server_unencoded() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse.Builder().code(200).addHeader("Content-Type", "audio/wav")
+                    .body(Buffer().write(WavTest.simpleWav())).build(),
+            )
+            val http = OkHttpClient.Builder().addInterceptor { chain ->
+                val req = chain.request()
+                chain.proceed(req.newBuilder().url(req.url.newBuilder().scheme("http").build()).build())
+            }.build()
+            val base = server.url("/").toString().trimEnd('/').replace("http://", "https://")
+            val c = ChatterboxClient(
+                configProvider = { ChatterboxConfig(baseUrl = base, speechPath = "/v1/audio/speech?stream=false") },
+                client = http,
+            )
+            assertTrue(c.synthesize("Hi.", "") is ChatterboxAudio)
+            // The query must stay a query, not be encoded into the path as %3F.
+            assertEquals("/v1/audio/speech?stream=false", server.takeRequest().target)
         }
     }
 }

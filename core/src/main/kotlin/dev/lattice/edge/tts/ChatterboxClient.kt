@@ -247,9 +247,8 @@ class ChatterboxClient(
     }
 
     private fun request(cfg: ChatterboxConfig, path: String): Request.Builder {
-        // Built from the parsed URL, which gate() has checked, so this cannot throw.
-        val url = cfg.baseUrl.toHttpUrlOrNull()!!.newBuilder().addPathSegments(path.trimStart('/')).build()
-        val b = Request.Builder().url(url)
+        val p = if (path.startsWith("/")) path else "/$path"
+        val b = Request.Builder().url(cfg.baseUrl.trimEnd('/') + p)
         if (cfg.cfClientId.isNotBlank() && cfg.cfClientSecret.isNotBlank()) {
             CfAccess.applyHeaders(b, cfg.cfClientId, cfg.cfClientSecret)
         }
