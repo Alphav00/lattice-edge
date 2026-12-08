@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -137,12 +136,13 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
         Macro.entries.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { m ->
-                    val on = m in state.macros
-                    val (code, label) = m.gridMeta()
-                    Box(Modifier.weight(1f).padding(2.dp).clip(MaterialTheme.shapes.medium).background(if (on) cs.primary else cs.surfaceContainer)
-                        .clickable { state.macros = PromptBuilder.toggle(state.macros, m) }.padding(8.dp), contentAlignment = Alignment.Center) {
-                        Text("$code $label", color = if (on) cs.onPrimary else cs.onSurface, fontSize = 11.sp)
-                    }
+                    MacroButton(
+                        macro = m,
+                        active = state.macros,
+                        onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
+                        modifier = Modifier.weight(1f).padding(2.dp),
+                        compact = true,
+                    )
                 }
             }
         }
