@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -89,7 +90,7 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
 
             if (state.drawerOpen) {
                 val screenHeightDp = LocalConfiguration.current.screenHeightDp
-                Box(Modifier.fillMaxWidth().heightIn(max = DrawerMetrics.maxHeightDp(screenHeightDp).dp)) { Drawer(state, actions.drawer()) }
+                Box(Modifier.fillMaxWidth().heightIn(max = DrawerMetrics.maxHeightDp(screenHeightDp, undoShown = state.undo != null, messageShown = state.message != null).dp)) { Drawer(state, actions.drawer()) }
             }
 
             state.message?.let {
@@ -108,7 +109,24 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
             }
 
             RefineHud(state, actions)
-            MacroPadGrid(state, actions)
+            if (state.drawerOpen) {
+                // The pad's Run and Clear, in a row that is always there while the drawer is open, so nothing
+                // moves when the macro count changes. Run sits at the left, where the closed pad's Run (n) is;
+                // Clear is at the far right. The Macros tab has its own Run, so that slot stays empty there.
+                val n = state.macros.size
+                Row(Modifier.fillMaxWidth().height(DrawerMetrics.ACTION_ROW.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (state.view != DrawerView.MACROS) {
+                        Pill(if (n > 0) "Run ($n)" else "Run", n > 0, enabled = n > 0) {
+                            actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Pill(if (n > 0) "Clear ($n)" else "Clear", false, enabled = n > 0) { state.macros = emptySet() }
+                }
+            }
+            // The Macros tab shows the same twelve macros, Run, Diff and Buffer, so the pad hides while the
+            // drawer is open (issue 93). Macro selection lives in ImeState, so it returns unchanged.
+            if (!state.drawerOpen) MacroPadGrid(state, actions)
         } else {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -192,7 +210,7 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
 }
 
 @Composable
-fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
+fun Pill(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val style = LocalControlStyle.current
     Text(
@@ -200,10 +218,10 @@ fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
         color = if (on) cs.onPrimary else cs.onSurface,
         fontSize = 13.sp,
         lineHeight = if (style.outlined) DrawerMetrics.PILL_LINE.sp else TextUnit.Unspecified,
-        modifier = Modifier.padding(DrawerMetrics.PILL_MARGIN.dp).clip(style.pill)
+        modifier = Modifier.alpha(if (enabled) 1f else 0.4f).padding(DrawerMetrics.PILL_MARGIN.dp).clip(style.pill)
             .background(if (on) cs.primary else cs.surfaceContainer)
             .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
-            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
     )
 }
 
