@@ -1,5 +1,6 @@
 package dev.lattice.edge.engine
 
+import android.os.SystemClock
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -213,7 +214,7 @@ class GemmaEngine(
         var finished = false
         try {
             conversation.sendMessageAsync(history[lastUserIdx].content)
-                .stallGuard(FIRST_TEXT_TIMEOUT_MS, IDLE_TIMEOUT_MS, TOTAL_TIMEOUT_MS, System::currentTimeMillis)
+                .stallGuard(FIRST_TEXT_TIMEOUT_MS, IDLE_TIMEOUT_MS, TOTAL_TIMEOUT_MS, SystemClock::elapsedRealtime)
                 .collect { msg ->
                     currentCoroutineContext().ensureActive()
                     val text = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
@@ -267,16 +268,17 @@ class GemmaEngine(
         const val MIN_MODEL_BYTES = 1_000_000L
         /** A reply may run as long as it keeps producing text (#68, #83); these only catch a stall. */
         const val FIRST_TEXT_TIMEOUT_MS = 90_000L
-        const val IDLE_TIMEOUT_MS = 30_000L
+        /** Longer than the 60 s a tool call may wait for the user's Allow, when the stream is silent. */
+        const val IDLE_TIMEOUT_MS = 75_000L
         const val TOTAL_TIMEOUT_MS = 300_000L
         /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.0). */
         const val MAX_NUM_TOKENS = 4096
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
 
         fun stallMessage(e: StreamStalledException): String = when (e.kind) {
-            StreamStalledException.Kind.FIRST -> "Gemma: no text within ${FIRST_TEXT_TIMEOUT_MS / 1000} s"
+            StreamStalledException.Kind.FIRST -> "Gemma: no output within ${FIRST_TEXT_TIMEOUT_MS / 1000} s"
             StreamStalledException.Kind.IDLE ->
-                "Gemma: stopped producing text for ${IDLE_TIMEOUT_MS / 1000} s (after ${e.afterMs / 1000} s)"
+                "Gemma: no new output for ${IDLE_TIMEOUT_MS / 1000} s (after ${e.afterMs / 1000} s)"
             StreamStalledException.Kind.TOTAL -> "Gemma: stopped at the ${TOTAL_TIMEOUT_MS / 60_000} min limit"
         }
 
