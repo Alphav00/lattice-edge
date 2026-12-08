@@ -26,13 +26,22 @@ data class RefineRequest(
     /** Selection offsets in the field, or -1 when the host knows none. */
     val selectionStart: Int = -1,
     val selectionEnd: Int = -1,
-    /** A saved prompt may carry its own cloud permission; every other action is false. */
+    /**
+     * The saved prompt's own cloud permission. Defaults, in one place:
+     * this core type and [RefineSession.request] default to false (deny); the keyboard's
+     * `ImeController.run` defaults to true because only a saved prompt can forbid the cloud
+     * (it passes its own `allowCloud`); every built-in action leaves the decision to the rules and the flag.
+     */
     val savedAllowsCloud: Boolean = false,
     /** Text supplied by the host; null means the text comes from the field. */
     val input: String? = null,
     val scope: RefineScope = RefineScope.AUTO,
     /** Characters read on each side of the cursor. */
     val readChars: Int = 2000,
+    /** The engine the user chose on the keyboard. It never opens the cloud by itself. */
+    val engine: KeyboardEngine = KeyboardEngine.DEVICE,
+    /** The Open WebUI model the keyboard picked, or null for the app's default. */
+    val remoteModel: String? = null,
 )
 
 /**
@@ -52,6 +61,29 @@ interface RefinePort : FieldPort {
     fun hostPackage(): String?
 }
 
+/**
+ * What a rerun (Cycle) reuses, as one immutable record: prompt, action and the saved prompt's flag.
+ * The host writes it only from a [RefineOutcome.Ready], so a refused or failed attempt can never
+ * change what a rerun sends. [engine] and [remoteModel] are what the run used (for logging);
+ * they do not drive a rerun, which takes the engine selected now (see [RefineSession.rerun]).
+ */
+data class RefineRun(
+    val spec: PromptBuilder.Spec,
+    val action: ImeAction,
+    val savedAllowsCloud: Boolean,
+    val engine: KeyboardEngine,
+    val remoteModel: String?,
+    /** The host package the run was prepared for; a rerun for another host is refused. */
+    val hostPackage: String? = null,
+)
+
+/** The result of preparing a rerun. */
+sealed interface Rerun {
+    data class Go(val request: RouteRequest) : Rerun
+    /** Open WebUI is selected now but the cloud is closed for this app and action. */
+    data class Refused(val reason: String) : Rerun
+}
+
 /** The result of preparing a run. */
 sealed interface RefineOutcome {
     /**
@@ -66,6 +98,8 @@ sealed interface RefineOutcome {
         val fieldChars: Int? = null,
         /** The line that tells the user how much text this run rewrites; null when there is no source range. */
         val scopeNote: String? = null,
+        /** What a rerun (Cycle) reuses; written by the host only from a Ready outcome. */
+        val run: RefineRun,
     ) : RefineOutcome
 
     /** The run must not start. [reason] is safe to show to the user. */
@@ -82,6 +116,9 @@ sealed interface RefineOutcome {
 class RefineSession(
     private val port: RefinePort,
     private val router: Router,
+    /** The stored "allow cloud everywhere" flag. Read on every run, never cached. */
+    private val cloudEverywhere: suspend () -> Boolean = { false },
+    /** Kept last so existing callers can pass the rules as a trailing lambda. */
     private val cloudRules: suspend () -> List<CloudRule>,
 ) {
     /**
@@ -93,6 +130,12 @@ class RefineSession(
     suspend fun prepare(req: RefineRequest): RefineOutcome {
         if (req.sensitivity == Sensitivity.SENSITIVE) return RefineOutcome.Refused(SENSITIVE_REFUSAL)
         val editor = port.currentEditor() ?: return RefineOutcome.Refused(NO_FIELD)
+        // Open WebUI picked while the cloud is closed: refuse before any text is read. A saved prompt marked
+        // no-cloud is not refused: it stays on the phone (Chi's rule on #100), and its request is built private.
+        val savedOff = req.action is ImeAction.Saved && !req.savedAllowsCloud
+        if (req.engine == KeyboardEngine.OWUI && !savedOff && !cloudAllowed(req.action, req.savedAllowsCloud)) {
+            return RefineOutcome.Refused(CLOUD_OFF_REFUSAL)
+        }
         var fieldChars: Int? = null
         var scopeNote: String? = null
         val source: SourceRange? = if (req.input != null) null else {
@@ -129,27 +172,47 @@ class RefineSession(
             }
         }
         val text = req.input ?: source!!.text
-        return RefineOutcome.Ready(source, text, request(req.spec, req.action, text, req.savedAllowsCloud), fieldChars, scopeNote)
+        val run = RefineRun(req.spec, req.action, req.savedAllowsCloud, req.engine, req.remoteModel, port.hostPackage()?.takeIf { it.isNotBlank() })
+        return RefineOutcome.Ready(source, text, request(run.spec, run.action, text, run.savedAllowsCloud, run.engine, run.remoteModel), fieldChars, scopeNote, run)
+    }
+
+    /** Gate 2 for this host and [action]: the flag, or a matching rule. False when the host package is unknown. */
+    suspend fun cloudAllowed(action: ImeAction, savedAllowsCloud: Boolean): Boolean {
+        val pkg = port.hostPackage()?.takeIf { it.isNotBlank() } ?: return false
+        return ImeRouterPolicy.cloudAllowed(cloudRules(), pkg, action, savedAllowsCloud, cloudEverywhere())
     }
 
     /**
      * Builds the request for text the host already holds, such as a rerun of the same scope.
-     * The cloud stays off unless a rule matches the host package and the action.
+     * The cloud stays off unless the allow-everywhere flag is on or a rule matches the host
+     * package and the action. A denied cloud makes the request private whatever [engine] is.
      */
     suspend fun request(
         spec: PromptBuilder.Spec,
         action: ImeAction,
         text: String,
         savedAllowsCloud: Boolean = false,
+        engine: KeyboardEngine = KeyboardEngine.DEVICE,
+        remoteModel: String? = null,
     ): RouteRequest {
-        val pkg = port.hostPackage()?.takeIf { it.isNotBlank() }
-        val cloud = pkg != null && ImeRouterPolicy.cloudAllowed(
-            cloudRules(),
-            pkg,
-            action,
-            savedAllowsCloud,
-        )
-        return ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud)
+        val cloud = cloudAllowed(action, savedAllowsCloud)
+        return ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud, engine, remoteModel)
+    }
+
+    /**
+     * A rerun of [run] on [text] with the engine and model selected NOW ([engine], [remoteModel]),
+     * not the ones the run used. The gate is evaluated now, with the flag and rules as they are now.
+     * Open WebUI selected while the cloud is closed is refused, as in [prepare].
+     */
+    suspend fun rerun(run: RefineRun, text: String, engine: KeyboardEngine, remoteModel: String?, sensitivity: Sensitivity): Rerun {
+        // Same Gate 0 as prepare, and the field must still belong to the host the run was prepared for.
+        if (sensitivity == Sensitivity.SENSITIVE) return Rerun.Refused(SENSITIVE_REFUSAL)
+        if (port.hostPackage()?.takeIf { it.isNotBlank() } != run.hostPackage) return Rerun.Refused(HOST_CHANGED)
+        val savedOff = run.action is ImeAction.Saved && !run.savedAllowsCloud
+        if (engine == KeyboardEngine.OWUI && !savedOff && !cloudAllowed(run.action, run.savedAllowsCloud)) {
+            return Rerun.Refused(CLOUD_OFF_REFUSAL)
+        }
+        return Rerun.Go(request(run.spec, run.action, text, run.savedAllowsCloud, engine, remoteModel))
     }
 
     /** Runs a prepared request. The router's own events pass through unchanged. */
@@ -159,7 +222,16 @@ class RefineSession(
         /** Shown when Gate 0 marked the field sensitive. */
         const val SENSITIVE_REFUSAL = "This field is protected."
 
+        /** A rerun for a field of another app is dropped; the host stays silent on this one. */
+        const val HOST_CHANGED = "The field changed"
+
         /** Shown when the host no longer knows which field it is in. */
         const val NO_FIELD = "Can't locate text in this field"
+
+        /** Shown when Open WebUI is picked but the cloud is closed for this app and action. */
+        const val CLOUD_OFF_REFUSAL = "Cloud is off for this app and action"
+
+        /** Shown when Open WebUI is picked and the saved prompt itself does not allow the cloud. */
+        const val SAVED_NO_CLOUD_REFUSAL = "This saved prompt does not allow cloud"
     }
 }

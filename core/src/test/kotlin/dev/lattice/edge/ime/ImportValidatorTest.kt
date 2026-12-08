@@ -14,6 +14,9 @@ class ImportValidatorTest {
         rejected("""{"prompts":[{"title":"a","body":"b","color":"red"}]}""")
         rejected("""{"prompts":[],"cloud_rules":[]}""")
         rejected("""{"never_ai_packages":["x"]}""")
+        rejected("""{"allow_cloud_everywhere":true}""")
+        rejected("""{"allowCloudEverywhere":true,"prompts":[]}""")
+        rejected("""{"cloud_everywhere":true}""")
         rejected("""{"prompts":[{"title":"a"""")
         rejected("prompts:\n  - title: a\n") // YAML not accepted in this build
         rejected("""{"prompts":[{"title":"a","body":"${"x".repeat(8001)}"}]}""")
