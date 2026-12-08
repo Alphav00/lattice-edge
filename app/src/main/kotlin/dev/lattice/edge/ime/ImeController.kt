@@ -126,7 +126,7 @@ class ImeController(
     private fun cancelRun() { job?.cancel(); job = null }
 
     /**
-     * Run [spec] on the scope (selection, else current sentence). Text-before and after are both read.
+     * Run [spec] on the scope (selection, else the whole message; Tone/Translate can pick the current sentence).
      * [savedAllowsCloud] is the saved prompt's own cloud flag: true for every action but a saved prompt that has it off.
      */
     fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = true, input: String? = null, toBuffer: Boolean = false) {
@@ -178,7 +178,7 @@ class ImeController(
             savedAllowsCloud = savedAllowsCloud,
             input = input,
             scope = if (forceSentence) RefineScope.SENTENCE else RefineScope.AUTO,
-            readChars = READ,
+            readChars = if (forceSentence) READ else WHOLE_READ,
             engine = state.engine,
             remoteModel = effectiveModel(),
         )
@@ -425,6 +425,8 @@ class ImeController(
 
     companion object {
         const val READ = 2000
+        /** Each side of the cursor for a whole-message run; over ScopeReader.WHOLE_MAX in all is refused, never cut (#94). */
+        const val WHOLE_READ = ScopeReader.WHOLE_MAX + 2
         const val MACRO_SET_VERSION = "macroSetVersion"
         const val MODELS_UNAVAILABLE = "Model list unavailable: using the app's default model."
         const val CLOUD_ENGINE = "engine"

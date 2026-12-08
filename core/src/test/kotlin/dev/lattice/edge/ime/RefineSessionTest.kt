@@ -429,4 +429,28 @@ class RefineSessionTest {
         assertTrue(events.first() is RouterEvent.Started)
         assertTrue(events.any { it is RouterEvent.Event && it.event is ChatEvent.Done })
     }
+
+    @Test fun with_nothing_selected_the_auto_scope_takes_the_whole_message() = runTest {
+        val field = "First thought. Second thought. Third."
+        val c = field.indexOf("Second")
+        val port = FakePort(buffer = field, selStart = c, selEnd = c, beforeText = field.substring(0, c), afterText = field.substring(c))
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(gemma)) { emptyList() }
+        val ready = session.prepare(req(selectionStart = c, selectionEnd = c)) as RefineOutcome.Ready
+        assertEquals(field, ready.source?.text)
+        assertEquals(0, ready.source?.start)
+        assertEquals(field.length, ready.source?.end)
+        assertEquals("Rewriting the whole message", ready.scopeNote)
+        session.run(ready.request).toList()
+        assertEquals(field, gemma.lastUser)
+    }
+
+    @Test fun the_sentence_scope_still_takes_one_sentence_with_nothing_selected() = runTest {
+        val field = "First thought. Second thought. Third."
+        val c = field.indexOf("Second") + 3 // inside the word; a cursor on the boundary belongs to the sentence before
+        val port = FakePort(buffer = field, selStart = c, selEnd = c, beforeText = field.substring(0, c), afterText = field.substring(c))
+        val session = RefineSession(port, router(Counting(EngineId.GEMMA))) { emptyList() }
+        val ready = session.prepare(req(selectionStart = c, selectionEnd = c, scope = RefineScope.SENTENCE)) as RefineOutcome.Ready
+        assertEquals("Second thought.", ready.source?.text)
+    }
 }
