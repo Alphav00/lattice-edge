@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.lattice.edge.avatar.CompanionName
+import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.model.EngineId
@@ -52,12 +54,16 @@ data class AppSettings(
     val genDefaults: GenerationOptions = GenerationOptions(),
     /** Per-chat sampling overrides by session id; a set field wins over [genDefaults]. */
     val chatGenOptions: Map<Long, GenerationOptions> = emptyMap(),
-    /** "Val everywhere": the avatar overlay over other apps. Opt-in: off until the user turns it on in Status (and grants draw-over-apps). */
+    /** "<name> everywhere": the avatar overlay over other apps. Opt-in: off until the user turns it on in Status (and grants draw-over-apps). */
     val avatarOverlay: Boolean = false,
     /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
     val avatarY: Float = 0.38f,
+    /** The companion's display name (#108), already normalized: never blank (see CompanionName). */
+    val companionName: String = CompanionName.DEFAULT,
+    /** Avatar bubble diameter in dp, EdgeDock.MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps. */
+    val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
 ) {
     companion object {
         /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
@@ -90,6 +96,8 @@ class SettingsRepository(private val ctx: Context) {
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
+        val companionName = stringPreferencesKey("companion_name")
+        val avatarSize = intPreferencesKey("avatar_size_dp")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -122,6 +130,8 @@ class SettingsRepository(private val ctx: Context) {
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
+            companionName = CompanionName.normalize(this[K.companionName]),
+            avatarSizeDp = EdgeDock.bubbleDp(this[K.avatarSize]),
         )
     }
 
@@ -150,6 +160,12 @@ class SettingsRepository(private val ctx: Context) {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
         it[K.avatarY] = if (y.isNaN()) 0.38f else y.coerceIn(0f, 1f)
     }
+    /** Stores the normalized name; anything that cleans down to the default (blank, too) clears the key. */
+    suspend fun setCompanionName(v: String) = ctx.settingsStore.edit {
+        val name = CompanionName.normalize(v)
+        if (name == CompanionName.DEFAULT) it.remove(K.companionName) else it[K.companionName] = name
+    }
+    suspend fun setAvatarSizeDp(v: Int) = ctx.settingsStore.edit { it[K.avatarSize] = EdgeDock.bubbleDp(v) }
     suspend fun setGenDefaults(v: GenerationOptions) = ctx.settingsStore.edit { it[K.genDefaults] = v.clamped().encode() }
 
     /** Sets (or with null / all-default values, clears) the sampling override for chat [sessionId]. */

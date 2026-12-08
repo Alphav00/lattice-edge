@@ -23,7 +23,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,12 +42,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.avatar.CompanionName
+import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.model.EngineId
@@ -68,6 +76,7 @@ import dev.lattice.edge.ui.theme.Halo
 import dev.lattice.edge.ui.theme.bevel
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,7 +103,7 @@ fun StatusScreen(graph: AppGraph) {
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    // "Val everywhere" avatar overlay.
+    // The companion ("Val" until renamed) everywhere: the avatar overlay.
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
     val atlasStore = remember { AvatarAtlasStore(ctx) }
     var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
@@ -177,8 +186,12 @@ fun StatusScreen(graph: AppGraph) {
                 note = atlasNote,
                 phoneGranted = phoneGranted,
                 guardOn = guardOn,
+                name = s.companionName,
+                sizeDp = s.avatarSizeDp,
+                onName = { v -> scope.launch { graph.settings.setCompanionName(v) } },
+                onSize = { v -> scope.launch { graph.settings.setAvatarSizeDp(v) } },
                 onToggle = { on ->
-                    // The Hide/Show Val notification needs this on Android 13+; ask once, with the toggle.
+                    // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
                     if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                     ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -206,7 +219,7 @@ fun StatusScreen(graph: AppGraph) {
     )
 }
 
-/** State and actions of the "Val everywhere" panel; null hides the panel (snapshot tests). */
+/** State and actions of the "<name> everywhere" panel; null hides the panel (snapshot tests). */
 data class AvatarOverlayUi(
     val on: Boolean,
     val granted: Boolean,
@@ -223,6 +236,12 @@ data class AvatarOverlayUi(
     val onReset: () -> Unit,
     val hasLayout: Boolean = false,
     val onImportLayout: () -> Unit = {},
+    /** The companion's name (#108), normalized; [onName] saves raw text (blank = back to the default). */
+    val name: String = CompanionName.DEFAULT,
+    val onName: (String) -> Unit = {},
+    /** Bubble diameter in dp; [onSize] saves it and the overlay resizes live. */
+    val sizeDp: Int = EdgeDock.BUBBLE_DP,
+    val onSize: (Int) -> Unit = {},
 )
 
 @Composable
@@ -230,15 +249,17 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
     val ready = ui.on && ui.granted && ui.serviceRunning
     Panel(accent = if (ready) Halo.EMERALD else Halo.AMBER) {
         ToggleRow(
-            "Val everywhere",
+            "${ui.name} everywhere",
             when {
-                !ui.on -> "Off. Val stays out of other apps."
+                !ui.on -> "Off. ${ui.name} stays out of other apps."
                 !ui.granted -> "Needs \"Display over other apps\". Tap Grant."
-                !ui.serviceRunning -> "Turn on the always-on assistant to show Val."
-                else -> "On. Tap Val to ask, drag to move, long-press to open the app."
+                !ui.serviceRunning -> "Turn on the always-on assistant to show ${ui.name}."
+                else -> "On. Tap ${ui.name} to ask, drag to move, long-press to open the app."
             },
             ui.on, ui.onToggle,
         )
+        CompanionNameRow(ui.name, ui.onName)
+        BubbleSizeRow(ui.sizeDp, ui.onSize)
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!ui.granted) PillButton("Grant", ui.onGrant, filled = true)
             PillButton(if (ui.hasAtlas) "Replace sprite" else "Import sprite", ui.onImport)
@@ -261,10 +282,52 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
             )
             GuardRow(
                 "Hide on password fields and full-screen video",
-                if (ui.guardOn) "On (Val screen guard)." else "Turn on \"Val screen guard\" in Accessibility. It only checks for password fields and full-screen apps. If Android greys it out: App info > ⋮ > Allow restricted settings.",
+                if (ui.guardOn) "On (Lattice screen guard)." else "Turn on \"Lattice screen guard\" in Accessibility. It only checks for password fields and full-screen apps. If Android greys it out: App info > ⋮ > Allow restricted settings.",
                 if (ui.guardOn) null else "Open" to ui.onGuard,
             )
         }
+    }
+}
+
+/** "Name your companion" (#108): typed freely, saved normalized on Save or Done; blank brings back the default. */
+@Composable
+private fun CompanionNameRow(name: String, onName: (String) -> Unit) {
+    var draft by remember(name) { mutableStateOf(name) }
+    val changed = CompanionName.normalize(draft) != name
+    val focus = LocalFocusManager.current
+    val save = { if (changed) onName(draft); focus.clearFocus() }
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = draft,
+            // A little slack over MAX_LENGTH so pasted names with spaces still trim down to it.
+            onValueChange = { draft = it.take(CompanionName.MAX_LENGTH * 2) },
+            singleLine = true,
+            label = { Text("Name your companion") },
+            placeholder = { Text(CompanionName.DEFAULT) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { save() }),
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        PillButton("Save", save, enabled = changed)
+    }
+}
+
+/** Bubble size slider, MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps; saved when the drag ends. */
+@Composable
+private fun BubbleSizeRow(sizeDp: Int, onSize: (Int) -> Unit) {
+    var value by remember(sizeDp) { mutableStateOf(sizeDp.toFloat()) }
+    val shown = EdgeDock.bubbleDp(value.roundToInt())
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text("Bubble size: $shown dp", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Slider(
+            value = value,
+            onValueChange = { value = it },
+            // Read the state here, not [shown]: a tap can finish before the next recomposition.
+            onValueChangeFinished = { val d = EdgeDock.bubbleDp(value.roundToInt()); if (d != sizeDp) onSize(d) },
+            valueRange = EdgeDock.MIN_BUBBLE_DP.toFloat()..EdgeDock.MAX_BUBBLE_DP.toFloat(),
+            steps = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / EdgeDock.BUBBLE_STEP_DP - 1,
+        )
     }
 }
 

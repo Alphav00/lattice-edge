@@ -10,7 +10,9 @@ import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.lattice.edge.avatar.AvatarSignal
+import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
+import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.CallWatcher
@@ -41,11 +43,12 @@ class AssistantService : Service() {
     /** Notification body and whether Val is shown, so the Hide/Show Val action stays current. */
     @Volatile private var lastText = "Ready. Reply here to ask."
     @Volatile private var valShown: Boolean? = null
+    @Volatile private var companionName = CompanionName.DEFAULT
 
     private fun notifyAssistant(text: String = lastText) {
         lastText = text
         getSystemService(NotificationManager::class.java)
-            .notify(Notifications.ID_ASSISTANT, Notifications.assistant(this, text, valShown))
+            .notify(Notifications.ID_ASSISTANT, Notifications.assistant(this, text, valShown, companionName))
     }
 
     override fun onCreate() {
@@ -66,10 +69,17 @@ class AssistantService : Service() {
     private fun startAvatarOverlay() {
         val ov = AvatarOverlay(this, mainScope).also { overlay = it }
         mainScope.launch {
-            graph.settings.flow.map { it.avatarOverlay to it.themeMode }.distinctUntilChanged()
-                .collect { (on, theme) ->
-                    ov.setTheme(theme)
-                    applyOverlay(on)
+            graph.settings.flow.map { OverlayLook(it.avatarOverlay, it.themeMode, it.companionName, it.avatarSizeDp) }
+                .distinctUntilChanged()
+                .collect { look ->
+                    ov.setTheme(look.theme)
+                    ov.setName(look.name)
+                    ov.setSize(look.sizeDp)
+                    val renamed = look.name != companionName
+                    companionName = look.name
+                    applyOverlay(look.on)
+                    // applyOverlay re-posts only when shown/hidden flips; a rename alone needs it too.
+                    if (renamed && valShown != null) notifyAssistant()
                 }
         }
         mainScope.launch {
@@ -83,6 +93,9 @@ class AssistantService : Service() {
         // Every finished turn (app, notification or overlay) says whether it failed.
         mainScope.launch { graph.chat.finished.collect { failed -> ov.signal(AvatarSignal.Replied(failed)) } }
     }
+
+    /** The settings the overlay follows; a change in any of them re-applies it. */
+    private data class OverlayLook(val on: Boolean, val theme: ThemeMode, val name: String, val sizeDp: Int)
 
     private suspend fun applyOverlay(on: Boolean) {
         val ov = overlay ?: return

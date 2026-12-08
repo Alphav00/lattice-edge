@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import dev.lattice.edge.avatar.AvatarMood
 import dev.lattice.edge.avatar.AvatarSignal
+import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.avatar.DragGate
 import dev.lattice.edge.avatar.EdgeDock
@@ -51,7 +52,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
- * "Val everywhere": a floating avatar bubble drawn over other apps (TYPE_APPLICATION_OVERLAY) by
+ * The companion everywhere ("Val" until renamed, #108): a floating avatar bubble drawn over other apps (TYPE_APPLICATION_OVERLAY) by
  * [dev.lattice.edge.service.AssistantService]. Tap opens the ask panel, drag (past touch slop) moves
  * the bubble and snaps it to the nearest edge, long-press opens the app. TalkBack gets the same tap
  * and long-press as button actions. All calls must be on the main thread.
@@ -83,11 +84,14 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var atlas by mutableStateOf<AvatarSprite?>(null)
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
     private var panel by mutableStateOf(PanelState())
+    // Not "name": its generated setter would clash with setName(String) on the JVM.
+    private var companionName by mutableStateOf(CompanionName.DEFAULT)
+    private var sizeDp by mutableIntStateOf(EdgeDock.BUBBLE_DP)
 
     val isShowing: Boolean get() = bubbleView != null
 
     private val density get() = ctx.resources.displayMetrics.density
-    private val bubblePx get() = (EdgeDock.BUBBLE_DP * density).roundToInt()
+    private val bubblePx get() = (sizeDp * density).roundToInt()
     private val marginPx get() = (EdgeDock.MARGIN_DP * density).roundToInt()
 
     /** Screen on/off and Battery Saver restart the frame clock (it stops while the screen is off). */
@@ -96,6 +100,34 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     }
 
     fun setTheme(mode: ThemeMode) { themeMode = mode }
+
+    /** The companion's name (#108) for the panel, the TalkBack label and the clipboard label. */
+    fun setName(raw: String) {
+        companionName = CompanionName.normalize(raw)
+        updateLabel()
+    }
+
+    /**
+     * Bubble diameter in dp (clamped and snapped by [EdgeDock.bubbleDp]). While showing, the window is
+     * resized in place: same edge, same relative height, kept on screen. An open panel closes, since it
+     * was placed against the old bubble.
+     */
+    fun setSize(dp: Int) {
+        val d = EdgeDock.bubbleDp(dp)
+        if (d == sizeDp) return
+        val v = bubbleView
+        val p = bubbleParams
+        if (v == null || p == null) { sizeDp = d; return }
+        val (w, h, top, bottom) = screen()
+        val edge = EdgeDock.snap(p.x + bubblePx / 2, w)
+        val f = EdgeDock.toFraction(p.y, h, bubblePx)
+        sizeDp = d
+        p.width = bubblePx; p.height = bubblePx
+        p.x = EdgeDock.dockedX(edge, w, bubblePx, marginPx)
+        p.y = EdgeDock.clampY(EdgeDock.fromFraction(f, h, bubblePx), h, bubblePx, top, bottom)
+        runCatching { wm.updateViewLayout(v, p) }
+        closePanel()
+    }
 
     /** Re-reads the imported atlas (after an import or a reset in the app). */
     fun reloadAtlas() {
@@ -119,7 +151,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     /** TalkBack label follows the pose, whichever path changed it (signal or timeout). */
     private fun updateLabel() {
         val v = bubbleView ?: return
-        val label = "Val, ${pose.label}. Tap to ask, long-press to open the app."
+        val label = "$companionName, ${pose.label}. Tap to ask, long-press to open the app."
         if (v.contentDescription != label) v.contentDescription = label
     }
 
@@ -140,7 +172,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             owner.attachTo(this)
             // The frame around it is the one accessible node (a button); the drawing is decoration.
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            setContent { LatticeTheme(themeMode) { AvatarBubble(pose, frame, atlas, EdgeDock.BUBBLE_DP.dp) } }
+            setContent { LatticeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp) } }
         }
         val frameView = BubbleFrame(ctx).apply {
             owner.attachTo(this)
@@ -274,7 +306,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 LatticeTheme(themeMode) {
                     Box {
                         AvatarPanel(
-                            pose, frame, atlas, panel, maxHeight = maxDp,
+                            companionName, pose, frame, atlas, panel, maxHeight = maxDp,
                             onInput = { v ->
                                 panel = panel.copy(input = v.take(MAX_INPUT))
                                 if (v.isNotBlank()) signal(AvatarSignal.Typing)
@@ -335,7 +367,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     private fun copyAnswer() {
         val a = panel.answer ?: return
-        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Val", a))
+        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(companionName, a))
         signal(AvatarSignal.Kept)
     }
 
@@ -449,7 +481,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        /** Accessibility settings, where the user turns on "Val screen guard". */
+        /** Accessibility settings, where the user turns on the companion's screen guard. */
         fun accessibilityIntent(): Intent =
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }

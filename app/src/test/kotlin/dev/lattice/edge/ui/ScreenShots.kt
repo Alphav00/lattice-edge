@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
+import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.MessageEntity
@@ -17,8 +18,13 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
+import dev.lattice.edge.overlay.AvatarBubble
+import dev.lattice.edge.overlay.AvatarPanel
+import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.ui.theme.LatticeTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 
@@ -174,6 +180,31 @@ class ScreenShots {
                 gemmaState = "Ready on GPU", online = true,
                 decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {},
+            )
+        }
+    }
+
+    /** #108: a renamed companion and a non-default bubble size, in Status and in the overlay views. */
+    @Test fun statusCompanionNamed() = both("status_companion_named") {
+        AppFrame(2, {}) {
+            StatusContent(
+                running = true, engines = emptyMap(), gemmaState = "Ready on GPU", online = true,
+                decision = null, onService = {}, onRefresh = {},
+                avatar = AvatarOverlayUi(
+                    on = true, granted = true, serviceRunning = true, hasAtlas = false, note = null,
+                    phoneGranted = true, guardOn = false, onToggle = {}, onPhone = {}, onGuard = {},
+                    onGrant = {}, onImport = {}, onReset = {}, name = "Clip", sizeDp = 88,
+                ),
+            )
+        }
+    }
+
+    @Test fun avatarCompanionNamed() = both("avatar_companion_named") {
+        Column {
+            AvatarBubble("Clip", AvatarPose.IDLE, 0, null, 88.dp)
+            AvatarPanel(
+                "Clip", AvatarPose.TALK, 0, null, PanelState(answer = "Here is what I found."), maxHeight = 480.dp,
+                onInput = {}, onAsk = {}, onCancel = {}, onCopy = {}, onOpenApp = {}, onHide = {}, onClose = {},
             )
         }
     }
