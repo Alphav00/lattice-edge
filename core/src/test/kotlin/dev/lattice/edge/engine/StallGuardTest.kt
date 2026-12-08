@@ -118,6 +118,7 @@ class StallGuardTest {
     }
 
     @Test fun stall_exception_is_not_a_cancellation() {
-        assertFalse(StreamStalledException(StreamStalledException.Kind.IDLE, 1L) is CancellationException)
+        val e: Throwable = StreamStalledException(StreamStalledException.Kind.IDLE, 1L)
+        assertFalse(e is CancellationException)
     }
 }
