@@ -108,7 +108,9 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
             }
 
             RefineHud(state, actions)
-            MacroPadGrid(state, actions)
+            // The Macros tab shows the same twelve macros, Run, Diff and Buffer, so the pad hides while the
+            // drawer is open (issue 93). Macro selection lives in ImeState, so it returns unchanged.
+            if (!state.drawerOpen) MacroPadGrid(state, actions)
         } else {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -146,6 +148,10 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
             Pill("🌐", false) { actions.onSwitchIme() }
         } else {
             Pill("Switch", false) { actions.onSwitchIme() }
+        }
+        if (state.drawerOpen && state.macros.isNotEmpty()) {
+            // Clear lives in the pad's Run row, which is hidden while the drawer is open.
+            Pill("Clear", false) { state.macros = emptySet() }
         }
         if (state.streaming) {
             Spacer(Modifier.width(6.dp))

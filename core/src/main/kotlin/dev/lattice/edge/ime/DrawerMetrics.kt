@@ -42,11 +42,26 @@ object DrawerMetrics {
     /** The cap before the two-line drawer tiles came back. */
     const val LEGACY_MAX = 300
 
+    /** Handle 18 dp. */
+    const val HANDLE = 18
+
+    /** Refine strip: one pill plus padding 4 above and below. */
+    const val HUD = PILL + 2 * 4
+
+    /** Bottom padding of the keyboard. */
+    const val BOTTOM_PAD = 6
+
+    /** Macro pad: four rows of 48, four 4 dp gaps, Run row (2 dp top padding plus one pill). Hidden while the drawer is open. */
+    const val PAD = 4 * 48 + 4 * 4 + 2 + PILL
+
+    /** Keyboard except the drawer with the drawer closed: handle, refine strip, macro pad, bottom padding. */
+    const val KEYBOARD_CHROME_CLOSED = HANDLE + HUD + PAD + BOTTOM_PAD
+
     /**
-     * Everything in the keyboard except the drawer: handle 18, refine strip (pill + padding 4) 42,
-     * macro pad (4 rows of 48, four 4 dp gaps, Run row 2 + pill) 244, bottom padding 6.
+     * Keyboard except the drawer with the drawer open: handle, refine strip, bottom padding. The macro pad
+     * is hidden then, because the Macros tab shows the same twelve macros. This is the figure the height guard uses.
      */
-    const val KEYBOARD_CHROME = 18 + (PILL + 2 * 4) + (4 * 48 + 4 * 4 + 2 + PILL) + 6
+    const val KEYBOARD_CHROME = HANDLE + HUD + BOTTOM_PAD
 
     /** Largest share of the reported screen height the whole keyboard should take on short screens. */
     const val MAX_SCREEN_PERCENT = 80
