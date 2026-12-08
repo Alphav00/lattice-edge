@@ -123,7 +123,7 @@ class AppGraph(app: Application) {
         gguf.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GGUF.name, detail = it) }.launchIn(appScope)
     }
 
-    val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, debugLog)
+    val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, debugLog, gemmaOnCpuFallback = { gemma.onCpuFallback })
     val importer = ModelImporter(app, gemma, gguf, settings, appScope)
 
     suspend fun owuiConfig(): OwuiConfig {

@@ -35,7 +35,7 @@ class FallbackWaitsTest {
     @Test fun gemma_on_npu_waits_60s_while_the_next_engine_waits_the_configured_wait() = runTest {
         val gemma = Fake(EngineId.GEMMA, delayMs = 100_000)
         val nano = Fake(EngineId.NANO, delayMs = 100_000)
-        val policy = FallbackWaits.forBackend(FallbackPolicy(waitMillis = 20_000), GemmaBackend.NPU)
+        val policy = FallbackWaits.forGemma(FallbackPolicy(waitMillis = 20_000), GemmaBackend.NPU, false)
         val events = router(gemma, nano, Fake(EngineId.OWUI)).run(request(policy)).toList()
         val fb = events.filterIsInstance<RouterEvent.FellBack>()
         assertEquals(listOf(EngineId.NANO, EngineId.OWUI), fb.map { it.to })
@@ -45,7 +45,7 @@ class FallbackWaitsTest {
     }
 
     @Test fun gemma_on_gpu_keeps_the_configured_wait() = runTest {
-        val policy = FallbackWaits.forBackend(FallbackPolicy(waitMillis = 20_000), GemmaBackend.GPU)
+        val policy = FallbackWaits.forGemma(FallbackPolicy(waitMillis = 20_000), GemmaBackend.GPU, false)
         val events = router(Fake(EngineId.GEMMA, delayMs = 100_000), Fake(EngineId.NANO)).run(request(policy)).toList()
         val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
         assertTrue(fb.reason, fb.reason.contains("no reply within 20 s"))
@@ -53,7 +53,7 @@ class FallbackWaitsTest {
     }
 
     @Test fun a_longer_user_wait_wins_over_the_npu_wait() = runTest {
-        val policy = FallbackWaits.forBackend(FallbackPolicy(waitMillis = 90_000), GemmaBackend.NPU)
+        val policy = FallbackWaits.forGemma(FallbackPolicy(waitMillis = 90_000), GemmaBackend.NPU, false)
         assertEquals(90_000L, policy.waitFor(EngineId.GEMMA))
         assertEquals(90_000L, policy.waitFor(EngineId.NANO))
         val events = router(Fake(EngineId.GEMMA, delayMs = 200_000), Fake(EngineId.NANO)).run(request(policy)).toList()
@@ -63,11 +63,31 @@ class FallbackWaitsTest {
     }
 
     @Test fun a_shorter_user_wait_is_raised_for_gemma_only() {
-        val policy = FallbackWaits.forBackend(FallbackPolicy(waitMillis = 5_000), GemmaBackend.NPU)
+        val policy = FallbackWaits.forGemma(FallbackPolicy(waitMillis = 5_000), GemmaBackend.NPU, false)
         assertEquals(FallbackWaits.GEMMA_NPU_WAIT_MILLIS, policy.waitFor(EngineId.GEMMA))
         assertEquals(5_000L, policy.waitFor(EngineId.NANO))
         assertEquals(5_000L, policy.waitFor(EngineId.OWUI))
         assertEquals(5_000L, policy.waitMillis)
+    }
+
+    @Test fun healthy_gpu_keeps_the_normal_wait() {
+        val policy = FallbackWaits.forGemma(FallbackPolicy(waitMillis = 20_000), GemmaBackend.GPU, onCpuFallback = false)
+        assertEquals(20_000L, policy.waitFor(EngineId.GEMMA))
+        assertTrue(policy.engineWaitMillis.isEmpty())
+    }
+
+    @Test fun gpu_configured_but_on_cpu_fallback_gets_the_long_wait() = runTest {
+        val policy = FallbackWaits.forGemma(FallbackPolicy(waitMillis = 20_000), GemmaBackend.GPU, onCpuFallback = true)
+        assertEquals(FallbackWaits.GEMMA_NPU_WAIT_MILLIS, policy.waitFor(EngineId.GEMMA))
+        assertEquals(20_000L, policy.waitFor(EngineId.NANO))
+        val events = router(Fake(EngineId.GEMMA, delayMs = 100_000), Fake(EngineId.NANO)).run(request(policy)).toList()
+        val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
+        assertTrue(fb.reason, fb.reason.contains("no reply within 60 s"))
+    }
+
+    @Test fun a_longer_user_wait_wins_on_cpu_fallback() {
+        val policy = FallbackWaits.forGemma(FallbackPolicy(waitMillis = 120_000), GemmaBackend.GPU, onCpuFallback = true)
+        assertEquals(120_000L, policy.waitFor(EngineId.GEMMA))
     }
 
     @Test fun without_an_override_every_engine_uses_the_single_wait() {

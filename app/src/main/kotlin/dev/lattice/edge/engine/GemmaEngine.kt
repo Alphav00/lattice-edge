@@ -80,7 +80,14 @@ class GemmaEngine(
     /** Backend the loaded engine runs on; null when it is on the internal CPU safety fallback. */
     private var engineBackend: GemmaBackend? = null
     private var requestedBackend: GemmaBackend? = null
-    private var fallbackReason: String? = null
+    @Volatile private var fallbackReason: String? = null
+
+    /**
+     * True while the loaded engine runs on the internal CPU safety fallback (GPU or NPU failed to
+     * initialise). A plain volatile read: no lock, so the Router's decide step never blocks on it.
+     * False before the first load and after a reload; the wait for such a run is set by [dev.lattice.edge.router.FallbackWaits].
+     */
+    val onCpuFallback: Boolean get() = fallbackReason != null
 
     private val _state = MutableStateFlow("Not loaded")
     val state: StateFlow<String> = _state.asStateFlow()
@@ -252,7 +259,7 @@ class GemmaEngine(
         send(ChatEvent.Done)
     }.catch { e ->
         if (e is CancellationException) throw e
-        emit(ChatEvent.Error("Gemma: ${friendlyError(e, engineBackend)}", e))
+        emit(ChatEvent.Error("Gemma: ${friendlyError(e, requestedBackend ?: runCatching { runtime.backend() }.getOrNull())}", e))
     }.flowOn(Dispatchers.Default)
 
     /** A SYSTEM message replaces the identity line; the tool rule stays whenever tools are offered. */

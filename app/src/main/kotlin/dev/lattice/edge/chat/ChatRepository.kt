@@ -57,7 +57,8 @@ data class StreamingReply(
 )
 
 /** Fallback settings for one chat after merging its overrides with the app defaults. */
-fun effectiveFallback(s: AppSettings, session: SessionEntity?): FallbackPolicy = FallbackWaits.forBackend(basePolicy(s, session), s.backend)
+fun effectiveFallback(s: AppSettings, session: SessionEntity?, gemmaOnCpuFallback: Boolean = false): FallbackPolicy =
+    FallbackWaits.forGemma(basePolicy(s, session), s.backend, gemmaOnCpuFallback)
 
 private fun basePolicy(s: AppSettings, session: SessionEntity?): FallbackPolicy = FallbackPolicy(
     enabled = session?.fallbackEnabled ?: s.fallbackEnabled,
@@ -88,6 +89,8 @@ class ChatRepository(
     private val settings: SettingsRepository,
     /** Debug panel (#61): timings and errors of each turn; never prompt or reply text. */
     private val debugLog: DebugLog? = null,
+    /** True while Gemma runs on its internal CPU fallback (#68); read without blocking. */
+    private val gemmaOnCpuFallback: () -> Boolean = { false },
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -164,7 +167,7 @@ class ChatRepository(
         lateinit var stored: StoredReply
         _streaming.value = reply
         try {
-            router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session)))).collect { ev ->
+            router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()))).collect { ev ->
                 tracker.on(ev)
                 turnRecorder?.on(ev)
                 reply = when (ev) {

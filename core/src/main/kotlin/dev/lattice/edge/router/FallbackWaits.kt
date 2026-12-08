@@ -15,12 +15,13 @@ object FallbackWaits {
     const val GEMMA_NPU_WAIT_MILLIS = 60_000L
 
     /**
-     * Returns [base] with Gemma's wait raised to [GEMMA_NPU_WAIT_MILLIS] when [backend] is NPU.
-     * If the user's own wait is already longer, the user's wait is kept (the larger of the two wins).
-     * Every other engine keeps the configured wait.
+     * Returns [base] with Gemma's wait raised to [GEMMA_NPU_WAIT_MILLIS] when Gemma is on a slow path:
+     * [backend] is NPU, or [onCpuFallback] (the engine fell back to CPU after GPU or NPU failed to
+     * initialise; CPU is known to miss the default wait). If the user's own wait is already longer,
+     * the user's wait is kept (the larger of the two wins). Every other engine keeps the configured wait.
      */
-    fun forBackend(base: FallbackPolicy, backend: GemmaBackend): FallbackPolicy =
-        if (backend != GemmaBackend.NPU) base
+    fun forGemma(base: FallbackPolicy, backend: GemmaBackend, onCpuFallback: Boolean): FallbackPolicy =
+        if (backend != GemmaBackend.NPU && !onCpuFallback) base
         else base.copy(
             engineWaitMillis = base.engineWaitMillis +
                 (EngineId.GEMMA to maxOf(base.waitMillis, GEMMA_NPU_WAIT_MILLIS)),
