@@ -75,6 +75,16 @@ jobs:
       - name: Unit tests and debug APK
         run: ./gradlew --no-daemon :core:test testDebugUnitTest assembleDebug
 
+      # Regression guard for the security pins in build.gradle.kts (Dependabot alerts 1-11):
+      # plugin classpath (buildEnvironment) plus the :app and :core runtime classpaths.
+      - name: Check for known-vulnerable dependencies
+        run: |
+          mkdir -p build/dep-reports
+          ./gradlew --no-daemon -q buildEnvironment > build/dep-reports/buildEnvironment.txt
+          ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > build/dep-reports/app-releaseRuntimeClasspath.txt
+          ./gradlew --no-daemon -q :core:dependencies --configuration runtimeClasspath > build/dep-reports/core-runtimeClasspath.txt
+          python3 scripts/check-vulnerable-deps.py build/dep-reports/*.txt
+
       - name: Verify liblattice_gguf.so is packaged for arm64-v8a only
         run: |
           apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
