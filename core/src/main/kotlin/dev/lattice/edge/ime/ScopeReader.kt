@@ -32,7 +32,12 @@ object ScopeReader {
         val selEnd = maxOf(rawStart, rawEnd)
         if (selStart < 0 || selEnd < 0) return Result.Refused("Can't locate text in this field")
         if (selStart != selEnd && (selected == null || selected.length != selEnd - selStart)) return Result.Refused("Can't read this field")
-        if (selStart != selEnd && !sentenceOnly) return Result.Ok(SourceRange(selStart, selEnd, selected!!, editor))
+        if (selStart != selEnd && !sentenceOnly) {
+            // Same cap as a whole-message run (Chi, #94): a longer selection could overflow the engines' window
+            // and come back cut short, then replace the whole selection.
+            if (selected!!.length > WHOLE_MAX) return Result.Refused(SELECTION_TOO_LONG)
+            return Result.Ok(SourceRange(selStart, selEnd, selected, editor))
+        }
         if (before == null || after == null) return Result.Refused("Can't read this field")
         // More text before the selection than its start offset allows: the offset is stale (it lags the cursor).
         if (before.length > selStart) return Result.Refused("Can't locate text in this field")
@@ -111,5 +116,6 @@ object ScopeReader {
 
     /** Whole-message cap: about 1000 tokens in, leaving room for the reply in Gemma's 4096-token window. */
     const val WHOLE_MAX = 4000
+    const val SELECTION_TOO_LONG = "Selection too long. Select up to 4000 characters"
     const val TOO_LONG = "Message too long to rewrite whole. Select the part to rewrite"
 }
