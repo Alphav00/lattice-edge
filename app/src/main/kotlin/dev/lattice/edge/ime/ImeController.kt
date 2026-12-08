@@ -110,9 +110,10 @@ class ImeController(
                     cancelRun(); writer.invalidate()
                     job = nextJob
                     val src = outcome.source
-                    state.candidates.clear(); state.index = 0; state.source = src; state.lastSpec = spec
+                    state.candidates.clear(); state.index = 0; state.source = src; state.sourceFieldChars = outcome.fieldChars; state.lastSpec = spec
                     state.bufferMode = toBuffer || Macro.BUFFER_ONLY in spec.macros || input != null && src == null
                     state.message = null
+                    outcome.scopeNote?.let { state.notice(it) } // say how much text this run rewrites (#94)
                     if (!state.bufferMode) show(DrawerView.DIFF)
                     stream(outcome.request)
                 }
@@ -149,7 +150,7 @@ class ImeController(
     private suspend fun stream(prepared: RouteRequest) {
         state.streaming = true
         // Debug panel (#83): timings and errors of the keyboard run; sizes only, never the text.
-        graph.debugLog.add("ime_run", detail = state.source?.let { "source chars=${it.text.length}" } ?: "no source range")
+        graph.debugLog.add("ime_run", detail = state.source?.let { "source chars=${it.text.length}" + (state.sourceFieldChars?.let { f -> " of $f" } ?: "") } ?: "no source range")
         // Engine error text is cut short here: the keyboard's source text comes from other apps.
         val recorder = TurnRecorder(graph.debugLog, maxErrorChars = 80)
         var cand = Candidate()

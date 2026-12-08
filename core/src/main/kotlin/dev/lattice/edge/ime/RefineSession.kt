@@ -58,7 +58,15 @@ sealed interface RefineOutcome {
      * The run may start. [source] is the range the candidate will replace, or null when the run
      * works on text the host supplied.
      */
-    data class Ready(val source: SourceRange?, val text: String, val request: RouteRequest) : RefineOutcome
+    data class Ready(
+        val source: SourceRange?,
+        val text: String,
+        val request: RouteRequest,
+        /** Length of the whole field when the read proved it, else null (lengths only, never text). */
+        val fieldChars: Int? = null,
+        /** The line that tells the user how much text this run rewrites; null when there is no source range. */
+        val scopeNote: String? = null,
+    ) : RefineOutcome
 
     /** The run must not start. [reason] is safe to show to the user. */
     data class Refused(val reason: String) : RefineOutcome
@@ -85,6 +93,8 @@ class RefineSession(
     suspend fun prepare(req: RefineRequest): RefineOutcome {
         if (req.sensitivity == Sensitivity.SENSITIVE) return RefineOutcome.Refused(SENSITIVE_REFUSAL)
         val editor = port.currentEditor() ?: return RefineOutcome.Refused(NO_FIELD)
+        var fieldChars: Int? = null
+        var scopeNote: String? = null
         val source: SourceRange? = if (req.input != null) null else {
             val hasSelection = req.selectionStart >= 0 && req.selectionEnd >= 0 && req.selectionStart != req.selectionEnd
             val sel = if (hasSelection) port.selected() else null
@@ -100,12 +110,16 @@ class RefineSession(
                     sentenceOnly = req.scope == RefineScope.SENTENCE,
                 )
             ) {
-                is ScopeReader.Result.Ok -> r.range
+                is ScopeReader.Result.Ok -> {
+                    fieldChars = r.fieldChars
+                    scopeNote = ScopeNote.line(r.range.text.length, r.fieldChars, r.wholeField, hasSelection && req.scope != RefineScope.SENTENCE)
+                    r.range
+                }
                 is ScopeReader.Result.Refused -> return RefineOutcome.Refused(r.reason)
             }
         }
         val text = req.input ?: source!!.text
-        return RefineOutcome.Ready(source, text, request(req.spec, req.action, text, req.savedAllowsCloud))
+        return RefineOutcome.Ready(source, text, request(req.spec, req.action, text, req.savedAllowsCloud), fieldChars, scopeNote)
     }
 
     /**

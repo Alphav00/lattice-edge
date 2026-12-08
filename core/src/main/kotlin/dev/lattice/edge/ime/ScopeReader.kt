@@ -6,7 +6,11 @@ import java.util.Locale
 /** Scope rule (spec 3.0): selection, else current sentence. Partial reads refuse (F1/F2). */
 object ScopeReader {
     sealed interface Result {
-        data class Ok(val range: SourceRange) : Result
+        /**
+         * [fieldChars] is the length of the whole field when the read proved both field edges, else null.
+         * [wholeField] is true when nothing but blanks lies outside [range] (selections never claim it).
+         */
+        data class Ok(val range: SourceRange, val fieldChars: Int? = null, val wholeField: Boolean = false) : Result
         data class Refused(val reason: String) : Result
     }
 
@@ -64,6 +68,10 @@ object ScopeReader {
         val sentence = raw.trimEnd()
         if (sentence.isBlank()) return Result.Refused("Nothing to refine")
         val absStart = selStart - cursor + startB
-        return Result.Ok(SourceRange(absStart, absStart + sentence.length, sentence, editor))
+        // Field length is known only when the read reached both field edges (start: all of the prefix came back;
+        // end: the after-read came back short of the request, so nothing was cut).
+        val knownField = if (before.length == selStart && after.length < requested) text.length else null
+        val whole = knownField != null && text.substring(0, startB).isBlank() && text.substring(startB + sentence.length).isBlank()
+        return Result.Ok(SourceRange(absStart, absStart + sentence.length, sentence, editor), knownField, whole)
     }
 }

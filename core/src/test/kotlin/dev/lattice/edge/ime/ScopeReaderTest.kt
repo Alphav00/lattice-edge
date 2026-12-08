@@ -118,4 +118,66 @@ class ScopeReaderTest {
         assertTrue(ScopeReader.resolve("x", "a", "b", 10, 5, -1, ed) is ScopeReader.Result.Refused)
         assertTrue(ScopeReader.resolve("x", "a", "b", 10, -1, 5, ed) is ScopeReader.Result.Refused)
     }
+
+    // Issue 94: a long message, no selection, cursor at the end. The scope is the sentence around the cursor,
+    // and BreakIterator starts a new sentence after ". " only before an upper-case letter.
+    private val longMsg = "hey so I wanted to let you know that I am going to be running late tomorrow because the car is in the shop and I have to wait for my dad to give me a ride over there in the morning. then I have to pick up the boys from school at three and get them a snack and start on homework before anything else can happen so the afternoon is pretty much gone. I think the best plan is that we meet after dinner instead if that works for you and if not we can just move it to the weekend when things are a lot calmer for everyone. also I still need to send you the pictures from last week and the list of things we talked about for the pool opening in the spring so remind me if I forget because I probably will. one more thing is that the phone app I have been building is finally starting to work the way I want it to so I might be a little distracted testing it but I promise I will answer when you text. let me know what time is good and whether you want me to bring anything and I will plan the rest of my day around that so nobody is waiting on me again like last time. "
+    private fun capitaliseStarts(t: String) = Regex("(\\. )([a-z])").replace(t) { it.groupValues[1] + it.groupValues[2].uppercase() }
+    private fun atEnd(t: String, requested: Int = 2000): ScopeReader.Result =
+        ScopeReader.resolve(null, t.takeLast(requested), "", requested, t.length, t.length, ed)
+
+    @Test fun issue94_message_is_1063_chars_with_trailing_space() {
+        assertEquals(1063, longMsg.length)
+        assertTrue(longMsg.endsWith(". "))
+    }
+    @Test fun issue94_pronoun_capitalised_only_gives_the_714_char_tail() {
+        // "I think the best plan" is the only sentence start BreakIterator sees: it begins at offset 348.
+        val r = atEnd(longMsg) as ScopeReader.Result.Ok
+        assertEquals(348, r.range.start)
+        assertEquals(714, r.range.text.length) // 1063 - 348 - 1 trailing space
+        assertTrue(r.range.text.startsWith("I think the best plan"))
+        assertEquals(1063, r.fieldChars)
+        assertEquals(false, r.wholeField)
+    }
+    @Test fun issue94_all_lower_case_gives_the_whole_field() {
+        val r = atEnd(longMsg.replace(" I ", " i ")) as ScopeReader.Result.Ok
+        assertEquals(0, r.range.start)
+        assertEquals(1062, r.range.text.length)
+        assertEquals(true, r.wholeField)
+    }
+    @Test fun issue94_capitalised_sentence_starts_give_the_last_sentence_only() {
+        val r = atEnd(capitaliseStarts(longMsg)) as ScopeReader.Result.Ok
+        assertTrue(r.range.text.startsWith("Let me know what time"))
+        assertEquals(167, r.range.text.length)
+        assertEquals(1063, r.fieldChars)
+    }
+    @Test fun whole_field_when_short() {
+        val r = atEnd("Just one thought here.") as ScopeReader.Result.Ok
+        assertEquals(true, r.wholeField)
+        assertEquals(22, r.fieldChars)
+    }
+    @Test fun field_longer_than_the_window_is_refused_not_cut() {
+        val long = "word ".repeat(600) // 3000 chars, no sentence boundary
+        assertTrue(atEnd(long, 2000) is ScopeReader.Result.Refused)
+    }
+    @Test fun cursor_in_the_middle_takes_that_sentence_and_knows_the_field_length() {
+        val f = "One two. Three four five. Six."
+        val c = f.indexOf("four")
+        val r = ScopeReader.resolve(null, f.substring(0, c), f.substring(c), 2000, c, c, ed) as ScopeReader.Result.Ok
+        assertEquals("Three four five.", r.range.text)
+        assertEquals(f.length, r.fieldChars)
+        assertEquals(false, r.wholeField)
+    }
+    @Test fun explicit_selection_wins_and_never_claims_the_whole_field() {
+        val r = ScopeReader.resolve(longMsg.substring(0, 20), "", longMsg.substring(20), 2000, 0, 20, ed) as ScopeReader.Result.Ok
+        assertEquals(SourceRange(0, 20, longMsg.substring(0, 20), ed), r.range)
+        assertEquals(false, r.wholeField)
+        assertEquals(null, r.fieldChars)
+    }
+    @Test fun scope_note_lines() {
+        assertEquals("Rewriting the whole message", ScopeNote.line(1062, 1063, true, false))
+        assertEquals("Rewriting 714 of 1063 characters", ScopeNote.line(714, 1063, false, false))
+        assertEquals("Rewriting 714 characters", ScopeNote.line(714, null, false, false))
+        assertEquals("Rewriting your selection (20 characters)", ScopeNote.line(20, null, false, true))
+    }
 }
