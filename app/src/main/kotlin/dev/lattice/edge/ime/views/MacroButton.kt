@@ -1,0 +1,99 @@
+package dev.lattice.edge.ime.views
+
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.lattice.edge.ime.Macro
+import dev.lattice.edge.ime.MacroOrder
+import dev.lattice.edge.ui.theme.ChipShape
+import dev.lattice.edge.ui.theme.CodeStyle
+
+/**
+ * Shared macro tile for the keyboard pad and the drawer grid: a code line over a label line,
+ * ripple and pressed feedback, active border and container, and a composition-order badge when
+ * several macros are active. Tap toggles; the caller owns the state and the tile height.
+ */
+@Composable
+fun MacroButton(
+    macro: Macro,
+    active: Set<Macro>,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val on = macro in active
+    val (code, label) = macro.gridMeta()
+    val position = MacroOrder.positionOf(active, macro)
+    val showOrder = on && position != null && active.size > 1
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val container = when {
+        on && pressed -> cs.primary.copy(alpha = 0.85f)
+        on -> cs.primary
+        pressed -> cs.surfaceContainerHighest
+        else -> cs.surfaceContainerHigh
+    }
+    val description = MacroOrder.describe(code, label, on, position, active.size)
+    Box(
+        modifier
+            .clip(ChipShape)
+            .background(container)
+            .border(if (on) 2.dp else 1.dp, if (on) cs.onPrimary.copy(alpha = 0.6f) else cs.outlineVariant, ChipShape)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onToggle)
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                selected = on
+            }
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        Column(Modifier.align(Alignment.CenterStart), verticalArrangement = Arrangement.Center) {
+            Text(
+                code,
+                style = CodeStyle,
+                color = if (on) cs.onPrimary else cs.primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Text(
+                label,
+                color = if (on) cs.onPrimary else cs.onSurface,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (showOrder) {
+            Text(
+                "$position",
+                color = cs.onPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).padding(start = 4.dp),
+            )
+        }
+    }
+}
