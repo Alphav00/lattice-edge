@@ -108,6 +108,7 @@ class AppGraph(app: Application) {
         ),
         network = network,
         tools = LocalTools.specs,
+        onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
     )
     /** Debug panel events (#61): persisted, so they are still there after a crash. */
     private val debugStore = DebugStore(app)
