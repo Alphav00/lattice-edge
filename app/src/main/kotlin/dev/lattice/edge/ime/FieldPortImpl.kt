@@ -14,11 +14,26 @@ class FieldPortImpl(private val ic: () -> InputConnection?, private val editor: 
 
     override fun readRange(start: Int, end: Int): String? {
         val conn = ic() ?: return null
-        val txt = conn.getExtractedText(ExtractedTextRequest(), 0)?.text ?: return null
+        val txt = conn.getExtractedText(ExtractedTextRequest(), 0)?.text ?: return readViaSurroundingText(conn, start, end)
         val s = minOf(start, end)
         val e = maxOf(start, end)
         if (s < 0 || e > txt.length) return null
         return txt.subSequence(s, e).toString()
+    }
+
+    /**
+     * Read-only fallback for hosts that return no extracted text. SurroundingText gives the selection relative
+     * to its text and the text's absolute offset in the editor (-1 = unknown, then refuse). No write, no selection move.
+     */
+    private fun readViaSurroundingText(conn: InputConnection, start: Int, end: Int): String? {
+        val st = conn.getSurroundingText(WINDOW, WINDOW, 0) ?: return null
+        val offset = st.offset
+        if (offset < 0) return null
+        val text = st.text.toString()
+        val a = minOf(st.selectionStart, st.selectionEnd)
+        val b = maxOf(st.selectionStart, st.selectionEnd)
+        if (a < 0 || b > text.length) return null
+        return RangeWindow.slice(start, end, offset + a, offset + b, text.substring(0, a), text.substring(a, b), text.substring(b))
     }
 
     override fun selected(): String? = ic()?.getSelectedText(0)?.toString()
@@ -27,6 +42,8 @@ class FieldPortImpl(private val ic: () -> InputConnection?, private val editor: 
     override fun hostPackage(): String? = editor()?.packageName?.takeIf { it.isNotEmpty() }
 
     companion object {
+        private const val WINDOW = 8192
+
         fun identity(info: EditorInfo?): EditorIdentity? = info?.let { EditorIdentity(it.packageName ?: "", it.fieldId) }
     }
 }
