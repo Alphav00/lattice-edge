@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.lattice.edge.ime.ApplyFeedback
 import dev.lattice.edge.ime.DiffEngine
 import dev.lattice.edge.ime.DiffSpan
 import dev.lattice.edge.ime.DrawerView
@@ -64,6 +65,8 @@ interface DrawerActions {
     fun editMacro(m: CustomMacroEntity)
     fun runSpec(spec: PromptBuilder.Spec, actionKey: String, toBuffer: Boolean = false)
     fun apply()
+    /** Copies the visible result to the clipboard, finished or not. */
+    fun copyResult()
     fun cycle()
     fun cancel()
     fun savePrompt()
@@ -176,9 +179,15 @@ private fun DiffDeck(state: ImeState, a: DrawerActions) {
         }
         BasicText(text, style = TextStyle(color = cs.onSurface, fontSize = 14.sp), modifier = Modifier.fillMaxWidth().height(120.dp).verticalScroll(rememberScrollState()))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!state.bufferMode) Pill(if (state.streaming) "…" else "Apply", !state.streaming && state.applyable != null) { if (!state.streaming) a.apply() }
-            Pill("Cycle", false) { a.cycle() }
-            Pill("Save Prompt", false) { a.savePrompt() }
+            // The close button stays outside the scrolling part, so it is always in reach.
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // The label changes when a result is showing that cannot be applied, so the button does not look usable.
+                val applyLabel = ApplyFeedback.label(state.streaming, state.candidates.getOrNull(state.index))
+                if (!state.bufferMode) Pill(applyLabel, !state.streaming && state.applyable != null) { if (!state.streaming) a.apply() }
+                Pill("Copy", false) { a.copyResult() }
+                Pill("Cycle", false) { a.cycle() }
+                Pill("Save Prompt", false) { a.savePrompt() }
+            }
             Pill("✕", false) { a.cancel() }
         }
     }

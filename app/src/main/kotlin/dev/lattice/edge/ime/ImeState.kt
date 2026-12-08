@@ -36,7 +36,15 @@ class ImeState {
     var bufferMode by mutableStateOf(false)
     var buffer by mutableStateOf<String?>(null)
     var undo by mutableStateOf<UndoApproval?>(null)
-    var message by mutableStateOf<String?>(null)
+    private var messageText by mutableStateOf<String?>(null)
+    /** True when [message] is a confirmation such as "Copied", not a problem. Decides its colour. */
+    var messageOk by mutableStateOf(false)
+        private set
+    /** The line under the keyboard. Setting it marks it as a problem; use [notice] for a confirmation. */
+    var message: String?
+        get() = messageText
+        set(value) { messageText = value; messageOk = false }
+    fun notice(text: String) { messageText = text; messageOk = true }
     var nano by mutableStateOf(NanoState.READY)
     var gemmaState by mutableStateOf("unknown")
 

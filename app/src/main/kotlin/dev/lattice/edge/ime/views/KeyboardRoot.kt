@@ -87,7 +87,14 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
             }
 
             state.message?.let {
-                Text(it, color = cs.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                Text(
+                    it,
+                    color = if (state.messageOk) cs.onSurfaceVariant else cs.error,
+                    fontSize = 12.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                )
             }
 
             if (state.undo != null) {
