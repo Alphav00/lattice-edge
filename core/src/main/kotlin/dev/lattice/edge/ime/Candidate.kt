@@ -24,9 +24,9 @@ data class Candidate(val text: String = "", val done: Boolean = false, val error
 
     companion object {
         /**
-         * Drops blank lines (and the spaces before the first real line's start of line) from the front.
-         * A reply that is still all whitespace is returned unchanged so the blank check in [on] keeps working.
-         * The first line keeps its own indentation.
+         * Removes leading blank lines: everything before the start of the first line that has a
+         * non-whitespace character. That line keeps its own indentation. A string with no
+         * non-whitespace character yet is returned unchanged, so the blank check in [on] still sees it.
          */
         fun stripLeadingBlankLines(s: String): String {
             val i = s.indexOfFirst { !it.isWhitespace() }

@@ -121,10 +121,28 @@ class CandidateTest {
         assertEquals("   ", Candidate.stripLeadingBlankLines("   "))
     }
 
-    /** Chunk boundaries must never eat a space: the keyboard shows exactly what the engine sent. */
+    /** Chunk boundaries must never eat a space: tokens join byte for byte (only leading blank lines are removed, tested above). */
     @Test fun tokens_concatenate_byte_for_byte() {
         var c = Candidate()
         for (t in listOf("the app,", " it's", " fine,", " ", "so", " ok.", " ", "\n")) c = c.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token(t)))
         assertEquals("the app, it's fine, so ok. \n", c.text)
+    }
+
+    @Test fun strip_handles_crlf_indent_and_idempotence() {
+        assertEquals("Hi\r\nthere", Candidate.stripLeadingBlankLines("\r\n\r\nHi\r\nthere"))
+        assertEquals("    indented\n  next", Candidate.stripLeadingBlankLines("\n    indented\n  next"))
+        assertEquals("    indented", Candidate.stripLeadingBlankLines("    indented"))
+        for (s in listOf("\n\n x", "\r\n y", "z", "  \n  ")) {
+            val once = Candidate.stripLeadingBlankLines(s)
+            assertEquals(once, Candidate.stripLeadingBlankLines(once))
+        }
+    }
+
+    @Test fun whitespace_only_stream_stays_unchanged_and_not_done() {
+        var c = Candidate()
+        for (t in listOf("\n", " ", "\r\n")) c = c.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token(t)))
+        assertEquals("\n \r\n", c.text)
+        c = c.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
+        assertFalse(c.done)
     }
 }
