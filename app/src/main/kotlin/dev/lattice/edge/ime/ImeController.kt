@@ -98,7 +98,7 @@ class ImeController(
 
     private fun cancelRun() { job?.cancel(); job = null }
 
-    /** Run [spec] on the scope (selection, else current sentence). Text-before and after are both read. */
+    /** Run [spec] on the scope (selection, else the whole message; Tone/Translate can pick the current sentence). */
     fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = false, input: String? = null, toBuffer: Boolean = false) {
         if (classify(info)) { onStart(info); return } // re-check Gate 0 before any read
         val req = refineRequest(spec, action, savedAllowsCloud, input)
@@ -134,7 +134,7 @@ class ImeController(
             savedAllowsCloud = savedAllowsCloud,
             input = input,
             scope = if (forceSentence) RefineScope.SENTENCE else RefineScope.AUTO,
-            readChars = READ,
+            readChars = if (forceSentence) READ else WHOLE_READ,
         )
     }
 
@@ -274,6 +274,8 @@ class ImeController(
 
     companion object {
         const val READ = 2000
+        /** Each side of the cursor for a whole-message run; a longer field is refused, never cut (#94). */
+        const val WHOLE_READ = 8000
         const val MACRO_SET_VERSION = "macroSetVersion"
     }
 }

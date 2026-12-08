@@ -101,7 +101,7 @@ flowchart LR
 | 5 Translate + Rewrite | 3.6 |
 | 6 Buffer & Engine/Cloud | 3.7 |
 
-**Scope rule (all Refine actions, views 4 and 5):** act on the selection; if none, the current sentence around the cursor (sentence bounds from `java.text.BreakIterator.getSentenceInstance` over text read before and after the cursor). No 4000-char grab.
+**Scope rule (all Refine actions, views 4 and 5):** act on the selection; if none, the whole message (Chi, 2026-12-08, #94), trimmed of blank space at both ends, read up to 8000 chars each side of the cursor. A field longer than that read is refused ("Message too long to rewrite whole. Select the part to rewrite"), never cut. Views 4 and 5 keep their **Current Sentence** pill, which takes the sentence around the cursor (sentence bounds from `java.text.BreakIterator.getSentenceInstance` over text read before and after the cursor, 2000 chars each side). A scope note says what a run uses before it starts.
 
 ### 3.1 Base: Refine pills over QWERTY (default)
 - Layout: one row of pills over a standard QWERTY (4 rows + space row). Pills: **Tighten**, **Polish**, **Deconstruct**, **Library**.
@@ -279,7 +279,7 @@ Two writers, no shared code path:
 | K10 BUFFER_ONLY | Run with BUFFER_ONLY. | Apply button absent; buffer chip present; system clipboard unchanged. |
 | K11 Fallback badge | Force Nano error (debug flag). | Badge reads `via Gemma 4 E2B (fallback from Gemini Nano)`. |
 | K13 Drawer | Pull drag pill up in Messages, cycle all six views. | Focused field's on-screen bounds do not intersect the IME window bounds (both read via UiAutomator) in every view; one drawer at a time. |
-| K14 Scope rule | No selection, cursor mid-paragraph of 3 sentences, tap Tighten. | Diff source equals exactly the current sentence. |
+| K14 Scope rule | No selection, cursor mid-paragraph of 3 sentences, tap Tighten. | Diff source equals the whole message (trimmed); the scope note reads "Rewriting the whole message". |
 | K15 Tone/Length determinism | Same dial picks twice. | Preview prompt hash identical. |
 | K16 Translate gate | View 5: run, then look for Apply. | View 5 has no Apply button; Preview Diff opens the diff deck (3.4), and only its Apply writes (FieldWriter + DiffApproval). |
 | K17 Import default-deny | Import a YAML with `allowCloud: true`. | Imported prompt has `allowCloud = false`; `cloud_rules` unchanged. |

@@ -8,8 +8,8 @@ import kotlinx.coroutines.flow.Flow
 /**
  * Scope for one refine run.
  *
- * [AUTO] takes the selection when the field has one, and the sentence around the cursor when it
- * does not. [SENTENCE] always takes the sentence around the cursor or the selection.
+ * [AUTO] takes the selection when the field has one, and the whole message when it does not (#94).
+ * [SENTENCE] always takes the sentence around the cursor or the selection.
  */
 enum class RefineScope { AUTO, SENTENCE }
 
@@ -98,8 +98,17 @@ class RefineSession(
         val source: SourceRange? = if (req.input != null) null else {
             val hasSelection = req.selectionStart >= 0 && req.selectionEnd >= 0 && req.selectionStart != req.selectionEnd
             val sel = if (hasSelection) port.selected() else null
-            when (
-                val r = ScopeReader.resolve(
+            val r = if (req.scope == RefineScope.AUTO && !hasSelection) {
+                ScopeReader.whole(
+                    before = port.before(req.readChars),
+                    after = port.after(req.readChars),
+                    requested = req.readChars,
+                    rawStart = req.selectionStart,
+                    rawEnd = req.selectionEnd,
+                    editor = editor,
+                )
+            } else {
+                ScopeReader.resolve(
                     selected = sel,
                     before = port.before(req.readChars),
                     after = port.after(req.readChars),
@@ -109,7 +118,8 @@ class RefineSession(
                     editor = editor,
                     sentenceOnly = req.scope == RefineScope.SENTENCE,
                 )
-            ) {
+            }
+            when (r) {
                 is ScopeReader.Result.Ok -> {
                     fieldChars = r.fieldChars
                     scopeNote = ScopeNote.line(r.range.text.length, r.fieldChars, r.wholeField, hasSelection && req.scope != RefineScope.SENTENCE, PromptBuilder.isRewrite(req.spec))
