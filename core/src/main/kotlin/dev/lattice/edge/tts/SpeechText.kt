@@ -94,7 +94,9 @@ object SpeechText {
         val out = ArrayList<String>()
         var rest = s
         while (rest.length > max) {
-            val cut = rest.lastIndexOf(' ', max).takeIf { it > 0 } ?: max
+            // A hard cut steps back one rather than split a surrogate pair (an emoji would become "?").
+            val cut = rest.lastIndexOf(' ', max).takeIf { it > 0 }
+                ?: if (max > 1 && rest[max - 1].isHighSurrogate()) max - 1 else max
             out += rest.substring(0, cut).trim()
             rest = rest.substring(cut).trim()
         }
