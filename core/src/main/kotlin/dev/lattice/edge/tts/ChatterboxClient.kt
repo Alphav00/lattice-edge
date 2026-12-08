@@ -298,6 +298,7 @@ class ChatterboxClient(
         r.isRedirect -> ChatterboxFailure.AccessRejected
         isOriginDown(r.code) -> ChatterboxFailure.Offline
         r.code >= 500 -> ChatterboxFailure.HttpError(r.code)
+        // CfAccess now checks the status too; kept here so Chatterbox's ordering stays explicit.
         (r.isSuccessful || r.code == 401 || r.code == 403) && CfAccess.isAccessRejection(r) ->
             ChatterboxFailure.AccessRejected
         r.code == 401 || r.code == 403 -> ChatterboxFailure.Unauthorized(r.code)

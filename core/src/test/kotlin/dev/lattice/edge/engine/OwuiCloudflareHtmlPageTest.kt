@@ -45,31 +45,40 @@ class OwuiCloudflareHtmlPageTest {
         .body("<!DOCTYPE html><html><title>Cloudflare</title></html>")
         .build()
 
-    @Test fun test_connection_on_cloudflare_502_html_page_is_not_reported_as_access_rejection() = runTest {
-        server.enqueue(htmlPage(502))
-        val r = engine().testConnection()
-        assertFalse(r.ok)
-        assertNotEquals("origin-down 502 page misread as an Access rejection", OwuiEngine.ACCESS_REJECTED, r.message)
+    @Test fun test_connection_on_cloudflare_origin_down_html_page_is_not_reported_as_access_rejection() = runTest {
+        for (code in ORIGIN_DOWN_CODES) {
+            server.enqueue(htmlPage(code))
+            val r = engine().testConnection()
+            assertFalse(r.ok)
+            assertEquals(code, r.httpCode)
+            assertNotEquals("origin-down $code page misread as an Access rejection", OwuiEngine.ACCESS_REJECTED, r.message)
+        }
     }
 
-    @Test fun chat_on_cloudflare_502_html_page_reports_the_http_status() = runTest {
-        // Model lookup and the chat request both hit the down origin.
-        server.enqueue(htmlPage(502))
-        server.enqueue(htmlPage(502))
-        val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
-        val err = events.last() as ChatEvent.Error
-        assertEquals("Open WebUI HTTP 502", err.message)
+    @Test fun chat_on_cloudflare_origin_down_html_page_reports_the_http_status() = runTest {
+        for (code in ORIGIN_DOWN_CODES) {
+            // Model lookup and the chat request both hit the down origin.
+            server.enqueue(htmlPage(code))
+            server.enqueue(htmlPage(code))
+            val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+            val err = events.last() as ChatEvent.Error
+            assertEquals("Open WebUI HTTP $code", err.message)
+        }
     }
 
     @Test fun test_connection_on_html_access_login_page_is_still_an_access_rejection() = runTest {
-        server.enqueue(htmlPage(200))
-        server.enqueue(htmlPage(403))
+        val codes = listOf(200, 401, 403)
+        codes.forEach { server.enqueue(htmlPage(it)) }
         val e = engine()
-        for (code in listOf(200, 403)) {
+        for (code in codes) {
             val r = e.testConnection()
             assertEquals(code, r.httpCode)
             assertEquals(OwuiEngine.ACCESS_REJECTED, r.message)
             assertFalse(r.ok)
         }
+    }
+
+    private companion object {
+        val ORIGIN_DOWN_CODES = listOf(502, 530)
     }
 }
