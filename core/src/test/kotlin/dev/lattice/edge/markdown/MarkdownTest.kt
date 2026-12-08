@@ -170,6 +170,20 @@ class MarkdownTest {
         assertEquals("https://x.y", spans("[a](HTTPS://x.y)")[0].url)
     }
 
+    @Test fun aBackslashInAUrlIsNotALink() {
+        // Browsers treat '\\' as '/', so the real host would be evil.com.
+        for (src in listOf("[a](https://evil.com\\.good.com)", "[a](https://good.com/\\x)")) {
+            assertTrue(src, spans(src).all { it.url == null })
+        }
+    }
+
+    @Test fun imagesStayPlainText() {
+        val src = "see ![chart](https://x.y/c.png) here"
+        assertTrue(spans(src).all { it.url == null })
+        assertEquals(src, plain(src))
+        assertEquals("https://x.y", spans("a [b](https://x.y)").first { it.url != null }.url)
+    }
+
     @Test fun halfWrittenLinkStaysLiteral() {
         for (src in listOf("[text", "[text]", "[text](", "[text](https://exa", "[text](https://exa \"t\"")) {
             assertEquals(src, plain(src))

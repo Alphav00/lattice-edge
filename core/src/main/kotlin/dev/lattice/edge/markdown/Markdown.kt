@@ -425,7 +425,9 @@ private class Inline(private val t: String) {
                 '[' -> {
                     var done = false
                     val m = match[i]
-                    if (st.url == null && depth < MAX_NEST && m > i && m + 1 < hi && m < hi && t[m + 1] == '(') {
+                    // `![alt](url)` is an image: the spec leaves images as plain text, so it never becomes a link.
+                    val image = i > 0 && t[i - 1] == '!'
+                    if (!image && st.url == null && depth < MAX_NEST && m > i && m + 1 < hi && m < hi && t[m + 1] == '(') {
                         val end = urlEnd(m + 2, hi)
                         if (end != null) {
                             val url = safeUrl(t.substring(m + 2, end.first))
@@ -500,6 +502,8 @@ private class Inline(private val t: String) {
      */
     private fun safeUrl(url: String): String? {
         if (url.any { it.code < 0x21 || it.code > 0x7E }) return null
+        // Browsers read a backslash as '/', so `https://evil.com\.good.com` would open evil.com while reading like good.com.
+        if ('\\' in url) return null
         val scheme = when {
             url.startsWith("https://", ignoreCase = true) -> "https://"
             url.startsWith("http://", ignoreCase = true) -> "http://"
