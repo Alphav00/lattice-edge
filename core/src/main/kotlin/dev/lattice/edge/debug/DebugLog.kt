@@ -93,7 +93,12 @@ class DebugLog(
  * Turns one chat turn's [RouterEvent]s into [DebugEvent]s: which engine started, time to the first
  * token, total time, each fallback with its reason, and each error. Make one per turn.
  */
-class TurnRecorder(private val log: DebugLog, private val clock: () -> Long = System::currentTimeMillis) {
+class TurnRecorder(
+    private val log: DebugLog,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Engine error text is cut to this length. The keyboard passes a short one: its source text comes from other apps. */
+    private val maxErrorChars: Int = DebugLog.MAX_DETAIL,
+) {
     private var engine: String? = null
     private var startedAt = 0L
     private var sawToken = false
@@ -113,7 +118,7 @@ class TurnRecorder(private val log: DebugLog, private val clock: () -> Long = Sy
                     sawToken = true
                     log.add("first_token", engine, elapsed())
                 }
-                is ChatEvent.Error -> log.add("error", engine, elapsed(), e.message)
+                is ChatEvent.Error -> log.add("error", engine, elapsed(), e.message.take(maxErrorChars))
                 ChatEvent.Done -> log.add("done", engine, elapsed())
                 else -> Unit
             }

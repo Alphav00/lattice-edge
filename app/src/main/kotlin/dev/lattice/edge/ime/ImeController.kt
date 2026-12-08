@@ -1,8 +1,10 @@
 package dev.lattice.edge.ime
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.PersistableBundle
 import android.view.inputmethod.EditorInfo
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.debug.TurnRecorder
@@ -144,10 +146,10 @@ class ImeController(
 
     private suspend fun stream(req: RouteRequest) {
         state.streaming = true
-        runError = null
         // Debug panel (#83): timings and errors of the keyboard run; sizes only, never the text.
-        graph.debugLog.add("ime_run", detail = "source chars=${state.source?.text?.length ?: 0}")
-        val recorder = TurnRecorder(graph.debugLog)
+        graph.debugLog.add("ime_run", detail = state.source?.let { "source chars=${it.text.length}" } ?: "no source range")
+        // Engine error text is cut short here: the keyboard's source text comes from other apps.
+        val recorder = TurnRecorder(graph.debugLog, maxErrorChars = 80)
         var cand = Candidate()
         state.candidates.add(cand); state.index = state.candidates.lastIndex
         val slot = state.index
@@ -159,7 +161,7 @@ class ImeController(
                 when (ev) {
                     is RouterEvent.Started -> { state.badge = "via ${ev.engine.label}"; state.cloudUsed = !ev.engine.local }
                     is RouterEvent.FellBack -> { state.badge = "via ${ev.to.label} (fallback from ${ev.from.label})"; state.cloudUsed = !ev.to.local }
-                    is RouterEvent.Event -> (ev.event as? ChatEvent.Error)?.let { state.message = it.message; runError = it.message }
+                    is RouterEvent.Event -> (ev.event as? ChatEvent.Error)?.let { state.message = it.message }
                 }
             }
         } finally {
@@ -169,26 +171,20 @@ class ImeController(
         }
     }
 
-    /** The engine error of the current run, kept apart from [ImeState.message] so Apply can repeat it. */
-    private var runError: String? = null
-
     /** Apply handler: the only place a DiffApproval is minted (spec 4.4). */
     fun apply() {
         if (state.streaming || state.bufferMode) return
+        val shown = state.candidates.getOrNull(state.index)
         val c = state.applyable ?: run {
-            val shown = state.visible
-            if (shown != null) {
-                // Say why on every tap, and how to keep the text (#83).
-                state.message = "Can't apply: this result didn't finish" + (runError?.let { " ($it)" } ?: "") +
-                    ". Tap Copy to keep the text, or Cycle to try again."
-            }
-            logApply("not finished", shown)
+            // Say why on every tap, and how to keep the text (#83).
+            state.message = ApplyFeedback.blocked(shown)
+            logApply(if (shown == null) "no result" else "not finished", shown?.text)
             return
         }
         when (val r = writer.apply(writer.approve(c, state.source), c)) {
             is WriteResult.Applied -> { state.undo = r.undo; state.candidates.clear(); state.drawerOpen = false; logApply("applied", c) }
             is WriteResult.Refused -> {
-                state.message = "Not applied: ${r.reason}. Tap Copy to keep the result."
+                state.message = ApplyFeedback.refused(r.reason)
                 logApply("refused: ${r.reason}", c)
             }
             WriteResult.Undone -> Unit
@@ -200,13 +196,16 @@ class ImeController(
         graph.debugLog.add("ime_apply", detail = "$outcome; source chars=${state.source?.text?.length ?: 0}, result chars=${result?.length ?: 0}")
     }
 
-    /** Copies the visible result to the clipboard, finished or not, so it can always be kept (#83). */
+    /** Copies the result on screen to the clipboard, finished or not, so it can always be kept (#83). */
     fun copyResult() {
-        val text = state.visible?.takeIf { it.isNotEmpty() }
-        if (text == null) { state.message = "Nothing to copy yet"; return }
+        val text = ApplyFeedback.copyable(state.candidates.getOrNull(state.index))
+        if (text == null) { state.message = ApplyFeedback.nothingToCopy(state.streaming); return }
+        val clip = ClipData.newPlainText("Lattice Edge result", text)
+        // Keeps the text out of the system clipboard preview on Android 13 and later.
+        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         val clipboard = ctx.getSystemService(ClipboardManager::class.java)
-        val ok = clipboard != null && runCatching { clipboard.setPrimaryClip(ClipData.newPlainText("Lattice Edge result", text)) }.isSuccess
-        state.message = if (ok) "Copied. Paste it where you want it." else "Couldn't copy"
+        val ok = clipboard != null && runCatching { clipboard.setPrimaryClip(clip) }.isSuccess
+        if (ok) state.notice("Copied. Paste it where you want it.") else state.message = "Couldn't copy"
         graph.debugLog.add("ime_copy", detail = "${if (ok) "copied" else "failed"}; result chars=${text.length}, finished=${state.applyable != null}")
     }
 
@@ -234,7 +233,7 @@ class ImeController(
         val body = PromptBuilder.system(spec) + "\n\n{{text}}"
         val now = System.currentTimeMillis()
         scope.launch { db.upsertPrompt(SavedPromptEntity(UUID.randomUUID().toString(), title, body, "", null, false, false, 0, 0, now, now, 0, sha256(body))) }
-        state.message = "Saved"
+        state.notice("Saved")
     }
 
     fun runSaved(p: SavedPromptEntity) {
