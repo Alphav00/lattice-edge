@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +37,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -43,6 +47,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.avatar.AvatarPose
+import dev.lattice.edge.avatar.OverlayMacros
+import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ui.components.PillButton
 import kotlin.math.PI
 import kotlin.math.sin
@@ -155,9 +161,12 @@ data class PanelState(
     val busy: Boolean = false,
     /** One-line status under the field, e.g. queued behind a running reply, or cancelled. */
     val status: String? = null,
+    /** Quick-macro chip (#115) applied to the next ask; null asks the plain question. */
+    val selectedMacro: Macro? = null,
 )
 
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AvatarPanel(
     name: String,
@@ -173,6 +182,8 @@ fun AvatarPanel(
     onOpenApp: () -> Unit,
     onHide: () -> Unit,
     onClose: () -> Unit,
+    /** Chip tapped: the macro to select, or null when the selected chip is tapped again. */
+    onMacro: (Macro?) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     Column(
@@ -219,6 +230,24 @@ fun AvatarPanel(
             keyboardActions = KeyboardActions(onSend = { onAsk() }),
             modifier = Modifier.fillMaxWidth(),
         )
+        // Quick-macro chips (#115): one at a time; tap the selected chip again to clear it.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OverlayMacros.CHIPS.forEach { m ->
+                val on = state.selectedMacro == m
+                val label = OverlayMacros.label(m)
+                PillButton(
+                    label,
+                    onClick = { onMacro(if (on) null else m) },
+                    filled = on,
+                    enabled = !state.busy,
+                    modifier = Modifier.semantics {
+                        contentDescription = "$label macro"
+                        selected = on
+                        stateDescription = if (on) "Selected" else "Not selected"
+                    },
+                )
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.busy) PillButton("Cancel", onCancel, filled = true)
             else PillButton("Ask", onAsk, filled = true, enabled = state.input.isNotBlank())
