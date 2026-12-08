@@ -64,6 +64,18 @@ class GemmaEngine(
 
     val modelFile: File = runtime.modelFile
 
+    /**
+     * Guards [engine], [engineBackend] and the other load state.
+     *
+     * [convLock] allows at most one conversation per native Engine and is held until that
+     * conversation's non-cancellable cleanup has finished (#86: the Router no longer waits for an
+     * abandoned stream to shut down). Anything that closes the Engine takes it too, so the Engine is
+     * never closed under a live conversation.
+     *
+     * Lock order: [convLock] first, then [lock]. [lock] is never held while waiting for [convLock].
+     * Waiting for [convLock] is cancellable.
+     */
+    private val convLock = Mutex()
     private val lock = Mutex()
     private var engine: Engine? = null
     private var engineBackend: BackendChoice? = null
@@ -83,7 +95,7 @@ class GemmaEngine(
             return
         }
         try {
-            lock.withLock { ensureEngine() }
+            convLock.withLock { lock.withLock { ensureEngine() } }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -92,17 +104,17 @@ class GemmaEngine(
     }
 
     /** Frees native memory; also required before replacing the model file. */
-    suspend fun release() = lock.withLock {
+    suspend fun release() = convLock.withLock { lock.withLock {
         engine?.let { runCatching { it.close() } }
         engine = null
         engineBackend = null
         requestedBackend = null
         fallbackReason = null
         _state.value = "Not loaded"
-    }
+    } }
 
     /** Releases native resources and deletes [modelFile] (plus any partial download) from disk. */
-    suspend fun deleteModel(): Boolean = lock.withLock {
+    suspend fun deleteModel(): Boolean = convLock.withLock { lock.withLock {
         engine?.let { runCatching { it.close() } }
         engine = null
         engineBackend = null
@@ -113,7 +125,7 @@ class GemmaEngine(
         val deleted = if (modelFile.exists()) runCatching { modelFile.delete() }.getOrDefault(false) else true
         _state.value = if (!modelFile.exists()) "No model file" else "Delete failed"
         deleted && !modelFile.exists()
-    }
+    } }
 
     private suspend fun ensureEngine(): Engine {
         validateModelFile(modelFile)?.let { throw IllegalStateException(it) }
@@ -200,37 +212,41 @@ class GemmaEngine(
         // The tool thread checks the stream job, so no tool starts after Stop.
         val streamJob = coroutineContext.job
         val dispatch = ToolDispatch(binding, toolRunner, onEvent = { send(it) }, idPrefix = "gemma", isActive = { streamJob.isActive })
-        val eng = lock.withLock { ensureEngine() }
-        val options = optionsProvider().clamped()
-        val config = ConversationConfig(
-            systemInstruction = Contents.of(systemText(history, binding.bound)),
-            initialMessages = prior,
-            tools = GemmaToolSet.providers(binding, dispatch),
-            samplerConfig = samplerConfigFor(options),
-            maxOutputToken = options.maxTokens,
-            thinkingConfig = options.thinking?.let { ThinkingConfig(enableThinking = it) },
-        )
-        val conversation = eng.createConversation(config)
-        var finished = false
-        try {
-            conversation.sendMessageAsync(history[lastUserIdx].content)
-                .stallGuard(FIRST_TEXT_TIMEOUT_MS, IDLE_TIMEOUT_MS, TOTAL_TIMEOUT_MS, SystemClock::elapsedRealtime)
-                .collect { msg ->
-                    currentCoroutineContext().ensureActive()
-                    val text = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
-                    for (event in LocalStream.events(text, msg.channels)) send(event)
+        // One conversation per native Engine, held through the cleanup below (see [convLock]). A user
+        // cancel while waiting here exits before any conversation exists, so nothing is cancelled twice.
+        convLock.withLock {
+            val eng = lock.withLock { ensureEngine() }
+            val options = optionsProvider().clamped()
+            val config = ConversationConfig(
+                systemInstruction = Contents.of(systemText(history, binding.bound)),
+                initialMessages = prior,
+                tools = GemmaToolSet.providers(binding, dispatch),
+                samplerConfig = samplerConfigFor(options),
+                maxOutputToken = options.maxTokens,
+                thinkingConfig = options.thinking?.let { ThinkingConfig(enableThinking = it) },
+            )
+            val conversation = eng.createConversation(config)
+            var finished = false
+            try {
+                conversation.sendMessageAsync(history[lastUserIdx].content)
+                    .stallGuard(FIRST_TEXT_TIMEOUT_MS, IDLE_TIMEOUT_MS, TOTAL_TIMEOUT_MS, SystemClock::elapsedRealtime)
+                    .collect { msg ->
+                        currentCoroutineContext().ensureActive()
+                        val text = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
+                        for (event in LocalStream.events(text, msg.channels)) send(event)
+                    }
+                finished = true
+            } catch (t: StreamStalledException) {
+                currentCoroutineContext().ensureActive()
+                send(ChatEvent.Error(stallMessage(t), t))
+                return@channelFlow
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    // The Flow form of sendMessageAsync ends with awaitClose {}, which does not stop native
+                    // decoding. Stop it before close() on timeout, cancel or error (#33).
+                    if (!finished) runCatching { conversation.cancelProcess() }
+                    runCatching { conversation.close() }
                 }
-            finished = true
-        } catch (t: StreamStalledException) {
-            currentCoroutineContext().ensureActive()
-            send(ChatEvent.Error(stallMessage(t), t))
-            return@channelFlow
-        } finally {
-            withContext(NonCancellable + Dispatchers.IO) {
-                // The Flow form of sendMessageAsync ends with awaitClose {}, which does not stop native
-                // decoding. Stop it before close() on timeout, cancel or error (#33).
-                if (!finished) runCatching { conversation.cancelProcess() }
-                runCatching { conversation.close() }
             }
         }
         send(ChatEvent.Done)

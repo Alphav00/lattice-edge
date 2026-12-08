@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +24,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 fun interface NetworkMonitor {
@@ -92,6 +92,8 @@ class Router(
     private val network: NetworkMonitor,
     private val tools: List<ToolSpec>,
     private val config: RouterConfig = RouterConfig(),
+    /** A genuine failure of an engine that was already handed over from (not one caused by our own cancel). */
+    private val onLateFailure: (EngineId, String) -> Unit = { _, _ -> },
 ) {
     private val _last = MutableStateFlow<RouteDecision?>(null)
     val lastDecision: StateFlow<RouteDecision?> = _last.asStateFlow()
@@ -167,7 +169,6 @@ class Router(
         // the hand-over. Same dispatcher as the collector; cancelled when this flow ends or is cancelled.
         val streamsJob = SupervisorJob()
         val streams = CoroutineScope(currentCoroutineContext().minusKey(Job) + streamsJob)
-        val lateFailures = ConcurrentLinkedQueue<String>()
         try {
             for (id in d.order) {
                 val engine = engines[id] ?: continue
@@ -194,11 +195,18 @@ class Router(
                             .collect { ch.trySend(it) }
                         ch.close()
                     } catch (e: CancellationException) {
-                        ch.close()
-                        throw e
+                        if (!isActive) {
+                            // Our own cancel (hand-over, user cancel, flow end): not a failure.
+                            ch.close()
+                            throw e
+                        }
+                        // The engine threw a cancellation on its own (LiteRT-LM reports cancelProcess
+                        // this way): that engine failed, and the run must not end silently.
+                        ch.close(IllegalStateException(e.message ?: "engine was cancelled", e))
                     } catch (e: Throwable) {
-                        // After hand-over nobody receives; keep the failure so it is not lost silently.
-                        if (abandoned.get()) lateFailures.add("${id.label} failed while shutting down: ${e.message ?: e.javaClass.simpleName}")
+                        if (abandoned.get() && !isCancelInduced(e)) {
+                            runCatching { onLateFailure(id, e.message ?: e.javaClass.simpleName) }
+                        }
                         ch.close(e)
                     }
                 }
@@ -237,16 +245,20 @@ class Router(
                 previous = id
                 lastError = "${id.label} failed: $f"
             }
-            val late = lateFailures.joinToString("; ").let { if (it.isEmpty()) "" else " ($it)" }
             emit(
                 RouterEvent.Event(
                     previous,
-                    ChatEvent.Error((if (d.order.size == 1) lastError else "All engines failed. Last: $lastError") + late),
+                    ChatEvent.Error(if (d.order.size == 1) lastError else "All engines failed. Last: $lastError"),
                 ),
             )
         } finally {
             streamsJob.cancel()
         }
+    }
+
+    /** True when [e] is only the echo of our own cancel (a cancellation in the cause chain, or an I/O "Canceled"). */
+    private fun isCancelInduced(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any {
+        it is CancellationException || (it is java.io.IOException && it.message?.contains("cancel", ignoreCase = true) == true)
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"

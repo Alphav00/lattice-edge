@@ -66,5 +66,6 @@ class ImeEngines(graph: AppGraph) {
         ),
         network = graph.network,
         tools = emptyList(),
+        onLateFailure = { engine, msg -> graph.debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
     )
 }
