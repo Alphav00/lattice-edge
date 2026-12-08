@@ -220,4 +220,47 @@ class ScopeReaderTest {
         assertEquals(null, r.fieldChars)
         assertEquals(false, r.wholeField)
     }
+
+    // Chi's decision on #94: with nothing selected, Tighten and Polish take the whole message.
+    private fun wholeAt(t: String, c: Int, requested: Int = ScopeReader.WHOLE_MAX + 2) =
+        ScopeReader.whole(t.substring(0, c).takeLast(requested), t.substring(c).take(requested), requested, c, c, ed)
+
+    @Test fun whole_takes_all_1062_chars_of_the_issue94_message_whatever_the_capitals() {
+        for (t in listOf(longMsg, longMsg.replace(" I ", " i "), capitaliseStarts(longMsg))) {
+            val r = wholeAt(t, t.length) as ScopeReader.Result.Ok
+            assertEquals(0, r.range.start)
+            assertEquals(1062, r.range.text.length)
+            assertEquals(t.trimEnd(), r.range.text)
+            assertEquals(1063, r.fieldChars)
+            assertEquals(true, r.wholeField)
+            assertEquals("Rewriting the whole message", ScopeNote.line(r.range.text.length, r.fieldChars, r.wholeField, false, true))
+        }
+    }
+    @Test fun whole_is_the_same_wherever_the_cursor_sits() {
+        val f = "  One two. Three four five. Six.\n"
+        for (c in 0..f.length) {
+            val r = wholeAt(f, c) as ScopeReader.Result.Ok
+            assertEquals(SourceRange(2, 2 + "One two. Three four five. Six.".length, "One two. Three four five. Six.", ed), r.range)
+        }
+    }
+    @Test fun whole_refuses_a_field_longer_than_the_read() {
+        val long = "word ".repeat(1000) // 5000 chars: each side alone can fit, the total can't
+        assertEquals(ScopeReader.Result.Refused(ScopeReader.TOO_LONG), wholeAt(long, long.length))
+        assertEquals(ScopeReader.Result.Refused(ScopeReader.TOO_LONG), wholeAt(long, 0))
+        assertEquals(ScopeReader.Result.Refused(ScopeReader.TOO_LONG), wholeAt(long, 2500))
+        val atCap = "a".repeat(ScopeReader.WHOLE_MAX)
+        assertTrue(wholeAt(atCap, atCap.length) is ScopeReader.Result.Ok)
+        assertTrue(wholeAt(atCap + "b", 0) is ScopeReader.Result.Refused)
+    }
+    @Test fun whole_refuses_unreadable_or_blank_fields() {
+        assertTrue(ScopeReader.whole(null, "x", 100, 0, 0, ed) is ScopeReader.Result.Refused)
+        assertTrue(ScopeReader.whole("x", null, 100, 1, 1, ed) is ScopeReader.Result.Refused)
+        assertTrue(ScopeReader.whole("", "", 100, -1, -1, ed) is ScopeReader.Result.Refused)
+        assertTrue(ScopeReader.whole("abc", "", 100, 2, 2, ed) is ScopeReader.Result.Refused) // stale offset
+        // Stale offset ahead of the cursor on a short field: a locate error, not "too long".
+        assertEquals(ScopeReader.Result.Refused("Can't locate text in this field"), ScopeReader.whole("abc", "", 100, 9, 9, ed))
+        // An after-read one short of the request might be a host trimming a surrogate pair: not proof of the end.
+        assertEquals(ScopeReader.Result.Refused(ScopeReader.TOO_LONG), ScopeReader.whole("", "x".repeat(99), 100, 0, 0, ed))
+        assertEquals(ScopeReader.Result.Refused("Nothing to refine"), ScopeReader.whole("  ", "\n", 100, 2, 2, ed))
+    }
 }
