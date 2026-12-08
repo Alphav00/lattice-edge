@@ -110,7 +110,7 @@ class TurnRecorder(
                 log.add("route", engine, detail = ev.decision.order.joinToString(" > ") { it.name })
             }
             is RouterEvent.FellBack -> {
-                log.add("fallback", ev.from.name, elapsed(), "to ${ev.to.name}: ${ev.reason}")
+                log.add("fallback", ev.from.name, elapsed(), "to ${ev.to.name}: ${ev.reason.take(maxErrorChars)}")
                 start(ev.to.name)
             }
             is RouterEvent.Event -> when (val e = ev.event) {

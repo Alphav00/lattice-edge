@@ -111,4 +111,13 @@ class ApplyFeedbackTest {
         val error = log.events.value.first { it.kind == "error" }
         assertEquals(80, error.detail.length)
     }
+
+    @Test
+    fun turn_recorder_cuts_a_fallback_reason_to_the_given_length() {
+        val log = DebugLog()
+        val turn = TurnRecorder(log, maxErrorChars = 80)
+        turn.on(RouterEvent.FellBack(EngineId.GEMMA, EngineId.NANO, "r".repeat(500)))
+        val fallback = log.events.value.first { it.kind == "fallback" }
+        assertEquals("to NANO: ".length + 80, fallback.detail.length)
+    }
 }
