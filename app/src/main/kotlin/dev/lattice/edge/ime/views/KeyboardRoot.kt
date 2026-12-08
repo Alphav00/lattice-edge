@@ -27,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,8 +35,6 @@ import dev.lattice.edge.ime.ImeState
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
-import dev.lattice.edge.ui.theme.ChipShape
-import dev.lattice.edge.ui.theme.CodeStyle
 
 /** Callbacks from views. Views never touch the platform editor connection directly. */
 interface KeyboardActions {
@@ -150,40 +147,16 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
 
 @Composable
 private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
-    val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Macro.entries.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.forEach { m ->
-                    val on = m in state.macros
-                    val (code, label) = m.gridMeta()
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(ChipShape)
-                            .background(if (on) cs.primary else cs.surfaceContainerHigh)
-                            .border(1.dp, if (on) cs.primary else cs.outlineVariant, ChipShape)
-                            .clickable { state.macros = PromptBuilder.toggle(state.macros, m) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            code,
-                            style = CodeStyle,
-                            color = if (on) cs.onPrimary else cs.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                        Text(
-                            label,
-                            color = if (on) cs.onPrimary else cs.onSurface,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    MacroButton(
+                        macro = m,
+                        active = state.macros,
+                        onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    )
                 }
             }
         }
