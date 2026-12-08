@@ -498,7 +498,8 @@ function Stage8-Keyboard {
     $im = AdbShell 'dumpsys input_method'
     Set-Content -Path ([IO.Path]::Combine($RunDir, 'input_method.txt')) -Value $im
     $shown = ($im -join "`n") -match 'mInputShown=true|mIsInputViewShown=true'
-    $ours = ($im -join "`n") -match [regex]::Escape("mCurMethodId=$ImeId")
+    # mCurMethodId up to Android 14ish; newer dumps (seen on Android 17) print mCurImeId.
+    $ours = ($im -join "`n") -match ('(mCurMethodId|mCurImeId)=' + [regex]::Escape($ImeId))
     Save-Screenshot 'keyboard' | Out-Null
     $crashAfter = @((Adb logcat -d -b crash) | Select-String -Pattern $CrashPkgPattern).Count
     $crash = $crashAfter -gt $crashBefore
