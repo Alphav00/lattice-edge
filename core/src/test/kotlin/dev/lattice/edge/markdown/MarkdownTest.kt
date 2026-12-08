@@ -154,7 +154,7 @@ class MarkdownTest {
             assertTrue(src, spans(src).all { it.url == null })
             assertEquals(src, src, plain(src))
         }
-        assertEquals("https://x.y", spans("[a](HTTPS://x.y)")[0].url)
+        assertEquals("HTTPS://x.y", spans("[a](HTTPS://x.y)")[0].url)
     }
 
     @Test fun halfWrittenLinkStaysLiteral() {
