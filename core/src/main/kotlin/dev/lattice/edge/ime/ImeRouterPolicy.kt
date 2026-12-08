@@ -57,7 +57,8 @@ object ImeRouterPolicy {
     /**
      * Cloud not allowed: private, on-device only, whatever [engine] is.
      * Allowed and [engine] is OWUI: remote first with the on-device engines as fallback.
-     * Allowed and [engine] is DEVICE: unchanged (on-device first, OWUI last).
+     * [engine] is DEVICE: private, on-device only, even when the cloud is allowed. Allow-everywhere and the
+     * per-app rules only open the cloud for a run where Open WebUI was chosen (review of #102).
      */
     fun request(
         system: String,
@@ -69,12 +70,8 @@ object ImeRouterPolicy {
         val remote = cloudAllowed && engine == KeyboardEngine.OWUI
         return RouteRequest(
             history = listOf(ChatMsg(Role.SYSTEM, system), ChatMsg(Role.USER, user)),
-            mode = when {
-                !cloudAllowed -> RouteMode.LOCAL
-                remote -> RouteMode.REMOTE
-                else -> RouteMode.AUTO
-            },
-            private = !cloudAllowed,
+            mode = if (remote) RouteMode.REMOTE else RouteMode.LOCAL,
+            private = !remote,
             toolsEnabled = false,
             choice = if (remote && !remoteModel.isNullOrBlank()) ModelChoice.Remote(remoteModel) else ModelChoice.Auto,
             ephemeral = true,

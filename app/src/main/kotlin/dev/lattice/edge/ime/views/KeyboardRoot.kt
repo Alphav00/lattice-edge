@@ -162,7 +162,7 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
             modifier = Modifier.padding(end = 2.dp).semantics {
                 contentDescription = when {
                     cloud -> "Cloud engine"
-                    owui -> "Open WebUI chosen, cloud is off here, runs stay on this phone"
+                    owui -> "Open WebUI chosen, but cloud is off for this app: allow it in Buffer to run"
                     else -> "Local only"
                 }
             },
