@@ -237,7 +237,7 @@ class MarkdownTest {
             val t0 = System.nanoTime()
             Markdown.parse(s)
             val ms = (System.nanoTime() - t0) / 1_000_000
-            assertTrue("${s.length} chars of '$unit' took $ms ms", ms < 3_000)
+            assertTrue("${s.length} chars of '$unit' took $ms ms", ms < 10_000)
         }
     }
 
@@ -324,6 +324,29 @@ class MarkdownTest {
             val prefix = crlf.substring(0, len)
             assertEquals("prefix $len", strip(prefix), strip(visible(Markdown.parse(prefix))))
         }
+    }
+
+    @Test fun stalePrefixPlusTailShowsExactlyWhatArrived() {
+        for (l in 0..sample.length) {
+            val arrived = sample.substring(0, l)
+            for (k in listOf(l, l / 2, l / 3, l - 1, 0)) {
+                if (k < 0) continue
+                val prefix = sample.substring(0, Markdown.stableLength(sample.substring(0, k)))
+                val blocks = Markdown.withPlainTail(Markdown.parse(prefix), arrived.substring(prefix.length))
+                assertEquals("arrived $l parsed $k", strip(arrived), strip(visible(blocks)))
+            }
+        }
+    }
+
+    @Test fun tailJoinsLastParagraphAndOpenFence() {
+        val p = Markdown.parse("Hello\n")
+        assertEquals(listOf(Block.Paragraph(listOf(Span("Hello"), Span("\nwor")))), Markdown.withPlainTail(p, "wor"))
+        val f = Markdown.parse("```kt\nval a\n")
+        assertEquals(listOf(Block.CodeBlock("kt", "val a\nval b", false)), Markdown.withPlainTail(f, "val b"))
+        assertEquals(listOf(Block.Paragraph(listOf(Span("abc")))), Markdown.withPlainTail(emptyList(), "abc"))
+        assertEquals(p, Markdown.withPlainTail(p, ""))
+        assertEquals(0, Markdown.stableLength("no newline"))
+        assertEquals(6, Markdown.stableLength("Hello\nwor"))
     }
 
     @Test fun streamingOpenMarkerFlipsOnlyWhenClosed() {

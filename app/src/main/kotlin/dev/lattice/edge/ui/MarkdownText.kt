@@ -20,6 +20,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -50,6 +52,8 @@ import dev.lattice.edge.markdown.Span
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.LocalExtendedColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
 /** Replies longer than this are shown as plain text; the parser is never run on them. */
@@ -60,13 +64,11 @@ private const val MAX_SCROLL_LINE = 2000
 
 private val LocalLinkOpener = staticCompositionLocalOf<(String) -> Unit> { {} }
 
-private class Parsed(val source: String, val blocks: List<Block>)
+private class Parsed(val prefix: String, val blocks: List<Block>)
 
 /**
  * Renders an assistant reply as markdown. A finished message is parsed once per [source]. A
- * [live] (streaming) message is parsed off the main thread; until a parse of the current text is
- * ready the previous parse is shown with the not-yet-parsed tail as plain text, so no arrived text
- * is ever missing. Copy and Save keep using the original [source]; nothing here changes it.
+ * [live] (streaming) message is parsed off the main thread, see [LiveBlocks]. Copy and Save keep using the original [source]; nothing here changes it.
  * Tapping a link opens a confirmation dialog first.
  */
 @Composable
@@ -88,22 +90,29 @@ fun MarkdownContent(
     pending?.let { LinkConfirmDialog(it) { pending = null } }
 }
 
+/**
+ * Streaming view. A background loop parses the complete lines that have arrived, at most about
+ * twenty times a second and only the newest text (older text is dropped, so parses never queue).
+ * Whatever arrived after the parsed prefix is merged into the last block as plain text, so one
+ * block list is always shown, nothing is missing or repeated, and the first frame is plain text.
+ */
 @Composable
 private fun LiveBlocks(source: String, color: Color, bodyStyle: TextStyle, modifier: Modifier) {
-    val parsed by produceState<Parsed?>(null, source) {
-        value = withContext(Dispatchers.Default) { Parsed(source, Markdown.parse(source)) }
-    }
-    val p = parsed
-    when {
-        p == null -> Text(source, style = bodyStyle, color = color, modifier = modifier)
-        p.source == source -> BlockList(p.blocks, color, bodyStyle, modifier)
-        source.startsWith(p.source) -> Column(modifier) {
-            BlockList(p.blocks, color, bodyStyle)
-            val tail = source.substring(p.source.length).trimStart('\n', '\r')
-            if (tail.isNotEmpty()) Text(tail, style = bodyStyle, color = color)
+    val latest by rememberUpdatedState(source)
+    val parsed by produceState<Parsed?>(null) {
+        snapshotFlow { latest }.conflate().collect { s ->
+            val prefix = s.substring(0, Markdown.stableLength(s))
+            if (prefix != value?.prefix) {
+                value = withContext(Dispatchers.Default) { Parsed(prefix, Markdown.parse(prefix)) }
+                delay(50)
+            }
         }
-        else -> Text(source, style = bodyStyle, color = color, modifier = modifier)
     }
+    val p = parsed?.takeIf { source.startsWith(it.prefix) }
+    val blocks = remember(p, source) {
+        Markdown.withPlainTail(p?.blocks ?: emptyList(), source.substring(p?.prefix?.length ?: 0))
+    }
+    BlockList(blocks, color, bodyStyle, modifier)
 }
 
 /** Shows the full address as plain text with the host in bold; Open hands it to the platform. */

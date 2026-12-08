@@ -34,6 +34,29 @@ sealed interface Block {
 object Markdown {
     fun parse(source: String): List<Block> = parseLines(splitLines(source), 0)
 
+    /**
+     * Streaming helper: length of the longest prefix of [source] that ends just after a newline
+     * (0 if there is none). Parse that prefix and show the rest with [withPlainTail], so a parse
+     * never ends mid-line or mid-word.
+     */
+    fun stableLength(source: String): Int = source.lastIndexOf('\n') + 1
+
+    /**
+     * Appends the not-yet-parsed [tail] (text that arrived after the parsed prefix) to [blocks]
+     * without losing or repeating a character. The tail joins the last paragraph or open code
+     * block, so it never starts a new block mid-paragraph; otherwise it becomes a plain paragraph.
+     */
+    fun withPlainTail(blocks: List<Block>, tail: String): List<Block> {
+        if (tail.isEmpty()) return blocks
+        val last = blocks.lastOrNull()
+        val head = if (last == null) blocks else blocks.subList(0, blocks.size - 1)
+        return when {
+            last is Block.Paragraph -> head + Block.Paragraph(last.spans + Span("\n" + tail))
+            last is Block.CodeBlock && !last.closed -> head + last.copy(text = last.text + tail)
+            else -> blocks + Block.Paragraph(listOf(Span(tail)))
+        }
+    }
+
     private const val MAX_QUOTE_DEPTH = 4
     private const val MAX_LIST_DEPTH = 5
 
