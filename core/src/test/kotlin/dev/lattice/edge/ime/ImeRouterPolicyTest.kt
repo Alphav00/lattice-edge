@@ -44,7 +44,8 @@ class ImeRouterPolicyTest {
         assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.other", ImeAction.Refine(RefineAction.POLISH)))
         assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.off", ImeAction.Refine(RefineAction.POLISH)))
         assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Refine(RefineAction.POLISH), savedAllowsCloud = false))
-        assertFalse(ImeRouterPolicy.request("s", "u", true).private)
+        assertTrue(ImeRouterPolicy.request("s", "u", true).private) // the device choice never opens the cloud
+        assertFalse(ImeRouterPolicy.request("s", "u", true, KeyboardEngine.OWUI).private)
     }
 
     private val polish = ImeAction.Refine(RefineAction.POLISH)
@@ -105,16 +106,22 @@ class ImeRouterPolicyTest {
         assertEquals(1, gemma.calls)
     }
 
-    @Test fun flag_on_with_device_choice_behaves_as_today() = runTest {
+    @Test fun flag_on_with_device_choice_stays_on_the_phone() = runTest {
         val (owui, gemma, nano) = routers()
-        val req = ImeRouterPolicy.request("s", "u", true, KeyboardEngine.DEVICE)
-        assertFalse(req.private)
-        assertEquals(RouteMode.AUTO, req.mode)
+        val req = ImeRouterPolicy.request("s", "u", true, KeyboardEngine.DEVICE, "model-x")
+        assertTrue(req.private)
+        assertEquals(RouteMode.LOCAL, req.mode)
         assertEquals(ModelChoice.Auto, req.choice)
-        assertEquals(req, ImeRouterPolicy.request("s", "u", true))
-        val order = router(owui, gemma, nano).decide(req).order
-        assertEquals(EngineId.OWUI, order.last())
+        assertEquals(req, ImeRouterPolicy.request("s", "u", true, remoteModel = "model-x"))
+        assertFalse(EngineId.OWUI in router(owui, gemma, nano).decide(req).order)
         router(owui, gemma, nano).run(req).toList()
+        assertEquals(0, owui.calls)
+    }
+
+    @Test fun flag_on_with_device_choice_never_reaches_owui_even_with_no_local_engine_ready() = runTest {
+        val owui = Counting(EngineId.OWUI)
+        val r = Router(mapOf(EngineId.OWUI to owui), { true }, emptyList())
+        r.run(ImeRouterPolicy.request("s", "u", true, KeyboardEngine.DEVICE)).toList()
         assertEquals(0, owui.calls)
     }
 

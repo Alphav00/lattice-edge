@@ -130,10 +130,11 @@ class RefineSession(
     suspend fun prepare(req: RefineRequest): RefineOutcome {
         if (req.sensitivity == Sensitivity.SENSITIVE) return RefineOutcome.Refused(SENSITIVE_REFUSAL)
         val editor = port.currentEditor() ?: return RefineOutcome.Refused(NO_FIELD)
-        // Open WebUI picked while the cloud is closed: refuse before any text is read.
-        if (req.engine == KeyboardEngine.OWUI && !cloudAllowed(req.action, req.savedAllowsCloud)) {
-            val savedOff = req.action is ImeAction.Saved && !req.savedAllowsCloud
-            return RefineOutcome.Refused(if (savedOff) SAVED_NO_CLOUD_REFUSAL else CLOUD_OFF_REFUSAL)
+        // Open WebUI picked while the cloud is closed: refuse before any text is read. A saved prompt marked
+        // no-cloud is not refused: it stays on the phone (Chi's rule on #100), and its request is built private.
+        val savedOff = req.action is ImeAction.Saved && !req.savedAllowsCloud
+        if (req.engine == KeyboardEngine.OWUI && !savedOff && !cloudAllowed(req.action, req.savedAllowsCloud)) {
+            return RefineOutcome.Refused(CLOUD_OFF_REFUSAL)
         }
         var fieldChars: Int? = null
         var scopeNote: String? = null
@@ -207,9 +208,9 @@ class RefineSession(
         // Same Gate 0 as prepare, and the field must still belong to the host the run was prepared for.
         if (sensitivity == Sensitivity.SENSITIVE) return Rerun.Refused(SENSITIVE_REFUSAL)
         if (port.hostPackage()?.takeIf { it.isNotBlank() } != run.hostPackage) return Rerun.Refused(HOST_CHANGED)
-        if (engine == KeyboardEngine.OWUI && !cloudAllowed(run.action, run.savedAllowsCloud)) {
-            val savedOff = run.action is ImeAction.Saved && !run.savedAllowsCloud
-            return Rerun.Refused(if (savedOff) SAVED_NO_CLOUD_REFUSAL else CLOUD_OFF_REFUSAL)
+        val savedOff = run.action is ImeAction.Saved && !run.savedAllowsCloud
+        if (engine == KeyboardEngine.OWUI && !savedOff && !cloudAllowed(run.action, run.savedAllowsCloud)) {
+            return Rerun.Refused(CLOUD_OFF_REFUSAL)
         }
         return Rerun.Go(request(run.spec, run.action, text, run.savedAllowsCloud, engine, remoteModel))
     }
