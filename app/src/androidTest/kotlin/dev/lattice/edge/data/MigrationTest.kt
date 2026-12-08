@@ -5,6 +5,7 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.lattice.edge.data.memory.MIGRATION_3_4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -13,7 +14,8 @@ import org.junit.runner.RunWith
 /**
  * Instrumented (needs a device/emulator): v1 -> v2 keeps every message and its content.
  * v1 had exportSchema=false, so the v1 tables are created from the v1 entity DDL (commit 9cb83a4);
- * v2 is validated against the exported schemas/.../2.json.
+ * v2 is validated against the exported schemas/dev.lattice.edge.data.AppDatabase/2.json.
+ * v3 -> v4 adds memory_records, memory_staging_buffer, memory_audit_log, and memory_bundle_versions.
  */
 @RunWith(AndroidJUnit4::class)
 class MigrationTest {
@@ -50,5 +52,13 @@ class MigrationTest {
         }
         db.query("SELECT COUNT(*) FROM notes").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
         db.query("SELECT title FROM sessions WHERE id = 1").use { c -> c.moveToFirst(); assertEquals("First chat", c.getString(0)) }
+    }
+
+    @Test fun v3_to_v4_creates_memory_tables() {
+        createV1()
+        val db = helper.runMigrationsAndValidate(name, 4, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        db.query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('memory_records','memory_staging_buffer','memory_audit_log','memory_bundle_versions')").use { c ->
+            assertEquals(4, c.count)
+        }
     }
 }

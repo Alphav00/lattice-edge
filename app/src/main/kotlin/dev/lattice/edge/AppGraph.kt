@@ -3,6 +3,7 @@ package dev.lattice.edge
 import android.app.Application
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
@@ -66,6 +67,7 @@ class AppGraph(app: Application) {
         currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default"
 
     val broker = ConfirmationBroker()
+    val memoryStore = MemoryStoreRepository(db, broker)
     val toolRunner = AndroidToolRunner(
         ctx = app,
         notes = db.noteDao(),
