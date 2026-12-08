@@ -95,4 +95,30 @@ class DrawerMetricsTest {
     @Test fun extras_do_not_change_the_cap_on_a_924_dp_screen() {
         assertEquals(376, DrawerMetrics.maxHeightDp(924, undoShown = true, messageShown = true))
     }
+
+    @Test fun action_row_is_reserved_in_every_combination_at_390_dp() {
+        assertEquals(34, DrawerMetrics.ACTION_ROW)
+        // Budget 312 - 66 = 246; each flag subtracts its row; the floor is 195.
+        fun cap(u: Boolean, m: Boolean, a: Boolean) = DrawerMetrics.maxHeightDp(390, u, m, a)
+        fun total(u: Boolean, m: Boolean, a: Boolean) =
+            DrawerMetrics.KEYBOARD_CHROME + (if (u) 34 else 0) + (if (m) 52 else 0) + (if (a) 34 else 0) + cap(u, m, a)
+        assertEquals(246, cap(false, false, false))
+        assertEquals(212, cap(true, false, false))
+        assertEquals(195, cap(false, true, false))
+        assertEquals(212, cap(false, false, true)) // 246 - 34
+        assertEquals(195, cap(true, false, true)) // 178, floor
+        assertEquals(195, cap(false, true, true)) // 160, floor
+        assertEquals(195, cap(true, true, true))
+        assertEquals(312, total(false, false, true)) // the drawer shrinks by the row height
+        assertEquals(329, total(true, false, true))
+        assertEquals(347, total(false, true, true))
+        assertEquals(381, total(true, true, true))
+        assertEquals(9, 390 - total(true, true, true)) // worst-case host field at 390 dp
+    }
+
+    @Test fun action_row_does_not_change_the_cap_on_a_924_dp_screen() {
+        assertEquals(376, DrawerMetrics.maxHeightDp(924, true, true, true))
+        // Worst case: 66 + 34 + 52 + 34 + 376 = 562, leaving 362 dp for the host app.
+        assertEquals(362, 924 - (66 + 34 + 52 + 34 + DrawerMetrics.maxHeightDp(924, true, true, true)))
+    }
 }

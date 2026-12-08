@@ -77,6 +77,7 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
     Column(
         Modifier.fillMaxWidth().background(cs.surfaceContainerLowest).navigationBarsPadding().padding(bottom = 6.dp),
     ) {
+        val actionRow = !state.sensitive && state.drawerOpen && state.macros.isNotEmpty()
         if (!state.sensitive) {
             // Drag pill: drag up / tap opens the drawer; drag down closes it.
             Box(
@@ -89,7 +90,7 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
 
             if (state.drawerOpen) {
                 val screenHeightDp = LocalConfiguration.current.screenHeightDp
-                Box(Modifier.fillMaxWidth().heightIn(max = DrawerMetrics.maxHeightDp(screenHeightDp, undoShown = state.undo != null, messageShown = state.message != null).dp)) { Drawer(state, actions.drawer()) }
+                Box(Modifier.fillMaxWidth().heightIn(max = DrawerMetrics.maxHeightDp(screenHeightDp, undoShown = state.undo != null, messageShown = state.message != null, actionRowShown = actionRow).dp)) { Drawer(state, actions.drawer()) }
             }
 
             state.message?.let {
@@ -108,6 +109,18 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
             }
 
             RefineHud(state, actions)
+            if (actionRow) {
+                // The pad's Clear and Run, in a fixed row under the refine strip so no button there moves.
+                // The Macros tab has its own Run.
+                Row(Modifier.fillMaxWidth().height(DrawerMetrics.ACTION_ROW.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Pill("Clear (${state.macros.size})", false) { state.macros = emptySet() }
+                    if (state.view != DrawerView.MACROS) {
+                        Pill("Run (${state.macros.size})", true) {
+                            actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
+                        }
+                    }
+                }
+            }
             // The Macros tab shows the same twelve macros, Run, Diff and Buffer, so the pad hides while the
             // drawer is open (issue 93). Macro selection lives in ImeState, so it returns unchanged.
             if (!state.drawerOpen) MacroPadGrid(state, actions)
@@ -140,15 +153,6 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
             if (state.cloudUsed) "☁" else "🛡",
             modifier = Modifier.padding(end = 6.dp).semantics { contentDescription = if (state.cloudUsed) "Cloud used" else "Local only" },
         )
-        if (state.drawerOpen && state.macros.isNotEmpty()) {
-            // The pad's Clear and Run are hidden while the drawer is open. The Macros tab has its own Run.
-            Pill("Clear (${state.macros.size})", false) { state.macros = emptySet() }
-            if (state.view != DrawerView.MACROS) {
-                Pill("Run (${state.macros.size})", true) {
-                    actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
-                }
-            }
-        }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }
