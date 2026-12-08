@@ -46,7 +46,7 @@ WATCH = re.compile(
     r"(?<![\w.\-])(?:" + "|".join(re.escape(m) for m in MINIMUMS) + r")(?![\w.\-])"
 )
 # A configuration header in a `gradle dependencies` report, e.g. "releaseRuntimeClasspath - ...".
-HEADER = re.compile(r"^([A-Za-z]\w*)(?: - .*)?$")
+HEADER = re.compile(r"^([A-Za-z_][\w\-]*)(?: - .*)?$")
 # group:artifact[:version]; the version is absent when a BOM/platform manages it.
 COORD = re.compile(r"([\w.\-]+):([\w.\-]+)(?::(\S+))?")
 PRERELEASE = re.compile(
