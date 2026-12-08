@@ -42,21 +42,21 @@ class MacroOrderTest {
     }
 
     @Test fun describe_inactive() {
-        assertEquals("Audit, ;aud, not selected", MacroOrder.describe(";aud", "Audit", false, null, 0))
+        assertEquals("Audit, ;aud", MacroOrder.describe(";aud", "Audit", false, null, 0))
     }
 
     @Test fun describe_single_active_omits_order() {
-        assertEquals("Audit, ;aud, selected", MacroOrder.describe(";aud", "Audit", true, 1, 1))
+        assertEquals("Audit, ;aud", MacroOrder.describe(";aud", "Audit", true, 1, 1))
     }
 
     @Test fun describe_multiple_active_includes_order() {
         assertEquals(
-            "Audit, ;aud, selected, position 2 of 3",
+            "Audit, ;aud, position 2 of 3",
             MacroOrder.describe(";aud", "Audit", true, 2, 3),
         )
     }
 
     @Test fun describe_ignores_stale_position_when_not_selected() {
-        assertEquals("Audit, ;aud, not selected", MacroOrder.describe(";aud", "Audit", false, 2, 3))
+        assertEquals("Audit, ;aud", MacroOrder.describe(";aud", "Audit", false, 2, 3))
     }
 }

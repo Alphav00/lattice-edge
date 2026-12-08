@@ -140,7 +140,8 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
                         macro = m,
                         active = state.macros,
                         onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
-                        modifier = Modifier.weight(1f).padding(2.dp).height(40.dp),
+                        modifier = Modifier.weight(1f).padding(2.dp),
+                        compact = true,
                     )
                 }
             }

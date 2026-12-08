@@ -16,12 +16,11 @@ object MacroOrder {
     fun positionOf(active: Set<Macro>, m: Macro): Int? = positions(active)[m]
 
     /**
-     * Spoken description of a macro tile. The order is only spoken when more than one macro is
-     * active, because a lone macro has no order to speak of.
+     * Spoken description of a macro tile: label, code and, when more than one macro is active,
+     * the composition position. On/off state is announced by the toggle semantics, not here.
      */
     fun describe(code: String, label: String, selected: Boolean, position: Int?, total: Int): String {
-        val state = if (selected) "selected" else "not selected"
         val order = if (selected && position != null && total > 1) ", position $position of $total" else ""
-        return "$label, $code, $state$order"
+        return "$label, $code$order"
     }
 }
