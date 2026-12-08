@@ -174,6 +174,7 @@ class LatticeImeService : InputMethodService() {
             }
         }
         override fun apply() = controller.apply()
+        override fun copyResult() = controller.copyResult()
         override fun cycle() { touchIdle(); controller.cycle() }
         override fun cancel() = controller.cancel()
         override fun savePrompt() = controller.savePrompt("Saved ${System.currentTimeMillis() % 100000}")

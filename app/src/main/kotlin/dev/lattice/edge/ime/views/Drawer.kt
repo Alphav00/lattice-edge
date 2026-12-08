@@ -64,6 +64,8 @@ interface DrawerActions {
     fun editMacro(m: CustomMacroEntity)
     fun runSpec(spec: PromptBuilder.Spec, actionKey: String, toBuffer: Boolean = false)
     fun apply()
+    /** Copies the visible result to the clipboard, finished or not. */
+    fun copyResult()
     fun cycle()
     fun cancel()
     fun savePrompt()
@@ -175,8 +177,15 @@ private fun DiffDeck(state: ImeState, a: DrawerActions) {
             }
         }
         BasicText(text, style = TextStyle(color = cs.onSurface, fontSize = 14.sp), modifier = Modifier.fillMaxWidth().height(120.dp).verticalScroll(rememberScrollState()))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!state.bufferMode) Pill(if (state.streaming) "…" else "Apply", !state.streaming && state.applyable != null) { if (!state.streaming) a.apply() }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // "Can't apply" replaces the label when the run ended without finishing, so the button does not look usable.
+            val applyLabel = when {
+                state.streaming -> "…"
+                state.applyable != null || state.visible == null -> "Apply"
+                else -> "Can't apply"
+            }
+            if (!state.bufferMode) Pill(applyLabel, !state.streaming && state.applyable != null) { if (!state.streaming) a.apply() }
+            Pill("Copy", false) { a.copyResult() }
             Pill("Cycle", false) { a.cycle() }
             Pill("Save Prompt", false) { a.savePrompt() }
             Pill("✕", false) { a.cancel() }
