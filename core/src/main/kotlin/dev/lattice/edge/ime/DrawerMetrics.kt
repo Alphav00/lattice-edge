@@ -66,19 +66,22 @@ object DrawerMetrics {
     /** Largest share of the reported screen height the whole keyboard should take on short screens. */
     const val MAX_SCREEN_PERCENT = 80
 
-    /** From this reported height on (phone portrait) the drawer always gets the full [MACRO_DRAWER]. */
-    const val FULL_CAP_FROM_DP = 880
+    /** Undo row under the drawer: one pill. */
+    const val UNDO_ROW = PILL
+
+    /** Message line under the drawer: three 12 sp lines (about 16 dp each) plus 2 dp padding above and below. */
+    const val MESSAGE_LINE = 3 * 16 + 2 * 2
 
     /**
      * Drawer cap for a reported screen height of [screenHeightDp] (the IME's configuration excludes
-     * system bars, so a tall phone reports a little under its real height). At [FULL_CAP_FROM_DP] or
-     * more: [MACRO_DRAWER]. Shorter: the largest value that keeps the keyboard within
-     * [MAX_SCREEN_PERCENT] of the height, but not under min([LEGACY_MAX], half the height), so the
-     * handle stays on screen in landscape.
+     * system bars, so a tall phone reports a little under its real height). It is the largest value that
+     * keeps the keyboard within [MAX_SCREEN_PERCENT] of the height, at most [MACRO_DRAWER], but not under
+     * min([LEGACY_MAX], half the height), so the handle stays on screen in landscape. [undoShown] and
+     * [messageShown] reserve the Undo row and the message line, which sit outside [KEYBOARD_CHROME].
      */
-    fun maxHeightDp(screenHeightDp: Int): Int {
-        if (screenHeightDp >= FULL_CAP_FROM_DP) return MACRO_DRAWER
+    fun maxHeightDp(screenHeightDp: Int, undoShown: Boolean = false, messageShown: Boolean = false): Int {
         val floor = minOf(LEGACY_MAX, screenHeightDp / 2)
-        return minOf(MACRO_DRAWER, screenHeightDp * MAX_SCREEN_PERCENT / 100 - KEYBOARD_CHROME).coerceAtLeast(floor)
+        val chrome = KEYBOARD_CHROME + (if (undoShown) UNDO_ROW else 0) + (if (messageShown) MESSAGE_LINE else 0)
+        return minOf(MACRO_DRAWER, screenHeightDp * MAX_SCREEN_PERCENT / 100 - chrome).coerceAtLeast(floor)
     }
 }

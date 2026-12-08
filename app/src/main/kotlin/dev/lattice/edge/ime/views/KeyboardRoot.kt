@@ -89,7 +89,7 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
 
             if (state.drawerOpen) {
                 val screenHeightDp = LocalConfiguration.current.screenHeightDp
-                Box(Modifier.fillMaxWidth().heightIn(max = DrawerMetrics.maxHeightDp(screenHeightDp).dp)) { Drawer(state, actions.drawer()) }
+                Box(Modifier.fillMaxWidth().heightIn(max = DrawerMetrics.maxHeightDp(screenHeightDp, undoShown = state.undo != null, messageShown = state.message != null).dp)) { Drawer(state, actions.drawer()) }
             }
 
             state.message?.let {
@@ -140,6 +140,13 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
             if (state.cloudUsed) "☁" else "🛡",
             modifier = Modifier.padding(end = 6.dp).semantics { contentDescription = if (state.cloudUsed) "Cloud used" else "Local only" },
         )
+        if (state.drawerOpen && state.view != DrawerView.MACROS && state.macros.isNotEmpty()) {
+            // The pad's Run and Clear are hidden while the drawer is open; the Macros tab has its own Run.
+            Pill("Clear (${state.macros.size})", false) { state.macros = emptySet() }
+            Pill("Run (${state.macros.size})", true) {
+                actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
+            }
+        }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }
@@ -148,10 +155,6 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
             Pill("🌐", false) { actions.onSwitchIme() }
         } else {
             Pill("Switch", false) { actions.onSwitchIme() }
-        }
-        if (state.drawerOpen && state.macros.isNotEmpty()) {
-            // Clear lives in the pad's Run row, which is hidden while the drawer is open.
-            Pill("Clear", false) { state.macros = emptySet() }
         }
         if (state.streaming) {
             Spacer(Modifier.width(6.dp))

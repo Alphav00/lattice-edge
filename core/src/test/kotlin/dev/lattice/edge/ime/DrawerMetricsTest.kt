@@ -52,7 +52,7 @@ class DrawerMetricsTest {
         assertEquals(DrawerMetrics.KEYBOARD_CHROME + DrawerMetrics.PAD, DrawerMetrics.KEYBOARD_CHROME_CLOSED)
     }
 
-    @Test fun keyboard_with_drawer_open_fits_eighty_percent_from_880_dp() {
+    @Test fun keyboard_with_drawer_open_fits_eighty_percent_on_tall_phones() {
         for (screen in listOf(880, 900, 924)) {
             val total = DrawerMetrics.KEYBOARD_CHROME + DrawerMetrics.maxHeightDp(screen)
             assertEquals(442, total)
@@ -72,5 +72,27 @@ class DrawerMetricsTest {
         assertEquals(312, DrawerMetrics.KEYBOARD_CHROME + DrawerMetrics.maxHeightDp(390))
         // Drawer closed: 310 (the pad is back), the drawer adds nothing.
         assertEquals(310, DrawerMetrics.KEYBOARD_CHROME_CLOSED)
+    }
+
+    @Test fun undo_row_and_message_line_are_reserved_at_390_dp() {
+        assertEquals(34, DrawerMetrics.UNDO_ROW)
+        assertEquals(52, DrawerMetrics.MESSAGE_LINE)
+        // 390 * 80 / 100 = 312; chrome 66 + extras; floor min(300, 195) = 195.
+        assertEquals(246, DrawerMetrics.maxHeightDp(390, undoShown = false, messageShown = false))
+        assertEquals(212, DrawerMetrics.maxHeightDp(390, undoShown = true, messageShown = false)) // 312 - 100
+        assertEquals(195, DrawerMetrics.maxHeightDp(390, undoShown = false, messageShown = true)) // 312 - 118 = 194, floor 195
+        assertEquals(195, DrawerMetrics.maxHeightDp(390, undoShown = true, messageShown = true)) // 312 - 152 = 160, floor 195
+    }
+
+    @Test fun keyboard_height_at_390_dp_for_each_combination() {
+        fun total(u: Boolean, m: Boolean) = DrawerMetrics.KEYBOARD_CHROME + (if (u) 34 else 0) + (if (m) 52 else 0) + DrawerMetrics.maxHeightDp(390, u, m)
+        assertEquals(312, total(false, false))
+        assertEquals(312, total(true, false))
+        assertEquals(313, total(false, true))
+        assertEquals(347, total(true, true)) // the floor wins; still under 390
+    }
+
+    @Test fun extras_do_not_change_the_cap_on_a_924_dp_screen() {
+        assertEquals(376, DrawerMetrics.maxHeightDp(924, undoShown = true, messageShown = true))
     }
 }
