@@ -79,6 +79,48 @@ class RouterTest {
         assertEquals(LocalTools.specs, gemma.lastTools)
     }
 
+    /** #113: a non-Gemma .litertlm file in the LiteRT-LM engine gets no tool specs. */
+    @Test fun litertlm_engine_gets_no_tools_when_the_model_does_not_support_them() = runTest {
+        val gemma = FakeEngine(EngineId.GEMMA)
+        val r = Router(
+            engines = listOf(FakeEngine(EngineId.NANO, up = false), gemma, FakeEngine(EngineId.OWUI)).associateBy { it.id },
+            network = { true },
+            tools = LocalTools.specs,
+            gemmaSupportsTools = { false },
+        )
+        val req = RouteRequest(user("set a timer for 5 minutes"))
+        r.run(req).toList()
+        assertEquals(1, gemma.calls)
+        assertTrue(gemma.lastTools.isEmpty())
+    }
+
+    /** #113: without tool support the LiteRT-LM engine is not preferred for a tool request. */
+    @Test fun tools_needed_without_litertlm_tool_support_follows_normal_order() = runTest {
+        val nano = FakeEngine(EngineId.NANO)
+        val r = Router(
+            engines = listOf(nano, FakeEngine(EngineId.GEMMA), FakeEngine(EngineId.OWUI)).associateBy { it.id },
+            network = { true },
+            tools = LocalTools.specs,
+            gemmaSupportsTools = { false },
+        )
+        val d = r.decide(RouteRequest(user("set a timer for 5 minutes")))
+        assertTrue(d.needsTools)
+        assertEquals(listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI), d.order)
+        assertFalse(d.reason.contains("tools needed: Gemma"))
+    }
+
+    @Test fun litertlm_engine_keeps_tools_when_the_model_supports_them() = runTest {
+        val gemma = FakeEngine(EngineId.GEMMA)
+        val r = Router(
+            engines = listOf(FakeEngine(EngineId.NANO), gemma, FakeEngine(EngineId.OWUI)).associateBy { it.id },
+            network = { true },
+            tools = LocalTools.specs,
+            gemmaSupportsTools = { true },
+        )
+        r.run(RouteRequest(user("set a timer for 5 minutes"))).toList()
+        assertEquals(LocalTools.specs, gemma.lastTools)
+    }
+
     @Test fun nano_never_gets_tools_and_short_chat_prefers_nano() = runTest {
         val nano = FakeEngine(EngineId.NANO)
         val r = router(nano = nano)

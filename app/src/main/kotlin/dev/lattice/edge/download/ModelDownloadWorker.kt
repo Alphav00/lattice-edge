@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dev.lattice.edge.engine.GemmaEngine
+import dev.lattice.edge.engine.LiteRtModels
 import dev.lattice.edge.graph
 import dev.lattice.edge.service.Notifications
 import kotlinx.coroutines.Dispatchers
@@ -23,8 +24,9 @@ import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 /**
- * Downloads the Gemma .litertlm (~2.58 GB) into app-specific storage with resume (HTTP Range)
- * and progress. Runs as a dataSync foreground worker so it survives the screen turning off.
+ * Downloads a .litertlm model (Gemma 4 E2B is ~2.58 GB) into app-specific storage as
+ * models/<name from the URL>, with resume (HTTP Range) and progress, then makes it the active
+ * LiteRT-LM model. Runs as a dataSync foreground worker so it survives the screen turning off.
  */
 class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
@@ -45,8 +47,12 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
     }
 
     private suspend fun download(url: String): Result {
-        val gemma = applicationContext.graph.gemma
-        val target = gemma.modelFile
+        val graph = applicationContext.graph
+        val gemma = graph.gemma
+        // The file name comes from the URL (#113), so several .litertlm models can sit side by side.
+        val name = LiteRtModels.nameFromUrl(url)
+            ?: return Result.failure(workDataOf(KEY_ERROR to "URL must end with a .litertlm file name"))
+        val target = File(graph.modelsDir, name)
         target.parentFile?.mkdirs()
         val part = File(target.parentFile, target.name + ".part")
         val have = if (part.isFile) part.length() else 0L
@@ -95,6 +101,12 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         gemma.release()
         if (target.exists() && !target.delete()) return Result.failure(workDataOf(KEY_ERROR to "Could not replace old model"))
         if (!part.renameTo(target)) return Result.failure(workDataOf(KEY_ERROR to "Could not move model into place"))
+        graph.settings.setLitertlmModelPath(target.absolutePath)
+        // A download interrupted before #113 left models/gemma.litertlm.part; a download under
+        // another name never resumes it, so drop it. The legacy gemma.litertlm itself is kept.
+        if (name != LiteRtModels.LEGACY_NAME) {
+            runCatching { File(graph.modelsDir, LiteRtModels.LEGACY_NAME + ".part").delete() }
+        }
         return Result.success(workDataOf(KEY_DONE to target.length(), KEY_TOTAL to target.length()))
     }
 
