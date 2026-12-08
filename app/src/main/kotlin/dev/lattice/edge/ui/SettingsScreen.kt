@@ -45,7 +45,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.AppSettings
-import dev.lattice.edge.data.Backend
+import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
@@ -18,8 +19,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
-
-enum class Backend { CPU, GPU, NPU }
 
 /** System = follow dark mode; Obsidian = dark tokens; Plaza = light tokens. */
 enum class ThemeMode { SYSTEM, OBSIDIAN, PLAZA }
@@ -32,7 +31,7 @@ data class AppSettings(
     val routeMode: RouteMode = RouteMode.AUTO,
     val privateMode: Boolean = false,
     val toolsEnabled: Boolean = true,
-    val backend: Backend = Backend.CPU,
+    val backend: GemmaBackend = GemmaBackend.DEFAULT,
     val modelUrl: String = "",
     val ggufModelPath: String = "",
     val serviceEnabled: Boolean = false,
@@ -95,7 +94,7 @@ class SettingsRepository(private val ctx: Context) {
             routeMode = this[K.mode]?.let { runCatching { RouteMode.valueOf(it) }.getOrNull() } ?: d.routeMode,
             privateMode = this[K.private] ?: d.privateMode,
             toolsEnabled = this[K.tools] ?: d.toolsEnabled,
-            backend = this[K.backend]?.let { runCatching { Backend.valueOf(it) }.getOrNull() } ?: d.backend,
+            backend = GemmaBackend.fromStored(this[K.backend]),
             modelUrl = this[K.modelUrl] ?: d.modelUrl,
             ggufModelPath = this[K.ggufModelPath] ?: d.ggufModelPath,
             serviceEnabled = this[K.service] ?: d.serviceEnabled,
@@ -118,7 +117,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
-    suspend fun setBackend(v: Backend) = ctx.settingsStore.edit { it[K.backend] = v.name }
+    suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit { it[K.backend] = v.name }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
     suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
     suspend fun setThemeMode(v: ThemeMode) {

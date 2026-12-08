@@ -6,6 +6,7 @@ import dev.lattice.edge.data.SessionDao
 import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.router.FallbackPolicy
+import dev.lattice.edge.router.FallbackWaits
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -56,7 +57,9 @@ data class StreamingReply(
 )
 
 /** Fallback settings for one chat after merging its overrides with the app defaults. */
-fun effectiveFallback(s: AppSettings, session: SessionEntity?): FallbackPolicy = FallbackPolicy(
+fun effectiveFallback(s: AppSettings, session: SessionEntity?): FallbackPolicy = FallbackWaits.forBackend(basePolicy(s, session), s.backend)
+
+private fun basePolicy(s: AppSettings, session: SessionEntity?): FallbackPolicy = FallbackPolicy(
     enabled = session?.fallbackEnabled ?: s.fallbackEnabled,
     pin = when (val p = session?.pin) {
         null -> s.fallbackPin
