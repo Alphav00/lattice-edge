@@ -8,7 +8,7 @@ package dev.lattice.edge.tts
 enum class TtsProvider(val label: String, val remote: Boolean) {
     /** Android TextToSpeech on the phone. Always available; the fallback for every other provider. */
     SYSTEM("On-device", remote = false),
-    /** Self-hosted Chatterbox server (#114). No synthesizer is registered until that client lands. */
+    /** Self-hosted Chatterbox server (#114), registered by the app's SpeechController when its client is built. */
     CHATTERBOX("Chatterbox", remote = true);
 
     companion object {

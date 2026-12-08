@@ -88,7 +88,7 @@ fun AppRoot(
                 onConsumeEditRequest = onConsumeEditRequest,
             )
             2 -> SettingsScreen(graph)
-            else -> StatusScreen(graph)
+            else -> StatusScreen(graph, onOpenSettings = { tab = 2 })
         }
     }
 

@@ -72,6 +72,10 @@ import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.tts.ChatterboxConfig
+import dev.lattice.edge.tts.ChatterboxSettings
+import dev.lattice.edge.tts.ChatterboxStatus
+import dev.lattice.edge.tts.ChatterboxVoices
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
@@ -109,6 +113,10 @@ data class SettingsUi(
     val voices: List<TtsVoice> = emptyList(),
     /** Voice providers that can speak now; the others are shown as coming. */
     val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
+    /** Last Chatterbox Save & Initialize / Test connection result (#114); null = not run yet. */
+    val chatterboxStatus: String? = null,
+    /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
+    val chatterboxVoices: List<String>? = null,
 )
 
 /** Actions from the settings screen. Secret values are passed once and never read back. */
@@ -143,6 +151,9 @@ class SettingsActions(
     val onTtsRate: (Float) -> Unit = {},
     val onTtsVoice: (String) -> Unit = {},
     val onTtsTest: () -> Unit = {},
+    /** Saves the Chatterbox server settings and (when typed) its API key, then checks the server. */
+    val onSaveChatterbox: (settings: ChatterboxSettings, apiKey: String) -> Unit = { _, _ -> },
+    val onTestChatterbox: () -> Unit = {},
 )
 
 @Composable
@@ -167,6 +178,8 @@ fun SettingsScreen(graph: AppGraph) {
     var nanoStatus by remember { mutableStateOf("checking") }
     var batteryExempt by remember { mutableStateOf(false) }
     var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
+    var chatterboxStatus by remember { mutableStateOf<String?>(null) }
+    var chatterboxVoices by remember { mutableStateOf<List<String>?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.import(it) }
@@ -190,8 +203,17 @@ fun SettingsScreen(graph: AppGraph) {
     }
     LaunchedEffect(Unit) { voices = graph.speech.system.voices() }
 
+    /** Fresh health probe and voice list (#114); the cached result is dropped first. */
+    suspend fun checkChatterbox() {
+        chatterboxStatus = "Checking..."
+        graph.chatterbox.invalidateHealth()
+        val status = ChatterboxStatus.of(graph.chatterbox.health())
+        chatterboxStatus = status.label
+        chatterboxVoices = if (status.ok) (graph.chatterbox.voices() as? ChatterboxVoices)?.names else null
+    }
+
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -254,6 +276,14 @@ fun SettingsScreen(graph: AppGraph) {
             onTtsVoice = { v -> scope.launch { graph.settings.setTtsVoice(v) } },
             // Save first is not needed: the controller follows the settings flow as soon as it changes.
             onTtsTest = { graph.speech.test() },
+            onSaveChatterbox = { cb, key ->
+                scope.launch {
+                    graph.settings.setChatterbox(cb)
+                    if (key.isNotBlank()) graph.secrets.put(SecretKey.CHATTERBOX_API_KEY, key.trim())
+                    checkChatterbox()
+                }
+            },
+            onTestChatterbox = { scope.launch { checkChatterbox() } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
@@ -312,7 +342,10 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
         Column(Modifier.padding(horizontal = 16.dp)) { GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults) }
 
         GroupLabel("Voice")
-        Column(Modifier.padding(horizontal = 16.dp)) { VoiceCard(ui, actions) }
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            VoiceCard(ui, actions)
+            if (TtsProvider.CHATTERBOX in ui.ttsProviders) ChatterboxCard(ui, actions)
+        }
 
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
@@ -695,8 +728,9 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
 }
 
 /**
- * Read-aloud settings (#112). The provider row already lists Chatterbox; its server fields (#114)
- * go under it once that client lands. Until then only the on-device voice can be picked.
+ * Read-aloud settings (#112). The provider applies everywhere, the overlay included; Chatterbox
+ * (#114) falls back to the on-device voice in private mode, offline, on an error or after ~8 s
+ * without audio. Its server settings follow in their own card.
  */
 @Composable
 private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
@@ -707,13 +741,14 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         Spacer(Modifier.height(8.dp))
         PillSegments(
             TtsProvider.entries, s.ttsProvider,
-            { if (it in ui.ttsProviders) it.label else "${it.label} (soon)" },
+            { if (it in ui.ttsProviders) it.label else "${it.label} (unavailable)" },
             { if (it in ui.ttsProviders) actions.onTtsProvider(it) },
             Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "The on-device voice keeps text on the phone. Remote voices are never used in private mode or offline.",
+            "The on-device voice keeps text on the phone. Remote voices are never used in private mode or offline, " +
+                "and the on-device voice takes over when one fails or stays silent for 8 s.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
@@ -723,7 +758,7 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         )
         SpeechRateRow(s.ttsRate, actions.onTtsRate)
         Spacer(Modifier.height(8.dp))
-        Text("Voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             var open by remember { mutableStateOf(false) }
@@ -747,6 +782,116 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
                 "No offline voices found. Install one in Android Settings > Text-to-speech.",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * Chatterbox server (#114): URL, speech and health paths (D1), voice by name with the server's list
+ * when it loads and free text otherwise (D3), and the write-only API key. The Cloudflare service
+ * token is the one shared with Open WebUI (D2), so it is only shown here as Saved / Missing.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    val s = ui.settings
+    var baseUrl by remember(s.chatterboxBaseUrl) { mutableStateOf(s.chatterboxBaseUrl) }
+    var speechPath by remember(s.chatterboxSpeechPath) { mutableStateOf(s.chatterboxSpeechPath) }
+    var healthPath by remember(s.chatterboxHealthPath) { mutableStateOf(s.chatterboxHealthPath) }
+    var voiceName by remember(s.chatterboxVoiceName) { mutableStateOf(s.chatterboxVoiceName) }
+    // Never pre-filled with the stored key.
+    var apiKey by remember { mutableStateOf("") }
+    val cfSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET))
+    val keySaved = SecretKey.CHATTERBOX_API_KEY in ui.savedSecrets
+    val status = ui.chatterboxStatus
+    val statusOk = status == ChatterboxStatus.ONLINE.label
+    val halo = when {
+        status == null || status == "Checking..." -> if (cfSaved && keySaved) Halo.CYAN else Halo.AMBER
+        statusOk -> Halo.EMERALD
+        else -> Halo.CORAL
+    }
+    val fieldColors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor())
+    Panel(accent = halo) {
+        Text("Chatterbox TTS", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+        Text("Self-hosted voice server, through Cloudflare Access", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Spacer(Modifier.height(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(),
+                label = { Text("Server URL") },
+                placeholder = { Text(ChatterboxConfig.DEFAULT_BASE_URL) },
+                supportingText = if (baseUrl.isNotBlank() && !baseUrl.trim().startsWith("https://")) ({ Text("https only", color = cs.error) }) else null,
+                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            OutlinedTextField(
+                speechPath, { speechPath = it }, Modifier.fillMaxWidth(),
+                label = { Text("Speech path") },
+                placeholder = { Text(ChatterboxConfig.DEFAULT_SPEECH_PATH) },
+                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            OutlinedTextField(
+                healthPath, { healthPath = it }, Modifier.fillMaxWidth(),
+                label = { Text("Health path") },
+                placeholder = { Text(ChatterboxConfig.DEFAULT_HEALTH_PATH) },
+                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    voiceName, { voiceName = it.take(ChatterboxSettings.MAX_VOICE_NAME) }, Modifier.weight(1f),
+                    label = { Text("Voice name") },
+                    placeholder = { Text("server default") },
+                    supportingText = {
+                        Text(
+                            when {
+                                ui.chatterboxVoices == null -> "Voice list not loaded; type a name or leave blank."
+                                ui.chatterboxVoices.isEmpty() -> "The server lists no voices; type a name or leave blank."
+                                else -> "${ui.chatterboxVoices.size} voices on the server."
+                            },
+                        )
+                    },
+                    singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
+                )
+                val names = ui.chatterboxVoices.orEmpty()
+                if (names.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        var open by remember { mutableStateOf(false) }
+                        PillButton("Pick", { open = true })
+                        DropdownMenu(open, { open = false }) {
+                            DropdownMenuItem({ Text("Server default") }, { open = false; voiceName = "" })
+                            names.forEach { n -> DropdownMenuItem({ Text(n) }, { open = false; voiceName = n }) }
+                        }
+                    }
+                }
+            }
+            SecretField("Chatterbox API key", apiKey, keySaved) { apiKey = it }
+        }
+        Spacer(Modifier.height(8.dp))
+        Readout("CF service token", if (cfSaved) "Saved" else "Missing", valueColor = if (cfSaved) Halo.EMERALD.ink() else Halo.AMBER.ink())
+        Readout("API key", if (keySaved) "Saved" else "Missing", valueColor = if (keySaved) Halo.EMERALD.ink() else Halo.AMBER.ink())
+        Text(
+            "The service token is the one Open WebUI uses; change it under Home server.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Save & Initialize", {
+                actions.onSaveChatterbox(ChatterboxSettings(baseUrl, speechPath, healthPath, voiceName), apiKey)
+                apiKey = ""
+            }, filled = true)
+            PillButton("Test connection", actions.onTestChatterbox)
+        }
+        status?.let {
+            val checking = it == "Checking..."
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Led(if (statusOk) Halo.EMERALD else if (checking) Halo.AMBER else Halo.CORAL, busy = checking, size = 8.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+            }
         }
     }
 }

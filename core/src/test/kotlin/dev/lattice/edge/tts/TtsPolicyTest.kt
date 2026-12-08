@@ -20,7 +20,7 @@ class TtsPolicyTest {
         // D3: private mode keeps text on the phone; the local voice still speaks.
         assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, privateMode = true, online = true, available = both))
         assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, privateMode = false, online = false, available = both))
-        // No Chatterbox client registered yet (#114): fall back.
+        // Chatterbox not registered (no client built): fall back.
         assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, privateMode = false, online = true, available = systemOnly))
     }
 

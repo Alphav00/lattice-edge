@@ -51,6 +51,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
@@ -61,6 +62,8 @@ import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
+import dev.lattice.edge.tts.ChatterboxStatus
+import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.Led
@@ -83,7 +86,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun StatusScreen(graph: AppGraph) {
+fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val running by AssistantService.running.collectAsStateWithLifecycle()
@@ -142,6 +145,16 @@ fun StatusScreen(graph: AppGraph) {
         }
     }
 
+    // Chatterbox voice backend (#114). Probed only while it is the chosen voice; the client's
+    // own gate answers private mode and offline without a request.
+    val savedSecrets by graph.secrets.saved.collectAsStateWithLifecycle(initialValue = emptySet())
+    var voiceHealth by remember { mutableStateOf<ChatterboxStatus?>(null) }
+    val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
+    LaunchedEffect(refresh, chatterboxChosen, settings?.privateMode, settings?.chatterboxBaseUrl, settings?.chatterboxHealthPath) {
+        voiceHealth = null
+        if (chatterboxChosen) voiceHealth = ChatterboxStatus.of(graph.chatterbox.health())
+    }
+
     var litertlmFile by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(refresh, gemmaState, settings?.litertlmModelPath) {
         val f = graph.activeLitertlmFile()
@@ -184,7 +197,17 @@ fun StatusScreen(graph: AppGraph) {
                 AssistantService.stop(ctx)
             }
         },
-        onRefresh = { graph.owui.invalidateHealth(); refresh++ },
+        onRefresh = { graph.owui.invalidateHealth(); graph.chatterbox.invalidateHealth(); refresh++ },
+        voice = settings?.let { s ->
+            VoiceBackendUi(
+                endpoint = s.chatterboxBaseUrl,
+                cfTokenSaved = savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET)),
+                apiKeySaved = SecretKey.CHATTERBOX_API_KEY in savedSecrets,
+                chosen = chatterboxChosen,
+                health = voiceHealth,
+                onConfigure = onOpenSettings,
+            )
+        },
         avatar = settings?.let { s ->
             AvatarOverlayUi(
                 on = s.avatarOverlay,
@@ -226,6 +249,64 @@ fun StatusScreen(graph: AppGraph) {
             )
         },
     )
+}
+
+/**
+ * The Status "Voice backend" panel (#114). [health] null = still checking, or not probed because
+ * Chatterbox is not the chosen voice ([chosen] false).
+ */
+data class VoiceBackendUi(
+    val endpoint: String,
+    val cfTokenSaved: Boolean,
+    val apiKeySaved: Boolean,
+    val chosen: Boolean,
+    val health: ChatterboxStatus?,
+    val onConfigure: () -> Unit = {},
+)
+
+@Composable
+private fun VoiceBackendPanel(ui: VoiceBackendUi) {
+    val cs = MaterialTheme.colorScheme
+    val halo = when {
+        !ui.chosen -> null
+        ui.health == null -> Halo.AMBER
+        ui.health.ok -> Halo.EMERALD
+        else -> Halo.CORAL
+    }
+    Panel(accent = halo) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Chatterbox TTS", style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
+            if (halo != null) {
+                Led(halo, busy = ui.health == null, size = 9.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when { ui.health == null -> "CHECKING"; ui.health.ok -> "ONLINE"; else -> ui.health.label.uppercase() },
+                    style = CodeStyle, color = halo.ink(),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Readout("Endpoint", ui.endpoint)
+        Readout(
+            "CF Service Token", if (ui.cfTokenSaved) "Saved" else "Missing",
+            valueColor = if (ui.cfTokenSaved) Halo.EMERALD.ink() else Halo.AMBER.ink(),
+        )
+        Readout(
+            "API Key", if (ui.apiKeySaved) "Saved" else "Missing",
+            valueColor = if (ui.apiKeySaved) Halo.EMERALD.ink() else Halo.AMBER.ink(),
+        )
+        Readout(
+            "Health",
+            when {
+                !ui.chosen -> "Not in use (on-device voice)"
+                ui.health == null -> "Checking"
+                else -> ui.health.statusLabel
+            },
+            valueColor = halo?.ink() ?: cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        PillButton("Configure in Settings", ui.onConfigure)
+    }
 }
 
 /** State and actions of the "<name> everywhere" panel; null hides the panel (snapshot tests). */
@@ -369,10 +450,14 @@ fun StatusContent(
     avatar: AvatarOverlayUi? = null,
     /** Active .litertlm file name (#113), shown on the LiteRT-LM tile and in the last route. */
     litertlmFile: String? = null,
+    /** Chatterbox voice backend panel (#114); null hides it (snapshot tests). */
+    voice: VoiceBackendUi? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        ScreenHeader("Status", if (online) "Online" else "Offline, on-device engines only") {
+        // Chatterbox is named in the header only when it is the chosen voice and its state is known.
+        val voiceHeader = voice?.takeIf { it.chosen }?.health
+        ScreenHeader("Status", ChatterboxStatus.headerSubtitle(online, voiceHeader)) {
             PillButton("Refresh", onRefresh)
         }
 
@@ -416,6 +501,11 @@ fun StatusContent(
                 Readout("GGUF engine", ggufState)
             }
             Readout("Network", if (online) "online" else "offline", valueColor = if (online) Halo.EMERALD.ink() else Halo.AMBER.ink())
+        }
+
+        if (voice != null) {
+            GroupLabel("Voice backend")
+            Column(Modifier.padding(horizontal = 16.dp)) { VoiceBackendPanel(voice) }
         }
 
         GroupLabel("Last route")

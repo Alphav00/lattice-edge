@@ -26,6 +26,8 @@ import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
+import dev.lattice.edge.tts.ChatterboxClient
+import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.SpeechController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -145,8 +147,15 @@ class AppGraph(app: Application) {
     val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, debugLog, gemmaOnCpuFallback = { gemma.onCpuFallback })
     val importer = ModelImporter(app, gemma, gguf, settings, appScope)
 
+    /** Chatterbox TTS server (#114) behind Cloudflare Access; fails closed in private mode. */
+    val chatterbox = ChatterboxClient(configProvider = ::chatterboxConfig, network = network)
+
     /** The one text-to-speech owner (#112), shared by Chat and the overlay. */
-    val speech = SpeechController(app, settings, network, appScope, turnRunning = { chat.streaming.value != null })
+    val speech = SpeechController(
+        app, settings, network, appScope,
+        turnRunning = { chat.streaming.value != null },
+        chatterbox = chatterbox,
+    )
 
     init {
         // A new turn (app, notification or overlay) stops any reply still being read aloud.
@@ -162,6 +171,24 @@ class AppGraph(app: Application) {
             cfClientSecret = secrets.get(SecretKey.CF_CLIENT_SECRET),
             apiKey = secrets.get(SecretKey.OWUI_API_KEY),
             model = s.owuiModel,
+        )
+    }
+
+    /**
+     * Chatterbox config, read fresh for every call. The Cloudflare service token is the one shared
+     * with Open WebUI (D2); private mode is passed in so the client builds no request at all.
+     */
+    suspend fun chatterboxConfig(): ChatterboxConfig {
+        val s = settings.snapshot()
+        val cb = s.chatterbox
+        return ChatterboxConfig(
+            baseUrl = cb.baseUrl,
+            speechPath = cb.speechPath,
+            healthPath = cb.healthPath,
+            cfClientId = secrets.get(SecretKey.CF_CLIENT_ID),
+            cfClientSecret = secrets.get(SecretKey.CF_CLIENT_SECRET),
+            apiKey = secrets.get(SecretKey.CHATTERBOX_API_KEY),
+            privateMode = s.privateMode,
         )
     }
 }
