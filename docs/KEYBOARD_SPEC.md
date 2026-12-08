@@ -10,7 +10,7 @@ Claims tagged **[DOC]** were checked against an official page on 2026-11-30 (sou
 |---|---|
 | G1 | A system-wide keyboard (`InputMethodService`) inside the existing `:app`, sharing `:core` (`ChatEngine`, `Router`, `ChatEvent`) with the chat app. |
 | G2 | Four user-switchable modes: Refine bar, Prompt Library, Macro grid, Inline diff (section 3). |
-| G3 | Local first: Gemini Nano, then Gemma 4 E2B. OWUI only when a Cloud rule (section 4.3) explicitly allows it. |
+| G3 | Local first: Gemini Nano, then Gemma 4 E2B. OWUI only when cloud is explicitly allowed (section 4.3): a per-app Cloud rule, or the single "Allow cloud everywhere" switch. The user chooses the engine on the keyboard, On-device (default) or Open WebUI; the choice never opens the cloud by itself. When cloud is allowed and Open WebUI is chosen, OWUI goes first with the on-device engines as fallback. |
 | G4 | Sensitive fields are fail-closed: no AI, no cloud, no logging, no learning. |
 | G5 | Nothing in the host field changes until the user taps Apply on an inline diff. |
 | G6 | Saved prompts are reusable, stored locally in Room, never synced. |
@@ -101,7 +101,7 @@ flowchart LR
 | 5 Translate + Rewrite | 3.6 |
 | 6 Buffer & Engine/Cloud | 3.7 |
 
-**Scope rule (all Refine actions, views 4 and 5):** act on the selection; if none, the whole message (Chi, 2026-12-08, #94), trimmed of blank space at both ends, up to 4000 chars in all (about 1000 tokens, so the reply fits Gemma's 4096-token window). A longer field is refused ("Message too long to rewrite whole. Select the part to rewrite"), never cut. Views 4 and 5 keep their **Current Sentence** pill, which takes the sentence around the cursor (sentence bounds from `java.text.BreakIterator.getSentenceInstance` over text read before and after the cursor, 2000 chars each side). A scope note says what a run uses before it starts.
+**Scope rule (all Refine actions, views 4 and 5):** act on the selection; if none, the whole message (Chi, 2026-12-08, #94), trimmed of blank space at both ends, up to 4000 chars in all (about 1000 tokens, so the reply fits Gemma's 4096-token window). A selection has the same 4000-char cap ("Selection too long. Select up to 4000 characters"). A longer field is refused ("Message too long to rewrite whole. Select the part to rewrite"), never cut. Views 4 and 5 keep their **Current Sentence** pill, which takes the sentence around the cursor (sentence bounds from `java.text.BreakIterator.getSentenceInstance` over text read before and after the cursor, 2000 chars each side). A scope note says what a run uses before it starts.
 
 ### 3.1 Base: Refine pills over QWERTY (default)
 - Layout: one row of pills over a standard QWERTY (4 rows + space row). Pills: **Tighten**, **Polish**, **Deconstruct**, **Library**.
@@ -157,11 +157,13 @@ VERIFY_COVE   SYNTHESIZE   THINK_THEN_LOCK
 ### 3.7 View 6: Buffer & Engine/Cloud
 - Buffer actions: **Read** (viewer), **Use as Input** (next view 1/2/4/5 run), **Insert via Diff** (diff deck with empty source range at the cursor, then Apply). Buffer rules as 3.3 `BUFFER_ONLY`.
 - Model states: Gemma (ready / loading / not downloaded / unloaded by memory policy), Nano (ready / blocked / BUSY / quota, with the session-only retry note).
+- Cloud section (top to bottom): the **Allow cloud everywhere** switch (default off; turning it on shows one confirmation saying plainly that text from any app may be sent to the user's Open WebUI server when Open WebUI is chosen), the engine choice (On-device / Open WebUI), the Open WebUI model picker (shown only when Open WebUI is chosen; uses the app's model list; if the list cannot be loaded the app's default model is used and a one-line note says so), then the per-app switches.
 - Cloud rule switch: per host package + action, **default deny**, writes `cloud_rules` (4.3). Turning one on shows a confirm sheet naming the package and action.
+- The engine choice is also on the HUD row next to the shield/cloud glyph (tap to flip), so the active engine is visible before a run starts. It is remembered across sessions.
 
 ### 3.8 Custom macros and import/export (v1)
 - Custom macros: create/edit/delete user macros (name + fragment) in the app Settings or view 2's edit sheet. Built-in 12 are read-only; a user macro is added after them in grid order (extra page).
-- Import/export of saved prompts and custom macros as JSON or YAML via SAF, user-initiated only. Import validates a strict schema: unknown keys are rejected; any `cloud_rules` or `never_ai_packages` content rejects the whole file; caps: file ≤ 256 KB, ≤ 500 saved prompts, ≤ 100 custom macros, prompt body ≤ 8,000 chars, macro fragment ≤ 2,000 chars, title/name ≤ 80 chars. Shows a summary before writing; never sets `allowCloud = true` (imported items arrive default-deny). Any custom macro create/edit/delete/import bumps `macroSetVersion`; each user macro's `sourceHash` is shown in the preview footer like built-ins.
+- Import/export of saved prompts and custom macros as JSON or YAML via SAF, user-initiated only. Import validates a strict schema: unknown keys are rejected; any `cloud_rules`, `never_ai_packages` or allow-everywhere content rejects the whole file; caps: file ≤ 256 KB, ≤ 500 saved prompts, ≤ 100 custom macros, prompt body ≤ 8,000 chars, macro fragment ≤ 2,000 chars, title/name ≤ 80 chars. Shows a summary before writing; never sets `allowCloud = true` (imported items arrive default-deny). Any custom macro create/edit/delete/import bumps `macroSetVersion`; each user macro's `sourceHash` is shown in the preview footer like built-ins.
 
 ## 4. Routing and privacy gates
 
@@ -198,9 +200,17 @@ Note: the docs say `IME_FLAG_NO_PERSONALIZED_LEARNING` "is not a guarantee" for 
 Gemma (LiteRT-LM) is in-process and has no documented foreground rule; memory pressure in the IME process is **U4**. Unload policy: release the Gemma engine on `onTrimMemory` at `TRIM_MEMORY_BACKGROUND` or higher (U12), and after 5 min with no keyboard AI run (idle TTL); reload lazily on the next run, showing "Loading model". The keyboard itself (QWERTY) never depends on the model being loaded.
 
 ### 4.3 Gate 2: Cloud rules (default deny)
-OWUI is reachable only when a `CloudRule` row matches **all** of: host package (exact, or `*`), action (`TIGHTEN`, `POLISH`, `DECONSTRUCT`, `MACRO`, `SAVED:<id>`), and `enabled = true`, plus the saved prompt's own "allow cloud" flag when a saved prompt is used. No rule → `private = true` → Router rule 1 keeps it on-device. With a rule, `RouteMode.AUTO` applies and DESIGN.md routing steps 4-7 run as today (CF Access headers, no redirects).
+OWUI is reachable only when the saved prompt's own "allow cloud" flag does not forbid it (when a saved prompt is used) **and** one of these holds:
+- a `CloudRule` row matches **all** of: host package (exact, or `*`), action (`TIGHTEN`, `POLISH`, `DECONSTRUCT`, `MACRO`, `TONE_LENGTH`, `TRANSLATE`, `SAVED:<id>`), and `enabled = true`; or
+- the **allow cloud everywhere** flag is on. It is one explicit stored flag (keyboard settings, off by default, never a set of wildcard rows), so it can be turned off in one tap and read back. It covers every host app and every keyboard action. A saved prompt with `allowCloud = false` still stays private, and a host that does not report its package stays private. Gate 0 (4.1) runs first and is untouched: a sensitive field never runs AI, whatever the flag says.
 
-Cloud sends show a cloud glyph on the diff header before streaming, so the user sees it before text leaves.
+Not allowed → `private = true` → Router rule 1 keeps it on-device, whatever engine is chosen. Allowed:
+- engine **On-device**: `RouteMode.LOCAL`, `private = true`: the run stays on the phone even when cloud is allowed. The flag and the rules only open the cloud for a run where Open WebUI was chosen (review of #102).
+- engine **Open WebUI**: `RouteMode.REMOTE`, `private = false`: OWUI first, on-device engines as fallback. If OWUI is offline or fails its health check the run stays on-device and the result header says so.
+
+Choosing Open WebUI while cloud is not allowed for the current app and action does not run anything: the keyboard shows "Cloud is off for this app and action" and opens the Buffer tab's cloud section. A saved prompt that forbids cloud is not refused: it runs private, on the phone.
+
+Cloud sends show a cloud glyph on the HUD row and the diff header before streaming, so the user sees it before text leaves: when Open WebUI is chosen and cloud is open for the current app (flag on, or an enabled rule for it), and again when a run is routed there. When Open WebUI is chosen but cloud is closed for the app, the HUD keeps the shield and reads "OWUI off", so it is clear the run stays on the phone. Turning the flag or a rule off cancels a running keyboard run that was sent as non-private. The Open WebUI model list is fetched only while cloud is open for the current app; otherwise a one-line note says the app default is used. Cycle reruns the last run that actually started (prompt, action, saved-prompt flag, engine, model); a refused attempt never changes it, and the gate is re-evaluated at Cycle time. The Debug panel `ime_run` record adds `cloud=allowed|denied` and `choice=device|owui` (words only; no text, no app name).
 
 ### 4.4 Gate 3: Apply
 Two writers, no shared code path:
@@ -217,6 +227,8 @@ Two writers, no shared code path:
 | `cloud_rules` | `id`, `hostPackage`, `action`, `enabled`, `createdAt` | Default empty. |
 | `custom_macros` | `id`, `name`, `fragment`, `gridOrder`, `createdAt`, `updatedAt`, `sourceHash` | User macros (3.8). |
 | `never_ai_packages` | `hostPackage` (PK) | Extra Gate 0 list. |
+
+The keyboard's own settings (engine choice, Open WebUI model pick, the allow-everywhere flag and the time it last changed) live in app-private preferences `lattice_ime_cloud`, not in this table; defaults are On-device, no pick, flag off.
 
 - Never stored: field text, candidate text, diffs (kept in memory only, cleared on `onFinishInputView`).
 - Backup: excluded, same as the app (`allowBackup=false`, `data_extraction_rules.xml`).

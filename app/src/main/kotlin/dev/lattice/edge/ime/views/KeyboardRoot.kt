@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
+import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
@@ -112,13 +113,12 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
             if (state.drawerOpen) {
                 // The pad's Run and Clear, in a row that is always there while the drawer is open, so nothing
                 // moves when the macro count changes. Run sits at the left, where the closed pad's Run (n) is;
-                // Clear is at the far right. The Macros tab has its own Run, so that slot stays empty there.
+                // Clear is at the far right. Run shows on every tab: in landscape the Macros tab's own Run is
+                // below the fold of a short drawer, so it can't be the only one there.
                 val n = state.macros.size
                 Row(Modifier.fillMaxWidth().height(DrawerMetrics.ACTION_ROW.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (state.view != DrawerView.MACROS) {
-                        Pill(if (n > 0) "Run ($n)" else "Run", n > 0, enabled = n > 0) {
-                            actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
-                        }
+                    Pill(if (n > 0) "Run ($n)" else "Run", n > 0, enabled = n > 0) {
+                        actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
                     }
                     Spacer(Modifier.weight(1f))
                     Pill(if (n > 0) "Clear ($n)" else "Clear", false, enabled = n > 0) { state.macros = emptySet() }
@@ -152,10 +152,24 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // The glyph shows the cloud as soon as Open WebUI is chosen or a run is routed there, before any text is sent.
+        // Open WebUI chosen but cloud closed for this app: shield and "OWUI off", the run stays on the phone.
+        val owui = state.engine == KeyboardEngine.OWUI
+        val cloud = state.cloudUsed || (owui && state.cloudOpen)
         Text(
-            if (state.cloudUsed) "☁" else "🛡",
-            modifier = Modifier.padding(end = 6.dp).semantics { contentDescription = if (state.cloudUsed) "Cloud used" else "Local only" },
+            if (cloud) "☁" else "🛡",
+            modifier = Modifier.padding(end = 2.dp).semantics {
+                contentDescription = when {
+                    cloud -> "Cloud engine"
+                    owui -> "Open WebUI chosen, but cloud is off for this app: allow it in Buffer to run"
+                    else -> "Local only"
+                }
+            },
         )
+        Pill(
+            when { !owui -> "Local"; state.cloudOpen -> "OWUI"; else -> "OWUI off" },
+            owui && state.cloudOpen,
+        ) { actions.drawer().toggleEngine() }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }

@@ -51,6 +51,9 @@ class AppGraph(app: Application) {
     /** Settings default overridden by the current chat's values (#52); read by every engine. */
     @Volatile private var genOptionsCached = GenerationOptions()
 
+    /** The sampling options every engine currently uses (the keyboard's own Open WebUI engine reads this). */
+    fun currentGenOptions(): GenerationOptions = genOptionsCached
+
     private fun activeSessionId(): String =
         currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default"
 

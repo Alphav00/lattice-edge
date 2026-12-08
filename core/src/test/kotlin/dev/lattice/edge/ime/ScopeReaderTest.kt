@@ -263,4 +263,12 @@ class ScopeReaderTest {
         assertEquals(ScopeReader.Result.Refused(ScopeReader.TOO_LONG), ScopeReader.whole("", "x".repeat(99), 100, 0, 0, ed))
         assertEquals(ScopeReader.Result.Refused("Nothing to refine"), ScopeReader.whole("  ", "\n", 100, 2, 2, ed))
     }
+
+    @Test fun a_selection_is_capped_like_a_whole_message() {
+        val ok = "a".repeat(ScopeReader.WHOLE_MAX)
+        assertTrue(ScopeReader.resolve(ok, "", "", 100, 0, ok.length, ed) is ScopeReader.Result.Ok)
+        val long = ok + "b"
+        assertEquals(ScopeReader.Result.Refused(ScopeReader.SELECTION_TOO_LONG), ScopeReader.resolve(long, "", "", 100, 0, long.length, ed))
+        assertEquals(ScopeReader.Result.Refused(ScopeReader.SELECTION_TOO_LONG), ScopeReader.resolve(long, null, null, 100, long.length, 0, ed))
+    }
 }

@@ -182,6 +182,10 @@ class LatticeImeService : InputMethodService() {
         override fun insertBuffer() = controller.insertBuffer()
         override fun useBufferAsInput() { if (controller.state.buffer != null) { useBufferNext = true; controller.show(DrawerView.MACROS) } }
         override fun setCloudRule(action: String, enabled: Boolean) { controller.setCloudRule(action, enabled) }
+        override fun toggleEngine() = controller.toggleEngine()
+        override fun setCloudEverywhere(on: Boolean) = controller.setCloudEverywhere(on)
+        override fun pickModel(id: String?) = controller.pickModel(id)
+        override fun refreshModels() = controller.refreshModels()
         override val hostPackage get() = controller.hostPackage
     }
     private var useBufferNext = false

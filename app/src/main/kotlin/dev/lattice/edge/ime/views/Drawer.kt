@@ -23,8 +23,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +44,7 @@ import dev.lattice.edge.ime.DiffSpan
 import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
+import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Length
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
@@ -80,6 +84,13 @@ interface DrawerActions {
     fun insertBuffer()
     fun useBufferAsInput()
     fun setCloudRule(action: String, enabled: Boolean)
+    /** Flips the keyboard engine between On-device and Open WebUI. Never opens the cloud by itself. */
+    fun toggleEngine()
+    /** Writes the one stored "allow cloud everywhere" flag. Callers confirm before turning it on. */
+    fun setCloudEverywhere(on: Boolean)
+    /** [id] null means the app's default Open WebUI model. */
+    fun pickModel(id: String?)
+    fun refreshModels()
     val hostPackage: String?
 }
 
@@ -276,6 +287,7 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
         Pill("Insert via Diff", false) { a.insertBuffer() }
     }
     Text("Gemma: ${state.gemmaState} · Nano: ${state.nano.name.lowercase()} (retries next session)", fontSize = 12.sp, color = cs.onSurfaceVariant)
+    CloudSection(state, a, rules)
     val pkg = a.hostPackage ?: return@Column
     Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning)
     listOf("TIGHTEN", "POLISH", "DECONSTRUCT", "MACRO", "TONE_LENGTH", "TRANSLATE").forEach { act ->
@@ -283,6 +295,46 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(act, fontSize = 12.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
             Switch(checked = on, onCheckedChange = { a.setCloudRule(act, it) })
+        }
+    }
+}
+
+/** Top of the cloud section (spec 3.7): the allow-everywhere switch, the engine choice, the Open WebUI model. */
+@Composable
+private fun CloudSection(state: ImeState, a: DrawerActions, rules: List<CloudRuleEntity>) {
+    val cs = MaterialTheme.colorScheme
+    var confirm by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Allow cloud everywhere (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning, modifier = Modifier.weight(1f))
+        Switch(checked = state.cloudEverywhere, onCheckedChange = { if (it) confirm = true else { confirm = false; a.setCloudEverywhere(false) } })
+    }
+    if (confirm) {
+        Column(Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(8.dp)) {
+            Text(
+                "Text from any app may be sent to your Open WebUI server when Open WebUI is chosen. Password and other protected fields are still never sent.",
+                fontSize = 12.sp, color = cs.onSurface,
+            )
+            Row {
+                Pill("Allow everywhere", true) { confirm = false; a.setCloudEverywhere(true) }
+                Pill("Cancel", false) { confirm = false }
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Engine", fontSize = 12.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
+        Pill("On-device", state.engine == KeyboardEngine.DEVICE) { if (state.engine != KeyboardEngine.DEVICE) a.toggleEngine() }
+        Pill("Open WebUI", state.engine == KeyboardEngine.OWUI) { if (state.engine != KeyboardEngine.OWUI) a.toggleEngine() }
+    }
+    if (state.engine == KeyboardEngine.OWUI) {
+        // The controller loads the list only while cloud is open for this app; otherwise it sets a note.
+        LaunchedEffect(state.cloudEverywhere, rules, state.engine) { a.refreshModels() }
+        val models = state.owuiModels
+        state.modelsNote?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariant) }
+        if (models != null && !state.owuiModelsFailed) {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                Pill("App default", state.remoteModel == null) { a.pickModel(null) }
+                models.forEach { m -> Pill(m.name.take(28), state.remoteModel == m.id) { a.pickModel(m.id) } }
+            }
         }
     }
 }
