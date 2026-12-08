@@ -46,10 +46,13 @@ object PromptBuilder {
     }
 
     /** True when the reply replaces the text and no analysis macro, custom macro or saved body is involved. */
-    private fun replacesText(spec: Spec): Boolean =
+    fun replacesText(spec: Spec): Boolean =
         spec.savedBody == null && spec.macros.isEmpty() && spec.custom.isEmpty() &&
             (spec.refine == RefineAction.TIGHTEN || spec.refine == RefineAction.POLISH ||
                 spec.tone != Tone.NEUTRAL || spec.length != Length.SAME || spec.translateTo != null)
+
+    /** True when the run rewrites the user's own text in place; a translation or an analysis action does not. */
+    fun isRewrite(spec: Spec): Boolean = replacesText(spec) && spec.translateTo == null
 
     /** User message: saved prompt body with {{text}} replaced, or text appended once. */
     fun user(spec: Spec, text: String): String {

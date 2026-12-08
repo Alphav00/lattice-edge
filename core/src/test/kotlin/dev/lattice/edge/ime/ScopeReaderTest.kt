@@ -175,9 +175,49 @@ class ScopeReaderTest {
         assertEquals(null, r.fieldChars)
     }
     @Test fun scope_note_lines() {
-        assertEquals("Rewriting the whole message", ScopeNote.line(1062, 1063, true, false))
-        assertEquals("Rewriting 714 of 1063 characters", ScopeNote.line(714, 1063, false, false))
-        assertEquals("Rewriting 714 characters", ScopeNote.line(714, null, false, false))
-        assertEquals("Rewriting your selection (20 characters)", ScopeNote.line(20, null, false, true))
+        assertEquals("Rewriting the whole message", ScopeNote.line(1062, 1063, true, false, true))
+        assertEquals("Rewriting 714 of 1063 characters", ScopeNote.line(714, 1063, false, false, true))
+        assertEquals("Rewriting 714 characters", ScopeNote.line(714, null, false, false, true))
+        assertEquals("Rewriting your selection (20 characters)", ScopeNote.line(20, null, false, true, true))
+    }
+    @Test fun scope_note_lines_for_actions_that_do_not_rewrite() {
+        assertEquals("Using the whole message", ScopeNote.line(1062, 1063, true, false, false))
+        assertEquals("Using 714 of 1063 characters", ScopeNote.line(714, 1063, false, false, false))
+        assertEquals("Using 714 characters", ScopeNote.line(714, null, false, false, false))
+        assertEquals("Using your selection (20 characters)", ScopeNote.line(20, null, false, true, false))
+    }
+    @Test fun scope_note_verb_follows_the_prompt_builder() {
+        assertEquals(true, PromptBuilder.isRewrite(PromptBuilder.Spec(refine = RefineAction.POLISH)))
+        assertEquals(false, PromptBuilder.isRewrite(PromptBuilder.Spec(macros = setOf(Macro.BUFFER_ONLY))))
+        assertEquals(false, PromptBuilder.isRewrite(PromptBuilder.Spec(translateTo = "French")))
+        assertEquals(false, PromptBuilder.isRewrite(PromptBuilder.Spec(savedBody = "Audit {{text}}")))
+    }
+
+    // The read window is 2000 chars, the field 3000: the start of the field is not proven, so its length is unknown.
+    @Test fun field_longer_than_the_window_with_a_boundary_inside_it_has_no_field_length() {
+        val tail = "Final sentence ends here."
+        val f = "x".repeat(3000 - tail.length - 2) + ". " + tail
+        assertEquals(3000, f.length)
+        val r = atEnd(f, 2000) as ScopeReader.Result.Ok
+        assertEquals(tail, r.range.text)
+        assertEquals(null, r.fieldChars)
+        assertEquals(false, r.wholeField)
+        val note = ScopeNote.line(r.range.text.length, r.fieldChars, r.wholeField, false, true)
+        assertEquals("Rewriting ${tail.length} characters", note)
+        assertTrue(" of " !in note)
+    }
+    @Test fun after_read_of_exactly_the_requested_length_has_no_field_length() {
+        val before = "One two. Three fo"; val after = "ur five. Six."
+        val r = ScopeReader.resolve(null, before, after, after.length, before.length, before.length, ed) as ScopeReader.Result.Ok
+        assertEquals("Three four five.", r.range.text)
+        assertEquals(null, r.fieldChars)
+        assertEquals(false, r.wholeField)
+    }
+    @Test fun before_read_shorter_than_the_cursor_offset_has_no_field_length() {
+        val before = "One two. Three fo"; val after = "ur five. Six."
+        val r = ScopeReader.resolve(null, before, after, 2000, 100, 100, ed) as ScopeReader.Result.Ok
+        assertEquals("Three four five.", r.range.text)
+        assertEquals(null, r.fieldChars)
+        assertEquals(false, r.wholeField)
     }
 }

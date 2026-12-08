@@ -112,7 +112,7 @@ class RefineSession(
             ) {
                 is ScopeReader.Result.Ok -> {
                     fieldChars = r.fieldChars
-                    scopeNote = ScopeNote.line(r.range.text.length, r.fieldChars, r.wholeField, hasSelection && req.scope != RefineScope.SENTENCE)
+                    scopeNote = ScopeNote.line(r.range.text.length, r.fieldChars, r.wholeField, hasSelection && req.scope != RefineScope.SENTENCE, PromptBuilder.isRewrite(req.spec))
                     r.range
                 }
                 is ScopeReader.Result.Refused -> return RefineOutcome.Refused(r.reason)
