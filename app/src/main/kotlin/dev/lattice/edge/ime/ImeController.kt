@@ -22,6 +22,7 @@ import dev.lattice.edge.router.RouterEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -48,8 +49,8 @@ class ImeController(
     )
     /** What Cycle reruns. Written only from a Ready outcome, so a refused attempt never changes it. */
     private var lastRun: RefineRun? = null
-    /** True while the streaming run was routed with a non-private request. */
-    @Volatile private var runCloud = false
+    /** The job of the streaming run that went out non-private; cleared only by that same job. */
+    @Volatile private var cloudJob: Job? = null
     private var rulesCache: List<CloudRule> = emptyList()
     init {
         scope.launch {
@@ -180,14 +181,29 @@ class ImeController(
         val run = lastRun ?: return
         val text = state.source?.text ?: return
         writer.invalidate()
-        if (state.candidates.size >= 3) state.candidates.removeAt(0)
-        job?.cancel()
-        job = scope.launch { stream(session.request(run, text)) }
+        lateinit var next: Job
+        next = scope.launch {
+            // The engine and model are the ones selected now; the run only supplies prompt, action and saved flag.
+            when (val r = session.rerun(run, text, state.engine, effectiveModel())) {
+                is Rerun.Refused -> {
+                    state.message = r.reason
+                    graph.debugLog.add("ime_run", detail = "refused; " + ImeRouterPolicy.logWords(false, state.engine))
+                    if (r.reason == RefineSession.CLOUD_OFF_REFUSAL) show(DrawerView.BUFFER)
+                }
+                is Rerun.Go -> {
+                    if (state.candidates.size >= 3) state.candidates.removeAt(0)
+                    job?.cancel()
+                    job = next
+                    stream(r.request)
+                }
+            }
+        }
     }
 
     private suspend fun stream(prepared: RouteRequest) {
         state.streaming = true
-        runCloud = !prepared.private
+        val me = currentCoroutineContext()[Job]
+        if (!prepared.private) cloudJob = me
         // Debug panel (#83): timings and errors of the keyboard run; sizes only, never the text.
         graph.debugLog.add(
             "ime_run",
@@ -224,7 +240,7 @@ class ImeController(
             }
         } finally {
             state.streaming = false
-            runCloud = false
+            if (cloudJob === me) cloudJob = null
             state.nano = engines.nano.state
             if (state.bufferMode && cand.done && cand.text.isNotEmpty()) { state.buffer = cand.text }
         }
@@ -326,8 +342,10 @@ class ImeController(
     /** Cancels a running keyboard run that went out as non-private once its permission is gone. */
     private suspend fun stopCloudRunIfClosed() {
         val run = lastRun ?: return
-        if (!runCloud || job?.isActive != true) return
+        val cj = cloudJob ?: return
+        if (!cj.isActive || cj !== job) return
         if (session.cloudAllowed(run.action, run.savedAllowsCloud)) return
+        if (cj !== job) return // a newer run took over while the gate was read
         cancelRun()
         state.message = "Stopped: cloud was turned off"
     }

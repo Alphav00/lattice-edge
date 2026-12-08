@@ -286,12 +286,49 @@ class RefineSessionTest {
         )
         assertTrue(refused is RefineOutcome.Refused)
         if (refused is RefineOutcome.Ready) lastRun = refused.run
-        // 3. Allow everywhere is turned on, then Cycle.
+        // 3. Allow everywhere is turned on, then Cycle with Open WebUI selected now: refused, saved prompt forbids.
         flag = true
-        val cycled = session.request(lastRun.copy(engine = KeyboardEngine.OWUI), first.text)
-        assertTrue(cycled.private)
-        assertEquals(RouteMode.LOCAL, cycled.mode)
-        session.run(cycled).toList()
+        val cycled = session.rerun(lastRun, first.text, KeyboardEngine.OWUI, null)
+        assertEquals(Rerun.Refused(RefineSession.SAVED_NO_CLOUD_REFUSAL), cycled)
+        // With the device engine selected it runs private on device.
+        val local = (session.rerun(lastRun, first.text, KeyboardEngine.DEVICE, null) as Rerun.Go).request
+        assertTrue(local.private)
+        session.run(local).toList()
+        assertEquals(0, owui.calls)
+    }
+
+    private suspend fun readyRun(session: RefineSession, engine: KeyboardEngine) =
+        (session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = engine)) as RefineOutcome.Ready)
+
+    @Test fun cycle_uses_the_engine_selected_now_owui_run_then_device() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.OWUI)
+        assertEquals(RouteMode.REMOTE, first.request.mode)
+        val cycled = (session.rerun(first.run, first.text, KeyboardEngine.DEVICE, null) as Rerun.Go).request
+        assertEquals(RouteMode.AUTO, cycled.mode)
+        assertFalse(cycled.private)
+        assertEquals(EngineId.OWUI, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)).decide(cycled).order.last())
+    }
+
+    @Test fun cycle_uses_the_engine_selected_now_device_run_then_owui_allowed() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.DEVICE)
+        assertEquals(RouteMode.AUTO, first.request.mode)
+        val cycled = (session.rerun(first.run, first.text, KeyboardEngine.OWUI, "m1") as Rerun.Go).request
+        assertEquals(RouteMode.REMOTE, cycled.mode)
+        assertEquals(ModelChoice.Remote("m1"), cycled.choice)
+    }
+
+    @Test fun cycle_with_owui_selected_and_cloud_denied_is_refused() = runTest {
+        var flag = true
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui, Counting(EngineId.GEMMA)), cloudEverywhere = { flag }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.DEVICE)
+        flag = false
+        assertEquals(Rerun.Refused(RefineSession.CLOUD_OFF_REFUSAL), session.rerun(first.run, first.text, KeyboardEngine.OWUI, null))
         assertEquals(0, owui.calls)
     }
 

@@ -62,8 +62,10 @@ interface RefinePort : FieldPort {
 }
 
 /**
- * What a rerun (Cycle) needs, as one immutable record. The host writes it only from a
- * [RefineOutcome.Ready], so a refused or failed attempt can never change what a rerun sends.
+ * What a rerun (Cycle) reuses, as one immutable record: prompt, action and the saved prompt's flag.
+ * The host writes it only from a [RefineOutcome.Ready], so a refused or failed attempt can never
+ * change what a rerun sends. [engine] and [remoteModel] are what the run used (for logging);
+ * they do not drive a rerun, which takes the engine selected now (see [RefineSession.rerun]).
  */
 data class RefineRun(
     val spec: PromptBuilder.Spec,
@@ -72,6 +74,13 @@ data class RefineRun(
     val engine: KeyboardEngine,
     val remoteModel: String?,
 )
+
+/** The result of preparing a rerun. */
+sealed interface Rerun {
+    data class Go(val request: RouteRequest) : Rerun
+    /** Open WebUI is selected now but the cloud is closed for this app and action. */
+    data class Refused(val reason: String) : Rerun
+}
 
 /** The result of preparing a run. */
 sealed interface RefineOutcome {
@@ -177,9 +186,18 @@ class RefineSession(
         return ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud, engine, remoteModel)
     }
 
-    /** The request for a rerun of [run] on [text]. The gate is evaluated now, with the flag and rules as they are now. */
-    suspend fun request(run: RefineRun, text: String): RouteRequest =
-        request(run.spec, run.action, text, run.savedAllowsCloud, run.engine, run.remoteModel)
+    /**
+     * A rerun of [run] on [text] with the engine and model selected NOW ([engine], [remoteModel]),
+     * not the ones the run used. The gate is evaluated now, with the flag and rules as they are now.
+     * Open WebUI selected while the cloud is closed is refused, as in [prepare].
+     */
+    suspend fun rerun(run: RefineRun, text: String, engine: KeyboardEngine, remoteModel: String?): Rerun {
+        if (engine == KeyboardEngine.OWUI && !cloudAllowed(run.action, run.savedAllowsCloud)) {
+            val savedOff = run.action is ImeAction.Saved && !run.savedAllowsCloud
+            return Rerun.Refused(if (savedOff) SAVED_NO_CLOUD_REFUSAL else CLOUD_OFF_REFUSAL)
+        }
+        return Rerun.Go(request(run.spec, run.action, text, run.savedAllowsCloud, engine, remoteModel))
+    }
 
     /** Runs a prepared request. The router's own events pass through unchanged. */
     fun run(request: RouteRequest): Flow<RouterEvent> = router.run(request)
