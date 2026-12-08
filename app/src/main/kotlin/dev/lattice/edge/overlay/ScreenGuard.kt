@@ -1,0 +1,132 @@
+package dev.lattice.edge.overlay
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.provider.Settings
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyManager
+import android.graphics.Rect
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Signals that hide Val for a moment. Each one is opt-in:
+ * - calls: [CallWatcher], with READ_PHONE_STATE when granted, else the audio mode (no permission);
+ * - password fields: [ValGuardService], an Accessibility service the user turns on by hand;
+ * - full-screen video: also [ValGuardService], from the window list (no system bar on screen and
+ *   the active app window covering the display).
+ */
+object ScreenGuard {
+    private val _inCall = MutableStateFlow(false)
+    private val _passwordField = MutableStateFlow(false)
+    private val _fullScreen = MutableStateFlow(false)
+    val inCall: StateFlow<Boolean> = _inCall.asStateFlow()
+    val passwordField: StateFlow<Boolean> = _passwordField.asStateFlow()
+    val fullScreen: StateFlow<Boolean> = _fullScreen.asStateFlow()
+
+    internal fun setInCall(v: Boolean) { _inCall.value = v }
+    internal fun setPasswordField(v: Boolean) { _passwordField.value = v }
+    internal fun setFullScreen(v: Boolean) { _fullScreen.value = v }
+
+    fun phoneStateGranted(ctx: Context): Boolean =
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+
+    /** True when the user has turned on Val's screen guard under Settings > Accessibility. */
+    fun accessibilityOn(ctx: Context): Boolean {
+        val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        val me = ComponentName(ctx, ValGuardService::class.java)
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    }
+}
+
+/**
+ * Accessibility service that answers two questions only: is the focused field a password field, and
+ * is the app in front showing full screen (video, games)? It reads no text, keeps nothing, and sends
+ * nothing anywhere.
+ */
+class ValGuardService : AccessibilityService() {
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val e = event ?: return
+        when (e.eventType) {
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> ScreenGuard.setPasswordField(e.isPassword)
+            // A new screen or app: re-check what holds input focus there, and full screen.
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val focused = runCatching { rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+                ScreenGuard.setPasswordField(focused?.isPassword == true)
+                ScreenGuard.setFullScreen(isFullScreen())
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> ScreenGuard.setFullScreen(isFullScreen())
+        }
+    }
+
+    /**
+     * Full screen = the active app window covers the whole display and no system bar window is on
+     * screen. Picture-in-picture windows are never active-and-full-size, so they do not count.
+     */
+    private fun isFullScreen(): Boolean {
+        val ws = runCatching { windows }.getOrNull() ?: return false
+        val display = getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds ?: return false
+        val app = ws.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive } ?: return false
+        val r = Rect().also { app.getBoundsInScreen(it) }
+        val covers = r.width() >= display.width() && r.height() >= display.height()
+        val barShown = ws.any { w ->
+            w.type == AccessibilityWindowInfo.TYPE_SYSTEM && Rect().also { w.getBoundsInScreen(it) }.let { b ->
+                !b.isEmpty && b.width() >= display.width() && b.height() < display.height() / 5
+            }
+        }
+        return covers && !barShown
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        ScreenGuard.setPasswordField(false)
+        ScreenGuard.setFullScreen(false)
+        return super.onUnbind(intent)
+    }
+}
+
+/** Watches for calls while the overlay is up. Call [start] / [stop] from the service. */
+class CallWatcher(private val ctx: Context) {
+    private var telephonyCb: TelephonyCallback? = null
+    private var audioCb: AudioManager.OnModeChangedListener? = null
+
+    fun start() {
+        stop()
+        val tm = ctx.getSystemService(TelephonyManager::class.java)
+        if (ScreenGuard.phoneStateGranted(ctx) && tm != null) {
+            val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+                override fun onCallStateChanged(state: Int) {
+                    ScreenGuard.setInCall(state != TelephonyManager.CALL_STATE_IDLE)
+                }
+            }
+            if (runCatching { tm.registerTelephonyCallback(ctx.mainExecutor, cb) }.isSuccess) { telephonyCb = cb; return }
+        }
+        // Fallback without the permission: voice and VoIP calls switch the audio mode.
+        val am = ctx.getSystemService(AudioManager::class.java) ?: return
+        val cb = AudioManager.OnModeChangedListener { mode -> ScreenGuard.setInCall(isCallMode(mode)) }
+        am.addOnModeChangedListener(ctx.mainExecutor, cb)
+        audioCb = cb
+        ScreenGuard.setInCall(isCallMode(am.mode))
+    }
+
+    fun stop() {
+        telephonyCb?.let { cb -> runCatching { ctx.getSystemService(TelephonyManager::class.java)?.unregisterTelephonyCallback(cb) } }
+        audioCb?.let { cb -> runCatching { ctx.getSystemService(AudioManager::class.java)?.removeOnModeChangedListener(cb) } }
+        telephonyCb = null; audioCb = null
+        ScreenGuard.setInCall(false)
+    }
+
+    private fun isCallMode(mode: Int) =
+        mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE
+}

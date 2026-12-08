@@ -9,7 +9,12 @@ import android.os.IBinder
 import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import dev.lattice.edge.avatar.AvatarSignal
+import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.graph
+import dev.lattice.edge.overlay.AvatarOverlay
+import dev.lattice.edge.overlay.CallWatcher
+import android.content.res.Configuration
 import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +23,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -26,6 +34,19 @@ import kotlinx.coroutines.launch
  */
 class AssistantService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Window work for the avatar overlay must happen on the main thread. */
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var overlay: AvatarOverlay? = null
+    private var callWatcher: CallWatcher? = null
+    /** Notification body and whether Val is shown, so the Hide/Show Val action stays current. */
+    @Volatile private var lastText = "Ready. Reply here to ask."
+    @Volatile private var valShown: Boolean? = null
+
+    private fun notifyAssistant(text: String = lastText) {
+        lastText = text
+        getSystemService(NotificationManager::class.java)
+            .notify(Notifications.ID_ASSISTANT, Notifications.assistant(this, text, valShown))
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -38,6 +59,53 @@ class AssistantService : Service() {
         _running.value = true
         graph.appScope.launch { LatticeWidget.refresh(this@AssistantService) }
         scope.launch { graph.gemma.warmUp() }
+        startAvatarOverlay()
+    }
+
+    /** Shows or hides Val's bubble as the setting changes, and mirrors chat activity into her pose. */
+    private fun startAvatarOverlay() {
+        val ov = AvatarOverlay(this, mainScope).also { overlay = it }
+        mainScope.launch {
+            graph.settings.flow.map { it.avatarOverlay to it.themeMode }.distinctUntilChanged()
+                .collect { (on, theme) ->
+                    ov.setTheme(theme)
+                    applyOverlay(on)
+                }
+        }
+        mainScope.launch {
+            var wasBusy = false
+            graph.chat.streaming.collect { s ->
+                val busy = s != null
+                if (busy && !wasBusy) ov.signal(AvatarSignal.Busy)
+                wasBusy = busy
+            }
+        }
+        // Every finished turn (app, notification or overlay) says whether it failed.
+        mainScope.launch { graph.chat.finished.collect { failed -> ov.signal(AvatarSignal.Replied(failed)) } }
+    }
+
+    private suspend fun applyOverlay(on: Boolean) {
+        val ov = overlay ?: return
+        if (on) {
+            if (!ov.isShowing) {
+                val s = graph.settings.flow.first()
+                ov.show(DockEdge.fromStored(s.avatarEdge), s.avatarY)
+            }
+        } else {
+            ov.hide()
+        }
+        // Calls hide Val; watch only while she is up.
+        if (ov.isShowing) {
+            if (callWatcher == null) callWatcher = CallWatcher(this).also { it.start() }
+        } else {
+            callWatcher?.stop(); callWatcher = null
+        }
+        if (valShown != on) { valShown = on; notifyAssistant() }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay?.onConfigurationChanged()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -46,6 +114,16 @@ class AssistantService : Service() {
                 scope.launch { graph.settings.setServiceEnabled(false) }
                 stopSelf()
                 return START_NOT_STICKY
+            }
+            ACTION_REFRESH_OVERLAY -> mainScope.launch {
+                overlay?.reloadAtlas()
+                // The phone-state grant may have changed: rebuild the call watcher.
+                callWatcher?.stop(); callWatcher = null
+                applyOverlay(graph.settings.flow.first().avatarOverlay)
+            }
+            ACTION_TOGGLE_VAL -> graph.appScope.launch {
+                val s = graph.settings.snapshot()
+                graph.settings.setAvatarOverlay(!s.avatarOverlay)
             }
             ACTION_REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifications.KEY_REPLY)?.toString()
@@ -56,15 +134,18 @@ class AssistantService : Service() {
     }
 
     private fun answer(text: String) {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(Notifications.ID_ASSISTANT, Notifications.assistant(this, "You: $text\n\nThinking..."))
+        notifyAssistant("You: $text\n\nThinking...")
         scope.launch {
             val answer = graph.chat.send(text)
-            nm.notify(Notifications.ID_ASSISTANT, Notifications.assistant(this@AssistantService, "You: $text\n\n${answer.preview(1_500)}"))
+            notifyAssistant("You: $text\n\n${answer.preview(1_500)}")
         }
     }
 
     override fun onDestroy() {
+        callWatcher?.stop(); callWatcher = null
+        overlay?.hide()
+        overlay = null
+        mainScope.cancel()
         _running.value = false
         val app = applicationContext
         graph.appScope.launch { LatticeWidget.refresh(app) }
@@ -77,6 +158,8 @@ class AssistantService : Service() {
     companion object {
         const val ACTION_REPLY = "dev.lattice.edge.action.REPLY"
         const val ACTION_STOP = "dev.lattice.edge.action.STOP"
+        const val ACTION_REFRESH_OVERLAY = "dev.lattice.edge.action.REFRESH_OVERLAY"
+        const val ACTION_TOGGLE_VAL = "dev.lattice.edge.action.TOGGLE_VAL"
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running.asStateFlow()
@@ -84,6 +167,12 @@ class AssistantService : Service() {
         /** May throw ForegroundServiceStartNotAllowedException when called from the background. */
         fun start(ctx: Context) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, AssistantService::class.java))
+        }
+
+        /** Re-checks the overlay grant and setting and reloads the avatar atlas. No-op when stopped. */
+        fun refreshOverlay(ctx: Context) {
+            if (!_running.value) return
+            runCatching { ctx.startService(Intent(ctx, AssistantService::class.java).setAction(ACTION_REFRESH_OVERLAY)) }
         }
 
         fun stop(ctx: Context) {

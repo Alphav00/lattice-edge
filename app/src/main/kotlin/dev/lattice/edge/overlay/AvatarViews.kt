@@ -1,0 +1,232 @@
+package dev.lattice.edge.overlay
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import dev.lattice.edge.avatar.AtlasGrid
+import dev.lattice.edge.avatar.AvatarPose
+import dev.lattice.edge.ui.components.PillButton
+import kotlin.math.PI
+import kotlin.math.sin
+
+/** Candy palette from the Candy Cockpit deck (mint, grape, pink). */
+private val Grape = Color(0xFF7C5CFF)
+private val Pink = Color(0xFFFF5C9E)
+private val Mint = Color(0xFF19C37D)
+private val Ink = Color(0xFF1D1430)
+
+/**
+ * The avatar face at [size]. With an imported [atlas] it shows the pose's portrait crop
+ * (nearest-neighbour, pixel art stays crisp); otherwise the built-in candy orb.
+ */
+@Composable
+fun AvatarFace(pose: AvatarPose, frame: Int, atlas: ImageBitmap?, size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(size)
+            .semantics { contentDescription = "Val, ${pose.label}" },
+    ) {
+        Canvas(Modifier.size(size)) {
+            if (atlas != null) drawAtlasPortrait(atlas, pose, frame) else drawOrb(pose, frame)
+            // Status dot, bottom right (the cockpit's live pulse dot).
+            val r = this.size.minDimension * 0.11f
+            val c = Offset(this.size.width - r * 1.3f, this.size.height - r * 1.3f)
+            drawCircle(Color.White, r * 1.35f, c)
+            drawCircle(Color(pose.dot), r, c)
+        }
+    }
+}
+
+private fun DrawScope.drawAtlasPortrait(atlas: ImageBitmap, pose: AvatarPose, frame: Int) {
+    val (sx, sy, s) = AtlasGrid.portrait(pose, frame).toList()
+    drawCircle(Brush.linearGradient(listOf(Color(0xFFE6DFFF), Color(0xFFFFE0EE))))
+    drawImage(
+        atlas,
+        srcOffset = IntOffset(sx, sy),
+        srcSize = IntSize(s, s),
+        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+        filterQuality = FilterQuality.None,
+    )
+}
+
+/** Original built-in avatar: a candy orb with a face whose expression follows the pose. */
+private fun DrawScope.drawOrb(pose: AvatarPose, frame: Int) {
+    val d = size.minDimension
+    val bob = if (pose == AvatarPose.GENERATING || pose == AvatarPose.TALK) sin(frame * PI / 2).toFloat() * d * 0.015f else 0f
+    val center = Offset(d / 2, d / 2 + bob)
+    val r = d * 0.44f
+    drawCircle(Brush.radialGradient(listOf(Pink, Grape), center = center - Offset(r * 0.4f, r * 0.5f), radius = r * 1.9f), r, center)
+    drawCircle(Color.White.copy(alpha = 0.35f), r * 0.22f, center - Offset(r * 0.45f, r * 0.5f))
+
+    val eyeY = center.y - r * 0.08f
+    val eyeDx = r * 0.32f
+    val eyeW = r * 0.16f
+    val closed = pose == AvatarPose.STANDBY || (pose == AvatarPose.IDLE && frame == 3)
+    for (sign in listOf(-1f, 1f)) {
+        val c = Offset(center.x + sign * eyeDx, eyeY)
+        if (closed) {
+            drawLine(Ink, c - Offset(eyeW, 0f), c + Offset(eyeW, 0f), strokeWidth = d * 0.035f, cap = StrokeCap.Round)
+        } else {
+            drawOval(Ink, topLeft = c - Offset(eyeW / 2, eyeW * 0.8f), size = Size(eyeW, eyeW * 1.6f))
+        }
+    }
+
+    val mouthY = center.y + r * 0.32f
+    val mw = r * 0.34f
+    val stroke = Stroke(width = d * 0.035f, cap = StrokeCap.Round)
+    when (pose) {
+        AvatarPose.ERROR -> drawArc(Ink, 200f, 140f, false, topLeft = Offset(center.x - mw / 2, mouthY), size = Size(mw, mw * 0.6f), style = stroke)
+        AvatarPose.TALK, AvatarPose.WAVE -> {
+            val open = if (frame % 2 == 0) 0.45f else 0.2f
+            drawOval(Ink, topLeft = Offset(center.x - mw / 3, mouthY - mw * open / 2), size = Size(mw * 2 / 3, mw * open))
+        }
+        AvatarPose.STANDBY -> drawLine(Ink, Offset(center.x - mw / 4, mouthY), Offset(center.x + mw / 4, mouthY), strokeWidth = d * 0.03f, cap = StrokeCap.Round)
+        else -> drawArc(Ink, 20f, 140f, false, topLeft = Offset(center.x - mw / 2, mouthY - mw * 0.45f), size = Size(mw, mw * 0.6f), style = stroke)
+    }
+
+    if (pose == AvatarPose.GENERATING) {
+        // Thinking ring: a mint arc that sweeps one step per frame.
+        val inset = d * 0.03f
+        drawArc(
+            Mint, startAngle = frame * 60f - 90f, sweepAngle = 110f, useCenter = false,
+            topLeft = Offset(inset, inset), size = Size(d - 2 * inset, d - 2 * inset),
+            style = Stroke(width = d * 0.05f, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/** The floating bubble. */
+@Composable
+fun AvatarBubble(pose: AvatarPose, frame: Int, atlas: ImageBitmap?, size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(2.dp, Color(pose.dot), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        AvatarFace(pose, frame, atlas, size - 6.dp)
+    }
+}
+
+/** State of the ask panel. */
+data class PanelState(
+    val input: String = "",
+    val answer: String? = null,
+    val busy: Boolean = false,
+    /** One-line status under the field, e.g. queued behind a running reply, or cancelled. */
+    val status: String? = null,
+)
+
+/** Panel that opens from the bubble: ask the assistant without leaving the current app. */
+@Composable
+fun AvatarPanel(
+    pose: AvatarPose,
+    frame: Int,
+    atlas: ImageBitmap?,
+    state: PanelState,
+    maxHeight: Dp,
+    onInput: (String) -> Unit,
+    onAsk: () -> Unit,
+    onCancel: () -> Unit,
+    onCopy: () -> Unit,
+    onOpenApp: () -> Unit,
+    onHide: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .clip(RoundedCornerShape(20.dp))
+            .background(cs.surfaceContainer)
+            .border(1.5.dp, Color(pose.dot).copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AvatarFace(pose, frame, atlas, 44.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Val", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Text(pose.line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            PillButton("Close", onClose)
+        }
+        val answer = state.answer
+        if (answer != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(cs.surfaceContainerHigh)
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp),
+            ) {
+                Text(answer, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+            }
+        }
+        state.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+        OutlinedTextField(
+            value = state.input,
+            onValueChange = onInput,
+            enabled = !state.busy,
+            placeholder = { Text("Ask Val…") },
+            maxLines = 4,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { onAsk() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.busy) PillButton("Cancel", onCancel, filled = true)
+            else PillButton("Ask", onAsk, filled = true, enabled = state.input.isNotBlank())
+            if (state.answer != null && !state.busy) PillButton("Copy", onCopy)
+            PillButton("Open app", onOpenApp)
+            Spacer(Modifier.weight(1f))
+            PillButton("Hide Val", onHide)
+        }
+    }
+}

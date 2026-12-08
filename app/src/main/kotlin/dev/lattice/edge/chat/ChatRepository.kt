@@ -27,6 +27,9 @@ import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -141,6 +144,10 @@ class ChatRepository(
 
     private val oneAtATime = Mutex()
 
+    private val _finished = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
+    /** One value per finished turn (app, notification or overlay): true when it was saved as an error row. */
+    val finished: SharedFlow<Boolean> = _finished.asSharedFlow()
+
     /** Sends [text] and returns the reply as saved (an error row when it did not finish). */
     suspend fun send(text: String): StoredReply = oneAtATime.withLock {
         val session = ensureSession()
@@ -225,6 +232,7 @@ class ChatRepository(
                         toolCallsJson = reply.toolCalls.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
                     ),
                 )
+                _finished.tryEmit(stored.isError)
                 _streaming.value = null
             }
         }

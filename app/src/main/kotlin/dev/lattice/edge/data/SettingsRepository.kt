@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -51,6 +52,12 @@ data class AppSettings(
     val genDefaults: GenerationOptions = GenerationOptions(),
     /** Per-chat sampling overrides by session id; a set field wins over [genDefaults]. */
     val chatGenOptions: Map<Long, GenerationOptions> = emptyMap(),
+    /** "Val everywhere": the avatar overlay over other apps. Opt-in: off until the user turns it on in Status (and grants draw-over-apps). */
+    val avatarOverlay: Boolean = false,
+    /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
+    val avatarEdge: String = "RIGHT",
+    /** Bubble height as a fraction of the usable screen height, 0..1. */
+    val avatarY: Float = 0.38f,
 ) {
     companion object {
         /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
@@ -80,6 +87,9 @@ class SettingsRepository(private val ctx: Context) {
         val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
         val genDefaults = stringPreferencesKey("gen_options_default")
         val chatGen = stringPreferencesKey("gen_options_per_chat")
+        val avatarOverlay = booleanPreferencesKey("avatar_overlay")
+        val avatarEdge = stringPreferencesKey("avatar_edge")
+        val avatarY = floatPreferencesKey("avatar_y")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -109,6 +119,9 @@ class SettingsRepository(private val ctx: Context) {
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
             genDefaults = GenerationOptions.decode(this[K.genDefaults]),
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
+            avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
+            avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
+            avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
         )
     }
 
@@ -132,6 +145,11 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setSystemPrompt(v: String) = ctx.settingsStore.edit { it[K.systemPrompt] = v }
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
     suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
+    suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
+    suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
+        it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
+        it[K.avatarY] = if (y.isNaN()) 0.38f else y.coerceIn(0f, 1f)
+    }
     suspend fun setGenDefaults(v: GenerationOptions) = ctx.settingsStore.edit { it[K.genDefaults] = v.clamped().encode() }
 
     /** Sets (or with null / all-default values, clears) the sampling override for chat [sessionId]. */
