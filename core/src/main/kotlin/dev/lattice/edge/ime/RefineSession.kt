@@ -79,7 +79,17 @@ sealed interface RefineOutcome {
      * The run may start. [source] is the range the candidate will replace, or null when the run
      * works on text the host supplied.
      */
-    data class Ready(val source: SourceRange?, val text: String, val request: RouteRequest, val run: RefineRun) : RefineOutcome
+    data class Ready(
+        val source: SourceRange?,
+        val text: String,
+        val request: RouteRequest,
+        /** Length of the whole field when the read proved it, else null (lengths only, never text). */
+        val fieldChars: Int? = null,
+        /** The line that tells the user how much text this run rewrites; null when there is no source range. */
+        val scopeNote: String? = null,
+        /** What a rerun (Cycle) reuses; written by the host only from a Ready outcome. */
+        val run: RefineRun,
+    ) : RefineOutcome
 
     /** The run must not start. [reason] is safe to show to the user. */
     data class Refused(val reason: String) : RefineOutcome
@@ -114,6 +124,8 @@ class RefineSession(
             val savedOff = req.action is ImeAction.Saved && !req.savedAllowsCloud
             return RefineOutcome.Refused(if (savedOff) SAVED_NO_CLOUD_REFUSAL else CLOUD_OFF_REFUSAL)
         }
+        var fieldChars: Int? = null
+        var scopeNote: String? = null
         val source: SourceRange? = if (req.input != null) null else {
             val hasSelection = req.selectionStart >= 0 && req.selectionEnd >= 0 && req.selectionStart != req.selectionEnd
             val sel = if (hasSelection) port.selected() else null
@@ -129,13 +141,17 @@ class RefineSession(
                     sentenceOnly = req.scope == RefineScope.SENTENCE,
                 )
             ) {
-                is ScopeReader.Result.Ok -> r.range
+                is ScopeReader.Result.Ok -> {
+                    fieldChars = r.fieldChars
+                    scopeNote = ScopeNote.line(r.range.text.length, r.fieldChars, r.wholeField, hasSelection && req.scope != RefineScope.SENTENCE, PromptBuilder.isRewrite(req.spec))
+                    r.range
+                }
                 is ScopeReader.Result.Refused -> return RefineOutcome.Refused(r.reason)
             }
         }
         val text = req.input ?: source!!.text
         val run = RefineRun(req.spec, req.action, req.savedAllowsCloud, req.engine, req.remoteModel)
-        return RefineOutcome.Ready(source, text, request(run, text), run)
+        return RefineOutcome.Ready(source, text, request(run, text), fieldChars, scopeNote, run)
     }
 
     /** Gate 2 for this host and [action]: the flag, or a matching rule. False when the host package is unknown. */

@@ -145,9 +145,11 @@ class ImeController(
                     job = nextJob
                     val src = outcome.source
                     lastRun = outcome.run
-                    state.candidates.clear(); state.index = 0; state.source = src; state.lastSpec = spec
+                    state.candidates.clear(); state.index = 0; state.source = src; state.sourceFieldChars = outcome.fieldChars; state.lastSpec = spec
                     state.bufferMode = toBuffer || Macro.BUFFER_ONLY in spec.macros || input != null && src == null
                     state.message = null
+                    // Say how much text this run uses (#94); a buffer run never replaces field text, so it gets no note.
+                    if (!state.bufferMode) outcome.scopeNote?.let { state.notice(it) }
                     if (!state.bufferMode) show(DrawerView.DIFF)
                     stream(outcome.request)
                 }
@@ -189,7 +191,7 @@ class ImeController(
         // Debug panel (#83): timings and errors of the keyboard run; sizes only, never the text.
         graph.debugLog.add(
             "ime_run",
-            detail = (state.source?.let { "source chars=${it.text.length}" } ?: "no source range") +
+            detail = (state.source?.let { "source chars=${it.text.length}" + (state.sourceFieldChars?.let { f -> " of $f" } ?: "") } ?: "no source range") +
                 "; " + ImeRouterPolicy.logWords(!prepared.private, state.engine),
         )
         engines.owuiModel = (prepared.choice as? ModelChoice.Remote)?.modelId
@@ -239,7 +241,7 @@ class ImeController(
             return
         }
         when (val r = writer.apply(writer.approve(c, state.source), c)) {
-            is WriteResult.Applied -> { state.undo = r.undo; state.candidates.clear(); state.drawerOpen = false; logApply("applied", c) }
+            is WriteResult.Applied -> { state.undo = r.undo; state.candidates.clear(); state.drawerOpen = false; clearNotice(); logApply("applied", c) }
             is WriteResult.Refused -> {
                 state.message = ApplyFeedback.refused(r.reason)
                 logApply("refused: ${r.reason}", c)
@@ -271,7 +273,10 @@ class ImeController(
         state.undo = null
     }
 
-    fun cancel() { cancelRun(); writer.invalidate(); state.candidates.clear(); state.source = null; state.drawerOpen = false }
+    fun cancel() { cancelRun(); writer.invalidate(); state.candidates.clear(); state.source = null; state.drawerOpen = false; clearNotice() }
+
+    /** Drops a confirmation line such as the scope note; an error or refusal message stays. */
+    private fun clearNotice() { if (state.messageOk) state.message = null }
 
     /** Insert via Diff: empty source range at the cursor, buffer as candidate (spec 3.7). */
     fun insertBuffer() {

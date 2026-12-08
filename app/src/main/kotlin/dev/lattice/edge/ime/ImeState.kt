@@ -45,6 +45,8 @@ class ImeState {
     val candidates = mutableStateListOf<Candidate>()
     var index by mutableIntStateOf(0)
     var source by mutableStateOf<SourceRange?>(null)
+    /** Length of the whole field when the scope read proved it (Debug panel only; never text). */
+    var sourceFieldChars by mutableStateOf<Int?>(null)
     var streaming by mutableStateOf(false)
     var badge by mutableStateOf("")
     var cloudUsed by mutableStateOf(false)
@@ -73,7 +75,7 @@ class ImeState {
 
     /** Clears every field-derived value (spec 4.1 switch to SENSITIVE, F9, F10). */
     fun clearFieldData() {
-        candidates.clear(); index = 0; source = null; streaming = false; badge = ""; cloudUsed = false
+        candidates.clear(); index = 0; source = null; sourceFieldChars = null; streaming = false; badge = ""; cloudUsed = false
         buffer = null; undo = null; query = ""; message = null; bufferMode = false
     }
 }
