@@ -557,11 +557,16 @@ private fun AssistantBlock(
                 }
             }
             SelectionContainer {
-                Text(
-                    text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
-                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                    color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
-                )
+                val bodyStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)
+                if (failed || text.isEmpty()) {
+                    Text(
+                        text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
+                        style = bodyStyle,
+                        color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
+                    )
+                } else {
+                    MarkdownContent(text, cs.onSurface, bodyStyle)
+                }
             }
         }
     }
