@@ -140,11 +140,13 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
             if (state.cloudUsed) "☁" else "🛡",
             modifier = Modifier.padding(end = 6.dp).semantics { contentDescription = if (state.cloudUsed) "Cloud used" else "Local only" },
         )
-        if (state.drawerOpen && state.view != DrawerView.MACROS && state.macros.isNotEmpty()) {
-            // The pad's Run and Clear are hidden while the drawer is open; the Macros tab has its own Run.
+        if (state.drawerOpen && state.macros.isNotEmpty()) {
+            // The pad's Clear and Run are hidden while the drawer is open. The Macros tab has its own Run.
             Pill("Clear (${state.macros.size})", false) { state.macros = emptySet() }
-            Pill("Run (${state.macros.size})", true) {
-                actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
+            if (state.view != DrawerView.MACROS) {
+                Pill("Run (${state.macros.size})", true) {
+                    actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
+                }
             }
         }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
