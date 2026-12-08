@@ -25,7 +25,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -78,7 +77,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var pose by mutableStateOf(mood.pose)
     private var poseStart by mutableLongStateOf(mood.poseStartMs)
     private var frame by mutableIntStateOf(0)
-    private var atlas by mutableStateOf<ImageBitmap?>(null)
+    private var atlas by mutableStateOf<AvatarSprite?>(null)
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
     private var panel by mutableStateOf(PanelState())
 
@@ -206,8 +205,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 if (mood.tick(now) != pose) { pose = mood.pose; poseStart = mood.poseStartMs; updateLabel() }
                 val reduced = reducedMotion()
                 val saver = pm?.isPowerSaveMode == true
-                frame = if (FrameClock.animates(saver, reduced)) pose.frameAt(now - poseStart) else 0
-                val wait = FrameClock.intervalMs(pose, pm?.isInteractive != false, saver, reduced) ?: break
+                val animate = FrameClock.animates(saver, reduced)
+                frame = if (!animate) 0 else atlas?.layout?.frameAt(pose, now - poseStart) ?: pose.frameAt(now - poseStart)
+                val fps = atlas?.layout?.fps(pose) ?: pose.fps
+                val wait = FrameClock.intervalMs(pose, pm?.isInteractive != false, saver, reduced, fps) ?: break
                 delay(wait)
             }
         }

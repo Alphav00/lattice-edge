@@ -31,7 +31,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
@@ -43,7 +42,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import dev.lattice.edge.avatar.AtlasGrid
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.ui.components.PillButton
 import kotlin.math.PI
@@ -60,7 +58,7 @@ private val Ink = Color(0xFF1D1430)
  * (nearest-neighbour, pixel art stays crisp); otherwise the built-in candy orb.
  */
 @Composable
-fun AvatarFace(pose: AvatarPose, frame: Int, atlas: ImageBitmap?, size: Dp, modifier: Modifier = Modifier) {
+fun AvatarFace(pose: AvatarPose, frame: Int, atlas: AvatarSprite?, size: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(size)
@@ -77,11 +75,11 @@ fun AvatarFace(pose: AvatarPose, frame: Int, atlas: ImageBitmap?, size: Dp, modi
     }
 }
 
-private fun DrawScope.drawAtlasPortrait(atlas: ImageBitmap, pose: AvatarPose, frame: Int) {
-    val (sx, sy, s) = AtlasGrid.portrait(pose, frame).toList()
+private fun DrawScope.drawAtlasPortrait(atlas: AvatarSprite, pose: AvatarPose, frame: Int) {
+    val (sx, sy, s) = atlas.layout.portrait(pose, frame).toList()
     drawCircle(Brush.linearGradient(listOf(Color(0xFFE6DFFF), Color(0xFFFFE0EE))))
     drawImage(
-        atlas,
+        atlas.image,
         srcOffset = IntOffset(sx, sy),
         srcSize = IntSize(s, s),
         dstSize = IntSize(size.width.toInt(), size.height.toInt()),
@@ -137,7 +135,7 @@ private fun DrawScope.drawOrb(pose: AvatarPose, frame: Int) {
 
 /** The floating bubble. */
 @Composable
-fun AvatarBubble(pose: AvatarPose, frame: Int, atlas: ImageBitmap?, size: Dp, modifier: Modifier = Modifier) {
+fun AvatarBubble(pose: AvatarPose, frame: Int, atlas: AvatarSprite?, size: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(size)
@@ -164,7 +162,7 @@ data class PanelState(
 fun AvatarPanel(
     pose: AvatarPose,
     frame: Int,
-    atlas: ImageBitmap?,
+    atlas: AvatarSprite?,
     state: PanelState,
     maxHeight: Dp,
     onInput: (String) -> Unit,
