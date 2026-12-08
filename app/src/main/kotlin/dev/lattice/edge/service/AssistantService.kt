@@ -16,6 +16,8 @@ import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.CallWatcher
+import dev.lattice.edge.tts.PlaybackState
+import dev.lattice.edge.tts.SpeechController
 import android.content.res.Configuration
 import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +94,11 @@ class AssistantService : Service() {
         }
         // Every finished turn (app, notification or overlay) says whether it failed.
         mainScope.launch { graph.chat.finished.collect { failed -> ov.signal(AvatarSignal.Replied(failed)) } }
+        // Read-aloud (#112, D5): she talks while any reply is being spoken.
+        mainScope.launch {
+            graph.speech.state.map { it is PlaybackState.Speaking }.distinctUntilChanged()
+                .collect { on -> ov.signal(AvatarSignal.Speaking(on)) }
+        }
     }
 
     /** The settings the overlay follows; a change in any of them re-applies it. */
@@ -151,10 +158,12 @@ class AssistantService : Service() {
         scope.launch {
             val answer = graph.chat.send(text)
             notifyAssistant("You: $text\n\n${answer.preview(1_500)}")
+            graph.speech.autoSpeak(SpeechController.chatId(answer.content), answer)
         }
     }
 
     override fun onDestroy() {
+        graph.speech.stopAll()
         callWatcher?.stop(); callWatcher = null
         overlay?.hide()
         overlay = null

@@ -56,6 +56,38 @@ class AvatarModelTest {
         assertEquals(0, m.poseStartMs)
     }
 
+    @Test fun speaking_talks_and_holds_until_speech_ends() {
+        val m = AvatarMood(0)
+        assertEquals(AvatarPose.TALK, m.on(AvatarSignal.Speaking(true), 0))
+        // Long speech: TALK does not time out while it plays.
+        assertEquals(AvatarPose.TALK, m.tick(3 * AvatarMood.TRANSIENT_MS))
+        assertEquals(AvatarPose.TALK, m.on(AvatarSignal.Speaking(false), 3 * AvatarMood.TRANSIENT_MS))
+        assertEquals(AvatarPose.IDLE, m.tick(3 * AvatarMood.TRANSIENT_MS + 1))
+    }
+
+    @Test fun speech_never_breaks_the_thinking_lock() {
+        val m = AvatarMood(0)
+        m.on(AvatarSignal.Busy, 0)
+        assertEquals(AvatarPose.GENERATING, m.on(AvatarSignal.Speaking(true), 5))
+        assertEquals(AvatarPose.GENERATING, m.on(AvatarSignal.Speaking(false), 6))
+        assertEquals(0, m.poseStartMs)
+        assertEquals(AvatarPose.GENERATING, m.tick(10 * AvatarMood.TRANSIENT_MS))
+    }
+
+    @Test fun reply_talk_still_times_out_when_nothing_speaks() {
+        val m = AvatarMood(0)
+        assertEquals(AvatarPose.TALK, m.on(AvatarSignal.Replied(false), 0))
+        assertEquals(AvatarPose.TALK, m.tick(AvatarMood.TRANSIENT_MS - 1))
+        assertEquals(AvatarPose.IDLE, m.tick(AvatarMood.TRANSIENT_MS))
+    }
+
+    @Test fun speech_ending_leaves_other_poses_alone() {
+        val m = AvatarMood(0)
+        m.on(AvatarSignal.Speaking(true), 0)
+        assertEquals(AvatarPose.TUNING, m.on(AvatarSignal.Typing, 10))
+        assertEquals(AvatarPose.TUNING, m.on(AvatarSignal.Speaking(false), 20))
+    }
+
     @Test fun frames_advance_at_the_pose_rate_and_wrap() {
         val p = AvatarPose.GENERATING // 6 frames at 10 fps
         assertEquals(0, p.frameAt(0))

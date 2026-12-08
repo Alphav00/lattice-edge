@@ -40,6 +40,7 @@ import dev.lattice.edge.avatar.OverlayMacros
 import dev.lattice.edge.gate.GateResult
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
+import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.ui.MainActivity
 import dev.lattice.edge.ui.theme.LatticeTheme
 import kotlinx.coroutines.CancellationException
@@ -77,6 +78,9 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var guardJob: Job? = null
     private var askJob: Job? = null
     private var atlasJob: Job? = null
+    private var speechJob: Job? = null
+    /** Full text of the current answer for read-aloud; the panel shows only a preview. */
+    private var answerText: String? = null
     private var hidden = false
     private var lastOutsideCloseMs = 0L
 
@@ -197,6 +201,13 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 OverlayGuard.hideReason(call, pwd, full)
             }.collect { reason -> setHidden(reason != null) }
         }
+        // The panel's Speak/Stop pill follows the shared speech state (#112).
+        speechJob = scope.launch {
+            ctx.graph.speech.state.collect { s ->
+                val on = s.isActive(SpeechController.OVERLAY_ID)
+                if (panel.speaking != on) panel = panel.copy(speaking = on)
+            }
+        }
         signal(AvatarSignal.Appeared)
         restartClock()
         return true
@@ -206,6 +217,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         closePanel()
         clockJob?.cancel(); clockJob = null
         guardJob?.cancel(); guardJob = null
+        speechJob?.cancel(); speechJob = null
         if (bubbleView != null) runCatching { ctx.unregisterReceiver(powerReceiver) }
         bubbleView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         bubbleOwner?.destroy()
@@ -263,6 +275,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     }
 
     private fun onTap() {
+        // Barge-in (D2): touching her stops any reply being read aloud.
+        ctx.graph.speech.stopAll()
         signal(AvatarSignal.Touched)
         // A tap on the bubble first reaches the panel as an outside touch; don't reopen what it just closed.
         if (System.currentTimeMillis() - lastOutsideCloseMs < 400) return
@@ -311,11 +325,16 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             companionName, pose, frame, atlas, panel, maxHeight = maxDp,
                             onInput = { v ->
                                 panel = panel.copy(input = v.take(MAX_INPUT))
-                                if (v.isNotBlank()) signal(AvatarSignal.Typing)
+                                if (v.isNotBlank()) {
+                                    // Barge-in (D2): typing a new question stops read-aloud.
+                                    if (ctx.graph.speech.state.value.busy) ctx.graph.speech.stopAll()
+                                    signal(AvatarSignal.Typing)
+                                }
                             },
                             onAsk = ::ask,
                             onCancel = { askJob?.cancel() },
                             onCopy = ::copyAnswer,
+                            onSpeak = ::toggleSpeech,
                             onOpenApp = ::openApp,
                             onHide = { ctx.graph.appScope.launch { ctx.graph.settings.setAvatarOverlay(false) } },
                             onClose = ::closePanel,
@@ -338,8 +357,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         panelView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         panelOwner?.destroy()
         panelView = null; panelOwner = null
+        // Closing the panel stops its answer being read aloud (D2); speech started in the app keeps going.
+        ctx.graph.speech.stop(SpeechController.OVERLAY_ID)
         // A finished answer is stale once the panel closes; a running ask keeps going and shows on reopen.
-        if (!panel.busy) panel = panel.copy(answer = null, status = null)
+        if (!panel.busy) { panel = panel.copy(answer = null, status = null); answerText = null }
     }
 
     /**
@@ -358,6 +379,9 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             }
             is GateResult.Pass -> gate.value.instruction
         }
+        // Barge-in (D2): a new ask silences the last answer.
+        ctx.graph.speech.stopAll()
+        answerText = null
         val queued = ctx.graph.chat.streaming.value != null
         panel = panel.copy(busy = true, answer = null, status = if (queued) "Waiting for the reply already running…" else null)
         signal(AvatarSignal.Busy)
@@ -371,6 +395,9 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                     input = if (reply.isError) panel.input else "",
                     selectedMacro = if (reply.isError) panel.selectedMacro else null,
                 )
+                answerText = reply.content
+                // Off unless the user turned on auto-speak (D1).
+                ctx.graph.speech.autoSpeak(SpeechController.OVERLAY_ID, reply)
                 // The pose (talk or error) comes from ChatRepository.finished via the service.
             } catch (e: CancellationException) {
                 panel = panel.copy(busy = false, status = "Cancelled.", answer = null)
@@ -380,6 +407,12 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 signal(AvatarSignal.Replied(failed = true))
             }
         }
+    }
+
+    /** Speak/Stop pill: reads the whole answer (not just the preview), or stops it. */
+    private fun toggleSpeech() {
+        val a = answerText ?: panel.answer ?: return
+        ctx.graph.speech.toggle(SpeechController.OVERLAY_ID, a)
     }
 
     private fun copyAnswer() {

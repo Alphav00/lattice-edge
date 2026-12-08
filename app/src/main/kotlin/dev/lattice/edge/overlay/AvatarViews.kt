@@ -161,6 +161,8 @@ data class PanelState(
     val status: String? = null,
     /** Quick-macro chip (#115) applied to the next ask; null asks the plain question. */
     val selectedMacro: Macro? = null,
+    /** The answer is being read aloud (#112): the Speak pill reads "Stop". */
+    val speaking: Boolean = false,
 )
 
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
@@ -181,6 +183,8 @@ fun AvatarPanel(
     onClose: () -> Unit,
     /** Chip tapped: the macro to select, or null when the selected chip is tapped again. */
     onMacro: (Macro?) -> Unit = {},
+    /** Speak/Stop pill (#112): read the answer aloud, or stop reading it. */
+    onSpeak: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     Column(
@@ -245,12 +249,25 @@ fun AvatarPanel(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (state.busy) PillButton("Cancel", onCancel, filled = true)
-            else PillButton("Ask", onAsk, filled = true, enabled = state.input.isNotBlank())
-            if (state.answer != null && !state.busy) PillButton("Copy", onCopy)
-            PillButton("Open app", onOpenApp)
-            Spacer(Modifier.weight(1f))
+        // With an answer the row holds up to five pills, more than a phone's width: the left group
+        // scrolls (like the chip row above) and Hide stays pinned on the right.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.busy) PillButton("Cancel", onCancel, filled = true)
+                else PillButton("Ask", onAsk, filled = true, enabled = state.input.isNotBlank())
+                if (state.answer != null && !state.busy) {
+                    PillButton(
+                        if (state.speaking) "Stop" else "Speak", onSpeak,
+                        modifier = Modifier.semantics { contentDescription = if (state.speaking) "Stop reading aloud" else "Read answer aloud" },
+                    )
+                    PillButton("Copy", onCopy)
+                }
+                PillButton("Open app", onOpenApp)
+            }
+            Spacer(Modifier.width(8.dp))
             // A long name would push the pills off the row: past HIDE_LABEL_MAX it is just "Hide".
             PillButton(if (name.length <= HIDE_LABEL_MAX) "Hide $name" else "Hide", onHide)
         }

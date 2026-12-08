@@ -14,12 +14,14 @@ sealed interface AvatarSignal {
     data object Typing : AvatarSignal
     /** The user kept an answer (copied it from the panel). */
     data object Kept : AvatarSignal
+    /** Text-to-speech started ([on] true) or ended ([on] false) reading a reply aloud (#112). */
+    data class Speaking(val on: Boolean) : AvatarSignal
 }
 
 /**
  * Pure pose reducer for the overlay. Every [AvatarPose] has a producer: Appeared/Touched -> WAVE,
  * Busy -> GENERATING, Replied -> TALK or ERROR, Typing -> TUNING, Kept -> APPROVED, timeouts -> IDLE
- * and STANDBY. Transient poses (greeting, talk, error, done) fall back to
+ * and STANDBY. Speaking(true) -> TALK, held (no timeout) until Speaking(false) or another pose. Transient poses (greeting, talk, error, done) fall back to
  * [AvatarPose.IDLE] after [TRANSIENT_MS]; idle drops to [AvatarPose.STANDBY] after [STANDBY_MS] of
  * no signals. [AvatarPose.GENERATING] never times out on its own: only a reply ends it.
  */
@@ -30,6 +32,9 @@ class AvatarMood(startMs: Long) {
     var poseStartMs: Long = startMs
         private set
     private var lastSignalMs: Long = startMs
+    /** True between Speaking(true) and Speaking(false): TALK does not time out while speech plays. */
+    var speaking: Boolean = false
+        private set
 
     fun on(signal: AvatarSignal, nowMs: Long): AvatarPose {
         lastSignalMs = nowMs
@@ -40,6 +45,11 @@ class AvatarMood(startMs: Long) {
             AvatarSignal.Appeared, AvatarSignal.Touched -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.WAVE
             AvatarSignal.Typing -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.TUNING
             AvatarSignal.Kept -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.APPROVED
+            is AvatarSignal.Speaking -> {
+                speaking = signal.on
+                // Speech starting shows TALK; speech ending leaves the pose to its own timeout.
+                if (signal.on && pose != AvatarPose.GENERATING) AvatarPose.TALK else pose
+            }
         }
         set(next, nowMs)
         return pose
@@ -50,6 +60,7 @@ class AvatarMood(startMs: Long) {
         val inPose = nowMs - poseStartMs
         when (pose) {
             AvatarPose.GENERATING, AvatarPose.STANDBY -> Unit
+            AvatarPose.TALK -> if (!speaking && inPose >= TRANSIENT_MS) set(AvatarPose.IDLE, nowMs)
             AvatarPose.IDLE -> if (nowMs - lastSignalMs >= STANDBY_MS) set(AvatarPose.STANDBY, nowMs)
             else -> if (inPose >= TRANSIENT_MS) set(AvatarPose.IDLE, nowMs)
         }

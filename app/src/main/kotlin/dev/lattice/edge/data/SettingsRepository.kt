@@ -16,6 +16,8 @@ import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
+import dev.lattice.edge.tts.TtsPrefs
+import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -64,7 +66,18 @@ data class AppSettings(
     val companionName: String = CompanionName.DEFAULT,
     /** Avatar bubble diameter in dp, EdgeDock.MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps. */
     val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
+    /** Read each finished reply aloud (#112). Off by default everywhere (D1). */
+    val ttsAutoSpeak: Boolean = false,
+    /** Voice provider; remote ones fall back to SYSTEM in private mode or offline (D3). */
+    val ttsProvider: TtsProvider = TtsProvider.SYSTEM,
+    /** Speech rate, TtsPrefs.MIN_RATE..MAX_RATE; 1 = normal. */
+    val ttsRate: Float = 1f,
+    /** Engine voice name; "" = the engine's default voice. */
+    val ttsVoice: String = "",
 ) {
+    /** The voice settings as one value for the speech controller. */
+    val tts: TtsPrefs get() = TtsPrefs(ttsAutoSpeak, ttsProvider, ttsRate, ttsVoice)
+
     companion object {
         /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
         const val DEFAULT_OWUI_BASE_URL = "https://webui.pathofphi.com"
@@ -98,6 +111,10 @@ class SettingsRepository(private val ctx: Context) {
         val avatarY = floatPreferencesKey("avatar_y")
         val companionName = stringPreferencesKey("companion_name")
         val avatarSize = intPreferencesKey("avatar_size_dp")
+        val ttsAutoSpeak = booleanPreferencesKey("tts_auto_speak")
+        val ttsProvider = stringPreferencesKey("tts_provider")
+        val ttsRate = floatPreferencesKey("tts_rate")
+        val ttsVoice = stringPreferencesKey("tts_voice")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -106,6 +123,7 @@ class SettingsRepository(private val ctx: Context) {
 
     private fun Preferences.toSettings(): AppSettings {
         val d = AppSettings()
+        val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice])
         return AppSettings(
             owuiBaseUrl = this[K.baseUrl] ?: d.owuiBaseUrl,
             owuiModel = this[K.model] ?: d.owuiModel,
@@ -132,6 +150,10 @@ class SettingsRepository(private val ctx: Context) {
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
             companionName = CompanionName.normalize(this[K.companionName]),
             avatarSizeDp = EdgeDock.bubbleDp(this[K.avatarSize]),
+            ttsAutoSpeak = tts.autoSpeak,
+            ttsProvider = tts.provider,
+            ttsRate = tts.rate,
+            ttsVoice = tts.voice,
         )
     }
 
@@ -166,6 +188,10 @@ class SettingsRepository(private val ctx: Context) {
         if (name == CompanionName.DEFAULT) it.remove(K.companionName) else it[K.companionName] = name
     }
     suspend fun setAvatarSizeDp(v: Int) = ctx.settingsStore.edit { it[K.avatarSize] = EdgeDock.bubbleDp(v) }
+    suspend fun setTtsAutoSpeak(v: Boolean) = ctx.settingsStore.edit { it[K.ttsAutoSpeak] = v }
+    suspend fun setTtsProvider(v: TtsProvider) = ctx.settingsStore.edit { it[K.ttsProvider] = v.name }
+    suspend fun setTtsRate(v: Float) = ctx.settingsStore.edit { it[K.ttsRate] = TtsPrefs.clampRate(v) }
+    suspend fun setTtsVoice(v: String) = ctx.settingsStore.edit { it[K.ttsVoice] = v.trim() }
     suspend fun setGenDefaults(v: GenerationOptions) = ctx.settingsStore.edit { it[K.genDefaults] = v.clamped().encode() }
 
     /** Sets (or with null / all-default values, clears) the sampling override for chat [sessionId]. */
