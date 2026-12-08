@@ -21,7 +21,6 @@ import dev.lattice.edge.tools.ToolRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +34,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.FileInputStream
 import dev.lattice.edge.data.Backend as BackendChoice
@@ -214,17 +212,17 @@ class GemmaEngine(
         val conversation = eng.createConversation(config)
         var finished = false
         try {
-            withTimeout(INFERENCE_TIMEOUT_MS) {
-                conversation.sendMessageAsync(history[lastUserIdx].content).collect { msg ->
+            conversation.sendMessageAsync(history[lastUserIdx].content)
+                .stallGuard(FIRST_TEXT_TIMEOUT_MS, IDLE_TIMEOUT_MS, TOTAL_TIMEOUT_MS, System::currentTimeMillis)
+                .collect { msg ->
                     currentCoroutineContext().ensureActive()
                     val text = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
                     for (event in LocalStream.events(text, msg.channels)) send(event)
                 }
-            }
             finished = true
-        } catch (t: TimeoutCancellationException) {
+        } catch (t: StreamStalledException) {
             currentCoroutineContext().ensureActive()
-            send(ChatEvent.Error("Gemma: inference timed out after ${INFERENCE_TIMEOUT_MS / 1000} s", t))
+            send(ChatEvent.Error(stallMessage(t), t))
             return@channelFlow
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {
@@ -267,10 +265,20 @@ class GemmaEngine(
         const val IDENTITY = "You are Lattice Edge, Chi's personal assistant running on her phone. Be concise."
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
         const val MIN_MODEL_BYTES = 1_000_000L
-        const val INFERENCE_TIMEOUT_MS = 60_000L
+        /** A reply may run as long as it keeps producing text (#68, #83); these only catch a stall. */
+        const val FIRST_TEXT_TIMEOUT_MS = 90_000L
+        const val IDLE_TIMEOUT_MS = 30_000L
+        const val TOTAL_TIMEOUT_MS = 300_000L
         /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.0). */
         const val MAX_NUM_TOKENS = 4096
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
+
+        fun stallMessage(e: StreamStalledException): String = when (e.kind) {
+            StreamStalledException.Kind.FIRST -> "Gemma: no text within ${FIRST_TEXT_TIMEOUT_MS / 1000} s"
+            StreamStalledException.Kind.IDLE ->
+                "Gemma: stopped producing text for ${IDLE_TIMEOUT_MS / 1000} s (after ${e.afterMs / 1000} s)"
+            StreamStalledException.Kind.TOTAL -> "Gemma: stopped at the ${TOTAL_TIMEOUT_MS / 60_000} min limit"
+        }
 
         fun isValidModelFile(file: File): Boolean = validateModelFile(file) == null
 
