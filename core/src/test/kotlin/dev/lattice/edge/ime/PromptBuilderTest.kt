@@ -39,4 +39,20 @@ class PromptBuilderTest {
         assertTrue(p.indexOf(Macro.AUDIT.fragment) < p.indexOf("frag-a"))
         assertTrue(p.indexOf("frag-a") < p.indexOf("frag-b"))
     }
+    @Test fun refine_instructions_pin_language_and_length() {
+        val tighten = PromptBuilder.system(PromptBuilder.Spec(refine = RefineAction.TIGHTEN))
+        val polish = PromptBuilder.system(PromptBuilder.Spec(refine = RefineAction.POLISH))
+        for (p in listOf(tighten, polish)) {
+            assertTrue(p, "same language as the text" in p)
+            assertTrue(p, "no preamble, quotes, commentary, or leading blank lines" in p)
+        }
+        assertTrue(tighten, "Never make it longer than the original" in tighten)
+        assertTrue(polish, "Keep about the same length" in polish)
+        assertFalse(polish, "longer than the original" in polish)
+    }
+    @Test fun refine_instructions_stay_short() {
+        for (a in listOf(RefineAction.TIGHTEN, RefineAction.POLISH)) {
+            assertTrue(PromptBuilder.system(PromptBuilder.Spec(refine = a)).length < 300)
+        }
+    }
 }

@@ -2,7 +2,7 @@ package dev.lattice.edge.ime
 
 /** Deterministic prompt assembly (spec 2.1, 3.3, 3.5). Same inputs give byte-identical output. */
 object PromptBuilder {
-    const val HEADER = "Rewrite the user's text. Return only the rewritten text, no preamble."
+    const val HEADER = "Rewrite the user's text. Return only the rewritten text: no preamble, quotes, commentary, or leading blank lines."
     const val PLACEHOLDER = "{{text}}"
 
     /** TABLE and YAML_SPEC are mutually exclusive: selecting one replaces the other. */

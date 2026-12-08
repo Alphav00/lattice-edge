@@ -101,7 +101,8 @@ class CandidateTest {
      */
     @Test fun whitespace_padded_reply_is_applyable_and_real_reply_after_blank_done_and_fallback_is_applyable() = runTest {
         val padded = keyboardRun(nano = listOf(ChatEvent.Token("\n Clean rewrite. \n"), ChatEvent.Done), gemma = null)
-        assertEquals(Candidate("\n Clean rewrite. \n", done = true), padded)
+        // Leading blank lines are dropped (the model often opens with one); the first line keeps its indent.
+        assertEquals(Candidate(" Clean rewrite. \n", done = true), padded)
 
         val afterFallback = Candidate()
             .on(RouterEvent.Event(EngineId.NANO, ChatEvent.Token("  ")))
@@ -110,5 +111,20 @@ class CandidateTest {
             .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("Fixed sentence.")))
             .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
         assertEquals(Candidate("Fixed sentence.", done = true), afterFallback)
+    }
+
+    @Test fun leading_blank_lines_are_dropped_even_when_split_across_chunks() {
+        var c = Candidate()
+        for (t in listOf("\n", " ", "\n", "Hello", ",", " world")) c = c.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token(t)))
+        assertEquals("Hello, world", c.text)
+        assertEquals("  x", Candidate.stripLeadingBlankLines("\n\n  x"))
+        assertEquals("   ", Candidate.stripLeadingBlankLines("   "))
+    }
+
+    /** Chunk boundaries must never eat a space: the keyboard shows exactly what the engine sent. */
+    @Test fun tokens_concatenate_byte_for_byte() {
+        var c = Candidate()
+        for (t in listOf("the app,", " it's", " fine,", " ", "so", " ok.", " ", "\n")) c = c.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token(t)))
+        assertEquals("the app, it's fine, so ok. \n", c.text)
     }
 }

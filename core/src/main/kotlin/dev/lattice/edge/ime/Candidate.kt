@@ -15,10 +15,23 @@ data class Candidate(val text: String = "", val done: Boolean = false, val error
         is RouterEvent.Started -> this
         is RouterEvent.FellBack -> Candidate()
         is RouterEvent.Event -> when (val e = ev.event) {
-            is ChatEvent.Token -> copy(text = text + e.text)
+            is ChatEvent.Token -> copy(text = stripLeadingBlankLines(text + e.text))
             is ChatEvent.Done -> copy(done = text.isNotBlank())
             is ChatEvent.Error -> copy(error = e.message)
             else -> this
+        }
+    }
+
+    companion object {
+        /**
+         * Drops blank lines (and the spaces before the first real line's start of line) from the front.
+         * A reply that is still all whitespace is returned unchanged so the blank check in [on] keeps working.
+         * The first line keeps its own indentation.
+         */
+        fun stripLeadingBlankLines(s: String): String {
+            val i = s.indexOfFirst { !it.isWhitespace() }
+            if (i < 0) return s
+            return s.substring(s.lastIndexOf('\n', i - 1) + 1)
         }
     }
 }

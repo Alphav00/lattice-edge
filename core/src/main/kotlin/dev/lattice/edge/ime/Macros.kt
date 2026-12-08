@@ -34,8 +34,8 @@ enum class Length(val fragment: String?) {
 
 /** Built-in refine pills. Deconstruct is an alias of the DECONSTRUCT macro (spec 3.1). */
 enum class RefineAction(val fragment: String) {
-    TIGHTEN("Tighten the text: remove filler, keep meaning and voice."),
-    POLISH("Polish the text: fix grammar, spelling, and flow; keep meaning and voice."),
+    TIGHTEN("Tighten the text: remove filler, keep meaning and voice. Reply in the same language as the text. Never make it longer than the original."),
+    POLISH("Polish the text: fix grammar, spelling, and flow; keep meaning and voice. Reply in the same language as the text. Keep about the same length."),
     DECONSTRUCT(Macro.DECONSTRUCT.fragment),
 }
 
