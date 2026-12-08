@@ -1,9 +1,11 @@
 package dev.lattice.edge.tts
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -97,23 +99,39 @@ enum class ChatterboxStatus(
 
 /** Plays decoded PCM. The app's implementation is an AudioTrack with USAGE_ASSISTANT attributes. */
 interface PcmSink {
-    /** Plays [audio] and returns when it has finished. Cancelling the caller stops it. */
-    suspend fun play(audio: PcmAudio)
+    /**
+     * Plays [audio]. With [last] true it returns once the audio has been heard and the output is
+     * released. With [last] false the output stays open so the next piece follows with no gap, and
+     * this may return while the end of [audio] is still in the output buffer; the caller then ends
+     * with a [last] piece, [finish] or [stop]. Cancelling the caller stops it and releases the output.
+     */
+    suspend fun play(audio: PcmAudio, last: Boolean = true)
 
-    /** Stops any audio now; safe from any thread. */
+    /** Lets audio already written play out, then releases the output. Does nothing when none is open. */
+    suspend fun finish() {}
+
+    /** Stops any audio now and releases an idle output; safe from any thread. */
     fun stop()
 }
 
-/** A typed Chatterbox failure thrown from [ChatterboxSynthesizer], so SpeechPlayer falls back to the system voice. */
-class ChatterboxSpeechException(val failure: ChatterboxFailure) :
+/**
+ * A typed Chatterbox failure thrown from [ChatterboxSynthesizer], so SpeechPlayer falls back to the
+ * system voice. [remaining] is the part of the chunk not yet played (the failed piece and everything
+ * after it), so the fallback does not repeat what was already heard. It is never in [message].
+ */
+class ChatterboxSpeechException(val failure: ChatterboxFailure, val remaining: String? = null) :
     Exception("Chatterbox: " + ChatterboxStatus.of(failure).label)
 
 /**
  * Chatterbox as a #112 [SpeechSynthesizer] (#114). Each chunk from SpeechPlayer is cut into short
  * pieces ([maxPiece] characters, at sentence ends); the next piece is synthesized while the current
- * one plays. Every failure is thrown as a [ChatterboxSpeechException], and so is waiting more than
- * [noAudioTimeoutMs] for a piece's audio (D4), which makes SpeechPlayer hand the rest of the reply
- * to the on-device voice.
+ * one plays, and the pieces of a chunk share one audio output so there is no gap between them.
+ *
+ * D4: one [noAudioTimeoutMs] deadline runs from the start of a chunk to its first audio and covers
+ * both the health probe and the first synthesis, which run at the same time. A probe that says the
+ * server is down, blocked or refusing drops the synthesis result. After that, waiting more than
+ * [noAudioTimeoutMs] for a later piece is a timeout too. Every failure is thrown as a
+ * [ChatterboxSpeechException] carrying the unplayed text, which SpeechPlayer hands to the on-device voice.
  *
  * The text goes only to [synthesize]; it is never logged or put in an exception message.
  * [SpeechOptions.voice] names an on-device voice, so the Chatterbox voice comes from [voiceName].
@@ -122,48 +140,81 @@ class ChatterboxSynthesizer(
     private val synthesize: suspend (text: String, voiceName: String) -> SynthesisResult,
     private val sink: PcmSink,
     private val voiceName: () -> String = { "" },
-    /** Health probe run in [prepare] (the client caches it), so a server known to be down falls back at once. */
+    /**
+     * Health probe run alongside the first synthesis of each chunk. The client caches it (a timed-out
+     * probe included), so a server known to be down falls back at once.
+     */
     private val precheck: suspend () -> HealthResult = { ChatterboxOnline },
     private val noAudioTimeoutMs: Long = NO_AUDIO_TIMEOUT_MS,
     private val maxPiece: Int = MAX_PIECE,
 ) : SpeechSynthesizer {
 
-    override suspend fun prepare() {
-        val r = withTimeoutOrNull(noAudioTimeoutMs) { precheck() }
-            ?: throw ChatterboxSpeechException(ChatterboxFailure.Timeout)
-        if (r is ChatterboxFailure && blocksSpeech(r)) throw ChatterboxSpeechException(r)
-    }
-
     override suspend fun speak(text: String, opts: SpeechOptions) {
         val pieces = SpeechText.pieces(text, maxPiece)
         if (pieces.isEmpty()) return
         val voice = voiceName()
-        coroutineScope {
-            var next: Deferred<SynthesisResult> = async { synthesize(pieces[0], voice) }
-            for (i in pieces.indices) {
-                val current = next
-                val result = withTimeoutOrNull(noAudioTimeoutMs) { current.await() }
-                if (result == null) {
-                    current.cancel()
-                    throw ChatterboxSpeechException(ChatterboxFailure.Timeout)
+        // Index of the piece being fetched or played; everything before it has been played.
+        var at = 0
+        fun rest(): String = if (at == 0) text else pieces.drop(at).joinToString(" ")
+        try {
+            coroutineScope {
+                // Undispatched: a cached verdict is known before any synthesis request is sent.
+                val health = async(start = CoroutineStart.UNDISPATCHED) { precheck() }
+                if (health.isCompleted) checkHealth(health.await())
+                var next: Deferred<SynthesisResult> = async { synthesize(pieces[0], voice) }
+                for (i in pieces.indices) {
+                    at = i
+                    val current = next
+                    val audio = withTimeoutOrNull(noAudioTimeoutMs) {
+                        if (i == 0) firstAudio(health, current) else audioOrThrow(current.await())
+                    } ?: throw ChatterboxSpeechException(ChatterboxFailure.Timeout)
+                    // Fetch the next piece while this one plays.
+                    val last = i + 1 == pieces.size
+                    if (!last) next = async { synthesize(pieces[i + 1], voice) }
+                    sink.play(audio.audio, last)
                 }
-                val audio = audioOrThrow(result)
-                // Fetch the next piece while this one plays.
-                if (i + 1 < pieces.size) next = async { synthesize(pieces[i + 1], voice) }
-                try {
-                    sink.play(audio.audio)
-                } catch (e: CancellationException) {
-                    sink.stop()
-                    throw e
-                }
+                at = pieces.size
+                // A probe still in flight is not waited for (or cached) once speech has finished.
+                health.cancel()
             }
+        } catch (e: CancellationException) {
+            sink.stop()
+            throw e
+        } catch (e: ChatterboxSpeechException) {
+            // Let the pieces already written play out before the fallback voice takes over.
+            runCatching { sink.finish() }
+            throw ChatterboxSpeechException(e.failure, rest())
+        } catch (e: Exception) {
+            runCatching { sink.finish() }
+            throw e
         }
+    }
+
+    /**
+     * Audio for the first piece: a synthesis failure ends it at once; audio is used only once the
+     * health probe has not said the server is down, blocked or refusing.
+     */
+    private suspend fun firstAudio(health: Deferred<HealthResult>, first: Deferred<SynthesisResult>): ChatterboxAudio {
+        select<Unit> {
+            health.onAwait {}
+            first.onAwait {}
+        }
+        if (first.isCompleted) {
+            val r = first.await()
+            if (r is ChatterboxFailure) throw ChatterboxSpeechException(r)
+        }
+        checkHealth(health.await())
+        return audioOrThrow(first.await())
+    }
+
+    private fun checkHealth(h: HealthResult) {
+        if (h is ChatterboxFailure && blocksSpeech(h)) throw ChatterboxSpeechException(h)
     }
 
     override fun stop() = sink.stop()
 
     companion object {
-        /** D4: fall back to the on-device voice after this long with no audio. */
+        /** D4: fall back to the on-device voice after this long with no audio (health probe included). */
         const val NO_AUDIO_TIMEOUT_MS = 8_000L
 
         /** Short requests come back quickly; 300 characters is a few sentences. */

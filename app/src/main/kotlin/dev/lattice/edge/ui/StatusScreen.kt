@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -82,6 +83,7 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -148,10 +150,24 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     // Chatterbox voice backend (#114). Probed only while it is the chosen voice; the client's
     // own gate answers private mode and offline without a request.
     val savedSecrets by graph.secrets.saved.collectAsStateWithLifecycle(initialValue = emptySet())
+    // Network state, re-read every few seconds while Status is shown (it has no change callback here).
+    val online by produceState(initialValue = graph.network.isOnline()) {
+        while (true) {
+            delay(NETWORK_POLL_MS)
+            value = graph.network.isOnline()
+        }
+    }
     var voiceHealth by remember { mutableStateOf<ChatterboxStatus?>(null) }
     val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
-    LaunchedEffect(refresh, chatterboxChosen, settings?.privateMode, settings?.chatterboxBaseUrl, settings?.chatterboxHealthPath) {
+    // The network and saved secrets the last probe ran with; a change makes the cached result stale.
+    val probedWith = remember { arrayOfNulls<Any>(2) }
+    LaunchedEffect(refresh, chatterboxChosen, settings?.privateMode, settings?.chatterboxBaseUrl, settings?.chatterboxHealthPath, online, savedSecrets) {
         voiceHealth = null
+        if (probedWith[0] != null && (probedWith[0] != online || probedWith[1] != savedSecrets)) {
+            graph.chatterbox.invalidateHealth()
+        }
+        probedWith[0] = online
+        probedWith[1] = savedSecrets
         if (chatterboxChosen) voiceHealth = ChatterboxStatus.of(graph.chatterbox.health())
     }
 
@@ -184,7 +200,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
             cm?.setPrimaryClip(ClipData.newPlainText("Lattice Edge debug events", "Lattice Edge $appVersion\n" + DebugLog.asText(debugEvents)))
         },
         onClearDebug = { graph.debugLog.clear() },
-        online = graph.network.isOnline(),
+        online = online,
         decision = decision,
         onService = { on ->
             scope.launch { graph.settings.setServiceEnabled(on) }
@@ -563,6 +579,9 @@ fun StatusContent(
 
 /** Tile title of the LiteRT-LM engine (EngineId.GEMMA), as in the Status mockup (#113). */
 private const val LITERTLM_TILE = "LITERT-LM"
+
+/** How often Status re-reads the network state. */
+private const val NETWORK_POLL_MS = 3_000L
 
 /** "Ready on GPU" -> "Ready (GPU)"; "Ready on CPU (fallback ...)" -> "Ready (CPU)"; otherwise "Ready". */
 internal fun litertlmReadyText(gemmaState: String): String {

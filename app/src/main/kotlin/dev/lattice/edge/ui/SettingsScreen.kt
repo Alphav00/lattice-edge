@@ -79,7 +79,10 @@ import dev.lattice.edge.tts.ChatterboxVoices
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -114,10 +117,16 @@ data class SettingsUi(
     /** Voice providers that can speak now; the others are shown as coming. */
     val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
     /** Last Chatterbox Save & Initialize / Test connection result (#114); null = not run yet. */
-    val chatterboxStatus: String? = null,
+    val chatterboxStatus: ChatterboxCheck? = null,
     /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
     val chatterboxVoices: List<String>? = null,
 )
+
+/** A Chatterbox Save & Initialize / Test connection check (#114) in progress or done. */
+sealed interface ChatterboxCheck {
+    data object Checking : ChatterboxCheck
+    data class Done(val status: ChatterboxStatus) : ChatterboxCheck
+}
 
 /** Actions from the settings screen. Secret values are passed once and never read back. */
 class SettingsActions(
@@ -154,6 +163,8 @@ class SettingsActions(
     /** Saves the Chatterbox server settings and (when typed) its API key, then checks the server. */
     val onSaveChatterbox: (settings: ChatterboxSettings, apiKey: String) -> Unit = { _, _ -> },
     val onTestChatterbox: () -> Unit = {},
+    /** Removes the saved Chatterbox API key (a blank field keeps it). */
+    val onClearChatterboxKey: () -> Unit = {},
 )
 
 @Composable
@@ -178,7 +189,9 @@ fun SettingsScreen(graph: AppGraph) {
     var nanoStatus by remember { mutableStateOf("checking") }
     var batteryExempt by remember { mutableStateOf(false) }
     var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
-    var chatterboxStatus by remember { mutableStateOf<String?>(null) }
+    var chatterboxStatus by remember { mutableStateOf<ChatterboxCheck?>(null) }
+    // The running Save & Initialize / Test connection check; a second tap replaces it.
+    val chatterboxJob = remember { arrayOfNulls<Job>(1) }
     var chatterboxVoices by remember { mutableStateOf<List<String>?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -205,11 +218,21 @@ fun SettingsScreen(graph: AppGraph) {
 
     /** Fresh health probe and voice list (#114); the cached result is dropped first. */
     suspend fun checkChatterbox() {
-        chatterboxStatus = "Checking..."
+        chatterboxStatus = ChatterboxCheck.Checking
         graph.chatterbox.invalidateHealth()
         val status = ChatterboxStatus.of(graph.chatterbox.health())
-        chatterboxStatus = status.label
+        chatterboxStatus = ChatterboxCheck.Done(status)
         chatterboxVoices = if (status.ok) (graph.chatterbox.voices() as? ChatterboxVoices)?.names else null
+    }
+
+    /** Cancels the previous check (and waits for it), then runs [block] as the new one. */
+    fun runChatterboxCheck(block: suspend () -> Unit) {
+        val prev = chatterboxJob[0]
+        prev?.cancel()
+        chatterboxJob[0] = scope.launch {
+            prev?.join()
+            block()
+        }
     }
 
     SettingsContent(
@@ -277,13 +300,22 @@ fun SettingsScreen(graph: AppGraph) {
             // Save first is not needed: the controller follows the settings flow as soon as it changes.
             onTtsTest = { graph.speech.test() },
             onSaveChatterbox = { cb, key ->
-                scope.launch {
-                    graph.settings.setChatterbox(cb)
-                    if (key.isNotBlank()) graph.secrets.put(SecretKey.CHATTERBOX_API_KEY, key.trim())
+                runChatterboxCheck {
+                    // A later tap cancels only the check, never a save half done.
+                    withContext(NonCancellable) {
+                        graph.settings.setChatterbox(cb)
+                        if (key.isNotBlank()) graph.secrets.put(SecretKey.CHATTERBOX_API_KEY, key.trim())
+                    }
                     checkChatterbox()
                 }
             },
-            onTestChatterbox = { scope.launch { checkChatterbox() } },
+            onTestChatterbox = { runChatterboxCheck { checkChatterbox() } },
+            onClearChatterboxKey = {
+                runChatterboxCheck {
+                    withContext(NonCancellable) { graph.secrets.clear(SecretKey.CHATTERBOX_API_KEY) }
+                    checkChatterbox()
+                }
+            },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
@@ -757,6 +789,12 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
             s.ttsAutoSpeak, actions.onTtsAutoSpeak,
         )
         SpeechRateRow(s.ttsRate, actions.onTtsRate)
+        if (s.ttsProvider == TtsProvider.CHATTERBOX) {
+            Text(
+                "Chatterbox ignores the speech rate; it applies when the on-device voice speaks.",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(6.dp))
@@ -805,9 +843,9 @@ private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
     val cfSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET))
     val keySaved = SecretKey.CHATTERBOX_API_KEY in ui.savedSecrets
     val status = ui.chatterboxStatus
-    val statusOk = status == ChatterboxStatus.ONLINE.label
+    val statusOk = status is ChatterboxCheck.Done && status.status.ok
     val halo = when {
-        status == null || status == "Checking..." -> if (cfSaved && keySaved) Halo.CYAN else Halo.AMBER
+        status !is ChatterboxCheck.Done -> if (cfSaved && keySaved) Halo.CYAN else Halo.AMBER
         statusOk -> Halo.EMERALD
         else -> Halo.CORAL
     }
@@ -815,6 +853,10 @@ private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
     Panel(accent = halo) {
         Text("Chatterbox TTS", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
         Text("Self-hosted voice server, through Cloudflare Access", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Text(
+            "Choose Chatterbox as the provider above to use it. It speaks at its own pace; the speech rate applies only to the on-device voice.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
         Spacer(Modifier.height(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
@@ -884,13 +926,18 @@ private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
                 apiKey = ""
             }, filled = true)
             PillButton("Test connection", actions.onTestChatterbox)
+            if (keySaved) PillButton("Clear API key", actions.onClearChatterboxKey)
         }
         status?.let {
-            val checking = it == "Checking..."
+            val checking = it is ChatterboxCheck.Checking
+            val text = when (it) {
+                ChatterboxCheck.Checking -> "Checking..."
+                is ChatterboxCheck.Done -> it.status.label
+            }
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Led(if (statusOk) Halo.EMERALD else if (checking) Halo.AMBER else Halo.CORAL, busy = checking, size = 8.dp)
                 Spacer(Modifier.width(8.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
             }
         }
     }

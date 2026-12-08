@@ -114,10 +114,12 @@ class SpeechPlayer(
         var synth: SpeechSynthesizer = synthesizers[provider]
             ?: run { set(gen, PlaybackState.Error(req.id, "No speech engine")); return }
         val opts = req.options.clamped()
-        // A remote voice that fails hands the rest of the reply to the system voice.
-        suspend fun attempt(step: suspend (SpeechSynthesizer) -> Unit) {
+        // A remote voice that fails hands the rest of the reply to the system voice. When the failure
+        // says how much of the chunk was not played yet, only that part is given to the system voice
+        // (step gets it as its second argument; null means the whole step again).
+        suspend fun attempt(step: suspend (SpeechSynthesizer, String?) -> Unit) {
             try {
-                step(synth)
+                step(synth, null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -126,7 +128,8 @@ class SpeechPlayer(
                 synth = system
                 active = system
                 system.prepare()
-                step(system)
+                val rest = (e as? ChatterboxSpeechException)?.remaining
+                if (rest == null || rest.isNotBlank()) step(system, rest)
             }
         }
         // Only this utterance's own focus is given back, and only once it was granted.
@@ -135,11 +138,11 @@ class SpeechPlayer(
             active = synth
             // Focus only once the engine is ready: binding can take seconds, and other audio should
             // not be ducked meanwhile.
-            attempt { it.prepare() }
+            attempt { s, _ -> s.prepare() }
             if (!hooks.acquire()) { set(gen, PlaybackState.Error(req.id, "Audio is busy")); return }
             focused = true
             set(gen, PlaybackState.Speaking(req.id))
-            for (chunk in chunks) attempt { it.speak(chunk, opts) }
+            for (chunk in chunks) attempt { s, rest -> s.speak(rest ?: chunk, opts) }
             set(gen, PlaybackState.Idle)
         } catch (e: CancellationException) {
             synth.stop()

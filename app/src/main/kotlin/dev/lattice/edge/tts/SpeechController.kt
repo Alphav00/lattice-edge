@@ -35,6 +35,11 @@ class SpeechController(
     private val turnRunning: () -> Boolean = { false },
     /** The Chatterbox server client; null leaves only the on-device voice. */
     chatterbox: ChatterboxClient? = null,
+    /**
+     * Runs one Chatterbox chunk (its health probe and every piece's request). AppGraph reads the
+     * secrets once here instead of once per request.
+     */
+    private val chatterboxSession: suspend (block: suspend () -> Unit) -> Unit = { it() },
 ) {
     private val audio: AudioManager? = ctx.getSystemService(AudioManager::class.java)
     private val attrs: AudioAttributes = AudioAttributes.Builder()
@@ -70,12 +75,16 @@ class SpeechController(
 
     /** Chatterbox (#114), played through an AudioTrack with the same attributes as the focus request. */
     private val remote: SpeechSynthesizer? = chatterbox?.let { c ->
-        ChatterboxSynthesizer(
+        val inner = ChatterboxSynthesizer(
             synthesize = { text, voice -> c.synthesize(text, voice) },
             sink = AndroidPcmPlayer(attrs),
             voiceName = { chatterboxVoice },
             precheck = { c.health() },
         )
+        object : SpeechSynthesizer {
+            override suspend fun speak(text: String, opts: SpeechOptions) = chatterboxSession { inner.speak(text, opts) }
+            override fun stop() = inner.stop()
+        }
     }
 
     private val player = SpeechPlayer(

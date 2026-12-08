@@ -84,11 +84,15 @@ class ChatterboxSpeechTest {
 
     private class FakeSink(val playMs: Long = 0) : PcmSink {
         val played = mutableListOf<Int>()
+        val lasts = mutableListOf<Boolean>()
         var stops = 0
-        override suspend fun play(audio: PcmAudio) {
+        var finishes = 0
+        override suspend fun play(audio: PcmAudio, last: Boolean) {
             if (playMs > 0) delay(playMs)
             played += audio.pcm.size
+            lasts += last
         }
+        override suspend fun finish() { finishes++ }
         override fun stop() { stops++ }
     }
 
@@ -105,6 +109,8 @@ class ChatterboxSpeechTest {
         synth.speak("First sentence is here. Second one follows.", SpeechOptions(voice = "en-us-x-local"))
         assertEquals(listOf("First sentence is here." to "Emily", "Second one follows." to "Emily"), calls)
         assertEquals(listOf(46, 38), sink.played)
+        // One output for the chunk: only the last piece drains and releases it.
+        assertEquals(listOf(false, true), sink.lasts)
     }
 
     @Test fun next_piece_is_fetched_while_the_current_one_plays() = runTest {
@@ -148,31 +154,115 @@ class ChatterboxSpeechTest {
         assertEquals(8_000L, testScheduler.currentTime - start)
     }
 
-    @Test fun prepare_skips_a_server_known_to_be_down_but_not_a_wrong_health_path() = runTest {
+    @Test fun health_down_skips_chatterbox_but_a_wrong_health_path_does_not() = runTest {
         fun synth(h: HealthResult) = ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = FakeSink(), precheck = { h })
-        synth(ChatterboxOnline).prepare()
-        synth(ChatterboxFailure.HttpError(404)).prepare()
-        for (f in listOf(ChatterboxFailure.Offline, ChatterboxFailure.BlockedPrivate, ChatterboxFailure.AccessRejected, ChatterboxFailure.NotConfigured)) {
+        synth(ChatterboxOnline).speak("Hi.", SpeechOptions())
+        synth(ChatterboxFailure.HttpError(404)).speak("Hi.", SpeechOptions())
+        for (f in listOf(ChatterboxFailure.Offline, ChatterboxFailure.BlockedPrivate, ChatterboxFailure.AccessRejected, ChatterboxFailure.NotConfigured, ChatterboxFailure.Timeout)) {
             try {
-                synth(f).prepare()
+                synth(f).speak("Hi.", SpeechOptions())
                 fail("expected $f to throw")
             } catch (e: ChatterboxSpeechException) {
                 assertEquals(f, e.failure)
+                assertEquals("Hi.", e.remaining)
             }
         }
-        val slow = ChatterboxSynthesizer(
-            synthesize = { _, _ -> audio() }, sink = FakeSink(),
-            precheck = { delay(30_000); ChatterboxOnline }, noAudioTimeoutMs = 8_000,
+    }
+
+    @Test fun health_runs_alongside_the_first_synthesis_and_its_failure_drops_the_audio() = runTest {
+        val sink = FakeSink()
+        val started = mutableListOf<Long>()
+        val synth = ChatterboxSynthesizer(
+            synthesize = { _, _ -> started += testScheduler.currentTime; delay(100); audio() },
+            sink = sink,
+            precheck = { delay(2_000); ChatterboxFailure.AccessRejected },
         )
-        try { slow.prepare(); fail("expected a timeout") } catch (e: ChatterboxSpeechException) {
+        val start = testScheduler.currentTime
+        try {
+            synth.speak("Hi.", SpeechOptions())
+            fail("expected access denied")
+        } catch (e: ChatterboxSpeechException) {
+            assertEquals(ChatterboxFailure.AccessRejected, e.failure)
+        }
+        assertEquals(listOf(start), started) // not after the probe
+        assertEquals(emptyList<Int>(), sink.played)
+        assertEquals(2_000L, testScheduler.currentTime - start)
+    }
+
+    @Test fun hung_server_falls_back_within_one_shared_deadline() = runTest {
+        // Health and synthesis both hang: one 8 s deadline covers both, not 8 s each.
+        val synth = ChatterboxSynthesizer(
+            synthesize = { _, _ -> awaitCancellation() },
+            sink = FakeSink(),
+            precheck = { awaitCancellation() },
+            noAudioTimeoutMs = 8_000,
+        )
+        val start = testScheduler.currentTime
+        try {
+            synth.speak("Hi.", SpeechOptions())
+            fail("expected a timeout")
+        } catch (e: ChatterboxSpeechException) {
             assertEquals(ChatterboxFailure.Timeout, e.failure)
         }
+        assertEquals(8_000L, testScheduler.currentTime - start)
+    }
+
+    @Test fun hung_server_second_reply_falls_back_at_once_from_the_cached_probe() = runTest {
+        // Mirrors ChatterboxClient.health(): a probe cut off by its own limit is cached as Timeout.
+        var cached: HealthResult? = null
+        var synthCalls = 0
+        val sys = SystemSynth()
+        val p = player(
+            ChatterboxSynthesizer(
+                synthesize = { _, _ -> synthCalls++; awaitCancellation() },
+                sink = FakeSink(),
+                precheck = {
+                    cached ?: run {
+                        delay(ChatterboxClient.HEALTH_TIMEOUT_MS)
+                        ChatterboxFailure.Timeout.also { cached = it }
+                    }
+                },
+            ),
+            sys,
+        )
+        val t0 = testScheduler.currentTime
+        p.speak(SpeechRequest("a", "First reply.", preferred = TtsProvider.CHATTERBOX))
+        advanceUntilIdle()
+        assertEquals(listOf("First reply."), sys.spoken)
+        assertTrue(testScheduler.currentTime - t0 <= ChatterboxSynthesizer.NO_AUDIO_TIMEOUT_MS)
+
+        val t1 = testScheduler.currentTime
+        p.speak(SpeechRequest("b", "Second reply.", preferred = TtsProvider.CHATTERBOX))
+        advanceUntilIdle()
+        assertEquals(listOf("First reply.", "Second reply."), sys.spoken)
+        assertEquals(t1, testScheduler.currentTime)
+        assertEquals(1, synthCalls) // the cached verdict is known before any request is sent
+    }
+
+    @Test fun failure_after_a_played_piece_carries_only_the_unplayed_text() = runTest {
+        val sink = FakeSink()
+        var n = 0
+        val synth = ChatterboxSynthesizer(
+            synthesize = { _, _ -> if (n++ == 0) audio() else ChatterboxFailure.Offline },
+            sink = sink,
+            maxPiece = 10,
+        )
+        try {
+            synth.speak("Aaaa. Bbbb. Cccc.", SpeechOptions())
+            fail("expected a failure")
+        } catch (e: ChatterboxSpeechException) {
+            assertEquals(ChatterboxFailure.Offline, e.failure)
+            assertEquals("Bbbb. Cccc.", e.remaining)
+            assertFalse(e.message!!.contains("Bbbb"))
+        }
+        assertEquals(1, sink.played.size)
+        assertEquals(1, sink.finishes) // the played piece is let out before the fallback
     }
 
     @Test fun cancel_stops_the_sink() = runTest {
         val sink = object : PcmSink {
             var stops = 0
-            override suspend fun play(audio: PcmAudio) { awaitCancellation() }
+            override suspend fun play(audio: PcmAudio, last: Boolean) { awaitCancellation() }
             override fun stop() { stops++ }
         }
         val synth = ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = sink)
@@ -243,7 +333,26 @@ class ChatterboxSpeechTest {
         }
     }
 
-    @Test fun server_down_at_prepare_falls_back_before_any_request() = runTest {
+    @Test fun second_piece_failure_hands_only_the_rest_to_the_system_voice() = runTest {
+        val sys = SystemSynth()
+        val sink = FakeSink()
+        var n = 0
+        val p = player(
+            ChatterboxSynthesizer(
+                synthesize = { _, _ -> if (n++ == 0) audio() else ChatterboxFailure.Offline },
+                sink = sink,
+                maxPiece = 10,
+            ),
+            sys,
+        )
+        p.speak(SpeechRequest("m", "Aaaa. Bbbb. Cccc.", preferred = TtsProvider.CHATTERBOX))
+        advanceUntilIdle()
+        assertEquals(1, sink.played.size)
+        assertEquals(listOf("Bbbb. Cccc."), sys.spoken)
+        assertEquals(PlaybackState.Idle, p.state.value)
+    }
+
+    @Test fun server_known_down_falls_back_before_any_request() = runTest {
         val sys = SystemSynth()
         var calls = 0
         val p = player(

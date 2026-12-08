@@ -213,7 +213,7 @@ class ScreenShots {
                     savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
                     modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
                     ttsProviders = setOf(TtsProvider.SYSTEM, TtsProvider.CHATTERBOX),
-                    chatterboxStatus = ChatterboxStatus.OFFLINE.label,
+                    chatterboxStatus = ChatterboxCheck.Done(ChatterboxStatus.OFFLINE),
                 ),
                 SettingsActions(),
                 scroll = ScrollState(2400),
