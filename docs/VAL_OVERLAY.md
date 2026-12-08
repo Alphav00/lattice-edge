@@ -4,7 +4,7 @@ Lattice Edge can show **Val**, an avatar that floats over every app: the "Comple
 
 ## What it does
 
-- A 60 dp bubble drawn with `TYPE_APPLICATION_OVERLAY`, owned by the existing `specialUse` foreground service (`AssistantService`). Val is on screen only when all three hold: the always-on assistant runs, **Val everywhere** is on, and "Display over other apps" is granted.
+- A bubble (60 dp by default, 48 to 120 dp in Status) drawn with `TYPE_APPLICATION_OVERLAY`, owned by the existing `specialUse` foreground service (`AssistantService`). Val is on screen only when all three hold: the always-on assistant runs, **Val everywhere** is on, and "Display over other apps" is granted.
 - **Tap** opens a panel: ask Val without leaving the app. It goes through the same `ChatRepository.send` path as the app and the notification reply, so the router (Nano / Gemma / GGUF / OWUI) and the shared chat history are unchanged. **Cancel** stops a running ask, **Copy** copies the answer. A failed ask keeps the question in the field. An ask sent while another reply runs says it is waiting.
 - The panel never takes more than 60% of the screen height. **Back** or a tap outside it closes it. A finished answer is cleared when the panel closes.
 - **Drag** (past the system touch slop) moves the bubble. On release it snaps to the nearest edge and remembers edge and height (the Candy Cockpit v3.4.0 pill edge-snap, ported). Rotation keeps the edge and relative height.
@@ -13,12 +13,18 @@ Lattice Edge can show **Val**, an avatar that floats over every app: the "Comple
 - Val's pose follows the assistant: wave on start or touch, tuning while you type a question, thinking while any reply streams (app, notification or panel), talk on a reply, error on any failed reply (app and notification too), done when you copy an answer, idle, then standby after 90 s quiet. Every pose has a producer, so every atlas row is used.
 - One sprite clock drives bubble and panel. It stops while the screen is off and drops to one frame a second, first frame only, under Battery Saver or reduced motion (animator or transition scale 0).
 
+## Name and size
+
+- **Name your companion** (Status, #108): every label that said "Val" uses the saved name: the panel header, the "Ask <name>…" field, the **Hide <name>** pill (just **Hide** past 12 characters, so the row fits), the TalkBack label, the copied-answer clip label, the notification's **Hide / Show <name>** action and the Status texts. Blank brings back "Val". Names are cleaned before saving (`CompanionName.normalize` in `:core`): control and bidi-override characters dropped, spaces collapsed, ends trimmed, at most 24 characters, emoji and accents kept.
+- The Accessibility service's label is **Lattice screen guard**, not the companion's name: Android reads that label from a static resource, so it cannot follow a runtime setting.
+- **Bubble size** slider: 48 to 120 dp in 4 dp steps, default 60 (`EdgeDock.bubbleDp`). The bubble resizes live, keeps its edge and relative height, and stays on screen; an open panel closes.
+
 ## When Val hides by herself
 
 | Situation | How it is detected | Needs |
 |---|---|---|
 | Phone or VoIP call | `TelephonyCallback` call state; without the grant, the audio mode (in call / in communication / ringing) | Optional `READ_PHONE_STATE` ("Allow" on Status) |
-| Password field has focus | "Val screen guard" Accessibility service: focus and window-change events only, checks `isPassword`, reads no text, stores and sends nothing | Optional, turned on by hand in Accessibility settings. A sideloaded APK first needs App info > ⋮ > Allow restricted settings |
+| Password field has focus | "Lattice screen guard" Accessibility service: focus and window-change events only, checks `isPassword`, reads no text, stores and sends nothing | Optional, turned on by hand in Accessibility settings. A sideloaded APK first needs App info > ⋮ > Allow restricted settings |
 | Full-screen video or games | Same screen guard: the active app window covers the display and no system bar window is on screen | Same opt-in Accessibility service |
 
 While hidden the panel closes and the sprite clock stops. Both windows come back when the reason clears.
@@ -28,7 +34,7 @@ While hidden the panel closes and the sprite clock stops. Both windows come back
 1. Status → turn on **Val everywhere** (off by default; turning it on also starts the always-on assistant and asks for notifications).
 2. Android opens "Display over other apps": allow it for Lattice Edge. Declining is a complete outcome: the app and keyboard work as before, and Val is never asked again until you tap **Grant**.
 3. Back in the app, Val appears.
-4. Optional: **Allow** phone state and turn on **Val screen guard** in Accessibility, from the same panel.
+4. Optional: **Allow** phone state and turn on **Lattice screen guard** in Accessibility, from the same panel.
 
 ## Avatar art
 
@@ -53,7 +59,7 @@ The APK ships an original, code-drawn candy orb (no image assets). To use your o
 - **Strip and drawer homes for Val inside the keyboard**, which the mockups suggest shipping before the overlay.
 - **Drag-to-hide, timed snooze, muted state.**
 - **Banking or other `FLAG_SECURE` screens without a password field:** Android gives other apps no way to see `FLAG_SECURE`, so Val hides there only if a password field has focus.
-- **Avatar choice:** Val is the only face. Names and lines are hard-coded.
+- **Avatar choice:** the face is the built-in orb or an imported sprite sheet. Pose lines are still hard-coded.
 
 ## Pixel 10 test, build 123350d (2026-12-08)
 

@@ -10,8 +10,20 @@ enum class DockEdge { LEFT, RIGHT;
 
 /** Placement arithmetic for the floating bubble, in px. Pure, so it is tested on the JVM. */
 object EdgeDock {
-    /** Bubble diameter in dp (mockup 3: 60 px bubble). */
+    /** Default bubble diameter in dp (mockup 3: 60 px bubble). The user can change it in Status. */
     const val BUBBLE_DP = 60
+    /** Smallest bubble the size setting allows: still a 48 dp touch target with the border. */
+    const val MIN_BUBBLE_DP = 48
+    /** Largest bubble the size setting allows. */
+    const val MAX_BUBBLE_DP = 120
+    /** Slider step, dp. */
+    const val BUBBLE_STEP_DP = 4
+
+    /** A stored size back to an allowed diameter: clamped and snapped to [BUBBLE_STEP_DP]; null is the default. */
+    fun bubbleDp(stored: Int?): Int {
+        val v = (stored ?: BUBBLE_DP).coerceIn(MIN_BUBBLE_DP, MAX_BUBBLE_DP)
+        return MIN_BUBBLE_DP + ((v - MIN_BUBBLE_DP + BUBBLE_STEP_DP / 2) / BUBBLE_STEP_DP) * BUBBLE_STEP_DP
+    }
     /** Gap kept between the bubble and the screen edge, dp. */
     const val MARGIN_DP = 6
     /** Movement below this many dp is a tap, not a drag. */

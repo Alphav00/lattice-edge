@@ -58,11 +58,11 @@ private val Ink = Color(0xFF1D1430)
  * (nearest-neighbour, pixel art stays crisp); otherwise the built-in candy orb.
  */
 @Composable
-fun AvatarFace(pose: AvatarPose, frame: Int, atlas: AvatarSprite?, size: Dp, modifier: Modifier = Modifier) {
+fun AvatarFace(name: String, pose: AvatarPose, frame: Int, atlas: AvatarSprite?, size: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(size)
-            .semantics { contentDescription = "Val, ${pose.label}" },
+            .semantics { contentDescription = "$name, ${pose.label}" },
     ) {
         Canvas(Modifier.size(size)) {
             if (atlas != null) drawAtlasPortrait(atlas, pose, frame) else drawOrb(pose, frame)
@@ -135,7 +135,7 @@ private fun DrawScope.drawOrb(pose: AvatarPose, frame: Int) {
 
 /** The floating bubble. */
 @Composable
-fun AvatarBubble(pose: AvatarPose, frame: Int, atlas: AvatarSprite?, size: Dp, modifier: Modifier = Modifier) {
+fun AvatarBubble(name: String, pose: AvatarPose, frame: Int, atlas: AvatarSprite?, size: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(size)
@@ -144,7 +144,7 @@ fun AvatarBubble(pose: AvatarPose, frame: Int, atlas: AvatarSprite?, size: Dp, m
             .border(2.dp, Color(pose.dot), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        AvatarFace(pose, frame, atlas, size - 6.dp)
+        AvatarFace(name, pose, frame, atlas, size - 6.dp)
     }
 }
 
@@ -160,6 +160,7 @@ data class PanelState(
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
 @Composable
 fun AvatarPanel(
+    name: String,
     pose: AvatarPose,
     frame: Int,
     atlas: AvatarSprite?,
@@ -185,10 +186,10 @@ fun AvatarPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarFace(pose, frame, atlas, 44.dp)
+            AvatarFace(name, pose, frame, atlas, 44.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("Val", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Text(name, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(pose.line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             PillButton("Close", onClose)
@@ -212,7 +213,7 @@ fun AvatarPanel(
             value = state.input,
             onValueChange = onInput,
             enabled = !state.busy,
-            placeholder = { Text("Ask Val…") },
+            placeholder = { Text("Ask $name…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             maxLines = 4,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { onAsk() }),
@@ -224,7 +225,11 @@ fun AvatarPanel(
             if (state.answer != null && !state.busy) PillButton("Copy", onCopy)
             PillButton("Open app", onOpenApp)
             Spacer(Modifier.weight(1f))
-            PillButton("Hide Val", onHide)
+            // A long name would push the pills off the row: past HIDE_LABEL_MAX it is just "Hide".
+            PillButton(if (name.length <= HIDE_LABEL_MAX) "Hide $name" else "Hide", onHide)
         }
     }
 }
+
+/** Longest name that still fits in the panel's "Hide <name>" pill. */
+private const val HIDE_LABEL_MAX = 12
