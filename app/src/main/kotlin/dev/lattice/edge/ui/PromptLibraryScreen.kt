@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import dev.lattice.edge.AppGraph
 import dev.lattice.edge.ime.ImportValidator
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.data.edited
 import dev.lattice.edge.ime.sha256
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.Panel
@@ -67,6 +69,11 @@ private enum class LibraryTab(val label: String) {
 fun PromptLibraryScreen(
     graph: AppGraph,
     onUsePrompt: (SavedPromptEntity) -> Unit,
+    /** Prompt id to open in the editor once (from the keyboard drawer's Edit). */
+    editPromptId: String? = null,
+    /** Custom macro id to open in the editor once (from the keyboard drawer's Edit). */
+    editMacroId: String? = null,
+    onConsumeEditRequest: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -78,10 +85,26 @@ fun PromptLibraryScreen(
     var importBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var showNewPrompt by remember { mutableStateOf(false) }
     var showNewMacro by remember { mutableStateOf(false) }
+    var editingPrompt by remember { mutableStateOf<SavedPromptEntity?>(null) }
+    var editingMacro by remember { mutableStateOf<CustomMacroEntity?>(null) }
 
     val prompts by remember(query) { dao.searchPrompts(query) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val macros by dao.customMacros().collectAsStateWithLifecycle(initialValue = emptyList())
+
+    // Edit request from the keyboard drawer: open the editor for that prompt.
+    LaunchedEffect(editPromptId) {
+        val id = editPromptId ?: return@LaunchedEffect
+        activeTab = LibraryTab.PROMPTS
+        editingPrompt = withContext(Dispatchers.IO) { dao.promptById(id) }
+        onConsumeEditRequest()
+    }
+    LaunchedEffect(editMacroId) {
+        val id = editMacroId ?: return@LaunchedEffect
+        activeTab = LibraryTab.MACROS
+        editingMacro = withContext(Dispatchers.IO) { dao.macroById(id) }
+        onConsumeEditRequest()
+    }
 
     val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -232,6 +255,7 @@ fun PromptLibraryScreen(
                                         onUsePrompt(p)
                                     }
                                 }
+                                ActionChip("Edit", filled = false) { editingPrompt = p }
                                 ActionChip(if (p.pinned) "Unpin" else "Pin", filled = false) {
                                     scope.launch {
                                         dao.upsertPrompt(p.copy(pinned = !p.pinned, updatedAt = System.currentTimeMillis()))
@@ -265,8 +289,11 @@ fun PromptLibraryScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(m.fragment, style = CodeStyle, color = cs.onSurfaceVariant)
                             Spacer(Modifier.height(8.dp))
-                            ActionChip("Delete", filled = false) {
-                                scope.launch { dao.deleteMacro(m.id) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ActionChip("Edit", filled = false) { editingMacro = m }
+                                ActionChip("Delete", filled = false) {
+                                    scope.launch { dao.deleteMacro(m.id) }
+                                }
                             }
                         }
                     }
@@ -301,53 +328,100 @@ fun PromptLibraryScreen(
         )
     }
 
-    if (showNewMacro) {
-        var name by remember { mutableStateOf("") }
-        var fragment by remember { mutableStateOf("") }
-        AlertDialog(
-            shape = RectangleShape,
-            onDismissRequest = { showNewMacro = false },
-            title = { Text("New custom macro") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        name, { if (it.length <= ImportValidator.MAX_TITLE) name = it },
-                        label = { Text("Name") }, singleLine = true, shape = RectangleShape,
-                    )
-                    OutlinedTextField(
-                        fragment, { if (it.length <= ImportValidator.MAX_FRAGMENT) fragment = it },
-                        label = { Text("Fragment") }, minLines = 3, maxLines = 6, shape = RectangleShape,
-                    )
+    editingPrompt?.let { p ->
+        SavePromptDialog(
+            initialBody = p.body,
+            initialTitle = p.title,
+            initialTags = p.tags,
+            dialogTitle = "Edit prompt",
+            onDismiss = { editingPrompt = null },
+            onSave = { title, body, tags ->
+                scope.launch {
+                    dao.upsertPrompt(p.edited(title, body, tags, System.currentTimeMillis()))
+                    editingPrompt = null
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = name.isNotBlank() && fragment.isNotBlank(),
-                    onClick = {
-                        val now = System.currentTimeMillis()
-                        scope.launch {
-                            val order = dao.maxMacroOrder() + 1
-                            dao.upsertMacro(
-                                CustomMacroEntity(
-                                    id = UUID.randomUUID().toString(),
-                                    name = name.trim(),
-                                    fragment = fragment.trim(),
-                                    gridOrder = order,
-                                    createdAt = now,
-                                    updatedAt = now,
-                                    sourceHash = sha256(fragment.trim()),
-                                ),
-                            )
-                            showNewMacro = false
-                        }
-                    },
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNewMacro = false }) { Text("Cancel") }
             },
         )
     }
+
+    if (showNewMacro) {
+        MacroDialog(
+            dialogTitle = "New custom macro",
+            onDismiss = { showNewMacro = false },
+            onSave = { name, fragment ->
+                val now = System.currentTimeMillis()
+                scope.launch {
+                    val order = dao.maxMacroOrder() + 1
+                    dao.upsertMacro(
+                        CustomMacroEntity(
+                            id = UUID.randomUUID().toString(),
+                            name = name,
+                            fragment = fragment,
+                            gridOrder = order,
+                            createdAt = now,
+                            updatedAt = now,
+                            sourceHash = sha256(fragment),
+                        ),
+                    )
+                    showNewMacro = false
+                }
+            },
+        )
+    }
+
+    editingMacro?.let { m ->
+        MacroDialog(
+            dialogTitle = "Edit macro",
+            initialName = m.name,
+            initialFragment = m.fragment,
+            onDismiss = { editingMacro = null },
+            onSave = { name, fragment ->
+                scope.launch {
+                    dao.upsertMacro(m.edited(name, fragment, System.currentTimeMillis()))
+                    editingMacro = null
+                }
+            },
+        )
+    }
+}
+
+/** New or edit dialog for a custom macro; returns trimmed name and fragment. */
+@Composable
+private fun MacroDialog(
+    dialogTitle: String,
+    onDismiss: () -> Unit,
+    onSave: (name: String, fragment: String) -> Unit,
+    initialName: String = "",
+    initialFragment: String = "",
+) {
+    var name by remember(initialName) { mutableStateOf(initialName.take(ImportValidator.MAX_TITLE)) }
+    var fragment by remember(initialFragment) { mutableStateOf(initialFragment.take(ImportValidator.MAX_FRAGMENT)) }
+    AlertDialog(
+        shape = RectangleShape,
+        onDismissRequest = onDismiss,
+        title = { Text(dialogTitle) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    name, { if (it.length <= ImportValidator.MAX_TITLE) name = it },
+                    label = { Text("Name") }, singleLine = true, shape = RectangleShape,
+                )
+                OutlinedTextField(
+                    fragment, { if (it.length <= ImportValidator.MAX_FRAGMENT) fragment = it },
+                    label = { Text("Fragment") }, minLines = 3, maxLines = 6, shape = RectangleShape,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank() && fragment.isNotBlank(),
+                onClick = { onSave(name.trim(), fragment.trim()) },
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -355,17 +429,23 @@ fun SavePromptDialog(
     initialBody: String,
     onDismiss: () -> Unit,
     onSave: (title: String, body: String, tags: String) -> Unit,
+    initialTitle: String? = null,
+    initialTags: String = "",
+    dialogTitle: String = "Save to Prompt Library",
 ) {
-    var title by remember(initialBody) {
-        mutableStateOf(initialBody.lineSequence().firstOrNull().orEmpty().trim().take(48))
+    var title by remember(initialBody, initialTitle) {
+        mutableStateOf(
+            (initialTitle ?: initialBody.lineSequence().firstOrNull().orEmpty().trim().take(48))
+                .take(ImportValidator.MAX_TITLE),
+        )
     }
     var body by remember(initialBody) { mutableStateOf(initialBody.take(ImportValidator.MAX_BODY)) }
-    var tags by remember { mutableStateOf("") }
+    var tags by remember(initialTags) { mutableStateOf(initialTags) }
 
     AlertDialog(
         shape = RectangleShape,
         onDismissRequest = onDismiss,
-        title = { Text("Save to Prompt Library") },
+        title = { Text(dialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

@@ -50,6 +50,7 @@ data class CustomMacroEntity(
 interface ImeDao {
     @Query("SELECT * FROM saved_prompts WHERE (:q = '' OR title LIKE '%' || :q || '%' OR body LIKE '%' || :q || '%' OR tags LIKE '%' || :q || '%') ORDER BY pinned DESC, pinnedOrder, lastUsedAt DESC")
     fun searchPrompts(q: String): Flow<List<SavedPromptEntity>>
+    @Query("SELECT * FROM saved_prompts WHERE id = :id") suspend fun promptById(id: String): SavedPromptEntity?
     @Upsert suspend fun upsertPrompt(p: SavedPromptEntity)
     @Query("DELETE FROM saved_prompts WHERE id = :id") suspend fun deletePrompt(id: String)
     @Query("UPDATE saved_prompts SET useCount = useCount + 1, lastUsedAt = :at WHERE id = :id") suspend fun markUsed(id: String, at: Long)
@@ -62,6 +63,7 @@ interface ImeDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addNeverAi(e: NeverAiEntity)
 
     @Query("SELECT * FROM custom_macros ORDER BY gridOrder, id") fun customMacros(): Flow<List<CustomMacroEntity>>
+    @Query("SELECT * FROM custom_macros WHERE id = :id") suspend fun macroById(id: String): CustomMacroEntity?
     @Upsert suspend fun upsertMacro(m: CustomMacroEntity)
     @Query("DELETE FROM custom_macros WHERE id = :id") suspend fun deleteMacro(id: String)
     @Query("SELECT COALESCE(MAX(gridOrder), 0) FROM custom_macros") suspend fun maxMacroOrder(): Int

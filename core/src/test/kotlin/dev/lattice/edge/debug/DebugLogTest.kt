@@ -1,0 +1,71 @@
+package dev.lattice.edge.debug
+
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.router.RouteDecision
+import dev.lattice.edge.router.RouterEvent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DebugLogTest {
+    @Test
+    fun keeps_newest_first_and_caps_at_capacity() {
+        val log = DebugLog(capacity = 3)
+        for (i in 1..5) log.add("done", "GEMMA", durationMs = i.toLong(), atMillis = i * 1000L)
+        assertEquals(listOf(5000L, 4000L, 3000L), log.events.value.map { it.atMillis })
+    }
+
+    @Test
+    fun encode_then_decode_round_trips_and_strips_tabs_and_newlines() {
+        val log = DebugLog()
+        log.add("error", "OWUI", 42, "bad\tthing\nhappened", atMillis = 10)
+        log.add("crash_native", atMillis = 20)
+        val decoded = DebugLog.decode(DebugLog.encode(log.events.value))
+        assertEquals(log.events.value, decoded)
+        assertEquals("bad thing happened", decoded.first { it.kind == "error" }.detail)
+    }
+
+    @Test
+    fun decode_skips_lines_that_do_not_parse() {
+        assertEquals(1, DebugLog.decode("garbage\n\n5\tdone\tNANO\t7\t").size)
+        assertTrue(DebugLog.decode(null).isEmpty())
+    }
+
+    @Test
+    fun persist_gets_every_change_and_clear_empties() {
+        var saved: List<DebugEvent>? = null
+        val log = DebugLog(persist = { saved = it })
+        log.add("route", "NANO", atMillis = 1)
+        assertEquals(1, saved?.size)
+        log.clear()
+        assertTrue(saved!!.isEmpty())
+        assertTrue(log.events.value.isEmpty())
+    }
+
+    @Test
+    fun turn_recorder_logs_route_first_token_fallback_error_and_done_without_reply_text() {
+        var now = 1_000L
+        val log = DebugLog(clock = { now })
+        val turn = TurnRecorder(log, clock = { now })
+        turn.on(RouterEvent.Started(EngineId.GEMMA, RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "local first", false)))
+        now += 20_000
+        turn.on(RouterEvent.FellBack(EngineId.GEMMA, EngineId.NANO, "no reply within 20 s"))
+        now += 500
+        turn.on(RouterEvent.Event(EngineId.NANO, ChatEvent.Token("secret reply text")))
+        turn.on(RouterEvent.Event(EngineId.NANO, ChatEvent.Token(" more")))
+        now += 1_500
+        turn.on(RouterEvent.Event(EngineId.NANO, ChatEvent.Done))
+
+        val byKind = log.events.value.associateBy { it.kind }
+        assertEquals("GEMMA > NANO", byKind.getValue("route").detail)
+        assertEquals(20_000L, byKind.getValue("fallback").durationMs)
+        assertEquals("GEMMA", byKind.getValue("fallback").engine)
+        assertEquals(500L, byKind.getValue("first_token").durationMs)
+        assertEquals("NANO", byKind.getValue("first_token").engine)
+        assertEquals(2_000L, byKind.getValue("done").durationMs)
+        assertEquals(1, log.events.value.count { it.kind == "first_token" })
+        assertFalse(DebugLog.asText(log.events.value).contains("secret"))
+    }
+}

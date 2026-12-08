@@ -1,6 +1,8 @@
 package dev.lattice.edge.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.debug.DebugEvent
+import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
@@ -68,8 +72,17 @@ fun StatusScreen(graph: AppGraph) {
     val decision by graph.router.lastDecision.collectAsStateWithLifecycle()
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
+    val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
     var refresh by remember { mutableIntStateOf(0) }
     var engines by remember { mutableStateOf<Map<EngineId, Boolean>>(emptyMap()) }
+
+    // Installed version, e.g. "1.0.3 (build 224)"; the build number is the CI run number.
+    val appVersion = remember {
+        runCatching {
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            "${info.versionName} (build ${info.longVersionCode})"
+        }.getOrDefault("unknown")
+    }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -87,6 +100,13 @@ fun StatusScreen(graph: AppGraph) {
         engines = engines,
         gemmaState = gemmaState,
         ggufState = ggufState,
+        appVersion = appVersion,
+        debugEvents = debugEvents,
+        onCopyDebug = {
+            val cm = ctx.getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("Lattice Edge debug events", "Lattice Edge $appVersion\n" + DebugLog.asText(debugEvents)))
+        },
+        onClearDebug = { graph.debugLog.clear() },
         online = graph.network.isOnline(),
         decision = decision,
         onService = { on ->
@@ -115,6 +135,10 @@ fun StatusContent(
     onService: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     ggufState: String? = null,
+    appVersion: String? = null,
+    debugEvents: List<DebugEvent> = emptyList(),
+    onCopyDebug: () -> Unit = {},
+    onClearDebug: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -143,6 +167,9 @@ fun StatusContent(
             }
         }
         Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
+            if (appVersion != null) {
+                Readout("App version", appVersion)
+            }
             Readout("Gemma engine", gemmaState)
             if (ggufState != null) {
                 Readout("GGUF engine", ggufState)
@@ -162,6 +189,42 @@ fun StatusContent(
                 }
             } else {
                 RouteTrace(decision, engines)
+            }
+        }
+
+        // Debug panel (#61): loads, first-token and total times, fallbacks, errors, and how the
+        // app's process ended last time. Timings and error text only; no prompt or reply text.
+        GroupLabel("Debug")
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Panel {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (debugEvents.isEmpty()) "No events yet" else "Last ${debugEvents.size} events, newest first",
+                        style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f),
+                    )
+                    PillButton("Copy", onCopyDebug, enabled = debugEvents.isNotEmpty())
+                    PillButton("Clear", onClearDebug, enabled = debugEvents.isNotEmpty())
+                }
+                if (debugEvents.isEmpty()) {
+                    Text(
+                        "Engine loads, reply timings, fallbacks, errors and crashes will be listed here.",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                debugEvents.forEach { e ->
+                    val bad = e.kind == "error" || e.kind == "fallback" || e.kind == "anr" || e.kind == "low_memory" ||
+                        e.kind == "signaled" || e.kind.startsWith("crash") || e.kind == "init_failure" || e.kind == "excessive_resources"
+                    Text(
+                        DebugLog.line(e),
+                        style = CodeStyle,
+                        color = if (bad) Halo.AMBER.ink() else cs.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
         }
     }

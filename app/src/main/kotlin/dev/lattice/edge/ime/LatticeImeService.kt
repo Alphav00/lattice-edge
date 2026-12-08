@@ -1,6 +1,7 @@
 package dev.lattice.edge.ime
 
 import android.content.ComponentCallbacks2
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
@@ -19,10 +20,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
+import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.views.DrawerActions
 import dev.lattice.edge.ime.views.KeyboardActions
 import dev.lattice.edge.ime.views.KeyboardRoot
+import dev.lattice.edge.ui.MainActivity
 import dev.lattice.edge.ui.theme.LatticeTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -144,6 +147,22 @@ class LatticeImeService : InputMethodService() {
         override fun newCustomPrompt(title: String, body: String) {
             val now = System.currentTimeMillis()
             scope.launch { db.upsertPrompt(SavedPromptEntity(UUID.randomUUID().toString(), title.take(80), body.take(8000), "custom", null, false, false, 0, 0, now, now, 0, sha256(body))) }
+        }
+        override fun editPrompt(p: SavedPromptEntity) {
+            requestHideSelf(0)
+            startActivity(
+                Intent(this@LatticeImeService, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_EDIT_PROMPT_ID, p.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }
+        override fun editMacro(m: CustomMacroEntity) {
+            requestHideSelf(0)
+            startActivity(
+                Intent(this@LatticeImeService, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_EDIT_MACRO_ID, m.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
         }
         override fun runSpec(spec: PromptBuilder.Spec, actionKey: String, toBuffer: Boolean) {
             touchIdle()

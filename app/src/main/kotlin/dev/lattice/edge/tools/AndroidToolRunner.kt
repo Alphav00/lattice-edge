@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.ZonedDateTime
@@ -41,7 +42,13 @@ class AndroidToolRunner(
         context: ToolExecutionContext,
     ): String {
         val obj = runCatching { Json.parseToJsonElement(argumentsJson.ifBlank { "{}" }) as? JsonObject }.getOrNull()
-        val args = obj?.mapValues { (_, v) -> (v as? JsonPrimitive)?.content ?: v.toString() } ?: emptyMap()
+        val args = obj?.mapValues { (_, v) ->
+            when (v) {
+                is JsonNull -> null
+                is JsonPrimitive -> v.content
+                else -> v.toString()
+            }
+        } ?: emptyMap()
         return execute(name, args, context)
     }
 
