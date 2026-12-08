@@ -211,7 +211,7 @@ class RefineSessionTest {
 
     @Test fun owui_picked_for_a_saved_prompt_that_forbids_cloud_says_so_even_with_the_flag() = runTest {
         val port = FakePort(selStart = 0, selEnd = 5)
-        val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), { emptyList() }, { true })
+        val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
         val outcome = session.prepare(
             req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = false)
                 .copy(action = ImeAction.Saved("p"), engine = KeyboardEngine.OWUI)
@@ -223,7 +223,7 @@ class RefineSessionTest {
         val port = FakePort(selStart = 0, selEnd = 5, pkg = "com.never.seen")
         val owui = Counting(EngineId.OWUI)
         val gemma = Counting(EngineId.GEMMA)
-        val session = RefineSession(port, router(owui, gemma), { emptyList() }, { true })
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { true }) { emptyList() }
         val ready = session.prepare(
             req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)
                 .copy(engine = KeyboardEngine.OWUI, remoteModel = "m1")
@@ -238,7 +238,7 @@ class RefineSessionTest {
     @Test fun the_flag_is_read_on_every_run() = runTest {
         var on = true
         val port = FakePort(selStart = 0, selEnd = 5)
-        val session = RefineSession(port, router(Counting(EngineId.GEMMA)), { emptyList() }, { on })
+        val session = RefineSession(port, router(Counting(EngineId.GEMMA)), cloudEverywhere = { on }) { emptyList() }
         val r = req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)
         assertFalse((session.prepare(r) as RefineOutcome.Ready).request.private)
         on = false
@@ -248,7 +248,7 @@ class RefineSessionTest {
     @Test fun the_flag_does_not_open_a_sensitive_field() = runTest {
         val port = FakePort(selStart = 0, selEnd = 5)
         val owui = Counting(EngineId.OWUI)
-        val session = RefineSession(port, router(owui), { emptyList() }, { true })
+        val session = RefineSession(port, router(owui), cloudEverywhere = { true }) { emptyList() }
         val outcome = session.prepare(
             req(selectionStart = 0, selectionEnd = 5, sensitivity = Sensitivity.SENSITIVE, savedAllowsCloud = true)
                 .copy(engine = KeyboardEngine.OWUI)
@@ -259,7 +259,7 @@ class RefineSessionTest {
 
     @Test fun an_unknown_host_package_stays_private_even_with_the_flag() = runTest {
         val port = FakePort(selStart = 0, selEnd = 5, pkg = null)
-        val session = RefineSession(port, router(Counting(EngineId.GEMMA)), { emptyList() }, { true })
+        val session = RefineSession(port, router(Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
         val ready = session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)) as RefineOutcome.Ready
         assertTrue(ready.request.private)
     }

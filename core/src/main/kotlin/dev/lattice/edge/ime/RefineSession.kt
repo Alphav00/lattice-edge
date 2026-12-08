@@ -78,9 +78,10 @@ sealed interface RefineOutcome {
 class RefineSession(
     private val port: RefinePort,
     private val router: Router,
-    private val cloudRules: suspend () -> List<CloudRule>,
     /** The stored "allow cloud everywhere" flag. Read on every run, never cached. */
     private val cloudEverywhere: suspend () -> Boolean = { false },
+    /** Kept last so existing callers can pass the rules as a trailing lambda. */
+    private val cloudRules: suspend () -> List<CloudRule>,
 ) {
     /**
      * Checks the gate, reads the scope and builds the request. No engine is called here.
