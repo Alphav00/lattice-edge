@@ -21,10 +21,12 @@ object CfAccess {
 
     /**
      * Cloudflare Access answers a request it does not accept with a 302 to its login host
-     * (or, behind some proxies, a 200 HTML login page) instead of JSON or audio.
+     * (or, behind some proxies, an HTML login page on 2xx/401/403) instead of JSON or audio.
+     * HTML on any other status, such as Cloudflare's 502/530 origin-down page, is not Access.
      */
     fun isAccessRejection(r: Response): Boolean =
-        r.isRedirect || r.header("Content-Type").orEmpty().startsWith("text/html")
+        r.isRedirect || ((r.isSuccessful || r.code == 401 || r.code == 403) &&
+            r.header("Content-Type").orEmpty().startsWith("text/html"))
 
     /**
      * OkHttp builder with the defaults every Access-routed client needs: redirects are never
