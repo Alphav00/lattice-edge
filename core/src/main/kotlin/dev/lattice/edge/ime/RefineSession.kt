@@ -160,7 +160,7 @@ class RefineSession(
         }
         val text = req.input ?: source!!.text
         val run = RefineRun(req.spec, req.action, req.savedAllowsCloud, req.engine, req.remoteModel)
-        return RefineOutcome.Ready(source, text, request(run, text), fieldChars, scopeNote, run)
+        return RefineOutcome.Ready(source, text, request(run.spec, run.action, text, run.savedAllowsCloud, run.engine, run.remoteModel), fieldChars, scopeNote, run)
     }
 
     /** Gate 2 for this host and [action]: the flag, or a matching rule. False when the host package is unknown. */
