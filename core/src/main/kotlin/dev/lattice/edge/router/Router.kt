@@ -9,18 +9,22 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 
 fun interface NetworkMonitor {
     fun isOnline(): Boolean
@@ -159,24 +163,46 @@ class Router(
         }
         var previous: EngineId? = null
         var lastError = ""
-        for (id in d.order) {
-            val engine = engines[id] ?: continue
-            if (previous == null) emit(RouterEvent.Started(id, d))
-            else emit(RouterEvent.FellBack(previous, id, lastError))
+        // Streams run here, outside this flow's own job, so a slow engine shutdown cannot hold up
+        // the hand-over. Same dispatcher as the collector; cancelled when this flow ends or is cancelled.
+        val streamsJob = SupervisorJob()
+        val streams = CoroutineScope(currentCoroutineContext().minusKey(Job) + streamsJob)
+        val lateFailures = ConcurrentLinkedQueue<String>()
+        try {
+            for (id in d.order) {
+                val engine = engines[id] ?: continue
+                if (previous == null) emit(RouterEvent.Started(id, d))
+                else emit(RouterEvent.FellBack(previous, id, lastError))
 
-            val engineTools = when {
-                id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
-                req.toolsEnabled && tools.isNotEmpty() -> tools
-                else -> emptyList()
-            }
-            var failure: String? = null
-            // The wait only matters when there is somewhere to fall back to.
-            val watch = req.fallback.enabled && id != d.order.last()
-            try {
-                coroutineScope {
-                    val ch = engine.stream(req.history, engineTools)
-                        .let { if (req.ephemeral) it.flowOn(dev.lattice.edge.engine.OwuiEphemeral) else it }
-                        .buffer(Channel.UNLIMITED).produceIn(this)
+                val engineTools = when {
+                    id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
+                    req.toolsEnabled && tools.isNotEmpty() -> tools
+                    else -> emptyList()
+                }
+                var failure: String? = null
+                // The wait only matters when there is somewhere to fall back to.
+                val watch = req.fallback.enabled && id != d.order.last()
+                // Not coroutineScope: that would wait for the engine to finish, and an engine's shutdown
+                // can sit in non-cancellable native code for tens of seconds (#86). The stream runs in
+                // [streams] instead, which nothing here waits on; it is cancelled in the outer finally.
+                val abandoned = AtomicBoolean(false)
+                val ch = Channel<ChatEvent>(Channel.UNLIMITED)
+                val producer = streams.launch {
+                    try {
+                        engine.stream(req.history, engineTools)
+                            .let { if (req.ephemeral) it.flowOn(dev.lattice.edge.engine.OwuiEphemeral) else it }
+                            .collect { ch.trySend(it) }
+                        ch.close()
+                    } catch (e: CancellationException) {
+                        ch.close()
+                        throw e
+                    } catch (e: Throwable) {
+                        // After hand-over nobody receives; keep the failure so it is not lost silently.
+                        if (abandoned.get()) lateFailures.add("${id.label} failed while shutting down: ${e.message ?: e.javaClass.simpleName}")
+                        ch.close(e)
+                    }
+                }
+                try {
                     var first = true
                     while (true) {
                         val r = if (first && watch) {
@@ -184,36 +210,43 @@ class Router(
                         } else ch.receiveCatching()
                         if (r == null) {
                             failure = "no reply within ${waitText(req.fallback.waitMillis)}"
-                            ch.cancel()
                             break
                         }
                         r.exceptionOrNull()?.let { throw it }
                         val ev = r.getOrNull() ?: break
                         first = false
-                        if (ev is ChatEvent.Error) { failure = ev.message; ch.cancel(); break }
+                        if (ev is ChatEvent.Error) { failure = ev.message; break }
                         emit(RouterEvent.Event(id, ev))
-                        if (ev is ChatEvent.Done) { ch.cancel(); break }
+                        if (ev is ChatEvent.Done) break
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A user cancel can surface as the engine's own exception; never fall back then.
+                    currentCoroutineContext().ensureActive()
+                    // Keep the reason already found (a timeout or an Error event): cancelling the
+                    // engine can make it throw, and that exception is not why it failed.
+                    failure = failure ?: e.message ?: e.javaClass.simpleName
+                } finally {
+                    // Hand over now: stop the stream without waiting for its shutdown.
+                    abandoned.set(true)
+                    producer.cancel()
+                    ch.cancel()
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // A user cancel can surface as the engine's own exception; never fall back then.
-                currentCoroutineContext().ensureActive()
-                // Keep the reason already found (a timeout or an Error event): cancelling the
-                // engine can make it throw, and that exception is not why it failed.
-                failure = failure ?: e.message ?: e.javaClass.simpleName
+                val f = failure ?: return@flow
+                previous = id
+                lastError = "${id.label} failed: $f"
             }
-            val f = failure ?: return@flow
-            previous = id
-            lastError = "${id.label} failed: $f"
+            val late = lateFailures.joinToString("; ").let { if (it.isEmpty()) "" else " ($it)" }
+            emit(
+                RouterEvent.Event(
+                    previous,
+                    ChatEvent.Error((if (d.order.size == 1) lastError else "All engines failed. Last: $lastError") + late),
+                ),
+            )
+        } finally {
+            streamsJob.cancel()
         }
-        emit(
-            RouterEvent.Event(
-                previous,
-                ChatEvent.Error(if (d.order.size == 1) lastError else "All engines failed. Last: $lastError"),
-            ),
-        )
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
