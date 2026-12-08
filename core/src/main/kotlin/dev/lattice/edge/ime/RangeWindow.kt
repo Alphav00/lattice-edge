@@ -22,4 +22,17 @@ object RangeWindow {
         if (s < origin || e > origin + window.length) return null
         return window.substring(s - origin, e - origin)
     }
+
+    /**
+     * Plausibility of a host-reported [offset] (absolute offset of the window's first char; -1 = unknown) given
+     * [beforeLength] chars returned before the selection and the requested before-window [window].
+     * Heuristic for misreporting hosts; it errs towards refusing. offset > 0 means the window was cut at its start,
+     * so a full before-window must have come back; offset == 0 means the window starts at the field start, so it
+     * cannot hold more than was requested.
+     */
+    fun plausible(offset: Int, beforeLength: Int, window: Int): Boolean = when {
+        offset < 0 -> false
+        offset == 0 -> beforeLength <= window
+        else -> beforeLength >= window
+    }
 }

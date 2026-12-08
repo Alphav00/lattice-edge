@@ -28,11 +28,11 @@ class FieldPortImpl(private val ic: () -> InputConnection?, private val editor: 
     private fun readViaSurroundingText(conn: InputConnection, start: Int, end: Int): String? {
         val st = conn.getSurroundingText(WINDOW, WINDOW, 0) ?: return null
         val offset = st.offset
-        if (offset < 0) return null
         val text = st.text.toString()
         val a = minOf(st.selectionStart, st.selectionEnd)
         val b = maxOf(st.selectionStart, st.selectionEnd)
         if (a < 0 || b > text.length) return null
+        if (!RangeWindow.plausible(offset, a, WINDOW)) return null
         return RangeWindow.slice(start, end, offset + a, offset + b, text.substring(0, a), text.substring(a, b), text.substring(b))
     }
 

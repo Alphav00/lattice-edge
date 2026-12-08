@@ -34,4 +34,12 @@ class RangeWindowTest {
         assertNull(RangeWindow.slice(-1, 2, 2, 2, "ab", "", "c"))
         assertNull(RangeWindow.slice(0, 1, -1, -1, "", "", ""))
     }
+
+    @Test fun plausible_offset_rules() {
+        assertEquals(true, RangeWindow.plausible(0, 3, 8192)) // field start, short before
+        assertEquals(false, RangeWindow.plausible(0, 8193, 8192)) // field start but more than requested
+        assertEquals(true, RangeWindow.plausible(500, 8192, 8192)) // cut at start, full window
+        assertEquals(false, RangeWindow.plausible(500, 10, 8192)) // cut at start but short before
+        assertEquals(false, RangeWindow.plausible(-1, 3, 8192)) // unknown offset
+    }
 }
