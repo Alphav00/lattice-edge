@@ -73,6 +73,8 @@ data class RefineRun(
     val savedAllowsCloud: Boolean,
     val engine: KeyboardEngine,
     val remoteModel: String?,
+    /** The host package the run was prepared for; a rerun for another host is refused. */
+    val hostPackage: String? = null,
 )
 
 /** The result of preparing a rerun. */
@@ -159,7 +161,7 @@ class RefineSession(
             }
         }
         val text = req.input ?: source!!.text
-        val run = RefineRun(req.spec, req.action, req.savedAllowsCloud, req.engine, req.remoteModel)
+        val run = RefineRun(req.spec, req.action, req.savedAllowsCloud, req.engine, req.remoteModel, port.hostPackage()?.takeIf { it.isNotBlank() })
         return RefineOutcome.Ready(source, text, request(run.spec, run.action, text, run.savedAllowsCloud, run.engine, run.remoteModel), fieldChars, scopeNote, run)
     }
 
@@ -191,7 +193,10 @@ class RefineSession(
      * not the ones the run used. The gate is evaluated now, with the flag and rules as they are now.
      * Open WebUI selected while the cloud is closed is refused, as in [prepare].
      */
-    suspend fun rerun(run: RefineRun, text: String, engine: KeyboardEngine, remoteModel: String?): Rerun {
+    suspend fun rerun(run: RefineRun, text: String, engine: KeyboardEngine, remoteModel: String?, sensitivity: Sensitivity): Rerun {
+        // Same Gate 0 as prepare, and the field must still belong to the host the run was prepared for.
+        if (sensitivity == Sensitivity.SENSITIVE) return Rerun.Refused(SENSITIVE_REFUSAL)
+        if (port.hostPackage()?.takeIf { it.isNotBlank() } != run.hostPackage) return Rerun.Refused(HOST_CHANGED)
         if (engine == KeyboardEngine.OWUI && !cloudAllowed(run.action, run.savedAllowsCloud)) {
             val savedOff = run.action is ImeAction.Saved && !run.savedAllowsCloud
             return Rerun.Refused(if (savedOff) SAVED_NO_CLOUD_REFUSAL else CLOUD_OFF_REFUSAL)
@@ -205,6 +210,9 @@ class RefineSession(
     companion object {
         /** Shown when Gate 0 marked the field sensitive. */
         const val SENSITIVE_REFUSAL = "This field is protected."
+
+        /** A rerun for a field of another app is dropped; the host stays silent on this one. */
+        const val HOST_CHANGED = "The field changed"
 
         /** Shown when the host no longer knows which field it is in. */
         const val NO_FIELD = "Can't locate text in this field"

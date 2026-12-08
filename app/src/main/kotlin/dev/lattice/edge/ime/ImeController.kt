@@ -21,8 +21,10 @@ import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.RouterEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -130,8 +132,11 @@ class ImeController(
     fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = true, input: String? = null, toBuffer: Boolean = false) {
         if (classify(info)) { onStart(info); return } // re-check Gate 0 before any read
         val req = refineRequest(spec, action, savedAllowsCloud, input)
+        val infoAtTap = info
+        // The new run owns `job` from the moment it starts, so onStart/onFinish cancel it while it waits on the gate.
+        cancelRun()
         lateinit var nextJob: Job
-        nextJob = scope.launch {
+        nextJob = scope.launch(start = CoroutineStart.LAZY) {
             when (val outcome = session.prepare(req)) {
                 is RefineOutcome.Refused -> {
                     state.message = outcome.reason
@@ -142,8 +147,9 @@ class ImeController(
                     if (outcome.reason == RefineSession.CLOUD_OFF_REFUSAL) show(DrawerView.BUFFER)
                 }
                 is RefineOutcome.Ready -> {
-                    cancelRun(); writer.invalidate()
-                    job = nextJob
+                    // The field moved on while the gate was read: drop the run before anything is sent.
+                    if (info !== infoAtTap || classify(info)) return@launch
+                    writer.invalidate()
                     val src = outcome.source
                     lastRun = outcome.run
                     state.candidates.clear(); state.index = 0; state.source = src; state.sourceFieldChars = outcome.fieldChars; state.lastSpec = spec
@@ -156,6 +162,8 @@ class ImeController(
                 }
             }
         }
+        job = nextJob
+        nextJob.start()
     }
 
     /** The run the keyboard asks for. The scope and the gate are decided here, the read is not. */
@@ -179,25 +187,35 @@ class ImeController(
     /** Cycle: rerun same prompt, keep up to 3 candidates. */
     fun cycle() {
         val run = lastRun ?: return
-        val text = state.source?.text ?: return
+        val src = state.source ?: return
+        if (classify(info)) { onStart(info); return } // Gate 0 before the gate read
         writer.invalidate()
+        val infoAtTap = info
+        val pkgAtTap = hostPackage
+        job?.cancel()
         lateinit var next: Job
-        next = scope.launch {
+        next = scope.launch(start = CoroutineStart.LAZY) {
             // The engine and model are the ones selected now; the run only supplies prompt, action and saved flag.
-            when (val r = session.rerun(run, text, state.engine, effectiveModel())) {
+            val sens = if (classify(info)) Sensitivity.SENSITIVE else Sensitivity.NORMAL
+            when (val r = session.rerun(run, src.text, state.engine, effectiveModel(), sens)) {
                 is Rerun.Refused -> {
+                    // A moved-on field is dropped silently; the run is not for the user's current field.
+                    if (r.reason == RefineSession.HOST_CHANGED) return@launch
                     state.message = r.reason
                     graph.debugLog.add("ime_run", detail = "refused; " + ImeRouterPolicy.logWords(false, state.engine))
                     if (r.reason == RefineSession.CLOUD_OFF_REFUSAL) show(DrawerView.BUFFER)
                 }
                 is Rerun.Go -> {
+                    // Same field, same app, still not sensitive, and not cancelled while the gate was read.
+                    ensureActive()
+                    if (info !== infoAtTap || state.source !== src || hostPackage != pkgAtTap || classify(info)) return@launch
                     if (state.candidates.size >= 3) state.candidates.removeAt(0)
-                    job?.cancel()
-                    job = next
                     stream(r.request)
                 }
             }
         }
+        job = next
+        next.start()
     }
 
     private suspend fun stream(prepared: RouteRequest) {

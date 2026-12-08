@@ -288,10 +288,10 @@ class RefineSessionTest {
         if (refused is RefineOutcome.Ready) lastRun = refused.run
         // 3. Allow everywhere is turned on, then Cycle with Open WebUI selected now: refused, saved prompt forbids.
         flag = true
-        val cycled = session.rerun(lastRun, first.text, KeyboardEngine.OWUI, null)
+        val cycled = session.rerun(lastRun, first.text, KeyboardEngine.OWUI, null, Sensitivity.NORMAL)
         assertEquals(Rerun.Refused(RefineSession.SAVED_NO_CLOUD_REFUSAL), cycled)
         // With the device engine selected it runs private on device.
-        val local = (session.rerun(lastRun, first.text, KeyboardEngine.DEVICE, null) as Rerun.Go).request
+        val local = (session.rerun(lastRun, first.text, KeyboardEngine.DEVICE, null, Sensitivity.NORMAL) as Rerun.Go).request
         assertTrue(local.private)
         session.run(local).toList()
         assertEquals(0, owui.calls)
@@ -300,12 +300,30 @@ class RefineSessionTest {
     private suspend fun readyRun(session: RefineSession, engine: KeyboardEngine) =
         (session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = engine)) as RefineOutcome.Ready)
 
+    @Test fun a_rerun_is_refused_on_a_sensitive_field_and_for_another_host() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui, Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.DEVICE)
+        assertEquals("com.test.app", first.run.hostPackage)
+        assertEquals(
+            Rerun.Refused(RefineSession.SENSITIVE_REFUSAL),
+            session.rerun(first.run, first.text, KeyboardEngine.OWUI, null, Sensitivity.SENSITIVE),
+        )
+        port.pkg = "com.other.app"
+        assertEquals(
+            Rerun.Refused(RefineSession.HOST_CHANGED),
+            session.rerun(first.run, first.text, KeyboardEngine.OWUI, null, Sensitivity.NORMAL),
+        )
+        assertEquals(0, owui.calls)
+    }
+
     @Test fun cycle_uses_the_engine_selected_now_owui_run_then_device() = runTest {
         val port = FakePort(selStart = 0, selEnd = 5)
         val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
         val first = readyRun(session, KeyboardEngine.OWUI)
         assertEquals(RouteMode.REMOTE, first.request.mode)
-        val cycled = (session.rerun(first.run, first.text, KeyboardEngine.DEVICE, null) as Rerun.Go).request
+        val cycled = (session.rerun(first.run, first.text, KeyboardEngine.DEVICE, null, Sensitivity.NORMAL) as Rerun.Go).request
         assertEquals(RouteMode.AUTO, cycled.mode)
         assertFalse(cycled.private)
         assertEquals(EngineId.OWUI, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)).decide(cycled).order.last())
@@ -316,7 +334,7 @@ class RefineSessionTest {
         val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
         val first = readyRun(session, KeyboardEngine.DEVICE)
         assertEquals(RouteMode.AUTO, first.request.mode)
-        val cycled = (session.rerun(first.run, first.text, KeyboardEngine.OWUI, "m1") as Rerun.Go).request
+        val cycled = (session.rerun(first.run, first.text, KeyboardEngine.OWUI, "m1", Sensitivity.NORMAL) as Rerun.Go).request
         assertEquals(RouteMode.REMOTE, cycled.mode)
         assertEquals(ModelChoice.Remote("m1"), cycled.choice)
     }
@@ -328,7 +346,7 @@ class RefineSessionTest {
         val session = RefineSession(port, router(owui, Counting(EngineId.GEMMA)), cloudEverywhere = { flag }) { emptyList() }
         val first = readyRun(session, KeyboardEngine.DEVICE)
         flag = false
-        assertEquals(Rerun.Refused(RefineSession.CLOUD_OFF_REFUSAL), session.rerun(first.run, first.text, KeyboardEngine.OWUI, null))
+        assertEquals(Rerun.Refused(RefineSession.CLOUD_OFF_REFUSAL), session.rerun(first.run, first.text, KeyboardEngine.OWUI, null, Sensitivity.NORMAL))
         assertEquals(0, owui.calls)
     }
 
