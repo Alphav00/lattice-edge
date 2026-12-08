@@ -110,6 +110,13 @@ data class ExtendedColors(
     val haloCoral: Color,
     /** primary-tint: pressed fill of an inactive macro tile. */
     val primaryTint: Color,
+    /** Fill, text, badge fill and badge text of an active macro tile. */
+    val tileOn: Color,
+    val onTileOn: Color,
+    val tileBadge: Color,
+    val onTileBadge: Color,
+    /** Code line of an inactive macro tile (contrast-checked against surfaceContainerHigh). */
+    val tileCode: Color,
     val dark: Boolean,
 )
 
@@ -117,21 +124,66 @@ val ObsidianExtended = ExtendedColors(
     warning = Color(0xFFDE7628), onWarning = Color(0xFF0D0B0C),
     haloEmerald = Color(0xFF98A5B8), haloCyan = Color(0xFF9C7D49),
     haloAmber = Color(0xFFF6B73C), haloCoral = Color(0xFFFF8F82),
-    primaryTint = Color(0xFF382D2A), dark = true,
+    primaryTint = Color(0xFF382D2A),
+    tileOn = Color(0xFFF6B73C), onTileOn = Color(0xFF0D0B0C), tileBadge = Color(0xFF0D0B0C), onTileBadge = Color(0xFFF6B73C),
+    tileCode = Color(0xFFB3A9A2), dark = true,
 )
 
 val PlazaExtended = ExtendedColors(
     warning = Color(0xFF9C4810), onWarning = Color(0xFFFDFBF5),
     haloEmerald = Color(0xFF496185), haloCyan = Color(0xFF9C7D49),
     haloAmber = Color(0xFF805900), haloCoral = Color(0xFFA52E1C),
-    primaryTint = Color(0xFFF3EADF), dark = false,
+    primaryTint = Color(0xFFF3EADF),
+    tileOn = Color(0xFFFAD058), onTileOn = Color(0xFF0D0B0C), tileBadge = Color(0xFF0D0B0C), onTileBadge = Color(0xFFFAD058),
+    tileCode = Color(0xFF6B5F57), dark = false,
 )
 
 val HorusExtended = ExtendedColors(
     warning = Color(0xFFB45309), onWarning = Color(0xFFFFFFFF),
     haloEmerald = Color(0xFF0F766E), haloCyan = Color(0xFF0052FF),
     haloAmber = Color(0xFFB45309), haloCoral = Color(0xFFB91C1C),
-    primaryTint = Color(0xFFEFF6FF), dark = false,
+    primaryTint = Color(0xFFEFF6FF),
+    tileOn = Color(0xFF0052FF), onTileOn = Color(0xFFFFFFFF), tileBadge = Color(0xFFFFFFFF), onTileBadge = Color(0xFF0052FF),
+    tileCode = Color(0xFF52525B), dark = false,
+)
+
+/** Mode "Dark (Horus Lighthouse)": on-primary is dark ink, because white on #7aa7ff is only 2.4:1. */
+val HorusDarkColors = darkColorScheme(
+    surface = Color(0xFF111827),
+    surfaceDim = Color(0xFF0B101B),
+    surfaceBright = Color(0xFF1C222B),
+    surfaceContainerLowest = Color(0xFF111827),
+    surfaceContainerLow = Color(0xFF1C222B),
+    surfaceContainer = Color(0xFF1C222B),
+    surfaceContainerHigh = Color(0xFF0F2A4D),
+    surfaceContainerHighest = Color(0xFF0F2A4D),
+    onSurface = Color(0xFFFFFFFF),
+    onSurfaceVariant = Color(0xFFE5E7EB),
+    outline = Color(0xFF374151),
+    outlineVariant = Color(0xFF1F2937),
+    primary = Color(0xFF7AA7FF),
+    onPrimary = Color(0xFF0B101B),
+    primaryContainer = Color(0xFF0047BB),
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    secondary = Color(0xFF00D8D8),
+    onSecondary = Color(0xFF0B101B),
+    tertiary = Color(0xFF00D8D8),
+    onTertiary = Color(0xFF0B101B),
+    error = Color(0xFFF87171),
+    onError = Color(0xFF0B101B),
+    background = Color(0xFF111827),
+    onBackground = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFF1C222B),
+)
+
+/** The reference's gold (#ffc72c) fills the amber halo and warning slots. */
+val HorusDarkExtended = ExtendedColors(
+    warning = Color(0xFFFFC72C), onWarning = Color(0xFF0B101B),
+    haloEmerald = Color(0xFF00D8D8), haloCyan = Color(0xFF7AA7FF),
+    haloAmber = Color(0xFFFFC72C), haloCoral = Color(0xFFF87171),
+    primaryTint = Color(0xFF0F2A4D),
+    tileOn = Color(0xFF0047BB), onTileOn = Color(0xFFFFFFFF), tileBadge = Color(0xFFFFFFFF), onTileBadge = Color(0xFF0047BB),
+    tileCode = Color(0xFF7AA7FF), dark = true,
 )
 
 val LocalExtendedColors = staticCompositionLocalOf { ObsidianExtended }

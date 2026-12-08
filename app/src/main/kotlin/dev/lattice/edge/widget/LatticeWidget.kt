@@ -29,7 +29,7 @@ class LatticeWidget : GlanceAppWidget() {
         val s = context.graph.settings.snapshot()
         val on = s.serviceEnabled
         val dark = when (s.themeMode) {
-            ThemeMode.OBSIDIAN -> true
+            ThemeMode.OBSIDIAN, ThemeMode.HORUS_DARK -> true
             ThemeMode.PLAZA, ThemeMode.HORUS -> false
             ThemeMode.SYSTEM -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }

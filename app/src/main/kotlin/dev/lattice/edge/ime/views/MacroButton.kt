@@ -52,6 +52,7 @@ fun MacroButton(
 ) {
     val cs = MaterialTheme.colorScheme
     val style = LocalControlStyle.current
+    val ext = LocalExtendedColors.current
     val on = macro in active
     val (code, label) = macro.gridMeta()
     val position = MacroOrder.positionOf(active, macro)
@@ -59,16 +60,16 @@ fun MacroButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val container = when {
-        on && pressed -> cs.primary.copy(alpha = 0.85f)
-        on -> cs.primary
-        pressed && style.outlined -> LocalExtendedColors.current.primaryTint
+        on && pressed -> ext.tileOn.copy(alpha = 0.85f)
+        on -> ext.tileOn
+        pressed && style.outlined -> ext.primaryTint
         pressed -> cs.primary.copy(alpha = 0.25f).compositeOver(cs.surfaceContainerHigh)
         else -> cs.surfaceContainerHigh
     }
     val borderWidth = if (on && !style.outlined) 2.dp else 1.dp
     val borderColor = when {
         style.outlined -> cs.outline
-        on -> cs.onPrimary.copy(alpha = 0.6f)
+        on -> ext.onTileOn.copy(alpha = 0.6f)
         else -> cs.outlineVariant
     }
     val description = MacroOrder.describe(code, label, on, position, active.size)
@@ -91,7 +92,7 @@ fun MacroButton(
         if (compact) {
             Text(
                 "$code $label",
-                color = if (on) cs.onPrimary else cs.onSurface,
+                color = if (on) ext.onTileOn else cs.onSurface,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -102,7 +103,7 @@ fun MacroButton(
                 Text(
                     code,
                     style = CodeStyle,
-                    color = if (on) cs.onPrimary else cs.onSurfaceVariant,
+                    color = if (on) ext.onTileOn else ext.tileCode,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -110,7 +111,7 @@ fun MacroButton(
                 )
                 Text(
                     label,
-                    color = if (on) cs.onPrimary else cs.onSurface,
+                    color = if (on) ext.onTileOn else cs.onSurface,
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
                     maxLines = 1,
@@ -120,13 +121,13 @@ fun MacroButton(
         }
         if (showOrder) {
             Box(
-                Modifier.padding(start = 4.dp).defaultMinSize(16.dp, 16.dp).background(cs.onPrimary),
+                Modifier.padding(start = 4.dp).defaultMinSize(16.dp, 16.dp).background(ext.tileBadge),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     "$position",
                     style = CodeStyle,
-                    color = cs.primary,
+                    color = ext.onTileBadge,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Bold,
