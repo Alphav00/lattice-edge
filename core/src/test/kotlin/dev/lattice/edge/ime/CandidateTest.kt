@@ -6,6 +6,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.router.Router
+import dev.lattice.edge.router.RouterEvent
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -80,5 +81,34 @@ class CandidateTest {
         assertTrue(job.isCancelled)
         // Cancelling neither finished the candidate nor turned into an error or fallback that cleared it.
         assertEquals(Candidate("Half a sen", done = false), c)
+    }
+
+    /**
+     * An on-device engine (Nano/Gemma/GGUF) that finishes with no text, or only whitespace, still
+     * ends Done. That candidate must not be applyable: Apply would replace the
+     * user's sentence with nothing. OWUI already turns a blank reply into an error; local engines do not.
+     */
+    @Test fun blank_finished_reply_from_a_local_engine_is_not_applyable() = runTest {
+        for (reply in listOf(emptyList(), listOf(ChatEvent.Token("\n\n")), listOf(ChatEvent.Token(" "), ChatEvent.Token("\t")))) {
+            val c = keyboardRun(nano = reply + ChatEvent.Done, gemma = null)
+            assertFalse("blank reply $reply is applyable: Apply would erase the user's text ($c)", c.done)
+        }
+    }
+
+    /**
+     * Guard for the blank check: surrounding whitespace is still a real reply, and a blank Done does not
+     * stick, so a later engine's real reply after a fallback still becomes applyable.
+     */
+    @Test fun whitespace_padded_reply_is_applyable_and_real_reply_after_blank_done_and_fallback_is_applyable() = runTest {
+        val padded = keyboardRun(nano = listOf(ChatEvent.Token("\n Clean rewrite. \n"), ChatEvent.Done), gemma = null)
+        assertEquals(Candidate("\n Clean rewrite. \n", done = true), padded)
+
+        val afterFallback = Candidate()
+            .on(RouterEvent.Event(EngineId.NANO, ChatEvent.Token("  ")))
+            .on(RouterEvent.Event(EngineId.NANO, ChatEvent.Done))
+            .on(RouterEvent.FellBack(EngineId.NANO, EngineId.GEMMA, "blank"))
+            .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("Fixed sentence.")))
+            .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
+        assertEquals(Candidate("Fixed sentence.", done = true), afterFallback)
     }
 }
