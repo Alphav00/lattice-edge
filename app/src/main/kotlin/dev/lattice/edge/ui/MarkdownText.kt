@@ -11,10 +11,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -38,16 +48,90 @@ import dev.lattice.edge.markdown.Block
 import dev.lattice.edge.markdown.Markdown
 import dev.lattice.edge.markdown.Span
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.LocalExtendedColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Replies longer than this are shown as plain text; the parser is never run on them. */
+private const val MAX_PARSE_CHARS = 64 * 1024
+
+/** A single code line longer than this makes the block wrap instead of scroll sideways. */
+private const val MAX_SCROLL_LINE = 2000
+
+private val LocalLinkOpener = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+private class Parsed(val source: String, val blocks: List<Block>)
 
 /**
- * Renders an assistant reply as markdown. The parse is remembered per [source], so only the
- * message whose text changed (the streaming one) is re-parsed. Copy and Save keep using the
- * original [source]; nothing here changes the stored text.
+ * Renders an assistant reply as markdown. A finished message is parsed once per [source]. A
+ * [live] (streaming) message is parsed off the main thread; until a parse of the current text is
+ * ready the previous parse is shown with the not-yet-parsed tail as plain text, so no arrived text
+ * is ever missing. Copy and Save keep using the original [source]; nothing here changes it.
+ * Tapping a link opens a confirmation dialog first.
  */
 @Composable
-fun MarkdownContent(source: String, color: Color, bodyStyle: TextStyle, modifier: Modifier = Modifier) {
-    val blocks = remember(source) { Markdown.parse(source) }
-    BlockList(blocks, color, bodyStyle, modifier)
+fun MarkdownContent(
+    source: String, color: Color, bodyStyle: TextStyle, modifier: Modifier = Modifier, live: Boolean = false,
+) {
+    var pending by remember { mutableStateOf<String?>(null) }
+    val open = remember { { u: String -> pending = u } }
+    CompositionLocalProvider(LocalLinkOpener provides open) {
+        when {
+            source.length > MAX_PARSE_CHARS -> Text(source, style = bodyStyle, color = color, modifier = modifier)
+            !live -> {
+                val blocks = remember(source) { Markdown.parse(source) }
+                BlockList(blocks, color, bodyStyle, modifier)
+            }
+            else -> LiveBlocks(source, color, bodyStyle, modifier)
+        }
+    }
+    pending?.let { LinkConfirmDialog(it) { pending = null } }
+}
+
+@Composable
+private fun LiveBlocks(source: String, color: Color, bodyStyle: TextStyle, modifier: Modifier) {
+    val parsed by produceState<Parsed?>(null, source) {
+        value = withContext(Dispatchers.Default) { Parsed(source, Markdown.parse(source)) }
+    }
+    val p = parsed
+    when {
+        p == null -> Text(source, style = bodyStyle, color = color, modifier = modifier)
+        p.source == source -> BlockList(p.blocks, color, bodyStyle, modifier)
+        source.startsWith(p.source) -> Column(modifier) {
+            BlockList(p.blocks, color, bodyStyle)
+            val tail = source.substring(p.source.length).trimStart('\n', '\r')
+            if (tail.isNotEmpty()) Text(tail, style = bodyStyle, color = color)
+        }
+        else -> Text(source, style = bodyStyle, color = color, modifier = modifier)
+    }
+}
+
+/** Shows the full address as plain text with the host in bold; Open hands it to the platform. */
+@Composable
+private fun LinkConfirmDialog(url: String, onDismiss: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    val shown = remember(url) {
+        val hostStart = url.indexOf("://") + 3
+        var hostEnd = hostStart
+        while (hostEnd < url.length && url[hostEnd] != '/' && url[hostEnd] != '?' && url[hostEnd] != '#') hostEnd++
+        buildAnnotatedString {
+            append(url.substring(0, hostStart))
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(url.substring(hostStart, hostEnd)) }
+            append(url.substring(hostEnd))
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Open this link?") },
+        text = { Text(shown) },
+        confirmButton = {
+            TextButton(onClick = {
+                try { uriHandler.openUri(url) } catch (e: Exception) { }
+                onDismiss()
+            }) { Text("Open") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -99,20 +183,24 @@ private fun BlockView(block: Block, color: Color, bodyStyle: TextStyle) {
                     .padding(start = 12.dp),
             )
         }
-        is Block.CodeBlock -> Box(
-            Modifier
-                .fillMaxWidth()
-                .clip(RectangleShape)
-                .background(cs.surfaceContainer)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        ) {
+        is Block.CodeBlock -> {
+            val wrap = remember(block.text) { block.text.lineSequence().any { it.length > MAX_SCROLL_LINE } }
+            val scroll = rememberScrollState()
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RectangleShape)
+                    .background(cs.surfaceContainer)
+                    .then(if (wrap) Modifier else Modifier.horizontalScroll(scroll))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
             Text(
                 block.text,
                 style = CodeStyle.copy(fontSize = 13.sp, lineHeight = 18.sp),
                 color = cs.onSurface,
-                softWrap = false,
+                softWrap = wrap,
             )
+            }
         }
         Block.Rule -> Box(
             Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(cs.outlineVariant),
@@ -126,8 +214,10 @@ private fun isWebUrl(u: String) = u.startsWith("https://", ignoreCase = true) ||
 private fun inlineText(spans: List<Span>): AnnotatedString {
     val cs = MaterialTheme.colorScheme
     val link = cs.primary
-    val codeBg = cs.surfaceContainerHigh
-    return remember(spans, link, codeBg) {
+    // Dark assistant bubbles are surfaceContainerHigh, so inline code goes darker there.
+    val codeBg = if (LocalExtendedColors.current.dark) cs.surfaceContainerLowest else cs.surfaceContainerHigh
+    val onLink = LocalLinkOpener.current
+    return remember(spans, link, codeBg, onLink) {
         buildAnnotatedString {
             for (s in spans) {
                 val style = SpanStyle(
@@ -141,7 +231,8 @@ private fun inlineText(spans: List<Span>): AnnotatedString {
                 val url = s.url?.takeIf(::isWebUrl)
                 if (url != null) {
                     val styles = TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline))
-                    withLink(LinkAnnotation.Url(url, styles)) { withStyle(style) { append(s.text) } }
+                    val listener = LinkInteractionListener { l -> (l as? LinkAnnotation.Url)?.let { onLink(it.url) } }
+                    withLink(LinkAnnotation.Url(url, styles, listener)) { withStyle(style) { append(s.text) } }
                 } else {
                     withStyle(style) { append(s.text) }
                 }

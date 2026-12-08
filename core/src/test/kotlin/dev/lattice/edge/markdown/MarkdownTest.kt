@@ -10,21 +10,34 @@ class MarkdownTest {
     private fun spans(s: String) = Markdown.parseInline(s)
     private fun plain(s: String) = spans(s).joinToString("") { it.text }
 
-    private fun alnum(s: String) = s.filter { it.isLetterOrDigit() }
+    /** Drops only the characters that can be markup, plus whitespace; everything else must survive. */
+    private fun strip(s: String) = s.filter { it !in MARKERS && !it.isWhitespace() }
+
+    private companion object {
+        const val MARKERS = "*_~`#>|-[]()\\"
+    }
 
     /** Everything a reader would see, in order, with block markers reduced to what carries letters or digits. */
     private fun visible(blocks: List<Block>): String = buildString {
         for (b in blocks) when (b) {
             is Block.Paragraph -> append(vs(b.spans))
             is Block.Heading -> append(vs(b.spans))
-            is Block.ListItem -> { append(b.number ?: ""); append(vs(b.spans)) }
+            is Block.ListItem -> { if (b.number != null) append("${b.number}."); append(vs(b.spans)) }
             is Block.Quote -> append(visible(b.blocks))
             is Block.CodeBlock -> { append(b.language ?: ""); append(b.text) }
             Block.Rule -> {}
         }
     }
 
-    private fun vs(spans: List<Span>) = spans.joinToString("") { it.text + (it.url ?: "") }
+    /** Span text, with a link's address appended once per run of spans that share it. */
+    private fun vs(spans: List<Span>) = buildString {
+        var prev: String? = null
+        for (sp in spans) {
+            append(sp.text)
+            if (sp.url != null && sp.url != prev) append(sp.url)
+            prev = sp.url
+        }
+    }
 
     @Test fun plainParagraph() {
         assertEquals(listOf(Block.Paragraph(listOf(Span("hello world")))), Markdown.parse("hello world"))
@@ -154,7 +167,7 @@ class MarkdownTest {
             assertTrue(src, spans(src).all { it.url == null })
             assertEquals(src, src, plain(src))
         }
-        assertEquals("HTTPS://x.y", spans("[a](HTTPS://x.y)")[0].url)
+        assertEquals("https://x.y", spans("[a](HTTPS://x.y)")[0].url)
     }
 
     @Test fun halfWrittenLinkStaysLiteral() {
@@ -210,10 +223,60 @@ class MarkdownTest {
             "| a |\n|---|\n".repeat(20_000), "`a*".repeat(30_000), "*`".repeat(50_000), "\\".repeat(100_000),
             "1. ".repeat(50_000), "*a **b *c **d ".repeat(10_000), "\u0000\uD800\uDFFF", "\n".repeat(100_000),
         )
-        val t0 = System.nanoTime()
-        for (s in inputs) Markdown.parse(s)
-        val ms = (System.nanoTime() - t0) / 1_000_000
-        assertTrue("took $ms ms", ms < 20_000)
+        for (s in inputs) {
+            val t0 = System.nanoTime()
+            Markdown.parse(s)
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            assertTrue("input of ${s.length} chars starting ${s.take(12)} took $ms ms", ms < 3_000)
+        }
+    }
+
+    @Test fun repeatedUnclosedLinkOpenersAreLinear() {
+        for (unit in listOf("[a](", "[a](x \"", "[a](x      ")) {
+            val s = unit.repeat(1_000_000 / unit.length * 4)
+            val t0 = System.nanoTime()
+            Markdown.parse(s)
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            assertTrue("${s.length} chars of '$unit' took $ms ms", ms < 3_000)
+        }
+    }
+
+    @Test fun userinfoAndOddCharactersAreNotLinks() {
+        for (u in listOf("http://x@y", "https://good.com@evil.com/p", "https://a.b/\u202Eevil", "https://exa\u200Bmple.com", "https://a.b/\u00e9", "https://a b", "https://@")) {
+            val src = "[a]($u)"
+            assertTrue(src, spans(src).all { it.url == null })
+            assertEquals(src, plain(src))
+        }
+        assertEquals("https://a.b/p?q=a@b", spans("[a](https://a.b/p?q=a@b)")[0].url)
+    }
+
+    @Test fun schemeIsLowercasedHostCaseKept() {
+        assertEquals("https://Example.COM/Path", spans("[a](HtTpS://Example.COM/Path)")[0].url)
+        assertEquals("http://x.y", spans("[a](HTTP://x.y)")[0].url)
+    }
+
+    @Test fun loneHeadingMarkersStayVisibleLiterals() {
+        for (src in listOf("#", "##", "###### ", "# ", "# ##")) {
+            assertEquals(src, Block.Paragraph(listOf(Span(src.trimEnd()))), Markdown.parse(src).single())
+        }
+        assertEquals(Block.Heading(2, listOf(Span("x"))), Markdown.parse("## x").single())
+        assertEquals(Block.Heading(1, listOf(Span("hello"))), Markdown.parse("# hello").single())
+    }
+
+    @Test fun listDepthIsCappedAtFive() {
+        val src = (0..9).joinToString("\n") { " ".repeat(it * 2) + "- item$it" }
+        val depths = Markdown.parse(src).map { (it as Block.ListItem).depth }
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 5, 5, 5, 5), depths)
+    }
+
+    @Test fun exactOutputAtMarkerBoundaries() {
+        assertEquals(listOf(Span("see **bol")), spans("see **bol"))
+        assertEquals(listOf(Span("see "), Span("bold", bold = true)), spans("see **bold**"))
+        assertEquals(listOf(Span("see **bold*")), spans("see **bold*"))
+        assertEquals(listOf(Span("[l](https://x.y")), spans("[l](https://x.y"))
+        assertEquals(listOf(Span("l", url = "https://x.y")), spans("[l](https://x.y)"))
+        assertEquals(listOf(Block.CodeBlock("kotlin", "", false)), Markdown.parse("```kotlin"))
+        assertEquals(listOf(Block.Paragraph(listOf(Span("``")))), Markdown.parse("``"))
     }
 
     private val sample = """
@@ -251,7 +314,7 @@ class MarkdownTest {
         for (len in 0..sample.length) {
             val prefix = sample.substring(0, len)
             val blocks = Markdown.parse(prefix)
-            assertEquals("prefix $len", alnum(prefix), alnum(visible(blocks)))
+            assertEquals("prefix $len", strip(prefix), strip(visible(blocks)))
         }
     }
 
@@ -259,7 +322,7 @@ class MarkdownTest {
         val crlf = sample.replace("\n", "\r\n")
         for (len in 0..crlf.length) {
             val prefix = crlf.substring(0, len)
-            assertEquals("prefix $len", alnum(prefix), alnum(visible(Markdown.parse(prefix))))
+            assertEquals("prefix $len", strip(prefix), strip(visible(Markdown.parse(prefix))))
         }
     }
 

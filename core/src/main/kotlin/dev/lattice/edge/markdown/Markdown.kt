@@ -35,6 +35,7 @@ object Markdown {
     fun parse(source: String): List<Block> = parseLines(splitLines(source), 0)
 
     private const val MAX_QUOTE_DEPTH = 4
+    private const val MAX_LIST_DEPTH = 5
 
     private fun splitLines(s: String): List<String> {
         val out = ArrayList<String>()
@@ -116,7 +117,7 @@ object Markdown {
     }
 
     private fun startsBlock(body: String): Boolean {
-        return fenceOpen(body) != null || headingLevel(body) > 0 || isRule(body) ||
+        return fenceOpen(body) != null || (headingLevel(body) > 0 && body.trim('#', ' ', '\t').isNotEmpty()) || isRule(body) ||
             body.startsWith(">") || isBullet(body) || orderedPrefix(body) > 0
     }
 
@@ -161,12 +162,17 @@ object Markdown {
             }
 
             val h = headingLevel(body)
+            var headingText = ""
             if (h > 0) {
-                listStack.clear()
                 var content = body.substring(h).trim()
                 var e = content.length
                 while (e > 0 && content[e - 1] == '#') e--
                 if (e < content.length && (e == 0 || content[e - 1] == ' ')) content = content.substring(0, e).trimEnd()
+                headingText = content
+            }
+            if (h > 0 && headingText.isNotEmpty()) {
+                listStack.clear()
+                val content = headingText
                 out.add(Block.Heading(h, parseInline(content)))
                 i++
                 continue
@@ -201,7 +207,7 @@ object Markdown {
             if (bullet || ordered > 0) {
                 while (listStack.isNotEmpty() && listStack.last() > indent) listStack.removeAt(listStack.size - 1)
                 if (listStack.isEmpty() || listStack.last() < indent) listStack.add(indent)
-                val depth = listStack.size - 1
+                val depth = minOf(listStack.size - 1, MAX_LIST_DEPTH)
                 val first = if (bullet) body.substring(2) else body.substring(ordered + 2)
                 val sb = StringBuilder(first.trim())
                 var j = i + 1
@@ -263,6 +269,7 @@ private class Inline(private val t: String) {
     private val codeEnd = IntArray(n)
     private val skip = IntArray(n)
     private val match = IntArray(n) { -1 }
+    private var urlBudget = 16L * n + 4096
 
     init {
         prepareCode()
@@ -398,8 +405,8 @@ private class Inline(private val t: String) {
                     if (st.url == null && depth < MAX_NEST && m > i && m + 1 < hi && m < hi && t[m + 1] == '(') {
                         val end = urlEnd(m + 2, hi)
                         if (end != null) {
-                            val url = t.substring(m + 2, end.first)
-                            if (isHttp(url)) {
+                            val url = safeUrl(t.substring(m + 2, end.first))
+                            if (url != null) {
                                 flush()
                                 parse(i + 1, m, Style(st.bold, st.italic, st.strike, url), depth + 1)
                                 i = end.second
@@ -435,10 +442,12 @@ private class Inline(private val t: String) {
 
     /** Parses `url)` or `url "title")` starting at [s]; returns (end of url, index after the paren). */
     private fun urlEnd(s: Int, hi: Int): Pair<Int, Int>? {
+        if (urlBudget <= 0) return null
         val cap = minOf(hi, s + MAX_URL)
         var j = s
         var d = 0
         while (j < cap) {
+            urlBudget--
             val ch = t[j]
             if (ch.isWhitespace()) break
             if (ch == '(') d++
@@ -450,23 +459,32 @@ private class Inline(private val t: String) {
         }
         if (j >= cap || j == s) return null
         val urlEnd = j
-        while (j < cap && t[j].isWhitespace()) j++
+        while (j < cap && t[j].isWhitespace()) { urlBudget--; j++ }
         if (j >= cap || (t[j] != '"' && t[j] != '\'')) return null
         val cap2 = minOf(hi, j + MAX_URL)
         while (j < cap2) {
+            urlBudget--
             if (t[j] == ')') return urlEnd to (j + 1)
             j++
         }
         return null
     }
 
-    private fun isHttp(url: String): Boolean {
-        val l = url.lowercase()
-        val rest = when {
-            l.startsWith("https://") -> l.substring(8)
-            l.startsWith("http://") -> l.substring(7)
-            else -> return false
+    /**
+     * Returns the url with a lowercased scheme if it is a plain http or https address, else null.
+     * Rejects userinfo (an '@' in the authority) and any character outside 0x21..0x7E, which
+     * covers whitespace, control, zero-width and bidi characters.
+     */
+    private fun safeUrl(url: String): String? {
+        if (url.any { it.code < 0x21 || it.code > 0x7E }) return null
+        val scheme = when {
+            url.startsWith("https://", ignoreCase = true) -> "https://"
+            url.startsWith("http://", ignoreCase = true) -> "http://"
+            else -> return null
         }
-        return rest.isNotEmpty() && rest.none { it.isISOControl() || it.isWhitespace() }
+        val rest = url.substring(scheme.length)
+        val authority = rest.takeWhile { it != '/' && it != '?' && it != '#' }
+        if (authority.isEmpty() || authority.contains('@')) return null
+        return scheme + rest
     }
 }

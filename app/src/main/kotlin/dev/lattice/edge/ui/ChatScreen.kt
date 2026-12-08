@@ -565,7 +565,7 @@ private fun AssistantBlock(
                         color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
                     )
                 } else {
-                    MarkdownContent(text, cs.onSurface, bodyStyle)
+                    MarkdownContent(text, cs.onSurface, bodyStyle, live = live)
                 }
             }
         }
