@@ -13,9 +13,10 @@
     5  Install            adb install -r (never uninstalls), data still present after   [gate]
     6  Instrumented       androidTest APK run with am instrument (no Gradle uninstall)
     7  Launch smoke       cold start, pid stable, screenshot, UI dump, no FATAL
-    8  Keyboard           IME registered/enabled; with -SwitchIme, opens it on a field (K1)
+    8  Keyboard           IME registered/enabled; with -SwitchIme, opens it on a field (K1);
+                          companion overlay's screen guard registered, overlay grant read
     9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
-    10 Manual cases       K1-K18 + model smoke, asked one by one with -Interactive
+    10 Manual cases       model smoke, K1-K20, companion overlay V1-V3; asked with -Interactive
   Writes report.md, results.json, logcat, screenshots and the backup to one run folder.
   Exit code: 0 when no stage FAILED, 1 otherwise, 2 when stopped at a gate.
 
@@ -483,6 +484,14 @@ function Stage8-Keyboard {
   }
 }
 
+function Stage8b-Overlay {
+  $d = (AdbShell "dumpsys package $Pkg") -join "`n"
+  if ($d -match [regex]::Escape('.overlay.ValGuardService')) { Add-Result 'S8v' 'Screen guard service registered' 'PASS' 'overlay.ValGuardService' }
+  else { Add-Result 'S8v' 'Screen guard service registered' 'FAIL' 'overlay.ValGuardService not in dumpsys package (build older than the companion overlay?)' }
+  $op = ((AdbShell "appops get $Pkg SYSTEM_ALERT_WINDOW") -join ' ').Trim()
+  Add-Result 'S8o' 'Display over other apps' 'INFO' $(if ($op) { $op } else { 'no appops entry (never granted)' })
+}
+
 function Stage9-Logs {
   $main = [IO.Path]::Combine($RunDir, 'logcat.txt')
   $crash = [IO.Path]::Combine($RunDir, 'logcat-crash.txt')
@@ -512,18 +521,23 @@ $ManualCases = @(
   @('K4', 'Tighten local', 'Airplane mode, type a paragraph, tap Tighten. Pass: diff, on-device badge, field unchanged until Apply, Undo restores.'),
   @('K5', 'Cancel leaves field', 'Run Polish, tap X. Pass: field unchanged.'),
   @('K6', 'Stale guard', 'Run, edit the field before Apply. Pass: Apply refused with the stale message.'),
-  @('K7', 'Cloud gate', 'Online, no cloud rules, Remote model picked. Run Polish. Pass: no request to Open WebUI; with a rule, cloud glyph shown first.'),
+  @('K7', 'Cloud gate', 'Online, Allow cloud everywhere off, no rule for the app, Open WebUI chosen on the keyboard. Run Polish. Pass: nothing runs, "Cloud is off for this app and action", HUD keeps the shield and reads "OWUI off". Add a rule for the app + POLISH: cloud glyph on the HUD before the run, reply from Open WebUI.'),
   @('K8', 'Library', 'Create, pin, search by tag, run a prompt; kill app, reopen. Pass: card present, use count +1.'),
   @('K9', 'Macro preview', 'Toggle AUDIT then DECONSTRUCT, then reverse. Pass: same preview text and hash.'),
   @('K10', 'BUFFER_ONLY', 'Run with BUFFER_ONLY. Pass: no Apply, buffer chip shown, clipboard unchanged.'),
   @('K11', 'Fallback badge', 'Force a Nano error. Pass: badge says fallback from Gemini Nano.'),
   @('K12', 'Theme', 'Dark then light. Pass: keyboard colours match design tokens.'),
   @('K13', 'Drawer', 'Pull the drag pill up in Messages, cycle all six views. Pass: the field is never covered.'),
-  @('K14', 'Scope rule', 'Per the 2026-12-08 decision: no selection, tap Tighten. Pass: the whole message is the diff source (Tone/Translate: current sentence).'),
+  @('K14', 'Scope rule', 'No selection, tap Tighten. Pass: the whole message is the diff source; Tone/Translate offer the Current Sentence pill. A message or selection over 4000 characters is refused ("Selection too long..." / "Message too long..."), never cut.'),
   @('K15', 'Tone/Length determinism', 'Same dial picks twice. Pass: same prompt hash.'),
   @('K16', 'Translate gate', 'View 5: run. Pass: no Apply in view 5; Preview Diff opens the diff deck, only its Apply writes.'),
   @('K17', 'Import default-deny', 'Import YAML with allowCloud: true. Pass: imported prompt has allowCloud false.'),
-  @('K18', 'Per-package view', 'View 2 in Messages, switch to Gmail and back. Pass: Messages reopens view 2; password field still plain.')
+  @('K18', 'Per-package view', 'View 2 in Messages, switch to Gmail and back. Pass: Messages reopens view 2; password field still plain.'),
+  @('K19', 'Allow cloud everywhere', 'Buffer tab: turn on Allow cloud everywhere, confirm. Open WebUI chosen: a run in any app goes to Open WebUI with the cloud glyph first. Turn it off during a run. Pass: one confirmation; the running cloud run is cancelled; a password field still gets no AI.'),
+  @('K20', 'On-device stays local', 'Allow cloud everywhere on, engine On-device (tap the HUD engine to flip). Run Tighten. Pass: no cloud glyph, on-device badge, no Open WebUI request.'),
+  @('V1', 'Companion overlay off by default', 'Fresh install or after update: no floating bubble until Status > Val everywhere is on and Display over other apps is allowed.'),
+  @('V2', 'Companion ask', 'Val everywhere on: tap the bubble, ask a short question (Gemma, GGUF or Open WebUI; Nano refuses from the overlay). Pass: answer in the panel, Copy works, Back closes the panel.'),
+  @('V3', 'Companion hides on password', 'Lattice screen guard on in Accessibility. Focus a password field. Pass: bubble and panel hide, and come back after leaving the field.')
 )
 
 function Stage10-Manual {
@@ -577,6 +591,7 @@ try {
   Stage6-Instrumented
   Stage7-Launch
   Stage8-Keyboard
+  Stage8b-Overlay
   Stage9-Logs
   Stage10-Manual
 } catch {

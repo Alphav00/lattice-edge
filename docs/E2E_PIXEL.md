@@ -83,7 +83,8 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 | 7 | Launch | cold start time, pid stable for 8 s, app window in the UI dump, screenshot | record |
 | 8 | Keyboard | IME registered and enabled; with `-SwitchIme`, it is shown on a text field and nothing crashed (K1, automated part) | record |
 | 9 | Log scan | from stage 6 on (logcat is cleared once, at the start of stage 6): no `FATAL EXCEPTION`, `ANR`, native `Fatal signal` or tombstone header for `dev.lattice.edge` (libc logs it as `ev.lattice.edge`, the 15-character process name) | record |
-| 10 | Manual cases | M1 model loads, M2 chat reply, K1 to K18 from `docs/KEYBOARD_SPEC.md` 8.2 | asked or listed |
+| 8b | Companion overlay | `overlay.ValGuardService` is registered; the "Display over other apps" grant is read and recorded (info only) | record |
+| 10 | Manual cases | M1 model loads, M2 chat reply, K1 to K18 from `docs/KEYBOARD_SPEC.md` 8.2, K19 and K20 for the cloud choice (spec 4.3), V1 to V3 for the companion overlay (`docs/VAL_OVERLAY.md`) | asked or listed |
 
 ## What it never does
 
