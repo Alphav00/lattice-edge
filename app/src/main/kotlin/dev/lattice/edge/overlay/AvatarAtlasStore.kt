@@ -80,7 +80,7 @@ class AvatarAtlasStore(private val ctx: Context) {
         if (opts.outMimeType !in IMAGE_TYPES) return "Pick a PNG, JPEG or WebP file."
         if (opts.outWidth <= 0 || opts.outHeight <= 0) return "Could not read the image."
         if (opts.outWidth.toLong() * opts.outHeight > AtlasLayout.MAX_PIXELS) {
-            return "Sheet is ${opts.outWidth} x ${opts.outHeight}: at most ${AtlasLayout.MAX_PIXELS / 1_000_000} million pixels."
+            return "Sheet is ${opts.outWidth} x ${opts.outHeight}: at most ${AtlasLayout.MAX_PIXELS} pixels (for example 4096 x 2048)."
         }
         return replace(file, "atlas.tmp") { out ->
             cr.openInputStream(uri)?.use { input -> input.copyTo(out, limit = AtlasGrid.MAX_BYTES) } ?: error("Could not open the file.")

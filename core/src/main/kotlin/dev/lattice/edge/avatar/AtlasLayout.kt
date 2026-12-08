@@ -132,7 +132,7 @@ data class AtlasLayout(
             val image = root.obj("image")!!.also { it.onlyKeys("image.", "width", "height") }
             val width = image["width"].int("image.width", 1, 8192)
             val height = image["height"].int("image.height", 1, 8192)
-            if (width.toLong() * height > MAX_PIXELS) fail("The sheet is too large: at most ${MAX_PIXELS / 1_000_000} million pixels.")
+            if (width.toLong() * height > MAX_PIXELS) fail("The sheet is too large: at most $MAX_PIXELS pixels (for example 4096 x 2048).")
 
             val cell = root.obj("cell")!!.also { it.onlyKeys("cell.", "width", "height") }
             val cellW = cell["width"].int("cell.width", 8, width)

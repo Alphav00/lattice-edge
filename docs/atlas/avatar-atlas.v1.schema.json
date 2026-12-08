@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pathofphi.com/schemas/lattice-edge-avatar-atlas.v1.schema.json",
   "title": "LatticeEdgeAvatarAtlas",
-  "description": "Layout file for an avatar sprite sheet. It says where each pose's frames sit, so a sheet of any grid can drive the overlay. The 1152 x 2304 Candy Cockpit sheet needs no layout file. Read by core/src/main/kotlin/dev/lattice/edge/avatar/AtlasLayout.kt, which also checks that every frame lies inside the sheet.",
+  "description": "Layout file for an avatar sprite sheet. It says where each pose's frames sit, so a sheet of any grid can drive the overlay. The 1152 x 2304 Candy Cockpit sheet needs no layout file. Read by core/src/main/kotlin/dev/lattice/edge/avatar/AtlasLayout.kt, which also checks what this schema cannot express: width x height at most 8,388,608 pixels, cell no larger than the image, portrait inside one cell, and every frame inside the sheet.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "name", "image", "cell", "portrait", "poses"],
   "properties": {
     "$schema": { "type": "string" },
     "schema": { "const": "lattice-edge/avatar-atlas@1" },
-    "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S" },
     "image": {
       "description": "Exact pixel size of the sheet this layout is for. Width x height at most 4096 x 2048 pixels in total.",
       "type": "object",

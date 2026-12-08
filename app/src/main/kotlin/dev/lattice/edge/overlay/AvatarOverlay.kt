@@ -41,11 +41,13 @@ import dev.lattice.edge.ui.MainActivity
 import dev.lattice.edge.ui.theme.LatticeTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -71,6 +73,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var clockJob: Job? = null
     private var guardJob: Job? = null
     private var askJob: Job? = null
+    private var atlasJob: Job? = null
     private var hidden = false
     private var lastOutsideCloseMs = 0L
 
@@ -95,7 +98,11 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     fun setTheme(mode: ThemeMode) { themeMode = mode }
 
     /** Re-reads the imported atlas (after an import or a reset in the app). */
-    fun reloadAtlas() { atlas = atlasStore.load() }
+    fun reloadAtlas() {
+        // A sheet can be up to 8.4 MP (about 33 MB decoded): decode off the main thread, publish on [scope].
+        atlasJob?.cancel()
+        atlasJob = scope.launch { atlas = withContext(Dispatchers.IO) { atlasStore.load() } }
+    }
 
     fun signal(s: AvatarSignal) {
         mood.on(s, System.currentTimeMillis())
