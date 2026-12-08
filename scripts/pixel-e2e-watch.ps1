@@ -7,8 +7,9 @@
   authorized). A Pixel that shows up `unauthorized` gets a reminder, not a run.
   One run per connection: unplugging and plugging back in starts a new run, unless the last
   run for that phone started less than -MinGapMinutes ago (so a USB glitch does not re-run).
-  Every option this script does not use itself is passed on to pixel-e2e.ps1, for example
-  -Source Build or -SwitchIme. -Interactive is not passed on, since the watcher runs unattended.
+  Every option except -PollSeconds and -MinGapMinutes is passed on to pixel-e2e.ps1 as given,
+  for example -Source Build, -SwitchIme or -Source Apk -Apk <file>. The watcher has no -Serial
+  (it passes the serial that connected) and no -Interactive (it runs unattended).
 
   To start it at every logon, see docs/E2E_PIXEL.md, "Run it on every connect".
 
@@ -22,9 +23,16 @@ param(
   [int]$MinGapMinutes = 10,
   [ValidateSet('Ci', 'Build', 'Apk', 'Installed')]
   [string]$Source = 'Ci',
-  [switch]$SwitchIme,
+  [string]$Apk = '',
+  [string]$TestApk = '',
+  [string]$OutRoot = '',
+  [switch]$SkipBackup,
   [switch]$BackupModels,
-  [string]$OutRoot = ''
+  [switch]$SwitchIme,
+  [string]$ExpectedCertDigest = '',
+  [string]$Repo = '',
+  [string]$TestPackage = '',
+  [int]$LaunchWaitSec = 0
 )
 
 $ErrorActionPreference = 'Continue'
@@ -43,10 +51,14 @@ else {
 }
 if (-not $adb) { Write-Error 'adb not found (PATH, ANDROID_HOME, ~/Android/Sdk)'; exit 1 }
 
-$pass = @{ Source = $Source }
-if ($SwitchIme) { $pass.SwitchIme = $true }
-if ($BackupModels) { $pass.BackupModels = $true }
-if ($OutRoot) { $pass.OutRoot = $OutRoot }
+# Forward what was given on the command line, minus the watcher's own options.
+$pass = @{}
+foreach ($k in $PSBoundParameters.Keys) {
+  if ($k -in @('PollSeconds', 'MinGapMinutes')) { continue }
+  $pass[$k] = $PSBoundParameters[$k]
+}
+if (-not $pass.ContainsKey('Source')) { $pass.Source = $Source }
+if ($Source -eq 'Apk' -and -not $Apk) { Write-Error '-Source Apk needs -Apk <file>'; exit 1 }
 
 $present = @{}   # serial -> $true while connected and already handled
 $lastRun = @{}   # serial -> [datetime] of last run start
@@ -57,25 +69,27 @@ while ($true) {
   $lines = & $adb devices -l 2>&1 | ForEach-Object { "$_" }
   $now = @{}
   foreach ($l in $lines) {
-    if ($l -notmatch 'model:Pixel') { continue }
     if ($l -notmatch '^(\S+)\s+(device|unauthorized)\b') { continue }
     $serial = $Matches[1]; $state = $Matches[2]
     $now[$serial] = $true
+    # adb lists no model: for an unauthorized device, so this check comes before the Pixel filter.
     if ($state -eq 'unauthorized') {
       if (-not $warned[$serial]) { Write-Host "$(Get-Date -Format HH:mm:ss)  $serial is unauthorized: accept the USB debugging prompt on the phone."; $warned[$serial] = $true }
-      $now.Remove($serial); continue
+      continue
     }
+    if ($l -notmatch 'model:Pixel') { continue }
     if ($present[$serial]) { continue }
     $present[$serial] = $true
     if ($lastRun[$serial] -and ((Get-Date) - $lastRun[$serial]).TotalMinutes -lt $MinGapMinutes) {
       Write-Host "$(Get-Date -Format HH:mm:ss)  $serial reconnected within $MinGapMinutes min of the last run; skipping."
       continue
     }
-    $lastRun[$serial] = Get-Date
     Write-Host "$(Get-Date -Format HH:mm:ss)  $serial connected; starting the E2E run."
     & $e2e -Serial $serial @pass
+    $lastRun[$serial] = Get-Date   # stamped at the end, so the gap counts from when the run finished
     Write-Host "$(Get-Date -Format HH:mm:ss)  run finished with exit code $LASTEXITCODE. Waiting for the next connect."
   }
-  foreach ($k in @($present.Keys)) { if (-not $now[$k]) { $present.Remove($k); $warned.Remove($k) } }
+  foreach ($k in @($present.Keys)) { if (-not $now[$k]) { $present.Remove($k) } }
+  foreach ($k in @($warned.Keys)) { if (-not $now[$k]) { $warned.Remove($k) } }
   Start-Sleep -Seconds $PollSeconds
 }

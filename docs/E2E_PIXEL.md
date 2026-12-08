@@ -66,6 +66,7 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 
 - **Expected:** `Get-ScheduledTask 'Lattice Edge Pixel E2E'` shows `Running`, and plugging in the phone creates a new folder under `~/lattice-edge-e2e`.
 - **To stop it:** `Unregister-ScheduledTask 'Lattice Edge Pixel E2E' -Confirm:$false`.
+- The watcher takes the same options as `pixel-e2e.ps1` (except `-Serial` and `-Interactive`) and passes them on, plus `-PollSeconds` and `-MinGapMinutes` for itself. The 10-minute gap counts from when the last run finished.
 - The watcher never passes `-Interactive`. Run the manual cases by hand with `-Source Installed -Interactive` when you have the phone in hand.
 
 ## What each stage checks
@@ -76,12 +77,12 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 | 1 | Installed version | `versionCode` read (a missing app is a warning) | continue |
 | 2 | Back up app data | `run-as tar` of every data folder except caches and `files/models` gives a readable archive | stop |
 | 3 | Get APK | APK from CI, a local build (plus host unit tests), or your file | stop |
-| 4 | Signer and version | signer is the BLD PC debug key; APK `versionCode` not lower than the phone's | stop |
+| 4 | Signer and version | `apksigner verify` passes and the signer is the BLD PC debug key; APK `versionCode` not lower than the phone's | stop |
 | 5 | Install over | `adb install -r` says `Success`; every database from the backup is still there | stop |
-| 6 | Instrumented tests | `am instrument` on the androidTest APK prints `OK (n tests)` | record |
+| 6 | Instrumented tests | `am instrument` on the androidTest APK prints `OK (n tests)` with n above 0 | record |
 | 7 | Launch | cold start time, pid stable for 8 s, app window in the UI dump, screenshot | record |
 | 8 | Keyboard | IME registered and enabled; with `-SwitchIme`, it is shown on a text field and nothing crashed (K1, automated part) | record |
-| 9 | Log scan | no `FATAL EXCEPTION`, `ANR` or native `Fatal signal` for `dev.lattice.edge` | record |
+| 9 | Log scan | from stage 6 on (logcat is cleared once, at the start of stage 6): no `FATAL EXCEPTION`, `ANR`, native `Fatal signal` or tombstone header for `dev.lattice.edge` (libc logs it as `ev.lattice.edge`, the 15-character process name) | record |
 | 10 | Manual cases | M1 model loads, M2 chat reply, K1 to K18 from `docs/KEYBOARD_SPEC.md` 8.2 | asked or listed |
 
 ## What it never does

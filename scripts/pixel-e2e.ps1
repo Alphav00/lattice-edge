@@ -48,6 +48,7 @@ $ErrorActionPreference = 'Continue'   # native stderr must not throw in Windows 
 $Pkg = 'dev.lattice.edge'
 $MainActivity = "$Pkg/.ui.MainActivity"
 $ImeId = "$Pkg/.ime.LatticeImeService"
+$CrashPkgPattern = 'ev\.lattice\.edge'   # matches the full name and the 15-char comm "ev.lattice.edge"
 # BLD PC debug key (docs/device-update.md step 4). Pass -ExpectedCertDigest with the full
 # 64-hex value to check every character; by default the known prefix and suffix are checked.
 $CertPrefix = '892bb2ac'
@@ -129,16 +130,28 @@ function AdbShell([string]$cmd) { return Adb shell $cmd }
 
 # Binary adb output straight to a file. PowerShell pipes corrupt binary data, so on Windows
 # Start-Process hands adb the file as its stdout, and elsewhere /bin/sh does the redirect.
+# $adbArgs is passed to adb as written: quote any argument with spaces in it.
 function Save-AdbBinary([string]$adbArgs, [string]$dest) {
+  if (Test-Path $dest) { Remove-Item $dest -Force }
   if ($OnWindows) {
     $p = Start-Process -FilePath $script:AdbExe -ArgumentList "-s $Serial $adbArgs" `
       -RedirectStandardOutput $dest -NoNewWindow -Wait -PassThru
     if ($p.ExitCode -ne 0) { return $false }
   } else {
-    & /bin/sh -c "'$($script:AdbExe)' -s '$Serial' $adbArgs > '$dest'"
-    if ($LASTEXITCODE -ne 0) { return $false }
+    $env:LE_ADB = $script:AdbExe; $env:LE_SERIAL = $Serial; $env:LE_DEST = $dest
+    & /bin/sh -c "`"`$LE_ADB`" -s `"`$LE_SERIAL`" $adbArgs > `"`$LE_DEST`""
+    $rc = $LASTEXITCODE
+    Remove-Item Env:LE_ADB, Env:LE_SERIAL, Env:LE_DEST -ErrorAction SilentlyContinue
+    if ($rc -ne 0) { return $false }
   }
   return (Test-Path $dest) -and ((Get-Item $dest).Length -gt 0)
+}
+
+# Lists a tar archive; returns $null when it is not a readable archive.
+function Test-TarArchive([string]$path) {
+  $l = & tar -tf $path 2>&1 | ForEach-Object { "$_" }
+  if ($LASTEXITCODE -ne 0 -or @($l).Count -eq 0) { return $null }
+  return @($l)
 }
 
 function Pull([string]$remote, [string]$local) {
@@ -179,12 +192,14 @@ function Find-LatestFile([string]$dir, [string]$filter) {
 function Get-AppPid { return ((AdbShell "pidof $Pkg") -join ' ').Trim() }
 
 function Get-UiDump([string]$name) {
-  AdbShell "uiautomator dump /sdcard/le-e2e-window.xml" | Out-Null
+  AdbShell 'rm -f /sdcard/le-e2e-window.xml' | Out-Null
+  $o = AdbShell "uiautomator dump /sdcard/le-e2e-window.xml"
+  if (($o -join ' ') -notmatch 'dumped to') { return $null }
   $local = [IO.Path]::Combine($RunDir, "$name.xml")
-  if (Pull '/sdcard/le-e2e-window.xml' $local) {
-    AdbShell 'rm -f /sdcard/le-e2e-window.xml' | Out-Null
-    return $local
-  }
+  if (Test-Path $local) { Remove-Item $local -Force }
+  $ok = Pull '/sdcard/le-e2e-window.xml' $local
+  AdbShell 'rm -f /sdcard/le-e2e-window.xml' | Out-Null
+  if ($ok) { return $local }
   return $null
 }
 
@@ -208,7 +223,7 @@ function Stage0-Preflight {
   if ($Serial) { $lines = $lines | Where-Object { $_ -match ('^' + [regex]::Escape($Serial) + '\s') } }
   $unauth = $lines | Where-Object { $_ -match '\sunauthorized\b' }
   $ready = @($lines | Where-Object { $_ -match '\sdevice\b' -and $_ -match 'model:Pixel' })
-  if (-not $Serial -and $ready.Count -eq 0 -and $unauth) {
+  if ($ready.Count -eq 0 -and $unauth) {
     Stop-AtGate 'S0' 'Pixel connected' 'device is unauthorized: accept the USB debugging prompt on the phone'
   }
   if ($ready.Count -eq 0) { Stop-AtGate 'S0' 'Pixel connected' 'no authorized Pixel in adb devices -l' }
@@ -256,10 +271,12 @@ function Stage2-Backup {
   $paths = @($topNames) + @($fileNames)
   if ($paths.Count -eq 0) { Add-Result 'S2' 'Backup app data' 'WARN' 'app has no data folders yet'; return }
   $tarPath = [IO.Path]::Combine($RunDir, 'lattice-edge-data.tar')
-  $ok = Save-AdbBinary "exec-out run-as $Pkg tar cf - $($paths -join ' ')" $tarPath
-  $listing = @()
-  if ($ok) { $listing = & tar -tf $tarPath 2>&1 | ForEach-Object { "$_" } }
-  if (-not $ok -or $LASTEXITCODE -ne 0 -or $listing.Count -eq 0) {
+  # Each path in single quotes for the phone's shell, so names with spaces stay one argument.
+  $quoted = ($paths | ForEach-Object { "'" + ($_ -replace "'", "'\''") + "'" }) -join ' '
+  $ok = Save-AdbBinary "exec-out `"run-as $Pkg tar cf - $quoted`"" $tarPath
+  $listing = $null
+  if ($ok) { $listing = Test-TarArchive $tarPath }
+  if (-not $listing) {
     Stop-AtGate 'S2' 'Backup app data' "tar did not produce a readable archive ($tarPath)"
   }
   Set-Content -Path ($tarPath + '.list.txt') -Value $listing
@@ -267,10 +284,20 @@ function Stage2-Backup {
   Add-Result 'S2' 'Backup app data' 'PASS' "$($listing.Count) entries, $([math]::Round((Get-Item $tarPath).Length / 1MB, 1)) MB, dbs: $($script:BackupDbs -join ', ')"
   if ($BackupModels) {
     $mTar = [IO.Path]::Combine($RunDir, 'lattice-edge-models.tar')
-    $mOk = Save-AdbBinary "exec-out run-as $Pkg tar cf - files/models" $mTar
-    if ($mOk) { Add-Result 'S2m' 'Backup models' 'PASS' "$([math]::Round((Get-Item $mTar).Length / 1MB)) MB" }
-    else { Stop-AtGate 'S2m' 'Backup models' 'models tar empty or missing' }
+    $mOk = Save-AdbBinary "exec-out `"run-as $Pkg tar cf - files/models`"" $mTar
+    $mList = $null
+    if ($mOk) { $mList = Test-TarArchive $mTar }
+    if ($mList) {
+      Set-Content -Path ($mTar + '.list.txt') -Value $mList
+      Add-Result 'S2m' 'Backup models' 'PASS' "$($mList.Count) entries, $([math]::Round((Get-Item $mTar).Length / 1MB)) MB"
+    } else { Stop-AtGate 'S2m' 'Backup models' "tar did not produce a readable archive ($mTar)" }
   }
+}
+
+function Resolve-TestApk {
+  if (-not $TestApk) { return }
+  if (-not (Test-Path $TestApk)) { Stop-AtGate 'S3' 'Get APK' "-TestApk not found: '$TestApk'" }
+  $script:TestApkPath = (Resolve-Path $TestApk).Path
 }
 
 function Stage3-GetApk {
@@ -279,7 +306,7 @@ function Stage3-GetApk {
     'Apk' {
       if (-not $Apk -or -not (Test-Path $Apk)) { Stop-AtGate 'S3' 'Get APK' "-Apk path missing or not found: '$Apk'" }
       $script:AppApk = (Resolve-Path $Apk).Path
-      if ($TestApk) { $script:TestApkPath = (Resolve-Path $TestApk).Path }
+      Resolve-TestApk
       Add-Result 'S3' 'Get APK' 'PASS' $script:AppApk
     }
     'Ci' {
@@ -294,7 +321,7 @@ function Stage3-GetApk {
       if (-not $script:AppApk) { Stop-AtGate 'S3' 'Get APK' "download failed: $($o -join ' ')" }
       $script:Facts.ci_run = "$($run.databaseId) @ $($run.headSha.Substring(0, 7)) ($($run.createdAt))"
       Add-Result 'S3' 'Get APK' 'PASS' "CI run $($script:Facts.ci_run)"
-      if ($TestApk) { $script:TestApkPath = (Resolve-Path $TestApk).Path }
+      Resolve-TestApk
     }
     'Build' {
       $gw = $(if ($OnWindows) { [IO.Path]::Combine($RepoRoot, 'gradlew.bat') } else { [IO.Path]::Combine($RepoRoot, 'gradlew') })
@@ -324,6 +351,9 @@ function Stage4-Verify {
   $apksigner = Find-SdkTool 'apksigner'
   if (-not $apksigner) { Stop-AtGate 'S4' 'Signer matches BLD key' 'apksigner not found in Android SDK build-tools' }
   $certs = & $apksigner verify --print-certs $script:AppApk 2>&1 | ForEach-Object { "$_" }
+  if ($LASTEXITCODE -ne 0) {
+    Stop-AtGate 'S4' 'Signer matches BLD key' "apksigner verify failed (exit $LASTEXITCODE): $(($certs | Select-Object -First 3) -join ' ')"
+  }
   $m = $certs | Select-String -Pattern 'certificate SHA-256 digest:\s*([0-9a-fA-F]+)' | Select-Object -First 1
   if (-not $m) { Stop-AtGate 'S4' 'Signer matches BLD key' "apksigner gave no digest: $($certs -join ' ')" }
   $digest = $m.Matches[0].Groups[1].Value.ToLower()
@@ -354,12 +384,14 @@ function Stage5-Install {
   if ($script:BackupDbs) {
     $dbNow = (AdbShell "run-as $Pkg ls databases") | ForEach-Object { 'databases/' + $_.Trim() }
     $missing = @($script:BackupDbs | Where-Object { $_ -notin $dbNow })
-    if ($missing.Count -gt 0) { Add-Result 'S5d' 'Data kept after install' 'FAIL' "missing: $($missing -join ', '); restore from the backup in this run folder" }
+    if ($missing.Count -gt 0) { Stop-AtGate 'S5d' 'Data kept after install' "missing: $($missing -join ', '); restore from lattice-edge-data.tar in this run folder (docs/device-update.md step 6)" }
     else { Add-Result 'S5d' 'Data kept after install' 'PASS' ($script:BackupDbs -join ', ') }
   }
 }
 
 function Stage6-Instrumented {
+  # The only logcat clear in the run: stage 9 scans everything from stages 6 to 8.
+  Adb logcat -c | Out-Null
   if (-not $script:TestApkPath) {
     Add-Result 'S6' 'Instrumented tests (androidTest)' 'SKIP' 'no test APK (CI does not publish one; use -Source Build or -TestApk)'
     return
@@ -371,7 +403,8 @@ function Stage6-Instrumented {
   Set-Content -Path ([IO.Path]::Combine($RunDir, 'instrumented.txt')) -Value $out
   $txt = $out -join "`n"
   $ok = [regex]::Match($txt, 'OK \((\d+) tests?\)')
-  if ($ok.Success) { Add-Result 'S6' 'Instrumented tests (androidTest)' 'PASS' "$($ok.Groups[1].Value) tests" }
+  if ($ok.Success -and [int]$ok.Groups[1].Value -gt 0) { Add-Result 'S6' 'Instrumented tests (androidTest)' 'PASS' "$($ok.Groups[1].Value) tests" }
+  elseif ($ok.Success) { Add-Result 'S6' 'Instrumented tests (androidTest)' 'FAIL' 'OK (0 tests): the runner found no tests; see instrumented.txt' }
   else {
     $sum = [regex]::Match($txt, 'Tests run: (\d+),\s+Failures: (\d+)')
     $d = $(if ($sum.Success) { "run $($sum.Groups[1].Value), failed $($sum.Groups[2].Value)" } else { 'no result line' })
@@ -382,7 +415,6 @@ function Stage6-Instrumented {
 function Stage7-Launch {
   if (-not (Get-InstalledVersion)) { Add-Result 'S7' 'Launch smoke' 'FAIL' 'app not installed'; return }
   AdbShell "am force-stop $Pkg" | Out-Null
-  Adb logcat -c | Out-Null
   $o = AdbShell "am start -W -n $MainActivity"
   $txt = $o -join ' '
   $tt = [regex]::Match($txt, 'TotalTime:\s*(\d+)')
@@ -417,17 +449,20 @@ function Stage8-Keyboard {
   try {
     if (-not $isEnabled) { AdbShell "ime enable $ImeId" | Out-Null; $weEnabled = $true }
     AdbShell "ime set $ImeId" | Out-Null
-    Adb logcat -c | Out-Null
+    $crashBefore = @((Adb logcat -d -b crash) | Select-String -Pattern $CrashPkgPattern).Count
     AdbShell "am start -n $MainActivity" | Out-Null
     Start-Sleep -Seconds 3
     $dump = Get-UiDump 'ime-field-ui'
     $field = $null
     if ($dump) {
-      [xml]$x = Get-Content $dump -Raw
-      $field = $x.SelectNodes('//node[@class="android.widget.EditText"]') | Select-Object -First 1
+      try {
+        [xml]$x = Get-Content $dump -Raw
+        $field = $x.SelectNodes('//node[@class="android.widget.EditText"]') | Select-Object -First 1
+      } catch { $field = $null }
     }
     if (-not $field) { Add-Result 'S8k' 'Keyboard opens on a field (K1 auto part)' 'FAIL' 'no text field found on the app''s first screen'; return }
-    $b = [regex]::Match($field.bounds, '\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
+    $b = [regex]::Match([string]$field.bounds, '\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
+    if (-not $b.Success) { Add-Result 'S8k' 'Keyboard opens on a field (K1 auto part)' 'FAIL' "text field has no readable bounds: '$($field.bounds)'"; return }
     $cx = [int](([int]$b.Groups[1].Value + [int]$b.Groups[3].Value) / 2)
     $cy = [int](([int]$b.Groups[2].Value + [int]$b.Groups[4].Value) / 2)
     AdbShell "input tap $cx $cy" | Out-Null
@@ -437,7 +472,8 @@ function Stage8-Keyboard {
     $shown = ($im -join "`n") -match 'mInputShown=true|mIsInputViewShown=true'
     $ours = ($im -join "`n") -match [regex]::Escape("mCurMethodId=$ImeId")
     Save-Screenshot 'keyboard' | Out-Null
-    $crash = (Adb logcat -d -b crash) | Select-String -SimpleMatch $Pkg
+    $crashAfter = @((Adb logcat -d -b crash) | Select-String -Pattern $CrashPkgPattern).Count
+    $crash = $crashAfter -gt $crashBefore
     if ($shown -and $ours -and -not $crash) { Add-Result 'S8k' 'Keyboard opens on a field (K1 auto part)' 'PASS' 'keyboard.png' }
     else { Add-Result 'S8k' 'Keyboard opens on a field (K1 auto part)' 'FAIL' "shown=$shown ours=$ours crash=$([bool]$crash); see keyboard.png, input_method.txt" }
   } finally {
@@ -456,7 +492,10 @@ function Stage9-Logs {
   $hits += Select-String -Path $main, $crash -Pattern 'FATAL EXCEPTION' -Context 0, 3 |
     Where-Object { ($_.Context.PostContext -join ' ') -match [regex]::Escape($Pkg) }
   $hits += Select-String -Path $main, $crash -Pattern "ANR in $([regex]::Escape($Pkg))"
-  $hits += Select-String -Path $main, $crash -Pattern 'Fatal signal \d+' | Where-Object { $_.Line -match [regex]::Escape($Pkg) }
+  # libc names the process by its kernel comm, which keeps only the last 15 characters
+  # ("ev.lattice.edge"), so match that suffix. debuggerd's tombstone header has the full name.
+  $hits += Select-String -Path $main, $crash -Pattern 'Fatal signal \d+' | Where-Object { $_.Line -match $CrashPkgPattern }
+  $hits += Select-String -Path $main, $crash -Pattern ">>> $([regex]::Escape($Pkg)) <<<"
   if ($hits.Count -gt 0) {
     Set-Content -Path ([IO.Path]::Combine($RunDir, 'crash-lines.txt')) -Value ($hits | ForEach-Object { $_.ToString() })
     Add-Result 'S9' 'No crash/ANR in logcat' 'FAIL' "$($hits.Count) hit(s); see crash-lines.txt"
@@ -517,9 +556,11 @@ function Write-Report {
   foreach ($r in $script:Results) { $md.Add("| $($r.id) | $($r.name) | $($r.status) | $(($r.detail -replace '\|', '/') -replace "`r?`n", ' ') |") }
   $md.Add('')
   $md.Add('For each FAIL: open one GitHub issue with what was done, what was seen, what was expected, and the files from this folder (docs/device-update.md step 8).')
-  Set-Content -Path ([IO.Path]::Combine($RunDir, 'report.md')) -Value $md -Encoding UTF8
-  ([pscustomobject]@{ facts = $script:Facts; results = $script:Results }) | ConvertTo-Json -Depth 5 |
-    Set-Content -Path ([IO.Path]::Combine($RunDir, 'results.json')) -Encoding UTF8
+  # UTF-8 without BOM (Set-Content -Encoding UTF8 adds one in Windows PowerShell 5.1).
+  $utf8 = New-Object System.Text.UTF8Encoding($false)
+  [IO.File]::WriteAllText([IO.Path]::Combine($RunDir, 'report.md'), ($md -join "`n") + "`n", $utf8)
+  $json = ([pscustomobject]@{ facts = $script:Facts; results = $script:Results }) | ConvertTo-Json -Depth 5
+  [IO.File]::WriteAllText([IO.Path]::Combine($RunDir, 'results.json'), $json, $utf8)
   Write-Host ''
   Write-Host "Verdict: $verdict ($pass passed, $fail failed). Report: $([IO.Path]::Combine($RunDir, 'report.md'))" -ForegroundColor $(if ($verdict -eq 'PASS') { 'Green' } else { 'Red' })
 }
