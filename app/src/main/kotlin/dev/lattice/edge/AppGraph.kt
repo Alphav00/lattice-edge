@@ -26,6 +26,7 @@ import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
+import dev.lattice.edge.tts.SpeechController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -143,6 +144,15 @@ class AppGraph(app: Application) {
 
     val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, debugLog, gemmaOnCpuFallback = { gemma.onCpuFallback })
     val importer = ModelImporter(app, gemma, gguf, settings, appScope)
+
+    /** The one text-to-speech owner (#112), shared by Chat and the overlay. */
+    val speech = SpeechController(app, settings, network, appScope, turnRunning = { chat.streaming.value != null })
+
+    init {
+        // A new turn (app, notification or overlay) stops any reply still being read aloud.
+        chat.streaming.map { it != null }.distinctUntilChanged().filter { it }
+            .onEach { speech.stopAll() }.launchIn(appScope)
+    }
 
     suspend fun owuiConfig(): OwuiConfig {
         val s = settings.snapshot()

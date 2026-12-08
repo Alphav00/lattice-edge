@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Slider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -68,8 +72,12 @@ import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.tts.TtsPrefs
+import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.tts.TtsVoice
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.roundToInt
 
 /** Gemma model file download, flattened from WorkInfo for the UI. */
 data class DownloadUi(val running: Boolean, val fraction: Float?, val text: String, val failed: Boolean = false)
@@ -97,6 +105,10 @@ data class SettingsUi(
     val litertlmFile: String? = null,
     /** All .litertlm files in models/, by name, for the picker. */
     val litertlmFiles: List<String> = emptyList(),
+    /** Offline voices of the on-device engine, for the Voice card's picker (#112). */
+    val voices: List<TtsVoice> = emptyList(),
+    /** Voice providers that can speak now; the others are shown as coming. */
+    val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
 )
 
 /** Actions from the settings screen. Secret values are passed once and never read back. */
@@ -126,6 +138,11 @@ class SettingsActions(
     val onLoadGguf: () -> Unit = {},
     val onDeleteGguf: () -> Unit = {},
     val onGenDefaults: (GenerationOptions) -> Unit = {},
+    val onTtsProvider: (TtsProvider) -> Unit = {},
+    val onTtsAutoSpeak: (Boolean) -> Unit = {},
+    val onTtsRate: (Float) -> Unit = {},
+    val onTtsVoice: (String) -> Unit = {},
+    val onTtsTest: () -> Unit = {},
 )
 
 @Composable
@@ -149,6 +166,7 @@ fun SettingsScreen(graph: AppGraph) {
     var ggufFileMb by remember { mutableStateOf<Long?>(null) }
     var nanoStatus by remember { mutableStateOf("checking") }
     var batteryExempt by remember { mutableStateOf(false) }
+    var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.import(it) }
@@ -170,9 +188,10 @@ fun SettingsScreen(graph: AppGraph) {
         nanoStatus = graph.nano.status().name
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
+    LaunchedEffect(Unit) { voices = graph.speech.system.voices() }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -229,6 +248,12 @@ fun SettingsScreen(graph: AppGraph) {
             onFallbackPin = { v -> scope.launch { graph.settings.setFallbackPin(v) } },
             onFallbackWait = { v -> scope.launch { graph.settings.setFallbackWaitSeconds(v) } },
             onGenDefaults = { v -> scope.launch { graph.settings.setGenDefaults(v) } },
+            onTtsProvider = { v -> scope.launch { graph.settings.setTtsProvider(v) } },
+            onTtsAutoSpeak = { v -> scope.launch { graph.settings.setTtsAutoSpeak(v) } },
+            onTtsRate = { v -> scope.launch { graph.settings.setTtsRate(v) } },
+            onTtsVoice = { v -> scope.launch { graph.settings.setTtsVoice(v) } },
+            // Save first is not needed: the controller follows the settings flow as soon as it changes.
+            onTtsTest = { graph.speech.test() },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
@@ -285,6 +310,9 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
         GroupLabel("Generation")
         Column(Modifier.padding(horizontal = 16.dp)) { GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults) }
+
+        GroupLabel("Voice")
+        Column(Modifier.padding(horizontal = 16.dp)) { VoiceCard(ui, actions) }
 
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
@@ -663,6 +691,80 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
                 PillButton("Delete model", actions.onDeleteGguf)
             }
         }
+    }
+}
+
+/**
+ * Read-aloud settings (#112). The provider row already lists Chatterbox; its server fields (#114)
+ * go under it once that client lands. Until then only the on-device voice can be picked.
+ */
+@Composable
+private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    val s = ui.settings
+    Panel {
+        Text("Provider", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Spacer(Modifier.height(8.dp))
+        PillSegments(
+            TtsProvider.entries, s.ttsProvider,
+            { if (it in ui.ttsProviders) it.label else "${it.label} (soon)" },
+            { if (it in ui.ttsProviders) actions.onTtsProvider(it) },
+            Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "The on-device voice keeps text on the phone. Remote voices are never used in private mode or offline.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        ToggleRow(
+            "Read replies aloud", "Speak each finished reply in Chat and the overlay. Off by default.",
+            s.ttsAutoSpeak, actions.onTtsAutoSpeak,
+        )
+        SpeechRateRow(s.ttsRate, actions.onTtsRate)
+        Spacer(Modifier.height(8.dp))
+        Text("Voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            var open by remember { mutableStateOf(false) }
+            val current = ui.voices.firstOrNull { it.name == s.ttsVoice }?.label
+                ?: if (s.ttsVoice.isBlank()) "Default voice" else s.ttsVoice
+            Box(Modifier.weight(1f)) {
+                PillButton(current, { open = true }, Modifier.fillMaxWidth())
+                DropdownMenu(open, { open = false }) {
+                    DropdownMenuItem({ Text("Default voice") }, { open = false; actions.onTtsVoice("") })
+                    ui.voices.forEach { v ->
+                        DropdownMenuItem({ Text(v.label) }, { open = false; actions.onTtsVoice(v.name) })
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            PillButton("Test", actions.onTtsTest)
+        }
+        if (ui.voices.isEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "No offline voices found. Install one in Android Settings > Text-to-speech.",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Speech rate slider, 0.5x to 2x in 0.1 steps; saved when the drag ends. */
+@Composable
+private fun SpeechRateRow(rate: Float, onRate: (Float) -> Unit) {
+    var value by remember(rate) { mutableStateOf(rate) }
+    val shown = (value * 10).roundToInt() / 10f
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text("Speech rate: ${shown}x", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Slider(
+            value = value,
+            onValueChange = { value = it },
+            onValueChangeFinished = { val r = (value * 10).roundToInt() / 10f; if (r != rate) onRate(r) },
+            valueRange = TtsPrefs.MIN_RATE..TtsPrefs.MAX_RATE,
+            steps = 14,
+        )
     }
 }
 
