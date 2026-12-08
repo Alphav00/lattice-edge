@@ -23,23 +23,29 @@ class DrawerMetricsTest {
         assertTrue(DrawerMetrics.MACRO_DRAWER > DrawerMetrics.LEGACY_MAX)
     }
 
-    @Test fun tall_screen_gets_the_full_cap() {
-        // 2424 px at 1080 px / 412 dp is about 924 dp.
+    @Test fun phone_portrait_heights_get_the_full_cap() {
         assertEquals(376, DrawerMetrics.maxHeightDp(924))
+        assertEquals(376, DrawerMetrics.maxHeightDp(900))
+        assertEquals(376, DrawerMetrics.maxHeightDp(880))
         assertEquals(376, DrawerMetrics.maxHeightDp(2000))
     }
 
-    @Test fun shorter_screens_shrink_the_cap_but_never_below_the_old_one() {
-        assertEquals(327, DrawerMetrics.maxHeightDp(850)) // 850 * 75 / 100 = 637, minus 310
-        assertEquals(300, DrawerMetrics.maxHeightDp(800))
-        assertEquals(300, DrawerMetrics.maxHeightDp(412))
-        assertEquals(300, DrawerMetrics.maxHeightDp(0))
+    @Test fun shorter_screens_keep_the_keyboard_within_eighty_percent() {
+        assertEquals(330, DrawerMetrics.maxHeightDp(800)) // 800 * 80 / 100 = 640, minus 310
+        assertEquals(329, DrawerMetrics.maxHeightDp(799))
     }
 
-    @Test fun keyboard_with_drawer_open_stays_under_the_screen_share_on_the_reference_screen() {
-        val screen = 924
-        val total = DrawerMetrics.KEYBOARD_CHROME + DrawerMetrics.maxHeightDp(screen)
-        assertEquals(686, total)
-        assertTrue(total * 100 <= screen * DrawerMetrics.MAX_SCREEN_PERCENT)
+    @Test fun floor_is_half_the_height_up_to_the_old_cap() {
+        assertEquals(195, DrawerMetrics.maxHeightDp(390))
+        assertEquals(300, DrawerMetrics.maxHeightDp(600))
+        assertEquals(0, DrawerMetrics.maxHeightDp(0))
+    }
+
+    @Test fun keyboard_with_drawer_open_fits_eighty_percent_from_880_dp() {
+        for (screen in listOf(880, 900, 924)) {
+            val total = DrawerMetrics.KEYBOARD_CHROME + DrawerMetrics.maxHeightDp(screen)
+            assertEquals(686, total)
+            assertTrue(total * 100 <= screen * DrawerMetrics.MAX_SCREEN_PERCENT)
+        }
     }
 }

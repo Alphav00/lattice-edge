@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.Macro
@@ -40,7 +41,7 @@ import dev.lattice.edge.ui.theme.LocalExtendedColors
  * ripple and pressed feedback, active border and container, and a composition-order badge when
  * several macros are active. Tap toggles; the caller owns the state and the tile height.
  * The badge is a square in the tile's row, to the right of the text, so it never covers the text.
- * [compact] renders one `code label` line instead of the two lines; both forms keep the badge in the row.
+ * Horus themes draw the badge as a filled square; the other themes draw a bare digit.
  */
 @Composable
 fun MacroButton(
@@ -48,7 +49,6 @@ fun MacroButton(
     active: Set<Macro>,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     val style = LocalControlStyle.current
@@ -86,51 +86,52 @@ fun MacroButton(
                 onValueChange = { onToggle() },
             )
             .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(horizontal = 8.dp, vertical = if (compact) 8.dp else 2.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (compact) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
-                "$code $label",
+                code,
+                style = CodeStyle,
+                color = if (on) ext.onTileOn else ext.tileCode,
+                fontSize = 12.sp,
+                lineHeight = if (style.outlined) 16.sp else TextUnit.Unspecified,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Text(
+                label,
                 color = if (on) ext.onTileOn else cs.onSurface,
                 fontSize = 11.sp,
+                lineHeight = if (style.outlined) 14.sp else TextUnit.Unspecified,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
-        } else {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Text(
-                    code,
-                    style = CodeStyle,
-                    color = if (on) ext.onTileOn else ext.tileCode,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-                Text(
-                    label,
-                    color = if (on) ext.onTileOn else cs.onSurface,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
         if (showOrder) {
-            Box(
-                Modifier.padding(start = 4.dp).defaultMinSize(16.dp, 16.dp).background(ext.tileBadge),
-                contentAlignment = Alignment.Center,
-            ) {
+            if (style.outlined) {
+                Box(
+                    Modifier.padding(start = 4.dp).defaultMinSize(16.dp, 16.dp).background(ext.tileBadge),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "$position",
+                        style = CodeStyle,
+                        color = ext.onTileBadge,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            } else {
+                // Same digit as before the badge moved into the row: bare, 10sp, tile text colour.
                 Text(
                     "$position",
-                    style = CodeStyle,
-                    color = ext.onTileBadge,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    color = ext.onTileOn,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
                     fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 4.dp),
                 )
             }
         }

@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.DrawerMetrics
@@ -198,7 +199,7 @@ fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
         label,
         color = if (on) cs.onPrimary else cs.onSurface,
         fontSize = 13.sp,
-        lineHeight = DrawerMetrics.PILL_LINE.sp,
+        lineHeight = if (style.outlined) DrawerMetrics.PILL_LINE.sp else TextUnit.Unspecified,
         modifier = Modifier.padding(DrawerMetrics.PILL_MARGIN.dp).clip(style.pill)
             .background(if (on) cs.primary else cs.surfaceContainer)
             .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
@@ -213,7 +214,7 @@ fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier:
     val style = LocalControlStyle.current
     Box(
         modifier.heightIn(min = DrawerMetrics.BUTTON.dp).clip(style.pill)
-            .background(if (primary) cs.primary else cs.surface)
+            .background(if (primary) cs.primary else if (style.outlined) cs.surface else cs.surfaceContainer)
             .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
             .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,

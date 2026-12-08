@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,6 +54,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.LocalControlStyle
 import dev.lattice.edge.ui.theme.LocalExtendedColors
 import kotlinx.coroutines.flow.Flow
 
@@ -142,15 +144,23 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = DrawerMetrics.CONTENT_VPAD.dp),
         verticalArrangement = Arrangement.spacedBy(DrawerMetrics.GAP.dp),
     ) {
-        Column(Modifier.fillMaxWidth().background(cs.surface).border(1.dp, cs.outline).padding(8.dp)) {
+        // One height for every theme (84 dp, was 70 + 14). Horus: ink border, surface fill, mono 12sp.
+        // Other themes keep the old fill, no border and 11sp body text.
+        val horus = LocalControlStyle.current.outlined
+        val boxBase = Modifier.fillMaxWidth()
+        Column((if (horus) boxBase.background(cs.surface).border(1.dp, cs.outline) else boxBase.background(cs.surfaceContainer)).padding(8.dp)) {
             Text(
-                preview, color = cs.onSurface, style = CodeStyle, fontSize = 12.sp, lineHeight = 16.sp,
+                preview, color = cs.onSurface,
+                style = if (horus) CodeStyle else LocalTextStyle.current,
+                fontSize = if (horus) 12.sp else 11.sp, lineHeight = 16.sp,
                 modifier = Modifier.fillMaxWidth().height(48.dp).verticalScroll(rememberScrollState()),
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "~${Router.estimateTokens(listOf(ChatMsg(Role.SYSTEM, preview)))} tokens · ${sha256(preview).take(12)}",
-                color = cs.onSurfaceVariant, style = CodeStyle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
+                color = cs.onSurfaceVariant,
+                style = if (horus) CodeStyle else LocalTextStyle.current,
+                fontSize = if (horus) 12.sp else 11.sp, lineHeight = 16.sp, maxLines = 1,
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(DrawerMetrics.TILE_GAP.dp)) {

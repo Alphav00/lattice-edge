@@ -4,7 +4,7 @@ package dev.lattice.edge.ime
  * Layout arithmetic of the keyboard drawer, in dp at font scale 1.0 (sp equal to dp). The views in
  * `ime/views` in the app module use these numbers for their paddings and line heights, so the cap that
  * [MACRO_DRAWER] gives is the height of the whole Macros tab, tab row and footer row included,
- * when there are no custom macros. With custom macros or a larger font scale the tab scrolls.
+ * when there are no custom macros, in the Horus themes; the other themes use natural line heights and are never taller. With custom macros or a larger font scale the tab scrolls.
  */
 object DrawerMetrics {
     // Tab pill: outer margin 2, text line 18, vertical padding 6.
@@ -48,10 +48,22 @@ object DrawerMetrics {
      */
     const val KEYBOARD_CHROME = 18 + (PILL + 2 * 4) + (4 * 48 + 4 * 4 + 2 + PILL) + 6
 
-    /** Largest share of the screen height the keyboard with its drawer should take. */
-    const val MAX_SCREEN_PERCENT = 75
+    /** Largest share of the reported screen height the whole keyboard should take on short screens. */
+    const val MAX_SCREEN_PERCENT = 80
 
-    /** Drawer cap for a screen [screenHeightDp] tall: [MACRO_DRAWER], less on short screens, never under [LEGACY_MAX]. */
-    fun maxHeightDp(screenHeightDp: Int): Int =
-        minOf(MACRO_DRAWER, screenHeightDp * MAX_SCREEN_PERCENT / 100 - KEYBOARD_CHROME).coerceAtLeast(LEGACY_MAX)
+    /** From this reported height on (phone portrait) the drawer always gets the full [MACRO_DRAWER]. */
+    const val FULL_CAP_FROM_DP = 880
+
+    /**
+     * Drawer cap for a reported screen height of [screenHeightDp] (the IME's configuration excludes
+     * system bars, so a tall phone reports a little under its real height). At [FULL_CAP_FROM_DP] or
+     * more: [MACRO_DRAWER]. Shorter: the largest value that keeps the keyboard within
+     * [MAX_SCREEN_PERCENT] of the height, but not under min([LEGACY_MAX], half the height), so the
+     * handle stays on screen in landscape.
+     */
+    fun maxHeightDp(screenHeightDp: Int): Int {
+        if (screenHeightDp >= FULL_CAP_FROM_DP) return MACRO_DRAWER
+        val floor = minOf(LEGACY_MAX, screenHeightDp / 2)
+        return minOf(MACRO_DRAWER, screenHeightDp * MAX_SCREEN_PERCENT / 100 - KEYBOARD_CHROME).coerceAtLeast(floor)
+    }
 }
