@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,14 +36,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.overlay.AvatarAtlasStore
+import dev.lattice.edge.overlay.AvatarOverlay
+import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.ui.components.EngineSigil
@@ -60,9 +66,11 @@ import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.Halo
 import dev.lattice.edge.ui.theme.bevel
-import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun StatusScreen(graph: AppGraph) {
@@ -85,6 +93,34 @@ fun StatusScreen(graph: AppGraph) {
     }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    // "Val everywhere" avatar overlay.
+    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
+    val atlasStore = remember { AvatarAtlasStore(ctx) }
+    var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
+    var hasAtlas by remember { mutableStateOf(atlasStore.hasAtlas) }
+    var atlasNote by remember { mutableStateOf<String?>(null) }
+    var phoneGranted by remember { mutableStateOf(ScreenGuard.phoneStateGranted(ctx)) }
+    var guardOn by remember { mutableStateOf(ScreenGuard.accessibilityOn(ctx)) }
+    val phonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        phoneGranted = ok
+        AssistantService.refreshOverlay(ctx)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        // Back from a system settings screen: pick up new grants.
+        canOverlay = Settings.canDrawOverlays(ctx)
+        phoneGranted = ScreenGuard.phoneStateGranted(ctx)
+        guardOn = ScreenGuard.accessibilityOn(ctx)
+        AssistantService.refreshOverlay(ctx)
+    }
+    val atlasPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val err = withContext(Dispatchers.IO) { atlasStore.import(uri) }
+            hasAtlas = atlasStore.hasAtlas
+            atlasNote = err ?: "Sprite atlas imported."
+            AssistantService.refreshOverlay(ctx)
+        }
+    }
 
     LaunchedEffect(refresh) {
         engines = mapOf(
@@ -121,7 +157,109 @@ fun StatusScreen(graph: AppGraph) {
             }
         },
         onRefresh = { graph.owui.invalidateHealth(); refresh++ },
+        avatar = settings?.let { s ->
+            AvatarOverlayUi(
+                on = s.avatarOverlay,
+                granted = canOverlay,
+                serviceRunning = running,
+                hasAtlas = hasAtlas,
+                note = atlasNote,
+                phoneGranted = phoneGranted,
+                guardOn = guardOn,
+                onToggle = { on ->
+                    // The Hide/Show Val notification needs this on Android 13+; ask once, with the toggle.
+                    if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    // Save first, then start the service or the grant screen, in that order.
+                    scope.launch {
+                        graph.settings.setAvatarOverlay(on)
+                        if (on && !running) {
+                            graph.settings.setServiceEnabled(true)
+                            runCatching { AssistantService.start(ctx) }
+                        }
+                        if (on && !canOverlay) runCatching { ctx.startActivity(AvatarOverlay.permissionIntent(ctx)) }
+                    }
+                },
+                onPhone = { phonePermission.launch(Manifest.permission.READ_PHONE_STATE) },
+                onGuard = { runCatching { ctx.startActivity(AvatarOverlay.accessibilityIntent()) } },
+                onGrant = { runCatching { ctx.startActivity(AvatarOverlay.permissionIntent(ctx)) } },
+                onImport = { atlasPicker.launch(arrayOf("image/png")) },
+                onReset = {
+                    atlasStore.clear(); hasAtlas = false; atlasNote = "Back to the built-in avatar."
+                    AssistantService.refreshOverlay(ctx)
+                },
+            )
+        },
     )
+}
+
+/** State and actions of the "Val everywhere" panel; null hides the panel (snapshot tests). */
+data class AvatarOverlayUi(
+    val on: Boolean,
+    val granted: Boolean,
+    val serviceRunning: Boolean,
+    val hasAtlas: Boolean,
+    val note: String?,
+    val phoneGranted: Boolean,
+    val guardOn: Boolean,
+    val onToggle: (Boolean) -> Unit,
+    val onPhone: () -> Unit,
+    val onGuard: () -> Unit,
+    val onGrant: () -> Unit,
+    val onImport: () -> Unit,
+    val onReset: () -> Unit,
+)
+
+@Composable
+private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
+    val ready = ui.on && ui.granted && ui.serviceRunning
+    Panel(accent = if (ready) Halo.EMERALD else Halo.AMBER) {
+        ToggleRow(
+            "Val everywhere",
+            when {
+                !ui.on -> "Off. Val stays out of other apps."
+                !ui.granted -> "Needs \"Display over other apps\". Tap Grant."
+                !ui.serviceRunning -> "Turn on the always-on assistant to show Val."
+                else -> "On. Tap Val to ask, drag to move, long-press to open the app."
+            },
+            ui.on, ui.onToggle,
+        )
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!ui.granted) PillButton("Grant", ui.onGrant, filled = true)
+            PillButton(if (ui.hasAtlas) "Replace sprite" else "Import sprite", ui.onImport)
+            if (ui.hasAtlas) PillButton("Use built-in", ui.onReset)
+        }
+        Text(
+            ui.note ?: "Sprite: a 1152 x 2304 PNG, eight rows of 192 x 288 frames (idle, talk, wave, tuning, done, error, standby, thinking).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        if (ui.on) {
+            GuardRow(
+                "Hide during calls",
+                if (ui.phoneGranted) "On. Uses phone state." else "Works for most calls without it. Allow phone state to catch every call.",
+                if (ui.phoneGranted) null else "Allow" to ui.onPhone,
+            )
+            GuardRow(
+                "Hide on password fields and full-screen video",
+                if (ui.guardOn) "On (Val screen guard)." else "Turn on \"Val screen guard\" in Accessibility. It only checks for password fields and full-screen apps. If Android greys it out: App info > ⋮ > Allow restricted settings.",
+                if (ui.guardOn) null else "Open" to ui.onGuard,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuardRow(title: String, detail: String, action: Pair<String, () -> Unit>?) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (action != null) PillButton(action.first, action.second)
+    }
 }
 
 /** Stateless status screen. [engines] missing a key = still checking. */
@@ -139,6 +277,7 @@ fun StatusContent(
     debugEvents: List<DebugEvent> = emptyList(),
     onCopyDebug: () -> Unit = {},
     onClearDebug: () -> Unit = {},
+    avatar: AvatarOverlayUi? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -153,6 +292,10 @@ fun StatusContent(
                     if (running) "Running. Reply from the notification." else "Standby. Turn on to keep Gemma warm.",
                     running, onService,
                 )
+            }
+            if (avatar != null) {
+                Spacer(Modifier.height(10.dp))
+                AvatarOverlayPanel(avatar)
             }
         }
 

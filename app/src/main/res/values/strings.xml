@@ -3,4 +3,6 @@
     <string name="app_name">Lattice Edge</string>
     <string name="tile_label">Lattice Edge</string>
     <string name="widget_description">Assistant status and an Ask button</string>
+    <string name="guard_label">Val screen guard</string>
+    <string name="guard_description">Hides Val while a password field has focus or an app is full screen. It reads no text, stores nothing and sends nothing.</string>
 </resources>

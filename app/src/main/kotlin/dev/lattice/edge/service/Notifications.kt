@@ -42,7 +42,7 @@ object Notifications {
         )
 
     /** The persistent assistant notification with an inline reply box. */
-    fun assistant(ctx: Context, text: String): Notification {
+    fun assistant(ctx: Context, text: String, valShown: Boolean? = null): Notification {
         val remoteInput = RemoteInput.Builder(KEY_REPLY).setLabel("Ask Lattice Edge").build()
         // RemoteInput needs a MUTABLE PendingIntent; the intent is explicit, as Android 14+ requires.
         val replyPi = PendingIntent.getService(
@@ -68,6 +68,17 @@ object Notifications {
             .setOnlyAlertOnce(true)
             .setContentIntent(openApp(ctx))
             .addAction(reply)
+            .apply {
+                // Kill switch for the overlay, right in the shade: Hide Val / Show Val.
+                if (valShown != null) {
+                    val togglePi = PendingIntent.getService(
+                        ctx, 3,
+                        Intent(ctx, AssistantService::class.java).setAction(AssistantService.ACTION_TOGGLE_VAL),
+                        PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    addAction(R.drawable.ic_stat_edge, if (valShown) "Hide Val" else "Show Val", togglePi)
+                }
+            }
             .addAction(R.drawable.ic_stat_edge, "Stop", stopPi)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
