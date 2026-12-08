@@ -47,7 +47,7 @@ You can load the model either way:
 - **Download:** paste the https link to the Gemma 4 E2B `.litertlm` file (linked from the [LiteRT-LM overview](https://developers.google.com/edge/litert-lm/overview)) and tap **Download**. The download runs in WorkManager with progress and resumes after interruptions.
 - **Import:** if the file is gated (for example, Hugging Face needs you to sign in), download it in a browser and tap **Import file**.
 
-Then pick a backend: **GPU** (default), **CPU**, or **NPU**.
+Then pick a backend: **GPU** (default) or **NPU** (gets a longer first-reply wait, 60 s). CPU is no longer offered; a stored CPU setting reads as GPU.
 
 ### 5. Gemini Nano
 

@@ -37,7 +37,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
-import dev.lattice.edge.data.Backend as BackendChoice
 
 /**
  * Gemma 4 E2B on LiteRT-LM. The .litertlm file is downloaded/imported at runtime into
@@ -57,7 +56,7 @@ class GemmaEngine(
         val cacheDir: String,
         val nativeLibraryDir: String,
         /** Read each time the engine (re)loads, so a backend change in Settings takes effect. */
-        val backend: suspend () -> BackendChoice,
+        val backend: suspend () -> GemmaBackend,
     )
 
     override val id: EngineId = EngineId.GEMMA
@@ -78,9 +77,17 @@ class GemmaEngine(
     private val convLock = Mutex()
     private val lock = Mutex()
     private var engine: Engine? = null
-    private var engineBackend: BackendChoice? = null
-    private var requestedBackend: BackendChoice? = null
-    private var fallbackReason: String? = null
+    /** Backend the loaded engine runs on; null when it is on the internal CPU safety fallback. */
+    private var engineBackend: GemmaBackend? = null
+    private var requestedBackend: GemmaBackend? = null
+    @Volatile private var fallbackReason: String? = null
+
+    /**
+     * True while the loaded engine runs on the internal CPU safety fallback (GPU or NPU failed to
+     * initialise). A plain volatile read: no lock, so the Router's decide step never blocks on it.
+     * False before the first load and after a reload; the wait for such a run is set by [dev.lattice.edge.router.FallbackWaits].
+     */
+    val onCpuFallback: Boolean get() = fallbackReason != null
 
     private val _state = MutableStateFlow("Not loaded")
     val state: StateFlow<String> = _state.asStateFlow()
@@ -141,18 +148,19 @@ class GemmaEngine(
         _state.value = "Loading on $wanted..."
         val result = withContext(Dispatchers.Default) {
             try {
-                Triple(initEngine(wanted), wanted, null as String?)
+                Triple(initEngine(backendFor(wanted)), wanted, null as String?)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                if (wanted == BackendChoice.CPU) throw t
+                // CPU is no longer a user choice (#68), but a GPU/NPU init failure is still recoverable:
+                // load on CPU rather than turn it into a hard error, so the Router's fallback is not needed.
                 val reason = friendlyError(t, wanted)
                 _state.value = "Loading on CPU ($wanted failed: $reason)..."
                 try {
-                    Triple(initEngine(BackendChoice.CPU), BackendChoice.CPU, reason)
+                    Triple(initEngine(Backend.CPU()), null, reason)
                 } catch (cpuErr: Throwable) {
                     if (cpuErr is CancellationException) throw cpuErr
                     throw IllegalStateException(
-                        "Gemma failed on $wanted ($reason) and CPU fallback (${friendlyError(cpuErr, BackendChoice.CPU)})",
+                        "Gemma failed on $wanted ($reason) and CPU fallback (${friendlyError(cpuErr, null)})",
                         cpuErr,
                     )
                 }
@@ -171,11 +179,11 @@ class GemmaEngine(
         return loaded
     }
 
-    private fun initEngine(choice: BackendChoice): Engine {
+    private fun initEngine(backend: Backend): Engine {
         val candidate = Engine(
             EngineConfig(
                 modelPath = modelFile.absolutePath,
-                backend = backendFor(choice),
+                backend = backend,
                 // Caps input + output tokens so the KV cache cannot grow past what the phone can hold (#33).
                 maxNumTokens = MAX_NUM_TOKENS,
                 cacheDir = runtime.cacheDir,
@@ -190,10 +198,9 @@ class GemmaEngine(
         }
     }
 
-    private fun backendFor(b: BackendChoice): Backend = when (b) {
-        BackendChoice.CPU -> Backend.CPU()
-        BackendChoice.GPU -> Backend.GPU()
-        BackendChoice.NPU -> Backend.NPU(nativeLibraryDir = runtime.nativeLibraryDir)
+    private fun backendFor(b: GemmaBackend): Backend = when (b) {
+        GemmaBackend.GPU -> Backend.GPU()
+        GemmaBackend.NPU -> Backend.NPU(nativeLibraryDir = runtime.nativeLibraryDir)
     }
 
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = channelFlow {
@@ -252,7 +259,7 @@ class GemmaEngine(
         send(ChatEvent.Done)
     }.catch { e ->
         if (e is CancellationException) throw e
-        emit(ChatEvent.Error("Gemma: ${friendlyError(e, engineBackend)}", e))
+        emit(ChatEvent.Error("Gemma: ${friendlyError(e, requestedBackend ?: runCatching { runtime.backend() }.getOrNull())}", e))
     }.flowOn(Dispatchers.Default)
 
     /** A SYSTEM message replaces the identity line; the tool rule stays whenever tools are offered. */
@@ -323,7 +330,7 @@ class GemmaEngine(
             return null
         }
 
-        fun friendlyError(t: Throwable, backend: BackendChoice?): String {
+        fun friendlyError(t: Throwable, backend: GemmaBackend?): String {
             val raw = generateSequence(t) { it.cause }
                 .mapNotNull { it.message?.takeIf(String::isNotBlank) ?: it.javaClass.simpleName }
                 .joinToString(" | ")
@@ -332,11 +339,11 @@ class GemmaEngine(
                 t is OutOfMemoryError || "bad_alloc" in lower || "cannot allocate memory" in lower || "out of memory" in lower || "enomem" in lower ->
                     "Not enough memory to load model"
                 "opencl" in lower || "cl_device" in lower || "cl_out_of" in lower || "libopencl" in lower ||
-                    (backend == BackendChoice.GPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "gpu" in lower)) ->
+                    (backend == GemmaBackend.GPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "gpu" in lower)) ->
                     "GPU/OpenCL is unavailable or unsupported on this device"
                 "npu" in lower || "htp" in lower || "qnn" in lower || "hexagon" in lower || "neuron" in lower ||
                     "literttops" in lower || "plugin" in lower ||
-                    (backend == BackendChoice.NPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "delegate" in lower)) ->
+                    (backend == GemmaBackend.NPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "delegate" in lower)) ->
                     "NPU plugin or driver is unavailable on this device"
                 t is UnsatisfiedLinkError || "dlopen failed" in lower || "unsatisfiedlinkerror" in lower ->
                     "Native runtime library failed to load on this device"
