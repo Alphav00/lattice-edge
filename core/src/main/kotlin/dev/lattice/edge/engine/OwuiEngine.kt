@@ -5,6 +5,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.net.CfAccess
 import dev.lattice.edge.tools.ToolExecutionContext
 import dev.lattice.edge.tools.ToolRunner
 import dev.lattice.edge.tools.toOpenAiTool
@@ -35,7 +36,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
 
 /** Everything needed to reach Open WebUI through Cloudflare Access. Never log instances. */
 class OwuiConfig(
@@ -353,33 +353,26 @@ class OwuiEngine(
     }
 
     private fun request(cfg: OwuiConfig, path: String): Request.Builder =
-        Request.Builder()
-            .url(cfg.baseUrl.trimEnd('/') + path)
-            .header(HEADER_CF_ID, cfg.cfClientId)
-            .header(HEADER_CF_SECRET, cfg.cfClientSecret)
+        CfAccess.applyHeaders(Request.Builder().url(cfg.baseUrl.trimEnd('/') + path), cfg.cfClientId, cfg.cfClientSecret)
             .header("Authorization", "Bearer ${cfg.apiKey}")
 
-    /**
-     * Cloudflare Access answers a request it does not accept with a 302 to its login host
-     * (or, behind some proxies, a 200 HTML login page) instead of JSON.
-     */
-    private fun isAccessRejection(r: okhttp3.Response): Boolean =
-        r.isRedirect || r.header("Content-Type").orEmpty().startsWith("text/html")
+    /** See [CfAccess.isAccessRejection]. */
+    private fun isAccessRejection(r: okhttp3.Response): Boolean = CfAccess.isAccessRejection(r)
 
     private class ToolCallAcc(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
 
     companion object {
-        const val HEADER_CF_ID = "CF-Access-Client-Id"
-        const val HEADER_CF_SECRET = "CF-Access-Client-Secret"
+        const val HEADER_CF_ID = CfAccess.HEADER_CF_ID
+        const val HEADER_CF_SECRET = CfAccess.HEADER_CF_SECRET
         const val MAX_TOOL_ROUNDS = 4
         const val ACCESS_REJECTED = "Access rejected: check service token"
         private val JSON_TYPE = "application/json".toMediaType()
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .followRedirects(false) // a redirect means Access wants an interactive login
-            .build()
+        /** 10 s connect, 120 s read, redirects not followed (see [CfAccess.noRedirectClientBuilder]). */
+        fun defaultClient(): OkHttpClient = CfAccess.noRedirectClientBuilder(
+            connectTimeoutMs = 10_000,
+            readTimeoutMs = 120_000,
+        ).build()
     }
 }
 
