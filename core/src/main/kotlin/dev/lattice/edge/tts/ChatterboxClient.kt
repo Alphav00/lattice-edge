@@ -24,6 +24,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Everything needed to reach a self-hosted Chatterbox TTS server (OpenAI-style
@@ -117,9 +118,16 @@ class ChatterboxClient(
     private val client: OkHttpClient = defaultClient(),
     private val healthTtlMs: Long = 30_000,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Largest speech body read into memory; a bigger one is [ChatterboxFailure.BadAudio]. */
+    private val maxAudioBytes: Long = MAX_AUDIO_BYTES,
+    /** Largest voices body read into memory; a bigger one is [ChatterboxFailure.BadResponse]. */
+    private val maxJsonBytes: Long = MAX_JSON_BYTES,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    private val healthLock = Any()
+    /** Bumped by [invalidateHealth]; a probe started before the bump does not store its result. */
+    private val healthGeneration = AtomicLong()
     @Volatile private var healthAt: Long = 0
     @Volatile private var healthCached: HealthResult = ChatterboxFailure.Offline
 
@@ -138,8 +146,9 @@ class ChatterboxClient(
         val req = request(cfg, cfg.speechPath)
             .header("Accept", "audio/wav")
             .post(body.toRequestBody(JSON_TYPE))
-        return execute<SynthesisResult>(req, { it }) { r ->
-            val bytes = r.body.bytes()
+        return execute<SynthesisResult>(req) { r ->
+            val bytes = readCapped(r, maxAudioBytes)
+                ?: return@execute ChatterboxFailure.BadAudio("too large")
             try {
                 val audio = Wav.parse(bytes)
                 if (audio.pcm.isEmpty()) ChatterboxFailure.BadAudio("empty audio") else ChatterboxAudio(audio)
@@ -157,8 +166,10 @@ class ChatterboxClient(
         }
         var last: VoicesResult = ChatterboxFailure.HttpError(404)
         for (path in cfg.voicesPaths) {
-            last = execute<VoicesResult>(request(cfg, path).header("Accept", "application/json").get(), { it }) { r ->
-                parseVoices(r.body.string())
+            last = execute<VoicesResult>(request(cfg, path).header("Accept", "application/json").get()) { r ->
+                val bytes = readCapped(r, maxJsonBytes)
+                    ?: return@execute ChatterboxFailure.BadResponse("voices: too large")
+                parseVoices(bytes.toString(Charsets.UTF_8))
             }
             val f = last
             if (f is ChatterboxFailure.HttpError && (f.code == 404 || f.code == 405)) continue
@@ -175,15 +186,26 @@ class ChatterboxClient(
         }
         val now = clock()
         if (healthAt != 0L && now - healthAt < healthTtlMs) return healthCached
-        val result = execute<HealthResult>(request(cfg, cfg.healthPath).get(), { it }) { ChatterboxOnline }
-        // A cancelled probe throws above, so it never poisons the cache.
-        healthCached = result
-        healthAt = now
+        val generation = healthGeneration.get()
+        val result = execute<HealthResult>(request(cfg, cfg.healthPath).get()) { ChatterboxOnline }
+        // A cancelled probe throws above, so it never poisons the cache. A probe that raced
+        // invalidateHealth() (settings changed mid-flight) answers its caller but is not cached.
+        synchronized(healthLock) {
+            if (healthGeneration.get() == generation) {
+                healthCached = result
+                healthAt = now
+            }
+        }
         return result
     }
 
-    /** Forget the cached health result (e.g. after settings change). */
-    fun invalidateHealth() { healthAt = 0 }
+    /** Forget the cached health result (e.g. after settings change), including one still in flight. */
+    fun invalidateHealth() {
+        synchronized(healthLock) {
+            healthGeneration.incrementAndGet()
+            healthAt = 0
+        }
+    }
 
     private sealed interface Gate {
         class Ok(val cfg: ChatterboxConfig) : Gate
@@ -213,10 +235,13 @@ class ChatterboxClient(
      * Runs the call on IO, maps status codes and I/O failures to [ChatterboxFailure], and calls
      * [onSuccess] for a 2xx non-HTML reply. Coroutine cancellation cancels the HTTP call and is
      * rethrown, never reported as a failure.
+     *
+     * [R] is always one of [SynthesisResult], [VoicesResult] or [HealthResult], each a supertype
+     * of [ChatterboxFailure], so a failure is returned as [R] directly.
      */
+    @Suppress("UNCHECKED_CAST")
     private suspend fun <R> execute(
         builder: Request.Builder,
-        onFailure: (ChatterboxFailure) -> R,
         onSuccess: (Response) -> R,
     ): R = withContext(Dispatchers.IO) {
         val call = client.newCall(builder.build())
@@ -229,13 +254,13 @@ class ChatterboxClient(
         try {
             call.execute().use { r ->
                 val failure = classify(r)
-                if (failure != null) onFailure(failure) else onSuccess(r)
+                if (failure != null) failure as R else onSuccess(r)
             }
         } catch (e: IOException) {
             // A call the watcher cancelled fails with an IOException: rethrow it as the
             // cancellation it is.
             currentCoroutineContext().ensureActive()
-            onFailure(if (e is InterruptedIOException) ChatterboxFailure.Timeout else ChatterboxFailure.Offline)
+            (if (e is InterruptedIOException) ChatterboxFailure.Timeout else ChatterboxFailure.Offline) as R
         } finally {
             watcher.cancel()
         }
@@ -243,13 +268,16 @@ class ChatterboxClient(
 
     /**
      * Status mapping. Order matters: a Cloudflare origin-down page is HTML too, so 5xx is read
-     * before the Access check; a 403 HTML page is Access, not the API key.
+     * before the Access check; a 403 HTML page is Access, not the API key. HTML is read as Access
+     * only on 2xx/401/403, so an HTML 404/405 stays an [ChatterboxFailure.HttpError] and voices()
+     * can still fall back to its next path.
      */
     private fun classify(r: Response): ChatterboxFailure? = when {
         r.isRedirect -> ChatterboxFailure.AccessRejected
         isOriginDown(r.code) -> ChatterboxFailure.Offline
         r.code >= 500 -> ChatterboxFailure.HttpError(r.code)
-        CfAccess.isAccessRejection(r) -> ChatterboxFailure.AccessRejected
+        (r.isSuccessful || r.code == 401 || r.code == 403) && CfAccess.isAccessRejection(r) ->
+            ChatterboxFailure.AccessRejected
         r.code == 401 || r.code == 403 -> ChatterboxFailure.Unauthorized(r.code)
         !r.isSuccessful -> ChatterboxFailure.HttpError(r.code)
         else -> null
@@ -274,6 +302,19 @@ class ChatterboxClient(
         return ChatterboxVoices(names)
     }
 
+    /**
+     * Reads at most [cap] bytes of the body; null when it is bigger. A declared Content-Length over
+     * the cap is refused before reading; otherwise at most cap + 1 bytes are buffered.
+     */
+    private fun readCapped(r: Response, cap: Long): ByteArray? {
+        val body = r.body
+        if (body.contentLength() > cap) return null
+        val source = body.source()
+        source.request(cap + 1)
+        if (source.buffer.size > cap) return null
+        return source.buffer.readByteArray()
+    }
+
     private fun voiceName(el: JsonElement): String? = when (el) {
         is JsonPrimitive -> el.takeIf { it.isString }?.content
         is JsonObject -> listOf("name", "voice_id", "id").firstNotNullOfOrNull { k ->
@@ -284,6 +325,9 @@ class ChatterboxClient(
 
     companion object {
         private val JSON_TYPE = "application/json".toMediaType()
+
+        const val MAX_AUDIO_BYTES: Long = 32L * 1024 * 1024
+        const val MAX_JSON_BYTES: Long = 1L * 1024 * 1024
 
         /** 10 s connect, 60 s read, redirects not followed (see [CfAccess.noRedirectClientBuilder]). */
         fun defaultClient(): OkHttpClient = CfAccess.noRedirectClientBuilder(

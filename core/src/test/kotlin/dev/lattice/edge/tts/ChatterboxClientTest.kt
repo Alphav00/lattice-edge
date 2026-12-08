@@ -10,6 +10,7 @@ import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -49,18 +50,31 @@ class ChatterboxClientTest {
         privateMode = privateMode, model = model,
     )
 
-    private fun httpClient(readTimeoutMs: Long = 60_000): OkHttpClient =
+    /** [unknownLength] drops the body's Content-Length, as a chunked or streamed reply would. */
+    private fun httpClient(readTimeoutMs: Long = 60_000, unknownLength: Boolean = false): OkHttpClient =
         CfAccess.noRedirectClientBuilder(connectTimeoutMs = 2_000, readTimeoutMs = readTimeoutMs)
             .addInterceptor { chain ->
                 val req = chain.request()
-                chain.proceed(req.newBuilder().url(req.url.newBuilder().scheme("http").build()).build())
+                val resp = chain.proceed(req.newBuilder().url(req.url.newBuilder().scheme("http").build()).build())
+                if (!unknownLength) resp else resp.newBuilder()
+                    .removeHeader("Content-Length")
+                    .body(resp.body.source().asResponseBody(resp.body.contentType(), -1L))
+                    .build()
             }.build()
 
-    private fun client(cfg: ChatterboxConfig = config(), readTimeoutMs: Long = 60_000) = ChatterboxClient(
+    private fun client(
+        cfg: ChatterboxConfig = config(),
+        readTimeoutMs: Long = 60_000,
+        unknownLength: Boolean = false,
+        maxAudioBytes: Long = ChatterboxClient.MAX_AUDIO_BYTES,
+        maxJsonBytes: Long = ChatterboxClient.MAX_JSON_BYTES,
+    ) = ChatterboxClient(
         configProvider = { cfg },
         network = { online },
-        client = httpClient(readTimeoutMs),
+        client = httpClient(readTimeoutMs, unknownLength),
         clock = { now },
+        maxAudioBytes = maxAudioBytes,
+        maxJsonBytes = maxJsonBytes,
     )
 
     private fun wavResp(bytes: ByteArray = WavTest.simpleWav(), delaySeconds: Long = 0): MockResponse {
@@ -289,6 +303,71 @@ class ChatterboxClientTest {
         c.invalidateHealth()
         assertEquals(ChatterboxOnline, c.health())
         assertEquals(3, server.requestCount)
+    }
+
+    @Test fun oversized_audio_is_bad_audio_with_and_without_content_length() = runTest {
+        val wav = WavTest.simpleWav()
+        val cap = wav.size.toLong() - 1
+        server.enqueue(wavResp(wav))
+        assertEquals(
+            ChatterboxFailure.BadAudio("too large"),
+            client(maxAudioBytes = cap).synthesize("hi", "Emily"),
+        )
+        server.enqueue(wavResp(wav))
+        assertEquals(
+            ChatterboxFailure.BadAudio("too large"),
+            client(maxAudioBytes = cap, unknownLength = true).synthesize("hi", "Emily"),
+        )
+        // Exactly at the cap is fine, with or without a length.
+        server.enqueue(wavResp(wav))
+        assertTrue(client(maxAudioBytes = wav.size.toLong(), unknownLength = true).synthesize("hi", "Emily") is ChatterboxAudio)
+        server.enqueue(wavResp(wav))
+        assertTrue(client(maxAudioBytes = wav.size.toLong()).synthesize("hi", "Emily") is ChatterboxAudio)
+    }
+
+    @Test fun oversized_voices_body_is_bad_response() = runTest {
+        val body = """["Emily","Ash"]"""
+        server.enqueue(jsonResp(body))
+        assertEquals(
+            ChatterboxFailure.BadResponse("voices: too large"),
+            client(maxJsonBytes = 4).voices(),
+        )
+        server.enqueue(jsonResp(body))
+        assertEquals(
+            ChatterboxFailure.BadResponse("voices: too large"),
+            client(maxJsonBytes = 4, unknownLength = true).voices(),
+        )
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun html_404_is_http_error_so_voices_falls_back() = runTest {
+        server.enqueue(status(404, "text/html"))
+        server.enqueue(jsonResp("""["Emily"]"""))
+        assertEquals(ChatterboxVoices(listOf("Emily")), client().voices())
+        assertEquals(2, server.requestCount)
+        server.enqueue(status(405, "text/html; charset=utf-8"))
+        assertEquals(ChatterboxFailure.HttpError(405), client().synthesize("hi", "Emily"))
+        server.enqueue(status(401, "text/html"))
+        assertEquals(ChatterboxFailure.AccessRejected, client().synthesize("hi", "Emily"))
+    }
+
+    @Test fun probe_in_flight_during_invalidate_is_not_cached() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+                .body("""{"status":"healthy"}""").headersDelay(1, TimeUnit.SECONDS).build(),
+        )
+        server.enqueue(jsonResp("""{"status":"healthy"}"""))
+        val c = client()
+        val probe = async(Dispatchers.Default) { c.health() }
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        c.invalidateHealth()
+        assertEquals(ChatterboxOnline, probe.await())
+        // The stale probe answered its caller but did not fill the cache: this one goes out.
+        assertEquals(ChatterboxOnline, c.health())
+        assertEquals(2, server.requestCount)
+        // And the fresh result is cached as usual.
+        assertEquals(ChatterboxOnline, c.health())
+        assertEquals(2, server.requestCount)
     }
 
     @Test fun config_to_string_hides_secrets() {
