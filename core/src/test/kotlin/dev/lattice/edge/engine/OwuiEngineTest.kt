@@ -439,7 +439,10 @@ class OwuiEngineTest {
             sessionIdProvider = { "s_q" },
             chatStore = store,
             pollIntervalMs = 10,
-            pollTimeoutMs = 5,
+            // Deadline already past at the first task check, so the turn always ends queued. A small
+            // positive value raced the wall clock: a fast local GET polled again and hung on the
+            // empty MockWebServer queue until runTest's 1-minute timeout.
+            pollTimeoutMs = -1,
             client = OwuiEngine.defaultClient().newBuilder()
                 .addInterceptor { chain ->
                     val req = chain.request()

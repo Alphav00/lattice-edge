@@ -324,7 +324,12 @@ function Resolve-TestApk {
 
 function Stage3-GetApk {
   switch ($Source) {
-    'Installed' { Add-Result 'S3' 'Get APK' 'SKIP' 'testing the build already on the phone'; return }
+    'Installed' {
+      # -TestApk still applies: run a locally built androidTest APK against the installed app.
+      Resolve-TestApk
+      Add-Result 'S3' 'Get APK' 'SKIP' 'testing the build already on the phone'
+      return
+    }
     'Apk' {
       if (-not $Apk -or -not (Test-Path $Apk)) { Stop-AtGate 'S3' 'Get APK' "-Apk path missing or not found: '$Apk'" }
       $script:AppApk = (Resolve-Path $Apk).Path
@@ -352,11 +357,11 @@ function Stage3-GetApk {
       Push-Location $RepoRoot
       try {
         Write-Log 'Gradle: :core:test testDebugUnitTest (host unit tests)'
-        & $gw --no-daemon :core:test testDebugUnitTest *>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $gLog | Out-Null
+        & $gw --no-daemon :core:test testDebugUnitTest *>&1 | ForEach-Object { "$_" } | Set-Content -Path $gLog -Encoding UTF8
         if ($LASTEXITCODE -eq 0) { Add-Result 'S3u' 'Host unit tests' 'PASS' ':core:test testDebugUnitTest' }
         else { Add-Result 'S3u' 'Host unit tests' 'FAIL' "see gradle.log and $RepoRoot\core\build\reports\tests" }
         Write-Log 'Gradle: assembleDebug assembleDebugAndroidTest'
-        & $gw --no-daemon assembleDebug assembleDebugAndroidTest *>&1 | ForEach-Object { "$_" } | Add-Content -Path $gLog
+        & $gw --no-daemon assembleDebug assembleDebugAndroidTest *>&1 | ForEach-Object { "$_" } | Add-Content -Path $gLog -Encoding UTF8
         $rc = $LASTEXITCODE
       } finally { Pop-Location }
       if ($rc -ne 0) { Stop-AtGate 'S3' 'Get APK' 'assembleDebug failed; see gradle.log' }
