@@ -22,6 +22,7 @@ data class TtsVoice(val name: String, val label: String)
  * The on-device voice (#112): Android [TextToSpeech], bound lazily on first use. Audio goes out with
  * [attrs] (USAGE_ASSISTANT), the same attributes the controller requests audio focus with.
  * Only voices that work without a network connection are offered, so speech never leaves the phone.
+ * App-scoped (one per process, owned by SpeechController): the engine is never shut down explicitly.
  */
 class AndroidTts(private val ctx: Context, private val attrs: AudioAttributes) : SpeechSynthesizer {
     private val lock = Any()
@@ -46,17 +47,19 @@ class AndroidTts(private val ctx: Context, private val attrs: AudioAttributes) :
     }
 
     /** The engine and its init result, creating it on first use (or after a failed init). Main thread. */
-    private fun engine(): Pair<TextToSpeech, CompletableDeferred<Boolean>> = synchronized(lock) {
-        val t = tts
-        val r = ready
-        if (t != null && r != null) return t to r
-        val d = CompletableDeferred<Boolean>()
-        val engine = TextToSpeech(ctx.applicationContext) { status -> d.complete(status == TextToSpeech.SUCCESS) }
-        engine.setAudioAttributes(attrs)
-        engine.setOnUtteranceProgressListener(listener)
-        appliedVoice = null
-        tts = engine; ready = d
-        engine to d
+    private fun engine(): Pair<TextToSpeech, CompletableDeferred<Boolean>> {
+        synchronized(lock) {
+            val t = tts
+            val r = ready
+            if (t != null && r != null) return t to r
+            val d = CompletableDeferred<Boolean>()
+            val engine = TextToSpeech(ctx.applicationContext) { status -> d.complete(status == TextToSpeech.SUCCESS) }
+            engine.setAudioAttributes(attrs)
+            engine.setOnUtteranceProgressListener(listener)
+            appliedVoice = null
+            tts = engine; ready = d
+            return engine to d
+        }
     }
 
     /** Binds the engine and waits for it; throws when no engine answers. */
@@ -110,15 +113,6 @@ class AndroidTts(private val ctx: Context, private val attrs: AudioAttributes) :
             .sortedWith(compareBy<Voice>({ it.locale.language != lang }, { it.locale.toLanguageTag() }, { it.name }))
             .map { TtsVoice(it.name, "${it.locale.displayName} · ${it.name}") }
             .toList()
-    }
-
-    /** Releases the engine; the next use binds it again. */
-    fun shutdown() {
-        synchronized(lock) {
-            runCatching { tts?.shutdown() }
-            tts = null; ready = null
-        }
-        pending.values.forEach { it.complete(Unit) }
     }
 
     private fun applyVoice(t: TextToSpeech, name: String) {

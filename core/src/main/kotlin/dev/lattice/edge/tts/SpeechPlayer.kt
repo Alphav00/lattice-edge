@@ -18,7 +18,10 @@ data class SpeechRequest(
     val online: Boolean = true,
 )
 
-/** Audio focus (or any other per-playback resource), taken before the first chunk and given back after the last. */
+/**
+ * Audio focus (or any other per-playback resource), taken once the engine is ready and before the first
+ * chunk, and given back after the last. [release] is called only after an [acquire] that returned true.
+ */
 interface PlaybackHooks {
     /** False when playback may not start (focus refused). */
     fun acquire(): Boolean
@@ -71,8 +74,9 @@ class SpeechPlayer(
     fun stop() {
         synchronized(lock) {
             generation++
+            // The cancelled job is kept: the next speak() joins it, so its cleanup (engine stop, focus
+            // release) has finished before the new utterance takes focus.
             job?.cancel()
-            job = null
             active?.stop()
             _state.value = PlaybackState.Idle
         }
@@ -99,7 +103,6 @@ class SpeechPlayer(
         var provider = TtsRouting.select(req.preferred, req.privateMode, req.online, available)
         var synth: SpeechSynthesizer = synthesizers[provider]
             ?: run { set(gen, PlaybackState.Error(req.id, "No speech engine")); return }
-        if (!hooks.acquire()) { set(gen, PlaybackState.Error(req.id, "Audio is busy")); return }
         val opts = req.options.clamped()
         // A remote voice that fails hands the rest of the reply to the system voice.
         suspend fun attempt(step: suspend (SpeechSynthesizer) -> Unit) {
@@ -116,9 +119,15 @@ class SpeechPlayer(
                 step(system)
             }
         }
+        // Only this utterance's own focus is given back, and only once it was granted.
+        var focused = false
         try {
             active = synth
+            // Focus only once the engine is ready: binding can take seconds, and other audio should
+            // not be ducked meanwhile.
             attempt { it.prepare() }
+            if (!hooks.acquire()) { set(gen, PlaybackState.Error(req.id, "Audio is busy")); return }
+            focused = true
             set(gen, PlaybackState.Speaking(req.id))
             for (chunk in chunks) attempt { it.speak(chunk, opts) }
             set(gen, PlaybackState.Idle)
@@ -129,7 +138,7 @@ class SpeechPlayer(
             set(gen, PlaybackState.Error(req.id, e.message ?: e.javaClass.simpleName))
         } finally {
             if (active === synth) active = null
-            hooks.release()
+            if (focused) hooks.release()
         }
     }
 }

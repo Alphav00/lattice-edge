@@ -88,6 +88,28 @@ class AvatarModelTest {
         assertEquals(AvatarPose.TUNING, m.on(AvatarSignal.Speaking(false), 20))
     }
 
+    @Test fun a_short_pose_during_speech_returns_to_talk() {
+        val m = AvatarMood(0)
+        m.on(AvatarSignal.Speaking(true), 0)
+        assertEquals(AvatarPose.APPROVED, m.on(AvatarSignal.Kept, 10))
+        assertEquals(AvatarPose.APPROVED, m.tick(10 + AvatarMood.TRANSIENT_MS - 1))
+        // Still speaking: back to TALK, and it holds.
+        assertEquals(AvatarPose.TALK, m.tick(10 + AvatarMood.TRANSIENT_MS))
+        assertEquals(AvatarPose.TALK, m.tick(10 + 5 * AvatarMood.TRANSIENT_MS))
+        // Speech over: TALK times out as usual.
+        val end = 10 + 5 * AvatarMood.TRANSIENT_MS
+        m.on(AvatarSignal.Speaking(false), end)
+        assertEquals(AvatarPose.IDLE, m.tick(end + AvatarMood.TRANSIENT_MS))
+    }
+
+    @Test fun a_short_pose_after_speech_falls_back_to_idle() {
+        val m = AvatarMood(0)
+        m.on(AvatarSignal.Speaking(true), 0)
+        m.on(AvatarSignal.Touched, 10)
+        m.on(AvatarSignal.Speaking(false), 20)
+        assertEquals(AvatarPose.IDLE, m.tick(10 + AvatarMood.TRANSIENT_MS))
+    }
+
     @Test fun frames_advance_at_the_pose_rate_and_wrap() {
         val p = AvatarPose.GENERATING // 6 frames at 10 fps
         assertEquals(0, p.frameAt(0))

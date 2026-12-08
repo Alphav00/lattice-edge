@@ -383,7 +383,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         ctx.graph.speech.stopAll()
         answerText = null
         val queued = ctx.graph.chat.streaming.value != null
-        panel = panel.copy(busy = true, answer = null, status = if (queued) "Waiting for the reply already running…" else null)
+        panel = panel.copy(busy = true, answer = null, answerIsError = false, status = if (queued) "Waiting for the reply already running…" else null)
         signal(AvatarSignal.Busy)
         askJob = scope.launch {
             try {
@@ -391,11 +391,12 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 // Keep the question and macro on failure so it can be retried without retyping;
                 // on success clear both, so the next ask is not silently gated with the old macro.
                 panel = panel.copy(
-                    busy = false, status = null, answer = reply.preview(MAX_ANSWER),
+                    busy = false, status = null, answer = reply.preview(MAX_ANSWER), answerIsError = reply.isError,
                     input = if (reply.isError) panel.input else "",
                     selectedMacro = if (reply.isError) panel.selectedMacro else null,
                 )
-                answerText = reply.content
+                // Only a real reply can be read aloud; an error row keeps no speakable text.
+                answerText = if (reply.isError) null else reply.content
                 // Off unless the user turned on auto-speak (D1).
                 ctx.graph.speech.autoSpeak(SpeechController.OVERLAY_ID, reply)
                 // The pose (talk or error) comes from ChatRepository.finished via the service.
@@ -403,7 +404,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 panel = panel.copy(busy = false, status = "Cancelled.", answer = null)
                 throw e
             } catch (e: Exception) {
-                panel = panel.copy(busy = false, status = null, answer = "Could not answer: ${e.message ?: e.javaClass.simpleName}")
+                panel = panel.copy(busy = false, status = null, answer = "Could not answer: ${e.message ?: e.javaClass.simpleName}", answerIsError = true)
                 signal(AvatarSignal.Replied(failed = true))
             }
         }
@@ -411,7 +412,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     /** Speak/Stop pill: reads the whole answer (not just the preview), or stops it. */
     private fun toggleSpeech() {
-        val a = answerText ?: panel.answer ?: return
+        if (panel.answerIsError) return
+        val a = answerText ?: return
         ctx.graph.speech.toggle(SpeechController.OVERLAY_ID, a)
     }
 

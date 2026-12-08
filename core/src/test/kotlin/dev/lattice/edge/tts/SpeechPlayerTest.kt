@@ -1,19 +1,36 @@
 package dev.lattice.edge.tts
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SpeechPlayerTest {
-    /** Speaks instantly unless [hold] is set; fails the chunks listed in [failOn] (by text). */
-    private class FakeSynth(val name: String, val failOn: Set<String> = emptySet(), val failPrepare: Boolean = false) : SpeechSynthesizer {
+    /**
+     * Speaks instantly unless [hold] is set; fails the chunks listed in [failOn] (by text). With
+     * [slowCancelMs], a cancelled chunk takes that long (virtual time) to wind down, like a real engine.
+     */
+    private class FakeSynth(
+        val name: String,
+        val failOn: Set<String> = emptySet(),
+        val failPrepare: Boolean = false,
+        val slowCancelMs: Long = 0,
+    ) : SpeechSynthesizer {
         val spoken = mutableListOf<String>()
         var prepared = 0
         var stops = 0
@@ -24,21 +41,39 @@ class SpeechPlayerTest {
         }
         override suspend fun speak(text: String, opts: SpeechOptions) {
             if (text in failOn) error("$name failed")
-            hold?.await()
+            try {
+                hold?.await()
+            } finally {
+                if (slowCancelMs > 0) withContext(NonCancellable) { delay(slowCancelMs) }
+            }
             spoken += text
         }
         override fun stop() { stops++ }
     }
 
+    /** Counts focus calls and logs them in order. */
     private class CountingHooks(var allow: Boolean = true) : PlaybackHooks {
-        var acquired = 0
-        var released = 0
-        override fun acquire(): Boolean { if (allow) acquired++; return allow }
-        override fun release() { released++ }
+        val log = mutableListOf<String>()
+        val acquired get() = log.count { it == "acquire" }
+        val released get() = log.count { it == "release" }
+        override fun acquire(): Boolean { if (allow) log += "acquire"; return allow }
+        override fun release() { log += "release" }
     }
 
-    private fun TestScope.player(vararg s: Pair<TtsProvider, SpeechSynthesizer>, hooks: PlaybackHooks = PlaybackHooks.None) =
-        SpeechPlayer(backgroundScope, mapOf(*s), hooks)
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    @After fun cancelPlayers() = scopes.forEach { it.cancel() }
+
+    /**
+     * The player runs on a foreground scope that shares the test scheduler, so advanceUntilIdle()
+     * drives it (backgroundScope work is not run by advanceUntilIdle). Cancelled after each test,
+     * so a playback still held open does not keep runTest waiting.
+     */
+    private fun TestScope.player(vararg s: Pair<TtsProvider, SpeechSynthesizer>, hooks: PlaybackHooks = PlaybackHooks.None): SpeechPlayer {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        scopes += scope
+        return SpeechPlayer(scope, mapOf(*s), hooks)
+    }
 
     @Test fun idle_preparing_speaking_idle() = runTest {
         val sys = FakeSynth("sys").apply { hold = CompletableDeferred() }
@@ -98,8 +133,33 @@ class SpeechPlayerTest {
         assertEquals(listOf("Second."), sys.spoken)
         assertEquals(PlaybackState.Idle, p.state.value)
         // The old playback gave focus back before the new one took it.
-        assertEquals(2, hooks.acquired)
-        assertEquals(2, hooks.released)
+        assertEquals(listOf("acquire", "release", "acquire", "release"), hooks.log)
+    }
+
+    @Test fun speak_after_stop_waits_for_the_stopped_playback_to_let_go() = runTest {
+        // The stopped utterance needs time to wind down; its cleanup must not release the new one's focus.
+        val sys = FakeSynth("sys", slowCancelMs = 100).apply { hold = CompletableDeferred() }
+        val hooks = CountingHooks()
+        val p = player(TtsProvider.SYSTEM to sys, hooks = hooks)
+        p.speak(SpeechRequest("a", "First."))
+        runCurrent()
+        assertEquals(listOf("acquire"), hooks.log)
+        p.stop()
+        p.speak(SpeechRequest("b", "Second."))
+        advanceTimeBy(50)
+        runCurrent()
+        // Still winding down "a": "b" has not taken focus yet.
+        assertEquals(listOf("acquire"), hooks.log)
+        assertEquals(PlaybackState.Preparing("b"), p.state.value)
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(listOf("acquire", "release", "acquire"), hooks.log)
+        assertEquals(PlaybackState.Speaking("b"), p.state.value)
+        sys.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(PlaybackState.Idle, p.state.value)
+        assertEquals(listOf("Second."), sys.spoken)
+        assertEquals(listOf("acquire", "release", "acquire", "release"), hooks.log)
     }
 
     @Test fun nothing_to_say_goes_straight_back_to_idle() = runTest {
@@ -114,11 +174,24 @@ class SpeechPlayerTest {
 
     @Test fun refused_focus_is_an_error_and_nothing_plays() = runTest {
         val sys = FakeSynth("sys")
-        val p = player(TtsProvider.SYSTEM to sys, hooks = CountingHooks(allow = false))
+        val hooks = CountingHooks(allow = false)
+        val p = player(TtsProvider.SYSTEM to sys, hooks = hooks)
         p.speak(SpeechRequest("m", "Hi."))
         advanceUntilIdle()
         assertTrue(p.state.value is PlaybackState.Error)
         assertEquals(emptyList<String>(), sys.spoken)
+        // Nothing was granted, so nothing is given back.
+        assertEquals(0, hooks.released)
+    }
+
+    @Test fun focus_is_taken_only_after_the_engine_is_ready() = runTest {
+        val sys = FakeSynth("sys", failPrepare = true)
+        val hooks = CountingHooks()
+        val p = player(TtsProvider.SYSTEM to sys, hooks = hooks)
+        p.speak(SpeechRequest("m", "Hi."))
+        advanceUntilIdle()
+        assertEquals(PlaybackState.Error("m", "sys offline"), p.state.value)
+        assertEquals(emptyList<String>(), hooks.log)
     }
 
     @Test fun system_failure_is_an_error_state() = runTest {

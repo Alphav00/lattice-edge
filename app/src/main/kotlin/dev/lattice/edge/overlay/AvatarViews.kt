@@ -163,6 +163,8 @@ data class PanelState(
     val selectedMacro: Macro? = null,
     /** The answer is being read aloud (#112): the Speak pill reads "Stop". */
     val speaking: Boolean = false,
+    /** The answer is an error, not a reply: no Speak pill (error text is never read aloud). */
+    val answerIsError: Boolean = false,
 )
 
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
@@ -259,10 +261,12 @@ fun AvatarPanel(
                 if (state.busy) PillButton("Cancel", onCancel, filled = true)
                 else PillButton("Ask", onAsk, filled = true, enabled = state.input.isNotBlank())
                 if (state.answer != null && !state.busy) {
-                    PillButton(
-                        if (state.speaking) "Stop" else "Speak", onSpeak,
-                        modifier = Modifier.semantics { contentDescription = if (state.speaking) "Stop reading aloud" else "Read answer aloud" },
-                    )
+                    if (!state.answerIsError) {
+                        PillButton(
+                            if (state.speaking) "Stop" else "Speak", onSpeak,
+                            modifier = Modifier.semantics { contentDescription = if (state.speaking) "Stop reading aloud" else "Read answer aloud" },
+                        )
+                    }
                     PillButton("Copy", onCopy)
                 }
                 PillButton("Open app", onOpenApp)

@@ -27,6 +27,8 @@ class SpeechController(
     settings: SettingsRepository,
     private val network: NetworkMonitor,
     scope: CoroutineScope,
+    /** True while a chat turn is streaming (ChatRepository.streaming), so auto-speak never talks over it. */
+    private val turnRunning: () -> Boolean = { false },
 ) {
     private val audio: AudioManager? = ctx.getSystemService(AudioManager::class.java)
     private val attrs: AudioAttributes = AudioAttributes.Builder()
@@ -89,9 +91,15 @@ class SpeechController(
         if (state.value.isActive(id)) stop(id) else speak(id, markdown)
     }
 
-    /** Auto-speak (off by default, D1): reads a finished, successful reply when the setting is on. */
+    /**
+     * Auto-speak (off by default, D1): reads a finished, successful reply when the setting is on.
+     * Skipped when the next queued turn has already started streaming: that turn stopped read-aloud
+     * and its own reply is the one to read.
+     */
     fun autoSpeak(id: String, reply: StoredReply) {
-        if (prefs.autoSpeak && !reply.isError && reply.text.isNotBlank()) speak(id, reply.text)
+        if (!prefs.autoSpeak || reply.isError || reply.text.isBlank()) return
+        if (turnRunning()) return
+        speak(id, reply.text)
     }
 
     /** Stops [id] only, leaving other playback alone. */

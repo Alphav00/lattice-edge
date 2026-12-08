@@ -131,7 +131,7 @@ class AppGraph(app: Application) {
     val importer = ModelImporter(app, gemma, gguf, settings, appScope)
 
     /** The one text-to-speech owner (#112), shared by Chat and the overlay. */
-    val speech = SpeechController(app, settings, network, appScope)
+    val speech = SpeechController(app, settings, network, appScope, turnRunning = { chat.streaming.value != null })
 
     init {
         // A new turn (app, notification or overlay) stops any reply still being read aloud.
