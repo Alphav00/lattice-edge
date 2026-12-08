@@ -57,7 +57,7 @@ $CertSuffix = 'f919e0'
 
 $OnWindows = ($PSVersionTable.PSEdition -eq 'Desktop') -or ($IsWindows -eq $true)
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-if (-not $OutRoot) { $OutRoot = [IO.Path]::Combine($HOME, 'lattice-edge-e2e') }
+if (-not $OutRoot) { $OutRoot = [IO.Path]::Combine($HOME, 'lattice-edge-e2e-runs') }
 $RunId = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
 $RunDir = [IO.Path]::Combine($OutRoot, $RunId)
 New-Item -ItemType Directory -Force -Path $RunDir | Out-Null

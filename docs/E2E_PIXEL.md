@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
 | `-BackupModels` | off | Also copies `files/models` (about 2.5 GB, 3 minutes). |
 | `-SkipBackup` | off | Skips stage 2. Use only when the phone has nothing to keep. |
 | `-Serial <id>` | auto | Needed only when more than one Pixel is connected. |
-| `-OutRoot <folder>` | `~/lattice-edge-e2e` | Where run folders go. Kept outside the repo because logcat can hold personal text. |
+| `-OutRoot <folder>` | `~/lattice-edge-e2e-runs` | Where run folders go. Kept outside the repo because logcat can hold personal text. |
 | `-ExpectedCertDigest <64 hex>` | | Full signer digest to compare. Without it, the known start `892bb2ac` and end `f919e0` of the BLD PC debug key are checked. |
 
 **Expected:** the last line reads `Verdict: PASS (...)` and names `report.md`. Exit code 0 = no failures, 1 = something failed, 2 = stopped at a gate.
@@ -64,7 +64,7 @@ Register-ScheduledTask -TaskName 'Lattice Edge Pixel E2E' -Action $act -Trigger 
 Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 ```
 
-- **Expected:** `Get-ScheduledTask 'Lattice Edge Pixel E2E'` shows `Running`, and plugging in the phone creates a new folder under `~/lattice-edge-e2e`.
+- **Expected:** `Get-ScheduledTask 'Lattice Edge Pixel E2E'` shows `Running`, and plugging in the phone creates a new folder under `~/lattice-edge-e2e-runs`.
 - **To stop it:** `Unregister-ScheduledTask 'Lattice Edge Pixel E2E' -Confirm:$false`.
 - The watcher takes the same options as `pixel-e2e.ps1` (except `-Serial` and `-Interactive`) and passes them on, plus `-PollSeconds` and `-MinGapMinutes` for itself. The 10-minute gap counts from when the last run finished.
 - The watcher never passes `-Interactive`. Run the manual cases by hand with `-Source Installed -Interactive` when you have the phone in hand.
@@ -95,7 +95,7 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 
 ## Reading the result
 
-Each run folder (`~/lattice-edge-e2e/<UTC time>/`) holds:
+Each run folder (`~/lattice-edge-e2e-runs/<UTC time>/`) holds:
 
 | File | Contents |
 |---|---|
