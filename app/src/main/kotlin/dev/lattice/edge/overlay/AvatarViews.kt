@@ -3,11 +3,10 @@ package dev.lattice.edge.overlay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,7 +38,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -166,7 +164,6 @@ data class PanelState(
 )
 
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AvatarPanel(
     name: String,
@@ -231,7 +228,8 @@ fun AvatarPanel(
             modifier = Modifier.fillMaxWidth(),
         )
         // Quick-macro chips (#115): one at a time; tap the selected chip again to clear it.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // One scrolling row, so the chips never wrap and push the action row out of the capped panel.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OverlayMacros.CHIPS.forEach { m ->
                 val on = state.selectedMacro == m
                 val label = OverlayMacros.label(m)
@@ -243,7 +241,6 @@ fun AvatarPanel(
                     modifier = Modifier.semantics {
                         contentDescription = "$label macro"
                         selected = on
-                        stateDescription = if (on) "Selected" else "Not selected"
                     },
                 )
             }

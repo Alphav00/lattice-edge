@@ -364,10 +364,12 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         askJob = scope.launch {
             try {
                 val reply = ctx.graph.chat.send(text, systemExtra = instruction)
-                // Keep the question on failure so it can be retried without retyping.
+                // Keep the question and macro on failure so it can be retried without retyping;
+                // on success clear both, so the next ask is not silently gated with the old macro.
                 panel = panel.copy(
                     busy = false, status = null, answer = reply.preview(MAX_ANSWER),
                     input = if (reply.isError) panel.input else "",
+                    selectedMacro = if (reply.isError) panel.selectedMacro else null,
                 )
                 // The pose (talk or error) comes from ChatRepository.finished via the service.
             } catch (e: CancellationException) {
