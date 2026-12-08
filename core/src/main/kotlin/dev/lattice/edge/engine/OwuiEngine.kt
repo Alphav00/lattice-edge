@@ -53,7 +53,8 @@ class OwuiConfig(
     override fun toString(): String = "OwuiConfig(baseUrl=$baseUrl, model=$model, secrets=<redacted>)"
 }
 
-data class OwuiModel(val id: String, val name: String)
+/** [ownedBy] is Open WebUI's `owned_by` ("ollama", "openai", …), when the server reports it. */
+data class OwuiModel(val id: String, val name: String, val ownedBy: String? = null)
 
 data class ConnectionResult(
     val httpCode: Int?,
@@ -86,6 +87,8 @@ class OwuiEngine(
     private val chatStore: OwuiChatStore = InMemoryOwuiChatStore(),
     private val pollIntervalMs: Long = 1_000,
     private val pollTimeoutMs: Long = 300_000,
+    /** Sampling settings for the current chat (#52); sent as Open WebUI `params`. */
+    private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
 ) : ChatEngine {
 
     override val id: EngineId = EngineId.OWUI
@@ -94,6 +97,8 @@ class OwuiEngine(
 
     @Volatile private var healthAt: Long = 0
     @Volatile private var healthOk: Boolean = false
+    /** model id -> owned_by, from the last /api/models read. */
+    @Volatile private var ownedByCache: Map<String, String?> = emptyMap()
 
     override suspend fun available(): Boolean {
         val cfg = configProvider() ?: return false
@@ -137,9 +142,18 @@ class OwuiEngine(
             arr.mapNotNull { el ->
                 val o = el as? JsonObject ?: return@mapNotNull null
                 val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                OwuiModel(id, o["name"]?.jsonPrimitive?.contentOrNull ?: id)
+                OwuiModel(id, o["name"]?.jsonPrimitive?.contentOrNull ?: id, o["owned_by"]?.jsonPrimitive?.contentOrNull)
             }
+        }.also { models -> ownedByCache = models.associate { it.id to it.ownedBy } }
+    }
+
+    /** True when Open WebUI serves [model] from Ollama; unknown counts as not Ollama (OpenAI-safe params). */
+    private suspend fun isOllamaModel(model: String): Boolean {
+        if (model !in ownedByCache) {
+            runCatching { listModels() }
+            if (model !in ownedByCache) ownedByCache = ownedByCache + (model to null)
         }
+        return ownedByCache[model] == "ollama"
     }
 
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
@@ -179,9 +193,11 @@ class OwuiEngine(
             }
         }
         val toolJson = tools.takeIf { it.isNotEmpty() && toolRunner != null && sendPhoneToolsToOwui() }?.map { it.toOpenAiTool() }
+        val options = optionsProvider()
+        val params = if (options.isDefault) null else options.owuiParams(ollama = isOllamaModel(cfg.model))
 
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
-            val body = json.encodeToString(WireRequest.serializer(), WireRequest(cfg.model, messages, true, toolJson))
+            val body = json.encodeToString(WireRequest.serializer(), WireRequest(cfg.model, messages, true, toolJson, params))
             val call = client.newCall(
                 request(cfg, "/api/chat/completions")
                     .header("Accept", "text/event-stream")
@@ -380,6 +396,8 @@ internal data class WireRequest(
     val messages: List<WireMessage>,
     val stream: Boolean = true,
     val tools: List<JsonObject>? = null,
+    /** Open WebUI model params (temperature, top_p, …), mapped per backend by the server. */
+    val params: JsonObject? = null,
 )
 
 @Serializable

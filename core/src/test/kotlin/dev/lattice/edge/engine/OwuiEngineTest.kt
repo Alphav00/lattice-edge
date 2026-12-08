@@ -40,7 +40,10 @@ class OwuiEngineTest {
     private val store = InMemoryOwuiChatStore()
     private var session = "s1"
 
+    private var options = GenerationOptions()
+
     private fun engine(runner: ToolRunner? = null, sendPhoneTools: Boolean = false) = OwuiEngine(
+        optionsProvider = { options },
         configProvider = { config() },
         toolRunner = runner,
         sendPhoneToolsToOwui = { sendPhoneTools },
@@ -766,5 +769,27 @@ class OwuiEngineTest {
         val events = runCatching { engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList() }
         assertTrue("stream threw instead of emitting Error: ${events.exceptionOrNull()}", events.isSuccess)
         assertEquals(listOf(ChatEvent.Error("Open WebUI error: {\"code\":404}")), events.getOrThrow())
+    }
+
+    @Test fun generation_options_go_out_as_params_with_ollama_keys_for_ollama_models() = runTest {
+        options = GenerationOptions(temperature = 0.3, topK = 12, maxTokens = 64)
+        noTools()
+        server.enqueue(jsonResp("""{"data":[{"id":"llama3","name":"Llama 3","owned_by":"ollama"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        assertEquals("/api/models", server.takeRequest().url.encodedPath)
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body, body.contains("\"params\":{\"temperature\":0.3,\"max_tokens\":64,\"top_k\":12}"))
+    }
+
+    @Test fun default_generation_options_send_no_params_and_no_model_lookup() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        val chat = server.takeRequest()
+        assertEquals("/api/chat/completions", chat.url.encodedPath)
+        assertFalse(chat.body!!.utf8().contains("\"params\""))
     }
 }
