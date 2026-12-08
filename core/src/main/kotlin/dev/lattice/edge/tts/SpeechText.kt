@@ -88,7 +88,11 @@ object SpeechText {
         return if (s.isEmpty() || s.last() in ".!?…:;") s else "$s."
     }
 
-    /** A "sentence" longer than [max] is cut at the last space before the limit (or hard, without one). */
+    /**
+     * A "sentence" longer than [max] is cut at the last space before the limit (or hard, without one).
+     * A hard cut stops one unit short of [max] rather than split a surrogate pair; with max = 1 a
+     * pair can still be split, so the loop always moves forward.
+     */
     private fun hardSplit(s: String, max: Int): List<String> {
         if (s.length <= max) return listOf(s)
         val out = ArrayList<String>()

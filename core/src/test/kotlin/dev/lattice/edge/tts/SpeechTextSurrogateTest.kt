@@ -38,8 +38,11 @@ class SpeechTextSurrogateTest {
         assertEquals(text, chunks.joinToString(""))
     }
 
-    @Test fun plain_ascii_long_word_still_splits_at_max() {
-        val word = "x".repeat(25)
-        assertEquals(listOf("x".repeat(10), "x".repeat(10), "x".repeat(5)), SpeechText.pieces(word, 10))
+    @Test fun space_before_limit_wins_over_emoji_straddling_limit() {
+        // "abcd efgh" is 9 units, so the emoji sits at units 9-10 and straddles max = 10.
+        val text = "abcd efgh😀ij"
+        val pieces = SpeechText.pieces(text, 10)
+        assertEquals(listOf("abcd", "efgh😀ij"), pieces)
+        assertEquals("lone surrogates in pieces", 0, pieces.sumOf { loneSurrogates(it) })
     }
 }
