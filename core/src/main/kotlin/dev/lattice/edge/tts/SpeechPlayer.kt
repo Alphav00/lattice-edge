@@ -2,11 +2,15 @@ package dev.lattice.edge.tts
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 /** One request to read text aloud. */
 data class SpeechRequest(
@@ -63,9 +67,15 @@ class SpeechPlayer(
         prev?.cancel()
         active?.stop()
         _state.value = PlaybackState.Preparing(req.id)
-        scope.launch {
+        // UNDISPATCHED: the body is entered now, so even a job cancelled before it was dispatched still
+        // waits for its predecessor, and finishing implies the predecessor has finished too.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             // One utterance at a time: the old one has fully let go (focus, engine) before this starts.
-            prev?.join()
+            // The wait itself cannot be cut short, or a third request would join this job, see it end
+            // early, and take focus while the first is still cleaning up (and then lose it to that cleanup).
+            withContext(NonCancellable) { prev?.join() }
+            // Checks for cancellation, and moves play() off the caller's stack (speak() holds the lock).
+            yield()
             play(gen, req)
         }.also { job = it }
     }

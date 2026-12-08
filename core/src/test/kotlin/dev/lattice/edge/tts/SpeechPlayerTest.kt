@@ -162,6 +162,34 @@ class SpeechPlayerTest {
         assertEquals(listOf("acquire", "release", "acquire", "release"), hooks.log)
     }
 
+    @Test fun three_quick_requests_play_one_at_a_time() = runTest {
+        // "b" is replaced while it still waits for "a" to wind down; "c" must still wait for "a",
+        // or "a"'s cleanup would release the focus "c" just took.
+        val sys = FakeSynth("sys", slowCancelMs = 100).apply { hold = CompletableDeferred() }
+        val hooks = CountingHooks()
+        val p = player(TtsProvider.SYSTEM to sys, hooks = hooks)
+        p.speak(SpeechRequest("a", "First."))
+        runCurrent()
+        assertEquals(listOf("acquire"), hooks.log)
+        p.speak(SpeechRequest("b", "Second."))
+        p.speak(SpeechRequest("c", "Third."))
+        advanceTimeBy(50)
+        runCurrent()
+        // Still winding down "a": nothing else has taken focus.
+        assertEquals(listOf("acquire"), hooks.log)
+        assertEquals(PlaybackState.Preparing("c"), p.state.value)
+        advanceTimeBy(100)
+        runCurrent()
+        // "a" let go before "c" took focus; "b" never did.
+        assertEquals(listOf("acquire", "release", "acquire"), hooks.log)
+        assertEquals(PlaybackState.Speaking("c"), p.state.value)
+        sys.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(PlaybackState.Idle, p.state.value)
+        assertEquals(listOf("Third."), sys.spoken)
+        assertEquals(listOf("acquire", "release", "acquire", "release"), hooks.log)
+    }
+
     @Test fun nothing_to_say_goes_straight_back_to_idle() = runTest {
         val sys = FakeSynth("sys")
         val hooks = CountingHooks()
