@@ -99,6 +99,11 @@ class Router(
     private val config: RouterConfig = RouterConfig(),
     /** A genuine failure of an engine that was already handed over from (not one caused by our own cancel). */
     private val onLateFailure: (EngineId, String) -> Unit = { _, _ -> },
+    /**
+     * Whether the LiteRT-LM engine's active .litertlm file takes native tool calls (#113): only
+     * Gemma builds are known to, so other files get no tool specs, like Nano and GGUF.
+     */
+    private val gemmaSupportsTools: suspend () -> Boolean = { true },
 ) {
     private val _last = MutableStateFlow<RouteDecision?>(null)
     val lastDecision: StateFlow<RouteDecision?> = _last.asStateFlow()
@@ -182,6 +187,7 @@ class Router(
 
                 val engineTools = when {
                     id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
+                    id == EngineId.GEMMA && !gemmaSupportsTools() -> emptyList()
                     req.toolsEnabled && tools.isNotEmpty() -> tools
                     else -> emptyList()
                 }

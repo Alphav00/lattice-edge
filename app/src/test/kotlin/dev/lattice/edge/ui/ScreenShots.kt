@@ -81,7 +81,10 @@ class ScreenShots {
     @Test fun settingsFallback() = both("settings_fallback") {
         AppFrame(1, {}) {
             SettingsContent(
-                SettingsUi(settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE"),
+                SettingsUi(
+                    settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
+                    litertlmFile = "gemma-4-E2B-it.litertlm", litertlmFiles = listOf("gemma-4-E2B-it.litertlm", "qwen3-0.6b.litertlm"),
+                ),
                 SettingsActions(), scroll = ScrollState(1400),
             )
         }
@@ -180,6 +183,7 @@ class ScreenShots {
                 gemmaState = "Ready on GPU", online = true,
                 decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {},
+                litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
     }

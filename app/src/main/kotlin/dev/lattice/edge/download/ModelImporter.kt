@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GgufEngine
+import dev.lattice.edge.engine.LiteRtModels
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,11 +27,20 @@ class ModelImporter(
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
 
+    /**
+     * Imports any .litertlm file as models/<sanitized name> and makes it the active LiteRT-LM model
+     * (#113). Other .litertlm files stay on disk; one with the same name is replaced.
+     */
     fun import(uri: Uri) {
         scope.launch(Dispatchers.IO) {
-            val target = gemma.modelFile
+            val name = LiteRtModels.sanitizeName(resolveDisplayName(uri))
+            if (name == null) {
+                _status.value = "Import failed: file name must end with .litertlm"
+                return@launch
+            }
+            val target = File(ctx.filesDir, "models/$name")
             target.parentFile?.mkdirs()
-            val part = File(target.parentFile, target.name + ".import")
+            val part = File(target.parentFile, "$name.import")
             try {
                 _status.value = "Importing…"
                 copyUriToFile(uri, part)
@@ -38,7 +48,8 @@ class ModelImporter(
                 gemma.release()
                 if (target.exists()) target.delete()
                 check(part.renameTo(target)) { "Could not move model into place" }
-                _status.value = "Imported ${target.length() / 1_000_000} MB"
+                settings.setLitertlmModelPath(target.absolutePath)
+                _status.value = "Imported $name, ${target.length() / 1_000_000} MB"
             } catch (e: Exception) {
                 part.delete()
                 _status.value = "Import failed: ${e.message}"

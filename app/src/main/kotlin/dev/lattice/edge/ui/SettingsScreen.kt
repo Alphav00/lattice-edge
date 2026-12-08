@@ -50,6 +50,7 @@ import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
 import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.LiteRtModels
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.ui.components.short
@@ -68,6 +69,7 @@ import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.Halo
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Gemma model file download, flattened from WorkInfo for the UI. */
 data class DownloadUi(val running: Boolean, val fraction: Float?, val text: String, val failed: Boolean = false)
@@ -91,6 +93,10 @@ data class SettingsUi(
     val nanoStatus: String = "checking",
     val batteryExempt: Boolean = false,
     val gguf: GgufUi? = null,
+    /** Active .litertlm file name (#113); null = none on the phone. */
+    val litertlmFile: String? = null,
+    /** All .litertlm files in models/, by name, for the picker. */
+    val litertlmFiles: List<String> = emptyList(),
 )
 
 /** Actions from the settings screen. Secret values are passed once and never read back. */
@@ -103,6 +109,8 @@ class SettingsActions(
     val onBackend: (Backend) -> Unit = {},
     val onLoadModel: () -> Unit = {},
     val onDeleteModel: () -> Unit = {},
+    /** Makes models/<name> the active .litertlm file. */
+    val onSelectLitertlm: (String) -> Unit = {},
     val onNanoDownload: () -> Unit = {},
     val onTools: (Boolean) -> Unit = {},
     val onTheme: (ThemeMode) -> Unit = {},
@@ -135,6 +143,8 @@ fun SettingsScreen(graph: AppGraph) {
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
     var modelMb by remember { mutableStateOf<Long?>(null) }
+    var litertlmFile by remember { mutableStateOf<String?>(null) }
+    var litertlmFiles by remember { mutableStateOf<List<String>>(emptyList()) }
     var ggufFileName by remember { mutableStateOf<String?>(null) }
     var ggufFileMb by remember { mutableStateOf<Long?>(null) }
     var nanoStatus by remember { mutableStateOf("checking") }
@@ -147,9 +157,11 @@ fun SettingsScreen(graph: AppGraph) {
         uri?.let { graph.importer.importGguf(it) }
     }
 
-    LaunchedEffect(downloads, importStatus, gemmaState, ggufState, settings.ggufModelPath) {
-        val f = graph.gemma.modelFile
+    LaunchedEffect(downloads, importStatus, gemmaState, ggufState, settings.ggufModelPath, settings.litertlmModelPath) {
+        val f = graph.activeLitertlmFile()
         modelMb = if (f.isFile) f.length() / 1_000_000 else null
+        litertlmFile = if (f.isFile) f.name else null
+        litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
         val gf = graph.gguf.activeModelFile()
         ggufFileName = if (gf.isFile) gf.name else null
         ggufFileMb = if (gf.isFile) gf.length() / 1_000_000 else null
@@ -160,7 +172,7 @@ fun SettingsScreen(graph: AppGraph) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError)),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -189,8 +201,24 @@ fun SettingsScreen(graph: AppGraph) {
             onLoadModel = { scope.launch { graph.gemma.warmUp() } },
             onDeleteModel = {
                 scope.launch {
-                    graph.gemma.deleteModel()
-                    modelMb = if (graph.gemma.modelFile.isFile) graph.gemma.modelFile.length() / 1_000_000 else null
+                    // Deletes only the active file, then falls back to another .litertlm file, if any.
+                    val f = graph.activeLitertlmFile()
+                    graph.gemma.deleteModel(f)
+                    val next = LiteRtModels.list(graph.modelsDir).firstOrNull()
+                    graph.settings.setLitertlmModelPath(next?.absolutePath.orEmpty())
+                    val now = graph.activeLitertlmFile()
+                    modelMb = if (now.isFile) now.length() / 1_000_000 else null
+                    litertlmFile = if (now.isFile) now.name else null
+                    litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
+                }
+            },
+            onSelectLitertlm = { name ->
+                scope.launch {
+                    val f = File(graph.modelsDir, name)
+                    if (f.isFile) {
+                        graph.gemma.release()
+                        graph.settings.setLitertlmModelPath(f.absolutePath)
+                    }
                 }
             },
             onNanoDownload = { scope.launch { graph.nano.download().collect { nanoStatus = it } } },
@@ -359,7 +387,11 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         else -> null
     }
     Panel(accent = halo) {
-        CardTitle(EngineId.GEMMA, "Gemma 4 E2B", "LiteRT-LM, handles tools", halo ?: Halo.AMBER)
+        CardTitle(
+            EngineId.GEMMA, "LiteRT-LM model",
+            ui.litertlmFile?.let { if (LiteRtModels.supportsTools(it)) "$it, handles tools" else "$it, no tools" } ?: "Any .litertlm file",
+            halo ?: Halo.AMBER,
+        )
         Spacer(Modifier.height(12.dp))
         if (ui.modelFileMb == null && !running && !importing) {
             Text(
@@ -368,9 +400,19 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             )
             Spacer(Modifier.height(12.dp))
         } else {
-            Readout("Model file", ui.modelFileMb?.let { "$it MB" } ?: "none yet")
+            Readout("Model file", ui.modelFileMb?.let { mb -> ui.litertlmFile?.let { "$it, $mb MB" } ?: "$mb MB" } ?: "none yet")
             Readout("Engine", ui.gemmaState, valueColor = if (ready) Halo.EMERALD.ink() else cs.onSurface)
             Spacer(Modifier.height(10.dp))
+        }
+        if (ui.litertlmFiles.size > 1) {
+            Text("Models on this phone", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ui.litertlmFiles.forEach { name ->
+                    PillButton(name, { actions.onSelectLitertlm(name) }, filled = name == ui.litertlmFile)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
         }
         if (running || dl != null) {
             dl?.let {
@@ -407,11 +449,11 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
                     AlertDialog(
                         shape = RectangleShape,
                         onDismissRequest = { confirmDelete = false },
-                        title = { Text("Delete Gemma model?") },
+                        title = { Text("Delete ${ui.litertlmFile ?: "model"}?") },
                         text = {
                             Text(
-                                "This frees ~${ui.modelFileMb} MB by deleting models/gemma.litertlm from this phone. " +
-                                    "You can re-download or import it later.",
+                                "This frees ~${ui.modelFileMb} MB by deleting models/${ui.litertlmFile ?: LiteRtModels.LEGACY_NAME} from this phone. " +
+                                    "Other .litertlm files stay. You can re-download or import it later.",
                             )
                         },
                         confirmButton = {

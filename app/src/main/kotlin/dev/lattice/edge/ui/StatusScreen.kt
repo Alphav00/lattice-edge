@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -141,6 +142,12 @@ fun StatusScreen(graph: AppGraph) {
         }
     }
 
+    var litertlmFile by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(refresh, gemmaState, settings?.litertlmModelPath) {
+        val f = graph.activeLitertlmFile()
+        litertlmFile = if (f.isFile) f.name else null
+    }
+
     LaunchedEffect(refresh) {
         engines = mapOf(
             EngineId.NANO to graph.nano.available(),
@@ -155,6 +162,7 @@ fun StatusScreen(graph: AppGraph) {
         engines = engines,
         gemmaState = gemmaState,
         ggufState = ggufState,
+        litertlmFile = litertlmFile,
         appVersion = appVersion,
         debugEvents = debugEvents,
         onCopyDebug = {
@@ -358,6 +366,8 @@ fun StatusContent(
     onCopyDebug: () -> Unit = {},
     onClearDebug: () -> Unit = {},
     avatar: AvatarOverlayUi? = null,
+    /** Active .litertlm file name (#113), shown on the LiteRT-LM tile and in the last route. */
+    litertlmFile: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -369,7 +379,7 @@ fun StatusContent(
             Panel(accent = if (running) Halo.EMERALD else Halo.AMBER) {
                 ToggleRow(
                     "Always-on assistant",
-                    if (running) "Running. Reply from the notification." else "Standby. Turn on to keep Gemma warm.",
+                    if (running) "Running. Reply from the notification." else "Standby. Turn on to keep the LiteRT-LM model warm.",
                     running, onService,
                 )
             }
@@ -380,20 +390,27 @@ fun StatusContent(
         }
 
         GroupLabel("Engines")
+        // Two columns: the LiteRT-LM tile carries the active file name, which needs the width.
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI).forEach { e -> EngineTile(e, engines[e], Modifier.weight(1f)) }
+            EngineTile(EngineId.NANO, engines[EngineId.NANO], Modifier.weight(1f))
+            EngineTile(
+                EngineId.GEMMA, engines[EngineId.GEMMA], Modifier.weight(1f),
+                title = LITERTLM_TILE,
+                subtitle = litertlmFile ?: "on-device",
+                readyText = litertlmReadyText(gemmaState),
+            )
         }
-        if (EngineId.GGUF in engines) {
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                EngineTile(EngineId.GGUF, engines[EngineId.GGUF], Modifier.fillMaxWidth())
-            }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            EngineTile(EngineId.OWUI, engines[EngineId.OWUI], Modifier.weight(1f))
+            if (EngineId.GGUF in engines) EngineTile(EngineId.GGUF, engines[EngineId.GGUF], Modifier.weight(1f))
+            else Spacer(Modifier.weight(1f))
         }
         Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
             if (appVersion != null) {
                 Readout("App version", appVersion)
             }
-            Readout("Gemma engine", gemmaState)
+            Readout("LiteRT-LM engine", gemmaState)
             if (ggufState != null) {
                 Readout("GGUF engine", ggufState)
             }
@@ -411,7 +428,7 @@ fun StatusContent(
                     )
                 }
             } else {
-                RouteTrace(decision, engines)
+                RouteTrace(decision, engines, litertlmFile)
             }
         }
 
@@ -453,12 +470,29 @@ fun StatusContent(
     }
 }
 
+/** Tile title of the LiteRT-LM engine (EngineId.GEMMA), as in the Status mockup (#113). */
+private const val LITERTLM_TILE = "LITERT-LM"
+
+/** "Ready on GPU" -> "Ready (GPU)"; "Ready on CPU (fallback ...)" -> "Ready (CPU)"; otherwise "Ready". */
+internal fun litertlmReadyText(gemmaState: String): String {
+    if (!gemmaState.startsWith("Ready on ")) return "Ready"
+    val backend = gemmaState.removePrefix("Ready on ").substringBefore(' ').trim()
+    return if (backend.isEmpty()) "Ready" else "Ready ($backend)"
+}
+
 /** One engine as a tall tile: sigil, short name, LED and state word. */
 @Composable
-private fun EngineTile(engine: EngineId, ok: Boolean?, modifier: Modifier = Modifier) {
+private fun EngineTile(
+    engine: EngineId,
+    ok: Boolean?,
+    modifier: Modifier = Modifier,
+    title: String = engine.short,
+    subtitle: String = if (engine.local) "on-device" else "home server",
+    readyText: String = "Ready",
+) {
     val cs = MaterialTheme.colorScheme
     val halo = when (ok) { null -> Halo.AMBER; false -> Halo.CORAL; true -> if (engine.local) Halo.EMERALD else Halo.CYAN }
-    val state = when (ok) { null -> "Checking"; true -> "Ready"; false -> "Offline" }
+    val state = when (ok) { null -> "Checking"; true -> readyText; false -> "Offline" }
     Column(
         modifier
             .clip(RectangleShape)
@@ -473,8 +507,8 @@ private fun EngineTile(engine: EngineId, ok: Boolean?, modifier: Modifier = Modi
             Led(halo, busy = ok == null, size = 9.dp)
         }
         Spacer(Modifier.height(18.dp))
-        Text(engine.short, style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
-        Text(if (engine.local) "on-device" else "home server", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(10.dp))
         Text(state, style = CodeStyle, color = halo.ink())
     }
@@ -482,7 +516,7 @@ private fun EngineTile(engine: EngineId, ok: Boolean?, modifier: Modifier = Modi
 
 /** The router's try order as a real sequence: numbered stops on a rail, first stop highlighted. */
 @Composable
-private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>) {
+private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litertlmFile: String?) {
     val cs = MaterialTheme.colorScheme
     Panel(accent = Halo.CYAN) {
         Text(d.reason, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
@@ -506,7 +540,10 @@ private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>) {
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     EngineSigil(e, halo.ink(), 10.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text(e.label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                    Text(
+                        if (e == EngineId.GEMMA && litertlmFile != null) "$LITERTLM_TILE ($litertlmFile)" else e.label,
+                        style = MaterialTheme.typography.titleSmall, color = cs.onSurface,
+                    )
                     if (engines[e] == false) {
                         Spacer(Modifier.width(8.dp))
                         Text("offline", style = CodeStyle, color = Halo.CORAL.ink())
