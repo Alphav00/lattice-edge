@@ -25,7 +25,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -42,11 +41,13 @@ import dev.lattice.edge.ui.MainActivity
 import dev.lattice.edge.ui.theme.LatticeTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -72,13 +73,14 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var clockJob: Job? = null
     private var guardJob: Job? = null
     private var askJob: Job? = null
+    private var atlasJob: Job? = null
     private var hidden = false
     private var lastOutsideCloseMs = 0L
 
     private var pose by mutableStateOf(mood.pose)
     private var poseStart by mutableLongStateOf(mood.poseStartMs)
     private var frame by mutableIntStateOf(0)
-    private var atlas by mutableStateOf<ImageBitmap?>(null)
+    private var atlas by mutableStateOf<AvatarSprite?>(null)
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
     private var panel by mutableStateOf(PanelState())
 
@@ -96,7 +98,11 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     fun setTheme(mode: ThemeMode) { themeMode = mode }
 
     /** Re-reads the imported atlas (after an import or a reset in the app). */
-    fun reloadAtlas() { atlas = atlasStore.load() }
+    fun reloadAtlas() {
+        // A sheet can be up to 8.4 MP (about 33 MB decoded): decode off the main thread, publish on [scope].
+        atlasJob?.cancel()
+        atlasJob = scope.launch { atlas = withContext(Dispatchers.IO) { atlasStore.load() } }
+    }
 
     fun signal(s: AvatarSignal) {
         mood.on(s, System.currentTimeMillis())
@@ -206,8 +212,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 if (mood.tick(now) != pose) { pose = mood.pose; poseStart = mood.poseStartMs; updateLabel() }
                 val reduced = reducedMotion()
                 val saver = pm?.isPowerSaveMode == true
-                frame = if (FrameClock.animates(saver, reduced)) pose.frameAt(now - poseStart) else 0
-                val wait = FrameClock.intervalMs(pose, pm?.isInteractive != false, saver, reduced) ?: break
+                val animate = FrameClock.animates(saver, reduced)
+                frame = if (!animate) 0 else atlas?.layout?.frameAt(pose, now - poseStart) ?: pose.frameAt(now - poseStart)
+                val fps = atlas?.layout?.fps(pose) ?: pose.fps
+                val wait = FrameClock.intervalMs(pose, pm?.isInteractive != false, saver, reduced, fps) ?: break
                 delay(wait)
             }
         }

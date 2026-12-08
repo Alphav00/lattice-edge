@@ -113,11 +113,21 @@ fun StatusScreen(graph: AppGraph) {
         guardOn = ScreenGuard.accessibilityOn(ctx)
         AssistantService.refreshOverlay(ctx)
     }
+    var hasLayout by remember { mutableStateOf(atlasStore.hasLayout) }
     val atlasPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val err = withContext(Dispatchers.IO) { atlasStore.import(uri) }
+            val note = withContext(Dispatchers.IO) { atlasStore.import(uri) ?: atlasStore.describe() }
             hasAtlas = atlasStore.hasAtlas
-            atlasNote = err ?: "Sprite atlas imported."
+            atlasNote = note
+            AssistantService.refreshOverlay(ctx)
+        }
+    }
+    // A layout file (docs/atlas/avatar-atlas.v1.schema.json) maps a sheet of any grid onto the poses.
+    val layoutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val note = withContext(Dispatchers.IO) { atlasStore.importLayout(uri) ?: atlasStore.describe() }
+            hasLayout = atlasStore.hasLayout
+            atlasNote = note
             AssistantService.refreshOverlay(ctx)
         }
     }
@@ -163,6 +173,7 @@ fun StatusScreen(graph: AppGraph) {
                 granted = canOverlay,
                 serviceRunning = running,
                 hasAtlas = hasAtlas,
+                hasLayout = hasLayout,
                 note = atlasNote,
                 phoneGranted = phoneGranted,
                 guardOn = guardOn,
@@ -184,9 +195,10 @@ fun StatusScreen(graph: AppGraph) {
                 onPhone = { phonePermission.launch(Manifest.permission.READ_PHONE_STATE) },
                 onGuard = { runCatching { ctx.startActivity(AvatarOverlay.accessibilityIntent()) } },
                 onGrant = { runCatching { ctx.startActivity(AvatarOverlay.permissionIntent(ctx)) } },
-                onImport = { atlasPicker.launch(arrayOf("image/png")) },
+                onImport = { atlasPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
+                onImportLayout = { layoutPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                 onReset = {
-                    atlasStore.clear(); hasAtlas = false; atlasNote = "Back to the built-in avatar."
+                    atlasStore.clear(); hasAtlas = false; hasLayout = false; atlasNote = "Back to the built-in avatar."
                     AssistantService.refreshOverlay(ctx)
                 },
             )
@@ -209,6 +221,8 @@ data class AvatarOverlayUi(
     val onGrant: () -> Unit,
     val onImport: () -> Unit,
     val onReset: () -> Unit,
+    val hasLayout: Boolean = false,
+    val onImportLayout: () -> Unit = {},
 )
 
 @Composable
@@ -228,10 +242,13 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!ui.granted) PillButton("Grant", ui.onGrant, filled = true)
             PillButton(if (ui.hasAtlas) "Replace sprite" else "Import sprite", ui.onImport)
-            if (ui.hasAtlas) PillButton("Use built-in", ui.onReset)
+            if (ui.hasAtlas || ui.hasLayout) PillButton("Use built-in", ui.onReset)
+        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(if (ui.hasLayout) "Replace layout" else "Import layout", ui.onImportLayout)
         }
         Text(
-            ui.note ?: "Sprite: a 1152 x 2304 PNG, eight rows of 192 x 288 frames (idle, talk, wave, tuning, done, error, standby, thinking).",
+            ui.note ?: "Sprite: a 1152 x 2304 sheet, eight rows of 192 x 288 frames (idle, talk, wave, tuning, done, error, standby, thinking). Any other grid needs a layout file (.json).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp),

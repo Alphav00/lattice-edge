@@ -88,10 +88,10 @@ object FrameClock {
      * Milliseconds until the next tick, or null to stop the clock (screen off). Battery Saver and
      * reduced motion fall back to [SLOW_MS]; standby never runs faster than its own rate.
      */
-    fun intervalMs(pose: AvatarPose, screenOn: Boolean, powerSave: Boolean, reducedMotion: Boolean): Long? = when {
+    fun intervalMs(pose: AvatarPose, screenOn: Boolean, powerSave: Boolean, reducedMotion: Boolean, fps: Int = pose.fps): Long? = when {
         !screenOn -> null
         powerSave || reducedMotion -> SLOW_MS
-        else -> 1_000L / pose.fps
+        else -> 1_000L / fps.coerceAtLeast(1)
     }
 
     /** Whether frames should advance (otherwise the first frame is pinned). */
