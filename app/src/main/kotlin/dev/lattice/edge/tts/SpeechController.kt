@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.onEach
  * [SpeechPlayer] with Android audio focus (AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, USAGE_ASSISTANT; given
  * back when an utterance ends, fails or is stopped; losing it stops speech) and the saved voice
  * settings. Nothing is spoken during a call.
+ *
+ * With a [chatterbox] client (#114) the Chatterbox voice is registered too. The provider setting
+ * applies everywhere, the overlay included (D4); routing still falls back to the on-device voice in
+ * private mode, offline, after a Chatterbox error, or after ~8 s with no audio.
  */
 class SpeechController(
     ctx: Context,
@@ -29,6 +33,13 @@ class SpeechController(
     scope: CoroutineScope,
     /** True while a chat turn is streaming (ChatRepository.streaming), so auto-speak never talks over it. */
     private val turnRunning: () -> Boolean = { false },
+    /** The Chatterbox server client; null leaves only the on-device voice. */
+    chatterbox: ChatterboxClient? = null,
+    /**
+     * Runs one Chatterbox chunk (its health probe and every piece's request). AppGraph reads the
+     * secrets once here instead of once per request.
+     */
+    private val chatterboxSession: suspend (block: suspend () -> Unit) -> Unit = { it() },
 ) {
     private val audio: AudioManager? = ctx.getSystemService(AudioManager::class.java)
     private val attrs: AudioAttributes = AudioAttributes.Builder()
@@ -56,16 +67,53 @@ class SpeechController(
         override fun release() { audio?.abandonAudioFocusRequest(focus) }
     }
 
-    // CHATTERBOX joins this map when the #114 client lands; until then routing falls back to SYSTEM.
-    private val player = SpeechPlayer(scope, mapOf(TtsProvider.SYSTEM to system), hooks)
+    @Volatile private var prefs = TtsPrefs()
+    // Fail closed: treated as private until the first settings value arrives, so a remote voice is
+    // never picked on a stale default.
+    @Volatile private var privateMode = true
+    @Volatile private var chatterboxVoice = ""
+
+    /** Chatterbox (#114), played through an AudioTrack with the same attributes as the focus request. */
+    private val remote: SpeechSynthesizer? = chatterbox?.let { c ->
+        val inner = ChatterboxSynthesizer(
+            synthesize = { text, voice -> c.synthesize(text, voice) },
+            sink = AndroidPcmPlayer(attrs),
+            voiceName = { chatterboxVoice },
+            precheck = { c.health() },
+            cachedHealth = { c.cachedHealth() },
+            quickGate = {
+                when {
+                    privateMode -> ChatterboxFailure.BlockedPrivate
+                    !runCatching { network.isOnline() }.getOrDefault(false) -> ChatterboxFailure.Offline
+                    else -> null
+                }
+            },
+        )
+        object : SpeechSynthesizer {
+            // No network here: fails fast so SpeechPlayer falls back before taking audio focus.
+            override suspend fun prepare() = inner.prepare()
+            override suspend fun speak(text: String, opts: SpeechOptions) = chatterboxSession { inner.speak(text, opts) }
+            override fun stop() = inner.stop()
+        }
+    }
+
+    private val player = SpeechPlayer(
+        scope,
+        buildMap<TtsProvider, SpeechSynthesizer> {
+            put(TtsProvider.SYSTEM, system)
+            remote?.let { put(TtsProvider.CHATTERBOX, it) }
+        },
+        hooks,
+    )
 
     val state: StateFlow<PlaybackState> = player.state
 
-    @Volatile private var prefs = TtsPrefs()
-    @Volatile private var privateMode = false
-
     init {
-        settings.flow.onEach { prefs = it.tts; privateMode = it.privateMode }.launchIn(scope)
+        settings.flow.onEach {
+            prefs = it.tts
+            chatterboxVoice = it.chatterboxVoiceName
+            privateMode = it.privateMode
+        }.launchIn(scope)
         // A call starting silences the assistant at once.
         ScreenGuard.inCall.filter { it }.onEach { stopAll() }.launchIn(scope)
     }

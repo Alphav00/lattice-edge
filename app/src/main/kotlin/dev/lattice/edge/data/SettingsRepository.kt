@@ -16,6 +16,8 @@ import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
+import dev.lattice.edge.tts.ChatterboxConfig
+import dev.lattice.edge.tts.ChatterboxSettings
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.widget.LatticeWidget
@@ -76,9 +78,20 @@ data class AppSettings(
     val ttsRate: Float = 1f,
     /** Engine voice name; "" = the engine's default voice. */
     val ttsVoice: String = "",
+    /** Chatterbox server (#114), behind Cloudflare Access; https only. */
+    val chatterboxBaseUrl: String = ChatterboxConfig.DEFAULT_BASE_URL,
+    /** Synthesis path, OpenAI-style body (D1). */
+    val chatterboxSpeechPath: String = ChatterboxConfig.DEFAULT_SPEECH_PATH,
+    val chatterboxHealthPath: String = ChatterboxConfig.DEFAULT_HEALTH_PATH,
+    /** Chatterbox voice by name (D3); "" = the server's default voice. */
+    val chatterboxVoiceName: String = "",
 ) {
     /** The voice settings as one value for the speech controller. */
     val tts: TtsPrefs get() = TtsPrefs(ttsAutoSpeak, ttsProvider, ttsRate, ttsVoice)
+
+    /** The Chatterbox server settings as one value. */
+    val chatterbox: ChatterboxSettings
+        get() = ChatterboxSettings(chatterboxBaseUrl, chatterboxSpeechPath, chatterboxHealthPath, chatterboxVoiceName)
 
     companion object {
         /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
@@ -118,6 +131,10 @@ class SettingsRepository(private val ctx: Context) {
         val ttsProvider = stringPreferencesKey("tts_provider")
         val ttsRate = floatPreferencesKey("tts_rate")
         val ttsVoice = stringPreferencesKey("tts_voice")
+        val cbBaseUrl = stringPreferencesKey("chatterbox_base_url")
+        val cbSpeechPath = stringPreferencesKey("chatterbox_speech_path")
+        val cbHealthPath = stringPreferencesKey("chatterbox_health_path")
+        val cbVoice = stringPreferencesKey("chatterbox_voice_name")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -127,6 +144,7 @@ class SettingsRepository(private val ctx: Context) {
     private fun Preferences.toSettings(): AppSettings {
         val d = AppSettings()
         val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice])
+        val cb = ChatterboxSettings.decode(this[K.cbBaseUrl], this[K.cbSpeechPath], this[K.cbHealthPath], this[K.cbVoice])
         return AppSettings(
             owuiBaseUrl = this[K.baseUrl] ?: d.owuiBaseUrl,
             owuiModel = this[K.model] ?: d.owuiModel,
@@ -158,6 +176,10 @@ class SettingsRepository(private val ctx: Context) {
             ttsProvider = tts.provider,
             ttsRate = tts.rate,
             ttsVoice = tts.voice,
+            chatterboxBaseUrl = cb.baseUrl,
+            chatterboxSpeechPath = cb.speechPath,
+            chatterboxHealthPath = cb.healthPath,
+            chatterboxVoiceName = cb.voiceName,
         )
     }
 
@@ -197,6 +219,14 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setTtsProvider(v: TtsProvider) = ctx.settingsStore.edit { it[K.ttsProvider] = v.name }
     suspend fun setTtsRate(v: Float) = ctx.settingsStore.edit { it[K.ttsRate] = TtsPrefs.clampRate(v) }
     suspend fun setTtsVoice(v: String) = ctx.settingsStore.edit { it[K.ttsVoice] = v.trim() }
+    /** Saves the Chatterbox server settings at once, normalized (blank fields go back to the defaults). */
+    suspend fun setChatterbox(v: ChatterboxSettings) = ctx.settingsStore.edit {
+        val n = ChatterboxSettings.decode(v.baseUrl, v.speechPath, v.healthPath, v.voiceName)
+        it[K.cbBaseUrl] = n.baseUrl
+        it[K.cbSpeechPath] = n.speechPath
+        it[K.cbHealthPath] = n.healthPath
+        it[K.cbVoice] = n.voiceName
+    }
     suspend fun setGenDefaults(v: GenerationOptions) = ctx.settingsStore.edit { it[K.genDefaults] = v.clamped().encode() }
 
     /** Sets (or with null / all-default values, clears) the sampling override for chat [sessionId]. */

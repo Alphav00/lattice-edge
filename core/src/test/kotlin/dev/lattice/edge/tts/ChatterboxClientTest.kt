@@ -305,6 +305,43 @@ class ChatterboxClientTest {
         assertEquals(3, server.requestCount)
     }
 
+    @Test fun cached_health_reads_without_a_request_and_follows_ttl_and_invalidate() = runTest {
+        server.enqueue(status(503))
+        val c = client()
+        assertEquals(null, c.cachedHealth())
+        assertEquals(ChatterboxFailure.Offline, c.health())
+        assertEquals(ChatterboxFailure.Offline, c.cachedHealth())
+        now += 35_000 // past the 30 s TTL
+        assertEquals(null, c.cachedHealth())
+        assertEquals(1, server.requestCount)
+        now -= 35_000
+        assertEquals(ChatterboxFailure.Offline, c.cachedHealth())
+        c.invalidateHealth()
+        assertEquals(null, c.cachedHealth())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun timed_out_health_probe_is_cached_as_timeout() = runTest {
+        // A hung server: the probe hits its own limit, so it ends and is stored for the TTL.
+        server.enqueue(
+            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+                .body("{}").headersDelay(5, TimeUnit.SECONDS).build(),
+        )
+        val c = ChatterboxClient(
+            configProvider = { config() },
+            network = { online },
+            client = httpClient(),
+            clock = { now },
+            healthTimeoutMs = 300,
+        )
+        assertEquals(ChatterboxFailure.Timeout, c.health())
+        assertEquals(1, server.requestCount)
+        now += 10_000
+        // Still within the TTL: answered from the cache, nothing sent.
+        assertEquals(ChatterboxFailure.Timeout, c.health())
+        assertEquals(1, server.requestCount)
+    }
+
     @Test fun oversized_audio_is_bad_audio_with_and_without_content_length() = runTest {
         val wav = WavTest.simpleWav()
         val cap = wav.size.toLong() - 1

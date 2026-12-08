@@ -18,7 +18,11 @@ import kotlinx.coroutines.withContext
 
 private val Context.secretStore by preferencesDataStore(name = "secrets")
 
-enum class SecretKey { CF_CLIENT_ID, CF_CLIENT_SECRET, OWUI_API_KEY }
+/**
+ * CF_CLIENT_ID / CF_CLIENT_SECRET are the one Cloudflare Access service token, shared by Open WebUI
+ * and Chatterbox (#114, D2). CHATTERBOX_API_KEY is sent to the Chatterbox server as a Bearer token.
+ */
+enum class SecretKey { CF_CLIENT_ID, CF_CLIENT_SECRET, OWUI_API_KEY, CHATTERBOX_API_KEY }
 
 /**
  * Secrets in a Preferences DataStore, each value sealed with Tink AES256-GCM.

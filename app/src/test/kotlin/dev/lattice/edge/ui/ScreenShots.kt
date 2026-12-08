@@ -22,6 +22,8 @@ import dev.lattice.edge.overlay.AvatarBubble
 import dev.lattice.edge.overlay.AvatarPanel
 import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
+import dev.lattice.edge.tts.ChatterboxStatus
+import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.theme.LatticeTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.unit.dp
@@ -184,6 +186,37 @@ class ScreenShots {
                 decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {},
                 litertlmFile = "gemma-4-E2B-it.litertlm",
+            )
+        }
+    }
+
+    /** #114: Chatterbox chosen and down: header subtitle and the Voice backend panel. */
+    @Test fun statusVoiceBackend() = both("status_voice_backend") {
+        AppFrame(2, {}) {
+            StatusContent(
+                running = true, engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.OWUI to true),
+                gemmaState = "Ready on GPU", online = true, decision = null, onService = {}, onRefresh = {},
+                voice = VoiceBackendUi(
+                    endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
+                    chosen = true, health = ChatterboxStatus.OFFLINE,
+                ),
+            )
+        }
+    }
+
+    /** #114: the Chatterbox server card under Voice. */
+    @Test fun settingsChatterbox() = both("settings_chatterbox") {
+        AppFrame(1, {}) {
+            SettingsContent(
+                SettingsUi(
+                    settings = AppSettings(ttsProvider = TtsProvider.CHATTERBOX, chatterboxVoiceName = "Emily"),
+                    savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
+                    modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
+                    ttsProviders = setOf(TtsProvider.SYSTEM, TtsProvider.CHATTERBOX),
+                    chatterboxStatus = ChatterboxCheck.Done(ChatterboxStatus.OFFLINE),
+                ),
+                SettingsActions(),
+                scroll = ScrollState(2400),
             )
         }
     }

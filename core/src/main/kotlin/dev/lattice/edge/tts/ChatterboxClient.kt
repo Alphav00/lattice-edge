@@ -24,6 +24,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -117,6 +118,11 @@ class ChatterboxClient(
     private val network: NetworkMonitor = NetworkMonitor { true },
     private val client: OkHttpClient = defaultClient(),
     private val healthTtlMs: Long = 30_000,
+    /**
+     * Whole-call limit for the health probe, below the 8 s no-audio fallback, so a hung server's
+     * probe ends as [ChatterboxFailure.Timeout] and is cached like any other result.
+     */
+    private val healthTimeoutMs: Long = HEALTH_TIMEOUT_MS,
     private val clock: () -> Long = System::currentTimeMillis,
     /** Largest speech body read into memory; a bigger one is [ChatterboxFailure.BadAudio]. */
     private val maxAudioBytes: Long = MAX_AUDIO_BYTES,
@@ -124,6 +130,10 @@ class ChatterboxClient(
     private val maxJsonBytes: Long = MAX_JSON_BYTES,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+
+    private val healthClient: OkHttpClient by lazy {
+        client.newBuilder().callTimeout(healthTimeoutMs, TimeUnit.MILLISECONDS).build()
+    }
 
     private val healthLock = Any()
     /** Bumped by [invalidateHealth]; a probe started before the bump does not store its result. */
@@ -187,8 +197,9 @@ class ChatterboxClient(
         val now = clock()
         if (healthAt != 0L && now - healthAt < healthTtlMs) return healthCached
         val generation = healthGeneration.get()
-        val result = execute<HealthResult>(request(cfg, cfg.healthPath).get()) { ChatterboxOnline }
-        // A cancelled probe throws above, so it never poisons the cache. A probe that raced
+        val result = execute<HealthResult>(request(cfg, cfg.healthPath).get(), healthClient) { ChatterboxOnline }
+        // A probe that hit healthTimeoutMs is a Timeout result and is cached, so the next reply falls
+        // back at once. A cancelled probe throws above, so it never poisons the cache. A probe that raced
         // invalidateHealth() (settings changed mid-flight) answers its caller but is not cached.
         synchronized(healthLock) {
             if (healthGeneration.get() == generation) {
@@ -197,6 +208,16 @@ class ChatterboxClient(
             }
         }
         return result
+    }
+
+    /**
+     * The cached [health] result while it is fresh, without suspending or sending anything; null when
+     * there is none (never probed, expired, or dropped by [invalidateHealth]). It does not apply the
+     * private-mode or network gate: callers check those themselves.
+     */
+    fun cachedHealth(): HealthResult? = synchronized(healthLock) {
+        val at = healthAt
+        if (at != 0L && clock() - at < healthTtlMs) healthCached else null
     }
 
     /** Forget the cached health result (e.g. after settings change), including one still in flight. */
@@ -242,9 +263,10 @@ class ChatterboxClient(
     @Suppress("UNCHECKED_CAST")
     private suspend fun <R> execute(
         builder: Request.Builder,
+        http: OkHttpClient = client,
         onSuccess: (Response) -> R,
     ): R = withContext(Dispatchers.IO) {
-        val call = client.newCall(builder.build())
+        val call = http.newCall(builder.build())
         // Same watcher as OwuiEngine: a blocked read would otherwise hold a cancel until the
         // read timeout. On normal completion it is cancelled below; cancel() on a finished call
         // does nothing.
@@ -328,6 +350,9 @@ class ChatterboxClient(
 
         const val MAX_AUDIO_BYTES: Long = 32L * 1024 * 1024
         const val MAX_JSON_BYTES: Long = 1L * 1024 * 1024
+
+        /** Health probe limit; must stay below [ChatterboxSynthesizer.NO_AUDIO_TIMEOUT_MS]. */
+        const val HEALTH_TIMEOUT_MS: Long = 5_000
 
         /** 10 s connect, 60 s read, redirects not followed (see [CfAccess.noRedirectClientBuilder]). */
         fun defaultClient(): OkHttpClient = CfAccess.noRedirectClientBuilder(

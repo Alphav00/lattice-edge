@@ -36,6 +36,30 @@ object SpeechText {
         return out
     }
 
+    /**
+     * Packs already-plain [text] into pieces of at most [max] characters, cut at sentence ends (and
+     * at spaces inside an over-long sentence). Used by remote voices, which answer faster for short
+     * requests. Empty when [text] is blank.
+     */
+    fun pieces(text: String, max: Int): List<String> {
+        require(max >= 1)
+        val out = ArrayList<String>()
+        val cur = StringBuilder()
+        for (sentence in sentences(text.replace(WS, " ").trim())) {
+            for (piece in hardSplit(sentence, max)) {
+                val sep = if (cur.isEmpty()) 0 else 1
+                if (cur.length + sep + piece.length > max) {
+                    cur.toString().trim().takeIf { it.isNotEmpty() }?.let { out += it }
+                    cur.setLength(0)
+                }
+                if (cur.isNotEmpty()) cur.append(' ')
+                cur.append(piece)
+            }
+        }
+        cur.toString().trim().takeIf { it.isNotEmpty() }?.let { out += it }
+        return out
+    }
+
     /** Markdown stripped to readable paragraphs. Code blocks (and raw tables) are not read out. */
     fun plainParagraphs(markdown: String): List<String> {
         val out = ArrayList<String>()
