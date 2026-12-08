@@ -282,7 +282,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                 Spacer(Modifier.height(10.dp))
                 PillSegments(
                     ThemeMode.entries, ui.settings.themeMode,
-                    { when (it) { ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza" } },
+                    { when (it) { ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza"; ThemeMode.HORUS -> "Horus" } },
                     actions.onTheme, Modifier.fillMaxWidth(),
                 )
             }

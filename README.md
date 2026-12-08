@@ -108,7 +108,7 @@ GitHub Actions tags (`checkout@v4`, `setup-java@v4`, `gradle/actions/setup-gradl
 
 ## Design tokens and fonts
 
-The theme follows Chi's "Obsidian GamePad & Plaza Hub" tokens v1.1.0 ([docs/design-tokens.json](docs/design-tokens.json)). Dark mode uses Obsidian, light mode uses Plaza Hub, and **Settings > Theme** can force either one. The code is in `app/src/main/kotlin/dev/lattice/edge/ui/theme/`.
+The theme follows Chi's "Obsidian GamePad & Plaza Hub" tokens v1.1.0 ([docs/design-tokens.json](docs/design-tokens.json)). Dark mode uses Obsidian, light mode uses Plaza Hub, and **Settings > Theme** can force either one, or pick Horus Lighthouse (white, square corners, signal blue). The code is in `app/src/main/kotlin/dev/lattice/edge/ui/theme/`.
 
 | Font | File | Source | SHA-256 |
 |---|---|---|---|

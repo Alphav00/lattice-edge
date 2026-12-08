@@ -21,8 +21,8 @@ private val Context.settingsStore by preferencesDataStore(name = "settings")
 
 enum class Backend { CPU, GPU, NPU }
 
-/** System = follow dark mode; Obsidian = dark tokens; Plaza = light tokens. */
-enum class ThemeMode { SYSTEM, OBSIDIAN, PLAZA }
+/** System = follow dark mode; Obsidian = dark tokens; Plaza = light tokens; Horus = Horus Lighthouse light tokens. */
+enum class ThemeMode { SYSTEM, OBSIDIAN, PLAZA, HORUS }
 
 /** Non-secret settings. Secrets live in [SecretStore]. */
 data class AppSettings(

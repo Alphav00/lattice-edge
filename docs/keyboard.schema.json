@@ -31,7 +31,8 @@
           "items": {
             "enum": [
               "OBSIDIAN_DARK",
-              "PLAZA_HUB_LIGHT"
+              "PLAZA_HUB_LIGHT",
+              "HORUS_LIGHTHOUSE_LIGHT"
             ]
           },
           "minItems": 2,
@@ -40,7 +41,8 @@
         "default_theme": {
           "enum": [
             "OBSIDIAN_DARK",
-            "PLAZA_HUB_LIGHT"
+            "PLAZA_HUB_LIGHT",
+            "HORUS_LIGHTHOUSE_LIGHT"
           ]
         },
         "collapsed_handle_present": {

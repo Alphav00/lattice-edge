@@ -66,6 +66,35 @@ val PlazaColors = lightColorScheme(
     surfaceVariant = Color(0xFFE3DCD6),
 )
 
+/** Mode "Light (Horus Lighthouse)" — white, ink outlines, signal blue (#0052ff). */
+val HorusColors = lightColorScheme(
+    surface = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFF4F4F5),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFAFAFA),
+    surfaceContainer = Color(0xFFF4F4F5),
+    surfaceContainerHigh = Color(0xFFE4E4E7),
+    surfaceContainerHighest = Color(0xFFE4E4E7),
+    onSurface = Color(0xFF09090B),
+    onSurfaceVariant = Color(0xFF52525B),
+    outline = Color(0xFF18181B),
+    outlineVariant = Color(0xFFD4D4D8),
+    primary = Color(0xFF0052FF),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF0052FF),
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    secondary = Color(0xFF0F766E),
+    onSecondary = Color(0xFFFFFFFF),
+    tertiary = Color(0xFF0F766E),
+    onTertiary = Color(0xFFFFFFFF),
+    error = Color(0xFFB91C1C),
+    onError = Color(0xFFFFFFFF),
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF09090B),
+    surfaceVariant = Color(0xFFE4E4E7),
+)
+
 /** Token colors Material 3 has no slot for, plus the per-engine border/accent colors. */
 @Immutable
 data class ExtendedColors(
@@ -79,19 +108,30 @@ data class ExtendedColors(
     val haloAmber: Color,
     /** Coral: critical hard-stop fault. */
     val haloCoral: Color,
+    /** primary-tint: pressed fill of an inactive macro tile. */
+    val primaryTint: Color,
     val dark: Boolean,
 )
 
 val ObsidianExtended = ExtendedColors(
     warning = Color(0xFFDE7628), onWarning = Color(0xFF0D0B0C),
     haloEmerald = Color(0xFF98A5B8), haloCyan = Color(0xFF9C7D49),
-    haloAmber = Color(0xFFF6B73C), haloCoral = Color(0xFFFF8F82), dark = true,
+    haloAmber = Color(0xFFF6B73C), haloCoral = Color(0xFFFF8F82),
+    primaryTint = Color(0xFF382D2A), dark = true,
 )
 
 val PlazaExtended = ExtendedColors(
     warning = Color(0xFF9C4810), onWarning = Color(0xFFFDFBF5),
     haloEmerald = Color(0xFF496185), haloCyan = Color(0xFF9C7D49),
-    haloAmber = Color(0xFF805900), haloCoral = Color(0xFFA52E1C), dark = false,
+    haloAmber = Color(0xFF805900), haloCoral = Color(0xFFA52E1C),
+    primaryTint = Color(0xFFF3EADF), dark = false,
+)
+
+val HorusExtended = ExtendedColors(
+    warning = Color(0xFFB45309), onWarning = Color(0xFFFFFFFF),
+    haloEmerald = Color(0xFF0F766E), haloCyan = Color(0xFF0052FF),
+    haloAmber = Color(0xFFB45309), haloCoral = Color(0xFFB91C1C),
+    primaryTint = Color(0xFFEFF6FF), dark = false,
 )
 
 val LocalExtendedColors = staticCompositionLocalOf { ObsidianExtended }

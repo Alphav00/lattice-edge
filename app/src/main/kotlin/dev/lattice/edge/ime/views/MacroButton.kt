@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
@@ -30,13 +32,15 @@ import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.MacroOrder
 import dev.lattice.edge.ui.theme.ChipShape
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.LocalControlStyle
+import dev.lattice.edge.ui.theme.LocalExtendedColors
 
 /**
  * Shared macro tile for the keyboard pad and the drawer grid: a code line over a label line,
  * ripple and pressed feedback, active border and container, and a composition-order badge when
  * several macros are active. Tap toggles; the caller owns the state and the tile height.
- * [compact] renders one `code label` line with the old drawer tile padding, so the drawer grid
- * keeps its height; the pad uses the default two-line tile.
+ * The badge is a square in the tile's row, to the right of the text, so it never covers the text.
+ * [compact] renders one `code label` line instead of the two lines; both forms keep the badge in the row.
  */
 @Composable
 fun MacroButton(
@@ -47,6 +51,7 @@ fun MacroButton(
     compact: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
+    val style = LocalControlStyle.current
     val on = macro in active
     val (code, label) = macro.gridMeta()
     val position = MacroOrder.positionOf(active, macro)
@@ -56,15 +61,22 @@ fun MacroButton(
     val container = when {
         on && pressed -> cs.primary.copy(alpha = 0.85f)
         on -> cs.primary
+        pressed && style.outlined -> LocalExtendedColors.current.primaryTint
         pressed -> cs.primary.copy(alpha = 0.25f).compositeOver(cs.surfaceContainerHigh)
         else -> cs.surfaceContainerHigh
     }
+    val borderWidth = if (on && !style.outlined) 2.dp else 1.dp
+    val borderColor = when {
+        style.outlined -> cs.outline
+        on -> cs.onPrimary.copy(alpha = 0.6f)
+        else -> cs.outlineVariant
+    }
     val description = MacroOrder.describe(code, label, on, position, active.size)
-    Box(
+    Row(
         modifier
             .clip(ChipShape)
             .background(container)
-            .border(if (on) 2.dp else 1.dp, if (on) cs.onPrimary.copy(alpha = 0.6f) else cs.outlineVariant, ChipShape)
+            .border(borderWidth, borderColor, ChipShape)
             .toggleable(
                 value = on,
                 interactionSource = interaction,
@@ -74,7 +86,7 @@ fun MacroButton(
             )
             .semantics(mergeDescendants = true) { contentDescription = description }
             .padding(horizontal = 8.dp, vertical = if (compact) 8.dp else 2.dp),
-        contentAlignment = if (compact) Alignment.Center else Alignment.TopStart,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (compact) {
             Text(
@@ -83,14 +95,16 @@ fun MacroButton(
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
         } else {
-            Column(Modifier.align(Alignment.CenterStart), verticalArrangement = Arrangement.Center) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Text(
                     code,
                     style = CodeStyle,
                     color = if (on) cs.onPrimary else cs.onSurfaceVariant,
                     fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
@@ -98,20 +112,26 @@ fun MacroButton(
                     label,
                     color = if (on) cs.onPrimary else cs.onSurface,
                     fontSize = 11.sp,
+                    lineHeight = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         if (showOrder) {
-            Text(
-                "$position",
-                color = cs.onPrimary,
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.TopEnd).padding(start = 4.dp),
-            )
+            Box(
+                Modifier.padding(start = 4.dp).defaultMinSize(16.dp, 16.dp).background(cs.onPrimary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "$position",
+                    style = CodeStyle,
+                    color = cs.primary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }

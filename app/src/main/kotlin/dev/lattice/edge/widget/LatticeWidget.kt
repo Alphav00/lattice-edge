@@ -30,7 +30,7 @@ class LatticeWidget : GlanceAppWidget() {
         val on = s.serviceEnabled
         val dark = when (s.themeMode) {
             ThemeMode.OBSIDIAN -> true
-            ThemeMode.PLAZA -> false
+            ThemeMode.PLAZA, ThemeMode.HORUS -> false
             ThemeMode.SYSTEM -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
         // Same palette as the app (docs/design-tokens.json): surface-container, on-surface, secondary/warning.

@@ -25,16 +25,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
+import dev.lattice.edge.ui.theme.LocalControlStyle
 
 /** Callbacks from views. Views never touch the platform editor connection directly. */
 interface KeyboardActions {
@@ -44,8 +48,11 @@ interface KeyboardActions {
     fun drawer(): DrawerActions
 }
 
-/** Max drawer height so the host field stays visible (spec 3.0, K13). */
-val DRAWER_MAX = 300.dp
+/**
+ * Max drawer height so the host field stays visible (spec 3.0, K13): the height of the whole Macros
+ * tab with two-line tiles and the footer row ([DrawerMetrics.MACRO_DRAWER]), less on short screens.
+ */
+val DRAWER_MAX = DrawerMetrics.MACRO_DRAWER.dp
 
 /** Short `;code` + compact label for each of the 12 row-major built-in macros. */
 fun Macro.gridMeta(): Pair<String, String> = when (this) {
@@ -80,7 +87,8 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
             ) { Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(cs.outline)) }
 
             if (state.drawerOpen) {
-                Box(Modifier.fillMaxWidth().heightIn(max = DRAWER_MAX)) { Drawer(state, actions.drawer()) }
+                val screenHeightDp = LocalConfiguration.current.screenHeightDp
+                Box(Modifier.fillMaxWidth().heightIn(max = DrawerMetrics.maxHeightDp(screenHeightDp).dp)) { Drawer(state, actions.drawer()) }
             }
 
             state.message?.let {
@@ -185,15 +193,41 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
 @Composable
 fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val style = LocalControlStyle.current
     Text(
         label,
         color = if (on) cs.onPrimary else cs.onSurface,
         fontSize = 13.sp,
-        modifier = Modifier.padding(2.dp).clip(RoundedCornerShape(50))
+        lineHeight = DrawerMetrics.PILL_LINE.sp,
+        modifier = Modifier.padding(DrawerMetrics.PILL_MARGIN.dp).clip(style.pill)
             .background(if (on) cs.primary else cs.surfaceContainer)
-            .border(1.dp, cs.outlineVariant, RoundedCornerShape(50))
-            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+            .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
     )
+}
+
+/** Wide footer button of the drawer: [primary] is the filled one. Equal widths come from the caller's weight. */
+@Composable
+fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val style = LocalControlStyle.current
+    Box(
+        modifier.heightIn(min = DrawerMetrics.BUTTON.dp).clip(style.pill)
+            .background(if (primary) cs.primary else cs.surface)
+            .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
+            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (primary) cs.onPrimary else cs.onSurface,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
