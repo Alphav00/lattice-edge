@@ -15,7 +15,7 @@ Background and sources: [RESEARCH.md](RESEARCH.md). Design: [DESIGN.md](DESIGN.m
 | F5 | One conversation history (Room) is shared by all engines. Switching engines or modes never drops history. |
 | F6 | The model picker lists Auto, Nano, Gemma, and every model from OWUI `/api/models`, including workspace agents and long ids that contain `:` and `/`. |
 | F7 | On-device tools run for both Gemma (native `@Tool`) and OWUI (OpenAI function schema). Tools with side effects need an in-app confirmation. They are refused when no app screen is open. |
-| F8 | Settings: OWUI URL, CF id and secret, OWUI key (encrypted), a connection test that shows the HTTP status, model download (with progress and resume) or SAF import, CPU/GPU/NPU backend, Nano download, and a link to battery-optimization settings. |
+| F8 | Settings: OWUI URL, CF id and secret, OWUI key (encrypted), a connection test that shows the HTTP status, model download (with progress and resume) or SAF import, GPU/NPU backend (CPU removed in #68), Nano download, and a link to battery-optimization settings. |
 | F9 | Status screen: service on/off, which engines are available, and the last route decision with its reason. |
 | F10 | Always-on: a `specialUse` foreground service, a notification with inline reply that goes through the router, a Quick Settings tile toggle, and restart after boot. If Android refuses the start, the app posts a "Tap to start Lattice Edge" notification and does not crash. |
 

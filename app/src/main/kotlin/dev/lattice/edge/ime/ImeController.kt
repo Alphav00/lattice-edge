@@ -14,8 +14,10 @@ import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.router.FallbackWaits
 import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.RouterEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -144,7 +146,7 @@ class ImeController(
         job = scope.launch { stream(session.request(spec, ImeAction.MacroRun, text)) }
     }
 
-    private suspend fun stream(req: RouteRequest) {
+    private suspend fun stream(prepared: RouteRequest) {
         state.streaming = true
         // Debug panel (#83): timings and errors of the keyboard run; sizes only, never the text.
         graph.debugLog.add("ime_run", detail = state.source?.let { "source chars=${it.text.length}" } ?: "no source range")
@@ -154,7 +156,16 @@ class ImeController(
         state.candidates.add(cand); state.index = state.candidates.lastIndex
         val slot = state.index
         try {
-            session.run(req).collect { ev ->
+            // Gemma on NPU, or on its internal CPU fallback, needs a longer first-reply wait (#68);
+            // every other engine keeps the policy's wait. If settings cannot be read, keep the default policy.
+            val policy = try {
+                FallbackWaits.forGemma(prepared.fallback, graph.settings.snapshot().backend, graph.gemma.onCpuFallback)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                prepared.fallback
+            }
+            session.run(prepared.copy(fallback = policy)).collect { ev ->
                 val next = cand.on(ev)
                 recorder.on(ev)
                 if (next !== cand) { cand = next; state.candidates[slot] = cand }

@@ -43,12 +43,17 @@ data class RouterConfig(
  * [pin]: put this engine first (Private still keeps OWUI off).
  * [waitMillis]: how long to wait for an engine's first output before falling back. Only applies
  * while fallback is on; with fallback off the engine gets as long as it needs.
+ * [engineWaitMillis]: per-engine override of [waitMillis] (see [FallbackWaits]); read through [waitFor].
  */
 data class FallbackPolicy(
     val enabled: Boolean = true,
     val pin: EngineId? = null,
     val waitMillis: Long = DEFAULT_WAIT_MILLIS,
+    val engineWaitMillis: Map<EngineId, Long> = emptyMap(),
 ) {
+    /** The first-reply wait that applies to [id]. */
+    fun waitFor(id: EngineId): Long = engineWaitMillis[id] ?: waitMillis
+
     companion object { const val DEFAULT_WAIT_MILLIS = 20_000L }
 }
 
@@ -213,11 +218,12 @@ class Router(
                 try {
                     var first = true
                     while (true) {
+                        val waitMs = req.fallback.waitFor(id)
                         val r = if (first && watch) {
-                            withTimeoutOrNull(req.fallback.waitMillis) { ch.receiveCatching() }
+                            withTimeoutOrNull(waitMs) { ch.receiveCatching() }
                         } else ch.receiveCatching()
                         if (r == null) {
-                            failure = "no reply within ${waitText(req.fallback.waitMillis)}"
+                            failure = "no reply within ${waitText(waitMs)}"
                             break
                         }
                         r.exceptionOrNull()?.let { throw it }
