@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
+import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
@@ -134,10 +135,13 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // The glyph shows the cloud as soon as Open WebUI is chosen or a run is routed there, before any text is sent.
+        val cloud = state.cloudUsed || state.engine == KeyboardEngine.OWUI
         Text(
-            if (state.cloudUsed) "☁" else "🛡",
-            modifier = Modifier.padding(end = 6.dp).semantics { contentDescription = if (state.cloudUsed) "Cloud used" else "Local only" },
+            if (cloud) "☁" else "🛡",
+            modifier = Modifier.padding(end = 2.dp).semantics { contentDescription = if (cloud) "Cloud engine" else "Local only" },
         )
+        Pill(if (state.engine == KeyboardEngine.OWUI) "OWUI" else "Local", state.engine == KeyboardEngine.OWUI) { actions.drawer().toggleEngine() }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }

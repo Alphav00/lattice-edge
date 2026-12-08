@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.lattice.edge.engine.OwuiModel
 import dev.lattice.edge.ime.ai.NanoState
 
 /** The six drawer views (spec 3.0). */
@@ -25,6 +26,17 @@ class ImeState {
     var hasSelection by mutableStateOf(false)
     var langFrom by mutableStateOf("English")
     var langTo by mutableStateOf("Spanish")
+
+    /** Engine choice (spec G3). Kept across sessions; not field data, so [clearFieldData] leaves it. */
+    var engine by mutableStateOf(KeyboardEngine.DEVICE)
+    /** The stored "allow cloud everywhere" flag, mirrored for the UI. The run reads the stored value itself. */
+    var cloudEverywhere by mutableStateOf(false)
+    /** The Open WebUI model picked for the keyboard, or null for the app's default. */
+    var remoteModel by mutableStateOf<String?>(null)
+    /** Models from the app's Open WebUI list; null until loaded. */
+    var owuiModels by mutableStateOf<List<OwuiModel>?>(null)
+    /** True when the last model-list load failed; the keyboard then uses the app's default model. */
+    var owuiModelsFailed by mutableStateOf(false)
 
     val candidates = mutableStateListOf<Candidate>()
     var index by mutableIntStateOf(0)

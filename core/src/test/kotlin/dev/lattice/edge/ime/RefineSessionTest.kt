@@ -4,6 +4,7 @@ import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.router.Router
@@ -191,6 +192,75 @@ class RefineSessionTest {
         val rules = listOf(CloudRule("com.test.app", "POLISH", true))
         val session = RefineSession(port, router(Counting(EngineId.GEMMA))) { rules }
         val ready = session.prepare(req(selectionStart = 0, selectionEnd = 5)) as RefineOutcome.Ready
+        assertTrue(ready.request.private)
+    }
+
+    @Test fun owui_picked_with_the_cloud_closed_is_refused_before_any_read_and_never_calls_owui() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma)) { emptyList() }
+        val outcome = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI)
+        )
+        assertEquals(RefineOutcome.Refused(RefineSession.CLOUD_OFF_REFUSAL), outcome)
+        assertEquals(0, port.selectedCalls)
+        assertEquals(0, owui.calls)
+        assertEquals(0, gemma.calls)
+    }
+
+    @Test fun owui_picked_for_a_saved_prompt_that_forbids_cloud_says_so_even_with_the_flag() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), { emptyList() }, { true })
+        val outcome = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = false)
+                .copy(action = ImeAction.Saved("p"), engine = KeyboardEngine.OWUI)
+        )
+        assertEquals(RefineOutcome.Refused(RefineSession.SAVED_NO_CLOUD_REFUSAL), outcome)
+    }
+
+    @Test fun the_flag_opens_the_cloud_for_any_app_and_owui_goes_first() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5, pkg = "com.never.seen")
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma), { emptyList() }, { true })
+        val ready = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)
+                .copy(engine = KeyboardEngine.OWUI, remoteModel = "m1")
+        ) as RefineOutcome.Ready
+        assertFalse(ready.request.private)
+        assertEquals(ModelChoice.Remote("m1"), ready.request.choice)
+        session.run(ready.request).toList()
+        assertEquals(1, owui.calls)
+        assertEquals(0, gemma.calls)
+    }
+
+    @Test fun the_flag_is_read_on_every_run() = runTest {
+        var on = true
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val session = RefineSession(port, router(Counting(EngineId.GEMMA)), { emptyList() }, { on })
+        val r = req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)
+        assertFalse((session.prepare(r) as RefineOutcome.Ready).request.private)
+        on = false
+        assertTrue((session.prepare(r) as RefineOutcome.Ready).request.private)
+    }
+
+    @Test fun the_flag_does_not_open_a_sensitive_field() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui), { emptyList() }, { true })
+        val outcome = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, sensitivity = Sensitivity.SENSITIVE, savedAllowsCloud = true)
+                .copy(engine = KeyboardEngine.OWUI)
+        )
+        assertEquals(RefineOutcome.Refused(RefineSession.SENSITIVE_REFUSAL), outcome)
+        assertEquals(0, owui.calls)
+    }
+
+    @Test fun an_unknown_host_package_stays_private_even_with_the_flag() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5, pkg = null)
+        val session = RefineSession(port, router(Counting(EngineId.GEMMA)), { emptyList() }, { true })
+        val ready = session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)) as RefineOutcome.Ready
         assertTrue(ready.request.private)
     }
 

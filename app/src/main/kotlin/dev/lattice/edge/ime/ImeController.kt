@@ -14,6 +14,8 @@ import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ModelChoice
+import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.FallbackWaits
 import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.RouterEvent
@@ -36,8 +38,20 @@ class ImeController(
     val db = ImeDatabase.get(ctx).dao()
     private val engines = ImeEngines(graph)
     /** The refine run without a keyboard in it: gate, scope, prompt, engine. */
-    private val session = RefineSession(port, engines.router) {
-        db.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) }
+    /** Keyboard cloud settings: engine, model pick and the allow-everywhere flag. Cloud is off by default. */
+    private val cloudPrefs = ctx.getSharedPreferences("lattice_ime_cloud", Context.MODE_PRIVATE)
+    private val session = RefineSession(
+        port, engines.router,
+        cloudRules = { db.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) } },
+        // Read from the store on every run, so turning it off takes effect on the next run.
+        cloudEverywhere = { cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false) },
+    )
+    private var lastAction: ImeAction = ImeAction.MacroRun
+    private var lastSavedAllows = true
+    init {
+        state.engine = KeyboardEngine.decode(cloudPrefs.getString(CLOUD_ENGINE, null))
+        state.cloudEverywhere = cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false)
+        state.remoteModel = cloudPrefs.getString(CLOUD_MODEL, null)?.takeIf { it.isNotBlank() }
     }
     private val gemma = graph.gemma
     val writer = FieldWriter(port)
@@ -98,14 +112,25 @@ class ImeController(
 
     private fun cancelRun() { job?.cancel(); job = null }
 
-    /** Run [spec] on the scope (selection, else current sentence). Text-before and after are both read. */
-    fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = false, input: String? = null, toBuffer: Boolean = false) {
+    /**
+     * Run [spec] on the scope (selection, else current sentence). Text-before and after are both read.
+     * [savedAllowsCloud] is the saved prompt's own cloud flag: true for every action but a saved prompt that has it off.
+     */
+    fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = true, input: String? = null, toBuffer: Boolean = false) {
         if (classify(info)) { onStart(info); return } // re-check Gate 0 before any read
+        lastAction = action; lastSavedAllows = savedAllowsCloud
         val req = refineRequest(spec, action, savedAllowsCloud, input)
         lateinit var nextJob: Job
         nextJob = scope.launch {
             when (val outcome = session.prepare(req)) {
-                is RefineOutcome.Refused -> state.message = outcome.reason
+                is RefineOutcome.Refused -> {
+                    state.message = outcome.reason
+                    if (outcome.reason == RefineSession.CLOUD_OFF_REFUSAL || outcome.reason == RefineSession.SAVED_NO_CLOUD_REFUSAL) {
+                        graph.debugLog.add("ime_run", detail = "refused; " + ImeRouterPolicy.logWords(false, state.engine))
+                    }
+                    // The switch is one tap away in the Buffer tab's cloud section.
+                    if (outcome.reason == RefineSession.CLOUD_OFF_REFUSAL) show(DrawerView.BUFFER)
+                }
                 is RefineOutcome.Ready -> {
                     cancelRun(); writer.invalidate()
                     job = nextJob
@@ -133,6 +158,8 @@ class ImeController(
             input = input,
             scope = if (forceSentence) RefineScope.SENTENCE else RefineScope.AUTO,
             readChars = READ,
+            engine = state.engine,
+            remoteModel = effectiveModel(),
         )
     }
 
@@ -143,13 +170,20 @@ class ImeController(
         writer.invalidate()
         if (state.candidates.size >= 3) state.candidates.removeAt(0)
         job?.cancel()
-        job = scope.launch { stream(session.request(spec, ImeAction.MacroRun, text)) }
+        job = scope.launch { stream(session.request(spec, lastAction, text, lastSavedAllows, state.engine, effectiveModel())) }
     }
 
     private suspend fun stream(prepared: RouteRequest) {
         state.streaming = true
         // Debug panel (#83): timings and errors of the keyboard run; sizes only, never the text.
-        graph.debugLog.add("ime_run", detail = state.source?.let { "source chars=${it.text.length}" } ?: "no source range")
+        graph.debugLog.add(
+            "ime_run",
+            detail = (state.source?.let { "source chars=${it.text.length}" } ?: "no source range") +
+                "; " + ImeRouterPolicy.logWords(!prepared.private, state.engine),
+        )
+        engines.owuiModel = (prepared.choice as? ModelChoice.Remote)?.modelId
+        // Routed to Open WebUI: show the cloud glyph now, before the router or any engine runs (spec 4.3).
+        state.cloudUsed = prepared.mode == RouteMode.REMOTE && !prepared.private
         // Engine error text is cut short here: the keyboard's source text comes from other apps.
         val recorder = TurnRecorder(graph.debugLog, maxErrorChars = 80)
         var cand = Candidate()
@@ -267,8 +301,53 @@ class ImeController(
 
     val hostPackage: String? get() = info?.packageName
 
+    /** The model pick the keyboard uses, or null for the app's default (also when the list cannot be loaded). */
+    private fun effectiveModel(): String? = if (state.owuiModelsFailed) null else state.remoteModel
+
+    fun toggleEngine() = setEngine(if (state.engine == KeyboardEngine.OWUI) KeyboardEngine.DEVICE else KeyboardEngine.OWUI)
+
+    /** Remembers the choice. Choosing Open WebUI never opens the cloud; the permission gate decides on each run. */
+    fun setEngine(e: KeyboardEngine) {
+        state.engine = e
+        cloudPrefs.edit().putString(CLOUD_ENGINE, e.name).apply()
+        graph.debugLog.add("ime_cloud", detail = "engine=${e.logWord}")
+        if (e == KeyboardEngine.OWUI) refreshModels()
+    }
+
+    /** The one stored flag behind "Allow cloud everywhere". The caller has already shown the confirmation. */
+    fun setCloudEverywhere(on: Boolean) {
+        state.cloudEverywhere = on
+        cloudPrefs.edit().putBoolean(CLOUD_EVERYWHERE, on).putLong(CLOUD_EVERYWHERE_AT, System.currentTimeMillis()).apply()
+        graph.debugLog.add("ime_cloud", detail = "allow everywhere=${if (on) "on" else "off"}")
+    }
+
+    /** [id] null means the app's default model. */
+    fun pickModel(id: String?) {
+        state.remoteModel = id
+        cloudPrefs.edit().apply { if (id == null) remove(CLOUD_MODEL) else putString(CLOUD_MODEL, id) }.apply()
+    }
+
+    /** Loads the app's Open WebUI model list. An empty or failed load means the app's default model is used. */
+    fun refreshModels() {
+        scope.launch {
+            try {
+                val list = graph.owui.listModels()
+                state.owuiModels = list
+                state.owuiModelsFailed = list.isEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state.owuiModelsFailed = true
+            }
+        }
+    }
+
     companion object {
         const val READ = 2000
         const val MACRO_SET_VERSION = "macroSetVersion"
+        const val CLOUD_ENGINE = "engine"
+        const val CLOUD_MODEL = "owui_model"
+        const val CLOUD_EVERYWHERE = "allow_everywhere"
+        const val CLOUD_EVERYWHERE_AT = "allow_everywhere_at"
     }
 }
