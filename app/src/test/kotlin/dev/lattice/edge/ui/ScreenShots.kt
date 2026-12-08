@@ -23,6 +23,8 @@ import dev.lattice.edge.overlay.AvatarPanel
 import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.tts.ChatterboxStatus
+import dev.lattice.edge.tts.RemoteSpeechOutcome
+import dev.lattice.edge.tts.SpeechPhase
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.theme.LatticeTheme
 import androidx.compose.foundation.layout.Column
@@ -199,6 +201,7 @@ class ScreenShots {
                 voice = VoiceBackendUi(
                     endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
                     chosen = true, health = ChatterboxStatus.OFFLINE,
+                    lastReply = RemoteSpeechOutcome.FellBack(TtsProvider.CHATTERBOX, "Timed out", SpeechPhase.FIRST_PIECE, 118, 8_000),
                 ),
             )
         }

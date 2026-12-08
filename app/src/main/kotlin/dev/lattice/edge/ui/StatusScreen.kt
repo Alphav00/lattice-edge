@@ -64,6 +64,7 @@ import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.tts.ChatterboxStatus
+import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.GroupLabel
@@ -159,6 +160,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         }
     }
     var voiceHealth by remember { mutableStateOf<ChatterboxStatus?>(null) }
+    // How Chatterbox did on the last reply it was tried for (first audio, or why it fell back).
+    val lastVoiceReply by graph.speech.lastRemote.collectAsStateWithLifecycle()
     val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
     // The network and saved secrets the last probe ran with; a change makes the cached result stale.
     val probedWith = remember { arrayOfNulls<Any>(2) }
@@ -224,6 +227,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 apiKeySaved = SecretKey.CHATTERBOX_API_KEY in savedSecrets.orEmpty(),
                 chosen = chatterboxChosen,
                 health = voiceHealth,
+                lastReply = lastVoiceReply,
                 onConfigure = onOpenSettings,
             )
         },
@@ -280,6 +284,8 @@ data class VoiceBackendUi(
     val apiKeySaved: Boolean,
     val chosen: Boolean,
     val health: ChatterboxStatus?,
+    /** How Chatterbox did on the last reply it was tried for; null: none since the app started. */
+    val lastReply: RemoteSpeechOutcome? = null,
     val onConfigure: () -> Unit = {},
 )
 
@@ -323,6 +329,24 @@ private fun VoiceBackendPanel(ui: VoiceBackendUi) {
             },
             valueColor = halo?.ink() ?: cs.onSurfaceVariant,
         )
+        // The readout is one line; the full sentence (reason, piece, timing) wraps below it.
+        val last = ui.lastReply
+        Readout(
+            "Last reply",
+            when (last) {
+                null -> "None yet"
+                is RemoteSpeechOutcome.FirstAudio -> last.provider.label
+                is RemoteSpeechOutcome.FellBack -> "Fell back"
+            },
+            valueColor = when (last) {
+                null -> cs.onSurfaceVariant
+                is RemoteSpeechOutcome.FirstAudio -> Halo.EMERALD.ink()
+                is RemoteSpeechOutcome.FellBack -> Halo.CORAL.ink()
+            },
+        )
+        if (last != null) {
+            Text(last.summary(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+        }
         Spacer(Modifier.height(10.dp))
         PillButton("Configure in Settings", ui.onConfigure)
     }

@@ -36,27 +36,62 @@ object SpeechText {
         return out
     }
 
+    /** First piece of a remote voice's chunk: short, so the first audio comes back quickly. */
+    const val FIRST_PIECE = 120
+
+    /** Second piece: larger, but small enough to be ready about when the first one has been heard. */
+    const val SECOND_PIECE = 200
+
+    /**
+     * Piece limits for a remote voice whose largest piece is [max]: [FIRST_PIECE], then
+     * [SECOND_PIECE], then [max] for the rest (each capped at [max]).
+     */
+    fun growingSizes(max: Int): List<Int> {
+        require(max >= 1)
+        return listOf(minOf(FIRST_PIECE, max), minOf(SECOND_PIECE, max), max)
+    }
+
     /**
      * Packs already-plain [text] into pieces of at most [max] characters, cut at sentence ends (and
      * at spaces inside an over-long sentence). Used by remote voices, which answer faster for short
      * requests. Empty when [text] is blank.
      */
-    fun pieces(text: String, max: Int): List<String> {
-        require(max >= 1)
+    fun pieces(text: String, max: Int): List<String> = pieces(text, listOf(max))
+
+    /**
+     * Like [pieces] with one limit, but piece i is at most [sizes] at i (the last size for every
+     * piece after that). Whole sentences are packed while they fit; a sentence longer than the
+     * limit is cut at the last space before it (or hard, without one) and its rest starts the next
+     * piece. With [growingSizes] the first piece is the opening sentence (or sentences) within
+     * [FIRST_PIECE] characters. Empty when [text] is blank.
+     */
+    fun pieces(text: String, sizes: List<Int>): List<String> {
+        require(sizes.isNotEmpty() && sizes.all { it >= 1 })
+        val queue = ArrayDeque(sentences(text.replace(WS, " ").trim()))
         val out = ArrayList<String>()
-        val cur = StringBuilder()
-        for (sentence in sentences(text.replace(WS, " ").trim())) {
-            for (piece in hardSplit(sentence, max)) {
+        while (queue.isNotEmpty()) {
+            val max = sizes[minOf(out.size, sizes.lastIndex)]
+            val cur = StringBuilder()
+            while (queue.isNotEmpty()) {
+                val s = queue.first()
                 val sep = if (cur.isEmpty()) 0 else 1
-                if (cur.length + sep + piece.length > max) {
-                    cur.toString().trim().takeIf { it.isNotEmpty() }?.let { out += it }
-                    cur.setLength(0)
+                if (cur.length + sep + s.length <= max) {
+                    if (sep == 1) cur.append(' ')
+                    cur.append(s)
+                    queue.removeFirst()
+                    continue
                 }
-                if (cur.isNotEmpty()) cur.append(' ')
-                cur.append(piece)
+                if (cur.isEmpty()) {
+                    // One sentence longer than the limit: cut it at a word boundary.
+                    val cut = s.lastIndexOf(' ', max).takeIf { it > 0 } ?: max
+                    cur.append(s.substring(0, cut).trim())
+                    val rest = s.substring(cut).trim()
+                    if (rest.isEmpty()) queue.removeFirst() else queue[0] = rest
+                }
+                break
             }
+            out += cur.toString()
         }
-        cur.toString().trim().takeIf { it.isNotEmpty() }?.let { out += it }
         return out
     }
 

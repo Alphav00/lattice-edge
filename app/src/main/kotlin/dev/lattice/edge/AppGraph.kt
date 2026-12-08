@@ -160,6 +160,8 @@ class AppGraph(app: Application) {
         turnRunning = { chat.streaming.value != null },
         chatterbox = chatterbox,
         chatterboxSession = { block -> withContext(readChatterboxSecrets()) { block() } },
+        // Why a reply fell back to the on-device voice, or how soon Chatterbox spoke (no text).
+        onRemoteOutcome = { o -> debugLog.add(o.debugKind, o.provider.label, o.durationMs, o.debugDetail) },
     )
 
     init {

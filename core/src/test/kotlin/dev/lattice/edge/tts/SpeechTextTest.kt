@@ -65,4 +65,35 @@ class SpeechTextTest {
         val noSpaces = "x".repeat(95)
         assertEquals(listOf("x".repeat(40), "x".repeat(40), "x".repeat(15)), SpeechText.chunks(noSpaces, max = 40))
     }
+
+    @Test fun growing_pieces_start_with_a_short_first_sentence_then_grow() {
+        val s = (0 until 10).map { "Sentence number $it is here and it carries a few more words to pad it out." }
+        val text = s.joinToString(" ")
+        val p = SpeechText.pieces(text, SpeechText.growingSizes(300))
+        // First piece: the opening sentence, within 120 characters.
+        assertEquals(s[0], p[0])
+        assertTrue(p[0].length <= SpeechText.FIRST_PIECE)
+        // Then 200, then up to 300, always at sentence ends.
+        assertEquals(s.subList(1, 3).joinToString(" "), p[1])
+        assertEquals(s.subList(3, 7).joinToString(" "), p[2])
+        assertTrue(p[1].length in (SpeechText.FIRST_PIECE + 1)..SpeechText.SECOND_PIECE)
+        assertTrue(p[2].length in (SpeechText.SECOND_PIECE + 1)..300)
+        assertTrue(p.all { it.endsWith(".") })
+        assertEquals(text, p.joinToString(" "))
+    }
+
+    @Test fun growing_first_piece_cuts_a_long_sentence_at_a_word_boundary() {
+        val text = List(60) { "word" }.joinToString(" ") + " end."
+        val p = SpeechText.pieces(text, SpeechText.growingSizes(300))
+        assertTrue(p[0].length <= SpeechText.FIRST_PIECE)
+        assertTrue("cut at a space", text.startsWith(p[0] + " "))
+        assertTrue(p[1].length <= SpeechText.SECOND_PIECE)
+        assertEquals(text, p.joinToString(" "))
+    }
+
+    @Test fun growing_sizes_are_capped_by_the_largest_piece() {
+        assertEquals(listOf(120, 200, 300), SpeechText.growingSizes(300))
+        assertEquals(listOf(25, 25, 25), SpeechText.growingSizes(25))
+        assertEquals(listOf(120, 150, 150), SpeechText.growingSizes(150))
+    }
 }

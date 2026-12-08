@@ -349,6 +349,164 @@ class ChatterboxSpeechTest {
         assertEquals(2, sink.stops)
     }
 
+    // ---- no-audio deadline for later pieces (counts from when buffered audio runs out) ----
+
+    /** [ms] of 24 kHz mono 16-bit audio. */
+    private fun audioMs(ms: Int) = ChatterboxAudio(PcmAudio(ByteArray(48 * ms), 24_000, 1))
+
+    @Test fun later_piece_slower_than_8s_but_within_buffered_audio_plus_8s_does_not_fall_back() = runTest {
+        // The sink returns at once while the 5 s first piece is still buffered (play(last=false)).
+        val sink = FakeSink()
+        val events = mutableListOf<RemoteSpeechOutcome>()
+        var n = 0
+        val synth = ChatterboxSynthesizer(
+            synthesize = { _, _ -> if (n++ == 0) { delay(100); audioMs(5_000) } else { delay(12_000); audio() } },
+            sink = sink,
+            maxPiece = 10,
+            clock = { testScheduler.currentTime },
+            report = { events += it },
+        )
+        // Piece 2 arrives 12 s after piece 1 was written: 7 s after the speaker went quiet.
+        synth.speak("Aaaa. Bbbb.", SpeechOptions())
+        assertEquals(listOf(240_000, 4), sink.played)
+        assertEquals(listOf<RemoteSpeechOutcome>(RemoteSpeechOutcome.FirstAudio(TtsProvider.CHATTERBOX, 100)), events)
+    }
+
+    @Test fun later_piece_after_8s_of_real_silence_falls_back() = runTest {
+        for ((firstMs, secondDelay, waited) in listOf(Triple(5_000, 14_000L, 13_000L), Triple(0, 9_000L, 8_000L))) {
+            val sink = FakeSink()
+            val events = mutableListOf<RemoteSpeechOutcome>()
+            var n = 0
+            val synth = ChatterboxSynthesizer(
+                synthesize = { _, _ -> if (n++ == 0) { delay(100); audioMs(firstMs) } else { delay(secondDelay); audio() } },
+                sink = sink,
+                maxPiece = 10,
+                clock = { testScheduler.currentTime },
+                report = { events += it },
+            )
+            val start = testScheduler.currentTime
+            try {
+                synth.speak("Aaaa. Bbbb.", SpeechOptions())
+                fail("expected a timeout")
+            } catch (e: ChatterboxSpeechException) {
+                assertEquals(ChatterboxFailure.Timeout, e.failure)
+                assertEquals("Bbbb.", e.remaining)
+            }
+            // Buffered audio (5 s, or none) plus 8 s of silence after the first piece was written at t=100.
+            assertEquals(100 + waited, testScheduler.currentTime - start)
+            assertEquals(
+                RemoteSpeechOutcome.FellBack(TtsProvider.CHATTERBOX, "Timed out", SpeechPhase.LATER_PIECE, 5, waited),
+                events.last(),
+            )
+        }
+    }
+
+    // ---- diagnostics ----
+
+    @Test fun success_reports_first_audio_latency() = runTest {
+        val events = mutableListOf<RemoteSpeechOutcome>()
+        val synth = ChatterboxSynthesizer(
+            synthesize = { _, _ -> delay(2_100); audio() },
+            sink = FakeSink(),
+            clock = { testScheduler.currentTime },
+            report = { events += it },
+        )
+        synth.speak("Hello there.", SpeechOptions())
+        assertEquals(listOf<RemoteSpeechOutcome>(RemoteSpeechOutcome.FirstAudio(TtsProvider.CHATTERBOX, 2_100)), events)
+        assertEquals("Chatterbox, first audio 2.1 s", events.single().summary())
+        assertEquals("tts_first_audio", events.single().debugKind)
+        assertEquals(2_100L, events.single().durationMs)
+    }
+
+    @Test fun fallback_reports_label_phase_length_and_elapsed_but_no_text() = runTest {
+        val text = "Secret plans for Tuesday."
+        val events = mutableListOf<RemoteSpeechOutcome>()
+        val synth = ChatterboxSynthesizer(
+            synthesize = { _, _ -> delay(300); ChatterboxFailure.HttpError(422) },
+            sink = FakeSink(),
+            voiceName = { "Emily" },
+            clock = { testScheduler.currentTime },
+            report = { events += it },
+        )
+        try {
+            synth.speak(text, SpeechOptions())
+            fail("expected a failure")
+        } catch (e: ChatterboxSpeechException) {
+            assertEquals(text, e.remaining)
+        }
+        val ev = events.single() as RemoteSpeechOutcome.FellBack
+        assertEquals("Server error (HTTP 422)", ev.reason)
+        assertEquals(SpeechPhase.FIRST_PIECE, ev.phase)
+        assertEquals(text.length, ev.pieceChars)
+        assertEquals(300L, ev.elapsedMs)
+        assertEquals("tts_fallback", ev.debugKind)
+        assertEquals("Fell back: Server error (HTTP 422) on a 25-char first piece after 0.3 s", ev.summary())
+        for (out in listOf(ev.toString(), ev.summary(), ev.debugDetail)) {
+            assertFalse(out, out.contains("Secret") || out.contains("Tuesday") || out.contains("Emily"))
+        }
+    }
+
+    @Test fun first_piece_timeout_and_prepare_failures_are_reported() = runTest {
+        val events = mutableListOf<RemoteSpeechOutcome>()
+        ChatterboxSynthesizer(
+            synthesize = { _, _ -> awaitCancellation() },
+            sink = FakeSink(),
+            clock = { testScheduler.currentTime },
+            report = { events += it },
+        ).let { synth ->
+            try {
+                synth.speak("Hi.", SpeechOptions())
+                fail("expected a timeout")
+            } catch (e: ChatterboxSpeechException) {
+                assertEquals(ChatterboxFailure.Timeout, e.failure)
+            }
+        }
+        assertEquals("Fell back: Timed out on a 3-char first piece after 8.0 s", events.last().summary())
+        assertEquals(8_000L, events.last().durationMs)
+
+        ChatterboxSynthesizer(
+            synthesize = { _, _ -> audio() },
+            sink = FakeSink(),
+            quickGate = { ChatterboxFailure.BlockedPrivate },
+            report = { events += it },
+        ).let { synth ->
+            try {
+                synth.prepare()
+                fail("expected prepare to fail")
+            } catch (e: ChatterboxSpeechException) {
+                assertEquals(ChatterboxFailure.BlockedPrivate, e.failure)
+            }
+        }
+        assertEquals(
+            RemoteSpeechOutcome.FellBack(TtsProvider.CHATTERBOX, "Blocked by private mode", SpeechPhase.PREPARE, null, 0),
+            events.last(),
+        )
+        assertEquals("Fell back: Blocked by private mode before speaking", events.last().summary())
+    }
+
+    @Test fun later_piece_failure_is_reported_through_the_player_and_the_rest_goes_to_the_system_voice() = runTest {
+        val sys = SystemSynth()
+        val events = mutableListOf<RemoteSpeechOutcome>()
+        var n = 0
+        val p = player(
+            ChatterboxSynthesizer(
+                synthesize = { _, _ -> if (n++ == 0) audio() else ChatterboxFailure.Unauthorized(401) },
+                sink = FakeSink(),
+                maxPiece = 10,
+                clock = { testScheduler.currentTime },
+                report = { events += it },
+            ),
+            sys,
+        )
+        p.speak(SpeechRequest("m", "Aaaa. Bbbb. Cccc.", preferred = TtsProvider.CHATTERBOX))
+        advanceUntilIdle()
+        assertEquals(listOf("Bbbb. Cccc."), sys.spoken)
+        val fb = events.last() as RemoteSpeechOutcome.FellBack
+        assertEquals("Unauthorized (HTTP 401)", fb.reason)
+        assertEquals(SpeechPhase.LATER_PIECE, fb.phase)
+        assertEquals(5, fb.pieceChars)
+    }
+
     // ---- routing with CHATTERBOX registered ----
 
     private class SystemSynth : SpeechSynthesizer {
