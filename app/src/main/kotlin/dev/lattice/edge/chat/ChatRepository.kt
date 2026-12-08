@@ -148,8 +148,12 @@ class ChatRepository(
     /** One value per finished turn (app, notification or overlay): true when it was saved as an error row. */
     val finished: SharedFlow<Boolean> = _finished.asSharedFlow()
 
-    /** Sends [text] and returns the reply as saved (an error row when it did not finish). */
-    suspend fun send(text: String): StoredReply = oneAtATime.withLock {
+    /**
+     * Sends [text] and returns the reply as saved (an error row when it did not finish).
+     * [systemExtra] (#115: an overlay quick-macro instruction) is appended to the system header for this
+     * turn only; it is not stored. Null leaves the request exactly as before.
+     */
+    suspend fun send(text: String, systemExtra: String? = null): StoredReply = oneAtATime.withLock {
         val session = ensureSession()
         val s = settings.snapshot()
         val sessionRow = sessions.get(session)
@@ -160,6 +164,7 @@ class ChatRepository(
         val systemHeader = listOfNotNull(
             s.systemPrompt.trim().takeIf { it.isNotEmpty() },
             s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
+            systemExtra?.trim()?.takeIf { it.isNotEmpty() },
         ).joinToString("\n\n")
         val dbHistory = dao.recentForHistory(session, HISTORY_LIMIT).map {
             ChatMsg(Role.valueOf(it.role), it.content, it.engine?.let { e -> runCatching { EngineId.valueOf(e) }.getOrNull() })

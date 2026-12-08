@@ -36,6 +36,8 @@ import dev.lattice.edge.avatar.DragGate
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.avatar.FrameClock
 import dev.lattice.edge.avatar.OverlayGuard
+import dev.lattice.edge.avatar.OverlayMacros
+import dev.lattice.edge.gate.GateResult
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
 import dev.lattice.edge.ui.MainActivity
@@ -317,6 +319,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onOpenApp = ::openApp,
                             onHide = { ctx.graph.appScope.launch { ctx.graph.settings.setAvatarOverlay(false) } },
                             onClose = ::closePanel,
+                            onMacro = { m -> panel = panel.copy(selectedMacro = m, status = null) },
                         )
                     }
                 }
@@ -339,20 +342,34 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (!panel.busy) panel = panel.copy(answer = null, status = null)
     }
 
-    /** Sends through the same chat path as the app and the notification reply (shared history). */
+    /**
+     * Sends through the same chat path as the app and the notification reply (shared history).
+     * With a quick-macro chip selected (#115) the expanded prompt must pass the pre-dispatch gate (G1)
+     * first; a hard stop shows its code in the status line and nothing is sent. Typed asks are not gated.
+     */
     private fun ask() {
         val text = panel.input.trim()
         if (text.isEmpty() || panel.busy) return
+        val macro = panel.selectedMacro
+        val instruction: String? = if (macro == null) null else when (val gate = OverlayMacros.expand(macro, text)) {
+            is GateResult.HardStop -> {
+                panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
+                return
+            }
+            is GateResult.Pass -> gate.value.instruction
+        }
         val queued = ctx.graph.chat.streaming.value != null
         panel = panel.copy(busy = true, answer = null, status = if (queued) "Waiting for the reply already running…" else null)
         signal(AvatarSignal.Busy)
         askJob = scope.launch {
             try {
-                val reply = ctx.graph.chat.send(text)
-                // Keep the question on failure so it can be retried without retyping.
+                val reply = ctx.graph.chat.send(text, systemExtra = instruction)
+                // Keep the question and macro on failure so it can be retried without retyping;
+                // on success clear both, so the next ask is not silently gated with the old macro.
                 panel = panel.copy(
                     busy = false, status = null, answer = reply.preview(MAX_ANSWER),
                     input = if (reply.isError) panel.input else "",
+                    selectedMacro = if (reply.isError) panel.selectedMacro else null,
                 )
                 // The pose (talk or error) comes from ChatRepository.finished via the service.
             } catch (e: CancellationException) {
