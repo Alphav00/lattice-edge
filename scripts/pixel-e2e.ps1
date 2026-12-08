@@ -88,9 +88,23 @@ function Stop-AtGate([string]$Id, [string]$Name, [string]$Detail) {
   throw 'gate'
 }
 
+# Full path of a runnable program on PATH, or $null. Only applications count: this script's
+# own `Adb` function would otherwise shadow adb.exe (names are case-insensitive). On Windows
+# the extension must be in PATHEXT: an extensionless file such as a copied `gh` binary is
+# found by Get-Command but PowerShell refuses to run it ("Cannot run a document").
+function Resolve-Exe([string]$name) {
+  $cands = @(Get-Command $name -CommandType Application -All -ErrorAction SilentlyContinue)
+  if ($OnWindows) {
+    $exts = @(($env:PATHEXT -split ';') | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
+    $cands = @($cands | Where-Object { $exts -contains ([IO.Path]::GetExtension($_.Source).ToLowerInvariant()) })
+  }
+  if ($cands.Count -gt 0) { return $cands[0].Source }
+  return $null
+}
+
 function Find-SdkTool([string]$name) {
-  $cmd = Get-Command $name -ErrorAction SilentlyContinue
-  if ($cmd) { return $cmd.Source }
+  $onPath = Resolve-Exe $name
+  if ($onPath) { return $onPath }
   $roots = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT,
     [IO.Path]::Combine($HOME, 'Android', 'Sdk'), [IO.Path]::Combine($HOME, 'Library', 'Android', 'sdk'))
   if ($env:LOCALAPPDATA) { $roots += [IO.Path]::Combine($env:LOCALAPPDATA, 'Android', 'Sdk') }
@@ -150,7 +164,14 @@ function Save-AdbBinary([string]$adbArgs, [string]$dest) {
 
 # Lists a tar archive; returns $null when it is not a readable archive.
 function Test-TarArchive([string]$path) {
-  $l = & tar -tf $path 2>&1 | ForEach-Object { "$_" }
+  # On Windows use the built-in bsdtar: GNU tar from Git for Windows, often first on PATH,
+  # reads "C:\..." as host:path and fails with "Cannot connect to C: resolve failed".
+  $tar = 'tar'
+  if ($OnWindows -and $env:SystemRoot) {
+    $sysTar = [IO.Path]::Combine($env:SystemRoot, 'System32', 'tar.exe')
+    if (Test-Path $sysTar) { $tar = $sysTar }
+  }
+  $l = & $tar -tf $path 2>&1 | ForEach-Object { "$_" }
   if ($LASTEXITCODE -ne 0 -or @($l).Count -eq 0) { return $null }
   return @($l)
 }
@@ -311,13 +332,14 @@ function Stage3-GetApk {
       Add-Result 'S3' 'Get APK' 'PASS' $script:AppApk
     }
     'Ci' {
-      if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Stop-AtGate 'S3' 'Get APK' 'gh CLI not found; install it or use -Source Build' }
-      $json = & gh run list -R $Repo --workflow android --branch main --status success --limit 1 --json databaseId,headSha,createdAt 2>&1 | ForEach-Object { "$_" }
+      $gh = Resolve-Exe 'gh'
+      if (-not $gh) { Stop-AtGate 'S3' 'Get APK' 'gh CLI not found; install it or use -Source Build' }
+      $json = & $gh run list -R $Repo --workflow android --branch main --status success --limit 1 --json databaseId,headSha,createdAt 2>&1 | ForEach-Object { "$_" }
       if ($LASTEXITCODE -ne 0) { Stop-AtGate 'S3' 'Get APK' "gh run list failed: $($json -join ' ') (try: gh auth login)" }
       $run = ($json -join "`n") | ConvertFrom-Json | Select-Object -First 1
       if (-not $run) { Stop-AtGate 'S3' 'Get APK' 'no successful android run on main' }
       $dl = [IO.Path]::Combine($RunDir, 'apk')
-      $o = & gh run download $run.databaseId -R $Repo -n lattice-edge-debug-apk -D $dl 2>&1 | ForEach-Object { "$_" }
+      $o = & $gh run download $run.databaseId -R $Repo -n lattice-edge-debug-apk -D $dl 2>&1 | ForEach-Object { "$_" }
       $script:AppApk = Find-LatestFile $dl '*.apk'
       if (-not $script:AppApk) { Stop-AtGate 'S3' 'Get APK' "download failed: $($o -join ' ')" }
       $script:Facts.ci_run = "$($run.databaseId) @ $($run.headSha.Substring(0, 7)) ($($run.createdAt))"
