@@ -4,8 +4,9 @@
 Usage: check-vulnerable-deps.py REPORT [REPORT ...]
 
 Each REPORT is the saved output of `gradle buildEnvironment` or
-`gradle :mod:dependencies --configuration X`. Every line that mentions a
-watched package is printed; for `a -> b` the resolved right-hand version is
+`gradle :mod:dependencies` (all configurations, or one with --configuration).
+Every line with a watched group:artifact (exact match) is printed with the
+configuration it sits under; for `a -> b` the resolved right-hand version is
 checked, including version-less requests such as `g:a -> 1.2` (BOM/platform).
 Lines marked (n) (not resolved) are ignored; lines marked FAILED (unresolved)
 are failures. A pre-release qualifier (rc, alpha, beta, SNAPSHOT, ...) sorts
@@ -40,7 +41,12 @@ REQUIRED_IN_BUILD_ENV = [
     "org.apache.httpcomponents:httpclient",
     "com.google.guava:guava",
 ]
-WATCH = re.compile(r"bouncycastle|jose4j|jdom2|guava:guava|commons-lang3|httpclient")
+# Exact group:artifact only: bcprov-jdk15on, httpclient5, guava-testlib etc. are not watched.
+WATCH = re.compile(
+    r"(?<![\w.\-])(?:" + "|".join(re.escape(m) for m in MINIMUMS) + r")(?![\w.\-])"
+)
+# A configuration header in a `gradle dependencies` report, e.g. "releaseRuntimeClasspath - ...".
+HEADER = re.compile(r"^([A-Za-z]\w*)(?: - .*)?$")
 # group:artifact[:version]; the version is absent when a BOM/platform manages it.
 COORD = re.compile(r"([\w.\-]+):([\w.\-]+)(?::(\S+))?")
 PRERELEASE = re.compile(
@@ -97,14 +103,19 @@ def main(paths):
         if not text.strip():
             bad.append(f"{path}: report is empty")
             continue
+        config = None
         for raw in text.splitlines():
             line = raw.rstrip()
-            if not WATCH.search(line):
+            header = HEADER.match(line)
+            if header:
+                config = header.group(1)
+            watched = WATCH.search(line)
+            if not watched:
                 continue
-            print("  " + line)
+            print(f"  [{config or '-'}] {line}")
             if line.endswith("(n)"):
                 continue
-            hit = resolved(line)
+            hit = resolved(line[watched.start():])
             if not hit or hit[0] not in MINIMUMS:
                 continue
             module, version = hit
@@ -117,7 +128,7 @@ def main(paths):
                 continue
             floor = MINIMUMS[module]
             if version_key(version) < version_key(floor):
-                bad.append(f"{path}: {module}:{version} < {floor}")
+                bad.append(f"{path} [{config}]: {module}:{version} < {floor}")
         if "buildEnvironment" in os.path.basename(path):
             for module in REQUIRED_IN_BUILD_ENV:
                 if module not in seen:

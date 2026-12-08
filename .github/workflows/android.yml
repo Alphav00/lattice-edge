@@ -75,18 +75,15 @@ jobs:
       - name: Unit tests and debug APK
         run: ./gradlew --no-daemon :core:test testDebugUnitTest assembleDebug
 
-      # Regression guard for the security pins in build.gradle.kts (Dependabot alerts 1-11):
-      # plugin classpath (buildEnvironment) plus the :app and :core runtime, debug and test
-      # classpaths (dependency submission reports every resolved configuration).
+      # Regression guard for the security floors in build.gradle.kts (Dependabot alerts 1-11):
+      # the plugin classpath (buildEnvironment) plus every configuration of :app and :core, the
+      # same set GitHub's dependency submission resolves (ksp, lint, unit-test, androidTest ...).
       - name: Check for known-vulnerable dependencies
         run: |
           mkdir -p build/dep-reports
           ./gradlew --no-daemon -q buildEnvironment > build/dep-reports/buildEnvironment.txt
-          ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > build/dep-reports/app-releaseRuntimeClasspath.txt
-          ./gradlew --no-daemon -q :app:dependencies --configuration debugRuntimeClasspath > build/dep-reports/app-debugRuntimeClasspath.txt
-          ./gradlew --no-daemon -q :app:dependencies --configuration debugUnitTestRuntimeClasspath > build/dep-reports/app-debugUnitTestRuntimeClasspath.txt
-          ./gradlew --no-daemon -q :core:dependencies --configuration runtimeClasspath > build/dep-reports/core-runtimeClasspath.txt
-          ./gradlew --no-daemon -q :core:dependencies --configuration testRuntimeClasspath > build/dep-reports/core-testRuntimeClasspath.txt
+          ./gradlew --no-daemon -q :app:dependencies > build/dep-reports/app-all-configurations.txt
+          ./gradlew --no-daemon -q :core:dependencies > build/dep-reports/core-all-configurations.txt
           python3 scripts/check-vulnerable-deps.py build/dep-reports/*.txt
 
       - name: Verify liblattice_gguf.so is packaged for arm64-v8a only

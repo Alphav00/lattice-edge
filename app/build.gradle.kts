@@ -130,31 +130,6 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-
-    // guava-android arrives transitively on the release runtime classpath (it ships in the APK).
-    // Dependabot alert 11: fixed in 33.7.2. CI step "Check for known-vulnerable dependencies".
-    constraints {
-        implementation("com.google.guava:guava:33.7.2-android") {
-            because("Dependabot alert 11 (high): guava fixed in 33.7.2")
-        }
-        // Unit-test runtime only (Paparazzi/layoutlib); not in the APK. The CI guard checks
-        // debugUnitTestRuntimeClasspath, which resolved these below the patched versions.
-        testImplementation("org.bouncycastle:bcprov-jdk18on:1.85") {
-            because("Dependabot alerts 6-10: bcprov fixed in 1.80.2 / 1.85")
-        }
-        testImplementation("org.bouncycastle:bcpkix-jdk18on:1.85") {
-            because("Dependabot alert 5: bcpkix fixed in 1.84; aligned with bcprov 1.85")
-        }
-        testImplementation("org.bouncycastle:bcutil-jdk18on:1.85") {
-            because("Keep Bouncy Castle modules aligned with bcprov/bcpkix 1.85")
-        }
-        testImplementation("org.apache.commons:commons-lang3:3.18.0") {
-            because("Dependabot alert 2: commons-lang3 fixed in 3.18.0")
-        }
-        testImplementation("org.apache.httpcomponents:httpclient:4.5.14") {
-            because("Dependabot alert 1: httpclient fixed in 4.5.13")
-        }
-    }
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
