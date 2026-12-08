@@ -6,9 +6,18 @@ Usage: check-vulnerable-deps.py REPORT [REPORT ...]
 Each REPORT is the saved output of `gradle buildEnvironment` or
 `gradle :mod:dependencies --configuration X`. Every line that mentions a
 watched package is printed; for `a -> b` the resolved right-hand version is
-checked. Lines marked (n) (not resolved) are ignored. Minimums match the pins
-in the root build.gradle.kts (Dependabot alerts 1-11).
+checked, including version-less requests such as `g:a -> 1.2` (BOM/platform).
+Lines marked (n) (not resolved) are ignored; lines marked FAILED (unresolved)
+are failures. A pre-release qualifier (rc, alpha, beta, SNAPSHOT, ...) sorts
+below the release, so 33.7.2-rc1-jre < 33.7.2.
+
+The check also fails when no report is given, when a report is empty, and
+when a report named *buildEnvironment* lacks any module in REQUIRED_IN_BUILD_ENV
+(the root plugin classpath is known to carry all of them; if one disappears the
+report is not what we expect). Other reports may legitimately have no matches.
+Minimums match the pins in the root build.gradle.kts (Dependabot alerts 1-11).
 """
+import os
 import re
 import sys
 
@@ -22,53 +31,99 @@ MINIMUMS = {
     "org.apache.commons:commons-lang3": "3.18.0",
     "org.apache.httpcomponents:httpclient": "4.5.14",
 }
+REQUIRED_IN_BUILD_ENV = [
+    "org.bouncycastle:bcprov-jdk18on",
+    "org.bouncycastle:bcpkix-jdk18on",
+    "org.bitbucket.b_c:jose4j",
+    "org.jdom:jdom2",
+    "org.apache.commons:commons-lang3",
+    "org.apache.httpcomponents:httpclient",
+    "com.google.guava:guava",
+]
 WATCH = re.compile(r"bouncycastle|jose4j|jdom2|guava:guava|commons-lang3|httpclient")
-COORD = re.compile(r"([\w.\-]+):([\w.\-]+):(\S+)")
+# group:artifact[:version]; the version is absent when a BOM/platform manages it.
+COORD = re.compile(r"([\w.\-]+):([\w.\-]+)(?::(\S+))?")
+PRERELEASE = re.compile(
+    r"(?:^|[.\-_+])(?:alpha|beta|rc|cr|m|milestone|snapshot|preview|pre|ea|dev)\d*(?=$|[.\-_+])",
+    re.IGNORECASE,
+)
 
 
-def numeric(version):
-    """'33.5.0-android' -> (33, 5, 0); '{strictly 1.85}' -> (1, 85)."""
+def version_key(version):
+    """'33.5.0-android' -> ((33, 5, 0), 1); '33.7.2-rc1-jre' -> ((33, 7, 2), 0).
+
+    '{strictly 1.85}' -> ((1, 85), 1). The second element is 0 for a
+    pre-release qualifier so it sorts below the release it precedes.
+    """
     m = re.search(r"\d+(?:\.\d+)*", version)
-    return tuple(int(p) for p in m.group(0).split(".")) if m else ()
+    if not m:
+        return ((), 0)
+    nums = tuple(int(p) for p in m.group(0).split("."))
+    tail = version[m.end():].rstrip("}")
+    return (nums, 0 if PRERELEASE.search(tail) else 1)
 
 
 def resolved(line):
-    """Return (group:artifact, resolved version) or None."""
+    """Return (group:artifact, resolved version or None) or None."""
     m = COORD.search(line)
     if not m:
         return None
     module = f"{m.group(1)}:{m.group(2)}"
-    rest = line[m.start(3):]
+    rest = line[m.end(2):]
     if "->" in rest:
-        version = rest.split("->", 1)[1].split()[0]
-    elif rest.startswith("{"):
-        version = rest[: rest.find("}") + 1] if "}" in rest else rest
+        right = rest.split("->", 1)[1].split()
+        version = right[0] if right else None
+    elif m.group(3) is None:
+        version = None
     else:
-        version = m.group(3)
+        rest = line[m.start(3):]
+        if rest.startswith("{"):
+            version = rest[: rest.find("}") + 1] if "}" in rest else rest
+        else:
+            version = m.group(3)
     return module, version
 
 
 def main(paths):
+    if not paths:
+        print("::error::no dependency reports given")
+        return 1
     bad = []
     for path in paths:
         print(f"== {path}")
+        seen = set()
         with open(path, encoding="utf-8", errors="replace") as fh:
-            for raw in fh:
-                line = raw.rstrip()
-                if not WATCH.search(line):
-                    continue
-                print("  " + line)
-                if line.endswith("(n)"):
-                    continue
-                hit = resolved(line)
-                if not hit or hit[0] not in MINIMUMS:
-                    continue
-                module, version = hit
-                floor = MINIMUMS[module]
-                if numeric(version) < numeric(floor):
-                    bad.append(f"{path}: {module}:{version} < {floor}")
+            text = fh.read()
+        if not text.strip():
+            bad.append(f"{path}: report is empty")
+            continue
+        for raw in text.splitlines():
+            line = raw.rstrip()
+            if not WATCH.search(line):
+                continue
+            print("  " + line)
+            if line.endswith("(n)"):
+                continue
+            hit = resolved(line)
+            if not hit or hit[0] not in MINIMUMS:
+                continue
+            module, version = hit
+            seen.add(module)
+            if re.search(r"\bFAILED\b", line):
+                bad.append(f"{path}: {module} failed to resolve: {line.strip()}")
+                continue
+            if version is None:
+                bad.append(f"{path}: {module} has no resolved version: {line.strip()}")
+                continue
+            floor = MINIMUMS[module]
+            if version_key(version) < version_key(floor):
+                bad.append(f"{path}: {module}:{version} < {floor}")
+        if "buildEnvironment" in os.path.basename(path):
+            for module in REQUIRED_IN_BUILD_ENV:
+                if module not in seen:
+                    bad.append(f"{path}: expected {module} on the plugin classpath, found none")
     if bad:
-        print("\nVulnerable versions resolved:")
+        print("\nGuard failed:")
         for b in sorted(set(bad)):
             print(f"::error::{b}")
         return 1
