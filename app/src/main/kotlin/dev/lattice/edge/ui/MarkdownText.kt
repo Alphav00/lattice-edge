@@ -140,9 +140,11 @@ private fun LinkConfirmDialog(url: String, onDismiss: () -> Unit) {
             TextButton(onClick = {
                 try {
                     uriHandler.openUri(url)
-                } catch (e: Exception) {
-                    // No app handles this link (Compose throws IllegalArgumentException); say so instead of doing nothing.
+                } catch (e: IllegalArgumentException) {
+                    // Compose throws this when no app handles the link; say so instead of doing nothing.
                     Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Couldn't open this link", Toast.LENGTH_SHORT).show()
                 }
                 onDismiss()
             }) { Text("Open") }

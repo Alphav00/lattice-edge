@@ -8,7 +8,7 @@ Always-on personal AI for one person on a Google Pixel 10. It answers from on-de
 - **Home-screen widget:** a Glance widget that shows whether the assistant is on, with an **Ask** button that opens Chat.
 - **Always-on:** a `specialUse` foreground service keeps Gemma loaded. Its notification has an inline reply box, there is a Quick Settings tile, and the service restarts after reboot.
 - **On-device GGUF:** a llama.cpp engine (`app/src/main/cpp/lattice_gguf.cpp`) runs GGUF models on the CPU as another local engine behind the same router.
-- **Keyboard:** an input method with refine actions (Tighten, Polish, Tone, Translate), a 12-key macro pad, a Prompt Library drawer and a diff view before any text is replaced. On-device by default; Open WebUI only when you pick it and a cloud rule allows it. See [docs/KEYBOARD_SPEC.md](docs/KEYBOARD_SPEC.md).
+- **Keyboard:** an input method with refine pills (Tighten, Polish, Deconstruct), Tone and Translate views, a 12-key macro pad, a Prompt Library drawer and a diff view before any text is replaced. On-device by default; Open WebUI only when you pick it and cloud is allowed (a per-app rule or Allow cloud everywhere). See [docs/KEYBOARD_SPEC.md](docs/KEYBOARD_SPEC.md).
 - **Val:** an opt-in avatar that floats over every app and answers through the same chat path (off by default). See [docs/VAL_OVERLAY.md](docs/VAL_OVERLAY.md).
 - **Voice:** replies can be spoken in Chat and Val with the system text-to-speech engine or a Chatterbox server, falling back to the system voice when Chatterbox is slow or down.
 - **Memory Store:** Settings > Memory lists, adds, edits, deletes and restores saved memories behind a validation gate, with backup and import.
