@@ -225,7 +225,9 @@ class Router(
                         if (abandoned.get() && !isCancelInduced(e)) {
                             runCatching { onLateFailure(id, e.message ?: e.javaClass.simpleName) }
                         }
-                        ch.close(e)
+                        // Wrap a java.lang.Error (e.g. UnsatisfiedLinkError) so the fallback below catches it.
+                        // Deliberate for VirtualMachineError too (OOM, StackOverflow): ChatRepository only catches Exception, so the app would crash.
+                        ch.close(if (e is Exception) e else IllegalStateException(e.message ?: e.javaClass.simpleName, e))
                     }
                 }
                 try {
