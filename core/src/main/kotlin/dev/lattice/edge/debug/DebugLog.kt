@@ -1,0 +1,135 @@
+package dev.lattice.edge.debug
+
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.router.RouterEvent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * One line in the Debug panel (issue #61). Holds timings, engine names and error text only:
+ * never prompt or reply text.
+ */
+data class DebugEvent(
+    val atMillis: Long,
+    /** Short machine word: route, first_token, done, fallback, error, engine_state, crash_native and similar. */
+    val kind: String,
+    val engine: String? = null,
+    val durationMs: Long? = null,
+    val detail: String = "",
+)
+
+/**
+ * Ring buffer of the last [capacity] [DebugEvent]s, newest first. [persist] is called with the
+ * current list after every change so the list survives the app being killed.
+ */
+class DebugLog(
+    private val capacity: Int = DEFAULT_CAPACITY,
+    initial: List<DebugEvent> = emptyList(),
+    private val persist: (List<DebugEvent>) -> Unit = {},
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val lock = Any()
+    private val _events = MutableStateFlow(initial.sortedByDescending { it.atMillis }.take(capacity))
+    val events: StateFlow<List<DebugEvent>> = _events.asStateFlow()
+
+    fun add(kind: String, engine: String? = null, durationMs: Long? = null, detail: String = "", atMillis: Long = clock()) {
+        val event = DebugEvent(atMillis, clean(kind), engine?.let { clean(it) }, durationMs, clean(detail).take(MAX_DETAIL))
+        val next = synchronized(lock) {
+            (listOf(event) + _events.value).sortedByDescending { it.atMillis }.take(capacity).also { _events.value = it }
+        }
+        runCatching { persist(next) }
+    }
+
+    fun clear() {
+        synchronized(lock) { _events.value = emptyList() }
+        runCatching { persist(emptyList()) }
+    }
+
+    companion object {
+        const val DEFAULT_CAPACITY = 100
+        const val MAX_DETAIL = 300
+
+        private fun clean(s: String): String = s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
+
+        /** One event per line: atMillis, kind, engine, durationMs, detail, separated by tabs. */
+        fun encode(events: List<DebugEvent>): String = events.joinToString("\n") { e ->
+            listOf(e.atMillis.toString(), clean(e.kind), e.engine?.let { clean(it) }.orEmpty(), e.durationMs?.toString().orEmpty(), clean(e.detail))
+                .joinToString("\t")
+        }
+
+        /** Reads [encode]'s format; lines that do not parse are skipped. */
+        fun decode(text: String?): List<DebugEvent> = text.orEmpty().lineSequence().mapNotNull { line ->
+            val p = line.split('\t')
+            val at = p.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+            val kind = p.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            DebugEvent(
+                atMillis = at,
+                kind = kind,
+                engine = p.getOrNull(2)?.takeIf { it.isNotEmpty() },
+                durationMs = p.getOrNull(3)?.toLongOrNull(),
+                detail = p.getOrNull(4).orEmpty(),
+            )
+        }.toList()
+
+        /** One readable line, e.g. "14:03:22  fallback  GEMMA  20013 ms  no reply within 20 s". */
+        fun line(e: DebugEvent): String = buildString {
+            append(SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date(e.atMillis)))
+            append("  ").append(e.kind)
+            e.engine?.let { append("  ").append(it) }
+            e.durationMs?.let { append("  ").append(it).append(" ms") }
+            if (e.detail.isNotEmpty()) append("  ").append(e.detail)
+        }
+
+        /** Plain text for the Copy button: one [line] per event, newest first. */
+        fun asText(events: List<DebugEvent>): String = events.joinToString("\n") { line(it) }
+    }
+}
+
+/**
+ * Turns one chat turn's [RouterEvent]s into [DebugEvent]s: which engine started, time to the first
+ * token, total time, each fallback with its reason, and each error. Make one per turn.
+ */
+class TurnRecorder(
+    private val log: DebugLog,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Engine error text is cut to this length. The keyboard passes a short one: its source text comes from other apps. */
+    private val maxErrorChars: Int = DebugLog.MAX_DETAIL,
+) {
+    private var engine: String? = null
+    private var startedAt = 0L
+    private var sawToken = false
+
+    fun on(ev: RouterEvent) {
+        when (ev) {
+            is RouterEvent.Started -> {
+                start(ev.engine.name)
+                log.add("route", engine, detail = ev.decision.order.joinToString(" > ") { it.name })
+            }
+            is RouterEvent.FellBack -> {
+                log.add("fallback", ev.from.name, elapsed(), "to ${ev.to.name}: ${ev.reason.take(maxErrorChars)}")
+                start(ev.to.name)
+            }
+            is RouterEvent.Event -> when (val e = ev.event) {
+                is ChatEvent.Token -> if (!sawToken) {
+                    sawToken = true
+                    log.add("first_token", engine, elapsed())
+                }
+                is ChatEvent.Error -> log.add("error", engine, elapsed(), e.message.take(maxErrorChars))
+                ChatEvent.Done -> log.add("done", engine, elapsed())
+                else -> Unit
+            }
+        }
+    }
+
+    private fun start(name: String) {
+        engine = name
+        startedAt = clock()
+        sawToken = false
+    }
+
+    private fun elapsed(): Long? = if (startedAt == 0L) null else clock() - startedAt
+}

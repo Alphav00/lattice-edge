@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Slider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -45,10 +49,12 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.AppSettings
-import dev.lattice.edge.data.Backend
+import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
+import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.LiteRtModels
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.ui.components.short
@@ -66,7 +72,19 @@ import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.tts.ChatterboxConfig
+import dev.lattice.edge.tts.ChatterboxSettings
+import dev.lattice.edge.tts.ChatterboxStatus
+import dev.lattice.edge.tts.ChatterboxVoices
+import dev.lattice.edge.tts.TtsPrefs
+import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.tts.TtsVoice
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.roundToInt
 
 /** Gemma model file download, flattened from WorkInfo for the UI. */
 data class DownloadUi(val running: Boolean, val fraction: Float?, val text: String, val failed: Boolean = false)
@@ -90,7 +108,25 @@ data class SettingsUi(
     val nanoStatus: String = "checking",
     val batteryExempt: Boolean = false,
     val gguf: GgufUi? = null,
+    /** Active .litertlm file name (#113); null = none on the phone. */
+    val litertlmFile: String? = null,
+    /** All .litertlm files in models/, by name, for the picker. */
+    val litertlmFiles: List<String> = emptyList(),
+    /** Offline voices of the on-device engine, for the Voice card's picker (#112). */
+    val voices: List<TtsVoice> = emptyList(),
+    /** Voice providers that can speak now; the others are shown as coming. */
+    val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
+    /** Last Chatterbox Save & Initialize / Test connection result (#114); null = not run yet. */
+    val chatterboxStatus: ChatterboxCheck? = null,
+    /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
+    val chatterboxVoices: List<String>? = null,
 )
+
+/** A Chatterbox Save & Initialize / Test connection check (#114) in progress or done. */
+sealed interface ChatterboxCheck {
+    data object Checking : ChatterboxCheck
+    data class Done(val status: ChatterboxStatus) : ChatterboxCheck
+}
 
 /** Actions from the settings screen. Secret values are passed once and never read back. */
 class SettingsActions(
@@ -102,6 +138,8 @@ class SettingsActions(
     val onBackend: (Backend) -> Unit = {},
     val onLoadModel: () -> Unit = {},
     val onDeleteModel: () -> Unit = {},
+    /** Makes models/<name> the active .litertlm file. */
+    val onSelectLitertlm: (String) -> Unit = {},
     val onNanoDownload: () -> Unit = {},
     val onTools: (Boolean) -> Unit = {},
     val onTheme: (ThemeMode) -> Unit = {},
@@ -116,6 +154,17 @@ class SettingsActions(
     val onImportGguf: () -> Unit = {},
     val onLoadGguf: () -> Unit = {},
     val onDeleteGguf: () -> Unit = {},
+    val onGenDefaults: (GenerationOptions) -> Unit = {},
+    val onTtsProvider: (TtsProvider) -> Unit = {},
+    val onTtsAutoSpeak: (Boolean) -> Unit = {},
+    val onTtsRate: (Float) -> Unit = {},
+    val onTtsVoice: (String) -> Unit = {},
+    val onTtsTest: () -> Unit = {},
+    /** Saves the Chatterbox server settings and (when typed) its API key, then checks the server. */
+    val onSaveChatterbox: (settings: ChatterboxSettings, apiKey: String) -> Unit = { _, _ -> },
+    val onTestChatterbox: () -> Unit = {},
+    /** Removes the saved Chatterbox API key (a blank field keeps it). */
+    val onClearChatterboxKey: () -> Unit = {},
 )
 
 @Composable
@@ -133,10 +182,17 @@ fun SettingsScreen(graph: AppGraph) {
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
     var modelMb by remember { mutableStateOf<Long?>(null) }
+    var litertlmFile by remember { mutableStateOf<String?>(null) }
+    var litertlmFiles by remember { mutableStateOf<List<String>>(emptyList()) }
     var ggufFileName by remember { mutableStateOf<String?>(null) }
     var ggufFileMb by remember { mutableStateOf<Long?>(null) }
     var nanoStatus by remember { mutableStateOf("checking") }
     var batteryExempt by remember { mutableStateOf(false) }
+    var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
+    var chatterboxStatus by remember { mutableStateOf<ChatterboxCheck?>(null) }
+    // The running Save & Initialize / Test connection check; a second tap replaces it.
+    val chatterboxJob = remember { arrayOfNulls<Job>(1) }
+    var chatterboxVoices by remember { mutableStateOf<List<String>?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.import(it) }
@@ -145,9 +201,11 @@ fun SettingsScreen(graph: AppGraph) {
         uri?.let { graph.importer.importGguf(it) }
     }
 
-    LaunchedEffect(downloads, importStatus, gemmaState, ggufState, settings.ggufModelPath) {
-        val f = graph.gemma.modelFile
+    LaunchedEffect(downloads, importStatus, gemmaState, ggufState, settings.ggufModelPath, settings.litertlmModelPath) {
+        val f = graph.activeLitertlmFile()
         modelMb = if (f.isFile) f.length() / 1_000_000 else null
+        litertlmFile = if (f.isFile) f.name else null
+        litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
         val gf = graph.gguf.activeModelFile()
         ggufFileName = if (gf.isFile) gf.name else null
         ggufFileMb = if (gf.isFile) gf.length() / 1_000_000 else null
@@ -156,9 +214,29 @@ fun SettingsScreen(graph: AppGraph) {
         nanoStatus = graph.nano.status().name
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
+    LaunchedEffect(Unit) { voices = graph.speech.system.voices() }
+
+    /** Fresh health probe and voice list (#114); the cached result is dropped first. */
+    suspend fun checkChatterbox() {
+        chatterboxStatus = ChatterboxCheck.Checking
+        graph.chatterbox.invalidateHealth()
+        val status = ChatterboxStatus.of(graph.chatterbox.health())
+        chatterboxStatus = ChatterboxCheck.Done(status)
+        chatterboxVoices = if (status.ok) (graph.chatterbox.voices() as? ChatterboxVoices)?.names else null
+    }
+
+    /** Cancels the previous check (and waits for it), then runs [block] as the new one. */
+    fun runChatterboxCheck(block: suspend () -> Unit) {
+        val prev = chatterboxJob[0]
+        prev?.cancel()
+        chatterboxJob[0] = scope.launch {
+            prev?.join()
+            block()
+        }
+    }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError)),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -187,8 +265,24 @@ fun SettingsScreen(graph: AppGraph) {
             onLoadModel = { scope.launch { graph.gemma.warmUp() } },
             onDeleteModel = {
                 scope.launch {
-                    graph.gemma.deleteModel()
-                    modelMb = if (graph.gemma.modelFile.isFile) graph.gemma.modelFile.length() / 1_000_000 else null
+                    // Deletes only the active file, then falls back to another .litertlm file, if any.
+                    val f = graph.activeLitertlmFile()
+                    graph.gemma.deleteModel(f)
+                    val next = LiteRtModels.list(graph.modelsDir).firstOrNull()
+                    graph.settings.setLitertlmModelPath(next?.absolutePath.orEmpty())
+                    val now = graph.activeLitertlmFile()
+                    modelMb = if (now.isFile) now.length() / 1_000_000 else null
+                    litertlmFile = if (now.isFile) now.name else null
+                    litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
+                }
+            },
+            onSelectLitertlm = { name ->
+                scope.launch {
+                    val f = File(graph.modelsDir, name)
+                    if (f.isFile) {
+                        graph.gemma.release()
+                        graph.settings.setLitertlmModelPath(f.absolutePath)
+                    }
                 }
             },
             onNanoDownload = { scope.launch { graph.nano.download().collect { nanoStatus = it } } },
@@ -198,6 +292,30 @@ fun SettingsScreen(graph: AppGraph) {
             onFallbackEnabled = { v -> scope.launch { graph.settings.setFallbackEnabled(v) } },
             onFallbackPin = { v -> scope.launch { graph.settings.setFallbackPin(v) } },
             onFallbackWait = { v -> scope.launch { graph.settings.setFallbackWaitSeconds(v) } },
+            onGenDefaults = { v -> scope.launch { graph.settings.setGenDefaults(v) } },
+            onTtsProvider = { v -> scope.launch { graph.settings.setTtsProvider(v) } },
+            onTtsAutoSpeak = { v -> scope.launch { graph.settings.setTtsAutoSpeak(v) } },
+            onTtsRate = { v -> scope.launch { graph.settings.setTtsRate(v) } },
+            onTtsVoice = { v -> scope.launch { graph.settings.setTtsVoice(v) } },
+            // Save first is not needed: the controller follows the settings flow as soon as it changes.
+            onTtsTest = { graph.speech.test() },
+            onSaveChatterbox = { cb, key ->
+                runChatterboxCheck {
+                    // A later tap cancels only the check, never a save half done.
+                    withContext(NonCancellable) {
+                        graph.settings.setChatterbox(cb)
+                        if (key.isNotBlank()) graph.secrets.put(SecretKey.CHATTERBOX_API_KEY, key.trim())
+                    }
+                    checkChatterbox()
+                }
+            },
+            onTestChatterbox = { runChatterboxCheck { checkChatterbox() } },
+            onClearChatterboxKey = {
+                runChatterboxCheck {
+                    withContext(NonCancellable) { graph.secrets.clear(SecretKey.CHATTERBOX_API_KEY) }
+                    checkChatterbox()
+                }
+            },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
@@ -252,6 +370,15 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
             }
         }
 
+        GroupLabel("Generation")
+        Column(Modifier.padding(horizontal = 16.dp)) { GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults) }
+
+        GroupLabel("Voice")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            VoiceCard(ui, actions)
+            if (TtsProvider.CHATTERBOX in ui.ttsProviders) ChatterboxCard(ui, actions)
+        }
+
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
 
@@ -274,10 +401,21 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
             Panel {
                 Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(10.dp))
+                // Five segments do not fit one row at 412 dp, so two rows of the same control.
+                val themeLabel: (ThemeMode) -> String = {
+                    when (it) {
+                        ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza"
+                        ThemeMode.HORUS -> "Horus Light"; ThemeMode.HORUS_DARK -> "Horus Dark"
+                    }
+                }
                 PillSegments(
-                    ThemeMode.entries, ui.settings.themeMode,
-                    { when (it) { ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza" } },
-                    actions.onTheme, Modifier.fillMaxWidth(),
+                    listOf(ThemeMode.SYSTEM, ThemeMode.OBSIDIAN, ThemeMode.PLAZA), ui.settings.themeMode,
+                    themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                PillSegments(
+                    listOf(ThemeMode.HORUS, ThemeMode.HORUS_DARK), ui.settings.themeMode,
+                    themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
                 )
             }
             Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {
@@ -342,7 +480,11 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         else -> null
     }
     Panel(accent = halo) {
-        CardTitle(EngineId.GEMMA, "Gemma 4 E2B", "LiteRT-LM, handles tools", halo ?: Halo.AMBER)
+        CardTitle(
+            EngineId.GEMMA, "LiteRT-LM model",
+            ui.litertlmFile?.let { if (LiteRtModels.supportsTools(it)) "$it, handles tools" else "$it, no tools" } ?: "Any .litertlm file",
+            halo ?: Halo.AMBER,
+        )
         Spacer(Modifier.height(12.dp))
         if (ui.modelFileMb == null && !running && !importing) {
             Text(
@@ -351,9 +493,19 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             )
             Spacer(Modifier.height(12.dp))
         } else {
-            Readout("Model file", ui.modelFileMb?.let { "$it MB" } ?: "none yet")
+            Readout("Model file", ui.modelFileMb?.let { mb -> ui.litertlmFile?.let { "$it, $mb MB" } ?: "$mb MB" } ?: "none yet")
             Readout("Engine", ui.gemmaState, valueColor = if (ready) Halo.EMERALD.ink() else cs.onSurface)
             Spacer(Modifier.height(10.dp))
+        }
+        if (ui.litertlmFiles.size > 1) {
+            Text("Models on this phone", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ui.litertlmFiles.forEach { name ->
+                    PillButton(name, { actions.onSelectLitertlm(name) }, filled = name == ui.litertlmFile)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
         }
         if (running || dl != null) {
             dl?.let {
@@ -390,11 +542,11 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
                     AlertDialog(
                         shape = RectangleShape,
                         onDismissRequest = { confirmDelete = false },
-                        title = { Text("Delete Gemma model?") },
+                        title = { Text("Delete ${ui.litertlmFile ?: "model"}?") },
                         text = {
                             Text(
-                                "This frees ~${ui.modelFileMb} MB by deleting models/gemma.litertlm from this phone. " +
-                                    "You can re-download or import it later.",
+                                "This frees ~${ui.modelFileMb} MB by deleting models/${ui.litertlmFile ?: LiteRtModels.LEGACY_NAME} from this phone. " +
+                                    "Other .litertlm files stay. You can re-download or import it later.",
                             )
                         },
                         confirmButton = {
@@ -604,5 +756,227 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
                 PillButton("Delete model", actions.onDeleteGguf)
             }
         }
+    }
+}
+
+/**
+ * Read-aloud settings (#112). The provider applies everywhere, the overlay included; Chatterbox
+ * (#114) falls back to the on-device voice in private mode, offline, on an error or after ~8 s
+ * without audio. Its server settings follow in their own card.
+ */
+@Composable
+private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    val s = ui.settings
+    Panel {
+        Text("Provider", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Spacer(Modifier.height(8.dp))
+        PillSegments(
+            TtsProvider.entries, s.ttsProvider,
+            { if (it in ui.ttsProviders) it.label else "${it.label} (unavailable)" },
+            { if (it in ui.ttsProviders) actions.onTtsProvider(it) },
+            Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "The on-device voice keeps text on the phone. Remote voices are never used in private mode or offline, " +
+                "and the on-device voice takes over when one fails or stays silent for 8 s.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        ToggleRow(
+            "Read replies aloud", "Speak each finished reply in Chat and the overlay. Off by default.",
+            s.ttsAutoSpeak, actions.onTtsAutoSpeak,
+        )
+        SpeechRateRow(s.ttsRate, actions.onTtsRate)
+        if (s.ttsProvider == TtsProvider.CHATTERBOX) {
+            Text(
+                "Chatterbox ignores the speech rate; it applies when the on-device voice speaks.",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            var open by remember { mutableStateOf(false) }
+            val current = ui.voices.firstOrNull { it.name == s.ttsVoice }?.label
+                ?: if (s.ttsVoice.isBlank()) "Default voice" else s.ttsVoice
+            Box(Modifier.weight(1f)) {
+                PillButton(current, { open = true }, Modifier.fillMaxWidth())
+                DropdownMenu(open, { open = false }) {
+                    DropdownMenuItem({ Text("Default voice") }, { open = false; actions.onTtsVoice("") })
+                    ui.voices.forEach { v ->
+                        DropdownMenuItem({ Text(v.label) }, { open = false; actions.onTtsVoice(v.name) })
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            PillButton("Test", actions.onTtsTest)
+        }
+        if (ui.voices.isEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "No offline voices found. Install one in Android Settings > Text-to-speech.",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * Chatterbox server (#114): URL, speech and health paths (D1), voice by name with the server's list
+ * when it loads and free text otherwise (D3), and the write-only API key. The Cloudflare service
+ * token is the one shared with Open WebUI (D2), so it is only shown here as Saved / Missing.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    val s = ui.settings
+    var baseUrl by remember(s.chatterboxBaseUrl) { mutableStateOf(s.chatterboxBaseUrl) }
+    var speechPath by remember(s.chatterboxSpeechPath) { mutableStateOf(s.chatterboxSpeechPath) }
+    var healthPath by remember(s.chatterboxHealthPath) { mutableStateOf(s.chatterboxHealthPath) }
+    var voiceName by remember(s.chatterboxVoiceName) { mutableStateOf(s.chatterboxVoiceName) }
+    // Never pre-filled with the stored key.
+    var apiKey by remember { mutableStateOf("") }
+    val cfSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET))
+    val keySaved = SecretKey.CHATTERBOX_API_KEY in ui.savedSecrets
+    val status = ui.chatterboxStatus
+    val statusOk = status is ChatterboxCheck.Done && status.status.ok
+    val halo = when {
+        status !is ChatterboxCheck.Done -> if (cfSaved && keySaved) Halo.CYAN else Halo.AMBER
+        statusOk -> Halo.EMERALD
+        else -> Halo.CORAL
+    }
+    val fieldColors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor())
+    Panel(accent = halo) {
+        Text("Chatterbox TTS", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+        Text("Self-hosted voice server, through Cloudflare Access", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Text(
+            "Choose Chatterbox as the provider above to use it. It speaks at its own pace; the speech rate applies only to the on-device voice.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(),
+                label = { Text("Server URL") },
+                placeholder = { Text(ChatterboxConfig.DEFAULT_BASE_URL) },
+                supportingText = if (baseUrl.isNotBlank() && !baseUrl.trim().startsWith("https://")) ({ Text("https only", color = cs.error) }) else null,
+                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            OutlinedTextField(
+                speechPath, { speechPath = it }, Modifier.fillMaxWidth(),
+                label = { Text("Speech path") },
+                placeholder = { Text(ChatterboxConfig.DEFAULT_SPEECH_PATH) },
+                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            OutlinedTextField(
+                healthPath, { healthPath = it }, Modifier.fillMaxWidth(),
+                label = { Text("Health path") },
+                placeholder = { Text(ChatterboxConfig.DEFAULT_HEALTH_PATH) },
+                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    voiceName, { voiceName = it.take(ChatterboxSettings.MAX_VOICE_NAME) }, Modifier.weight(1f),
+                    label = { Text("Voice name") },
+                    placeholder = { Text("server default") },
+                    supportingText = {
+                        Text(
+                            when {
+                                ui.chatterboxVoices == null -> "Voice list not loaded; type a name or leave blank."
+                                ui.chatterboxVoices.isEmpty() -> "The server lists no voices; type a name or leave blank."
+                                else -> "${ui.chatterboxVoices.size} voices on the server."
+                            },
+                        )
+                    },
+                    singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
+                )
+                val names = ui.chatterboxVoices.orEmpty()
+                if (names.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        var open by remember { mutableStateOf(false) }
+                        PillButton("Pick", { open = true })
+                        DropdownMenu(open, { open = false }) {
+                            DropdownMenuItem({ Text("Server default") }, { open = false; voiceName = "" })
+                            names.forEach { n -> DropdownMenuItem({ Text(n) }, { open = false; voiceName = n }) }
+                        }
+                    }
+                }
+            }
+            SecretField("Chatterbox API key", apiKey, keySaved) { apiKey = it }
+        }
+        Spacer(Modifier.height(8.dp))
+        Readout("CF service token", if (cfSaved) "Saved" else "Missing", valueColor = if (cfSaved) Halo.EMERALD.ink() else Halo.AMBER.ink())
+        Readout("API key", if (keySaved) "Saved" else "Missing", valueColor = if (keySaved) Halo.EMERALD.ink() else Halo.AMBER.ink())
+        Text(
+            "The service token is the one Open WebUI uses; change it under Home server.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Save & Initialize", {
+                actions.onSaveChatterbox(ChatterboxSettings(baseUrl, speechPath, healthPath, voiceName), apiKey)
+                apiKey = ""
+            }, filled = true)
+            PillButton("Test connection", actions.onTestChatterbox)
+            if (keySaved) PillButton("Clear API key", actions.onClearChatterboxKey)
+        }
+        status?.let {
+            val checking = it is ChatterboxCheck.Checking
+            val text = when (it) {
+                ChatterboxCheck.Checking -> "Checking..."
+                is ChatterboxCheck.Done -> it.status.label
+            }
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Led(if (statusOk) Halo.EMERALD else if (checking) Halo.AMBER else Halo.CORAL, busy = checking, size = 8.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+            }
+        }
+    }
+}
+
+/** Speech rate slider, 0.5x to 2x in 0.1 steps; saved when the drag ends. */
+@Composable
+private fun SpeechRateRow(rate: Float, onRate: (Float) -> Unit) {
+    var value by remember(rate) { mutableStateOf(rate) }
+    val shown = (value * 10).roundToInt() / 10f
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text("Speech rate: ${shown}x", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Slider(
+            value = value,
+            onValueChange = { value = it },
+            onValueChangeFinished = { val r = (value * 10).roundToInt() / 10f; if (r != rate) onRate(r) },
+            valueRange = TtsPrefs.MIN_RATE..TtsPrefs.MAX_RATE,
+            steps = 14,
+        )
+    }
+}
+
+/** App-wide sampling defaults (#52); each chat can override them from its Params pill. */
+@Composable
+private fun GenerationDefaultsCard(defaults: GenerationOptions, onSave: (GenerationOptions) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    Panel {
+        Text("Default sampling: ${defaults.summary()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(6.dp))
+        Text("Each chat can override these from its Params pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        PillButton("Edit defaults", { editing = true })
+    }
+    if (editing) {
+        GenerationOptionsDialog(
+            title = "Default sampling",
+            initial = defaults,
+            onDismiss = { editing = false },
+            onSave = { onSave(it); editing = false },
+        )
     }
 }

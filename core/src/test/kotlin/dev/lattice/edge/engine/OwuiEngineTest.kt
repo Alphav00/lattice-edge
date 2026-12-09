@@ -40,7 +40,10 @@ class OwuiEngineTest {
     private val store = InMemoryOwuiChatStore()
     private var session = "s1"
 
+    private var options = GenerationOptions()
+
     private fun engine(runner: ToolRunner? = null, sendPhoneTools: Boolean = false) = OwuiEngine(
+        optionsProvider = { options },
         configProvider = { config() },
         toolRunner = runner,
         sendPhoneToolsToOwui = { sendPhoneTools },
@@ -736,5 +739,57 @@ class OwuiEngineTest {
         )
         val events = engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
         assertEquals(listOf(ChatEvent.Token("\n\n"), ChatEvent.Token("Answer."), ChatEvent.Done), events)
+    }
+
+    /**
+     * Some OpenAI-compatible proxies put an object, not a string, in error.message. The engine must
+     * still end with one ChatEvent.Error (ChatEngine contract) that shows the nested text, not throw
+     * "Element class JsonObject is not a JsonPrimitive" out of the flow.
+     */
+    @Test fun streamed_error_with_object_message_becomes_error_event_not_exception() = runTest {
+        noTools()
+        server.enqueue(sse("""{"error":{"message":{"detail":"model not found"}}}"""))
+        val events = runCatching { engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList() }
+        assertTrue("stream threw instead of emitting Error: ${events.exceptionOrNull()}", events.isSuccess)
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: model not found")), events.getOrThrow())
+    }
+
+    @Test fun full_json_error_with_object_message_becomes_error_event_not_exception() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"error":{"message":{"message":"rate limited"}}}"""))
+        val events = runCatching { engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList() }
+        assertTrue("stream threw instead of emitting Error: ${events.exceptionOrNull()}", events.isSuccess)
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: rate limited")), events.getOrThrow())
+    }
+
+    /** An object message with neither a message nor a detail string falls back to the object's JSON text. */
+    @Test fun error_with_object_message_without_text_field_shows_the_object() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"error":{"message":{"code":404}}}"""))
+        val events = runCatching { engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList() }
+        assertTrue("stream threw instead of emitting Error: ${events.exceptionOrNull()}", events.isSuccess)
+        assertEquals(listOf(ChatEvent.Error("Open WebUI error: {\"code\":404}")), events.getOrThrow())
+    }
+
+    @Test fun generation_options_go_out_as_params_with_ollama_keys_for_ollama_models() = runTest {
+        options = GenerationOptions(temperature = 0.3, topK = 12, maxTokens = 64)
+        noTools()
+        server.enqueue(jsonResp("""{"data":[{"id":"llama3","name":"Llama 3","owned_by":"ollama"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        assertEquals("/api/models", server.takeRequest().url.encodedPath)
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body, body.contains("\"params\":{\"temperature\":0.3,\"max_tokens\":64,\"top_k\":12}"))
+    }
+
+    @Test fun default_generation_options_send_no_params_and_no_model_lookup() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        val chat = server.takeRequest()
+        assertEquals("/api/chat/completions", chat.url.encodedPath)
+        assertFalse(chat.body!!.utf8().contains("\"params\""))
     }
 }

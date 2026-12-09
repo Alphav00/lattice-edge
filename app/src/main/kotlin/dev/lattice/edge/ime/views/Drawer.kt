@@ -1,12 +1,14 @@
 package dev.lattice.edge.ime.views
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,13 +17,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,10 +38,13 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.lattice.edge.ime.ApplyFeedback
 import dev.lattice.edge.ime.DiffEngine
 import dev.lattice.edge.ime.DiffSpan
+import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
+import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Length
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
@@ -48,6 +57,8 @@ import dev.lattice.edge.ime.sha256
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.Router
+import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.LocalControlStyle
 import dev.lattice.edge.ui.theme.LocalExtendedColors
 import kotlinx.coroutines.flow.Flow
 
@@ -58,8 +69,14 @@ interface DrawerActions {
     fun cloudRules(): Flow<List<CloudRuleEntity>>
     fun runSaved(p: SavedPromptEntity)
     fun newCustomPrompt(title: String, body: String)
+    /** Opens the app's Prompt Library editor for [p] (the keyboard has no text fields of its own). */
+    fun editPrompt(p: SavedPromptEntity)
+    /** Opens the app's Prompt Library editor for custom macro [m]. */
+    fun editMacro(m: CustomMacroEntity)
     fun runSpec(spec: PromptBuilder.Spec, actionKey: String, toBuffer: Boolean = false)
     fun apply()
+    /** Copies the visible result to the clipboard, finished or not. */
+    fun copyResult()
     fun cycle()
     fun cancel()
     fun savePrompt()
@@ -67,6 +84,13 @@ interface DrawerActions {
     fun insertBuffer()
     fun useBufferAsInput()
     fun setCloudRule(action: String, enabled: Boolean)
+    /** Flips the keyboard engine between On-device and Open WebUI. Never opens the cloud by itself. */
+    fun toggleEngine()
+    /** Writes the one stored "allow cloud everywhere" flag. Callers confirm before turning it on. */
+    fun setCloudEverywhere(on: Boolean)
+    /** [id] null means the app's default Open WebUI model. */
+    fun pickModel(id: String?)
+    fun refreshModels()
     val hostPackage: String?
 }
 
@@ -106,9 +130,12 @@ private fun LibraryView(state: ImeState, a: DrawerActions) {
         }
         LazyColumn(Modifier.height(170.dp)) {
             items(items, key = { it.id }) { p ->
-                Column(Modifier.fillMaxWidth().padding(4.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainer).clickable { a.runSaved(p) }.padding(8.dp)) {
-                    Text((if (p.pinned) "📌 " else "") + p.title, color = cs.onSurface, fontSize = 14.sp)
-                    Text(p.body, color = cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 2)
+                Row(Modifier.fillMaxWidth().padding(4.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainer), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { a.runSaved(p) }.padding(8.dp)) {
+                        Text((if (p.pinned) "📌 " else "") + p.title, color = cs.onSurface, fontSize = 14.sp)
+                        Text(p.body, color = cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 2)
+                    }
+                    Text("Edit", color = cs.primary, fontSize = 12.sp, modifier = Modifier.clickable { a.editPrompt(p) }.padding(horizontal = 12.dp, vertical = 16.dp))
                 }
             }
         }
@@ -121,23 +148,58 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
     val custom by remember { a.customMacros() }.collectAsState(initial = emptyList())
     val spec = PromptBuilder.Spec(macros = state.macros)
     val preview = PromptBuilder.preview(spec, "{{text}}")
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text(preview, color = cs.onSurface, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().height(70.dp).padding(6.dp).background(cs.surfaceContainer).padding(4.dp).verticalScroll(rememberScrollState()))
-        Text("~${Router.estimateTokens(listOf(ChatMsg(Role.SYSTEM, preview)))} tokens · ${sha256(preview).take(12)}", color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
-        Macro.entries.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { m ->
-                    val on = m in state.macros
-                    val (code, label) = m.gridMeta()
-                    Box(Modifier.weight(1f).padding(2.dp).clip(MaterialTheme.shapes.medium).background(if (on) cs.primary else cs.surfaceContainer)
-                        .clickable { state.macros = PromptBuilder.toggle(state.macros, m) }.padding(8.dp), contentAlignment = Alignment.Center) {
-                        Text("$code $label", color = if (on) cs.onPrimary else cs.onSurface, fontSize = 11.sp)
+    val onRun = { a.runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros) }
+    val onSave = { state.lastSpec = spec; a.newCustomPrompt("Macros: " + state.macros.joinToString("+"), PromptBuilder.system(spec) + "\n\n{{text}}") }
+    // Sizes come from DrawerMetrics, so DRAWER_MAX is exactly the height of this tab without custom macros.
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = DrawerMetrics.CONTENT_VPAD.dp),
+        verticalArrangement = Arrangement.spacedBy(DrawerMetrics.GAP.dp),
+    ) {
+        // One height for every theme (84 dp, was 70 + 14). Horus: ink border, surface fill, mono 12sp.
+        // Other themes keep the old fill, no border and 11sp body text.
+        val horus = LocalControlStyle.current.outlined
+        val boxBase = Modifier.fillMaxWidth()
+        Column((if (horus) boxBase.background(cs.surface).border(1.dp, cs.outline) else boxBase.background(cs.surfaceContainer)).padding(8.dp)) {
+            Text(
+                preview, color = cs.onSurface,
+                style = if (horus) CodeStyle else LocalTextStyle.current,
+                fontSize = if (horus) 12.sp else 11.sp, lineHeight = 16.sp,
+                modifier = Modifier.fillMaxWidth().height(48.dp).verticalScroll(rememberScrollState()),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "~${Router.estimateTokens(listOf(ChatMsg(Role.SYSTEM, preview)))} tokens · ${sha256(preview).take(12)}",
+                color = cs.onSurfaceVariant,
+                style = if (horus) CodeStyle else LocalTextStyle.current,
+                fontSize = if (horus) 12.sp else 11.sp, lineHeight = 16.sp, maxLines = 1,
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(DrawerMetrics.TILE_GAP.dp)) {
+            Macro.entries.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DrawerMetrics.TILE_GAP.dp)) {
+                    row.forEach { m ->
+                        MacroButton(
+                            macro = m,
+                            active = state.macros,
+                            onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
+                            modifier = Modifier.weight(1f).heightIn(min = DrawerMetrics.TILE.dp),
+                        )
                     }
                 }
             }
         }
-        if (custom.isNotEmpty()) Text("Custom: " + custom.joinToString { "${it.name} (${it.sourceHash.take(8)})" }, fontSize = 11.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(4.dp))
-        Row { Pill("Run", true) { a.runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros) }; Pill("Save as Prompt", false) { state.lastSpec = spec; a.newCustomPrompt("Macros: " + state.macros.joinToString("+"), PromptBuilder.system(spec) + "\n\n{{text}}") } }
+        if (custom.isNotEmpty()) {
+            Column {
+                Text("Custom macros (tap to edit)", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    custom.forEach { m -> Pill("✎ ${m.name}", false) { a.editMacro(m) } }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ActionButton("Run", true, onRun, Modifier.weight(1f))
+            ActionButton("Save as Prompt", false, onSave, Modifier.weight(1f))
+        }
     }
 }
 
@@ -164,9 +226,15 @@ private fun DiffDeck(state: ImeState, a: DrawerActions) {
         }
         BasicText(text, style = TextStyle(color = cs.onSurface, fontSize = 14.sp), modifier = Modifier.fillMaxWidth().height(120.dp).verticalScroll(rememberScrollState()))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!state.bufferMode) Pill(if (state.streaming) "…" else "Apply", !state.streaming && state.applyable != null) { if (!state.streaming) a.apply() }
-            Pill("Cycle", false) { a.cycle() }
-            Pill("Save Prompt", false) { a.savePrompt() }
+            // The close button stays outside the scrolling part, so it is always in reach.
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // The label changes when a result is showing that cannot be applied, so the button does not look usable.
+                val applyLabel = ApplyFeedback.label(state.streaming, state.candidates.getOrNull(state.index))
+                if (!state.bufferMode) Pill(applyLabel, !state.streaming && state.applyable != null) { if (!state.streaming) a.apply() }
+                Pill("Copy", false) { a.copyResult() }
+                Pill("Cycle", false) { a.cycle() }
+                Pill("Save Prompt", false) { a.savePrompt() }
+            }
             Pill("✕", false) { a.cancel() }
         }
     }
@@ -219,6 +287,7 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
         Pill("Insert via Diff", false) { a.insertBuffer() }
     }
     Text("Gemma: ${state.gemmaState} · Nano: ${state.nano.name.lowercase()} (retries next session)", fontSize = 12.sp, color = cs.onSurfaceVariant)
+    CloudSection(state, a, rules)
     val pkg = a.hostPackage ?: return@Column
     Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning)
     listOf("TIGHTEN", "POLISH", "DECONSTRUCT", "MACRO", "TONE_LENGTH", "TRANSLATE").forEach { act ->
@@ -226,6 +295,46 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(act, fontSize = 12.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
             Switch(checked = on, onCheckedChange = { a.setCloudRule(act, it) })
+        }
+    }
+}
+
+/** Top of the cloud section (spec 3.7): the allow-everywhere switch, the engine choice, the Open WebUI model. */
+@Composable
+private fun CloudSection(state: ImeState, a: DrawerActions, rules: List<CloudRuleEntity>) {
+    val cs = MaterialTheme.colorScheme
+    var confirm by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Allow cloud everywhere (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning, modifier = Modifier.weight(1f))
+        Switch(checked = state.cloudEverywhere, onCheckedChange = { if (it) confirm = true else { confirm = false; a.setCloudEverywhere(false) } })
+    }
+    if (confirm) {
+        Column(Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(8.dp)) {
+            Text(
+                "Text from any app may be sent to your Open WebUI server when Open WebUI is chosen. Password and other protected fields are still never sent.",
+                fontSize = 12.sp, color = cs.onSurface,
+            )
+            Row {
+                Pill("Allow everywhere", true) { confirm = false; a.setCloudEverywhere(true) }
+                Pill("Cancel", false) { confirm = false }
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Engine", fontSize = 12.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
+        Pill("On-device", state.engine == KeyboardEngine.DEVICE) { if (state.engine != KeyboardEngine.DEVICE) a.toggleEngine() }
+        Pill("Open WebUI", state.engine == KeyboardEngine.OWUI) { if (state.engine != KeyboardEngine.OWUI) a.toggleEngine() }
+    }
+    if (state.engine == KeyboardEngine.OWUI) {
+        // The controller loads the list only while cloud is open for this app; otherwise it sets a note.
+        LaunchedEffect(state.cloudEverywhere, rules, state.engine) { a.refreshModels() }
+        val models = state.owuiModels
+        state.modelsNote?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariant) }
+        if (models != null && !state.owuiModelsFailed) {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                Pill("App default", state.remoteModel == null) { a.pickModel(null) }
+                models.forEach { m -> Pill(m.name.take(28), state.remoteModel == m.id) { a.pickModel(m.id) } }
+            }
         }
     }
 }

@@ -3,10 +3,17 @@ package dev.lattice.edge.ime
 import java.text.BreakIterator
 import java.util.Locale
 
-/** Scope rule (spec 3.0): selection, else current sentence. Partial reads refuse (F1/F2). */
+/**
+ * Scope rule (spec 3.0): selection, else the whole message ([whole], decided by Chi on #94), or the current
+ * sentence when the user picks "Current Sentence" ([resolve] with sentenceOnly). Partial reads refuse (F1/F2).
+ */
 object ScopeReader {
     sealed interface Result {
-        data class Ok(val range: SourceRange) : Result
+        /**
+         * [fieldChars] is the length of the whole field when the read proved both field edges, else null.
+         * [wholeField] is true when nothing but blanks lies outside [range] (selections never claim it).
+         */
+        data class Ok(val range: SourceRange, val fieldChars: Int? = null, val wholeField: Boolean = false) : Result
         data class Refused(val reason: String) : Result
     }
 
@@ -25,7 +32,12 @@ object ScopeReader {
         val selEnd = maxOf(rawStart, rawEnd)
         if (selStart < 0 || selEnd < 0) return Result.Refused("Can't locate text in this field")
         if (selStart != selEnd && (selected == null || selected.length != selEnd - selStart)) return Result.Refused("Can't read this field")
-        if (selStart != selEnd && !sentenceOnly) return Result.Ok(SourceRange(selStart, selEnd, selected!!, editor))
+        if (selStart != selEnd && !sentenceOnly) {
+            // Same cap as a whole-message run (Chi, #94): a longer selection could overflow the engines' window
+            // and come back cut short, then replace the whole selection.
+            if (selected!!.length > WHOLE_MAX) return Result.Refused(SELECTION_TOO_LONG)
+            return Result.Ok(SourceRange(selStart, selEnd, selected, editor))
+        }
         if (before == null || after == null) return Result.Refused("Can't read this field")
         // More text before the selection than its start offset allows: the offset is stale (it lags the cursor).
         if (before.length > selStart) return Result.Refused("Can't locate text in this field")
@@ -64,6 +76,46 @@ object ScopeReader {
         val sentence = raw.trimEnd()
         if (sentence.isBlank()) return Result.Refused("Nothing to refine")
         val absStart = selStart - cursor + startB
-        return Result.Ok(SourceRange(absStart, absStart + sentence.length, sentence, editor))
+        // Field length is known only when the read reached both field edges (start: all of the prefix came back;
+        // end: the after-read came back short of the request, so nothing was cut).
+        val knownField = if (before.length == selStart && after.length < requested) text.length else null
+        val whole = knownField != null && text.substring(0, startB).isBlank() && text.substring(startB + sentence.length).isBlank()
+        return Result.Ok(SourceRange(absStart, absStart + sentence.length, sentence, editor), knownField, whole)
     }
+
+    /**
+     * No selection, AUTO scope: the whole field, trimmed of blank space at both ends. The read must prove both
+     * field edges ([before] is the whole prefix, [after] came back short of [requested]); a field too long to
+     * read whole, or longer than [maxChars], is refused rather than cut, so a run never rewrites part of a message by surprise.
+     * A selection still wins; callers pass it to [resolve].
+     */
+    fun whole(
+        before: String?, after: String?, requested: Int, rawStart: Int, rawEnd: Int, editor: EditorIdentity,
+        maxChars: Int = WHOLE_MAX,
+    ): Result {
+        val selStart = minOf(rawStart, rawEnd)
+        val selEnd = maxOf(rawStart, rawEnd)
+        if (selStart < 0 || selEnd < 0) return Result.Refused("Can't locate text in this field")
+        if (selStart != selEnd) return Result.Refused("Can't read this field")
+        if (before == null || after == null) return Result.Refused("Can't read this field")
+        if (before.length > selStart) return Result.Refused("Can't locate text in this field")
+        // A short read before the cursor with room to spare means the offset is stale, not that the field is long.
+        if (before.length < selStart && before.length < requested - 1) return Result.Refused("Can't locate text in this field")
+        // Start edge: the whole prefix came back. End edge: the after-read stopped at least two short of the
+        // request, so a host that drops one char to keep a surrogate pair whole can't pass a cut read as the end.
+        if (before.length < selStart || after.length > requested - 2) return Result.Refused(TOO_LONG)
+        val text = before + after
+        // A total cap, so the limit doesn't depend on where the cursor sits and the run fits the engines' budgets.
+        if (text.length > maxChars) return Result.Refused(TOO_LONG)
+        val first = text.indexOfFirst { c -> !c.isWhitespace() }
+        if (first < 0) return Result.Refused("Nothing to refine")
+        val last = text.indexOfLast { c -> !c.isWhitespace() }
+        val body = text.substring(first, last + 1)
+        return Result.Ok(SourceRange(first, first + body.length, body, editor), text.length, wholeField = true)
+    }
+
+    /** Whole-message cap: about 1000 tokens in, leaving room for the reply in Gemma's 4096-token window. */
+    const val WHOLE_MAX = 4000
+    const val SELECTION_TOO_LONG = "Selection too long. Select up to 4000 characters"
+    const val TOO_LONG = "Message too long to rewrite whole. Select the part to rewrite"
 }

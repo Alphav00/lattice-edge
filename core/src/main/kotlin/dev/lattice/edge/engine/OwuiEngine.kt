@@ -5,6 +5,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.net.CfAccess
 import dev.lattice.edge.tools.ToolExecutionContext
 import dev.lattice.edge.tools.ToolRunner
 import dev.lattice.edge.tools.toOpenAiTool
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -34,7 +36,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
 
 /** Everything needed to reach Open WebUI through Cloudflare Access. Never log instances. */
 class OwuiConfig(
@@ -52,7 +53,8 @@ class OwuiConfig(
     override fun toString(): String = "OwuiConfig(baseUrl=$baseUrl, model=$model, secrets=<redacted>)"
 }
 
-data class OwuiModel(val id: String, val name: String)
+/** [ownedBy] is Open WebUI's `owned_by` ("ollama", "openai", …), when the server reports it. */
+data class OwuiModel(val id: String, val name: String, val ownedBy: String? = null)
 
 data class ConnectionResult(
     val httpCode: Int?,
@@ -85,6 +87,8 @@ class OwuiEngine(
     private val chatStore: OwuiChatStore = InMemoryOwuiChatStore(),
     private val pollIntervalMs: Long = 1_000,
     private val pollTimeoutMs: Long = 300_000,
+    /** Sampling settings for the current chat (#52); sent as Open WebUI `params`. */
+    private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
 ) : ChatEngine {
 
     override val id: EngineId = EngineId.OWUI
@@ -93,6 +97,8 @@ class OwuiEngine(
 
     @Volatile private var healthAt: Long = 0
     @Volatile private var healthOk: Boolean = false
+    /** model id -> owned_by, from the last /api/models read. */
+    @Volatile private var ownedByCache: Map<String, String?> = emptyMap()
 
     override suspend fun available(): Boolean {
         val cfg = configProvider() ?: return false
@@ -136,9 +142,18 @@ class OwuiEngine(
             arr.mapNotNull { el ->
                 val o = el as? JsonObject ?: return@mapNotNull null
                 val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                OwuiModel(id, o["name"]?.jsonPrimitive?.contentOrNull ?: id)
+                OwuiModel(id, o["name"]?.jsonPrimitive?.contentOrNull ?: id, o["owned_by"]?.jsonPrimitive?.contentOrNull)
             }
+        }.also { models -> ownedByCache = models.associate { it.id to it.ownedBy } }
+    }
+
+    /** True when Open WebUI serves [model] from Ollama; unknown counts as not Ollama (OpenAI-safe params). */
+    private suspend fun isOllamaModel(model: String): Boolean {
+        if (model !in ownedByCache) {
+            runCatching { listModels() }
+            if (model !in ownedByCache) ownedByCache = ownedByCache + (model to null)
         }
+        return ownedByCache[model] == "ollama"
     }
 
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
@@ -178,9 +193,11 @@ class OwuiEngine(
             }
         }
         val toolJson = tools.takeIf { it.isNotEmpty() && toolRunner != null && sendPhoneToolsToOwui() }?.map { it.toOpenAiTool() }
+        val options = optionsProvider()
+        val params = if (options.isDefault) null else options.owuiParams(ollama = isOllamaModel(cfg.model))
 
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
-            val body = json.encodeToString(WireRequest.serializer(), WireRequest(cfg.model, messages, true, toolJson))
+            val body = json.encodeToString(WireRequest.serializer(), WireRequest(cfg.model, messages, true, toolJson, params))
             val call = client.newCall(
                 request(cfg, "/api/chat/completions")
                     .header("Accept", "text/event-stream")
@@ -305,7 +322,14 @@ class OwuiEngine(
     ): String? {
         val obj = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return null
         obj["error"]?.takeIf { it !is JsonNull }?.let { e ->
-            val msg = (e as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull ?: e.toString()
+            // Some proxies put an object in message; read it with safe casts so nothing throws out of the flow.
+            val msg = when (val m = (e as? JsonObject)?.get("message")) {
+                is JsonObject -> (m["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?: (m["detail"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?: m.toString()
+                is JsonPrimitive -> m.contentOrNull ?: e.toString()
+                else -> e.toString()
+            }
             return "Open WebUI error: $msg"
         }
         val choice = (obj["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
@@ -329,33 +353,26 @@ class OwuiEngine(
     }
 
     private fun request(cfg: OwuiConfig, path: String): Request.Builder =
-        Request.Builder()
-            .url(cfg.baseUrl.trimEnd('/') + path)
-            .header(HEADER_CF_ID, cfg.cfClientId)
-            .header(HEADER_CF_SECRET, cfg.cfClientSecret)
+        CfAccess.applyHeaders(Request.Builder().url(cfg.baseUrl.trimEnd('/') + path), cfg.cfClientId, cfg.cfClientSecret)
             .header("Authorization", "Bearer ${cfg.apiKey}")
 
-    /**
-     * Cloudflare Access answers a request it does not accept with a 302 to its login host
-     * (or, behind some proxies, a 200 HTML login page) instead of JSON.
-     */
-    private fun isAccessRejection(r: okhttp3.Response): Boolean =
-        r.isRedirect || r.header("Content-Type").orEmpty().startsWith("text/html")
+    /** See [CfAccess.isAccessRejection]. */
+    private fun isAccessRejection(r: okhttp3.Response): Boolean = CfAccess.isAccessRejection(r)
 
     private class ToolCallAcc(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
 
     companion object {
-        const val HEADER_CF_ID = "CF-Access-Client-Id"
-        const val HEADER_CF_SECRET = "CF-Access-Client-Secret"
+        const val HEADER_CF_ID = CfAccess.HEADER_CF_ID
+        const val HEADER_CF_SECRET = CfAccess.HEADER_CF_SECRET
         const val MAX_TOOL_ROUNDS = 4
         const val ACCESS_REJECTED = "Access rejected: check service token"
         private val JSON_TYPE = "application/json".toMediaType()
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .followRedirects(false) // a redirect means Access wants an interactive login
-            .build()
+        /** 10 s connect, 120 s read, redirects not followed (see [CfAccess.noRedirectClientBuilder]). */
+        fun defaultClient(): OkHttpClient = CfAccess.noRedirectClientBuilder(
+            connectTimeoutMs = 10_000,
+            readTimeoutMs = 120_000,
+        ).build()
     }
 }
 
@@ -372,6 +389,8 @@ internal data class WireRequest(
     val messages: List<WireMessage>,
     val stream: Boolean = true,
     val tools: List<JsonObject>? = null,
+    /** Open WebUI model params (temperature, top_p, …), mapped per backend by the server. */
+    val params: JsonObject? = null,
 )
 
 @Serializable

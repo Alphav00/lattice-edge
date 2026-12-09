@@ -47,7 +47,7 @@ You can load the model either way:
 - **Download:** paste the https link to the Gemma 4 E2B `.litertlm` file (linked from the [LiteRT-LM overview](https://developers.google.com/edge/litert-lm/overview)) and tap **Download**. The download runs in WorkManager with progress and resumes after interruptions.
 - **Import:** if the file is gated (for example, Hugging Face needs you to sign in), download it in a browser and tap **Import file**.
 
-Then pick a backend: **GPU** (default), **CPU**, or **NPU**.
+Then pick a backend: **GPU** (default) or **NPU** (gets a longer first-reply wait, 60 s). CPU is no longer offered; a stored CPU setting reads as GPU.
 
 ### 5. Gemini Nano
 
@@ -108,7 +108,7 @@ GitHub Actions tags (`checkout@v4`, `setup-java@v4`, `gradle/actions/setup-gradl
 
 ## Design tokens and fonts
 
-The theme follows Chi's "Obsidian GamePad & Plaza Hub" tokens v1.1.0 ([docs/design-tokens.json](docs/design-tokens.json)). Dark mode uses Obsidian, light mode uses Plaza Hub, and **Settings > Theme** can force either one. The code is in `app/src/main/kotlin/dev/lattice/edge/ui/theme/`.
+The theme follows Chi's "Obsidian GamePad & Plaza Hub" tokens v1.1.0 ([docs/design-tokens.json](docs/design-tokens.json)). Dark mode uses Obsidian, light mode uses Plaza Hub, and **Settings > Theme** can force either one, or pick Horus Lighthouse, light or dark (square corners, signal blue). The code is in `app/src/main/kotlin/dev/lattice/edge/ui/theme/`.
 
 | Font | File | Source | SHA-256 |
 |---|---|---|---|

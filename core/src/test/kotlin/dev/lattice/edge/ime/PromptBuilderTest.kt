@@ -39,4 +39,44 @@ class PromptBuilderTest {
         assertTrue(p.indexOf(Macro.AUDIT.fragment) < p.indexOf("frag-a"))
         assertTrue(p.indexOf("frag-a") < p.indexOf("frag-b"))
     }
+    private fun sys(spec: PromptBuilder.Spec) = PromptBuilder.system(spec)
+    private val tighten = PromptBuilder.Spec(refine = RefineAction.TIGHTEN)
+    private val polish = PromptBuilder.Spec(refine = RefineAction.POLISH)
+
+    @Test fun refine_alone_has_language_length_and_rewrite_rules() {
+        val t = sys(tighten); val p = sys(polish)
+        for (x in listOf(t, p)) {
+            assertTrue(x, PromptBuilder.SAME_LANGUAGE in x)
+            assertTrue(x, PromptBuilder.REWRITE_ONLY in x)
+        }
+        assertTrue(t, PromptBuilder.TIGHTEN_LENGTH in t)
+        assertTrue(p, PromptBuilder.POLISH_LENGTH in p)
+        assertFalse(p, PromptBuilder.TIGHTEN_LENGTH in p)
+        assertTrue(PromptBuilder.REWRITE_ONLY, "Do not wrap it in quotes" in PromptBuilder.REWRITE_ONLY)
+    }
+    @Test fun refine_with_translate_drops_same_language_rule() {
+        val x = sys(polish.copy(translateTo = "French"))
+        assertFalse(x, PromptBuilder.SAME_LANGUAGE in x)
+        assertTrue(x, "Translate the text into French." in x)
+    }
+    @Test fun refine_with_explicit_length_drops_keep_length_rule() {
+        val x = sys(polish.copy(length = Length.SHORTER))
+        assertFalse(x, PromptBuilder.POLISH_LENGTH in x)
+        assertTrue(x, "Make it shorter." in x)
+        assertTrue(x, PromptBuilder.SAME_LANGUAGE in x)
+    }
+    @Test fun analysis_macro_alone_has_no_strict_rewrite_wording() {
+        val x = sys(PromptBuilder.Spec(macros = setOf(Macro.AUDIT)))
+        assertEquals(PromptBuilder.HEADER + "\n" + Macro.AUDIT.fragment, x)
+        assertFalse(x, "commentary" in x)
+        assertFalse(x, "rewritten" in x)
+    }
+    @Test fun saved_body_gets_the_neutral_header_only() {
+        assertEquals(PromptBuilder.HEADER, sys(PromptBuilder.Spec(savedBody = "Do X: {{text}}")))
+        assertFalse(PromptBuilder.HEADER, "commentary" in PromptBuilder.HEADER)
+    }
+    @Test fun refine_prompt_stays_five_lines_or_fewer() {
+        assertTrue(sys(tighten).lines().size <= 5)
+        assertTrue(sys(polish).lines().size <= 5)
+    }
 }

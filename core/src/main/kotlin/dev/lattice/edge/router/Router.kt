@@ -9,18 +9,22 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 fun interface NetworkMonitor {
     fun isOnline(): Boolean
@@ -39,12 +43,17 @@ data class RouterConfig(
  * [pin]: put this engine first (Private still keeps OWUI off).
  * [waitMillis]: how long to wait for an engine's first output before falling back. Only applies
  * while fallback is on; with fallback off the engine gets as long as it needs.
+ * [engineWaitMillis]: per-engine override of [waitMillis] (see [FallbackWaits]); read through [waitFor].
  */
 data class FallbackPolicy(
     val enabled: Boolean = true,
     val pin: EngineId? = null,
     val waitMillis: Long = DEFAULT_WAIT_MILLIS,
+    val engineWaitMillis: Map<EngineId, Long> = emptyMap(),
 ) {
+    /** The first-reply wait that applies to [id]. */
+    fun waitFor(id: EngineId): Long = engineWaitMillis[id] ?: waitMillis
+
     companion object { const val DEFAULT_WAIT_MILLIS = 20_000L }
 }
 
@@ -88,6 +97,13 @@ class Router(
     private val network: NetworkMonitor,
     private val tools: List<ToolSpec>,
     private val config: RouterConfig = RouterConfig(),
+    /** A genuine failure of an engine that was already handed over from (not one caused by our own cancel). */
+    private val onLateFailure: (EngineId, String) -> Unit = { _, _ -> },
+    /**
+     * Whether the LiteRT-LM engine's active .litertlm file takes native tool calls (#113): only
+     * Gemma builds are known to, so other files get no tool specs, like Nano and GGUF.
+     */
+    private val gemmaSupportsTools: suspend () -> Boolean = { true },
 ) {
     private val _last = MutableStateFlow<RouteDecision?>(null)
     val lastDecision: StateFlow<RouteDecision?> = _last.asStateFlow()
@@ -97,7 +113,10 @@ class Router(
         val needsTools = req.toolsEnabled && ToolIntent.matches(lastUser)
         val tokens = estimateTokens(req.history)
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
-        val local = localChain(needsTools, tokens, preferredLocal)
+        // Gemma goes first for tools only when the active .litertlm file takes them (#113);
+        // otherwise the request follows the normal on-device order.
+        val gemmaForTools = needsTools && gemmaSupportsTools()
+        val local = localChain(gemmaForTools, tokens, preferredLocal)
         val online = network.isOnline()
 
         suspend fun owuiHealthy() = online && (engines[EngineId.OWUI]?.available() == true)
@@ -118,7 +137,11 @@ class Router(
             }
             else -> RouteDecision(
                 local + EngineId.OWUI,
-                if (needsTools) "tools needed: Gemma" else "short plain chat: on-device",
+                when {
+                    gemmaForTools -> "tools needed: Gemma"
+                    needsTools -> "tools needed, but the active LiteRT-LM model takes none: on-device"
+                    else -> "short plain chat: on-device"
+                },
                 needsTools,
             )
         }
@@ -159,72 +182,113 @@ class Router(
         }
         var previous: EngineId? = null
         var lastError = ""
-        for (id in d.order) {
-            val engine = engines[id] ?: continue
-            if (previous == null) emit(RouterEvent.Started(id, d))
-            else emit(RouterEvent.FellBack(previous, id, lastError))
+        // Streams run here, outside this flow's own job, so a slow engine shutdown cannot hold up
+        // the hand-over. Same dispatcher as the collector; cancelled when this flow ends or is cancelled.
+        val streamsJob = SupervisorJob()
+        val streams = CoroutineScope(currentCoroutineContext().minusKey(Job) + streamsJob)
+        try {
+            for (id in d.order) {
+                val engine = engines[id] ?: continue
+                if (previous == null) emit(RouterEvent.Started(id, d))
+                else emit(RouterEvent.FellBack(previous, id, lastError))
 
-            val engineTools = when {
-                id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
-                req.toolsEnabled && tools.isNotEmpty() -> tools
-                else -> emptyList()
-            }
-            var failure: String? = null
-            // The wait only matters when there is somewhere to fall back to.
-            val watch = req.fallback.enabled && id != d.order.last()
-            try {
-                coroutineScope {
-                    val ch = engine.stream(req.history, engineTools)
-                        .let { if (req.ephemeral) it.flowOn(dev.lattice.edge.engine.OwuiEphemeral) else it }
-                        .buffer(Channel.UNLIMITED).produceIn(this)
+                val engineTools = when {
+                    id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
+                    id == EngineId.GEMMA && !gemmaSupportsTools() -> emptyList()
+                    req.toolsEnabled && tools.isNotEmpty() -> tools
+                    else -> emptyList()
+                }
+                var failure: String? = null
+                // The wait only matters when there is somewhere to fall back to.
+                val watch = req.fallback.enabled && id != d.order.last()
+                // Not coroutineScope: that would wait for the engine to finish, and an engine's shutdown
+                // can sit in non-cancellable native code for tens of seconds (#86). The stream runs in
+                // [streams] instead, which nothing here waits on; it is cancelled in the outer finally.
+                val abandoned = AtomicBoolean(false)
+                val ch = Channel<ChatEvent>(Channel.UNLIMITED)
+                val producer = streams.launch {
+                    try {
+                        engine.stream(req.history, engineTools)
+                            .let { if (req.ephemeral) it.flowOn(dev.lattice.edge.engine.OwuiEphemeral) else it }
+                            .collect { ch.trySend(it) }
+                        ch.close()
+                    } catch (e: CancellationException) {
+                        if (!isActive) {
+                            // Our own cancel (hand-over, user cancel, flow end): not a failure.
+                            ch.close()
+                            throw e
+                        }
+                        // The engine threw a cancellation on its own (LiteRT-LM reports cancelProcess
+                        // this way): that engine failed, and the run must not end silently.
+                        ch.close(IllegalStateException(e.message ?: "engine was cancelled", e))
+                    } catch (e: Throwable) {
+                        if (abandoned.get() && !isCancelInduced(e)) {
+                            runCatching { onLateFailure(id, e.message ?: e.javaClass.simpleName) }
+                        }
+                        ch.close(e)
+                    }
+                }
+                try {
                     var first = true
                     while (true) {
+                        val waitMs = req.fallback.waitFor(id)
                         val r = if (first && watch) {
-                            withTimeoutOrNull(req.fallback.waitMillis) { ch.receiveCatching() }
+                            withTimeoutOrNull(waitMs) { ch.receiveCatching() }
                         } else ch.receiveCatching()
                         if (r == null) {
-                            failure = "no reply within ${waitText(req.fallback.waitMillis)}"
-                            ch.cancel()
+                            failure = "no reply within ${waitText(waitMs)}"
                             break
                         }
                         r.exceptionOrNull()?.let { throw it }
                         val ev = r.getOrNull() ?: break
                         first = false
-                        if (ev is ChatEvent.Error) { failure = ev.message; ch.cancel(); break }
+                        if (ev is ChatEvent.Error) { failure = ev.message; break }
                         emit(RouterEvent.Event(id, ev))
-                        if (ev is ChatEvent.Done) { ch.cancel(); break }
+                        if (ev is ChatEvent.Done) break
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A user cancel can surface as the engine's own exception; never fall back then.
+                    currentCoroutineContext().ensureActive()
+                    // Keep the reason already found (a timeout or an Error event): cancelling the
+                    // engine can make it throw, and that exception is not why it failed.
+                    failure = failure ?: e.message ?: e.javaClass.simpleName
+                } finally {
+                    // Hand over now: stop the stream without waiting for its shutdown.
+                    abandoned.set(true)
+                    producer.cancel()
+                    ch.cancel()
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // A user cancel can surface as the engine's own exception; never fall back then.
-                currentCoroutineContext().ensureActive()
-                // Keep the reason already found (a timeout or an Error event): cancelling the
-                // engine can make it throw, and that exception is not why it failed.
-                failure = failure ?: e.message ?: e.javaClass.simpleName
+                val f = failure ?: return@flow
+                previous = id
+                lastError = "${id.label} failed: $f"
             }
-            val f = failure ?: return@flow
-            previous = id
-            lastError = "${id.label} failed: $f"
+            emit(
+                RouterEvent.Event(
+                    previous,
+                    ChatEvent.Error(if (d.order.size == 1) lastError else "All engines failed. Last: $lastError"),
+                ),
+            )
+        } finally {
+            streamsJob.cancel()
         }
-        emit(
-            RouterEvent.Event(
-                previous,
-                ChatEvent.Error(if (d.order.size == 1) lastError else "All engines failed. Last: $lastError"),
-            ),
-        )
+    }
+
+    /** True when [e] is only the echo of our own cancel (a cancellation in the cause chain, or an I/O "Canceled"). */
+    private fun isCancelInduced(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any {
+        it is CancellationException || (it is java.io.IOException && it.message?.contains("cancel", ignoreCase = true) == true)
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
 
-    private suspend fun localChain(needsTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
+    private suspend fun localChain(gemmaForTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
         val nanoOk = engines[EngineId.NANO]?.available() == true
         val gemmaOk = engines[EngineId.GEMMA]?.available() == true
         val ggufOk = engines[EngineId.GGUF]?.available() == true
         val base = when {
             preferred != null -> listOf(preferred) + listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF).filter { it != preferred }
-            needsTools -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
+            gemmaForTools -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
             tokens <= config.nanoTokenLimit -> listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF)
             else -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
         }

@@ -37,6 +37,32 @@ class EngineCoordinatorTest {
         assertEquals(1, ggufReleased)
     }
 
+    /** The engines call prepareFor before each load, so Auto and fallback loads stay exclusive too. */
+    @Test fun prepare_for_releases_the_other_heavy_engine_only() = runTest {
+        var gemmaReleased = 0
+        var ggufReleased = 0
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ },
+            releaseGguf = { ggufReleased++ },
+            validateGemma = { null },
+            validateGguf = { null },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+
+        coord.prepareFor(EngineId.GEMMA)
+        coord.prepareFor(EngineId.GEMMA)
+        assertEquals(0, gemmaReleased)
+        assertEquals(0, ggufReleased)
+
+        coord.prepareFor(EngineId.GGUF)
+        assertEquals(1, gemmaReleased)
+        assertEquals(0, ggufReleased)
+
+        coord.prepareFor(EngineId.GEMMA)
+        assertEquals(1, gemmaReleased)
+        assertEquals(1, ggufReleased)
+    }
+
     @Test fun selecting_missing_or_corrupt_local_model_surfaces_error() = runTest {
         val coord = EngineCoordinator(
             releaseGemma = {},

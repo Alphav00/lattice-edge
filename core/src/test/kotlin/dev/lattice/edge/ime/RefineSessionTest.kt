@@ -4,7 +4,9 @@ import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
@@ -175,16 +177,19 @@ class RefineSessionTest {
         val rules = listOf(CloudRule("com.test.app", "POLISH", true))
         val session = RefineSession(port, router(owui, gemma)) { rules }
         val ready = session.prepare(
-            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI)
         ) as RefineOutcome.Ready
         assertFalse(ready.request.private)
+        // The same rule with the device engine chosen stays on the phone.
+        val local = session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)) as RefineOutcome.Ready
+        assertTrue(local.request.private)
     }
 
     /**
-     * Today a rule alone does not open the cloud: the saved-prompt flag gates every action.
-     * KEYBOARD_SPEC section 4.3 asks for the flag only when a saved prompt is used, so the
-     * built-in actions cannot reach OWUI even with a rule. This test pins the behaviour as it
-     * is; the policy itself changes with D2, not with this refactor.
+     * The core default for [RefineRequest.savedAllowsCloud] is false (deny), so a request that
+     * does not set it stays private even with a matching rule. The keyboard's ImeController passes
+     * true for every action except a saved prompt that forbids the cloud, so on a device a rule
+     * alone does open the cloud for a built-in action. This test pins the core default only.
      */
     @Test fun a_rule_alone_does_not_open_the_cloud_for_a_built_in_action() = runTest {
         val port = FakePort(selStart = 0, selEnd = 5)
@@ -192,6 +197,168 @@ class RefineSessionTest {
         val session = RefineSession(port, router(Counting(EngineId.GEMMA))) { rules }
         val ready = session.prepare(req(selectionStart = 0, selectionEnd = 5)) as RefineOutcome.Ready
         assertTrue(ready.request.private)
+    }
+
+    @Test fun owui_picked_with_the_cloud_closed_is_refused_before_any_read_and_never_calls_owui() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma)) { emptyList() }
+        val outcome = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI)
+        )
+        assertEquals(RefineOutcome.Refused(RefineSession.CLOUD_OFF_REFUSAL), outcome)
+        assertEquals(0, port.selectedCalls)
+        assertEquals(0, owui.calls)
+        assertEquals(0, gemma.calls)
+    }
+
+    @Test fun owui_picked_for_a_saved_prompt_that_forbids_cloud_runs_on_the_phone_even_with_the_flag() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { true }) { emptyList() }
+        val ready = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = false)
+                .copy(action = ImeAction.Saved("p"), engine = KeyboardEngine.OWUI)
+        ) as RefineOutcome.Ready
+        assertTrue(ready.request.private)
+        session.run(ready.request).toList()
+        assertEquals(0, owui.calls)
+        assertEquals(1, gemma.calls)
+    }
+
+    @Test fun the_flag_opens_the_cloud_for_any_app_and_owui_goes_first() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5, pkg = "com.never.seen")
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { true }) { emptyList() }
+        val ready = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)
+                .copy(engine = KeyboardEngine.OWUI, remoteModel = "m1")
+        ) as RefineOutcome.Ready
+        assertFalse(ready.request.private)
+        assertEquals(ModelChoice.Remote("m1"), ready.request.choice)
+        session.run(ready.request).toList()
+        assertEquals(1, owui.calls)
+        assertEquals(0, gemma.calls)
+    }
+
+    @Test fun the_flag_is_read_on_every_run() = runTest {
+        var on = true
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val session = RefineSession(port, router(Counting(EngineId.GEMMA)), cloudEverywhere = { on }) { emptyList() }
+        val r = req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI)
+        assertFalse((session.prepare(r) as RefineOutcome.Ready).request.private)
+        on = false
+        assertEquals(RefineOutcome.Refused(RefineSession.CLOUD_OFF_REFUSAL), session.prepare(r))
+    }
+
+    @Test fun the_flag_does_not_open_a_sensitive_field() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui), cloudEverywhere = { true }) { emptyList() }
+        val outcome = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, sensitivity = Sensitivity.SENSITIVE, savedAllowsCloud = true)
+                .copy(engine = KeyboardEngine.OWUI)
+        )
+        assertEquals(RefineOutcome.Refused(RefineSession.SENSITIVE_REFUSAL), outcome)
+        assertEquals(0, owui.calls)
+    }
+
+    @Test fun an_unknown_host_package_stays_private_even_with_the_flag() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5, pkg = null)
+        val session = RefineSession(port, router(Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
+        val ready = session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)) as RefineOutcome.Ready
+        assertTrue(ready.request.private)
+        val owuiPick = session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI))
+        assertEquals(RefineOutcome.Refused(RefineSession.CLOUD_OFF_REFUSAL), owuiPick)
+    }
+
+    /** Review blocker: a refused attempt must not change what Cycle sends. */
+    @Test fun cycle_after_a_refused_attempt_still_uses_the_last_ready_run_and_stays_private() = runTest {
+        var flag = false
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { flag }) { emptyList() }
+        val saved = ImeAction.Saved("p")
+        // 1. A saved prompt that forbids the cloud runs on device.
+        val first = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = false).copy(action = saved)
+        ) as RefineOutcome.Ready
+        assertTrue(first.request.private)
+        var lastRun = first.run
+        // 2. Open WebUI is chosen and Tighten is tapped: refused, so the record is not touched.
+        val refused = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)
+                .copy(action = ImeAction.Refine(RefineAction.TIGHTEN), engine = KeyboardEngine.OWUI)
+        )
+        assertTrue(refused is RefineOutcome.Refused)
+        if (refused is RefineOutcome.Ready) lastRun = refused.run
+        // 3. Allow everywhere is turned on, then Cycle with Open WebUI selected now: the saved prompt forbids
+        // the cloud, so it runs private on the phone.
+        flag = true
+        val cycled = (session.rerun(lastRun, first.text, KeyboardEngine.OWUI, null, Sensitivity.NORMAL) as Rerun.Go).request
+        assertTrue(cycled.private)
+        // With the device engine selected it runs private on device.
+        val local = (session.rerun(lastRun, first.text, KeyboardEngine.DEVICE, null, Sensitivity.NORMAL) as Rerun.Go).request
+        assertTrue(local.private)
+        session.run(local).toList()
+        assertEquals(0, owui.calls)
+    }
+
+    private suspend fun readyRun(session: RefineSession, engine: KeyboardEngine) =
+        (session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = engine)) as RefineOutcome.Ready)
+
+    @Test fun a_rerun_is_refused_on_a_sensitive_field_and_for_another_host() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui, Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.DEVICE)
+        assertEquals("com.test.app", first.run.hostPackage)
+        assertEquals(
+            Rerun.Refused(RefineSession.SENSITIVE_REFUSAL),
+            session.rerun(first.run, first.text, KeyboardEngine.OWUI, null, Sensitivity.SENSITIVE),
+        )
+        port.pkg = "com.other.app"
+        assertEquals(
+            Rerun.Refused(RefineSession.HOST_CHANGED),
+            session.rerun(first.run, first.text, KeyboardEngine.OWUI, null, Sensitivity.NORMAL),
+        )
+        assertEquals(0, owui.calls)
+    }
+
+    @Test fun cycle_uses_the_engine_selected_now_owui_run_then_device() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.OWUI)
+        assertEquals(RouteMode.REMOTE, first.request.mode)
+        val cycled = (session.rerun(first.run, first.text, KeyboardEngine.DEVICE, null, Sensitivity.NORMAL) as Rerun.Go).request
+        assertEquals(RouteMode.LOCAL, cycled.mode)
+        assertTrue(cycled.private)
+        assertFalse(EngineId.OWUI in router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)).decide(cycled).order)
+    }
+
+    @Test fun cycle_uses_the_engine_selected_now_device_run_then_owui_allowed() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), cloudEverywhere = { true }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.DEVICE)
+        assertEquals(RouteMode.LOCAL, first.request.mode)
+        val cycled = (session.rerun(first.run, first.text, KeyboardEngine.OWUI, "m1", Sensitivity.NORMAL) as Rerun.Go).request
+        assertEquals(RouteMode.REMOTE, cycled.mode)
+        assertEquals(ModelChoice.Remote("m1"), cycled.choice)
+    }
+
+    @Test fun cycle_with_owui_selected_and_cloud_denied_is_refused() = runTest {
+        var flag = true
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui, Counting(EngineId.GEMMA)), cloudEverywhere = { flag }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.DEVICE)
+        flag = false
+        assertEquals(Rerun.Refused(RefineSession.CLOUD_OFF_REFUSAL), session.rerun(first.run, first.text, KeyboardEngine.OWUI, null, Sensitivity.NORMAL))
+        assertEquals(0, owui.calls)
     }
 
     @Test fun a_reversed_selection_is_normalized_instead_of_ignored() = runTest {
@@ -272,5 +439,29 @@ class RefineSessionTest {
         val events = session.run(ready.request).toList()
         assertTrue(events.first() is RouterEvent.Started)
         assertTrue(events.any { it is RouterEvent.Event && it.event is ChatEvent.Done })
+    }
+
+    @Test fun with_nothing_selected_the_auto_scope_takes_the_whole_message() = runTest {
+        val field = "First thought. Second thought. Third."
+        val c = field.indexOf("Second")
+        val port = FakePort(buffer = field, selStart = c, selEnd = c, beforeText = field.substring(0, c), afterText = field.substring(c))
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(gemma)) { emptyList() }
+        val ready = session.prepare(req(selectionStart = c, selectionEnd = c)) as RefineOutcome.Ready
+        assertEquals(field, ready.source?.text)
+        assertEquals(0, ready.source?.start)
+        assertEquals(field.length, ready.source?.end)
+        assertEquals("Rewriting the whole message", ready.scopeNote)
+        session.run(ready.request).toList()
+        assertEquals(field, gemma.lastUser)
+    }
+
+    @Test fun the_sentence_scope_still_takes_one_sentence_with_nothing_selected() = runTest {
+        val field = "First thought. Second thought. Third."
+        val c = field.indexOf("Second") + 3 // inside the word; a cursor on the boundary belongs to the sentence before
+        val port = FakePort(buffer = field, selStart = c, selEnd = c, beforeText = field.substring(0, c), afterText = field.substring(c))
+        val session = RefineSession(port, router(Counting(EngineId.GEMMA))) { emptyList() }
+        val ready = session.prepare(req(selectionStart = c, selectionEnd = c, scope = RefineScope.SENTENCE)) as RefineOutcome.Ready
+        assertEquals("Second thought.", ready.source?.text)
     }
 }

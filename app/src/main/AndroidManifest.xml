@@ -12,6 +12,18 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- set_timer tool (AlarmClock.ACTION_SET_TIMER). Normal permission. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- "Val everywhere" avatar overlay (TYPE_APPLICATION_OVERLAY). Granted by hand in Settings; off by default. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Optional: hide Val during calls. Asked for only from the Status screen. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+    <!-- Read-aloud (#112): TextToSpeech binds the system speech engine; with package visibility
+         (targetSdk 30+) it cannot see the engine without this query, and fails silently. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".LatticeApp"
@@ -55,7 +67,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Persistent personal AI assistant that keeps the on-device model warm and answers from the notification and quick-settings tile" />
+                android:value="Persistent personal AI assistant that keeps the on-device model warm and answers from the notification, the quick-settings tile and an optional floating avatar" />
         </service>
 
         <service
@@ -93,6 +105,20 @@
             <meta-data
                 android:name="android.view.im"
                 android:resource="@xml/lattice_ime" />
+        </service>
+
+        <!-- Optional "Val screen guard": hides the overlay on password fields. Off until the user turns it on. -->
+        <service
+            android:name=".overlay.ValGuardService"
+            android:exported="true"
+            android:label="@string/guard_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/val_screen_guard" />
         </service>
 
         <receiver

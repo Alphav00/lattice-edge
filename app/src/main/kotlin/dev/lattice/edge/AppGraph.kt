@@ -7,10 +7,15 @@ import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
+import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.debug.DebugStore
+import dev.lattice.edge.debug.ExitReasons
 import dev.lattice.edge.download.ModelImporter
 import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
+import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.GgufEngine
+import dev.lattice.edge.engine.LiteRtModels
 import dev.lattice.edge.engine.NanoEngine
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
@@ -20,15 +25,24 @@ import dev.lattice.edge.net.AndroidNetworkMonitor
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
-import dev.lattice.edge.tools.GemmaToolSet
 import dev.lattice.edge.tools.LocalTools
+import dev.lattice.edge.tts.ChatterboxClient
+import dev.lattice.edge.tts.ChatterboxConfig
+import dev.lattice.edge.tts.SpeechController
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import java.io.File
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
 class AppGraph(app: Application) {
@@ -42,6 +56,11 @@ class AppGraph(app: Application) {
 
     @Volatile private var sendPhoneToolsCached = false
     @Volatile private var currentSessionIdCached = 0L
+    /** Settings default overridden by the current chat's values (#52); read by every engine. */
+    @Volatile private var genOptionsCached = GenerationOptions()
+
+    /** The sampling options every engine currently uses (the keyboard's own Open WebUI engine reads this). */
+    fun currentGenOptions(): GenerationOptions = genOptionsCached
 
     private fun activeSessionId(): String =
         currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default"
@@ -54,28 +73,52 @@ class AppGraph(app: Application) {
         sessionIdProvider = ::activeSessionId,
     )
 
-    val nano = NanoEngine()
-    val gemma = GemmaEngine(app, settings, GemmaToolSet(toolRunner))
-    val gguf = GgufEngine(app, settings)
-    val coordinator = EngineCoordinator(gemma, gguf)
+    /** Where imported and downloaded models live. */
+    val modelsDir = File(app.filesDir, "models")
+
+    /** The active .litertlm file (#113): the configured path if it exists, else legacy gemma.litertlm. */
+    suspend fun activeLitertlmFile(): File =
+        LiteRtModels.resolveOrLegacy(runCatching { settings.snapshot().litertlmModelPath }.getOrDefault(""), modelsDir)
+
+    val nano = NanoEngine(optionsProvider = { genOptionsCached })
+    // Explicit types: the beforeLoad lambdas read [coordinator], which is built from gemma and gguf.
+    val gemma: GemmaEngine = GemmaEngine(
+        GemmaEngine.Runtime(
+            modelFile = { activeLitertlmFile() },
+            cacheDir = app.cacheDir.absolutePath,
+            nativeLibraryDir = app.applicationInfo.nativeLibraryDir,
+            backend = { settings.snapshot().backend },
+            beforeLoad = { coordinator.prepareFor(EngineId.GEMMA) },
+        ),
+        toolRunner,
+        optionsProvider = { genOptionsCached },
+    )
+    val gguf: GgufEngine = GgufEngine(
+        app, settings,
+        optionsProvider = { genOptionsCached },
+        beforeLoad = { coordinator.prepareFor(EngineId.GGUF) },
+    )
+    val coordinator: EngineCoordinator = EngineCoordinator(gemma, gguf)
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
         toolRunner = toolRunner,
         sendPhoneToolsToOwui = { sendPhoneToolsCached },
         sessionIdProvider = ::activeSessionId,
         chatStore = owuiChatStore,
+        optionsProvider = { genOptionsCached },
     )
 
     init {
         settings.flow.onEach {
             sendPhoneToolsCached = it.sendPhoneToolsToOwui
             currentSessionIdCached = it.currentSessionId
+            genOptionsCached = it.genDefaults.overriddenBy(it.chatGenOptions[it.currentSessionId])
         }.launchIn(appScope)
 
         settings.flow
-            .map { it.choice to it.ggufModelPath }
+            .map { Triple(it.choice, it.ggufModelPath, it.litertlmModelPath) }
             .distinctUntilChanged()
-            .onEach { (choice, _) -> coordinator.onChoiceChanged(choice) }
+            .onEach { (choice, _, _) -> coordinator.onChoiceChanged(choice) }
             .launchIn(appScope)
     }
 
@@ -89,9 +132,43 @@ class AppGraph(app: Application) {
         ),
         network = network,
         tools = LocalTools.specs,
+        onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
+        gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
     )
-    val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings)
+    /** Debug panel events (#61): persisted, so they are still there after a crash. */
+    private val debugStore = DebugStore(app)
+    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save)
+
+    init {
+        // How the process ended last time: native crash, ANR, low-memory kill.
+        ExitReasons.record(app, debugLog)
+        // Engine load states (loading, "Ready on GPU", load failures). Download
+        // progress lines carry a percent sign and would flood the list, so they are skipped.
+        gemma.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GEMMA.name, detail = it) }.launchIn(appScope)
+        gguf.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GGUF.name, detail = it) }.launchIn(appScope)
+    }
+
+    val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, debugLog, gemmaOnCpuFallback = { gemma.onCpuFallback })
     val importer = ModelImporter(app, gemma, gguf, settings, appScope)
+
+    /** Chatterbox TTS server (#114) behind Cloudflare Access; fails closed in private mode. */
+    val chatterbox = ChatterboxClient(configProvider = ::chatterboxConfig, network = network)
+
+    /** The one text-to-speech owner (#112), shared by Chat and the overlay. */
+    val speech = SpeechController(
+        app, settings, network, appScope,
+        turnRunning = { chat.streaming.value != null },
+        chatterbox = chatterbox,
+        chatterboxSession = { block -> withContext(readChatterboxSecrets()) { block() } },
+        // Why a reply fell back to the on-device voice, or how soon Chatterbox spoke (no text).
+        onRemoteOutcome = { o -> debugLog.add(o.debugKind, o.provider.label, o.durationMs, o.debugDetail) },
+    )
+
+    init {
+        // A new turn (app, notification or overlay) stops any reply still being read aloud.
+        chat.streaming.map { it != null }.distinctUntilChanged().filter { it }
+            .onEach { speech.stopAll() }.launchIn(appScope)
+    }
 
     suspend fun owuiConfig(): OwuiConfig {
         val s = settings.snapshot()
@@ -103,4 +180,42 @@ class AppGraph(app: Application) {
             model = s.owuiModel,
         )
     }
+
+    /**
+     * Chatterbox config, read fresh for every call (settings, so private mode is always current).
+     * The secrets are read fresh too, except inside a speech chunk, where [readChatterboxSecrets] has
+     * pinned them once for all its requests. The Cloudflare service token is the one shared with
+     * Open WebUI (D2); private mode is passed in so the client builds no request at all.
+     */
+    suspend fun chatterboxConfig(): ChatterboxConfig {
+        val s = settings.snapshot()
+        val cb = s.chatterbox
+        val sec = currentCoroutineContext()[ChatterboxSecrets] ?: readChatterboxSecrets()
+        return ChatterboxConfig(
+            baseUrl = cb.baseUrl,
+            speechPath = cb.speechPath,
+            healthPath = cb.healthPath,
+            cfClientId = sec.cfClientId,
+            cfClientSecret = sec.cfClientSecret,
+            apiKey = sec.apiKey,
+            privateMode = s.privateMode,
+        )
+    }
+
+    private suspend fun readChatterboxSecrets() = ChatterboxSecrets(
+        cfClientId = secrets.get(SecretKey.CF_CLIENT_ID),
+        cfClientSecret = secrets.get(SecretKey.CF_CLIENT_SECRET),
+        apiKey = secrets.get(SecretKey.CHATTERBOX_API_KEY),
+    )
+}
+
+/** Chatterbox secrets read once for one speech chunk, carried in its coroutine context. Never log. */
+private class ChatterboxSecrets(
+    val cfClientId: String,
+    val cfClientSecret: String,
+    val apiKey: String,
+) : AbstractCoroutineContextElement(ChatterboxSecrets) {
+    companion object Key : CoroutineContext.Key<ChatterboxSecrets>
+
+    override fun toString(): String = "ChatterboxSecrets(<redacted>)"
 }

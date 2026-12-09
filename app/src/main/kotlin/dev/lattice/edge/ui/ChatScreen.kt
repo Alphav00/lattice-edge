@@ -72,6 +72,7 @@ import dev.lattice.edge.ui.theme.CodeStyle
 import kotlinx.serialization.json.Json
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.MessageEntity
+import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.OwuiModel
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
@@ -81,6 +82,7 @@ import dev.lattice.edge.chat.switchReasonOf
 import dev.lattice.edge.ui.components.CopiedToast
 import dev.lattice.edge.ui.components.CopyButton
 import dev.lattice.edge.ui.components.EngineSigil
+import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.RouteBadge
 import dev.lattice.edge.ui.components.ink
@@ -90,6 +92,10 @@ import dev.lattice.edge.ui.theme.LocalExtendedColors
 import dev.lattice.edge.ui.theme.bevel
 import dev.lattice.edge.ui.theme.halo
 import dev.lattice.edge.ui.theme.pressFeedback
+import dev.lattice.edge.tts.PlaybackState
+import dev.lattice.edge.tts.SpeechController
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlinx.coroutines.launch
 
 @Composable
@@ -106,6 +112,7 @@ fun ChatScreen(
     val current by graph.chat.currentSession.collectAsStateWithLifecycle(initialValue = null)
     var models by remember { mutableStateOf<List<OwuiModel>>(emptyList()) }
     val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
+    val playback by graph.speech.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     // Picks up the migrated "First chat" (or makes one) so Chat never shows a session-less view.
@@ -123,7 +130,16 @@ fun ChatScreen(
         onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
         // App scope: the reply keeps streaming if the user switches tabs.
-        onSend = { text -> graph.appScope.launch { graph.chat.send(text) } },
+        // A new turn stops read-aloud; with auto-speak on (off by default) the finished reply is read.
+        onSend = { text ->
+            graph.speech.stopAll()
+            graph.appScope.launch {
+                val reply = graph.chat.send(text)
+                graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+            }
+        },
+        playback = playback,
+        onSpeak = { text -> graph.speech.toggle(SpeechController.chatId(text), text) },
         queuedConfirmations = queuedConfirmations,
         onAnswerConfirmation = { id, allow -> graph.broker.answer(id, allow) },
         prefillInput = prefillInput,
@@ -159,8 +175,20 @@ fun ChatScreen(
             onDelete = { id -> scope.launch { graph.chat.delete(id) } },
             onFallback = { id, o -> scope.launch { graph.chat.setSessionFallback(id, o?.enabled, o?.let { it.pin?.name ?: "AUTO" }, o?.waitSeconds) } },
         ),
+        gen = current?.id?.let { sid ->
+            ChatGenUi(settings.chatGenOptions[sid], settings.genDefaults) { o ->
+                scope.launch { graph.settings.setChatGenOptions(sid, o) }
+            }
+        },
     )
 }
+
+/** This chat's sampling override (#52), the Settings defaults under it, and how to save a new override. */
+data class ChatGenUi(
+    val chat: GenerationOptions?,
+    val defaults: GenerationOptions,
+    val onSave: (GenerationOptions) -> Unit,
+)
 
 /** Stateless chat screen; [ChatScreen] wires it to the app graph. */
 @Composable
@@ -186,7 +214,13 @@ fun ChatContent(
     onConsumedPrefill: () -> Unit = {},
     onSaveToLibrary: (title: String, body: String, tags: String) -> Unit = { _, _, _ -> },
     localModelError: String? = null,
+    gen: ChatGenUi? = null,
+    /** Read-aloud state (#112): the reply being read shows Stop instead of Speak. */
+    playback: PlaybackState = PlaybackState.Idle,
+    /** Speak/Stop on an assistant reply, given its text; null hides the control. */
+    onSpeak: ((String) -> Unit)? = null,
 ) {
+    var editingGen by remember { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf(initialInput) }
     LaunchedEffect(prefillInput) {
         if (!prefillInput.isNullOrBlank()) {
@@ -251,6 +285,27 @@ fun ChatContent(
                 overlay = if (overlay == ChatOverlay.FALLBACK) ChatOverlay.NONE else ChatOverlay.FALLBACK
             }
         }
+        if (gen != null) {
+            // Generation row: quick thinking toggle (#51) and per-chat sampling (#52).
+            val thinkingOff = gen.defaults.overriddenBy(gen.chat).thinking == false
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                PillButton(if (thinkingOff) "Think off" else "Think", {
+                    gen.onSave((gen.chat ?: GenerationOptions()).copy(thinking = thinkingOff))
+                }, filled = thinkingOff)
+                Spacer(Modifier.width(8.dp))
+                PillButton(if (gen.chat != null) "Params*" else "Params", { editingGen = true }, filled = gen.chat != null)
+            }
+        }
+        if (gen != null && editingGen) {
+            GenerationOptionsDialog(
+                title = "Sampling for this chat",
+                initial = gen.chat ?: GenerationOptions(),
+                inherited = gen.defaults,
+                onDismiss = { editingGen = false },
+                onSave = { gen.onSave(it); editingGen = false },
+            )
+        }
 
         if (overlay == ChatOverlay.SESSIONS) {
             SessionsPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
@@ -269,7 +324,12 @@ fun ChatContent(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(messages, key = { it.id }) { Message(it, copy, onSavePrompt = { txt -> savePromptDraft = txt }) }
+                items(messages, key = { it.id }) {
+                    Message(
+                        it, copy, onSavePrompt = { txt -> savePromptDraft = txt },
+                        speaking = playback.isActive(SpeechController.chatId(it.content)), onSpeak = onSpeak,
+                    )
+                }
                 streaming?.let { s ->
                     item(key = "streaming") {
                         AssistantBlock(
@@ -428,7 +488,10 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
 }
 
 @Composable
-private fun Message(m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null) {
+private fun Message(
+    m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null,
+    speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
+) {
     if (m.role == Role.USER.name) {
         UserBubble(m.content, onCopy, onSavePrompt)
     } else {
@@ -444,6 +507,8 @@ private fun Message(m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((
             failed = m.isError, live = false,
             reasoning = m.reasoning, toolCalls = toolCalls,
             switchReason = switchReasonOf(m.routeReason), onCopy = onCopy, onSavePrompt = onSavePrompt,
+            // Error rows are not read aloud.
+            speaking = speaking, onSpeak = if (m.isError) null else onSpeak,
         )
     }
 }
@@ -484,6 +549,7 @@ private fun AssistantBlock(
     text: String, engine: EngineId?, fallbackFrom: EngineId?, failed: Boolean, live: Boolean,
     toolNote: String? = null, reasoning: String? = null, toolCalls: List<ToolCallRecord> = emptyList(),
     switchReason: String? = null, onCopy: ((String) -> Unit)?, onSavePrompt: ((String) -> Unit)? = null,
+    speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
@@ -494,6 +560,7 @@ private fun AssistantBlock(
                 SavePromptChip { onSavePrompt(text) }
                 Spacer(Modifier.width(4.dp))
             }
+            if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
             if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
         }
         switchReason?.let {
@@ -520,10 +587,45 @@ private fun AssistantBlock(
                 }
             }
             SelectionContainer {
-                Text(
-                    text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
-                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                    color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
+                val bodyStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)
+                if (failed || text.isEmpty()) {
+                    Text(
+                        text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
+                        style = bodyStyle,
+                        color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
+                    )
+                } else {
+                    MarkdownContent(text, cs.onSurface, bodyStyle, live = live)
+                }
+            }
+        }
+    }
+}
+
+/** Speak / Stop key next to Copy (#112): a speaker glyph, or a stop square while this reply is read aloud. */
+@Composable
+private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        Modifier.size(40.dp).clip(RectangleShape)
+            .clickable(role = SemRole.Button, onClick = onClick)
+            .semantics { contentDescription = if (speaking) "Stop reading aloud" else "Read aloud" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(15.dp)) {
+            val w = size.width
+            if (speaking) {
+                drawRect(ink, topLeft = Offset(w * 0.18f, w * 0.18f), size = androidx.compose.ui.geometry.Size(w * 0.64f, w * 0.64f))
+            } else {
+                val cone = Path().apply {
+                    moveTo(0f, w * 0.35f); lineTo(w * 0.22f, w * 0.35f); lineTo(w * 0.5f, w * 0.1f)
+                    lineTo(w * 0.5f, w * 0.9f); lineTo(w * 0.22f, w * 0.65f); lineTo(0f, w * 0.65f); close()
+                }
+                drawPath(cone, ink)
+                drawArc(
+                    ink, startAngle = -50f, sweepAngle = 100f, useCenter = false,
+                    topLeft = Offset(w * 0.3f, w * 0.2f), size = androidx.compose.ui.geometry.Size(w * 0.6f, w * 0.6f),
+                    style = Stroke(width = w * 0.11f, cap = StrokeCap.Round),
                 )
             }
         }

@@ -23,21 +23,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
+import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
-import dev.lattice.edge.ui.theme.ChipShape
-import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.LocalControlStyle
 
 /** Callbacks from views. Views never touch the platform editor connection directly. */
 interface KeyboardActions {
@@ -47,8 +51,11 @@ interface KeyboardActions {
     fun drawer(): DrawerActions
 }
 
-/** Max drawer height so the host field stays visible (spec 3.0, K13). */
-val DRAWER_MAX = 300.dp
+/**
+ * Max drawer height so the host field stays visible (spec 3.0, K13): the height of the whole Macros
+ * tab with two-line tiles and the footer row ([DrawerMetrics.MACRO_DRAWER]), less on short screens.
+ */
+val DRAWER_MAX = DrawerMetrics.MACRO_DRAWER.dp
 
 /** Short `;code` + compact label for each of the 12 row-major built-in macros. */
 fun Macro.gridMeta(): Pair<String, String> = when (this) {
@@ -83,11 +90,19 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
             ) { Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(cs.outline)) }
 
             if (state.drawerOpen) {
-                Box(Modifier.fillMaxWidth().heightIn(max = DRAWER_MAX)) { Drawer(state, actions.drawer()) }
+                val screenHeightDp = LocalConfiguration.current.screenHeightDp
+                Box(Modifier.fillMaxWidth().heightIn(max = DrawerMetrics.maxHeightDp(screenHeightDp, undoShown = state.undo != null, messageShown = state.message != null).dp)) { Drawer(state, actions.drawer()) }
             }
 
             state.message?.let {
-                Text(it, color = cs.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                Text(
+                    it,
+                    color = if (state.messageOk) cs.onSurfaceVariant else cs.error,
+                    fontSize = 12.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                )
             }
 
             if (state.undo != null) {
@@ -95,7 +110,23 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
             }
 
             RefineHud(state, actions)
-            MacroPadGrid(state, actions)
+            if (state.drawerOpen) {
+                // The pad's Run and Clear, in a row that is always there while the drawer is open, so nothing
+                // moves when the macro count changes. Run sits at the left, where the closed pad's Run (n) is;
+                // Clear is at the far right. Run shows on every tab: in landscape the Macros tab's own Run is
+                // below the fold of a short drawer, so it can't be the only one there.
+                val n = state.macros.size
+                Row(Modifier.fillMaxWidth().height(DrawerMetrics.ACTION_ROW.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Pill(if (n > 0) "Run ($n)" else "Run", n > 0, enabled = n > 0) {
+                        actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Pill(if (n > 0) "Clear ($n)" else "Clear", false, enabled = n > 0) { state.macros = emptySet() }
+                }
+            }
+            // The Macros tab shows the same twelve macros, Run, Diff and Buffer, so the pad hides while the
+            // drawer is open (issue 93). Macro selection lives in ImeState, so it returns unchanged.
+            if (!state.drawerOpen) MacroPadGrid(state, actions)
         } else {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -121,10 +152,24 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // The glyph shows the cloud as soon as Open WebUI is chosen or a run is routed there, before any text is sent.
+        // Open WebUI chosen but cloud closed for this app: shield and "OWUI off", the run stays on the phone.
+        val owui = state.engine == KeyboardEngine.OWUI
+        val cloud = state.cloudUsed || (owui && state.cloudOpen)
         Text(
-            if (state.cloudUsed) "☁" else "🛡",
-            modifier = Modifier.padding(end = 6.dp).semantics { contentDescription = if (state.cloudUsed) "Cloud used" else "Local only" },
+            if (cloud) "☁" else "🛡",
+            modifier = Modifier.padding(end = 2.dp).semantics {
+                contentDescription = when {
+                    cloud -> "Cloud engine"
+                    owui -> "Open WebUI chosen, but cloud is off for this app: allow it in Buffer to run"
+                    else -> "Local only"
+                }
+            },
         )
+        Pill(
+            when { !owui -> "Local"; state.cloudOpen -> "OWUI"; else -> "OWUI off" },
+            owui && state.cloudOpen,
+        ) { actions.drawer().toggleEngine() }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }
@@ -143,40 +188,16 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
 
 @Composable
 private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
-    val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Macro.entries.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.forEach { m ->
-                    val on = m in state.macros
-                    val (code, label) = m.gridMeta()
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(ChipShape)
-                            .background(if (on) cs.primary else cs.surfaceContainerHigh)
-                            .border(1.dp, if (on) cs.primary else cs.outlineVariant, ChipShape)
-                            .clickable { state.macros = PromptBuilder.toggle(state.macros, m) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            code,
-                            style = CodeStyle,
-                            color = if (on) cs.onPrimary else cs.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                        Text(
-                            label,
-                            color = if (on) cs.onPrimary else cs.onSurface,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    MacroButton(
+                        macro = m,
+                        active = state.macros,
+                        onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    )
                 }
             }
         }
@@ -203,17 +224,43 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
 }
 
 @Composable
-fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
+fun Pill(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val style = LocalControlStyle.current
     Text(
         label,
         color = if (on) cs.onPrimary else cs.onSurface,
         fontSize = 13.sp,
-        modifier = Modifier.padding(2.dp).clip(RoundedCornerShape(50))
+        lineHeight = if (style.outlined) DrawerMetrics.PILL_LINE.sp else TextUnit.Unspecified,
+        modifier = Modifier.alpha(if (enabled) 1f else 0.4f).padding(DrawerMetrics.PILL_MARGIN.dp).clip(style.pill)
             .background(if (on) cs.primary else cs.surfaceContainer)
-            .border(1.dp, cs.outlineVariant, RoundedCornerShape(50))
-            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+            .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
     )
+}
+
+/** Wide footer button of the drawer: [primary] is the filled one. Equal widths come from the caller's weight. */
+@Composable
+fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val style = LocalControlStyle.current
+    Box(
+        modifier.heightIn(min = DrawerMetrics.BUTTON.dp).clip(style.pill)
+            .background(if (primary) cs.primary else if (style.outlined) cs.surface else cs.surfaceContainer)
+            .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
+            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (primary) cs.onPrimary else cs.onSurface,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable

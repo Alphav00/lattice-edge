@@ -2,7 +2,13 @@ package dev.lattice.edge.ime
 
 /** Deterministic prompt assembly (spec 2.1, 3.3, 3.5). Same inputs give byte-identical output. */
 object PromptBuilder {
-    const val HEADER = "Rewrite the user's text. Return only the rewritten text, no preamble."
+    /** Neutral for every action: analysis, saved and custom prompts all start here. */
+    const val HEADER = "Follow the instruction on the user's text. Reply with the result only, no preamble."
+    const val SAME_LANGUAGE = "Reply in the same language as the text."
+    const val TIGHTEN_LENGTH = "Never make it longer than the original."
+    const val POLISH_LENGTH = "Keep about the same length."
+    /** Only where the reply replaces the user's text and nothing asks for analysis. */
+    const val REWRITE_ONLY = "Return only the rewritten text. Do not wrap it in quotes. No commentary, no leading blank lines."
     const val PLACEHOLDER = "{{text}}"
 
     /** TABLE and YAML_SPEC are mutually exclusive: selecting one replaces the other. */
@@ -27,13 +33,26 @@ object PromptBuilder {
     fun system(spec: Spec): String {
         val parts = mutableListOf(HEADER)
         spec.refine?.let { parts += it.fragment }
+        val rewrite = spec.refine == RefineAction.TIGHTEN || spec.refine == RefineAction.POLISH
+        if (rewrite && spec.translateTo == null) parts += SAME_LANGUAGE
+        if (rewrite && spec.length == Length.SAME) parts += if (spec.refine == RefineAction.TIGHTEN) TIGHTEN_LENGTH else POLISH_LENGTH
         Macro.entries.filter { it in spec.macros }.forEach { parts += it.fragment }
         spec.custom.sortedWith(compareBy({ it.gridOrder }, { it.id })).forEach { parts += it.fragment }
         spec.translateTo?.let { parts += "Translate the text into $it." }
         spec.tone.fragment?.let { parts += it }
         spec.length.fragment?.let { parts += it }
+        if (replacesText(spec)) parts += REWRITE_ONLY
         return parts.joinToString("\n")
     }
+
+    /** True when the reply replaces the text and no analysis macro, custom macro or saved body is involved. */
+    fun replacesText(spec: Spec): Boolean =
+        spec.savedBody == null && spec.macros.isEmpty() && spec.custom.isEmpty() &&
+            (spec.refine == RefineAction.TIGHTEN || spec.refine == RefineAction.POLISH ||
+                spec.tone != Tone.NEUTRAL || spec.length != Length.SAME || spec.translateTo != null)
+
+    /** True when the run rewrites the user's own text in place; a translation or an analysis action does not. */
+    fun isRewrite(spec: Spec): Boolean = replacesText(spec) && spec.translateTo == null
 
     /** User message: saved prompt body with {{text}} replaced, or text appended once. */
     fun user(spec: Spec, text: String): String {

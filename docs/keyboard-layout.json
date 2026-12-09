@@ -3,7 +3,9 @@
   "theme_tokens": {
     "themes": [
       "OBSIDIAN_DARK",
-      "PLAZA_HUB_LIGHT"
+      "PLAZA_HUB_LIGHT",
+      "HORUS_LIGHTHOUSE_LIGHT",
+      "HORUS_LIGHTHOUSE_DARK"
     ],
     "default_theme": "OBSIDIAN_DARK",
     "collapsed_handle_present": true

@@ -22,6 +22,8 @@ object ImportValidator {
     const val MAX_FRAGMENT = 2000
     const val MAX_TITLE = 80
 
+    /** Permission state never travels in a file: rules, the never-AI list and the allow-everywhere flag. */
+    private val CLOUD_KEYS = setOf("cloud_rules", "never_ai_packages", "allow_cloud_everywhere", "allowCloudEverywhere", "cloud_everywhere")
     private val TOP = setOf("version", "prompts", "macros")
     private val PROMPT = setOf("title", "body", "tags", "pinned", "allowCloud")
     private val MACRO = setOf("name", "fragment")
@@ -42,7 +44,7 @@ object ImportValidator {
         } catch (e: CharacterCodingException) { return Result.Rejected("File is not valid UTF-8") }
         val root = try { Json.parseToJsonElement(text) } catch (e: Exception) { return Result.Rejected("Not valid JSON") }
         if (root !is JsonObject) return Result.Rejected("Top level must be an object")
-        if ("cloud_rules" in root || "never_ai_packages" in root) return Result.Rejected("File contains cloud rules or never-AI lists")
+        if (CLOUD_KEYS.any { it in root }) return Result.Rejected("File contains cloud rules or never-AI lists")
         (root.keys - TOP).firstOrNull()?.let { return Result.Rejected("Unknown key: $it") }
         val prompts = (root["prompts"] ?: JsonArray(emptyList())) as? JsonArray ?: return Result.Rejected("prompts must be a list")
         val macros = (root["macros"] ?: JsonArray(emptyList())) as? JsonArray ?: return Result.Rejected("macros must be a list")

@@ -6,12 +6,15 @@ import dev.lattice.edge.data.SessionDao
 import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.router.FallbackPolicy
+import dev.lattice.edge.router.FallbackWaits
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SettingsRepository
+import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.debug.TurnRecorder
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -24,6 +27,9 @@ import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -54,7 +60,10 @@ data class StreamingReply(
 )
 
 /** Fallback settings for one chat after merging its overrides with the app defaults. */
-fun effectiveFallback(s: AppSettings, session: SessionEntity?): FallbackPolicy = FallbackPolicy(
+fun effectiveFallback(s: AppSettings, session: SessionEntity?, gemmaOnCpuFallback: Boolean = false): FallbackPolicy =
+    FallbackWaits.forGemma(basePolicy(s, session), s.backend, gemmaOnCpuFallback)
+
+private fun basePolicy(s: AppSettings, session: SessionEntity?): FallbackPolicy = FallbackPolicy(
     enabled = session?.fallbackEnabled ?: s.fallbackEnabled,
     pin = when (val p = session?.pin) {
         null -> s.fallbackPin
@@ -81,6 +90,10 @@ class ChatRepository(
     private val sessions: SessionDao,
     private val router: Router,
     private val settings: SettingsRepository,
+    /** Debug panel (#61): timings and errors of each turn; never prompt or reply text. */
+    private val debugLog: DebugLog? = null,
+    /** True while Gemma runs on its internal CPU fallback (#68); read without blocking. */
+    private val gemmaOnCpuFallback: () -> Boolean = { false },
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -131,8 +144,16 @@ class ChatRepository(
 
     private val oneAtATime = Mutex()
 
-    /** Sends [text] and returns the reply as saved (an error row when it did not finish). */
-    suspend fun send(text: String): StoredReply = oneAtATime.withLock {
+    private val _finished = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
+    /** One value per finished turn (app, notification or overlay): true when it was saved as an error row. */
+    val finished: SharedFlow<Boolean> = _finished.asSharedFlow()
+
+    /**
+     * Sends [text] and returns the reply as saved (an error row when it did not finish).
+     * [systemExtra] (#115: an overlay quick-macro instruction) is appended to the system header for this
+     * turn only; it is not stored. Null leaves the request exactly as before.
+     */
+    suspend fun send(text: String, systemExtra: String? = null): StoredReply = oneAtATime.withLock {
         val session = ensureSession()
         val s = settings.snapshot()
         val sessionRow = sessions.get(session)
@@ -143,20 +164,24 @@ class ChatRepository(
         val systemHeader = listOfNotNull(
             s.systemPrompt.trim().takeIf { it.isNotEmpty() },
             s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
+            systemExtra?.trim()?.takeIf { it.isNotEmpty() },
         ).joinToString("\n\n")
         val dbHistory = dao.recentForHistory(session, HISTORY_LIMIT).map {
             ChatMsg(Role.valueOf(it.role), it.content, it.engine?.let { e -> runCatching { EngineId.valueOf(e) }.getOrNull() })
         }
         val history = if (systemHeader.isNotEmpty()) listOf(ChatMsg(Role.SYSTEM, systemHeader)) + dbHistory else dbHistory
         var reply = StreamingReply()
+        val thinkingOff = s.genDefaults.overriddenBy(s.chatGenOptions[session]).thinking == false
         val tracker = ReplyTracker()
+        val turnRecorder = debugLog?.let { TurnRecorder(it) }
         var thrown: String? = null
         var cancelled = false
         lateinit var stored: StoredReply
         _streaming.value = reply
         try {
-            router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session)))).collect { ev ->
+            router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()))).collect { ev ->
                 tracker.on(ev)
+                turnRecorder?.on(ev)
                 reply = when (ev) {
                     is RouterEvent.Started -> reply.copy(engine = ev.engine, reason = ev.decision.reason)
                     is RouterEvent.FellBack -> reply.copy(
@@ -166,7 +191,8 @@ class ChatRepository(
                     )
                     is RouterEvent.Event -> when (val e = ev.event) {
                         is ChatEvent.Token -> reply.copy(text = tracker.text)
-                        is ChatEvent.Thinking -> reply.copy(reasoning = reply.reasoning + e.text)
+                        // Thinking off (#51): no reasoning block is shown or stored.
+                        is ChatEvent.Thinking -> if (thinkingOff) reply else reply.copy(reasoning = reply.reasoning + e.text)
                         is ChatEvent.ToolCall -> reply.copy(
                             toolCalls = reply.toolCalls + ToolCallRecord(e.id, e.name, e.argumentsJson),
                             toolNote = listOfNotNull(reply.toolNote, e.name).joinToString(", "),
@@ -192,6 +218,7 @@ class ChatRepository(
             throw e
         } catch (e: Exception) {
             thrown = e.message ?: e.javaClass.simpleName
+            debugLog?.add("error", detail = "chat turn failed: $thrown")
         } finally {
             withContext(NonCancellable) {
                 stored = tracker.finish(thrown, cancelled)
@@ -210,6 +237,7 @@ class ChatRepository(
                         toolCallsJson = reply.toolCalls.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
                     ),
                 )
+                _finished.tryEmit(stored.isError)
                 _streaming.value = null
             }
         }

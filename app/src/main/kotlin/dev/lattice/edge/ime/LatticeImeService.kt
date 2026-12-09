@@ -1,6 +1,7 @@
 package dev.lattice.edge.ime
 
 import android.content.ComponentCallbacks2
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
@@ -19,10 +20,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
+import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.views.DrawerActions
 import dev.lattice.edge.ime.views.KeyboardActions
 import dev.lattice.edge.ime.views.KeyboardRoot
+import dev.lattice.edge.ui.MainActivity
 import dev.lattice.edge.ui.theme.LatticeTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -118,8 +121,8 @@ class LatticeImeService : InputMethodService() {
 
     private fun syncWindowTheme(mode: ThemeMode, config: Configuration) {
         val isDark = when (mode) {
-            ThemeMode.OBSIDIAN -> true
-            ThemeMode.PLAZA -> false
+            ThemeMode.OBSIDIAN, ThemeMode.HORUS_DARK -> true
+            ThemeMode.PLAZA, ThemeMode.HORUS -> false
             ThemeMode.SYSTEM -> (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
         val w = window?.window ?: return
@@ -145,6 +148,22 @@ class LatticeImeService : InputMethodService() {
             val now = System.currentTimeMillis()
             scope.launch { db.upsertPrompt(SavedPromptEntity(UUID.randomUUID().toString(), title.take(80), body.take(8000), "custom", null, false, false, 0, 0, now, now, 0, sha256(body))) }
         }
+        override fun editPrompt(p: SavedPromptEntity) {
+            requestHideSelf(0)
+            startActivity(
+                Intent(this@LatticeImeService, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_EDIT_PROMPT_ID, p.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }
+        override fun editMacro(m: CustomMacroEntity) {
+            requestHideSelf(0)
+            startActivity(
+                Intent(this@LatticeImeService, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_EDIT_MACRO_ID, m.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }
         override fun runSpec(spec: PromptBuilder.Spec, actionKey: String, toBuffer: Boolean) {
             touchIdle()
             val action = when (actionKey) { "TONE_LENGTH" -> ImeAction.ToneLength; "TRANSLATE" -> ImeAction.Translate; else -> ImeAction.MacroRun }
@@ -155,6 +174,7 @@ class LatticeImeService : InputMethodService() {
             }
         }
         override fun apply() = controller.apply()
+        override fun copyResult() = controller.copyResult()
         override fun cycle() { touchIdle(); controller.cycle() }
         override fun cancel() = controller.cancel()
         override fun savePrompt() = controller.savePrompt("Saved ${System.currentTimeMillis() % 100000}")
@@ -162,6 +182,10 @@ class LatticeImeService : InputMethodService() {
         override fun insertBuffer() = controller.insertBuffer()
         override fun useBufferAsInput() { if (controller.state.buffer != null) { useBufferNext = true; controller.show(DrawerView.MACROS) } }
         override fun setCloudRule(action: String, enabled: Boolean) { controller.setCloudRule(action, enabled) }
+        override fun toggleEngine() = controller.toggleEngine()
+        override fun setCloudEverywhere(on: Boolean) = controller.setCloudEverywhere(on)
+        override fun pickModel(id: String?) = controller.pickModel(id)
+        override fun refreshModels() = controller.refreshModels()
         override val hostPackage get() = controller.hostPackage
     }
     private var useBufferNext = false
