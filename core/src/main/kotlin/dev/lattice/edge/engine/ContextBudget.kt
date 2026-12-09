@@ -8,11 +8,12 @@ import kotlin.math.ceil
  * Fits a chat history into an on-device engine's context window (#143).
  *
  * Always kept whole: every SYSTEM message (system header, AGENTS.md, a quick-macro instruction, the
- * memory block) and the last USER message. If those alone are too big, the last USER message keeps
- * its tail; only if still over, the first plain SYSTEM message is cut from its end. The remaining room
- * is filled newest first with whole USER/ASSISTANT turns; the oldest go first, and a reply is never left
- * at the front without the USER message it answered. A turn group that does not fit whole is kept as a
- * tail when at least [MIN_PARTIAL_TOKENS] of room are left. Old turns are dropped, never summarised.
+ * memory block) and the last USER message. If those alone are too big, the first plain SYSTEM message
+ * is cut from its end until the last USER message has up to half the budget; then, if still over, the
+ * last USER message keeps its tail (never less than [MIN_USER_TOKENS]); then the SYSTEM message is cut
+ * further. The remaining room is filled newest first with whole USER/ASSISTANT turns; the oldest go
+ * first, and a reply is never left at the front without the USER message it answered. A turn group that
+ * does not fit whole is kept as a tail when at least [MIN_PARTIAL_TOKENS] of room are left. Old turns are dropped, never summarised.
  *
  * Sizes are estimates ([estimate]): no tokenizer is reachable from the on-device runtimes.
  */
@@ -22,6 +23,8 @@ object ContextBudget {
     const val MIN_RESERVE = 256
     const val MESSAGE_OVERHEAD = 8
     const val MIN_PARTIAL_TOKENS = 200
+    /** The last USER message keeps at least this much of its tail, however large the SYSTEM messages are. */
+    const val MIN_USER_TOKENS = 64
     /** Tool output handed back to an on-device model is cut to this many characters. */
     const val TOOL_RESULT_MAX_CHARS = 2000
     const val TRUNCATED_SUFFIX = " [truncated]"
@@ -49,9 +52,15 @@ object ContextBudget {
     fun reserveFor(maxTokens: Int?, window: Int): Int =
         (maxTokens ?: DEFAULT_RESERVE).coerceAtLeast(MIN_RESERVE).coerceAtMost(window / 2)
 
+    /**
+     * The reply length to ask the engine for: the user's [maxTokens], at most half of [window], never
+     * raised (unlike [reserveFor], whose floor only gives the prompt budget more room). Null leaves the engine's default.
+     */
+    fun outputCap(maxTokens: Int?, window: Int): Int? = maxTokens?.coerceAtMost(window / 2)?.coerceAtLeast(1)
+
     fun windowFor(totalTokens: Int, maxTokens: Int?): Window = Window(totalTokens, reserveFor(maxTokens, totalTokens))
 
-    /** Conservative token estimate: CJK, Hangul and kana about one token per character, other text 3.5 characters per token. */
+    /** Conservative token estimate: CJK, Hangul, kana, emoji and other symbols about one token per character, other text 3.5 characters per token. */
     fun estimate(text: String): Int {
         var dense = 0
         var other = 0
@@ -69,8 +78,12 @@ object ContextBudget {
     fun estimate(history: List<ChatMsg>, overhead: Int = MESSAGE_OVERHEAD): Int = history.sumOf { estimate(it, overhead) }
 
     /** [text] cut to [max] characters plus [TRUNCATED_SUFFIX]; unchanged when it fits. */
-    fun capToolResult(text: String, max: Int = TOOL_RESULT_MAX_CHARS): String =
-        if (text.length <= max) text else text.take(max) + TRUNCATED_SUFFIX
+    fun capToolResult(text: String, max: Int = TOOL_RESULT_MAX_CHARS): String {
+        if (text.length <= max) return text
+        // Never end on half of a surrogate pair.
+        val end = if (max > 0 && Character.isHighSurrogate(text[max - 1])) max - 1 else max
+        return text.substring(0, end) + TRUNCATED_SUFFIX
+    }
 
     fun fit(history: List<ChatMsg>, window: Window, perMessageOverhead: Int = MESSAGE_OVERHEAD): Fit {
         val budget = window.inputBudget
@@ -85,32 +98,47 @@ object ContextBudget {
         var trimmedChars = 0
         var pinnedCost = history.indices.filter { pinned[it] }.sumOf { estimate(history[it], perMessageOverhead) }
 
-        if (pinnedCost > budget && lastUser >= 0) {
-            val m = out[lastUser]
-            val over = pinnedCost - budget
-            val keep = (estimate(m.content) - over).coerceAtLeast(0)
-            val tail = tailWithin(m.content, keep)
-            if (tail.length < m.content.length) {
-                trimmedTurns++
-                trimmedChars += m.content.length - tail.length
-                out[lastUser] = m.copy(content = tail)
-                pinnedCost += estimate(tail) - estimate(m.content)
+        // Pinned messages cut so far (each counts once in trimmedTurns).
+        val cut = HashSet<Int>()
+        val sysIdx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && !out[it].memory }
+
+        // Cuts the first plain SYSTEM message from its end until the pinned cost is within budget + [allowance].
+        fun cutSystem(allowance: Int) {
+            if (sysIdx == null) return
+            val over = pinnedCost - budget - allowance
+            if (over <= 0) return
+            val m = out[sysIdx]
+            val est = estimate(m.content)
+            val head = headWithin(m.content, (est - over).coerceAtLeast(0))
+            if (head.length < m.content.length) {
+                cut += sysIdx
+                trimmedChars += m.content.length - head.length
+                out[sysIdx] = m.copy(content = head)
+                pinnedCost += estimate(head) - est
             }
         }
-        if (pinnedCost > budget) {
-            val idx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && !out[it].memory }
-            if (idx != null) {
-                val m = out[idx]
-                val keep = (estimate(m.content) - (pinnedCost - budget)).coerceAtLeast(0)
-                val head = headWithin(m.content, keep)
-                if (head.length < m.content.length) {
-                    trimmedTurns++
-                    trimmedChars += m.content.length - head.length
-                    out[idx] = m.copy(content = head)
-                    pinnedCost += estimate(head) - estimate(m.content)
+
+        if (pinnedCost > budget && lastUser >= 0) {
+            // The question is guaranteed up to half the budget: a long system prompt gives way first.
+            val userEst = estimate(out[lastUser].content)
+            val userFloor = minOf(userEst, budget / 2)
+            cutSystem(allowance = userEst - userFloor)
+            if (pinnedCost > budget) {
+                val m = out[lastUser]
+                val over = pinnedCost - budget
+                // Never an empty question: at least [MIN_USER_TOKENS] of its tail stay.
+                val keep = (userEst - over).coerceAtLeast(minOf(userEst, MIN_USER_TOKENS))
+                val tail = tailWithin(m.content, keep)
+                if (tail.length < m.content.length) {
+                    cut += lastUser
+                    trimmedChars += m.content.length - tail.length
+                    out[lastUser] = m.copy(content = tail)
+                    pinnedCost += estimate(tail) - userEst
                 }
             }
         }
+        if (pinnedCost > budget) cutSystem(allowance = 0)
+        trimmedTurns += cut.size
 
         // Unpinned USER/ASSISTANT turns, in groups: a USER and the replies that follow it.
         val groups = ArrayList<MutableList<Int>>()
@@ -195,6 +223,8 @@ object ContextBudget {
     }
 
     private fun isDense(cp: Int): Boolean {
+        // Emoji and other symbols (and anything outside the BMP) cost Gemma at least a token each.
+        if (cp > 0xFFFF || Character.getType(cp) == Character.OTHER_SYMBOL.toInt()) return true
         val block = Character.UnicodeBlock.of(cp) ?: return false
         return block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
             block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A ||

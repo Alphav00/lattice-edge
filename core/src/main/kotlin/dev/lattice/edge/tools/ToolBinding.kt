@@ -1,5 +1,6 @@
 package dev.lattice.edge.tools
 
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ToolSpec
 import java.util.concurrent.atomic.AtomicInteger
@@ -73,6 +74,6 @@ class ToolDispatch(
         }
         onEvent(ChatEvent.ToolResult(id, name, result))
         // The model gets at most ContextBudget.TOOL_RESULT_MAX_CHARS of it, so one result cannot fill the window (#143).
-        return dev.lattice.edge.engine.ContextBudget.capToolResult(result)
+        return ContextBudget.capToolResult(result)
     }
 }

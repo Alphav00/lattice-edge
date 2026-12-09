@@ -2,6 +2,8 @@ package dev.lattice.edge.router
 
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
+import dev.lattice.edge.engine.OwuiEphemeral
+import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -215,7 +217,7 @@ class Router(
                 }
                 val fit = fitFor(engine, historyFor(id, req))
                 if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
-                val turn = dev.lattice.edge.engine.TurnContext(req.conversationId, fit.trimmed)
+                val turn = TurnContext(req.conversationId, fit.trimmed)
                 var failure: String? = null
                 // The wait only matters when there is somewhere to fall back to.
                 val watch = req.fallback.enabled && id != d.order.last()
@@ -227,7 +229,7 @@ class Router(
                 val producer = streams.launch {
                     try {
                         engine.stream(fit.history, engineTools, turn)
-                            .let { if (req.ephemeral) it.flowOn(dev.lattice.edge.engine.OwuiEphemeral) else it }
+                            .let { if (req.ephemeral) it.flowOn(OwuiEphemeral) else it }
                             .collect { ch.trySend(it) }
                         ch.close()
                     } catch (e: CancellationException) {
@@ -322,7 +324,7 @@ class Router(
      * (Open WebUI, Nano with its own character budget) get it unchanged.
      */
     private fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
-        val window = engine.contextTokens ?: return ContextBudget.Fit(history, 0, 0, 0, 0)
+        val window = engine.contextTokens ?: return ContextBudget.Fit(history, 0, 0, 0, ContextBudget.estimate(history))
         return ContextBudget.fit(history, ContextBudget.windowFor(window, engine.replyTokens))
     }
 

@@ -302,13 +302,15 @@ class GemmaEngine(
         // One conversation per native Engine, held through the cleanup below (see [convLock]). A user
         // cancel while waiting here exits before any conversation is touched, so nothing is cancelled twice.
         convLock.withLock {
-            val (eng, loadedOn) = lock.withLock { ensureEngine() to engineBackend }
+            val (eng, loadedOn, modelPath) = lock.withLock { Triple(ensureEngine(), engineBackend, loadedPath) }
             val options = optionsProvider().clamped()
             val window = ContextBudget.windowFor(MAX_NUM_TOKENS, options.maxTokens)
             val sysText = systemText(history, binding.bound)
             val key = turn.conversationId?.let {
-                ConversationReuse.Key(it, loadedPath.orEmpty(), loadedOn?.name ?: "CPU", sysText, binding.bound.map { t -> t.name }, options.toString())
+                ConversationReuse.Key(it, modelPath.orEmpty(), loadedOn?.name ?: "CPU", sysText, binding.bound.map { t -> t.name }, options.toString())
             }
+            // NPU rebuilds every turn until a device check shows reuse is safe there.
+            val backendAllowsReuse = loadedOn != GemmaBackend.NPU
             val kept = live
             val decision = ConversationReuse.decide(
                 liveKey = kept?.key,
@@ -317,8 +319,7 @@ class GemmaEngine(
                 key = key,
                 history = history,
                 trimmed = turn.trimmed,
-                // NPU rebuilds every turn until a device check shows reuse is safe there.
-                backendAllowsReuse = loadedOn != GemmaBackend.NPU,
+                backendAllowsReuse = backendAllowsReuse,
                 inputBudget = window.inputBudget,
             )
             val conv: Live
@@ -339,6 +340,8 @@ class GemmaEngine(
             conv.relay.active = { streamJob.isActive }
             val userText = history[lastUserIdx].content
             val reply = StringBuilder()
+            // Thinking text is decoded into the conversation too, so it counts toward what a kept one holds.
+            val thinking = StringBuilder()
             var finished = false
             try {
                 conv.send(userText)
@@ -346,7 +349,11 @@ class GemmaEngine(
                     .collect { events ->
                         currentCoroutineContext().ensureActive()
                         for (event in events) {
-                            if (event is ChatEvent.Token) reply.append(event.text)
+                            when (event) {
+                                is ChatEvent.Token -> reply.append(event.text)
+                                is ChatEvent.Thinking -> thinking.append(event.text)
+                                else -> {}
+                            }
                             send(event)
                         }
                     }
@@ -359,11 +366,22 @@ class GemmaEngine(
                 conv.relay.active = { false }
                 conv.relay.onEvent = {}
                 withContext(NonCancellable + Dispatchers.IO) {
-                    if (finished && key != null && reply.isNotBlank()) {
+                    val replyText = reply.toString()
+                    val thinkingText = thinking.toString()
+                    val keep = ConversationReuse.keepAfterTurn(
+                        hasConversationId = key != null,
+                        backendAllowsReuse = backendAllowsReuse,
+                        trimmed = turn.trimmed,
+                        finished = finished,
+                        reply = replyText,
+                        outputTokens = ContextBudget.estimate(replyText) + ContextBudget.estimate(thinkingText),
+                        outputCap = ContextBudget.outputCap(options.maxTokens, window.totalTokens),
+                    )
+                    if (keep) {
                         // Kept for the chat's next turn: what it has seen is the stored history plus this reply.
                         conv.seen = conv.seen + ConversationReuse.fingerprint(history[lastUserIdx]) +
-                            ConversationReuse.fingerprint(ChatMsg(Role.ASSISTANT, reply.toString()))
-                        conv.tokens += ContextBudget.estimate(history[lastUserIdx]) + ContextBudget.estimate(ChatMsg(Role.ASSISTANT, reply.toString()))
+                            ConversationReuse.fingerprint(ChatMsg(Role.ASSISTANT, replyText))
+                        conv.tokens += ConversationReuse.turnTokens(history[lastUserIdx], replyText, thinkingText)
                         live = conv
                     } else {
                         // The Flow form of sendMessageAsync ends with awaitClose {}, which does not stop native
@@ -404,8 +422,8 @@ class GemmaEngine(
         // NPU-compiled models use their built-in sampler (#146); GPU and CPU take the chat's settings.
         val sampler = if (GemmaNpu.samplerAllowed(loadedOn)) samplerConfigFor(options) else null
         val thinking = options.thinking?.let { ThinkingConfig(enableThinking = it) }
-        // A set Max tokens is held to the reply reserve the Router fitted the history for (at most half the window).
-        val maxOut = options.maxTokens?.let { window.reserveOutput }
+        // A set Max tokens is held to at most half the window, and never raised above the user's value.
+        val maxOut = ContextBudget.outputCap(options.maxTokens, window.totalTokens)
         // A blank identity line with no SYSTEM text, memory or tools means no system instruction, so
         // the argument is left out (it has a default) instead of sending an empty Contents.
         val config = if (sysText.isEmpty()) {
@@ -465,7 +483,8 @@ class GemmaEngine(
         val close: () -> Unit,
     ) {
         var seen: List<Long> = emptyList()
-        var tokens: Int = 0
+        /** Written on the LiteRT tool thread for tool results, read on the stream coroutine. */
+        @Volatile var tokens: Int = 0
     }
 
     /**

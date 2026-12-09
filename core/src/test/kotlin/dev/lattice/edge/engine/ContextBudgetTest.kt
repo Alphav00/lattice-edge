@@ -81,4 +81,59 @@ class ContextBudgetTest {
         assertTrue(capped.endsWith(ContextBudget.TRUNCATED_SUFFIX))
         assertEquals("short", ContextBudget.capToolResult("short"))
     }
+
+    @Test fun huge_system_prompt_keeps_the_question_whole() {
+        // MAJOR-1 (PR #194 review): a 20,000-character system prompt used to leave an empty USER message.
+        val question = ChatMsg(Role.USER, "what is the capital of France?")
+        val sys = ChatMsg(Role.SYSTEM, "AGENTS " + "x".repeat(20_000))
+        val fit = ContextBudget.fit(listOf(sys, question), window)
+        assertEquals(question, fit.history.last())
+        assertTrue(fit.history.first().content.startsWith("AGENTS "))
+        assertTrue(fit.history.first().content.length < sys.content.length)
+        assertTrue(fit.trimmed)
+        assertTrue(fit.estTokens <= window.inputBudget)
+    }
+
+    @Test fun long_agents_md_and_memory_keep_a_long_question_whole() {
+        val sys = ChatMsg(Role.SYSTEM, "y".repeat(12_000))
+        val mem = ChatMsg(Role.SYSTEM, "m".repeat(2_400), memory = true)
+        val question = ChatMsg(Role.USER, "q".repeat(3_000))
+        val fit = ContextBudget.fit(listOf(sys, mem) + chat(5, 200) + question, window)
+        assertEquals(question, fit.history.last())
+        assertTrue(fit.history.contains(mem))
+        assertEquals(1, fit.trimmedTurns)
+        assertTrue(fit.estTokens <= window.inputBudget)
+    }
+
+    @Test fun question_is_never_emptied_even_when_the_memory_block_fills_the_window() {
+        val mem = ChatMsg(Role.SYSTEM, "m".repeat(12_000), memory = true)
+        val question = ChatMsg(Role.USER, "z".repeat(3_000) + "END")
+        val fit = ContextBudget.fit(listOf(ChatMsg(Role.SYSTEM, "s"), mem, question), window)
+        val kept = fit.history.last().content
+        assertTrue(kept.endsWith("END"))
+        assertTrue(ContextBudget.estimate(kept) >= ContextBudget.MIN_USER_TOKENS)
+    }
+
+    @Test fun output_cap_never_raises_max_tokens() {
+        // MAJOR-2 (PR #194 review): Max tokens 100 used to become a 256-token output cap.
+        assertEquals(100, ContextBudget.outputCap(100, 4096))
+        assertEquals(1, ContextBudget.outputCap(1, 4096))
+        assertEquals(2048, ContextBudget.outputCap(8192, 4096))
+        assertEquals(null, ContextBudget.outputCap(null, 4096))
+        // The prompt reserve keeps its floor; only the cap sent to the engine follows the user.
+        assertEquals(256, ContextBudget.reserveFor(100, 4096))
+    }
+
+    @Test fun emoji_and_symbols_count_at_least_a_token_each() {
+        assertTrue(ContextBudget.estimate("\uD83D\uDE00".repeat(100)) >= 100)
+        assertTrue(ContextBudget.estimate("\u2764".repeat(50)) >= 50)
+    }
+
+    @Test fun tool_result_cap_does_not_split_a_surrogate_pair() {
+        val text = "a".repeat(1999) + "\uD83D\uDE00" + "b".repeat(100)
+        val capped = ContextBudget.capToolResult(text)
+        val body = capped.removeSuffix(ContextBudget.TRUNCATED_SUFFIX)
+        assertEquals(1999, body.length)
+        assertFalse(Character.isHighSurrogate(body.last()))
+    }
 }

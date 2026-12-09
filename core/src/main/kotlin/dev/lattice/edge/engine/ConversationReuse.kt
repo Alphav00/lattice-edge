@@ -61,4 +61,33 @@ object ConversationReuse {
         if (liveTokens + ContextBudget.estimate(newUser) > inputBudget) return Decision.Rebuild("window full")
         return Decision.Continue(newUser)
     }
+
+    /**
+     * Estimated tokens one finished turn adds to a kept conversation: the USER message, the reply and
+     * the thinking text the model decoded. The kept conversation's cache holds the thoughts too, so
+     * leaving them out would let the window fill unseen while thinking is on.
+     */
+    fun turnTokens(user: ChatMsg, reply: String, thinking: String): Int =
+        ContextBudget.estimate(user) + ContextBudget.estimate(ChatMsg(Role.ASSISTANT, reply)) +
+            (if (thinking.isEmpty()) 0 else ContextBudget.estimate(thinking))
+
+    /**
+     * Whether to keep the conversation for the chat's next turn. Only one that the next turn could
+     * continue is kept: a clean finish with a visible reply, a conversation id, a backend that allows
+     * reuse and an untrimmed history. A reply whose estimated output ([outputTokens]: reply plus
+     * thinking) reached 90 % of [outputCap] probably stopped at the cap, so it is not kept either.
+     */
+    fun keepAfterTurn(
+        hasConversationId: Boolean,
+        backendAllowsReuse: Boolean,
+        trimmed: Boolean,
+        finished: Boolean,
+        reply: String,
+        outputTokens: Int,
+        outputCap: Int?,
+    ): Boolean {
+        if (!hasConversationId || !backendAllowsReuse || trimmed || !finished || reply.isBlank()) return false
+        if (outputCap != null && outputTokens.toLong() * 10 >= outputCap.toLong() * 9) return false
+        return true
+    }
 }

@@ -4,6 +4,7 @@ import dev.lattice.edge.engine.ConversationReuse.Decision
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,4 +66,54 @@ class ConversationReuseTest {
 
     @Test fun rebuilds_when_last_message_is_not_user() =
         rebuilt(decide(h = listOf(u1, a1)), "no new user message")
+
+    @Test fun continues_when_the_new_message_exactly_fills_the_budget() {
+        val exact = 2800 - ContextBudget.estimate(u2)
+        assertEquals(Decision.Continue(u2), decide(liveTokens = exact))
+        rebuilt(decide(liveTokens = exact + 1), "window full")
+    }
+
+    @Test fun turn_tokens_count_thinking_text() {
+        // MAJOR-3 (PR #194 review): thoughts are decoded into the kept conversation and must count.
+        val thoughts = "t".repeat(3_500)
+        val without = ConversationReuse.turnTokens(u2, "fine", "")
+        assertEquals(without + 1_000, ConversationReuse.turnTokens(u2, "fine", thoughts))
+    }
+
+    @Test fun thinking_fills_the_window_and_forces_a_rebuild() {
+        val base = 1_500
+        val reply = "fine, thanks"
+        val thoughts = "t".repeat(7_000)
+        val u3 = ChatMsg(Role.USER, "and now?")
+        val seen2 = seen + listOf(u2, ChatMsg(Role.ASSISTANT, reply)).map(ConversationReuse::fingerprint)
+        val h2 = history + ChatMsg(Role.ASSISTANT, reply) + u3
+        // Counting the reply alone would continue.
+        val replyOnly = base + ConversationReuse.turnTokens(u2, reply, "")
+        assertEquals(Decision.Continue(u3), decide(liveSeen = seen2, liveTokens = replyOnly, h = h2))
+        // With the 2,000 tokens of thinking counted, the window is full.
+        val withThinking = base + ConversationReuse.turnTokens(u2, reply, thoughts)
+        rebuilt(decide(liveSeen = seen2, liveTokens = withThinking, h = h2), "window full")
+    }
+
+    private fun keep(
+        id: Boolean = true,
+        backendOk: Boolean = true,
+        trimmed: Boolean = false,
+        finished: Boolean = true,
+        reply: String = "an answer",
+        out: Int = 50,
+        cap: Int? = null,
+    ) = ConversationReuse.keepAfterTurn(id, backendOk, trimmed, finished, reply, out, cap)
+
+    @Test fun keeps_only_a_conversation_the_next_turn_can_continue() {
+        assertTrue(keep())
+        assertTrue(keep(cap = 100, out = 89))
+        assertFalse(keep(id = false))
+        assertFalse(keep(backendOk = false))
+        assertFalse(keep(trimmed = true))
+        assertFalse(keep(finished = false))
+        assertFalse(keep(reply = "  "))
+        // A reply at 90 % of the output cap probably stopped at the cap.
+        assertFalse(keep(cap = 100, out = 90))
+    }
 }
