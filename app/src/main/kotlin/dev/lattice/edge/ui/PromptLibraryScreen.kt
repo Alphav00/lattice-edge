@@ -470,7 +470,7 @@ fun SavePromptDialog(
                     Column(Modifier.weight(1f)) {
                         Text("Keep on phone", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Never send this prompt to Open WebUI, even when it is chosen.",
+                            "Keyboard runs of this prompt never go to Open WebUI, even when it is chosen.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
