@@ -481,11 +481,12 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                     when (it.canonical()) {
                         ThemeMode.INSTRUMENT_DARK -> "Dark"
                         ThemeMode.INSTRUMENT_LIGHT -> "Light"
+                        ThemeMode.AERO_2000 -> "Aero"
                         else -> "System"
                     }
                 }
                 PillSegments(
-                    listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT),
+                    listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT, ThemeMode.AERO_2000),
                     ui.settings.themeMode.canonical(),
                     themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
                 )
