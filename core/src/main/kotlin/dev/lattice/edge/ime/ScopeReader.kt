@@ -65,20 +65,19 @@ object ScopeReader {
         val startB = if (text.isEmpty()) 0 else it.preceding(probe + 1).let { s -> if (s == BreakIterator.DONE) 0 else s }
         val endB = if (text.isEmpty()) 0 else it.following(endProbe).let { e -> if (e == BreakIterator.DONE) text.length else e }
         // A boundary must be proven inside the read, or the read must reach the field edge:
-        // start edge = the whole prefix was returned; end edge = nothing after the cursor.
-        // End punctuation counts only when the read stopped short of [requested]: a read cut at the cap
-        // can end on a '.' mid-sentence ("version 3." of "version 3.5").
+        // start edge = the whole prefix was returned; end edge = the after-read came back short.
+        // Short means at least two under [requested], the margin [whole] keeps for a host that drops a char
+        // to keep an emoji whole; a read cut at the cap can end mid-sentence ("version 3." of "version 3.5").
         val reachedStart = startB > 0 || before.length == selStart
-        val reachedEnd = endB < text.length || after.isEmpty() ||
-            (after.length < requested && text.substring(startB, endB).trimEnd().lastOrNull() in setOf('.', '!', '?'))
+        val reachedEnd = endB < text.length || after.isEmpty() || after.length < requested - 1
         if (!reachedStart || !reachedEnd) return Result.Refused("Can't read the full sentence")
         val raw = text.substring(startB, endB)
         val sentence = raw.trimEnd()
         if (sentence.isBlank()) return Result.Refused("Nothing to refine")
         val absStart = selStart - cursor + startB
         // Field length is known only when the read reached both field edges (start: all of the prefix came back;
-        // end: the after-read came back short of the request, so nothing was cut).
-        val knownField = if (before.length == selStart && after.length < requested) text.length else null
+        // end: the after-read came back at least two short of the request, the same margin as above and [whole]).
+        val knownField = if (before.length == selStart && after.length < requested - 1) text.length else null
         val whole = knownField != null && text.substring(0, startB).isBlank() && text.substring(startB + sentence.length).isBlank()
         return Result.Ok(SourceRange(absStart, absStart + sentence.length, sentence, editor), knownField, whole)
     }
