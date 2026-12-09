@@ -305,7 +305,12 @@ private fun VoiceBackendPanel(ui: VoiceBackendUi) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Chatterbox TTS", style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
             if (halo != null) {
-                Led(halo, busy = ui.health == null, size = 9.dp)
+                // Chatterbox is remote: idle ring while checking, ring when online, ring + square when down.
+                Led(
+                    signal = if (ui.health != null && !ui.health.ok) dev.lattice.edge.ui.theme.SignalKind.FAULT else null,
+                    route = if (ui.health == null) dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
+                    busy = ui.health == null, size = 9.dp,
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     when { ui.health == null -> "CHECKING"; ui.health.ok -> "ONLINE"; else -> ui.health.label.uppercase() },
@@ -644,7 +649,11 @@ private fun EngineTile(
         Row(verticalAlignment = Alignment.CenterVertically) {
             EngineSigil(engine, if (ok == true) halo.ink() else cs.onSurfaceVariant, 14.dp)
             Spacer(Modifier.weight(1f))
-            Led(halo, busy = ok == null, size = 9.dp)
+            Led(
+                signal = if (ok == false) dev.lattice.edge.ui.theme.SignalKind.FAULT else null,
+                route = when { ok == null -> dev.lattice.edge.ui.components.SignalRoute.IDLE; engine.local -> dev.lattice.edge.ui.components.SignalRoute.LOCAL; else -> dev.lattice.edge.ui.components.SignalRoute.REMOTE },
+                busy = ok == null, size = 9.dp,
+            )
         }
         Spacer(Modifier.height(18.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
