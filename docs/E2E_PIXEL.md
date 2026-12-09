@@ -108,7 +108,7 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 
 ### Manual cases for changes after build 460
 
-Build 460 (main 914f1dc) was the last full phone run. These cases cover the phone-visible changes merged since, up to main 74dee78. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
+Build 460 (main 914f1dc) was the last full phone run. These cases cover the phone-visible changes merged since, up to main bd62b8b. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
 
 | Ids | Area | Pull requests |
 |---|---|---|
