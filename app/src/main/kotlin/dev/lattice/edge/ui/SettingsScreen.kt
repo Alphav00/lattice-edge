@@ -426,7 +426,8 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
             }
             Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Led(if (ui.batteryExempt) Halo.EMERALD else Halo.AMBER, size = 8.dp)
+                    // No route: battery optimization is a device setting. Only the caution mark shows.
+                    Led(if (ui.batteryExempt) null else dev.lattice.edge.ui.theme.SignalKind.CAUTION, route = null, size = 8.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         if (ui.batteryExempt) "Battery optimization is off for this app" else "Android may stop the assistant to save battery",
@@ -667,7 +668,12 @@ private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
         ui.testResult?.let {
             val ok = it == "Saved" || it.startsWith("HTTP 200")
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Led(if (ok) Halo.EMERALD else if (it == "Testing...") Halo.AMBER else Halo.CORAL, busy = it == "Testing...", size = 8.dp)
+                // Open WebUI is remote: ring when OK, ring + square on fault, idle ring while testing.
+                Led(
+                    signal = if (ok || it == "Testing...") null else dev.lattice.edge.ui.theme.SignalKind.FAULT,
+                    route = if (!ok && it == "Testing...") dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
+                    busy = it == "Testing...", size = 8.dp,
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
             }
@@ -963,7 +969,12 @@ private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
                 is ChatterboxCheck.Done -> it.status.label
             }
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Led(if (statusOk) Halo.EMERALD else if (checking) Halo.AMBER else Halo.CORAL, busy = checking, size = 8.dp)
+                // Chatterbox is remote: ring when OK, ring + square on fault, idle ring while checking.
+                Led(
+                    signal = if (statusOk || checking) null else dev.lattice.edge.ui.theme.SignalKind.FAULT,
+                    route = if (!statusOk && checking) dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
+                    busy = checking, size = 8.dp,
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
             }
