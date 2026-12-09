@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.data.memory.MemoryRemovedEntry
 import dev.lattice.edge.data.memory.MemoryRemovedState
+import dev.lattice.edge.ui.components.InstrumentSlideAction
 import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.theme.CodeStyle
 import java.time.Instant
@@ -126,22 +127,35 @@ private fun MemoryDeletedRow(entry: MemoryRemovedEntry, now: Instant, onRestore:
     }
 }
 
-/** Purge cannot be undone, so it asks first, in red (re-review N5). */
+/**
+ * Purge cannot be undone, so it asks first, in red (re-review N5), and needs a deliberate slide.
+ * The rail sits in the dialog's text slot (body, rail, Cancel) so it gets the dialog's full width
+ * instead of the squeezed confirm-button slot (about 264dp on a 360dp phone, above the 240dp a
+ * comfortable slide needs).
+ */
 @Composable
 fun MemoryPurgeDialog(label: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
     AlertDialog(
         shape = RectangleShape,
         onDismissRequest = onDismiss,
         title = { Text("Purge $label for good?") },
-        text = { Text("This removes it from the phone. You cannot undo it or restore it later.") },
-        confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Purge", color = cs.error, style = MaterialTheme.typography.labelLarge)
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                Text("This removes it from the phone. You cannot undo it or restore it later.")
+                Spacer(Modifier.height(20.dp))
+                InstrumentSlideAction(
+                    label = "Slide to purge",
+                    onConfirm = onConfirm,
+                    danger = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
+                ) { Text("Cancel") }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
-        },
+        confirmButton = {},
     )
 }
