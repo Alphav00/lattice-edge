@@ -44,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -56,7 +58,10 @@ import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
+import dev.lattice.edge.ime.ScopeReader
+import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.LlamaCppJniBackend
 import dev.lattice.edge.engine.LiteRtModels
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.model.EngineId
@@ -183,6 +188,8 @@ class SettingsActions(
     val onOpenMemory: () -> Unit = {},
     /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
     val onMemoryInChat: (Boolean) -> Unit = {},
+    /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
+    val onPrivate: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -344,6 +351,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             },
             onOpenMemory = onOpenMemory,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
+            onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
@@ -368,13 +376,56 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     )
 }
 
-/** Stateless settings screen. Models come first: they are what a new install needs. */
+/** Rows of the "Limits" panel: fixed caps from the code, plus the saved fallback wait. GGUF only when it is on. */
+internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pair<String, String>> = buildList {
+    add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
+    add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out")
+    if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
+    add("Fallback wait" to "$fallbackWaitSeconds s")
+}
+
+/** Numbered section label: a mono index, then the [GroupLabel] style title. */
+@Composable
+private fun SectionLabel(index: Int, title: String) {
+    Row(
+        Modifier.semantics(mergeDescendants = true) { heading() }.padding(start = 22.dp, top = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("$index", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Stateless settings screen: consent first, then models and voice, then the limits that apply. */
 @Composable
 fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollState = rememberScrollState()) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
-        ScreenHeader("Settings", "Models, connection and how the app behaves")
+        ScreenHeader("Settings", "Consent, models and limits")
 
-        GroupLabel("On-device models")
+        SectionLabel(1, "Consent & data")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Panel {
+                // Same setting as the Chat screen's Private pill.
+                ToggleRow(
+                    "Private mode", "Chat and read-aloud stay on this phone. The keyboard follows its own cloud rules.",
+                    ui.settings.privateMode, actions.onPrivate,
+                )
+            }
+            MemoryEntryCard(actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat)
+            Panel {
+                ToggleRow(
+                    "On-device tools", "Timers, links and notes. Each action asks first.",
+                    ui.settings.toolsEnabled, actions.onTools,
+                )
+                Spacer(Modifier.height(10.dp))
+                ToggleRow(
+                    "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
+                    ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
+                )
+            }
+        }
+
+        SectionLabel(2, "Models & voice")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ui.gguf != null) {
                 ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
@@ -411,27 +462,18 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
 
-        GroupLabel("Prompt & Agents Alignment")
-        Column(Modifier.padding(horizontal = 16.dp)) { PromptAlignmentCard(ui, actions) }
-
-        GroupLabel("Memory")
+        SectionLabel(3, "Limits")
         Column(Modifier.padding(horizontal = 16.dp)) {
-            MemoryEntryCard(actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat)
+            Panel {
+                settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
+                    Readout(label, value)
+                }
+            }
         }
 
-        GroupLabel("Behavior")
+        GroupLabel("Appearance & device")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Panel {
-                ToggleRow(
-                    "On-device tools", "Timers, links and notes. Each action asks first.",
-                    ui.settings.toolsEnabled, actions.onTools,
-                )
-                Spacer(Modifier.height(10.dp))
-                ToggleRow(
-                    "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
-                    ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
-                )
-            }
+            PromptAlignmentCard(ui, actions)
             Panel {
                 Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(10.dp))
@@ -479,7 +521,7 @@ private fun MemoryEntryCard(onOpen: () -> Unit, inChat: Boolean, onInChat: (Bool
         ) {
             Column(Modifier.weight(1f)) {
                 Text("Memory", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                Text(MemoryKeptCopy, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Text("$MemoryKeptCopy Back up, restore and purge in Memory.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
             Spacer(Modifier.width(12.dp))
             Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
