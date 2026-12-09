@@ -152,6 +152,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.litertlm.android)
+    // Spike only (issue #125): debug builds, so release is untouched.
+    debugImplementation(libs.mediapipe.tasks.audio)
     implementation(libs.mlkit.genai.prompt)
 
     testImplementation(libs.junit)

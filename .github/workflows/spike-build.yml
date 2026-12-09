@@ -1,0 +1,37 @@
+name: spike-build
+
+# Throwaway spike branch only (issue #125): builds the debug APK on branch pushes and prints the
+# native-library facts the spike needs. Not part of main.
+on:
+  push:
+    branches: ["claude/neural-voice-spike-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Resolve the new dependency
+        run: ./gradlew --no-daemon -q :app:dependencies --configuration debugRuntimeClasspath | grep -i -E "mediapipe|litert" || true
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Native libraries in the APK
+        run: |
+          apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          ls -l "$apk"
+          unzip -l "$apk" 'lib/*' | sort -k4
+          echo "duplicate names across ABIs or paths:"
+          unzip -Z1 "$apk" 'lib/*' | sed 's#.*/##' | sort | uniq -d
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spike-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
