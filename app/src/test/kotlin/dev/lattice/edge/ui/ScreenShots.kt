@@ -26,13 +26,13 @@ import dev.lattice.edge.tts.ChatterboxStatus
 import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.SpeechPhase
 import dev.lattice.edge.tts.TtsProvider
-import dev.lattice.edge.ui.theme.LatticeTheme
+import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 
-/** Screenshots of every screen, Obsidian (dark) and Plaza (light), at 412x915 dp (rendered at 3x). */
+/** Screenshots of every screen, Instrument dark and Instrument light, at 412x915 dp (rendered at 3x). */
 class ScreenShots {
     @get:Rule
     val paparazzi = Paparazzi(
@@ -41,8 +41,8 @@ class ScreenShots {
     )
 
     private fun both(name: String, content: @Composable () -> Unit) {
-        for ((suffix, mode) in listOf("dark" to ThemeMode.OBSIDIAN, "light" to ThemeMode.PLAZA)) {
-            paparazzi.snapshot("${name}_$suffix") { LatticeTheme(mode) { content() } }
+        for ((suffix, mode) in listOf("dark" to ThemeMode.INSTRUMENT_DARK, "light" to ThemeMode.INSTRUMENT_LIGHT)) {
+            paparazzi.snapshot("${name}_$suffix") { LatticeEdgeTheme(mode) { content() } }
         }
     }
 
