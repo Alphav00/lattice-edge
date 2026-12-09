@@ -54,8 +54,8 @@ import dev.lattice.edge.ui.theme.CodeStyle
 // Memory Store building blocks (issue #124 item 4). Colours come from MaterialTheme roles only;
 // every status is a shape plus a word, never colour alone. Minimum text is 12sp, minimum target 48dp.
 
-/** Copy shipped instead of the boards' "Chat, the keyboard and Val read from it" (no reader is wired yet). */
-const val MemoryKeptCopy = "Kept on this phone. Lattice will use these in a later update."
+/** Chat, notification replies and Val read memories (Settings > "Use memories in chat"); the keyboard does not yet. */
+const val MemoryKeptCopy = "Stored on this phone. With \"Use memories in chat\" on, chats use them, Open WebUI too unless tagged local-only."
 
 /** Above this font scale, meta rows put their status on its own line (re-review N3). */
 const val MemoryWrapFontScale = 1.3f

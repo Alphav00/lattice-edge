@@ -1,6 +1,8 @@
 package dev.lattice.edge.router
 
 import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.memory.MemoryContextBlock
+import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -27,9 +29,10 @@ class RouterTest {
     ) : ChatEngine {
         var calls = 0
         var lastTools: List<ToolSpec> = emptyList()
+        var lastHistory: List<ChatMsg> = emptyList()
         override suspend fun available() = up
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
-            calls++; lastTools = tools
+            calls++; lastTools = tools; lastHistory = history
             script.forEach { emit(it) }
         }
     }
@@ -248,5 +251,90 @@ class RouterTest {
         val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
         assertTrue(fb.reason, fb.reason.contains("no reply within"))
         assertEquals(1, gemma.calls)
+    }
+
+    // ---- Memory Store context: the Router attaches the block for each engine it streams to ----
+
+    private val memory = MemoryContextBlocks(
+        nano = MemoryContextBlock("NANO-MEM name=Chi pin=SECRET", 2, 0),
+        local = MemoryContextBlock("LOCAL-MEM name=Chi pin=SECRET", 2, 0),
+        cloud = MemoryContextBlock("CLOUD-MEM name=Chi", 1, 0),
+    )
+
+    private fun memoryText(e: FakeEngine): String? = e.lastHistory.singleOrNull { it.memory }?.content
+
+    private fun sawSecret(e: FakeEngine) = e.lastHistory.any { "SECRET" in it.content }
+
+    @Test fun on_device_engines_get_their_local_block_after_the_system_messages() = runTest {
+        val nano = FakeEngine(EngineId.NANO)
+        val history = listOf(ChatMsg(Role.SYSTEM, "Chi's prompt"), ChatMsg(Role.USER, "what's my name?"))
+        router(nano = nano).run(RouteRequest(history, memory = memory)).toList()
+        assertEquals("NANO-MEM name=Chi pin=SECRET", memoryText(nano))
+        assertEquals(listOf("Chi's prompt", "NANO-MEM name=Chi pin=SECRET", "what's my name?"), nano.lastHistory.map { it.content })
+        assertEquals(Role.SYSTEM, nano.lastHistory[1].role)
+
+        val gemma = FakeEngine(EngineId.GEMMA)
+        router(nano = FakeEngine(EngineId.NANO, up = false), gemma = gemma).run(RouteRequest(user("hi"), memory = memory)).toList()
+        assertEquals("LOCAL-MEM name=Chi pin=SECRET", memoryText(gemma))
+    }
+
+    @Test fun owui_gets_the_cloud_block_never_a_local_only_record() = runTest {
+        val owui = FakeEngine(EngineId.OWUI)
+        val req = RouteRequest(user("hi"), mode = RouteMode.REMOTE, memory = memory)
+        router(owui = owui).run(req).toList()
+        assertEquals(1, owui.calls)
+        assertEquals("CLOUD-MEM name=Chi", memoryText(owui))
+        assertFalse(sawSecret(owui))
+        // The shared history itself is untouched.
+        assertEquals(user("hi"), req.history)
+    }
+
+    @Test fun fallback_from_gemma_to_owui_switches_to_the_cloud_block() = runTest {
+        val gemma = FakeEngine(EngineId.GEMMA, script = listOf(ChatEvent.Error("boom")))
+        val owui = FakeEngine(EngineId.OWUI)
+        val events = router(nano = FakeEngine(EngineId.NANO, up = false), gemma = gemma, owui = owui)
+            .run(RouteRequest(user("hi"), memory = memory)).toList()
+        assertEquals(EngineId.OWUI, events.filterIsInstance<RouterEvent.FellBack>().single().to)
+        assertEquals("LOCAL-MEM name=Chi pin=SECRET", memoryText(gemma))
+        assertEquals("CLOUD-MEM name=Chi", memoryText(owui))
+        assertFalse(sawSecret(owui))
+    }
+
+    @Test fun pinned_owui_gets_the_cloud_block() = runTest {
+        val owui = FakeEngine(EngineId.OWUI)
+        val nano = FakeEngine(EngineId.NANO)
+        router(nano = nano, owui = owui)
+            .run(RouteRequest(user("hi"), fallback = FallbackPolicy(pin = EngineId.OWUI), memory = memory)).toList()
+        assertEquals(1, owui.calls)
+        assertEquals(0, nano.calls)
+        assertEquals("CLOUD-MEM name=Chi", memoryText(owui))
+        assertFalse(sawSecret(owui))
+    }
+
+    @Test fun empty_cloud_block_attaches_nothing_to_owui() = runTest {
+        val owui = FakeEngine(EngineId.OWUI)
+        val onlyLocal = memory.copy(cloud = MemoryContextBlock.EMPTY)
+        router(owui = owui).run(RouteRequest(user("hi"), mode = RouteMode.REMOTE, memory = onlyLocal)).toList()
+        assertEquals(user("hi"), owui.lastHistory)
+    }
+
+    @Test fun local_block_never_changes_the_owui_route_decision() = runTest {
+        // ~2,751 tokens of history: under localTokenLimit (3,000); the 2,400-char block (~600) would push it over.
+        val history = user("x".repeat(11_000))
+        val big = memory.copy(local = MemoryContextBlock("m".repeat(2_400), 30, 0))
+        val r = router()
+        val without = r.decide(RouteRequest(history))
+        val withMem = r.decide(RouteRequest(history, memory = big))
+        assertTrue(withMem.reason, withMem.reason.startsWith("short plain chat"))
+        assertEquals(without.order, withMem.order)
+        assertEquals(EngineId.OWUI, withMem.order.last())
+    }
+
+    @Test fun local_block_counts_toward_the_nano_limit() = runTest {
+        // ~1,001 tokens: Nano without memory; +600 for the block goes past nanoTokenLimit (1,200), so Gemma leads.
+        val history = user("x".repeat(4_000))
+        val big = memory.copy(local = MemoryContextBlock("m".repeat(2_400), 30, 0))
+        assertEquals(EngineId.NANO, router().decide(RouteRequest(history)).order.first())
+        assertEquals(EngineId.GEMMA, router().decide(RouteRequest(history, memory = big)).order.first())
     }
 }

@@ -171,6 +171,8 @@ class SettingsActions(
     val onClearChatterboxKey: () -> Unit = {},
     /** Opens the full-screen Memory Store (issue #124 item 4). */
     val onOpenMemory: () -> Unit = {},
+    /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
+    val onMemoryInChat: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -323,6 +325,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                 }
             },
             onOpenMemory = onOpenMemory,
+            onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
@@ -393,7 +396,9 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
         Column(Modifier.padding(horizontal = 16.dp)) { PromptAlignmentCard(ui, actions) }
 
         GroupLabel("Memory")
-        Column(Modifier.padding(horizontal = 16.dp)) { MemoryEntryCard(actions.onOpenMemory) }
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            MemoryEntryCard(actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat)
+        }
 
         GroupLabel("Behavior")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -443,7 +448,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
 /** The "Memory" row: opens the Memory Store full screen, with no fifth dock tab. */
 @Composable
-private fun MemoryEntryCard(onOpen: () -> Unit) {
+private fun MemoryEntryCard(onOpen: () -> Unit, inChat: Boolean, onInChat: (Boolean) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Panel {
         Row(
@@ -460,6 +465,12 @@ private fun MemoryEntryCard(onOpen: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
+        Spacer(Modifier.height(10.dp))
+        ToggleRow(
+            "Use memories in chat",
+            "Memories in user and user.* go with each chat turn. Ones tagged local-only stay on this phone; no-ai keeps one out.",
+            inChat, onInChat,
+        )
     }
 }
 
