@@ -10,7 +10,7 @@ import dev.lattice.edge.model.Role
  * The chat app sends no SYSTEM messages and keeps the default. LocalPromptTest pins that both
  * engines build their prompt here.
  *
- * A memory block ([ChatMsg.memory], attached by the Router) never replaces anything: it goes after
+ * A memory or screen block ([ChatMsg.isContextBlock], attached by the Router) never replaces anything: it goes after
  * the system text, which is the SYSTEM messages or, when there are none, [default].
  *
  * The on-device engines pass the identity line from Settings as [default]; a blank one means no
@@ -21,9 +21,9 @@ object LocalPrompt {
     const val DEFAULT_IDENTITY = "You are Lattice Edge, Chi's concise personal assistant."
 
     fun system(history: List<ChatMsg>, default: String): String {
-        val base = history.filter { it.role == Role.SYSTEM && !it.memory && it.content.isNotBlank() }
+        val base = history.filter { it.role == Role.SYSTEM && !it.isContextBlock && it.content.isNotBlank() }
             .joinToString("\n\n") { it.content }.ifBlank { default.trim() }
-        val memory = history.filter { it.role == Role.SYSTEM && it.memory && it.content.isNotBlank() }
+        val memory = history.filter { it.role == Role.SYSTEM && it.isContextBlock && it.content.isNotBlank() }
             .joinToString("\n\n") { it.content }
         return when {
             memory.isEmpty() -> base
@@ -49,7 +49,7 @@ object LocalPrompt {
      * Open WebUI passes an empty [default], so it never receives the on-device identity line.
      */
     fun mergeSystem(history: List<ChatMsg>, default: String): List<ChatMsg> {
-        if (history.none { it.role == Role.SYSTEM && it.memory }) return history
+        if (history.none { it.role == Role.SYSTEM && it.isContextBlock }) return history
         val sys = system(history, default)
         val turns = history.filter { it.role != Role.SYSTEM }
         return if (sys.isEmpty()) turns else listOf(ChatMsg(Role.SYSTEM, sys)) + turns

@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pathofphi.com/schemas/lattice-edge-avatar-atlas.v2.schema.json",
+  "title": "LatticeEdgeAvatarAtlasV2",
+  "description": "Version 2 of the avatar layout file. Everything in avatar-atlas@1 still applies, so a version 1 file only needs its schema value changed to load as version 2. New optional fields: per pose durationsMs, loopMode, easing, substeps and crossfadeMs; top level crossfadeMs and source. A file that says @1 and uses any of them is refused. Pixel-art sheets should keep substeps at 0: blending two sprite cells ghosts the frames. Read by core/src/main/kotlin/dev/lattice/edge/avatar/AtlasLayout.kt, which also checks what this schema cannot express: width x height at most 8,388,608 pixels, cell no larger than the image, portrait inside one cell, durationsMs the same length as frames, and every frame inside the sheet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "name",
+    "image",
+    "cell",
+    "portrait",
+    "poses"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema": {
+      "const": "lattice-edge/avatar-atlas@2"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "pattern": "\\S"
+    },
+    "image": {
+      "description": "Exact pixel size of the sheet this layout is for. Width x height at most 4096 x 2048 pixels in total.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8192
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8192
+        }
+      }
+    },
+    "cell": {
+      "description": "Size of one frame.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 8
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 8
+        }
+      }
+    },
+    "origin": {
+      "description": "Top-left of cell [0, 0]. Default 0, 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "gutter": {
+      "description": "Pixels between neighbouring cells, such as divider lines. Default 0, 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "portrait": {
+      "description": "Square crop, in cell coordinates, shown in the round bubble. Must fit inside one cell.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "size"
+      ],
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 8
+        }
+      }
+    },
+    "poses": {
+      "description": "Frames per pose, in play order. idle is required; a pose left out plays the idle frames. Cells may be shared between poses.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idle"
+      ],
+      "properties": {
+        "idle": {
+          "$ref": "#/$defs/pose"
+        },
+        "talk": {
+          "$ref": "#/$defs/pose"
+        },
+        "wave": {
+          "$ref": "#/$defs/pose"
+        },
+        "tuning": {
+          "$ref": "#/$defs/pose"
+        },
+        "approved": {
+          "$ref": "#/$defs/pose"
+        },
+        "error": {
+          "$ref": "#/$defs/pose"
+        },
+        "standby": {
+          "$ref": "#/$defs/pose"
+        },
+        "generating": {
+          "$ref": "#/$defs/pose"
+        }
+      }
+    },
+    "crossfadeMs": {
+      "description": "Default fade-out of the previous pose, in ms, when a pose starts. 0 is a hard cut (default).",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 400
+    },
+    "source": {
+      "description": "Optional provenance of the sheet. Never a prompt, a model credential or a link with a token.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "generator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Tool or person that made the sheet, plain text."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$",
+          "description": "SHA-256 of the sheet file."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "pose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frames"
+      ],
+      "properties": {
+        "frames": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "description": "[column, row] of one cell.",
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "fps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "description": "Default: the pose's built-in speed. Ignored when durationsMs is given."
+        },
+        "durationsMs": {
+          "type": "array",
+          "description": "How long each frame shows, in ms. Same length as frames; overrides fps.",
+          "items": {
+            "type": "integer",
+            "minimum": 16,
+            "maximum": 2000
+          }
+        },
+        "loopMode": {
+          "enum": [
+            "loop",
+            "pingPong",
+            "once"
+          ],
+          "description": "loop repeats (default), pingPong plays forward then back, once holds the last frame."
+        },
+        "easing": {
+          "enum": [
+            "linear",
+            "standard",
+            "decelerate"
+          ],
+          "description": "Curve of the cycle phase. Frame timing itself stays linear."
+        },
+        "substeps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "Blend steps between two frames. 0 (default) keeps frames crisp."
+        },
+        "crossfadeMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 400,
+          "description": "Overrides the top-level crossfadeMs for this pose."
+        }
+      }
+    }
+  }
+}

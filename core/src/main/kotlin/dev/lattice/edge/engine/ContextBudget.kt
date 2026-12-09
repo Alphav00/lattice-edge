@@ -7,7 +7,8 @@ import kotlin.math.ceil
 /**
  * Fits a chat history into an on-device engine's context window (#143).
  *
- * Always kept whole: every SYSTEM message (system header, AGENTS.md, a quick-macro instruction, the
+ * The screen block (#123) is the first thing trimmed (head kept; dropped whole if it cannot fit).
+ * Otherwise always kept whole: every SYSTEM message (system header, AGENTS.md, a quick-macro instruction, the
  * memory block) and the last USER message. If those alone are too big, the first plain SYSTEM message
  * is cut from its end until the last USER message has up to half the budget; then, if still over, the
  * last USER message keeps its tail (never less than [MIN_USER_TOKENS]); then the SYSTEM message is cut
@@ -100,7 +101,27 @@ object ContextBudget {
 
         // Pinned messages cut so far (each counts once in trimmedTurns).
         val cut = HashSet<Int>()
-        val sysIdx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && !out[it].memory }
+        val sysIdx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && !out[it].isContextBlock }
+
+        // The screen block (#123) is trimmed before anything else: its head stays (the title is on top),
+        // and it goes entirely when even that does not fit. Memory and the system header stay whole until then.
+        val screenIdx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && out[it].screen }
+        if (screenIdx != null && pinnedCost > budget) {
+            val m = out[screenIdx]
+            val est = estimate(m.content)
+            val over = pinnedCost - budget
+            val head = headWithin(m.content, (est - over).coerceAtLeast(0))
+            if (head.isEmpty()) {
+                // Gone: counted as a dropped message, not a cut one.
+                pinned[screenIdx] = false
+                pinnedCost -= estimate(m, perMessageOverhead)
+            } else if (head.length < m.content.length) {
+                cut += screenIdx
+                trimmedChars += m.content.length - head.length
+                out[screenIdx] = m.copy(content = head)
+                pinnedCost += estimate(head) - est
+            }
+        }
 
         // Cuts the first plain SYSTEM message from its end until the pinned cost is within budget + [allowance].
         fun cutSystem(allowance: Int) {

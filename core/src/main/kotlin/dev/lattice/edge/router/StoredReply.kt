@@ -30,7 +30,10 @@ data class StoredReply(val text: String, val note: String?) {
  * Folds a reply's router events into its text and error. On a fallback the earlier engine's
  * text is dropped, so only the engine that answers counts.
  */
-class ReplyTracker {
+class ReplyTracker(
+    /** True on a screen turn (#123): an engine's error text may echo the prompt, so it is replaced by a fixed line. */
+    private val hideErrorText: Boolean = false,
+) {
     var text: String = ""
         private set
     private var error: String? = null
@@ -43,7 +46,7 @@ class ReplyTracker {
             is RouterEvent.ContextTrimmed -> Unit
             is RouterEvent.Event -> when (val e = ev.event) {
                 is ChatEvent.Token -> text += e.text
-                is ChatEvent.Error -> error = e.message
+                is ChatEvent.Error -> error = if (hideErrorText) HIDDEN_ERROR else e.message
                 ChatEvent.Done -> done = true
                 else -> Unit
             }
@@ -56,12 +59,16 @@ class ReplyTracker {
      * short just like an error.
      */
     fun finish(thrown: String? = null, cancelled: Boolean = false): StoredReply {
-        val err = error ?: thrown
+        val err = error ?: thrown?.let { if (hideErrorText) HIDDEN_ERROR else it }
         return when {
             cancelled && !done -> StoredReply(text, if (text.isBlank()) "[error] Cancelled" else "[stopped]")
             err != null -> StoredReply(text, "[error] $err")
             text.isBlank() -> StoredReply(text, "[error] no reply")
             else -> StoredReply(text, null)
         }
+    }
+
+    companion object {
+        const val HIDDEN_ERROR = "engine error (details hidden on a screen turn)"
     }
 }

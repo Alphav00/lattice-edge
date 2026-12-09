@@ -68,6 +68,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private val pm = ctx.getSystemService(PowerManager::class.java)
     private val atlasStore = AvatarAtlasStore(ctx)
     private val mood = AvatarMood(System.currentTimeMillis())
+    /** Reads the visible text of the app behind the panel at each ask, when the user turned that on (#123). */
+    private val screenContext = ScreenContextSession(ctx, scope)
 
     private var bubbleView: BubbleFrame? = null
     private var bubbleOwner: OverlayLifecycleOwner? = null
@@ -201,6 +203,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 OverlayGuard.hideReason(call, pwd, full)
             }.collect { reason -> setHidden(reason != null) }
         }
+        screenContext.start()
         // The panel's Speak/Stop pill follows the shared speech state (#112).
         speechJob = scope.launch {
             ctx.graph.speech.state.collect { s ->
@@ -217,6 +220,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         closePanel()
         clockJob?.cancel(); clockJob = null
         guardJob?.cancel(); guardJob = null
+        screenContext.stop()
         speechJob?.cancel(); speechJob = null
         if (bubbleView != null) runCatching { ctx.unregisterReceiver(powerReceiver) }
         bubbleView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
@@ -387,7 +391,9 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         signal(AvatarSignal.Busy)
         askJob = scope.launch {
             try {
-                val reply = ctx.graph.chat.send(text, systemExtra = instruction)
+                val screen = screenContext.prepare()
+                if (screen.status != null) panel = panel.copy(status = screen.status)
+                val reply = ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)
                 // Keep the question and macro on failure so it can be retried without retyping;
                 // on success clear both, so the next ask is not silently gated with the old macro.
                 panel = panel.copy(

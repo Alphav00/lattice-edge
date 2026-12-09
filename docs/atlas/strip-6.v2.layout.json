@@ -1,0 +1,21 @@
+{
+  "$schema": "./avatar-atlas.v2.schema.json",
+  "schema": "lattice-edge/avatar-atlas@2",
+  "name": "Six-frame strip, timed",
+  "image": { "width": 4096, "height": 1024 },
+  "cell": { "width": 676, "height": 1024 },
+  "origin": { "x": 2, "y": 0 },
+  "gutter": { "x": 7, "y": 0 },
+  "portrait": { "x": 78, "y": 100, "size": 520 },
+  "crossfadeMs": 120,
+  "source": { "generator": "hand-drawn strip" },
+  "poses": {
+    "idle": { "frames": [[0, 0], [3, 0], [5, 0]], "durationsMs": [900, 160, 160], "easing": "standard" },
+    "talk": { "frames": [[2, 0], [0, 0]], "durationsMs": [140, 140], "loopMode": "pingPong" },
+    "wave": { "frames": [[3, 0], [2, 0]], "fps": 3, "loopMode": "pingPong" },
+    "approved": { "frames": [[2, 0], [5, 0]], "durationsMs": [200, 600], "loopMode": "once", "easing": "decelerate", "crossfadeMs": 0 },
+    "error": { "frames": [[4, 0]] },
+    "standby": { "frames": [[1, 0]] },
+    "generating": { "frames": [[0, 0], [2, 0], [3, 0]], "fps": 4 }
+  }
+}

@@ -21,7 +21,20 @@ data class ChatMsg(
      * stored). Engines put it after the system text, never instead of it (see LocalPrompt.system).
      */
     val memory: Boolean = false,
-)
+    /**
+     * A SYSTEM message carrying the visible screen text (#123), added by the Router for one engine only
+     * (never stored). Placed and kept like [memory]; the context budget trims it before anything else.
+     */
+    val screen: Boolean = false,
+    /**
+     * A stored row that came from, or was answered with, on-device screen text (#123). The Router drops it
+     * from the history it sends to Open WebUI, so screen-derived content never reaches the cloud later.
+     */
+    val localOnly: Boolean = false,
+) {
+    /** True for a turn-only context block ([memory] or [screen]) that sits after the system text. */
+    val isContextBlock: Boolean get() = memory || screen
+}
 
 /** Streaming output of an engine. */
 sealed interface ChatEvent {
