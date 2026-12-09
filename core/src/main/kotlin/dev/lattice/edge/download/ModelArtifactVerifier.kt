@@ -136,7 +136,7 @@ object ModelArtifactVerifier {
             return VerifyOutcome.Failed(
                 actualSha256 = normActual,
                 actualSize = actualSize,
-                reason = "SHA-256 mismatch: expected $normExpected, got $normActual",
+                reason = "SHA-256 mismatch (expected $normExpected, actual $normActual)",
             )
         }
         return VerifyOutcome.Verified(
