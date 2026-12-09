@@ -68,6 +68,36 @@ class RouterLocalModeTest {
         assertTrue(err.message, err.message.startsWith("No engine available ("))
     }
 
+    @Test fun local_mode_with_local_engines_failing_mid_stream_never_calls_owui() = runTest {
+        val owui = Fake(EngineId.OWUI)
+        val nano = object : ChatEngine {
+            override val id = EngineId.NANO
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+                emit(ChatEvent.Token("par"))
+                emit(ChatEvent.Error("nano crashed mid-stream"))
+            }
+        }
+        val gemma = object : ChatEngine {
+            override val id = EngineId.GEMMA
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+                emit(ChatEvent.Error("gemma failed"))
+            }
+        }
+        val router = Router(
+            engines = listOf(nano, gemma, owui).associateBy { it.id },
+            network = { true },
+            tools = emptyList(),
+        )
+        val events = router.run(RouteRequest(q, mode = RouteMode.LOCAL)).toList()
+        assertEquals(0, owui.calls)
+        assertTrue(events.filterIsInstance<RouterEvent.Started>().none { it.engine == EngineId.OWUI })
+        assertTrue(events.filterIsInstance<RouterEvent.FellBack>().none { it.to == EngineId.OWUI })
+        val err = (events.last() as RouterEvent.Event).event as ChatEvent.Error
+        assertTrue(err.message, err.message.contains("gemma failed"))
+    }
+
     @Test fun auto_with_no_local_engine_still_uses_owui() = runTest {
         val rig = Rig()
         val d = rig.router.decide(RouteRequest(q))

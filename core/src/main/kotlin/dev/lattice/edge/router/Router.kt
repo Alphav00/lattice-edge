@@ -112,6 +112,7 @@ sealed interface RouterEvent {
  *  3. Auto: offline or OWUI health check fails -> on-device.
  *  4. Auto: long context (> localTokenLimit) or a cloud model picked -> OWUI, on-device as fallback.
  *  5. Auto otherwise -> on-device first, OWUI as last fallback when online.
+ *  6. Nothing on-device ready -> OWUI, except in Mode Local or with a local model picked.
  * Within on-device: Gemma when tools are needed or Nano is unavailable; Nano for short plain chat; GGUF as configured local runtime.
  * If an engine fails (before or mid-stream), the next engine in the order answers and the
  * reply is marked with the engine that actually answered.
@@ -158,6 +159,7 @@ class Router(
         val imageTurn = ImageInput.isImageTurn(req.history)
         val blocked = if (imageTurn) imageGate(req) as? ImageGate.Blocked else null
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
+        val localOverride = req.mode == RouteMode.LOCAL || preferredLocal != null
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
         // otherwise the request follows the normal on-device order.
         val gemmaForTools = needsTools && gemmaSupportsTools()
@@ -173,7 +175,7 @@ class Router(
             imageTurn -> RouteDecision(local.filter { it == EngineId.GEMMA }, "image: on-device only", needsTools)
             req.private -> localOnly("private: on-device only")
             screenLocalOnly -> localOnly("screen context: on-device only")
-            req.mode == RouteMode.LOCAL || preferredLocal != null -> localOnly("user override: Local")
+            localOverride -> localOnly("user override: Local")
             req.mode == RouteMode.REMOTE ->
                 if (!online) localOnly("Remote picked but offline")
                 else if (!owuiHealthy()) localOnly("Remote picked but OWUI health check failed")
@@ -193,9 +195,9 @@ class Router(
                 needsTools,
             )
         }
-        // Mode Local or a picked local model never goes to Open WebUI: with nothing on-device ready the
-        // order stays empty and [run] reports that no engine is available, as for Private.
-        val localOverride = req.mode == RouteMode.LOCAL || preferredLocal != null
+        // The no-engine step below never sends Mode Local or a picked local model to Open WebUI: with nothing
+        // on-device ready the order stays empty and [run] reports that no engine is available, as for Private.
+        // An explicit Open WebUI pin is handled separately, by [applyFallback].
         val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && !imageTurn && !localOverride && online && owuiHealthy()) {
             RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
         } else decision
