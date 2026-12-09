@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.ui.components.rememberReducedMotion
+import dev.lattice.edge.ui.memory.MemoryStoreScreen
 import dev.lattice.edge.ui.theme.SpringBounce
 import dev.lattice.edge.ui.theme.bevel
 import dev.lattice.edge.ui.theme.pressFeedback
@@ -66,29 +67,42 @@ fun AppRoot(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
+    // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings. No fifth dock tab.
+    var memoryOpen by rememberSaveable { mutableStateOf(false) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(editPromptId, editMacroId) { if (editPromptId != null || editMacroId != null) tab = 1 }
+    LaunchedEffect(editPromptId, editMacroId) {
+        if (editPromptId != null || editMacroId != null) {
+            tab = 1
+            memoryOpen = false
+        }
+    }
 
-    AppFrame(tab, { tab = it }) {
-        when (tab) {
-            0 -> ChatScreen(
-                graph = graph,
-                prefillInput = prefillPrompt,
-                onConsumedPrefill = { prefillPrompt = null },
-            )
-            1 -> PromptLibraryScreen(
-                graph = graph,
-                onUsePrompt = { prompt ->
-                    prefillPrompt = prompt.body
-                    tab = 0
-                },
-                editPromptId = editPromptId,
-                editMacroId = editMacroId,
-                onConsumeEditRequest = onConsumeEditRequest,
-            )
-            2 -> SettingsScreen(graph)
-            else -> StatusScreen(graph, onOpenSettings = { tab = 2 })
+    if (memoryOpen) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            MemoryStoreScreen(graph.memoryStore, onClose = { memoryOpen = false })
+        }
+    } else {
+        AppFrame(tab, { tab = it }) {
+            when (tab) {
+                0 -> ChatScreen(
+                    graph = graph,
+                    prefillInput = prefillPrompt,
+                    onConsumedPrefill = { prefillPrompt = null },
+                )
+                1 -> PromptLibraryScreen(
+                    graph = graph,
+                    onUsePrompt = { prompt ->
+                        prefillPrompt = prompt.body
+                        tab = 0
+                    },
+                    editPromptId = editPromptId,
+                    editMacroId = editMacroId,
+                    onConsumeEditRequest = onConsumeEditRequest,
+                )
+                2 -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true })
+                else -> StatusScreen(graph, onOpenSettings = { tab = 2 })
+            }
         }
     }
 
