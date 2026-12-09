@@ -91,7 +91,7 @@ fun MacroButton(
             .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Decorative: the tile's merged semantics already carry MacroOrder.describe(...).
+        // Decorative: the tile's merged semantics already carry MacroOrder.describe.
         Icon(
             macro.glyph,
             contentDescription = null,
