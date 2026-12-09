@@ -182,6 +182,14 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun get(id: Long): NoteEntity?
 
+    /** Text of every live private note, for the Open WebUI masking set (ChatMemory). */
+    @Query("SELECT text FROM notes WHERE deletedAt IS NULL AND `private` = 1")
+    suspend fun livePrivateTexts(): List<String>
+
+    /** How many live notes of [source] hold [text] for message [messageId] (the Pin de-dup). */
+    @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NULL AND source = :source AND sourceMessageId = :messageId AND text = :text")
+    suspend fun countLive(source: String, messageId: Long, text: String): Int
+
     /** Chi's edit of a live note. Returns the rows changed (0 when it is gone or deleted). */
     @Query("UPDATE notes SET text = :text, `private` = :isPrivate, updatedAt = :at WHERE id = :id AND deletedAt IS NULL")
     suspend fun edit(id: Long, text: String, isPrivate: Boolean, at: Long): Int

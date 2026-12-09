@@ -98,6 +98,34 @@ class ScratchPadTest {
         assertTrue(db.noteDao().get(privateId)!!.isPrivate)
     }
 
+    @Test fun pin_skips_a_live_duplicate_of_the_same_reply() = runBlocking<Unit> {
+        val first = pad.pin(messageId = 42, replyText = "the reply")!!
+        // Pin removed and added again, or chosen again in the meaning sheet: no second note.
+        assertNull(pad.pin(messageId = 42, replyText = "the reply"))
+        assertEquals(listOf(first), pad.observeLive().first().map { it.id })
+        // Another reply, or other text for the same reply, is a new note.
+        assertNotNull(pad.pin(messageId = 43, replyText = "the reply"))
+        assertNotNull(pad.pin(messageId = 42, replyText = "the reply, edited"))
+        // A note Chi typed with the same text does not block a pin.
+        pad.add("another reply", isPrivate = false)
+        assertNotNull(pad.pin(messageId = 44, replyText = "another reply"))
+        // Once the pin is deleted, pinning again makes a new live note.
+        assertTrue(pad.delete(first))
+        val again = pad.pin(messageId = 42, replyText = "the reply")
+        assertNotNull(again)
+        assertTrue(again != first)
+        assertEquals(1, pad.observeLive().first().count { it.sourceMessageId == 42L && it.text == "the reply" })
+    }
+
+    @Test fun live_private_texts_hold_only_live_private_notes() = runBlocking<Unit> {
+        val dao = db.noteDao()
+        dao.insert(NoteEntity(text = "open", isPrivate = false))
+        dao.insert(NoteEntity(text = "hidden", isPrivate = true))
+        val gone = dao.insert(NoteEntity(text = "hidden and deleted", isPrivate = true))
+        assertTrue(pad.delete(gone))
+        assertEquals(listOf("hidden"), dao.livePrivateTexts())
+    }
+
     @Test fun recall_skips_tombstones_and_leaves_private_notes_out_on_a_cloud_route() = runBlocking<Unit> {
         val dao = db.noteDao()
         dao.insert(NoteEntity(text = "milk public", createdAt = 1))

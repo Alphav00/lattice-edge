@@ -61,11 +61,16 @@ class ScratchPad(
     /**
      * Pin effect: stores [replyText] exactly as given (the reply as it was when Chi tapped), source
      * [NoteSource.PIN], with [messageId]. Private when Private mode is on. Returns the note id, or
-     * null when the reply is blank.
+     * null when the reply is blank or a live pin of this reply with the same text already exists
+     * (Pin removed and added again, or chosen again in the meaning sheet).
      */
     suspend fun pin(messageId: Long, replyText: String): Long? {
         if (replyText.isBlank()) {
             debugLog?.add("scratch", detail = "pin skipped: empty reply")
+            return null
+        }
+        if (dao.countLive(NoteSource.PIN, messageId, replyText) > 0) {
+            debugLog?.add("scratch", detail = "pin skipped: already pinned")
             return null
         }
         val id = dao.insert(

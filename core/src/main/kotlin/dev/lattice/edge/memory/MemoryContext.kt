@@ -69,6 +69,10 @@ data class MemoryContextBlocks(
         EngineId.OWUI -> cloud
     }
 
+    /** These blocks with [values] added to [localOnlyValues] (private scratch pad notes, see [MemoryContext.privateNoteValues]). */
+    fun withMasked(values: Set<String>): MemoryContextBlocks =
+        if (values.isEmpty()) this else copy(localOnlyValues = localOnlyValues + values)
+
     /** [text] with every [localOnlyValues] entry (any case) replaced by [MemoryContext.REDACTED]; longest first. */
     fun redact(text: String): String {
         if (localOnlyValues.isEmpty()) return text
@@ -115,6 +119,11 @@ object MemoryContext {
      * ("good" inside "goodbye"). They only ever appear in the on-device memory block anyway.
      */
     const val LEXICON_REDACT_MIN_CHARS = 12
+    /**
+     * A private note's lines are masked one by one only from this length, so a quote that reflows the
+     * note still gets masked while a short line ("milk", "call mum") cannot corrupt ordinary words.
+     */
+    const val NOTE_LINE_REDACT_MIN_CHARS = 12
     const val REDACTED = "[local-only memory]"
     const val NANO_MAX_CHARS = 800
     const val LOCAL_MAX_CHARS = 2_400
@@ -208,6 +217,17 @@ object MemoryContext {
             lastReaction = last != null && listOf(nano, local, cloud).any { it.text.contains(last) },
         )
     }
+
+    /**
+     * The masking set for private scratch pad notes ([texts]: live notes only). Each whole note
+     * (trimmed, at least [REDACT_MIN_CHARS] long, the rule for local-only record values) and each of its
+     * lines of at least [NOTE_LINE_REDACT_MIN_CHARS]. The Router masks them in every message to Open
+     * WebUI, so an on-device reply that quoted a recalled private note does not carry it there.
+     */
+    fun privateNoteValues(texts: List<String>): Set<String> = texts.flatMap { t ->
+        listOf(t.trim()).filter { it.length >= REDACT_MIN_CHARS } +
+            t.lines().map { it.trim() }.filter { it.length >= NOTE_LINE_REDACT_MIN_CHARS }
+    }.toSet()
 
     /** In-chat wiki pages for the memory block: active, VERIFIED, not expired, not `no-ai`; pinned first, then newest. */
     fun wikiPick(records: List<MemoryRecord>, now: Instant): List<WikiPage> = records

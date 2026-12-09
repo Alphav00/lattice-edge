@@ -33,6 +33,9 @@ class AndroidToolRunnerContractTest {
         override fun observeLive(): Flow<List<NoteEntity>> = flowOf(saved.toList())
         override fun observeDeleted(): Flow<List<NoteEntity>> = flowOf(emptyList())
         override suspend fun get(id: Long): NoteEntity? = null
+        override suspend fun livePrivateTexts(): List<String> = saved.filter { it.isPrivate && it.deletedAt == null }.map { it.text }
+        override suspend fun countLive(source: String, messageId: Long, text: String): Int =
+            saved.count { it.deletedAt == null && it.source == source && it.sourceMessageId == messageId && it.text == text }
         override suspend fun edit(id: Long, text: String, isPrivate: Boolean, at: Long): Int = 0
         override suspend fun softDelete(id: Long, at: Long): Int = 0
         override suspend fun restore(id: Long): Int = 0

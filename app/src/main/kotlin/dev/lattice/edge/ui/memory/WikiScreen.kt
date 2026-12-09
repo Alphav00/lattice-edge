@@ -60,8 +60,11 @@ import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.theme.CodeStyle
 import kotlinx.coroutines.launch
 
-/** A new wiki page draft: from a missing `[[slug]]` link, or a scratch note promoted to the wiki. */
-data class WikiDraft(val slug: String = "", val title: String = "", val body: String = "")
+/**
+ * A new wiki page draft: from a missing `[[slug]]` link, or a scratch note promoted to the wiki.
+ * [localOnly] is the editor's default for "Keep on this phone" (on for a private note).
+ */
+data class WikiDraft(val slug: String = "", val title: String = "", val body: String = "", val localOnly: Boolean = false)
 
 /** "garden-plan" as "Garden plan", for a page created from a link. */
 internal fun titleFromSlug(slug: String): String =
@@ -83,24 +86,28 @@ private object WikiRoute {
  * chat renderer and lists the page's `[[slug]]` links: an existing target opens, a missing one offers
  * "Create page". The editor has title, body, "Use in chat" and "Keep on this phone"; a save the gates
  * refuse shows the gate's message. History opens the Memory record screen ([onOpenRecord]).
- * [draft], when set, opens a new page prefilled with it; [onDraftUsed] clears it.
+ * [draft], when set, opens a new page prefilled with it; [onDraftUsed] clears it. [openSlug], when
+ * set, opens that page over the list (Back from History); [onOpenSlugUsed] clears it.
  */
 @Composable
 fun WikiScreen(
     wiki: WikiPages,
     onBack: () -> Unit,
-    onOpenRecord: (recordId: String) -> Unit,
+    onOpenRecord: (recordId: String, slug: String) -> Unit,
     draft: WikiDraft? = null,
     onDraftUsed: () -> Unit = {},
+    openSlug: String? = null,
+    onOpenSlugUsed: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val pages by remember { wiki.observe() }.collectAsStateWithLifecycle(initialValue = null)
     val snackbar = remember { SnackbarHostState() }
     val stack = rememberSaveable(saver = listSaverOfStrings()) { mutableStateListOf(WikiRoute.LIST) }
-    // The new-page draft: kept across rotation as three strings.
+    // The new-page draft: kept across rotation as three strings and a flag.
     var draftSlug by rememberSaveable { mutableStateOf("") }
     var draftTitle by rememberSaveable { mutableStateOf("") }
     var draftBody by rememberSaveable { mutableStateOf("") }
+    var draftLocalOnly by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
@@ -108,8 +115,16 @@ fun WikiScreen(
         draftSlug = d.slug
         draftTitle = d.title
         draftBody = d.body
+        draftLocalOnly = d.localOnly
         error = null
         stack.add(WikiRoute.NEW)
+    }
+
+    LaunchedEffect(openSlug) {
+        if (openSlug != null) {
+            if (stack.last() != WikiRoute.page(openSlug)) stack.add(WikiRoute.page(openSlug))
+            onOpenSlugUsed()
+        }
     }
 
     LaunchedEffect(draft) {
@@ -154,7 +169,7 @@ fun WikiScreen(
                         error = null
                         stack.add(WikiRoute.edit(page.slug))
                     },
-                    onHistory = { onOpenRecord(page.record.recordId) },
+                    onHistory = { onOpenRecord(page.record.recordId, page.slug) },
                     onDelete = {
                         scope.launch {
                             when (val res = wiki.delete(page)) {
@@ -184,6 +199,7 @@ fun WikiScreen(
                     initialSlug = draftSlug,
                     initialTitle = draftTitle,
                     initialBody = draftBody,
+                    initialLocalOnly = draftLocalOnly,
                     error = error,
                     saving = saving,
                     onBack = back,
@@ -363,6 +379,7 @@ private fun WikiEditorContent(
     initialSlug: String,
     initialTitle: String,
     initialBody: String,
+    initialLocalOnly: Boolean,
     error: String?,
     saving: Boolean,
     onBack: () -> Unit,
@@ -376,7 +393,7 @@ private fun WikiEditorContent(
     var slugTouched by rememberSaveable(key) { mutableStateOf(page != null || initialSlug.isNotEmpty()) }
     var body by rememberSaveable(key) { mutableStateOf(page?.body ?: initialBody) }
     var inChat by rememberSaveable(key) { mutableStateOf(page?.inChat ?: false) }
-    var localOnly by rememberSaveable(key) { mutableStateOf(page?.localOnly ?: false) }
+    var localOnly by rememberSaveable(key) { mutableStateOf(page?.localOnly ?: initialLocalOnly) }
     Scaffold(
         containerColor = cs.surface,
         topBar = { MemoryTopBar(if (page == null) "New page" else "Edit ${page.title}", onBack) },

@@ -86,13 +86,25 @@ fun MemoryStoreScreen(
     // Memory > Scratch pad and Memory > Wiki, the same way. Promote to wiki opens the wiki editor prefilled.
     var section by rememberSaveable { mutableStateOf<String?>(null) }
     var wikiDraft by remember { mutableStateOf<WikiDraft?>(null) }
+    // History of a wiki page opens the record screen; back at the list, the wiki reopens on that page.
+    var wikiReturnSlug by rememberSaveable { mutableStateOf<String?>(null) }
+    var wikiOpenSlug by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.route, wikiReturnSlug) {
+        val slug = wikiReturnSlug
+        if (slug != null && state.route == MemoryRoute.Home) {
+            wikiReturnSlug = null
+            wikiOpenSlug = slug
+            section = SECTION_WIKI
+        }
+    }
     if (scratchPad != null && section == SECTION_SCRATCH) {
         BackHandler { section = null }
         ScratchPadScreen(
             scratchPad,
             onBack = { section = null },
             onPromote = if (wiki != null) ({ note: NoteEntity ->
-                wikiDraft = WikiDraft(body = note.text)
+                // A private note stays on this phone as a page too, unless Chi switches it off.
+                wikiDraft = WikiDraft(body = note.text, localOnly = note.isPrivate)
                 section = SECTION_WIKI
             }) else null,
         )
@@ -102,12 +114,15 @@ fun MemoryStoreScreen(
         WikiScreen(
             wiki,
             onBack = { section = null },
-            onOpenRecord = { recordId ->
+            onOpenRecord = { recordId, slug ->
                 section = null
                 state.openRecord(recordId)
+                wikiReturnSlug = slug
             },
             draft = wikiDraft,
             onDraftUsed = { wikiDraft = null },
+            openSlug = wikiOpenSlug,
+            onOpenSlugUsed = { wikiOpenSlug = null },
         )
         return
     }

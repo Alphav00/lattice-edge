@@ -183,7 +183,10 @@ class AppGraph(app: Application) {
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },
-        memory = ChatMemory(records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() }),
+        memory = ChatMemory(
+            records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
+            privateNotes = { db.noteDao().livePrivateTexts() },
+        ),
     )
     val importer = ModelImporter(app, gemma, gguf, settings, appScope)
 

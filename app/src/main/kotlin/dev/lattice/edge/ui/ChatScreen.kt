@@ -204,26 +204,25 @@ fun ChatScreen(
         }
     }
     val proposeMemory by rememberUpdatedState(onProposeMemory)
-    // Runs one effect for [messageId]. Precedence: [replyText] is the reply as it was when Chi tapped,
-    // read from the row by its id at the tap, before any effect runs. Retry and Explain only add new
-    // rows and never change that one, so a Pin or Propose memory from the same taps never reads a
-    // regenerated reply, whichever effect starts first.
+    // Runs one effect for [messageId] through dispatchReactionEffects, which holds the precedence:
+    // [replyText] is the reply as it was when Chi tapped, read from the row by its id at the tap,
+    // before any effect runs, so a Pin or Propose memory never reads a regenerated reply.
+    val effectHandlers = remember(graph) {
+        ReactionEffectHandlers(
+            retry = { id -> retry(id) },
+            explain = { id -> explain(id) },
+            pin = { id, text ->
+                graph.appScope.launch {
+                    val noteId = graph.scratchPad.pin(id, text)
+                    reactionNote = if (noteId != null) "Pinned to the scratch pad." else "Already on the scratch pad."
+                }
+            },
+            propose = { id, text -> proposeMemory(MemoryProposal.fromReply(id, text)) },
+            note = { reactionNote = it },
+        )
+    }
     val runEffect: (Long, String?, ReactionEffect) -> Unit = remember(graph) {
-        { messageId, replyText, effect ->
-            when (effect) {
-                ReactionEffect.SIGNAL -> Unit
-                ReactionEffect.RETRY -> retry(messageId)
-                ReactionEffect.EXPLAIN -> explain(messageId)
-                ReactionEffect.PIN -> graph.appScope.launch {
-                    val id = replyText?.let { graph.scratchPad.pin(messageId, it) }
-                    reactionNote = if (id != null) "Pinned to the scratch pad." else "Nothing to pin."
-                }
-                ReactionEffect.PROPOSE_MEMORY -> {
-                    if (replyText.isNullOrBlank()) reactionNote = "Nothing to propose."
-                    else proposeMemory(MemoryProposal.fromReply(messageId, replyText))
-                }
-            }
-        }
+        { messageId, replyText, effect -> dispatchReactionEffects(messageId, replyText, listOf(effect), effectHandlers) }
     }
     val palette = remember(lexicon, useCounts) { reactionPalette(lexicon.map { it.emoji }, useCounts) }
     val retryKeys = remember(lexicon) { gatedEffectKeys(lexicon) }
