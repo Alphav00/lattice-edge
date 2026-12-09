@@ -64,6 +64,7 @@ class ChatRepositoryMemoryTest {
     private lateinit var repo: ChatRepository
 
     @Before fun setUp() {
+        assumeOffDevice()
         db = Room.inMemoryDatabaseBuilder(targetContext, AppDatabase::class.java)
             .addCallback(AppDatabase.CALLBACK)
             .allowMainThreadQueries()
@@ -84,7 +85,7 @@ class ChatRepositoryMemoryTest {
     }
 
     @After fun tearDown() {
-        db.close()
+        if (::db.isInitialized) db.close()
     }
 
     @Test fun switch_on_owui_gets_the_cloud_block_and_the_row_stores_its_count_only() = runBlocking<Unit> {
