@@ -841,4 +841,37 @@ class OwuiEngineTest {
         assertEquals("/api/chat/completions", chat.url.encodedPath)
         assertFalse(chat.body!!.utf8().contains("\"params\""))
     }
+
+    @Test fun turn_context_maxTokens_is_serialized_in_params() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"data":[{"id":"llama3","name":"Llama 3","owned_by":"ollama"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList(), TurnContext(maxTokens = 192)).toList()
+        server.takeRequest()
+        assertEquals("/api/models", server.takeRequest().url.encodedPath)
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body, body.contains("\"params\":{\"max_tokens\":192}"))
+    }
+
+    @Test fun turn_context_maxTokens_caps_higher_global_option_and_preserves_tighter_one() = runTest {
+        options = GenerationOptions(maxTokens = 512)
+        noTools()
+        server.enqueue(jsonResp("""{"data":[{"id":"llama3","name":"Llama 3","owned_by":"ollama"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList(), TurnContext(maxTokens = 160)).toList()
+        server.takeRequest()
+        server.takeRequest()
+        val cappedBody = server.takeRequest().body!!.utf8()
+        assertTrue(cappedBody, cappedBody.contains("\"params\":{\"max_tokens\":160}"))
+
+        options = GenerationOptions(maxTokens = 64)
+        noTools()
+        server.enqueue(jsonResp("""{"data":[{"id":"llama3","name":"Llama 3","owned_by":"ollama"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList(), TurnContext(maxTokens = 160)).toList()
+        server.takeRequest()
+        server.takeRequest()
+        val tighterBody = server.takeRequest().body!!.utf8()
+        assertTrue(tighterBody, tighterBody.contains("\"params\":{\"max_tokens\":64}"))
+    }
 }

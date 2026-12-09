@@ -40,6 +40,14 @@ data class GenerationOptions(
         thinking = chat.thinking ?: thinking,
     )
 
+    /** Returns a copy whose [maxTokens] is capped at [cap] (preserving any smaller user-set limit, #95). */
+    fun cappedAt(cap: Int?): GenerationOptions {
+        if (cap == null) return this
+        val limit = cap.coerceIn(RANGES.maxTokens)
+        val effective = maxTokens?.let { minOf(it, limit) } ?: limit
+        return copy(maxTokens = effective)
+    }
+
     /** Values pulled into [RANGES]; blank stop strings dropped. */
     fun clamped(): GenerationOptions = GenerationOptions(
         temperature = temperature?.coerceIn(RANGES.temperature),

@@ -243,7 +243,7 @@ class ImeController(
         graph.debugLog.add(
             "ime_run",
             detail = (state.source?.let { "source chars=${it.text.length}" + (state.sourceFieldChars?.let { f -> " of $f" } ?: "") } ?: "no source range") +
-                "; " + ImeRouterPolicy.logWords(!prepared.private, state.engine, state.privateMode),
+                "; " + ImeRouterPolicy.logWords(!prepared.private, state.engine, state.privateMode, prepared.maxTokens),
         )
         engines.owuiModel = (prepared.choice as? ModelChoice.Remote)?.modelId
         // Routed to Open WebUI: show the cloud glyph now, before the router or any engine runs (spec 4.3).

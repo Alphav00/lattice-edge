@@ -86,6 +86,7 @@ object ImeRouterPolicy {
         cloudAllowed: Boolean,
         engine: KeyboardEngine = KeyboardEngine.DEVICE,
         remoteModel: String? = null,
+        maxTokens: Int? = null,
     ): RouteRequest {
         val remote = cloudAllowed && engine == KeyboardEngine.OWUI
         return RouteRequest(
@@ -95,10 +96,18 @@ object ImeRouterPolicy {
             toolsEnabled = false,
             choice = if (remote && !remoteModel.isNullOrBlank()) ModelChoice.Remote(remoteModel) else ModelChoice.Auto,
             ephemeral = true,
+            maxTokens = maxTokens,
         )
     }
 
     /** Words for the Debug panel `ime_run` record. Never text, never an app name. */
-    fun logWords(cloudAllowed: Boolean, engine: KeyboardEngine, privateMode: Boolean = false): String =
-        "cloud=${if (cloudAllowed) "allowed" else "denied"}; choice=${engine.logWord}" + if (privateMode) "; private=on" else ""
+    fun logWords(
+        cloudAllowed: Boolean,
+        engine: KeyboardEngine,
+        privateMode: Boolean = false,
+        maxTokens: Int? = null,
+    ): String =
+        "cloud=${if (cloudAllowed) "allowed" else "denied"}; choice=${engine.logWord}" +
+            (if (privateMode) "; private=on" else "") +
+            (maxTokens?.let { "; maxTokens=$it" } ?: "")
 }

@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
  * a one-off turn such as the keyboard's, which must never reuse a conversation). [trimmed]: the Router
  * left part of the history out to fit [ChatEngine.contextTokens] (#143).
  */
-data class TurnContext(val conversationId: String? = null, val trimmed: Boolean = false)
+data class TurnContext(val conversationId: String? = null, val trimmed: Boolean = false, val maxTokens: Int? = null)
 
 interface ChatEngine {
     val id: EngineId
