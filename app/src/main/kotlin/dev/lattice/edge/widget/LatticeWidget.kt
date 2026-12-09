@@ -28,15 +28,15 @@ class LatticeWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val s = context.graph.settings.snapshot()
         val on = s.serviceEnabled
-        val dark = when (s.themeMode) {
-            ThemeMode.OBSIDIAN, ThemeMode.HORUS_DARK -> true
-            ThemeMode.PLAZA, ThemeMode.HORUS -> false
-            ThemeMode.SYSTEM -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val dark = when (s.themeMode.canonical()) {
+            ThemeMode.INSTRUMENT_DARK -> true
+            ThemeMode.INSTRUMENT_LIGHT -> false
+            else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
-        // Same palette as the app (docs/design-tokens.json): surface-container, on-surface, secondary/warning.
-        val bg = if (dark) Color(0xFF1D2027) else Color(0xFFE3EEFF)
-        val ink = if (dark) Color(0xFFE0E2EB) else Color(0xFF121C2B)
-        val status = if (on) (if (dark) Color(0xFF00E676) else Color(0xFF008744)) else (if (dark) Color(0xFFFFC107) else Color(0xFF825500))
+        // Same palette as the app (docs/design-tokens.json): surface-container, on-surface, signal-local/signal-caution.
+        val bg = if (dark) Color(0xFF1B1F27) else Color(0xFFE8ECF2)
+        val ink = if (dark) Color(0xFFEEF1F6) else Color(0xFF11141A)
+        val status = if (on) (if (dark) Color(0xFF34D399) else Color(0xFF065F46)) else (if (dark) Color(0xFFFBBF24) else Color(0xFF92400E))
         provideContent {
             Column(GlanceModifier.fillMaxSize().background(bg).padding(12.dp)) {
                 Text("Lattice Edge", style = TextStyle(color = ColorProvider(ink)))

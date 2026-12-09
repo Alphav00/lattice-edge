@@ -27,8 +27,34 @@ import kotlinx.coroutines.flow.map
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
 
-/** System = follow dark mode; Obsidian = dark tokens; Plaza = light tokens; Horus / Horus dark = Horus Lighthouse light and dark tokens. */
-enum class ThemeMode { SYSTEM, OBSIDIAN, PLAZA, HORUS, HORUS_DARK }
+/** System = follow dark mode; INSTRUMENT_DARK / INSTRUMENT_LIGHT = Tactile Instrument tokens. */
+enum class ThemeMode {
+    SYSTEM,
+    INSTRUMENT_DARK,
+    INSTRUMENT_LIGHT,
+    @Deprecated("Migrated to INSTRUMENT_DARK", ReplaceWith("INSTRUMENT_DARK"))
+    OBSIDIAN,
+    @Deprecated("Migrated to INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
+    PLAZA,
+    @Deprecated("Migrated to INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
+    HORUS,
+    @Deprecated("Migrated to INSTRUMENT_DARK", ReplaceWith("INSTRUMENT_DARK"))
+    HORUS_DARK;
+
+    fun canonical(): ThemeMode = when (this) {
+        SYSTEM -> SYSTEM
+        INSTRUMENT_DARK, OBSIDIAN, HORUS_DARK -> INSTRUMENT_DARK
+        INSTRUMENT_LIGHT, PLAZA, HORUS -> INSTRUMENT_LIGHT
+    }
+
+    companion object {
+        fun fromStored(raw: String?): ThemeMode = when (raw) {
+            "INSTRUMENT_DARK", "OBSIDIAN", "HORUS_DARK" -> INSTRUMENT_DARK
+            "INSTRUMENT_LIGHT", "PLAZA", "HORUS" -> INSTRUMENT_LIGHT
+            else -> SYSTEM
+        }
+    }
+}
 
 /** Non-secret settings. Secrets live in [SecretStore]. */
 data class AppSettings(
@@ -61,7 +87,7 @@ data class AppSettings(
     /** Per-chat sampling overrides by session id; a set field wins over [genDefaults]. */
     val chatGenOptions: Map<Long, GenerationOptions> = emptyMap(),
     /** "<name> everywhere": the avatar overlay over other apps. Opt-in: off until the user turns it on in Status (and grants draw-over-apps). */
-    val avatarOverlay: Boolean = false,
+    val ivatarOverlay: Boolean = false,
     /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
@@ -82,6 +108,7 @@ data class AppSettings(
     val chatterboxBaseUrl: String = ChatterboxConfig.DEFAULT_BASE_URL,
     /** Synthesis path, OpenAI-style body (D1). */
     val chatterboxSpeechPath: String = ChatterboxConfig.DEFAULT_SPEECH_PATH,
+    /** Chatterbox health path (D1). */
     val chatterboxHealthPath: String = ChatterboxConfig.DEFAULT_HEALTH_PATH,
     /** Chatterbox voice by name (D3); "" = the server's default voice. */
     val chatterboxVoiceName: String = "",
@@ -157,7 +184,7 @@ class SettingsRepository(private val ctx: Context) {
             litertlmModelPath = this[K.litertlmModelPath] ?: d.litertlmModelPath,
             serviceEnabled = this[K.service] ?: d.serviceEnabled,
             choice = ModelChoice.decode(this[K.choice]),
-            themeMode = this[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.themeMode,
+            themeMode = ThemeMode.fromStored(this[K.theme]),
             fallbackEnabled = this[K.fbOn] ?: d.fallbackEnabled,
             fallbackPin = this[K.fbPin]?.let { runCatching { EngineId.valueOf(it) }.getOrNull() },
             fallbackWaitSeconds = this[K.fbWait] ?: d.fallbackWaitSeconds,
@@ -169,7 +196,7 @@ class SettingsRepository(private val ctx: Context) {
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
-            avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
+            avatarY = this[K.avatarY]?.takeIf{ !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
             companionName = CompanionName.normalize(this[K.companionName]),
             avatarSizeDp = EdgeDock.bubbleDp(this[K.avatarSize]),
             ttsAutoSpeak = tts.autoSpeak,
@@ -193,7 +220,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
     suspend fun setLitertlmModelPath(v: String) = ctx.settingsStore.edit { it[K.litertlmModelPath] = v.trim() }
     suspend fun setThemeMode(v: ThemeMode) {
-        ctx.settingsStore.edit { it[K.theme] = v.name }
+        ctx.settingsStore.edit { it[K.theme] = v.canonical().name }
         LatticeWidget.refresh(ctx)
     }
     suspend fun setServiceEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.service] = v }
