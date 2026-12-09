@@ -11,9 +11,10 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * The health cache is keyed to System.currentTimeMillis (a wall clock). When that clock is set back
- * (NTP correction, manual time change), `now - healthAt` goes negative and stays below the TTL until
- * the wall clock catches up, so a stale verdict is served for as long as the jump was.
+ * The health cache's old default clock was the wall clock (System.currentTimeMillis). When that clock
+ * was set back (NTP correction, manual time change), `now - healthAt` went negative and stayed below
+ * the TTL until the wall clock caught up, so a stale verdict was served for as long as the jump was.
+ * The client now uses a monotonic clock, and a clock set back must not keep a stale verdict.
  */
 class ChatterboxHealthClockBackwardTest {
     private lateinit var server: MockWebServer
