@@ -1,16 +1,21 @@
 package dev.lattice.edge.ui
 
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
@@ -38,11 +43,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,7 +56,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.RouteDecision
+import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.rememberReducedMotion
 import dev.lattice.edge.ui.components.routeOf
@@ -61,7 +68,9 @@ import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
+import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.aeroChrome
+import dev.lattice.edge.ui.theme.color
 import dev.lattice.edge.ui.theme.isAero
 import java.util.Locale
 import kotlin.math.PI
@@ -77,31 +86,34 @@ import kotlin.math.sin
 
 /** What the debug log says about the latest chat turn and the latest remote voice chunk. Nulls: not seen. */
 data class HubTelemetry(
-    /** Time to the first token of the latest turn, from the router's start. */
+    /** Time to the first token of the latest turn, from the turn's start (its `route` event), fall-backs included. */
     val firstTokenMs: Long? = null,
-    /** Time to the end of the latest turn. */
+    /** Time to the end of the latest turn, from the same start. */
     val replyMs: Long? = null,
-    /** True while the latest turn has started and has neither finished nor failed. */
+    /** True while Chat is streaming a reply (ChatRepository.streaming, cleared on done, error and Stop alike). */
     val streaming: Boolean = false,
-    /** Messages the context fitting (#143) left out or cut on the latest turn. */
+    /** Messages the context fitting (#143) left out or cut for the engine that answered the latest turn. */
     val trimmed: Int? = null,
-    /** First-audio latency of the latest remote voice chunk. */
+    /** First-audio latency of the latest remote voice chunk, and when it was logged. */
     val firstAudioMs: Long? = null,
+    val firstAudioAt: Long? = null,
     /** True when the latest remote voice event was a fall-back to the on-device voice. */
     val voiceFellBack: Boolean = false,
 )
 
-/** A turn left open for longer than this is treated as dead (an app kill mid-reply), not streaming. */
-internal const val STREAM_STALE_MS = 120_000L
-
 /**
  * Reads [HubTelemetry] from the shared debug log. The turn window is the one [hubOutcome] uses (from the
  * decision until the next turn's `route`, own engines only), so a keyboard refine never counts as chat.
+ * Times are worked out from the events' timestamps, not their `durationMs`: TurnRecorder restarts that clock
+ * at each fall-back, so it would leave out the time spent on the engine that failed.
  */
-internal fun hubTelemetry(decision: RouteDecision?, events: List<DebugEvent>, nowMillis: Long): HubTelemetry {
+internal fun hubTelemetry(decision: RouteDecision?, events: List<DebugEvent>, streaming: Boolean): HubTelemetry {
     val voice = events.filter { it.kind == "tts_first_audio" || it.kind == "tts_fallback" }.maxByOrNull { it.atMillis }
+    val firstAudio = events.filter { it.kind == "tts_first_audio" }.maxByOrNull { it.atMillis }
     val voicePart = HubTelemetry(
-        firstAudioMs = events.filter { it.kind == "tts_first_audio" }.maxByOrNull { it.atMillis }?.durationMs,
+        streaming = streaming,
+        firstAudioMs = firstAudio?.durationMs,
+        firstAudioAt = firstAudio?.atMillis,
         voiceFellBack = voice?.kind == "tts_fallback",
     )
     if (decision == null) return voicePart
@@ -109,13 +121,13 @@ internal fun hubTelemetry(decision: RouteDecision?, events: List<DebugEvent>, no
     val end = after.filter { it.kind == "route" }.getOrNull(1)?.atMillis ?: Long.MAX_VALUE
     val names = decision.order.map { it.name }.toSet()
     val turn = after.filter { it.atMillis < end && (it.engine == null || it.engine in names) }
-    val started = turn.any { it.kind == "route" }
-    val closed = turn.any { it.kind == "done" || it.kind == "error" }
+    val start = turn.firstOrNull { it.kind == "route" }?.atMillis ?: decision.atMillis
+    // Only what the answering engine saw: a trim before a fall-back belonged to the engine that failed.
+    val lastFallback = turn.indexOfLast { it.kind == "fallback" }
     return voicePart.copy(
-        firstTokenMs = turn.lastOrNull { it.kind == "first_token" }?.durationMs,
-        replyMs = turn.lastOrNull { it.kind == "done" }?.durationMs,
-        streaming = started && !closed && nowMillis - decision.atMillis < STREAM_STALE_MS,
-        trimmed = turn.lastOrNull { it.kind == "trimmed" }?.detail?.substringBefore(' ')?.toIntOrNull(),
+        firstTokenMs = turn.lastOrNull { it.kind == "first_token" }?.let { it.atMillis - start },
+        replyMs = turn.lastOrNull { it.kind == "done" }?.let { it.atMillis - start },
+        trimmed = turn.drop(lastFallback + 1).lastOrNull { it.kind == "trimmed" }?.detail?.substringBefore(' ')?.toIntOrNull(),
     )
 }
 
@@ -129,8 +141,19 @@ enum class TelemetryChannel(val label: String, val rate: Float) {
 /** One metric well: key, value and the caption under it. */
 data class TelemetryMetric(val key: String, val value: String, val sub: String)
 
-/** What a channel shows: the status heading, two wells and the band line. */
-data class TelemetryReadout(val heading: String, val first: TelemetryMetric, val second: TelemetryMetric, val band: String)
+/**
+ * What a channel shows: the status heading (and how it is spoken), the route shape and state mark before it,
+ * two wells and the band line.
+ */
+data class TelemetryReadout(
+    val heading: String,
+    val spokenHeading: String,
+    val route: SignalRoute?,
+    val signal: SignalKind?,
+    val first: TelemetryMetric,
+    val second: TelemetryMetric,
+    val band: String,
+)
 
 internal fun hubMillis(ms: Long?): String = when {
     ms == null -> "—"
@@ -139,7 +162,7 @@ internal fun hubMillis(ms: Long?): String = when {
 }
 
 /** The readout for [channel] from what the Hub knows. Pure, for tests. */
-internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi): TelemetryReadout {
+internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Long) -> String = { "" }): TelemetryReadout {
     val t = ui.telemetry
     return when (channel) {
         TelemetryChannel.ROUTE -> {
@@ -152,11 +175,27 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi): TelemetryRe
             }
             TelemetryReadout(
                 heading = "ROUTE_$routeTag // ${engine?.short?.lowercase(Locale.ROOT) ?: "none"}",
+                spokenHeading = "Route channel: " + when (route) {
+                    SignalRoute.IDLE -> "no reply yet"
+                    SignalRoute.LOCAL -> "on-device, ${engine?.short}"
+                    SignalRoute.REMOTE -> "cloud, ${engine?.short}"
+                },
+                route = route,
+                signal = when {
+                    ui.decision == null -> null
+                    ui.failed -> SignalKind.FAULT
+                    ui.fellBack -> SignalKind.CAUTION
+                    else -> null
+                },
                 first = TelemetryMetric("FIRST TOKEN", hubMillis(t.firstTokenMs), engine?.let { engineWord(it) } ?: "NO REPLY YET"),
                 second = TelemetryMetric(
                     "REPLY TIME",
                     if (t.streaming) "LIVE" else hubMillis(t.replyMs),
-                    t.trimmed?.let { "${hubNumber(it)} TRIMMED TO FIT" } ?: "OF ${hubNumber(HUB_WINDOW_CHARS)} CHAR WINDOW",
+                    when {
+                        t.trimmed != null -> "${hubNumber(t.trimmed)} TRIMMED TO FIT"
+                        t.replyMs != null -> "NOTHING TRIMMED"
+                        else -> ""
+                    },
                 ),
                 band = hubRouteWord(ui.routeMode, ui.privateMode).uppercase(Locale.ROOT) + " · " + when {
                     ui.decision == null -> "WAITING"
@@ -171,15 +210,22 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi): TelemetryRe
             val remote = ui.ttsProvider.remote && !ui.privateMode
             TelemetryReadout(
                 heading = "VOICE_BACKEND // ${if (remote) "chatterbox" else "on-device"}",
+                spokenHeading = "Voice channel: " + if (remote) "Chatterbox, cloud" else "on-device voice",
+                route = if (remote) SignalRoute.REMOTE else SignalRoute.LOCAL,
+                signal = if (remote && t.voiceFellBack) SignalKind.CAUTION else null,
                 first = TelemetryMetric(
                     "FIRST AUDIO",
                     if (remote) hubMillis(t.firstAudioMs) else "—",
-                    if (remote) "CHATTERBOX" else "SYSTEM VOICE, NOT TIMED",
+                    when {
+                        !remote -> "SYSTEM VOICE, NOT TIMED"
+                        t.firstAudioAt != null -> "CHATTERBOX AT ${timeOf(t.firstAudioAt)}".trim()
+                        else -> "CHATTERBOX, NOT HEARD YET"
+                    },
                 ),
                 second = TelemetryMetric(
                     "VOICE MODE",
                     if (remote) "CLOUD" else "ON-DEVICE",
-                    (ui.ttsEngine ?: ui.ttsProvider.label).uppercase(Locale.ROOT),
+                    (if (remote) ui.ttsProvider.label else ui.ttsEngine ?: ui.ttsProvider.label).uppercase(Locale.ROOT),
                 ),
                 band = when {
                     ui.privateMode && ui.ttsProvider.remote -> "PRIVATE MODE · ON-DEVICE VOICE"
@@ -191,14 +237,20 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi): TelemetryRe
         }
         TelemetryChannel.MEMORY -> TelemetryReadout(
             heading = "MEMORY_STORE // ${if (ui.privateMode) "private" else "open"}",
+            spokenHeading = "Memory channel: " + if (ui.privateMode) "private" else "open",
+            // A count carries no shape.
+            route = null,
+            signal = null,
             first = TelemetryMetric("STORED ENTRIES", ui.memories?.let { hubNumber(it) } ?: "—", "ON THIS PHONE"),
             second = TelemetryMetric(
                 "IN CHAT",
                 if (ui.memoryInChat) "ON" else "OFF",
-                if (ui.privateMode) "PRIVATE MODE" else "LOCAL-ONLY STAY ON PHONE",
+                if (ui.privateMode) "PRIVATE MODE" else "LOCAL-ONLY ENTRIES STAY ON PHONE",
             ),
             band = when {
                 ui.privateMode -> "STORE · ISOLATED"
+                !ui.memoryInChat -> "STORE · NOT IN CHAT"
+                ui.routeMode == RouteMode.LOCAL -> "STORE · ON-DEVICE ONLY"
                 !ui.online -> "STORE · OFFLINE"
                 else -> "STORE · CLOUD BY APP RULE"
             },
@@ -213,22 +265,35 @@ private fun engineWord(e: EngineId): String = when (e) {
 
 /** The Telemetry panel's body (the panel frame and title come from the caller). */
 @Composable
-fun TelemetryBody(ui: HubUi) {
+fun TelemetryBody(ui: HubUi, timeOf: (Long) -> String = { "" }) {
     val cs = MaterialTheme.colorScheme
-    val aero = isAero()
+    val ext = LocalInstrumentColors.current
     var channel by rememberSaveable { mutableStateOf(TelemetryChannel.ROUTE) }
-    val r = telemetryReadout(channel, ui)
+    val r = telemetryReadout(channel, ui, timeOf)
     val reduced = rememberReducedMotion()
     Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.clearAndSetSemantics {
+                contentDescription = r.spokenHeading + when (r.signal) {
+                    SignalKind.FAULT -> ", failed"
+                    SignalKind.CAUTION -> ", fell back"
+                    else -> ""
+                } + if (ui.telemetry.streaming) ", streaming" else ""
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (r.route != null || r.signal != null) {
+                Led(signal = r.signal, route = r.route, busy = ui.telemetry.streaming, size = 9.dp)
+                Spacer(Modifier.width(6.dp))
+            }
             Text(
                 r.heading,
                 style = CodeStyle.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
                 color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                modifier = Modifier.weight(1f),
             )
             Text(
-                if (reduced) "STILL" else if (ui.telemetry.streaming) "LIVE" else "IDLE",
+                if (ui.telemetry.streaming) "LIVE" else "IDLE",
                 style = CodeStyle.copy(fontSize = 11.sp), color = cs.onSurfaceVariant,
             )
         }
@@ -238,8 +303,14 @@ fun TelemetryBody(ui: HubUi) {
             animate = !reduced,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.lg)) {
-            MetricWell(r.first, if (aero) AeroPalette.aqua else LocalInstrumentColors.current.signalRemote, Modifier.weight(1f))
-            MetricWell(r.second, if (aero) AeroPalette.emerald else LocalInstrumentColors.current.signalLocal, Modifier.weight(1f))
+            // The first well takes the route's hue (on-device, cloud, or none); the second keeps the neutral metal edge.
+            val firstInk = when (r.route) {
+                SignalRoute.LOCAL -> ext.signalLocal
+                SignalRoute.REMOTE -> ext.signalRemote
+                else -> null
+            }
+            MetricWell(r.first, edge = firstInk ?: neutralEdge(), ink = firstInk ?: cs.onSurface, modifier = Modifier.weight(1f))
+            MetricWell(r.second, edge = neutralEdge(), ink = cs.onSurface, modifier = Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
             TelemetryChannel.entries.forEach { c ->
@@ -255,16 +326,20 @@ fun TelemetryBody(ui: HubUi) {
 }
 
 @Composable
-private fun MetricWell(m: TelemetryMetric, accent: Color, modifier: Modifier = Modifier) {
+private fun neutralEdge(): Color = if (isAero()) AeroPalette.borderPanel else MaterialTheme.colorScheme.outline
+
+@Composable
+private fun MetricWell(m: TelemetryMetric, edge: Color, ink: Color, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
+    val spokenValue = if (m.value == "—") "none yet" else m.value
     Column(
         modifier
-            .drawBehind { drawRect(accent, size = Size(3.dp.toPx(), size.height)) }
+            .drawBehind { drawRect(edge, size = Size(3.dp.toPx(), size.height)) }
             .padding(start = 11.dp)
-            .clearAndSetSemantics { contentDescription = "${m.key}: ${m.value}. ${m.sub}" },
+            .clearAndSetSemantics { contentDescription = listOf("${m.key.lowercase(Locale.ROOT)}: $spokenValue", m.sub.lowercase(Locale.ROOT)).filter { it.isNotBlank() }.joinToString(". ") },
     ) {
         Text(m.key, style = CodeStyle.copy(fontSize = 10.sp, letterSpacing = 1.sp), color = cs.onSurfaceVariant, maxLines = 1)
-        Text(m.value, style = CodeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold), color = accent, maxLines = 1)
+        Text(m.value, style = CodeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold), color = ink, maxLines = 1)
         Text(m.sub, style = CodeStyle.copy(fontSize = 10.sp), color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -281,10 +356,14 @@ private fun ChannelButton(c: TelemetryChannel, selected: Boolean, onClick: () ->
                 if (aero) {
                     Modifier.aeroChrome(shape, selected = selected)
                 } else {
-                    Modifier.clip(shape).border(1.dp, if (selected) cs.primary else cs.outlineVariant, shape)
+                    // Selected is a fill and a heavier border, not a colour change alone.
+                    Modifier.clip(shape)
+                        .background(if (selected) cs.secondaryContainer else Color.Transparent)
+                        .border(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant, shape)
                 },
             )
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = "${c.label} channel" },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -292,10 +371,12 @@ private fun ChannelButton(c: TelemetryChannel, selected: Boolean, onClick: () ->
             style = CodeStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
             color = when {
                 aero && selected -> Color.White
-                selected -> cs.primary
+                selected -> cs.onSecondaryContainer
                 else -> cs.onSurfaceVariant
             },
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1, textAlign = TextAlign.Center,
+            modifier = Modifier.clearAndSetSemantics { },
         )
     }
 }
@@ -311,11 +392,15 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
     val ext = LocalInstrumentColors.current
-    val freqState = animateFloatAsState(rate, tween(600), label = "scopeRate")
+    val ease: AnimationSpec<Float> = if (animate) tween(600) else snap()
+    val freqState = animateFloatAsState(rate, ease, label = "scopeRate")
     val freq by freqState
-    val amp by animateFloatAsState(amplitude, tween(600), label = "scopeAmp")
+    val amp by animateFloatAsState(amplitude, ease, label = "scopeAmp")
+    // The frame loop runs only while some of the scope is on screen (the Hub scrolls), as the mock-up's
+    // IntersectionObserver does; the app going to the background stops the frame clock anyway.
+    var onScreen by remember { mutableStateOf(true) }
     val phase = remember { mutableFloatStateOf(0.9f) }
-    if (animate) {
+    if (animate && onScreen) {
         LaunchedEffect(Unit) {
             var last = 0L
             while (true) {
@@ -380,9 +465,9 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
                     drawPath(path, trace, style = line)
                 }
             }
-            .clearAndSetSemantics { contentDescription = "Signal trace, decorative" },
+            .onGloballyPositioned { onScreen = it.boundsInWindow().height > 0f }
+            // Decorative: no semantics, so TalkBack does not stop on it.
+            .clearAndSetSemantics { },
     )
 }
 
-/** Spoken summary of the wells, for tests and TalkBack. */
-internal fun TelemetryReadout.spoken(): String = "$heading. ${first.key} ${first.value}. ${second.key} ${second.value}. $band"

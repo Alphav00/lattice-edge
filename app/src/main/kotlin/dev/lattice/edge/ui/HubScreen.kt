@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -269,6 +270,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    val streamingReply by graph.chat.streaming.collectAsStateWithLifecycle()
     val sessions by remember { graph.db.sessionDao().observeSummaries().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val prompts by remember { graph.imeDb.dao().searchPrompts("").map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val memories by remember { graph.memoryStore.observeActive().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
@@ -316,7 +318,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
-            telemetry = hubTelemetry(decision, debugEvents, System.currentTimeMillis()),
+            telemetry = hubTelemetry(decision, debugEvents, streaming = streamingReply != null),
         ),
         onOpen = onOpen,
     )
@@ -354,6 +356,12 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                     route = hubRouteShape(ui.routeMode, ui.privateMode),
                     model = ui.litertlmFile?.removeSuffix(".litertlm") ?: "No model file",
                     mood = moodFor(engine, streaming = ui.telemetry.streaming, fellBack = ui.fellBack, failed = ui.failed),
+                    lastTurn = when {
+                        ui.decision == null -> ""
+                        ui.failed -> "Last reply failed"
+                        ui.fellBack -> "Last reply fell back"
+                        else -> ""
+                    },
                 )
             },
             onOpen = onOpen,
@@ -362,7 +370,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
 
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Panel(title = "Telemetry", meta = if (ui.telemetry.streaming) "live" else "signals") {
-                TelemetryBody(ui)
+                TelemetryBody(ui, timeOf)
             }
 
             Panel(title = "Signals", meta = "from Router and Status") {
@@ -628,10 +636,12 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
  * The dark-glass sphere at the centre: a turning wireframe globe, the name, and the default route with its
  * shape. The mood ring round its rim sweeps the colours of the last turn's state (calm, on-device flow, cloud
  * link, caution after a fall-back, fault after a failure; see [moodFor]); it stands still under reduced motion.
- * The model file is spoken, and shown in the Runtime panel.
+ * The ring is ambient colour: the Chat node carries the state's mark, and the core's spoken text names it.
+ * The model file is spoken, and shown in the Runtime panel. Above 115% font scale the globe steps aside so the
+ * words keep the room inside the circle.
  */
 @Composable
-private fun HubCore(diameter: Dp, name: String, routeWord: String, route: SignalRoute, model: String, mood: InstrumentMood) {
+private fun HubCore(diameter: Dp, name: String, routeWord: String, route: SignalRoute, model: String, mood: InstrumentMood, lastTurn: String) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
     Column(
@@ -660,12 +670,14 @@ private fun HubCore(diameter: Dp, name: String, routeWord: String, route: Signal
                 }
             }
             .padding(10.dp)
-            .clearAndSetSemantics { contentDescription = "$name. $routeWord. Model $model" },
+            .clearAndSetSemantics { contentDescription = listOf(name, routeWord, "Model $model", lastTurn).filter { it.isNotBlank() }.joinToString(". ") },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        WireGlobe(Modifier.size(diameter * 0.36f))
-        Spacer(Modifier.height(2.dp))
+        if (LocalDensity.current.fontScale <= 1.15f) {
+            WireGlobe(Modifier.size(diameter * 0.36f))
+            Spacer(Modifier.height(2.dp))
+        }
         Text(
             name.uppercase(), style = CodeStyle.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
             color = cs.onSurface, maxLines = 2, textAlign = TextAlign.Center,
@@ -702,8 +714,8 @@ private fun WireGlobe(modifier: Modifier) {
             .drawWithCache {
                 val stroke = Stroke(1.1.dp.toPx())
                 val brush = Brush.linearGradient(listOf(from, to), start = Offset.Zero, end = Offset(size.width, size.height))
-                val px = FloatArray(GLOBE_POINTS.size)
-                val py = FloatArray(GLOBE_POINTS.size)
+                val px = FloatArray(GLOBE_POINTS.size / 3)
+                val py = FloatArray(GLOBE_POINTS.size / 3)
                 val path = Path()
                 val r = size.minDimension * 0.38f
                 val cx = size.width / 2f
@@ -712,12 +724,15 @@ private fun WireGlobe(modifier: Modifier) {
                     val angle = Math.toRadians((spin?.value ?: 20f).toDouble())
                     val ca = cos(angle).toFloat()
                     val sa = sin(angle).toFloat()
-                    GLOBE_POINTS.forEachIndexed { i, p ->
-                        val rx = p[0] * ca - p[2] * sa
-                        val rz = p[0] * sa + p[2] * ca
+                    for (i in px.indices) {
+                        val x = GLOBE_POINTS[i * 3]
+                        val y = GLOBE_POINTS[i * 3 + 1]
+                        val z = GLOBE_POINTS[i * 3 + 2]
+                        val rx = x * ca - z * sa
+                        val rz = x * sa + z * ca
                         val k = 1.55f / (2.35f - rz)
                         px[i] = cx + rx * r * k
-                        py[i] = cy + p[1] * r * k
+                        py[i] = cy + y * r * k
                     }
                     path.reset()
                     for (ring in 0..GLOBE_RINGS) {
@@ -741,13 +756,16 @@ private fun WireGlobe(modifier: Modifier) {
 private const val GLOBE_RINGS = 4
 private const val GLOBE_SEG = 8
 
-/** Unit-sphere points, ring by ring from the south pole, as x, y, z. */
-private val GLOBE_POINTS: List<FloatArray> = buildList {
+/** Unit-sphere points, ring by ring from the south pole, as x, y, z triples (an array: no iterator per frame). */
+private val GLOBE_POINTS: FloatArray = FloatArray((GLOBE_RINGS + 1) * GLOBE_SEG * 3).also { out ->
+    var n = 0
     for (i in 0..GLOBE_RINGS) {
         val lat = PI * i / GLOBE_RINGS - PI / 2
         for (j in 0 until GLOBE_SEG) {
             val lon = 2 * PI * j / GLOBE_SEG
-            add(floatArrayOf((cos(lat) * cos(lon)).toFloat(), sin(lat).toFloat(), (cos(lat) * sin(lon)).toFloat()))
+            out[n++] = (cos(lat) * cos(lon)).toFloat()
+            out[n++] = sin(lat).toFloat()
+            out[n++] = (cos(lat) * sin(lon)).toFloat()
         }
     }
 }

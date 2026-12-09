@@ -99,7 +99,7 @@ fun Modifier.aeroPanel(shape: Shape = AeroPanelShape): Modifier {
     if (!isAero()) return this
     val drift = LocalAeroDrift.current
     return this
-        .graphicsLayer()
+        // clip is a layer of its own: the edge draws there, and the sheen invalidates only it.
         .clip(shape)
         .drawWithCache {
             val fill = Brush.verticalGradient(listOf(AeroPalette.panelTop, AeroPalette.panelBottom))
