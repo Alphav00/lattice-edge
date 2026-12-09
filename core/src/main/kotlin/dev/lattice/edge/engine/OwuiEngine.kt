@@ -187,7 +187,10 @@ class OwuiEngine(
         return ownedByCache[model] == "ollama"
     }
 
-    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
+        stream(history, tools, TurnContext())
+
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = flow {
         val cfg = configProvider()
         if (cfg == null || !cfg.complete || cfg.model.isBlank()) {
             emit(ChatEvent.Error("Open WebUI is not configured")); return@flow
@@ -227,7 +230,7 @@ class OwuiEngine(
             }
         }
         val toolJson = tools.takeIf { it.isNotEmpty() && toolRunner != null && sendPhoneToolsToOwui() }?.map { it.toOpenAiTool() }
-        val options = optionsProvider()
+        val options = optionsProvider().cappedAt(turn.maxTokens)
         val params = if (options.isDefault) null else options.owuiParams(ollama = isOllamaModel(cfg.model))
 
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
