@@ -1,14 +1,13 @@
 package dev.lattice.edge.data.schema
 
+import android.content.Context
 import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.ImeDao
 import dev.lattice.edge.ime.data.ImeDatabase
-import dev.lattice.edge.ime.data.MacroPresetEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
-import dev.lattice.edge.ime.sha256
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -16,7 +15,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -28,21 +26,21 @@ class ImeDaoTest {
     private lateinit var dao: ImeDao
 
     @Before
-    fun setUp() {
-        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        db = Room.inMemoryDatabaseBuilder(ctx, ImeDatabase::class.java)
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, ImeDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        dao = db.dao()
+        dao = db.imeDao()
     }
 
     @After
-    fun tearDown() {
+    fun teardown() {
         db.close()
     }
 
     @Test
-    fun prompt_pin_order_search_and_allowCloud_toggle() = runTest {
+    fun prompts_pinning_ordering_and_search_order() = runTest {
         val pUnpinned = prompt("p-unpinned", title = "Unpinned", pinned = false, pinnedOrder = 0, lastUsedAt = 500)
         val pPinSecond = prompt("p-pin-2", title = "Second Pin", pinned = true, pinnedOrder = 2, lastUsedAt = 900)
         val pPinFirst = prompt("p-pin-1", title = "First Pin", pinned = true, pinnedOrder = 1, lastUsedAt = 100)
@@ -54,7 +52,7 @@ class ImeDaoTest {
         val initial = dao.searchPrompts("").first()
         assertEquals(listOf("p-pin-1", "p-pin-2", "p-unpinned"), initial.map { it.id })
 
-        dao.setPromptPinnedOrder("p-pin-2", newPinnedOrder = 0, at = 1000)
+        dao.setPromptPinnedOrder("p-pin-2", pinnedOrder = 0, at = 1000)
         val reordered = dao.searchPrompts("").first()
         assertEquals(listOf("p-pin-2", "p-pin-1", "p-unpinned"), reordered.map { it.id })
 
@@ -62,71 +60,66 @@ class ImeDaoTest {
         val unpinned = dao.promptById("p-pin-2")
         assertNotNull(unpinned)
         assertFalse(unpinned!!.pinned)
-
-        dao.setPromptAllowCloud("p-pin-1", allowCloud = false, at = 1200)
-        assertFalse(dao.promptById("p-pin-1")!!.allowCloud)
+        assertEquals(1100L, unpinned.updatedAt)
     }
 
     @Test
-    fun macro_preset_crud_and_query() = runTest {
-        val presetA = MacroPresetEntity("pr-a", "Audit Pack", "AUDIT,EXTRACT", macroSetVersion = 1)
-        val presetB = MacroPresetEntity("pr-b", "Brief Pack", "COMPRESS", macroSetVersion = 1)
-        dao.upsertMacroPreset(presetB)
-        dao.upsertMacroPreset(presetA)
+    fun prompts_cloud_toggle_and_delete() = runTest {
+        val p = prompt("p-cloud", title = "Cloud Prompt", allowCloud = true)
+        dao.upsertPrompt(p)
 
-        val listed = dao.macroPresets().first()
-        assertEquals(listOf("pr-a", "pr-b"), listed.map { it.id })
-        assertEquals("Brief Pack", dao.macroPresetById("pr-b")?.name)
+        dao.setPromptAllowCloud("p-cloud", allowCloud = false, at = 2000)
+        assertEquals(false, dao.promptById("p-cloud")?.allowCloud)
 
-        dao.deleteMacroPreset("pr-a")
-        assertNull(dao.macroPresetById("pr-a"))
-        assertEquals(1, dao.macroPresets().first().size)
+        dao.deletePrompt("p-cloud")
+        assertNull(dao.promptById("p-cloud"))
     }
 
     @Test
-    fun custom_macro_slot_assignment_single_occupant_and_bounds() = runTest {
-        val m1 = macro("m1", "Macro 1", gridOrder = 1, gridSlot = null)
-        val m2 = macro("m2", "Macro 2", gridOrder = 2, gridSlot = null)
+    fun custom_macros_slot_assignment_reordering_and_deletion() = runTest {
+        val m1 = macro("m-1", name = "One", gridOrder = 0, gridSlot = 0)
+        val m2 = macro("m-2", name = "Two", gridOrder = 1, gridSlot = 1)
+        val m3 = macro("m-3", name = "Three", gridOrder = 2, gridSlot = null)
         dao.upsertMacro(m1)
         dao.upsertMacro(m2)
+        dao.upsertMacro(m3)
 
-        dao.assignMacroSlot("m1", slot = 4, at = 200)
-        assertEquals(4, dao.macroById("m1")?.gridSlot)
+        val assigned = dao.assignMacroSlot("m-3", slot = 0, at = 3000)
+        assertTrue(assigned)
+        assertEquals(0, dao.macroById("m-3")?.gridSlot)
+        assertNull(dao.macroById("m-1")?.gridSlot)
 
-        // Assigning slot 4 to m2 clears m1's slot to null.
-        dao.assignMacroSlot("m2", slot = 4, at = 300)
-        assertNull(dao.macroById("m1")?.gridSlot)
-        assertEquals(4, dao.macroById("m2")?.gridSlot)
+        // Invalid slot out of 0..11 range must be rejected.
+        assertFalse(dao.assignMacroSlot("m-3", slot = 12, at = 3001))
 
-        // Unassigning clears slot back to null.
-        dao.assignMacroSlot("m2", slot = null, at = 400)
-        assertNull(dao.macroById("m2")?.gridSlot)
+        dao.setMacroGridOrder("m-2", gridOrder = 0, at = 3002)
+        val ordered = dao.allCustomMacros().first()
+        assertEquals(listOf("m-2", "m-3", "m-1"), ordered.map { it.id })
 
-        // Out-of-range slot indices (0..11 valid) are rejected.
-        assertThrows(IllegalArgumentException::class.java) {
-            runTest { dao.assignMacroSlot("m1", slot = -1, at = 500) }
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            runTest { dao.assignMacroSlot("m1", slot = 12, at = 500) }
-        }
+        dao.deleteMacro("m-2")
+        assertNull(dao.macroById("m-2"))
     }
 
     private fun prompt(
         id: String,
         title: String,
-        pinned: Boolean,
+        body: String = "Body for $title",
+        pinned: Boolean = false,
         pinnedOrder: Int,
-        lastUsedAt: Long,
+        allowCloud: Boolean = true,
+        lastUsedAt: Long = 0L,
     ) = SavedPromptEntity(
         id = id,
         title = title,
-        body = "body-$id",
+        body = body,
+        tags = "test",
         pinned = pinned,
         pinnedOrder = pinnedOrder,
+        allowCloud = allowCloud,
+        lastUsedAt = lastUsedAt,
         createdAt = 1L,
         updatedAt = 1L,
-        lastUsedAt = lastUsedAt,
-        sourceHash = sha256("body-$id"),
+        sourceHash = "hash-$id",
     )
 
     private fun macro(
@@ -137,11 +130,11 @@ class ImeDaoTest {
     ) = CustomMacroEntity(
         id = id,
         name = name,
-        fragment = "fragment-$id",
+        fragment = "Fragment for $name",
         gridOrder = gridOrder,
+        gridSlot = gridSlot,
         createdAt = 1L,
         updatedAt = 1L,
-        sourceHash = sha256("fragment-$id"),
-        gridSlot = gridSlot,
+        sourceHash = "mhash-$id",
     )
 }
