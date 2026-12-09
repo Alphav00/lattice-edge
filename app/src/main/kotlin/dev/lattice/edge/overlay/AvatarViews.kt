@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.OverlayMacros
 import dev.lattice.edge.ime.Macro
+import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.ui.components.PillButton
 import kotlin.math.PI
@@ -162,6 +163,10 @@ data class PanelState(
     val status: String? = null,
     /** Quick-macro chip (#115) applied to the next ask; null asks the plain question. */
     val selectedMacro: Macro? = null,
+    /** Tone register applied to the next ask (#200 / CHI-91). */
+    val tone: Tone = Tone.NEUTRAL,
+    /** Whether the next ask requests structured JSON matching `chi91.tone_adjustment.v1` (#200 / CHI-91). */
+    val structuredJson: Boolean = false,
     /** The answer is being read aloud (#112): the Speak pill reads "Stop". */
     val speaking: Boolean = false,
     /** The answer is an error, not a reply: no Speak pill (error text is never read aloud). */
@@ -190,6 +195,10 @@ fun AvatarPanel(
     onClose: () -> Unit,
     /** Chip tapped: the macro to select, or null when the selected chip is tapped again. */
     onMacro: (Macro?) -> Unit = {},
+    /** Cycles or selects the target tone for the next ask (#200 / CHI-91). */
+    onTone: (Tone) -> Unit = {},
+    /** Toggles structured JSON output mode for the next ask (#200 / CHI-91). */
+    onStructuredJson: (Boolean) -> Unit = {},
     /** Speak/Stop pill (#112): read the answer aloud, or stop reading it. */
     onSpeak: () -> Unit = {},
     /** Screen-to-Open-WebUI pill (#123): true asks to turn it on (the warning shows first), false turns it off. */
@@ -245,7 +254,7 @@ fun AvatarPanel(
             keyboardActions = KeyboardActions(onSend = { onAsk() }),
             modifier = Modifier.fillMaxWidth(),
         )
-        // Quick-macro chips (#115): one at a time; tap the selected chip again to clear it.
+        // Quick-macro chips (#115) + tone & structured JSON chips (#200 / CHI-91):
         // One scrolling row, so the chips never wrap and push the action row out of the capped panel.
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OverlayMacros.CHIPS.forEach { m ->
@@ -262,6 +271,30 @@ fun AvatarPanel(
                     },
                 )
             }
+            val toneName = state.tone.name.lowercase().replaceFirstChar { it.uppercase() }
+            PillButton(
+                "Tone: $toneName",
+                onClick = {
+                    val entries = Tone.entries
+                    onTone(entries[(state.tone.ordinal + 1) % entries.size])
+                },
+                filled = state.tone != Tone.NEUTRAL,
+                enabled = !state.busy,
+                modifier = Modifier.semantics {
+                    contentDescription = "Tone: $toneName"
+                    selected = state.tone != Tone.NEUTRAL
+                },
+            )
+            PillButton(
+                "JSON",
+                onClick = { onStructuredJson(!state.structuredJson) },
+                filled = state.structuredJson,
+                enabled = !state.busy,
+                modifier = Modifier.semantics {
+                    contentDescription = "Structured JSON output"
+                    selected = state.structuredJson
+                },
+            )
         }
         // With an answer the row holds up to five pills, more than a phone's width: the left group
         // scrolls (like the chip row above) and Hide stays pinned on the right.
