@@ -33,6 +33,16 @@ object LocalPrompt {
     }
 
     /**
+     * Gemma's system instruction: [base] (from [system]) with [rule] after it when tools are offered.
+     * With no tools it is [base] unchanged, which may be empty; with an empty [base] it is [rule] alone.
+     */
+    fun withToolRule(base: String, rule: String, toolsOffered: Boolean): String = when {
+        !toolsOffered -> base
+        base.isEmpty() -> rule
+        else -> "$base\n\n$rule"
+    }
+
+    /**
      * History for an engine that takes chat messages (Open WebUI). Without a memory block it is
      * returned as is; with one, all system text becomes one leading SYSTEM message in [system]'s
      * order (system messages or [default], then the block), followed by the other turns.

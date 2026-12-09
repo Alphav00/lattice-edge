@@ -292,15 +292,31 @@ class GemmaEngine(
         convLock.withLock {
             val (eng, loadedOn) = lock.withLock { ensureEngine() to engineBackend }
             val options = optionsProvider().clamped()
-            val config = ConversationConfig(
-                systemInstruction = Contents.of(systemText(history, binding.bound)),
-                initialMessages = prior,
-                tools = GemmaToolSet.providers(binding, dispatch),
-                // NPU-compiled models use their built-in sampler (#146); GPU and CPU take the chat's settings.
-                samplerConfig = if (GemmaNpu.samplerAllowed(loadedOn)) samplerConfigFor(options) else null,
-                maxOutputToken = options.maxTokens,
-                thinkingConfig = options.thinking?.let { ThinkingConfig(enableThinking = it) },
-            )
+            val sysText = systemText(history, binding.bound)
+            val toolProviders = GemmaToolSet.providers(binding, dispatch)
+            // NPU-compiled models use their built-in sampler (#146); GPU and CPU take the chat's settings.
+            val sampler = if (GemmaNpu.samplerAllowed(loadedOn)) samplerConfigFor(options) else null
+            val thinking = options.thinking?.let { ThinkingConfig(enableThinking = it) }
+            // A blank identity line with no SYSTEM text, memory or tools means no system instruction, so
+            // the argument is left out (it has a default) instead of sending an empty Contents.
+            val config = if (sysText.isEmpty()) {
+                ConversationConfig(
+                    initialMessages = prior,
+                    tools = toolProviders,
+                    samplerConfig = sampler,
+                    maxOutputToken = options.maxTokens,
+                    thinkingConfig = thinking,
+                )
+            } else {
+                ConversationConfig(
+                    systemInstruction = Contents.of(sysText),
+                    initialMessages = prior,
+                    tools = toolProviders,
+                    samplerConfig = sampler,
+                    maxOutputToken = options.maxTokens,
+                    thinkingConfig = thinking,
+                )
+            }
             val conversation = eng.createConversation(config)
             var finished = false
             try {
@@ -337,11 +353,7 @@ class GemmaEngine(
      */
     private fun systemText(history: List<ChatMsg>, tools: List<ToolSpec>): String {
         val base = LocalPrompt.system(history, identityProvider())
-        return when {
-            tools.isEmpty() -> base
-            base.isEmpty() -> TOOL_RULE
-            else -> "$base\n\n$TOOL_RULE"
-        }
+        return LocalPrompt.withToolRule(base, TOOL_RULE, toolsOffered = tools.isNotEmpty())
     }
 
     /**

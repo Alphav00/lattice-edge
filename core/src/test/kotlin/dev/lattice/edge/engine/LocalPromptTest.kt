@@ -66,9 +66,31 @@ class LocalPromptTest {
         val gemma = File(dir, "GemmaEngine.kt").readText()
         assertTrue("NanoEngine must call LocalPrompt.nano", "LocalPrompt.nano(" in nano)
         assertTrue("GemmaEngine must call LocalPrompt.system", "LocalPrompt.system(" in gemma)
-        assertTrue("GemmaEngine's system instruction must go through LocalPrompt", "systemInstruction = Contents.of(systemText(" in gemma)
+        assertTrue("GemmaEngine's system instruction must go through LocalPrompt", "val sysText = systemText(" in gemma)
+        assertTrue("GemmaEngine must send the system text it built", "systemInstruction = Contents.of(sysText)" in gemma)
+        assertTrue("GemmaEngine must leave out an empty system instruction", "if (sysText.isEmpty())" in gemma)
         val systemText = gemma.substringAfter("fun systemText(").substringBefore("\n    }")
         assertTrue("GemmaEngine.systemText must call LocalPrompt.system", "LocalPrompt.system(" in systemText)
+        assertTrue("GemmaEngine.systemText must join the tool rule through LocalPrompt", "LocalPrompt.withToolRule(" in systemText)
+    }
+
+    @Test fun gemma_tool_rule_joins_the_system_text_in_three_ways() {
+        val rule = "TOOL RULE"
+        assertEquals("Be brief.", LocalPrompt.withToolRule("Be brief.", rule, toolsOffered = false))
+        assertEquals("", LocalPrompt.withToolRule("", rule, toolsOffered = false))
+        assertEquals(rule, LocalPrompt.withToolRule("", rule, toolsOffered = true))
+        assertEquals("Be brief.\n\n$rule", LocalPrompt.withToolRule("Be brief.", rule, toolsOffered = true))
+    }
+
+    @Test fun gemma_system_text_with_a_blank_identity_line() {
+        val chat = listOf(ChatMsg(Role.USER, "hi"))
+        val rule = "TOOL RULE"
+        // Blank identity, no SYSTEM text: no system instruction, or the tool rule alone with no leading blank lines.
+        assertEquals("", LocalPrompt.withToolRule(LocalPrompt.system(chat, "  "), rule, toolsOffered = false))
+        assertEquals(rule, LocalPrompt.withToolRule(LocalPrompt.system(chat, "  "), rule, toolsOffered = true))
+        // A SYSTEM message still replaces the identity line, and the rule goes after it.
+        val withSystem = listOf(ChatMsg(Role.SYSTEM, "Chi's prompt"), ChatMsg(Role.USER, "hi"))
+        assertEquals("Chi's prompt\n\n$rule", LocalPrompt.withToolRule(LocalPrompt.system(withSystem, default), rule, toolsOffered = true))
     }
 
     @Test fun memory_block_never_replaces_the_identity_line() {

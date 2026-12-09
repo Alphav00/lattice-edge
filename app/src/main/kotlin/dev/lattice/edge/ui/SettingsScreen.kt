@@ -510,11 +510,14 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Used by on-device models when the System prompt is empty. Not sent to Open WebUI. Leave blank for none.",
+                "Used by on-device models unless the System prompt, AGENTS.md, a macro or the keyboard sends its own instructions. Never sent to Open WebUI. Leave blank for none; Reset saves the default.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { identity = LocalPrompt.DEFAULT_IDENTITY }) { Text("Reset") }
+            TextButton(onClick = {
+                identity = LocalPrompt.DEFAULT_IDENTITY
+                actions.onIdentityLine(LocalPrompt.DEFAULT_IDENTITY)
+            }) { Text("Reset") }
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
