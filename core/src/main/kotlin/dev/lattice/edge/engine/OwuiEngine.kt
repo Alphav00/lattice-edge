@@ -150,8 +150,9 @@ class OwuiEngine(
     /** True when Open WebUI serves [model] from Ollama; unknown counts as not Ollama (OpenAI-safe params). */
     private suspend fun isOllamaModel(model: String): Boolean {
         if (model !in ownedByCache) {
-            runCatching { listModels() }
-            if (model !in ownedByCache) ownedByCache = ownedByCache + (model to null)
+            // Cache "not Ollama" only when the list loaded; after a failure, look again next call.
+            val listed = runCatching { listModels() }.isSuccess
+            if (listed && model !in ownedByCache) ownedByCache = ownedByCache + (model to null)
         }
         return ownedByCache[model] == "ollama"
     }
