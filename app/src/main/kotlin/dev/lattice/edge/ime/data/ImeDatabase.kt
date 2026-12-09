@@ -11,6 +11,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "saved_prompts")
@@ -69,16 +70,25 @@ interface ImeDao {
     @Query("SELECT COALESCE(MAX(gridOrder), 0) FROM custom_macros") suspend fun maxMacroOrder(): Int
 }
 
+/**
+ * Every ImeDatabase migration, oldest first (none yet: the database is still at v1). The builder
+ * and the migration tests (src/sharedTest, dev.lattice.edge.data.schema) share this list; a
+ * version bump (issue #16) adds its Migration here and commits the new schemas/ JSON.
+ */
+val IME_MIGRATIONS: Array<Migration> = emptyArray()
+
 @Database(
     entities = [SavedPromptEntity::class, MacroPresetEntity::class, CloudRuleEntity::class, NeverAiEntity::class, CustomMacroEntity::class],
-    version = 1, exportSchema = false,
+    version = 1, exportSchema = true,
 )
 abstract class ImeDatabase : RoomDatabase() {
     abstract fun dao(): ImeDao
     companion object {
         @Volatile private var instance: ImeDatabase? = null
         fun get(ctx: Context): ImeDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(ctx.applicationContext, ImeDatabase::class.java, "lattice_ime.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(ctx.applicationContext, ImeDatabase::class.java, "lattice_ime.db")
+                .addMigrations(*IME_MIGRATIONS)
+                .build().also { instance = it }
         }
     }
 }
