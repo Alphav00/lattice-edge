@@ -47,7 +47,7 @@ plugins {
 // resolves all of them (ksp/annotation-processor classpaths, lint, kotlin compiler classpaths,
 // unit-test and androidTest classpaths), not only the ones that ship in the APK. The rule only
 // raises a version that is below its floor; a higher or dynamic (range/+) request is left alone,
-// and the CI guard catches anything that still resolves too low.
+// and the CI guard catches anything that still resolves below the fixed-in version.
 val securityFloors = mapOf(
     "org.bouncycastle:bcprov-jdk18on" to "1.87", // alerts 6-10
     "org.bouncycastle:bcpkix-jdk18on" to "1.87", // alert 5 (fixed in 1.84)

@@ -16,7 +16,8 @@ The check also fails when no report is given, when a report is empty, and
 when a report named *buildEnvironment* lacks any module in REQUIRED_IN_BUILD_ENV
 (the root plugin classpath is known to carry all of them; if one disappears the
 report is not what we expect). Other reports may legitimately have no matches.
-Minimums match the pins in the root build.gradle.kts (Dependabot alerts 1-11).
+Minimums are the fixed-in versions for Dependabot alerts 1-11. The floors and
+constraints in the root build.gradle.kts may be higher than these.
 """
 import os
 import re
