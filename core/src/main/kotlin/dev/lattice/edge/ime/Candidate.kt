@@ -14,6 +14,7 @@ data class Candidate(val text: String = "", val done: Boolean = false, val error
     fun on(ev: RouterEvent): Candidate = when (ev) {
         is RouterEvent.Started -> this
         is RouterEvent.FellBack -> Candidate()
+        is RouterEvent.ContextTrimmed -> this
         is RouterEvent.Event -> when (val e = ev.event) {
             is ChatEvent.Token -> copy(text = stripLeadingBlankLines(text + e.text))
             is ChatEvent.Done -> copy(done = text.isNotBlank())
