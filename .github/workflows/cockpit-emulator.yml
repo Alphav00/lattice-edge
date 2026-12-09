@@ -1,0 +1,64 @@
+name: cockpit-emulator
+
+# Runs the debug APK on an Android emulator and screenshots each Horus cockpit tab.
+# Only for pull requests that touch the cockpit, or by hand from the Actions tab.
+on:
+  pull_request:
+    paths:
+      - "app/src/main/kotlin/dev/lattice/edge/horus/**"
+      - "app/src/main/kotlin/dev/lattice/edge/ui/CockpitScreen.kt"
+      - "core/src/main/kotlin/dev/lattice/edge/horus/**"
+      - "scripts/cockpit_screenshots.py"
+      - ".github/workflows/cockpit-emulator.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cockpit-emulator-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on emulator and screenshot
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r app/build/outputs/apk/debug/$(ls app/build/outputs/apk/debug | grep '\.apk$' | head -n 1)
+            python3 scripts/cockpit_screenshots.py cockpit-screenshots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cockpit-screenshots
+          path: cockpit-screenshots/*.png
+          if-no-files-found: warn
