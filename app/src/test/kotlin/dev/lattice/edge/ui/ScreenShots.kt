@@ -14,6 +14,12 @@ import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.engine.OwuiModel
+import dev.lattice.edge.ime.ImeState
+import dev.lattice.edge.ime.RefineAction
+import dev.lattice.edge.ime.Tone
+import dev.lattice.edge.ime.views.DrawerActions
+import dev.lattice.edge.ime.views.KeyboardActions
+import dev.lattice.edge.ime.views.KeyboardRoot
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
@@ -47,6 +53,23 @@ class ScreenShots {
         for ((suffix, mode) in listOf("dark" to ThemeMode.INSTRUMENT_DARK, "light" to ThemeMode.INSTRUMENT_LIGHT)) {
             paparazzi.snapshot("${name}_$suffix") { LatticeEdgeTheme(mode) { content() } }
         }
+    }
+
+    private fun imeKeyboard(tone: Tone, structuredJson: Boolean, privateMode: Boolean = false): @Composable () -> Unit = {
+        val state = ImeState().apply {
+            sensitive = false
+            drawerOpen = false
+            this.tone = tone
+            this.structuredJson = structuredJson
+            this.privateMode = privateMode
+        }
+        val actions = object : KeyboardActions {
+            override fun onSwitchIme() {}
+            override val showSwitchKey: Boolean = false
+            override fun onRefine(a: RefineAction) {}
+            override fun drawer(): DrawerActions = error("Snapshot preview only")
+        }
+        KeyboardRoot(state, actions)
     }
 
     private val models = listOf(OwuiModel("qwen3:32b", "Qwen3 32B"), OwuiModel("llama4", "Llama 4"))
@@ -185,8 +208,7 @@ class ScreenShots {
     @Test fun statusLive() = both("status_live") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true,
-                engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
                 gemmaState = "Ready on GPU", online = true,
                 decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {},
@@ -320,4 +342,10 @@ class ScreenShots {
             }
         }
     }
+
+    /** #200 (CHI-91): RefineHud Tone Adjustment chip in neutral vs. active Formal tone. */
+    @Test fun imeRefineHudTone() = both("ime_refine_hud_tone", imeKeyboard(tone = Tone.FORMAL, structuredJson = false))
+
+    /** #200 (CHI-91): RefineHud Tone chip + active JSON structured-output toggle. */
+    @Test fun imeRefineHudToneJson() = both("ime_refine_hud_tone_json", imeKeyboard(tone = Tone.DIRECT, structuredJson = true))
 }
