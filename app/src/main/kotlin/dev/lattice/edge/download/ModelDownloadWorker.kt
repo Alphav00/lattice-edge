@@ -151,7 +151,7 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         if (name != LiteRtModels.LEGACY_NAME) {
             runCatching { File(graph.modelsDir, LiteRtModels.LEGACY_NAME + ".part").delete() }
         }
-        return Result.success(workDataOf(KEY_DONE to target.length(), KEY_TOTAL to target.length()))
+        return Result.success(workDataOf(KEY_DONE to target.length(), KEY_TOTAL to target.length(), "sha256" to computedSha256))
     }
 
     companion object {
