@@ -83,7 +83,7 @@ data class AppSettings(
     val systemPrompt: String = "",
     val agentsMd: String = "",
     val sendPhoneToolsToOwui: Boolean = false,
-    /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones never reach Open WebUI. */
+    /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
     val memoryInChat: Boolean = true,
     /** App-wide sampling defaults (#52); empty = each engine's own defaults. */
     val genDefaults: GenerationOptions = GenerationOptions(),
