@@ -24,8 +24,20 @@ Lattice Edge can show **Val**, an avatar that floats over every app: the "Comple
 | Situation | How it is detected | Needs |
 |---|---|---|
 | Phone or VoIP call | `TelephonyCallback` call state; without the grant, the audio mode (in call / in communication / ringing) | Optional `READ_PHONE_STATE` ("Allow" on Status) |
-| Password field has focus | "Lattice screen guard" Accessibility service: focus and window-change events only, checks `isPassword`, reads no text, stores and sends nothing | Optional, turned on by hand in Accessibility settings. A sideloaded APK first needs App info > ⋮ > Allow restricted settings |
+| Password field has focus | "Lattice screen guard" Accessibility service: focus and window-change events only, checks `isPassword`, reads no text on this path | Optional, turned on by hand in Accessibility settings. A sideloaded APK first needs App info > ⋮ > Allow restricted settings |
 | Full-screen video or games | Same screen guard: the active app window covers the display and no system bar window is on screen | Same opt-in Accessibility service |
+
+## Screen context (#123, slice 1)
+
+Off by default. **Settings > Use the screen in answers** lets Val read the visible text of the app under her when you ask her something. It needs the Lattice screen guard turned on in Accessibility; otherwise the panel says screen context is unavailable.
+
+- **When:** the text is read each time you send a question from the panel (at send time, off the main thread, from the app behind the panel), and only if the setting is on. Opening the panel reads nothing. Nothing is read in the background. The snapshot lives for that one ask and is never stored.
+- **Skipped:** password fields, views an app marks sensitive, the field you are typing in, Lattice itself, apps on the never-AI list and apps on the built-in screen deny list (banking, payments, health, password managers and authenticators; a stored `screenDenyList` overrides it, but there is no screen to edit it yet). If the focused field is a password or sensitive field, nothing is read. Card numbers, ID numbers and one-time codes are masked.
+- **Where it goes:** on this phone only. A per-app `SCREEN` cloud rule is honoured if one exists, but the app has no screen to create one yet, so in practice cloud use cannot be enabled from the app today. Allow-everywhere and `*` rules do not count, and Private mode beats every rule. The Router keeps Open WebUI out of the run again for any turn whose screen text may not leave the phone, fallbacks and pins included. A turn that carries screen text runs without tools.
+- **Saved chats:** the question and the on-device answer of a screen turn are saved in the chat but marked on-device only. Open WebUI never gets those rows in later history, and a later on-device reply that saw them is marked too. Engine error text on a screen turn is replaced by a fixed line.
+- **Masking is best effort:** card numbers and codes near code words are masked; phone numbers, emails, addresses and similar are not.
+- **Size:** per engine, 600 characters for Gemini Nano, 1600 for Gemma and GGUF, 4000 for Open WebUI. The context budget trims the screen block before the system prompt, memory or the question.
+- **Not covered yet:** the keyboard still reads only its own field. FLAG_SECURE does not hide a window from accessibility, so the deny list and never-AI list matter. Android 17 Advanced Protection can switch the service off; the panel then says screen context is unavailable. A full Play prominent-disclosure screen, a screen to add `SCREEN` rules and one to edit the deny list are follow-ups.
 
 While hidden the panel closes and the sprite clock stops. Both windows come back when the reason clears.
 
