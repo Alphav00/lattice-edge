@@ -5,6 +5,7 @@ Used by .github/workflows/cockpit-emulator.yml. Taps by on-screen text found in 
 uiautomator dump, so it does not depend on pixel positions. It never presses the
 final Upload button: the Upload tab is shot with its confirm dialog open, then cancelled.
 """
+import base64
 import re
 import subprocess
 import sys
@@ -55,6 +56,7 @@ def tap(label, last=False, tries=5):
             return True
         time.sleep(2)
     print(f"::warning::could not find '{label}' on screen")
+    dump_texts(f"missing {label}")
     return False
 
 
@@ -72,6 +74,22 @@ def shot(name):
     with open(png, "wb") as fh:
         subprocess.run(["adb", "exec-out", "screencap", "-p"], check=True, stdout=fh)
     print(f"saved {png}")
+    # The artifact store can be out of reach for a reader; the log always is.
+    data = base64.b64encode(png.read_bytes()).decode("ascii")
+    print(f"::group::PNG {name}")
+    print(f"BEGIN-PNG {name}")
+    for i in range(0, len(data), 4000):
+        print(data[i:i + 4000])
+    print(f"END-PNG {name}")
+    print("::endgroup::")
+
+
+def dump_texts(why):
+    print(f"::group::on-screen text ({why})")
+    for n in nodes():
+        if n["text"] or n["desc"]:
+            print(f'{n["y"]:5d} {n["x"]:5d} {n["cls"]} text={n["text"]!r} desc={n["desc"]!r}')
+    print("::endgroup::")
 
 
 def type_into(index, text):
