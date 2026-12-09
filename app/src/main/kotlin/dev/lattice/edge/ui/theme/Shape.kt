@@ -5,29 +5,45 @@ import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 
-// Olympus Foundry & Peak: strict 0dp sharp geometry across all containers, chips, and bubbles.
-val LatticeShapes = Shapes(
-    extraSmall = RoundedCornerShape(0.dp),
-    small = RoundedCornerShape(0.dp),
-    medium = RoundedCornerShape(0.dp),
-    large = RoundedCornerShape(0.dp),
-    extraLarge = RoundedCornerShape(0.dp),
+// Tactile Instrument (lattice-instrument v1.0.0) — 4dp base grid and crisp rounded geometry.
+val InstrumentShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
-/**
- * Shape and border of buttons, tabs and macro tiles. Obsidian and Plaza keep round pills with a soft
- * border; Horus Lighthouse uses square corners with a 1dp ink outline.
- */
+/** Tactile Instrument spacing scale (4dp base unit) and accessibility floors. */
+object InstrumentSpacing {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+    val imeGridGap = 6.dp
+    val minTouchTarget = 48.dp
+}
+
+// Legacy Shape.kt compatibility wrappers retained for Wave 2-3 incremental migration.
+
+@Deprecated("Use InstrumentShapes directly")
 @Immutable
 data class ControlStyle(val pill: Shape, val outlined: Boolean)
 
+@Suppress("DEPRECATION")
+@Deprecated("Use InstrumentShapes")
 val RoundControls = ControlStyle(RoundedCornerShape(50), outlined = false)
-val SquareOutlinedControls = ControlStyle(RectangleShape, outlined = true)
 
+@Suppress("DEPRECATION")
+@Deprecated("Use InstrumentShapes")
 val LocalControlStyle = staticCompositionLocalOf { RoundControls }
 
-val BubbleShape = RectangleShape
-val ChipShape = RectangleShape
+@Deprecated("Use InstrumentShapes.medium")
+val BubbleShape = InstrumentShapes.medium
+
+@Deprecated("Use InstrumentShapes.small")
+val ChipShape = InstrumentShapes.small
