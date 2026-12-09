@@ -13,6 +13,7 @@ import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.MIGRATION_1_2
 import dev.lattice.edge.data.MIGRATION_2_3
 import dev.lattice.edge.data.MIGRATION_4_5
+import dev.lattice.edge.data.MIGRATION_5_6
 import dev.lattice.edge.data.memory.MIGRATION_3_4
 import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT
 import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE
@@ -20,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -130,6 +132,35 @@ class AppDatabaseMigrationTest {
         }
         db.execSQL("DELETE FROM messages WHERE id = 7")
         db.query("SELECT COUNT(*) FROM message_reactions").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+    }
+
+    /**
+     * v5 -> v6 adds the scratch pad columns to notes. A note from before keeps its text and time and
+     * becomes a tool note that is not private, never edited, not deleted and has no reply or merge link.
+     */
+    @Test fun v5_to_v6_keeps_notes_as_tool_notes_that_are_not_private() {
+        helper.createDatabase(name, 5).use { db ->
+            db.execSQL("INSERT INTO notes (id, text, createdAt) VALUES (3, 'buy milk', 42)")
+            db.execSQL("INSERT INTO sessions (id, title, createdAt, updatedAt) VALUES (1, 'First chat', 1, 1)")
+            db.execSQL("INSERT INTO messages (id, role, content, engine, isError, createdAt, sessionId) VALUES (7, 'ASSISTANT', 'hi', 'NANO', 0, 2, 1)")
+        }
+        val db = helper.runMigrationsAndValidate(name, 6, true, MIGRATION_5_6)
+        db.query("SELECT text, createdAt, source, private, sourceMessageId, derivedFrom, updatedAt, deletedAt FROM notes WHERE id = 3").use { c ->
+            assertEquals(1, c.count)
+            c.moveToFirst()
+            assertEquals("buy milk", c.getString(0))
+            assertEquals(42L, c.getLong(1))
+            assertEquals("tool", c.getString(2))
+            assertEquals(0, c.getInt(3))
+            for (i in 4..7) assertTrue("column $i is null", c.isNull(i))
+        }
+        db.query("SELECT content FROM messages WHERE id = 7").use { c -> c.moveToFirst(); assertEquals("hi", c.getString(0)) }
+        // A pin keeps its message id even after the chat is cleared: no foreign key.
+        db.execSQL("INSERT INTO notes (text, createdAt, source, private, sourceMessageId) VALUES ('pinned', 50, 'pin', 1, 7)")
+        db.execSQL("DELETE FROM messages WHERE id = 7")
+        db.query("SELECT sourceMessageId, private FROM notes WHERE source = 'pin'").use { c ->
+            c.moveToFirst(); assertEquals(7L, c.getLong(0)); assertEquals(1, c.getInt(1))
+        }
     }
 
     /**

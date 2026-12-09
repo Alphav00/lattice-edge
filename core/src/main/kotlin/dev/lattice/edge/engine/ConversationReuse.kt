@@ -21,6 +21,8 @@ object ConversationReuse {
         val systemText: String,
         val tools: List<String>,
         val settings: String,
+        /** Whether speculative decoding was applied to the loaded engine (#148); a change rebuilds. */
+        val speculative: Boolean = false,
     )
 
     sealed interface Decision {

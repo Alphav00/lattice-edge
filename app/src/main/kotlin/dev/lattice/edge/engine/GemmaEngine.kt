@@ -63,6 +63,8 @@ class GemmaEngine(
         val nativeLibraryDir: String,
         /** Read each time the engine (re)loads, so a backend change in Settings takes effect. */
         val backend: suspend () -> GemmaBackend,
+        /** Speculative decoding setting (#148), read on each load; a change forces a reload. */
+        val speculative: suspend () -> SpeculativeMode = { SpeculativeMode.OFF },
         /**
          * Called before a load, with none of this engine's locks held, so the EngineCoordinator can
          * release the other heavy local engine first (also under Auto and fallback).
@@ -98,6 +100,12 @@ class GemmaEngine(
     /** Backend the loaded engine runs on; null when it is on the internal CPU safety fallback. */
     private var engineBackend: GemmaBackend? = null
     private var requestedBackend: GemmaBackend? = null
+    /** The speculative setting [engine] was loaded for; a different setting forces a reload (#148). */
+    private var requestedSpeculative: SpeculativeMode? = null
+    /** True when the flag was actually applied to the loaded engine; part of the reuse key. */
+    private var loadedSpeculative = false
+    @Volatile private var lastInitSpeculative = false
+    private val speculativeFailures = SpeculativeFailureMemory()
     /** Absolute path of the file [engine] was loaded from; a different active file forces a reload. */
     private var loadedPath: String? = null
     @Volatile private var fallbackReason: String? = null
@@ -168,6 +176,8 @@ class GemmaEngine(
         engine = null
         engineBackend = null
         requestedBackend = null
+        requestedSpeculative = null
+        loadedSpeculative = false
         loadedPath = null
         fallbackReason = null
     }
@@ -177,9 +187,10 @@ class GemmaEngine(
         validateModelFile(file)?.let { throw IllegalStateException(it) }
         val wanted = runtime.backend()
         val path = file.absolutePath
+        val wantedSpec = settingsCall { runtime.speculative() } ?: SpeculativeMode.OFF
         engine?.let {
             // Same backend and same file: keep it. Otherwise release before loading the new one (#113).
-            if (requestedBackend == wanted && loadedPath == path) return it
+            if (requestedBackend == wanted && loadedPath == path && !SpeculativePolicy.needsReload(requestedSpeculative, wantedSpec)) return it
             closeEngine()
         }
         // NPU init failures are remembered per file and system build (#146): skip straight to GPU.
@@ -192,7 +203,7 @@ class GemmaEngine(
         val result = try {
             withContext(Dispatchers.Default) {
                 try {
-                    Loaded(initEngine(file, backendFor(first)), first, null, if (skipNpu) GemmaNpu.SKIPPED_NOTE else null)
+                    Loaded(initEngine(file, backendFor(first), first, wantedSpec), first, null, if (skipNpu) GemmaNpu.SKIPPED_NOTE else null)
                 } catch (t: Throwable) {
                     if (t is CancellationException) throw t
                     var reason = friendlyError(t, first)
@@ -204,7 +215,7 @@ class GemmaEngine(
                         npuFailed = GemmaFailure.classify(t, first).rememberForNpu
                         _state.value = "Loading on GPU (NPU failed: $reason)"
                         try {
-                            gpuLoaded = Loaded(initEngine(file, backendFor(GemmaBackend.GPU)), GemmaBackend.GPU, null, "fallback from NPU: $reason")
+                            gpuLoaded = Loaded(initEngine(file, backendFor(GemmaBackend.GPU), GemmaBackend.GPU, wantedSpec), GemmaBackend.GPU, null, "fallback from NPU: $reason")
                         } catch (gpuErr: Throwable) {
                             if (gpuErr is CancellationException) throw gpuErr
                             reason = "$reason; GPU: ${friendlyError(gpuErr, GemmaBackend.GPU)}"
@@ -217,7 +228,7 @@ class GemmaEngine(
                         // Keep the "NPU skipped" note when GPU was only tried because of it.
                         val cpuReason = if (skipNpu) "${GemmaNpu.SKIPPED_NOTE}; GPU: $reason" else reason
                         try {
-                            Loaded(initEngine(file, Backend.CPU()), null, cpuReason, null)
+                            Loaded(initEngine(file, Backend.CPU(), null, wantedSpec), null, cpuReason, null)
                         } catch (cpuErr: Throwable) {
                             if (cpuErr is CancellationException) throw cpuErr
                             throw IllegalStateException(
@@ -237,6 +248,8 @@ class GemmaEngine(
         engine = result.engine
         engineBackend = result.backend
         requestedBackend = wanted
+        requestedSpeculative = wantedSpec
+        loadedSpeculative = lastInitSpeculative
         loadedPath = path
         fallbackReason = result.cpuReason
         _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note)
@@ -258,7 +271,33 @@ class GemmaEngine(
      */
     private class Loaded(val engine: Engine, val backend: GemmaBackend?, val cpuReason: String?, val note: String?)
 
-    private fun initEngine(file: File, backend: Backend): Engine {
+    /**
+     * Builds and initialises an Engine. The speculative flag is process-global and read at init, so it is
+     * set explicitly (on or off) before every attempt per [SpeculativePolicy]. A failed attempt with the
+     * flag on is retried once with it off; [lastInitSpeculative] records what the loaded engine got.
+     */
+    private fun initEngine(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode): Engine {
+        val decision = SpeculativePolicy.effective(mode, on)
+        val skipped = decision.enabled && speculativeFailures.blocked(mode, file.absolutePath, on)
+        val flagOn = decision.enabled && !skipped && GemmaSpeculativeFlag.apply(true)
+        if (!flagOn) GemmaSpeculativeFlag.apply(false)
+        Log.d(TAG, "speculative decoding ${if (flagOn) "on" else "off"} (${if (skipped) "unavailable for this model and backend" else if (decision.enabled && !flagOn) "flag unavailable" else decision.reason})")
+        try {
+            val engine = buildEngine(file, backend)
+            lastInitSpeculative = flagOn
+            return engine
+        } catch (t: Throwable) {
+            if (t is CancellationException || !SpeculativePolicy.retryWithoutFlag(flagOn)) throw t
+            Log.w(TAG, "speculative decoding unavailable (${t.message}); retrying without it and not trying again for this model and backend")
+            speculativeFailures.remember(file.absolutePath, on)
+            GemmaSpeculativeFlag.apply(false)
+            val engine = buildEngine(file, backend)
+            lastInitSpeculative = false
+            return engine
+        }
+    }
+
+    private fun buildEngine(file: File, backend: Backend): Engine {
         val candidate = Engine(
             EngineConfig(
                 modelPath = file.absolutePath,
@@ -307,7 +346,7 @@ class GemmaEngine(
             val window = ContextBudget.windowFor(MAX_NUM_TOKENS, options.maxTokens)
             val sysText = systemText(history, binding.bound)
             val key = turn.conversationId?.let {
-                ConversationReuse.Key(it, modelPath.orEmpty(), loadedOn?.name ?: "CPU", sysText, binding.bound.map { t -> t.name }, options.toString())
+                ConversationReuse.Key(it, modelPath.orEmpty(), loadedOn?.name ?: "CPU", sysText, binding.bound.map { t -> t.name }, options.toString(), loadedSpeculative)
             }
             // NPU rebuilds every turn until a device check shows reuse is safe there.
             val backendAllowsReuse = loadedOn != GemmaBackend.NPU
@@ -339,6 +378,9 @@ class GemmaEngine(
             }
             conv.relay.active = { streamJob.isActive }
             val userText = history[lastUserIdx].content
+            val turnStart = SystemClock.elapsedRealtime()
+            var firstTokenAt = 0L
+            var firstEventAt = 0L
             val reply = StringBuilder()
             // Thinking text is decoded into the conversation too, so it counts toward what a kept one holds.
             val thinking = StringBuilder()
@@ -350,8 +392,15 @@ class GemmaEngine(
                         currentCoroutineContext().ensureActive()
                         for (event in events) {
                             when (event) {
-                                is ChatEvent.Token -> reply.append(event.text)
-                                is ChatEvent.Thinking -> thinking.append(event.text)
+                                is ChatEvent.Token -> {
+                                    if (firstTokenAt == 0L) firstTokenAt = SystemClock.elapsedRealtime()
+                                    if (firstEventAt == 0L) firstEventAt = firstTokenAt
+                                    reply.append(event.text)
+                                }
+                                is ChatEvent.Thinking -> {
+                                    if (firstEventAt == 0L) firstEventAt = SystemClock.elapsedRealtime()
+                                    thinking.append(event.text)
+                                }
                                 else -> {}
                             }
                             send(event)
@@ -368,6 +417,7 @@ class GemmaEngine(
                 withContext(NonCancellable + Dispatchers.IO) {
                     val replyText = reply.toString()
                     val thinkingText = thinking.toString()
+                    logSpeed(replyText, thinkingText, turnStart, firstEventAt, firstTokenAt, loadedOn)
                     val keep = ConversationReuse.keepAfterTurn(
                         hasConversationId = key != null,
                         backendAllowsReuse = backendAllowsReuse,
@@ -398,6 +448,23 @@ class GemmaEngine(
         if (e is CancellationException) throw e
         emit(ChatEvent.Error("Gemma: ${friendlyError(e, requestedBackend ?: runCatching { runtime.backend() }.getOrNull())}", e))
     }.flowOn(Dispatchers.Default)
+
+    /**
+     * Diagnostic for the phone gate (#148): logcat tag GemmaEngine, one line per turn with the
+     * estimated decode speed (from the first thinking or reply event) and time to first reply token, tagged with the speculative setting, so on and
+     * off runs compare without any UI. Token counts are estimates ([ContextBudget.estimate]).
+     */
+    private fun logSpeed(reply: String, thinking: String, start: Long, firstEventAt: Long, firstTokenAt: Long, loadedOn: GemmaBackend?) {
+        if (firstEventAt == 0L) return
+        val end = SystemClock.elapsedRealtime()
+        val replyTokens = ContextBudget.estimate(reply)
+        val thinkingTokens = ContextBudget.estimate(thinking)
+        // The clock starts at the first event, thinking included, so thinking tokens in the count are timed too.
+        val rate = SpeculativePolicy.tokensPerSecond(replyTokens + thinkingTokens, end - firstEventAt)
+        val rateText = rate?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "n/a"
+        val ttft = if (firstTokenAt == 0L) "n/a" else "${firstTokenAt - start} ms"
+        Log.d(TAG, "turn speed: ~$replyTokens reply + ~$thinkingTokens thinking tokens, $rateText tok/s, first token $ttft, total ${end - start} ms, backend ${loadedOn?.name ?: "CPU"}, speculative $loadedSpeculative")
+    }
 
     /** A new conversation from the whole (already fitted) history; the caller holds [convLock] and closed the kept one. */
     private fun openConversation(
