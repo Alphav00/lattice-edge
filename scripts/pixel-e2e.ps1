@@ -17,10 +17,9 @@
     8  Keyboard           IME registered/enabled; with -SwitchIme, opens it on a field (K1);
                           companion overlay's screen guard registered, overlay grant read
     9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
-    10 Manual cases       model smoke, K1-K24, companion overlay V1-V4, chat context C1-C2,
-                          models M3, Val V4, memory MS1-MS4, reactions R1-R5, screens U1-U5,
-                          voice T1-T5, Open WebUI O1, NPU N1, keyboard K21-K24;
-                          asked with -Interactive
+    10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V4,
+                          chat context C1-C2, memory MS1-MS4, reactions R1-R5, screens U1-U5,
+                          voice T1-T5, Open WebUI O1, NPU N1; asked with -Interactive
   Writes report.md, results.json, logcat, screenshots and the backup to one run folder.
   Exit code: 0 when no stage FAILED, 1 otherwise, 2 when stopped at a gate.
 
@@ -654,7 +653,7 @@ $ManualCases = @(
   @('T1', 'TTS engine picker (#127)', 'Settings > Voice: switch the system TTS engine, read a reply aloud. Pass: the new engine speaks.'),
   @('T2', 'Chatterbox start and fallback (#129)', 'Chatterbox reachable: read a long reply aloud. Pass: speech starts within a few seconds; Status Last reply shows chatterbox. Server off: falls back to the system voice and Debug logs tts_fallback.'),
   @('V4', 'Val quick-macro chips (#117)', 'Val panel: tap the Compress chip, ask a short question. Pass: the answer follows the macro; tap the chip again to clear it. A typed ask with no chip is never blocked by the gate.'),
-  @('M3', 'Any .litertlm model (#118)', 'Settings: import a second .litertlm file and pick it. Pass: Status tile LITERT-LM shows its file name and Ready; Last route reads LITERT-LM (file); a non-gemma file gets no tools.'),
+  @('M3', 'Any .litertlm model (#118)', 'Settings: import a second .litertlm file and pick it. Pass: in the Status engines section, the LITERT-LM tile shows its file name; after a chat turn, the Last route trace reads LITERT-LM (file); a non-gemma file gets no tools.'),
   @('T3', 'Speak in Chat and Val (#120)', 'Tap Speak on a Chat reply and in Val''s panel. Pass: it reads aloud; typing, a new turn or closing the panel stops it; nothing plays during a call.'),
   @('T4', 'Chatterbox settings and Status (#122)', 'Settings > Voice: Chatterbox, Save & Initialize, Test connection. Pass: the result reads Online, Offline or Access denied; Status Voice backend panel shows Endpoint, CF Service Token, API Key and Health. Private mode never uses Chatterbox.'),
   @('T5', 'Bad Chatterbox values do not crash (#137, #163)', 'Settings > Voice: set the URL to https://voice example.com (a space in the host), open Status and Settings. Then paste an API key with a hidden character. Pass: both screens show Not configured; no crash.'),
