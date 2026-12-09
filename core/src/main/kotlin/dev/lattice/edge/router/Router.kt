@@ -13,6 +13,7 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.screen.ScreenContextBlock
+import dev.lattice.edge.vision.ImageInput
 import dev.lattice.edge.screen.ScreenContextBlocks
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
@@ -138,6 +139,7 @@ class Router(
         // turn, so it counts the block Nano would get. Each engine's window is fitted later, in [fitFor].
         val memoryTokens = (req.memory?.let { it.nano.text.length / 4 } ?: 0) + (req.screen?.let { it.nano.text.length / 4 } ?: 0)
         val screenLocalOnly = screenLocalOnly(req)
+        val imageTurn = ImageInput.isImageTurn(req.history)
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
         // otherwise the request follows the normal on-device order.
@@ -150,6 +152,7 @@ class Router(
         fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
 
         val decision = when {
+            imageTurn -> RouteDecision(local.filter { it == EngineId.GEMMA }, "image: on-device only", needsTools)
             req.private -> localOnly("private: on-device only")
             screenLocalOnly -> localOnly("screen context: on-device only")
             req.mode == RouteMode.LOCAL || preferredLocal != null -> localOnly("user override: Local")
@@ -172,7 +175,7 @@ class Router(
                 needsTools,
             )
         }
-        val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && online && owuiHealthy()) {
+        val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && !imageTurn && online && owuiHealthy()) {
             RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
         } else decision
         val final = applyFallback(base, req)
@@ -187,8 +190,14 @@ class Router(
         var reason = d.reason
         val pin = f.pin
         if (pin != null) {
-            if (pin == EngineId.OWUI && (req.private || screenLocalOnly(req))) {
-                reason += if (req.private) "; pin OWUI ignored: private" else "; pin OWUI ignored: screen context"
+            if (pin == EngineId.OWUI && (req.private || screenLocalOnly(req) || ImageInput.isImageTurn(req.history))) {
+                reason += when {
+                    req.private -> "; pin OWUI ignored: private"
+                    ImageInput.isImageTurn(req.history) -> "; pin OWUI ignored: image"
+                    else -> "; pin OWUI ignored: screen context"
+                }
+            } else if (pin != EngineId.GEMMA && ImageInput.isImageTurn(req.history)) {
+                reason += "; pin ${pin.label} ignored: image needs Gemma"
             } else {
                 order = listOf(pin) + order.filter { it != pin }
                 reason = "pinned: ${pin.label}; $reason"
@@ -217,7 +226,7 @@ class Router(
             for (id in d.order) {
                 val engine = engines[id] ?: continue
                 // Defence in depth: decide() never lists Open WebUI for a screen turn that may not leave the phone.
-                if (id == EngineId.OWUI && screenLocalOnly(req)) continue
+                if (id == EngineId.OWUI && (screenLocalOnly(req) || ImageInput.isImageTurn(req.history))) continue
                 if (previous == null) emit(RouterEvent.Started(id, d))
                 else emit(RouterEvent.FellBack(previous, id, lastError))
 
@@ -323,7 +332,10 @@ class Router(
     private fun historyFor(id: EngineId, req: RouteRequest): List<ChatMsg> {
         val mem = req.memory
         // Rows tagged local-only (screen turns and replies built on them) never go to Open WebUI.
-        val visible = if (id == EngineId.OWUI) req.history.filterNot { it.localOnly } else req.history
+        // Rows that carry an attachment never go either (#149), and older images replay as text only.
+        val visible = if (id == EngineId.OWUI) {
+            req.history.filterNot { it.localOnly || it.attachments.isNotEmpty() }
+        } else ImageInput.replay(req.history)
         val history = if (mem != null && id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
             visible.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }
         } else visible
