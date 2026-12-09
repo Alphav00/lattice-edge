@@ -31,14 +31,28 @@ class HubUiStateTest {
     }
 
     @Test
-    fun `an empty strip has no selection and no position`() {
+    fun `an empty strip answers zero and has no spoken position`() {
         assertEquals(0, HubTabSelection.indexAfter(HubTabDirection.NEXT, 0, 0))
         assertEquals(0, HubTabSelection.normalize(0, 0))
         assertEquals("", HubTabSelection.position(0, 0))
     }
 
     @Test
-    fun `the position of a tab reads as one of four`() {
+    fun `every key has nowhere to go on an empty strip`() {
+        assertEquals(0, HubTabSelection.indexAfter(HubTabDirection.FIRST, 0, 0))
+        assertEquals(0, HubTabSelection.indexAfter(HubTabDirection.LAST, 0, 0))
+        assertEquals(0, HubTabSelection.indexAfter(HubTabDirection.PREVIOUS, 0, 0))
+    }
+
+    @Test
+    fun `a stale index is pulled back inside the strip before it moves`() {
+        assertEquals(0, HubTabSelection.indexAfter(HubTabDirection.NEXT, 9, 4))
+        assertEquals(2, HubTabSelection.indexAfter(HubTabDirection.PREVIOUS, 9, 4))
+        assertEquals(1, HubTabSelection.indexAfter(HubTabDirection.NEXT, -1, 4))
+    }
+
+    @Test
+    fun `the position of a tab reads as its place in the strip`() {
         assertEquals("2 of 4", HubTabSelection.position(1, 4))
         assertEquals("1 of 4", HubTabSelection.position(-1, 4))
         assertEquals("4 of 4", HubTabSelection.position(9, 4))
@@ -84,6 +98,18 @@ class HubUiStateTest {
         val state = HubAccordionState().expand("router")
         assertEquals("Expanded", state.stateDescription("router"))
         assertEquals("Collapsed", state.stateDescription("engines"))
+    }
+
+    @Test
+    fun `a toggle in a multiple accordion leaves the other sections open`() {
+        val opened = HubAccordionState(mode = HubAccordionMode.MULTIPLE).toggle("router")
+        assertTrue(opened.isExpanded("router"))
+        val second = opened.toggle("engines")
+        assertTrue(second.isExpanded("router"))
+        assertTrue(second.isExpanded("engines"))
+        val closed = second.toggle("router")
+        assertFalse(closed.isExpanded("router"))
+        assertTrue(closed.isExpanded("engines"))
     }
 
     @Test

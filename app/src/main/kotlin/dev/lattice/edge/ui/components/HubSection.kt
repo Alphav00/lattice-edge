@@ -31,11 +31,16 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.ui.theme.InstrumentSpacing
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import dev.lattice.edge.ui.theme.pressFeedback
 
 /**
  * The header of a section that opens and closes: the title, an optional second line and a
  * chevron. It is a toggle button, so a screen reader says "Expanded" or "Collapsed" and Enter or
  * Space opens and closes it.
+ *
+ * Presentational only: live data must pass through the private-mode gate before it reaches here.
  */
 @Composable
 internal fun HubSectionHeader(
@@ -44,14 +49,23 @@ internal fun HubSectionHeader(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    stateLabel: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = HubUiTokens.minTouchTarget)
-            .toggleable(value = expanded, role = Role.Button, onValueChange = onExpandedChange)
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .pressFeedback(interaction)
+            .toggleable(
+                interactionSource = interaction,
+                indication = null,
+                value = expanded,
+                role = Role.Button,
+                onValueChange = onExpandedChange,
+            )
+            .semantics { stateDescription = stateLabel ?: if (expanded) "Expanded" else "Collapsed" }
             .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -39,6 +39,12 @@ import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.pressFeedback
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import dev.lattice.edge.ui.theme.rememberReducedMotion
 
 /** One tab of a [HubTabRow]. */
 data class HubTabSpec(
@@ -55,6 +61,8 @@ data class HubTabSpec(
  * "tab, 2 of 4, selected". The arrow keys walk along the strip and wrap around its ends, Home and
  * End jump to the first and the last tab, and the focus follows the selection. The caller owns the
  * selection: [selectedKey] is the tab that is open and [onSelect] asks for a different one.
+ *
+ * Presentational only: live data must pass through the private-mode gate before it reaches here.
  */
 @Composable
 fun HubTabRow(
@@ -68,6 +76,7 @@ fun HubTabRow(
         val requesters = remember(tabs.size) { List(tabs.size) { FocusRequester() } }
         Row(
             modifier
+                .horizontalScroll(rememberScrollState())
                 .selectableGroup()
                 .semantics { isTraversalGroup = true }
                 .onKeyEvent { event ->
@@ -115,10 +124,16 @@ private fun HubTabItem(
     val cs = MaterialTheme.colorScheme
     val shape = if (isAero()) AeroTileShape else MaterialTheme.shapes.small
     val interaction = remember { MutableInteractionSource() }
-    val fill by animateColorAsState(if (selected) cs.primaryContainer else Color.Transparent, label = "hubTabFill")
+    val reduced = rememberReducedMotion()
+    val fill by animateColorAsState(
+        targetValue = if (selected) cs.primaryContainer else Color.Transparent,
+        animationSpec = if (reduced) snap() else tween(durationMillis = HubUiTokens.SELECT_DURATION_MS),
+        label = "hubTabFill",
+    )
     Column(
         Modifier
             .heightIn(min = HubUiTokens.minTouchTarget)
+            .widthIn(min = HubUiTokens.minTouchTarget)
             .pressFeedback(interaction)
             .clip(shape)
             .background(fill)
@@ -126,7 +141,7 @@ private fun HubTabItem(
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .selectable(selected, interaction, null, role = Role.Tab) { onSelect() }
             .semantics { stateDescription = HubTabSelection.position(index, count) }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

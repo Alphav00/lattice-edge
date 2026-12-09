@@ -23,6 +23,8 @@ import dev.lattice.edge.ui.theme.isAero
  * one state can drive the header of a panel and the body of another. The header is a toggle button
  * that says "Expanded" or "Collapsed", and the body appears with a short animation unless the
  * system asks for reduced motion.
+ *
+ * Presentational only: live data must pass through the private-mode gate before it reaches here.
  */
 @Composable
 fun HubExpandableSection(

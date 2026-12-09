@@ -31,6 +31,8 @@ data class HubAccordionSection(
  * The caller owns the open sections through [state], so one state can drive several places on the
  * screen. Every header is a toggle button that says "Expanded" or "Collapsed", and a section
  * opens and closes with a short animation unless the system asks for reduced motion.
+ *
+ * Presentational only: live data must pass through the private-mode gate before it reaches here.
  */
 @Composable
 fun HubAccordion(
@@ -44,6 +46,7 @@ fun HubAccordion(
             HubAccordionItem(
                 section = section,
                 expanded = state.isExpanded(section.key),
+                stateLabel = state.stateDescription(section.key),
                 onExpandedChange = { open ->
                     onStateChange(if (open) state.expand(section.key) else state.collapse(section.key))
                 },
@@ -57,6 +60,7 @@ fun HubAccordion(
 private fun HubAccordionItem(
     section: HubAccordionSection,
     expanded: Boolean,
+    stateLabel: String,
     onExpandedChange: (Boolean) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -72,6 +76,7 @@ private fun HubAccordionItem(
             title = section.title,
             subtitle = section.subtitle,
             expanded = expanded,
+            stateLabel = stateLabel,
             onExpandedChange = onExpandedChange,
         )
         HubSectionBody(expanded = expanded) {

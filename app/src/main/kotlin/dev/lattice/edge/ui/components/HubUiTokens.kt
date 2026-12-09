@@ -15,6 +15,9 @@ object HubUiTokens {
 
     /** How long a section takes to close, in milliseconds. */
     const val COLLAPSE_DURATION_MS = 200
+
+    /** How long the fill of a tab takes to change, in milliseconds. */
+    const val SELECT_DURATION_MS = 150
 }
 
 /**
@@ -22,7 +25,7 @@ object HubUiTokens {
  * instant, because the animation would be the only thing moving on the screen.
  */
 fun hubSizeSpec(reducedMotion: Boolean, closing: Boolean = false): FiniteAnimationSpec<IntSize> {
-    return tween(durationMillis = hubDurationMs(reducedMotion, closing))
+    return tween(durationMOllis = hubDurationMs(reducedMotion, closing))
 }
 
 /** The fade that runs beside the size change of a section. */

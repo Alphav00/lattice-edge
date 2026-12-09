@@ -17,7 +17,10 @@ enum class HubAccordionMode { SINGLE, MULTIPLE }
 /** The rules of a tab strip. */
 object HubTabSelection {
 
-    /** Keeps [index] inside a strip of [count] tabs. An empty strip has no selection. */
+    /**
+     * Keeps [index] inside a strip of [count] tabs. An empty strip has no selection: it answers 0,
+     * which is a position and not a tab, so a caller must never index into an empty list with it.
+     */
     fun normalize(index: Int, count: Int): Int = when {
         count <= 0 -> 0
         index < 0 -> 0
@@ -28,6 +31,8 @@ object HubTabSelection {
     /**
      * The tab a key press lands on. The arrow keys walk along the strip and wrap around its ends,
      * Home and End jump to the first and the last tab, and an empty strip has no selection at all.
+     * A [current] that is outside the strip is pulled back inside it first, so a stale selection can
+     * never push the walk out of bounds.
      */
     fun indexAfter(direction: HubTabDirection, current: Int, count: Int): Int {
         if (count <= 0) return 0
