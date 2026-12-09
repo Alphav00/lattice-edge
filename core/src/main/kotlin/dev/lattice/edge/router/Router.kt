@@ -88,6 +88,8 @@ data class RouteRequest(
     val screen: ScreenContextBlocks? = null,
     /** The chat this turn belongs to, so an engine may keep its conversation (#142); null never reuses. */
     val conversationId: String? = null,
+    /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
+    val maxTokens: Int? = null,
 )
 
 data class RouteDecision(
@@ -271,7 +273,7 @@ class Router(
                     return@flow
                 }
                 if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
-                val turn = TurnContext(req.conversationId, fit.trimmed)
+                val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens)
                 var failure: String? = null
                 // The wait only matters when there is somewhere to fall back to.
                 val watch = req.fallback.enabled && id != d.order.last()
