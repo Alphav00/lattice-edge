@@ -50,7 +50,7 @@ data class MemoryContextBlocks(
     val nano: MemoryContextBlock,
     /** Every selected record, for Gemma and GGUF. */
     val local: MemoryContextBlock,
-    /** The same selection without `local-only` records, for Open WebUI. */
+    /** The same selection without `local-only` records and with their values masked ([redact]), for Open WebUI. */
     val cloud: MemoryContextBlock,
     /**
      * Values of the selected `local-only` records (as rendered, at least [MemoryContext.REDACT_MIN_CHARS]
@@ -180,7 +180,7 @@ object MemoryContext {
                 .map { cut(flatten(it.meaning), LEXICON_MEANING_MAX_CHARS).removeSuffix("…").trim() }
                 .filter { it.length >= LEXICON_REDACT_MIN_CHARS }
         } else emptyList()
-        return MemoryContextBlocks(
+        val blocks = MemoryContextBlocks(
             nano = renderWith(picked, NANO_MAX_CHARS, lexLocal, last),
             local = renderWith(picked, LOCAL_MAX_CHARS, lexLocal, last),
             cloud = renderWith(picked.filter { !isLocalOnly(it) }, CLOUD_MAX_CHARS, lexCloud, last),
@@ -192,6 +192,8 @@ object MemoryContext {
                 ).filter { it.length >= REDACT_MIN_CHARS }.toSet(),
             lastReaction = last != null,
         )
+        // Another record can quote a local-only value: mask the cloud block as the Router masks the history.
+        return blocks.copy(cloud = blocks.cloud.copy(text = blocks.redact(blocks.cloud.text)))
     }
 
     /**
