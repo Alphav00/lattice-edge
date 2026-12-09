@@ -22,44 +22,34 @@ import kotlinx.coroutines.withContext
 class ScreenAsk(val blocks: ScreenContextBlocks?, val status: String?)
 
 /**
- * The overlay's side of screen context (#123). [capture] runs at the tap that opens the panel, while the host
- * app is still in front, and only when the setting is on. The snapshot stays in memory until [clear] (the
- * panel closes); it is never stored. [prepare] redacts it and decides, per ask, whether the cloud may see
- * it: only a per-app SCREEN rule can say yes, and never while Private mode is on.
+ * The overlay's side of screen context (#123). [prepare] runs once per ask, at send time, and only when the
+ * setting is on: it reads the screen of the app behind the panel (off the main thread), redacts it and decides
+ * whether the cloud may see it: only a per-app SCREEN rule can say yes, and never while Private mode is on.
+ * The snapshot is never kept: it lives in this call and in the ask's request, and is never stored.
  */
 class ScreenContextSession(private val ctx: Context, private val scope: CoroutineScope) {
     @Volatile private var enabled = false
     private var job: Job? = null
-    private var snapshot: ScreenSnapshot? = null
-    private var unavailable = false
 
     fun start() {
         job?.cancel()
         job = scope.launch {
-            ctx.graph.settings.flow.map { it.screenContextEnabled }.distinctUntilChanged().collect {
-                enabled = it
-                if (!it) clear()
-            }
+            ctx.graph.settings.flow.map { it.screenContextEnabled }.distinctUntilChanged().collect { enabled = it }
         }
     }
 
-    fun stop() { job?.cancel(); job = null; clear() }
+    fun stop() { job?.cancel(); job = null; enabled = false }
 
-    fun clear() { snapshot = null; unavailable = false }
-
-    /** Reads the screen in front. Call before the panel opens. Does nothing while the setting is off. */
-    fun capture() {
-        clear()
-        if (!enabled) return
-        val port = ScreenGuard.snapshots
-        val snap = port?.let { runCatching { it.snapshot() }.getOrNull() }
-        if (snap == null) unavailable = true else snapshot = snap
+    /** Reads the screen behind the panel, off the main thread. Null when the screen guard cannot give a snapshot. */
+    private suspend fun capture(): ScreenSnapshot? {
+        val port = ScreenGuard.snapshots ?: return null
+        return withContext(Dispatchers.Default) { runCatching { port.snapshot() }.getOrNull() }
     }
 
-    /** The blocks for the next ask, with the one-line status for the panel. */
+    /** The blocks for this ask, read now, with the one-line status for the panel. */
     suspend fun prepare(): ScreenAsk {
         if (!enabled) return ScreenAsk(null, null)
-        val snap = snapshot ?: return ScreenAsk(null, if (unavailable) "Screen context unavailable. Turn on the screen guard in Accessibility." else null)
+        val snap = capture() ?: return ScreenAsk(null, "Screen context unavailable. Turn on the screen guard in Accessibility.")
         val s = ctx.graph.settings.snapshot()
         val (neverAi, rules) = withContext(Dispatchers.IO) {
             val dao = ImeDatabase.get(ctx).dao()

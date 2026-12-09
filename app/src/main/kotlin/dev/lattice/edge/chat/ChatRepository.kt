@@ -20,6 +20,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.RouteRequest
+import dev.lattice.edge.screen.LocalOnlyRows
 import dev.lattice.edge.screen.ScreenContextBlocks
 import dev.lattice.edge.screen.ScreenTurn
 import dev.lattice.edge.router.Router
@@ -164,7 +165,11 @@ class ChatRepository(
         val session = ensureSession()
         val s = settings.snapshot()
         val sessionRow = sessions.get(session)
-        dao.insert(MessageEntity(role = Role.USER.name, content = text, sessionId = session))
+        // A screen turn's rows stay on the phone (#123): marked now, and the Router keeps marked rows out of Open WebUI history.
+        val userId = dao.insert(MessageEntity(
+            role = Role.USER.name, content = text, sessionId = session,
+            routeReason = if (screen != null) LocalOnlyRows.MARKER else null,
+        ))
         // A new chat is named after its first message.
         if (sessionRow != null && sessionRow.title == "New chat") sessions.update(sessionRow.copy(title = text.trim().take(40)))
         sessions.touch(session)
@@ -173,14 +178,19 @@ class ChatRepository(
             s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
             systemExtra?.trim()?.takeIf { it.isNotEmpty() },
         ).joinToString("\n\n")
-        val dbHistory = dao.recentForHistory(session, HISTORY_LIMIT).map {
-            ChatMsg(Role.valueOf(it.role), it.content, it.engine?.let { e -> runCatching { EngineId.valueOf(e) }.getOrNull() })
+        val rows = dao.recentForHistory(session, HISTORY_LIMIT)
+        val historyHadMarked = rows.any { LocalOnlyRows.isMarked(it.routeReason) }
+        val dbHistory = rows.map {
+            ChatMsg(
+                Role.valueOf(it.role), it.content, it.engine?.let { e -> runCatching { EngineId.valueOf(e) }.getOrNull() },
+                localOnly = LocalOnlyRows.isMarked(it.routeReason),
+            )
         }
         val history = if (systemHeader.isNotEmpty()) listOf(ChatMsg(Role.SYSTEM, systemHeader)) + dbHistory else dbHistory
         var reply = StreamingReply()
         val thinkingOff = s.genDefaults.overriddenBy(s.chatGenOptions[session]).thinking == false
-        val tracker = ReplyTracker()
-        val turnRecorder = debugLog?.let { TurnRecorder(it) }
+        val tracker = ReplyTracker(hideErrorText = screen != null)
+        val turnRecorder = debugLog?.let { TurnRecorder(it, maxErrorChars = if (screen != null) 0 else DebugLog.MAX_DETAIL) }
         var thrown: String? = null
         var cancelled = false
         lateinit var stored: StoredReply
@@ -206,7 +216,7 @@ class ChatRepository(
                     is RouterEvent.FellBack -> { trimmed = null; reply.copy(
                         text = tracker.text, reasoning = "", toolCalls = emptyList(),
                         engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
-                        switchReason = listOfNotNull(reply.switchReason, ev.reason).joinToString(", then "),
+                        switchReason = listOfNotNull(reply.switchReason, ev.reason.takeIf { screen == null }).joinToString(", then ").ifEmpty { null },
                     ) }
                     is RouterEvent.Event -> when (val e = ev.event) {
                         is ChatEvent.Token -> reply.copy(text = tracker.text)
@@ -237,13 +247,15 @@ class ChatRepository(
             throw e
         } catch (e: Exception) {
             thrown = e.message ?: e.javaClass.simpleName
-            debugLog?.add("error", detail = "chat turn failed: $thrown")
+            debugLog?.add("error", detail = if (screen != null) "chat turn failed" else "chat turn failed: $thrown")
         } finally {
             withContext(NonCancellable) {
                 stored = tracker.finish(thrown, cancelled)
                 // Records the engine that answered was given (its own block: Open WebUI never gets local-only ones).
                 // Not on an error row: there the engine is only the last one tried.
                 val memoryUsed = reply.engine?.let { request?.memory?.forEngine(it)?.used }?.takeIf { it > 0 && !stored.isError }
+                val taint = LocalOnlyRows.taints(screen != null, historyHadMarked, reply.engine == EngineId.OWUI)
+                if (taint && screen == null) dao.setRouteReason(userId, LocalOnlyRows.MARKER)
                 dao.insert(
                     MessageEntity(
                         role = Role.ASSISTANT.name,
@@ -253,6 +265,7 @@ class ChatRepository(
                         routeReason = listOfNotNull(
                             reply.reason, reply.switchReason?.let { SWITCH_PREFIX + it }, reply.toolNote?.let { "tools: $it" },
                             memoryUsed?.let { MEMORY_PREFIX + it }, trimmed?.let { "trimmed: $it" },
+                            LocalOnlyRows.MARKER.takeIf { taint },
                         ).joinToString("; "),
                         isError = stored.isError,
                         sessionId = session,

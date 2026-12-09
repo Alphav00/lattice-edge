@@ -26,6 +26,11 @@ data class ChatMsg(
      * (never stored). Placed and kept like [memory]; the context budget trims it before anything else.
      */
     val screen: Boolean = false,
+    /**
+     * A stored row that came from, or was answered with, on-device screen text (#123). The Router drops it
+     * from the history it sends to Open WebUI, so screen-derived content never reaches the cloud later.
+     */
+    val localOnly: Boolean = false,
 ) {
     /** True for a turn-only context block ([memory] or [screen]) that sits after the system text. */
     val isContextBlock: Boolean get() = memory || screen

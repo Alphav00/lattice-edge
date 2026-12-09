@@ -87,6 +87,9 @@ interface MessageDao {
     @Insert
     suspend fun insert(m: MessageEntity): Long
 
+    @Query("UPDATE messages SET routeReason = :reason WHERE id = :id")
+    suspend fun setRouteReason(id: Long, reason: String)
+
     @Query("DELETE FROM messages WHERE sessionId = :session")
     suspend fun clearSession(session: Long)
 }

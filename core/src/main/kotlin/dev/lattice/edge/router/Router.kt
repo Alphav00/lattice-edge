@@ -322,9 +322,11 @@ class Router(
      */
     private fun historyFor(id: EngineId, req: RouteRequest): List<ChatMsg> {
         val mem = req.memory
+        // Rows tagged local-only (screen turns and replies built on them) never go to Open WebUI.
+        val visible = if (id == EngineId.OWUI) req.history.filterNot { it.localOnly } else req.history
         val history = if (mem != null && id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
-            req.history.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }
-        } else req.history
+            visible.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }
+        } else visible
         val blocks = listOfNotNull(
             mem?.forEngine(id)?.takeIf { !it.isEmpty }?.let { ChatMsg(Role.SYSTEM, it.text, memory = true) },
             screenBlockFor(id, req)?.let { ChatMsg(Role.SYSTEM, it.text, screen = true) },

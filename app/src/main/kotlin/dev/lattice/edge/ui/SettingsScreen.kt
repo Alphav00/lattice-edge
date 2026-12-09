@@ -418,7 +418,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
             Panel {
                 ToggleRow(
                     "Use the screen in answers",
-                    "When you ask the companion, it reads the visible text of the app in front (needs the Lattice screen guard in Accessibility). Password fields and never-AI apps are skipped. Stays on this phone unless you allow cloud use for that app. Off by default.",
+                    "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone, and the app cannot yet turn on cloud use for it. Off by default.",
                     ui.settings.screenContextEnabled, actions.onScreenContext,
                 )
             }

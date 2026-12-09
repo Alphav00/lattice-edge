@@ -73,8 +73,8 @@ interface ScreenSnapshotPort {
  * password field, and is the app in front showing full screen (video, games)? Those paths read no text.
  *
  * Text is read in one place only, [snapshot], and only when the user turned on "Use the screen in Val's
- * answers" and tapped Val. It reads no text in the background, keeps nothing (the caller holds the result
- * in memory for one panel session) and sends nothing by itself: the caller redacts it and the Router keeps
+ * answers" and asked Val something: the overlay calls it at send time, off the main thread. It reads no
+ * text in the background, keeps nothing (the caller holds the result for that one ask only) and sends nothing by itself: the caller redacts it and the Router keeps
  * it on the phone unless a per-app SCREEN rule says otherwise.
  */
 class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
@@ -123,10 +123,13 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
     override fun snapshot(): ScreenSnapshot? {
         val started = SystemClock.uptimeMillis()
         val ws = runCatching { windows }.getOrNull() ?: return null
-        val win = ws.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .sortedByDescending { it.layer }
-            .firstOrNull { w -> w.root?.packageName?.toString() != packageName } ?: return null
-        val root = win.root ?: return null
+        var win: AccessibilityWindowInfo? = null
+        var root: AccessibilityNodeInfo? = null
+        for (w in ws.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }) {
+            val r = w.root ?: continue
+            if (r.packageName?.toString() != packageName) { win = w; root = r; break }
+        }
+        if (win == null || root == null) return null
         val host = root.packageName?.toString()
         val nodes = ArrayList<ScreenNode>()
         var visited = 0
