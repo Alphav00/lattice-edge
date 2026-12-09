@@ -6,9 +6,10 @@
   Stages, in order. A FAIL in a stage marked [gate] stops the run before anything that
   could lose data on the phone.
     0  Preflight          adb found, one authorized Pixel, battery and storage read   [gate]
-    1  Baseline           versionCode/versionName now on the phone
+    1  Baseline           versionCode/versionName; dumpsys and pm path must agree    [gate]
     2  Backup             app data copied off the phone with run-as tar (models opt-in) [gate]
     3  Get APK            from CI (main), a local Gradle build, or a file you pass      [gate]
+                          (-Source Build: failing host unit tests stop here too)
     4  Signer + version   cert digest matches the BLD PC debug key, no downgrade        [gate]
     5  Install            adb install -r (never uninstalls), data still present after   [gate]
     6  Instrumented       androidTest APK run with am instrument (no Gradle uninstall)
@@ -165,7 +166,7 @@ function Save-AdbBinary([string]$adbArgs, [string]$dest) {
 # Lists a tar archive; returns $null when it is not a readable archive.
 function Test-TarArchive([string]$path) {
   # On Windows use the built-in bsdtar: GNU tar from Git for Windows, often first on PATH,
-  # reads "C:\..." as host:path and fails with "Cannot connect to C: resolve failed".
+  # reads a "C:\" path as host:path and fails with "Cannot connect to C: resolve failed".
   $tar = 'tar'
   if ($OnWindows -and $env:SystemRoot) {
     $sysTar = [IO.Path]::Combine($env:SystemRoot, 'System32', 'tar.exe')
@@ -268,7 +269,28 @@ function Stage0-Preflight {
 
 function Stage1-Baseline {
   $v = Get-InstalledVersion
+  $dumpRc = $script:AdbRc
   $script:Before = $v
+  # A second opinion from the package manager. If dumpsys came back empty for a moment (adb
+  # hiccup, changed output), "not installed" would skip the backup and install over the app
+  # with no copy of its data. When the two disagree, or adb failed, stop here.
+  $pm = @(AdbShell "pm path $Pkg" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+  $pmRc = $script:AdbRc
+  $pmInstalled = @($pm | Where-Object { $_ -match '^package:' }).Count -gt 0
+  $pmOther = @($pm | Where-Object { $_ -notmatch '^package:' })
+  $state = ((Adb get-state) -join '').Trim()
+  if ($state -ne 'device') {
+    Stop-AtGate 'S1' 'Installed version read' "adb get-state says '$state', not 'device'; reconnect and run again"
+  }
+  if ($v -and -not $pmInstalled) {
+    Stop-AtGate 'S1' 'Installed version read' "dumpsys shows versionCode $($v.code) but pm path shows no package (rc $($pmRc), $($pm -join ' ')); run again"
+  }
+  if (-not $v -and $pmInstalled) {
+    Stop-AtGate 'S1' 'Installed version read' "pm path shows the app ($($pm -join ' ')) but dumpsys gave no versionCode (rc $dumpRc); run again"
+  }
+  if (-not $v -and $pmOther.Count -gt 0) {
+    Stop-AtGate 'S1' 'Installed version read' "dumpsys gave no versionCode and pm path printed '$($pmOther -join ' ')'; cannot tell if the app is installed"
+  }
   if ($v) {
     $script:Facts.before = "$($v.code) ($($v.name)), updated $($v.updated)"
     Add-Result 'S1' 'Installed version read' 'PASS' $script:Facts.before
@@ -278,8 +300,13 @@ function Stage1-Baseline {
   }
 }
 
+# Paths that must be in the data backup of an app that has been used: the chat database and
+# the settings DataStore (docs/device-update.md step 3 names both).
+$RequiredBackupPaths = @('databases/lattice-edge.db', 'files/datastore')
+
 function Stage2-Backup {
-  if (-not $script:Before) { Add-Result 'S2' 'Backup app data' 'SKIP' 'app not installed'; return }
+  $script:BackupOk = $false
+  if (-not $script:Before) { Add-Result 'S2' 'Backup app data' 'SKIP' 'app not installed (dumpsys and pm path agree)'; return }
   if ($SkipBackup) { Add-Result 'S2' 'Backup app data' 'SKIP' '-SkipBackup given'; return }
   AdbShell "am force-stop $Pkg" | Out-Null
   $top = AdbShell "run-as $Pkg ls -a ."
@@ -291,7 +318,9 @@ function Stage2-Backup {
   $fileNames = (AdbShell "run-as $Pkg ls files") | ForEach-Object { $_.Trim() } |
     Where-Object { $_ -and $_ -ne 'models' -and $_ -notmatch 'No such file' } | ForEach-Object { "files/$_" }
   $paths = @($topNames) + @($fileNames)
-  if ($paths.Count -eq 0) { Add-Result 'S2' 'Backup app data' 'WARN' 'app has no data folders yet'; return }
+  if ($paths.Count -eq 0) {
+    Stop-AtGate 'S2' 'Backup app data' 'run-as found no data folders to copy. If the app was never opened, pass -SkipBackup; otherwise run again'
+  }
   $tarPath = [IO.Path]::Combine($RunDir, 'lattice-edge-data.tar')
   # Each path in single quotes for the phone's shell, so names with spaces stay one argument.
   $quoted = ($paths | ForEach-Object { "'" + ($_ -replace "'", "'\''") + "'" }) -join ' '
@@ -302,7 +331,18 @@ function Stage2-Backup {
     Stop-AtGate 'S2' 'Backup app data' "tar did not produce a readable archive ($tarPath)"
   }
   Set-Content -Path ($tarPath + '.list.txt') -Value $listing
+  # adb exec-out does not return the phone-side tar exit code, so a tar that skipped a path
+  # still gives a readable archive. Every path asked for, and the required ones, must be in it.
+  $want = @($paths) + @($RequiredBackupPaths | Where-Object { $_ -notin $paths })
+  $absent = @($want | Where-Object {
+      $pat = '^' + [regex]::Escape($_.TrimEnd('/')) + '(/|$)'
+      -not ($listing | Where-Object { $_ -match $pat } | Select-Object -First 1)
+    })
+  if ($absent.Count -gt 0) {
+    Stop-AtGate 'S2' 'Backup app data' "backup is missing: $($absent -join ', '). Nothing was installed; check the app on the phone, or pass -SkipBackup only if it holds nothing to keep"
+  }
   $script:BackupDbs = @($listing | Where-Object { $_ -match '^databases/[^/]+\.db$' })
+  $script:BackupOk = $true
   Add-Result 'S2' 'Backup app data' 'PASS' "$($listing.Count) entries, $([math]::Round((Get-Item $tarPath).Length / 1MB, 1)) MB, dbs: $($script:BackupDbs -join ', ')"
   if ($BackupModels) {
     $mTar = [IO.Path]::Combine($RunDir, 'lattice-edge-models.tar')
@@ -339,9 +379,15 @@ function Stage3-GetApk {
     'Ci' {
       $gh = Resolve-Exe 'gh'
       if (-not $gh) { Stop-AtGate 'S3' 'Get APK' 'gh CLI not found; install it or use -Source Build' }
-      $json = & $gh run list -R $Repo --workflow android --branch main --status success --limit 1 --json databaseId,headSha,createdAt 2>&1 | ForEach-Object { "$_" }
-      if ($LASTEXITCODE -ne 0) { Stop-AtGate 'S3' 'Get APK' "gh run list failed: $($json -join ' ') (try: gh auth login)" }
-      $run = ($json -join "`n") | ConvertFrom-Json | Select-Object -First 1
+      # stderr goes to its own file so a gh notice cannot break the JSON on stdout.
+      $ghErr = [IO.Path]::Combine($RunDir, 'gh-stderr.txt')
+      $json = & $gh run list -R $Repo --workflow android --branch main --event push --status success --limit 1 --json databaseId,headSha,createdAt 2> $ghErr | ForEach-Object { "$_" }
+      $ghRc = $LASTEXITCODE
+      $errTxt = $(if (Test-Path $ghErr) { ((Get-Content $ghErr) -join ' ').Trim() } else { '' })
+      if ($ghRc -ne 0) { Stop-AtGate 'S3' 'Get APK' "gh run list failed (exit $ghRc): $errTxt (try: gh auth login)" }
+      $run = $null
+      try { $run = ($json -join "`n") | ConvertFrom-Json | Select-Object -First 1 }
+      catch { Stop-AtGate 'S3' 'Get APK' "gh run list output is not JSON: $(($json -join ' ').Trim()) $errTxt" }
       if (-not $run) { Stop-AtGate 'S3' 'Get APK' 'no successful android run on main' }
       $dl = [IO.Path]::Combine($RunDir, 'apk')
       $o = & $gh run download $run.databaseId -R $Repo -n lattice-edge-debug-apk -D $dl 2>&1 | ForEach-Object { "$_" }
@@ -358,8 +404,12 @@ function Stage3-GetApk {
       try {
         Write-Log 'Gradle: :core:test testDebugUnitTest (host unit tests)'
         & $gw --no-daemon :core:test testDebugUnitTest *>&1 | ForEach-Object { "$_" } | Set-Content -Path $gLog -Encoding UTF8
-        if ($LASTEXITCODE -eq 0) { Add-Result 'S3u' 'Host unit tests' 'PASS' ':core:test testDebugUnitTest' }
-        else { Add-Result 'S3u' 'Host unit tests' 'FAIL' "see gradle.log and $RepoRoot\core\build\reports\tests" }
+        $uRc = $LASTEXITCODE
+        if ($uRc -ne 0) {
+          # A failing unit test stops the run before anything is installed, as -Source Ci only takes green runs.
+          Stop-AtGate 'S3u' 'Host unit tests' "failed (exit $uRc); see gradle.log and $RepoRoot\core\build\reports\tests and $RepoRoot\app\build\reports\tests"
+        }
+        Add-Result 'S3u' 'Host unit tests' 'PASS' ':core:test testDebugUnitTest'
         Write-Log 'Gradle: assembleDebug assembleDebugAndroidTest'
         & $gw --no-daemon assembleDebug assembleDebugAndroidTest *>&1 | ForEach-Object { "$_" } | Add-Content -Path $gLog -Encoding UTF8
         $rc = $LASTEXITCODE
@@ -388,18 +438,27 @@ function Stage4-Verify {
   $script:Facts.cert = $digest
   $match = $(if ($ExpectedCertDigest) { $digest -eq $ExpectedCertDigest.ToLower() } else { $digest.StartsWith($CertPrefix) -and $digest.EndsWith($CertSuffix) })
   if (-not $match) { Stop-AtGate 'S4' 'Signer matches BLD key' "digest $digest is not the BLD PC debug key; install would fail (docs/build-signing.md)" }
-  Add-Result 'S4' 'Signer matches BLD key' 'PASS' "$($digest.Substring(0, 8))...$($digest.Substring($digest.Length - 6))"
+  Add-Result 'S4' 'Signer matches BLD key' 'PASS' "$($digest.Substring(0, 8)) to $($digest.Substring($digest.Length - 6))"
 
   $newCode = Get-ApkVersionCode $script:AppApk
   $script:Facts.new_version = $newCode
   if ($null -eq $newCode) { Add-Result 'S4v' 'No downgrade' 'WARN' 'aapt2 not found; versionCode not compared' }
   elseif ($script:Before -and $newCode -lt $script:Before.code) {
-    Stop-AtGate 'S4v' 'No downgrade' "APK versionCode $newCode is lower than the phone's $($script:Before.code); pick a newer build"
+    $hint = $(if ($Source -eq 'Build') { ' A local build has versionCode 1. For androidTest on this phone, use -Source Installed -TestApk (docs/E2E_PIXEL.md)' } else { '' })
+    Stop-AtGate 'S4v' 'No downgrade' "APK versionCode $newCode is lower than the phone's $($script:Before.code); pick a newer build.$hint"
   } else { Add-Result 'S4v' 'No downgrade' 'PASS' "APK $newCode vs phone $(if ($script:Before) { $script:Before.code } else { 'none' })" }
 }
 
 function Stage5-Install {
   if ($Source -eq 'Installed') { Add-Result 'S5' 'Install over' 'SKIP' 'no new APK'; return }
+  if ($script:Before -and -not $SkipBackup -and -not $script:BackupOk) {
+    Stop-AtGate 'S5' 'Install over' 'the app is installed but no verified backup was made in stage 2; not installing'
+  }
+  if (-not $script:Before) {
+    # Stage 1 said "not installed". Ask once more right before installing.
+    $pm2 = ((AdbShell "pm path $Pkg") -join ' ')
+    if ($pm2 -match 'package:') { Stop-AtGate 'S5' 'Install over' "the app is on the phone now ($pm2) but was not backed up; run again" }
+  }
   $o = Adb install -r $script:AppApk
   $txt = $o -join ' '
   if ($txt -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
@@ -556,7 +615,7 @@ $ManualCases = @(
   @('K11', 'Fallback badge', 'Force a Nano error. Pass: badge says fallback from Gemini Nano.'),
   @('K12', 'Theme', 'Dark then light. Pass: keyboard colours match design tokens.'),
   @('K13', 'Drawer', 'Pull the drag pill up in Messages, cycle all six views. Pass: the field is never covered.'),
-  @('K14', 'Scope rule', 'No selection, tap Tighten. Pass: the whole message is the diff source; Tone/Translate offer the Current Sentence pill. A message or selection over 4000 characters is refused ("Selection too long..." / "Message too long..."), never cut.'),
+  @('K14', 'Scope rule', 'No selection, tap Tighten. Pass: the whole message is the diff source; Tone/Translate offer the Current Sentence pill. A message or selection over 4000 characters is refused ("Selection too long" / "Message too long"), never cut.'),
   @('K15', 'Tone/Length determinism', 'Same dial picks twice. Pass: same prompt hash.'),
   @('K16', 'Translate gate', 'View 5: run. Pass: no Apply in view 5; Preview Diff opens the diff deck, only its Apply writes.'),
   @('K17', 'Import default-deny', 'Import YAML with allowCloud: true. Pass: imported prompt has allowCloud false.'),
@@ -597,7 +656,7 @@ function Write-Report {
   $md.Add('| Id | Check | Result | Detail |'); $md.Add('|---|---|---|---|')
   foreach ($r in $script:Results) { $md.Add("| $($r.id) | $($r.name) | $($r.status) | $(($r.detail -replace '\|', '/') -replace "`r?`n", ' ') |") }
   $md.Add('')
-  $md.Add('For each FAIL: open one GitHub issue with what was done, what was seen, what was expected, and the files from this folder (docs/device-update.md step 8).')
+  $md.Add('This folder holds personal data (chat database backup, logcat, device serial). Keep it on this PC. The repo is public: for each FAIL, open one GitHub issue with what was done, what was seen and what was expected, and paste only the matching rows from the table above after reading them. Never attach the tar, logcat or this folder (docs/E2E_PIXEL.md, Reading the result).')
   # UTF-8 without BOM (Set-Content -Encoding UTF8 adds one in Windows PowerShell 5.1).
   $utf8 = New-Object System.Text.UTF8Encoding($false)
   [IO.File]::WriteAllText([IO.Path]::Combine($RunDir, 'report.md'), ($md -join "`n") + "`n", $utf8)
