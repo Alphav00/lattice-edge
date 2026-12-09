@@ -76,8 +76,8 @@ object ScopeReader {
         if (sentence.isBlank()) return Result.Refused("Nothing to refine")
         val absStart = selStart - cursor + startB
         // Field length is known only when the read reached both field edges (start: all of the prefix came back;
-        // end: the after-read came back short of the request, so nothing was cut).
-        val knownField = if (before.length == selStart && after.length < requested) text.length else null
+        // end: the after-read came back at least two short of the request, the same margin as above and [whole]).
+        val knownField = if (before.length == selStart && after.length < requested - 1) text.length else null
         val whole = knownField != null && text.substring(0, startB).isBlank() && text.substring(startB + sentence.length).isBlank()
         return Result.Ok(SourceRange(absStart, absStart + sentence.length, sentence, editor), knownField, whole)
     }
