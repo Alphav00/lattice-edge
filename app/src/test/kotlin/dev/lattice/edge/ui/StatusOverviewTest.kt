@@ -38,6 +38,9 @@ class StatusOverviewTest {
 
     @Test fun audit_time_is_hours_minutes_seconds() {
         assertEquals("01:02:03", auditTime(3_723_000L, TimeZone.getTimeZone("UTC")))
+        val shared = auditTimeFormat(TimeZone.getTimeZone("UTC"))
+        assertEquals("01:02:03", shared.format(java.util.Date(3_723_000L)))
+        assertEquals("00:00:00", shared.format(java.util.Date(0L)))
     }
 
     @Test fun audit_detail_lists_kind_engine_duration_and_detail() {
@@ -54,6 +57,7 @@ class StatusOverviewTest {
         assertEquals(SignalRoute.IDLE, t.route)
         assertNull(t.signal)
         assertTrue(t.busy)
+        assertEquals("Probing engines", t.detail)
     }
 
     @Test fun engines_local_when_an_on_device_engine_is_ready() {
@@ -100,6 +104,25 @@ class StatusOverviewTest {
         assertEquals(SignalRoute.REMOTE, offline.route)
         assertEquals(SignalKind.FAULT, offline.signal)
         assertEquals("Offline", offline.state)
+    }
+
+    @Test fun voice_private_mode_and_not_configured_get_caution_not_fault() {
+        val blocked = voiceOverview(voice(chosen = true, health = ChatterboxStatus.BLOCKED_PRIVATE))
+        assertEquals(SignalKind.CAUTION, blocked.signal)
+        assertEquals("Blocked by private mode", blocked.state)
+        val unset = voiceOverview(voice(chosen = true, health = ChatterboxStatus.NOT_CONFIGURED))
+        assertEquals(SignalKind.CAUTION, unset.signal)
+        assertEquals(SignalRoute.REMOTE, unset.route)
+    }
+
+    @Test fun voice_signal_maps_every_chatterbox_state() {
+        assertNull(voiceSignal(ChatterboxStatus.ONLINE))
+        assertEquals(SignalKind.CAUTION, voiceSignal(ChatterboxStatus.BLOCKED_PRIVATE))
+        assertEquals(SignalKind.CAUTION, voiceSignal(ChatterboxStatus.NOT_CONFIGURED))
+        listOf(
+            ChatterboxStatus.OFFLINE, ChatterboxStatus.TIMEOUT, ChatterboxStatus.ACCESS_DENIED,
+            ChatterboxStatus.UNAUTHORIZED, ChatterboxStatus.ERROR,
+        ).forEach { s -> assertEquals(s.name, SignalKind.FAULT, voiceSignal(s)) }
     }
 
     @Test fun voice_on_device_shows_the_engine() {
