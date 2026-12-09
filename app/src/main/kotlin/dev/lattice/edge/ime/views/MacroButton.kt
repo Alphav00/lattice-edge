@@ -107,6 +107,7 @@ fun MacroButton(
                 lineHeight = if (style.outlined) 16.sp else TextUnit.Unspecified,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
+                softWrap = false,
             )
             Text(
                 label,

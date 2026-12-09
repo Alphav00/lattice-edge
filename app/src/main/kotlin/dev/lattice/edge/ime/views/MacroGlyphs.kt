@@ -32,7 +32,8 @@ internal fun glyphFor(macro: Macro): ImageVector = when (macro) {
     }
     // arrow out of box
     Macro.EXTRACT -> glyph("ext") {
-        moveTo(13f, 4f); lineTo(4f, 4f); lineTo(4f, 20f); lineTo(20f, 20f); lineTo(20f, 11f)
+        // box open at the top-right so the arrow reads as leaving it
+        moveTo(10f, 4f); lineTo(4f, 4f); lineTo(4f, 20f); lineTo(20f, 20f); lineTo(20f, 14f)
         moveTo(11f, 13f); lineTo(20f, 4f)
         moveTo(14f, 4f); lineTo(20f, 4f); lineTo(20f, 10f)
     }
@@ -59,12 +60,10 @@ internal fun glyphFor(macro: Macro): ImageVector = when (macro) {
         moveTo(4f, 8f); lineTo(12f, 8f); moveTo(8f, 4f); lineTo(8f, 12f)
         moveTo(12f, 17f); lineTo(20f, 17f)
     }
-    // numbered list: digit-like ticks and lines
+    // list: three short bullets and lines
     Macro.RUNBOOK -> glyph("run") {
-        moveTo(4f, 5f); lineTo(5f, 4f); lineTo(5f, 8f)
-        moveTo(4f, 12f); lineTo(6f, 12f); lineTo(4f, 15f); lineTo(6f, 15f)
-        moveTo(4f, 19f); lineTo(6f, 19f)
-        moveTo(10f, 6f); lineTo(20f, 6f); moveTo(10f, 13f); lineTo(20f, 13f); moveTo(10f, 19f); lineTo(20f, 19f)
+        moveTo(4f, 6f); lineTo(6f, 6f); moveTo(4f, 12f); lineTo(6f, 12f); moveTo(4f, 18f); lineTo(6f, 18f)
+        moveTo(10f, 6f); lineTo(20f, 6f); moveTo(10f, 12f); lineTo(20f, 12f); moveTo(10f, 18f); lineTo(20f, 18f)
     }
     // inbox tray
     Macro.BUFFER_ONLY -> glyph("buf") {
