@@ -121,6 +121,15 @@ fun MemoryEditorContent(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             val fieldColors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor())
+            ed.origin?.let { origin ->
+                // Propose memory: say where the draft came from; nothing is saved until Check and save.
+                Text(
+                    "$origin. Nothing is saved until you tap Check and save.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.primary,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
             OutlinedTextField(
                 value = ed.namespace,
                 onValueChange = { ed.namespace = it },

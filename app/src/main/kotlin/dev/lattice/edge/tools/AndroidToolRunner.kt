@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import android.provider.AlarmClock
 import dev.lattice.edge.data.NoteDao
 import dev.lattice.edge.data.NoteEntity
+import dev.lattice.edge.data.NoteSource
 import dev.lattice.edge.gate.ZeroPlaceholderGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +20,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
-/** Executes [LocalTools] on the phone. Side-effect tools go through [ConfirmationBroker] first. */
+/**
+ * Executes [LocalTools] on the phone. Side-effect tools go through [ConfirmationBroker] first.
+ *
+ * Scratch pad privacy: remember marks a note private while [privateMode] is on. recall never returns
+ * a deleted note, and returns private notes only for an on-device model: [runOnDevice] (Gemma through
+ * ToolDispatch) sets [ToolExecutionContext.onDevice]; [run] and the Open WebUI path ([runWithContext]
+ * from OwuiEngine) leave it false, so they never see private notes.
+ */
 class AndroidToolRunner(
     private val ctx: Context,
     private val notes: NoteDao,
@@ -27,6 +35,7 @@ class AndroidToolRunner(
     private val sessionIdProvider: () -> String = { "default" },
     private val preApprovedTools: Set<String> = emptySet(),
     private val defaultRpcTimeoutMs: Long = 60_000L,
+    private val privateMode: suspend () -> Boolean = { false },
 ) : ToolRunner {
 
     override suspend fun run(name: String, argumentsJson: String): String =
@@ -34,6 +43,13 @@ class AndroidToolRunner(
             name = name,
             argumentsJson = argumentsJson,
             context = ToolExecutionContext(sessionId = sessionIdProvider()),
+        )
+
+    override suspend fun runOnDevice(name: String, argumentsJson: String): String =
+        runWithContext(
+            name = name,
+            argumentsJson = argumentsJson,
+            context = ToolExecutionContext(sessionId = sessionIdProvider(), onDevice = true),
         )
 
     override suspend fun runWithContext(
@@ -86,8 +102,8 @@ class AndroidToolRunner(
                 LocalTools.BATTERY_STATUS -> battery()
                 LocalTools.SET_TIMER -> setTimer(args["seconds"]?.toDoubleOrNull()?.toInt(), args["label"])
                 LocalTools.OPEN_URL -> openUrl(args["url"].orEmpty())
-                LocalTools.REMEMBER -> remember(args["note"].orEmpty())
-                LocalTools.RECALL -> recall(args["query"].orEmpty())
+                LocalTools.REMEMBER -> remember(args["note"].orEmpty(), onDevice = context.onDevice)
+                LocalTools.RECALL -> recall(args["query"].orEmpty(), includePrivate = context.onDevice)
                 else -> "Unknown tool: $name"
             }
         } catch (e: CancellationException) {
@@ -127,24 +143,30 @@ class AndroidToolRunner(
         return "Opened $url"
     }
 
-    private suspend fun remember(note: String): String = withContext(Dispatchers.IO) {
+    /**
+     * The repeat check looks at private notes only for an on-device model, so "Already remembered"
+     * never tells a cloud model that a private note holds the same text.
+     */
+    private suspend fun remember(note: String, onDevice: Boolean): String = withContext(Dispatchers.IO) {
         val trimmed = note.trim().take(2_000)
         if (trimmed.isBlank()) return@withContext "Nothing to remember"
         ZeroPlaceholderGate.scanText(trimmed, "memory.note")?.let { failure ->
             return@withContext "REFUSED (${failure.gateId}/${failure.code}): ${failure.message}"
         }
-        if (notes.latest(5).any { it.text == trimmed }) {
+        if (notes.latest(5, includePrivate = onDevice).any { it.text == trimmed }) {
             return@withContext "Already remembered"
         }
-        notes.insert(NoteEntity(text = trimmed))
+        notes.insert(NoteEntity(text = trimmed, source = NoteSource.TOOL, isPrivate = privateMode()))
         "Saved"
     }
 
-    private suspend fun recall(query: String): String = withContext(Dispatchers.IO) {
+    /** Live notes only; private ones only when [includePrivate] (an on-device model asked). */
+    private suspend fun recall(query: String, includePrivate: Boolean): String = withContext(Dispatchers.IO) {
         val q = query.trim()
-        var hits = if (q.isEmpty()) notes.latest(5) else notes.search(q, 5)
+        var hits = if (q.isEmpty()) notes.latest(5, includePrivate) else notes.search(q, 5, includePrivate)
         if (hits.isEmpty() && q.contains(' ')) {
-            hits = q.split(Regex("\\s+")).filter { it.length > 2 }.flatMap { notes.search(it, 3) }.distinctBy { it.id }.take(5)
+            hits = q.split(Regex("\\s+")).filter { it.length > 2 }
+                .flatMap { notes.search(it, 3, includePrivate) }.distinctBy { it.id }.take(5)
         }
         if (hits.isEmpty()) "No matching notes" else hits.joinToString("\n") { "- ${it.text}" }
     }

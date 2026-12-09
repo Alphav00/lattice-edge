@@ -9,15 +9,17 @@ import kotlinx.serialization.json.put
 import java.text.Normalizer
 
 /**
- * What a reaction does besides being recorded. Phase 1 runs [SIGNAL] and [RETRY]; the others are
- * stored and shown, but marked "coming soon" and do nothing yet ([available] false).
+ * What a reaction does besides being recorded. Every effect runs ([available] true since phase 2):
+ * [PIN] copies the reply into the scratch pad, [EXPLAIN] asks the model to explain its last answer,
+ * [PROPOSE_MEMORY] opens the Memory editor prefilled from the reply (nothing is saved until Chi does).
+ * [available] stays so a later effect can ship stored but switched off.
  */
 enum class ReactionEffect(val wire: String, val label: String, val available: Boolean) {
     SIGNAL("signal", "Signal only", true),
     RETRY("retry", "Retry", true),
-    PIN("pin", "Pin to scratch pad", false),
-    EXPLAIN("explain", "Explain", false),
-    PROPOSE_MEMORY("propose_memory", "Propose memory", false),
+    PIN("pin", "Pin to scratch pad", true),
+    EXPLAIN("explain", "Explain", true),
+    PROPOSE_MEMORY("propose_memory", "Propose memory", true),
     ;
 
     companion object {

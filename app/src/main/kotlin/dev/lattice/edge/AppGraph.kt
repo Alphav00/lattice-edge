@@ -7,6 +7,8 @@ import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.memory.MemoryStoreRepository
+import dev.lattice.edge.data.memory.WikiPages
+import dev.lattice.edge.data.ScratchPad
 import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
@@ -80,6 +82,8 @@ class AppGraph(app: Application) {
         notes = db.noteDao(),
         broker = broker,
         sessionIdProvider = ::activeSessionId,
+        // Notes the model saves while Private mode is on are private (read fresh for every call).
+        privateMode = { settings.snapshot().privateMode },
     )
 
     /** Where imported and downloaded models live. */
@@ -169,6 +173,12 @@ class AppGraph(app: Application) {
 
     /** Emoji reactions on replies and the emoji lexicon (Memory > Reactions). */
     val reactions = ChatReactions(db.messageReactionDao(), memoryStore, settings, debugLog)
+
+    /** Memory > Scratch pad (the notes table) and the Pin effect. */
+    val scratchPad = ScratchPad(db.noteDao(), privateMode = { settings.snapshot().privateMode }, debugLog = debugLog)
+
+    /** Memory > Wiki: pages in the Memory Store's `wiki` namespace, written only by Chi. */
+    val wiki = WikiPages(memoryStore)
 
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,

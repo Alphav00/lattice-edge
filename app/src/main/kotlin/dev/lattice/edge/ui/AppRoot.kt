@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.ui.components.rememberReducedMotion
+import dev.lattice.edge.ui.memory.MemoryProposal
 import dev.lattice.edge.ui.memory.MemoryStoreScreen
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
@@ -86,6 +87,8 @@ fun AppRoot(
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings or the Hub's Memory node.
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
+    // A Propose memory tap in Chat: Memory opens on the prefilled editor, then this is cleared.
+    var proposal by remember { mutableStateOf<MemoryProposal?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LaunchedEffect(editPromptId, editMacroId) {
@@ -97,7 +100,15 @@ fun AppRoot(
 
     if (memoryOpen) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            MemoryStoreScreen(graph.memoryStore, onClose = { memoryOpen = false }, reactions = graph.reactions)
+            MemoryStoreScreen(
+                graph.memoryStore,
+                onClose = { memoryOpen = false },
+                reactions = graph.reactions,
+                scratchPad = graph.scratchPad,
+                wiki = graph.wiki,
+                proposal = proposal,
+                onProposalOpened = { proposal = null },
+            )
         }
     } else {
         AppFrame(tab, { tab = it }) {
@@ -116,6 +127,10 @@ fun AppRoot(
                     graph = graph,
                     prefillInput = prefillPrompt,
                     onConsumedPrefill = { prefillPrompt = null },
+                    onProposeMemory = { p ->
+                        proposal = p
+                        memoryOpen = true
+                    },
                 )
                 TAB_PROMPTS -> PromptLibraryScreen(
                     graph = graph,

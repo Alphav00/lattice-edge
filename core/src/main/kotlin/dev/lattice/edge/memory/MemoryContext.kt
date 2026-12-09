@@ -33,6 +33,8 @@ data class MemoryContextBlock(
     val omitted: Int,
     /** Lexicon entries in [text] (see [MemoryContext.lexiconLines]). */
     val lexiconUsed: Int = 0,
+    /** Wiki pages in [text] (also counted in [used]). */
+    val wikiUsed: Int = 0,
 ) {
     val isEmpty: Boolean get() = text.isEmpty()
 
@@ -58,7 +60,7 @@ data class MemoryContextBlocks(
      * WebUI, so an earlier on-device reply that quoted one does not carry it there (see [redact]).
      */
     val localOnlyValues: Set<String> = emptySet(),
-    /** True when "Chi reacted ... to your last reply." is in the blocks. */
+    /** True when the "Chi reacted (emoji) to your last reply." line is in the blocks. */
     val lastReaction: Boolean = false,
 ) {
     fun forEngine(id: EngineId): MemoryContextBlock = when (id) {
@@ -93,6 +95,10 @@ data class ReactionTurn(
  * Kept: active, VERIFIED, not expired, in an allowed namespace, not tagged `no-ai`. Order: tag `pinned`
  * first, then newest `updated_at`, then (namespace, key). One line per record, `- key: value`.
  * Tags match after [normTag] (case, `_` and spaces ignored), so `Local_Only` counts as `local-only`.
+ *
+ * [blocks] also adds wiki pages tagged `in-chat` ([MemoryWiki]) as `- <title>: <excerpt>` lines after
+ * the pinned facts. When a block is over its cap, what stays is, in order: pinned facts, the reaction
+ * lines (lexicon, last reaction), in-chat wiki pages, other facts.
  */
 object MemoryContext {
     const val HEADER = "Things Chi has asked you to remember (use when relevant, do not repeat back unprompted):"
@@ -170,6 +176,7 @@ object MemoryContext {
     ): MemoryContextBlocks {
         val picked = pick(records, now, namespaces)
         val localOnly = picked.filter { isLocalOnly(it) }
+        val wiki = wikiPick(records, now)
         val withLexicon = reactions?.lexicon == true
         val counts = reactions?.useCounts.orEmpty()
         val lexLocal = if (withLexicon) lexiconRender(records, now, includeLocalOnly = true, useCounts = counts) else LexiconText.NONE
@@ -180,19 +187,40 @@ object MemoryContext {
                 .map { cut(flatten(it.meaning), LEXICON_MEANING_MAX_CHARS).removeSuffix("…").trim() }
                 .filter { it.length >= LEXICON_REDACT_MIN_CHARS }
         } else emptyList()
+        // A local-only page is masked on the same terms as a local-only record value: whole and as shown.
+        val localOnlyPages = wiki.filter { it.localOnly }.flatMap { p ->
+            listOf(flatten(p.body), MemoryWiki.excerpt(p.body).removeSuffix("…")).map { it.trim() }
+        }
+        val cloudWiki = wiki.filter { !it.localOnly }
+        val nano = renderWith(picked, wiki, NANO_MAX_CHARS, lexLocal, last)
+        val local = renderWith(picked, wiki, LOCAL_MAX_CHARS, lexLocal, last)
+        val cloud = renderWith(picked.filter { !isLocalOnly(it) }, cloudWiki, CLOUD_MAX_CHARS, lexCloud, last)
         return MemoryContextBlocks(
-            nano = renderWith(picked, NANO_MAX_CHARS, lexLocal, last),
-            local = renderWith(picked, LOCAL_MAX_CHARS, lexLocal, last),
-            cloud = renderWith(picked.filter { !isLocalOnly(it) }, CLOUD_MAX_CHARS, lexCloud, last),
+            nano = nano,
+            local = local,
+            cloud = cloud,
             localOnlyValues = (
                 localOnly.flatMap { r ->
                     // The whole value, and the cut form a block shows when it is long.
                     listOf(flatValue(r), valueText(r).removeSuffix("…")).map { it.trim() }
-                } + localOnlyMeanings
+                } + localOnlyMeanings + localOnlyPages
                 ).filter { it.length >= REDACT_MIN_CHARS }.toSet(),
-            lastReaction = last != null,
+            lastReaction = last != null && listOf(nano, local, cloud).any { it.text.contains(last) },
         )
     }
+
+    /** In-chat wiki pages for the memory block: active, VERIFIED, not expired, not `no-ai`; pinned first, then newest. */
+    fun wikiPick(records: List<MemoryRecord>, now: Instant): List<WikiPage> = records
+        .filter { it.namespace == MemoryWiki.NAMESPACE }
+        .filter { it.active && it.verification.status == MemoryVerificationStatus.VERIFIED && !isExpired(it, now) }
+        .filter { !hasTag(it, TAG_NO_AI) }
+        .mapNotNull { MemoryWiki.pageOf(it) }
+        .filter { it.inChat && it.body.isNotBlank() }
+        .sortedWith(
+            compareBy<WikiPage> { if (hasTag(it.record, TAG_PINNED)) 0 else 1 }
+                .thenByDescending { parseInstant(it.record.updatedAt) ?: Instant.EPOCH }
+                .thenBy { it.slug },
+        )
 
     /**
      * The lexicon as one line: "Chi's reactions: 👍 = good answer; 👎 = bad answer", at most [maxChars]
@@ -248,15 +276,64 @@ object MemoryContext {
         return if (used == 0) LexiconText.NONE else LexiconText(sb.toString(), used)
     }
 
-    /** [render] at [maxChars] less the reaction lines, which follow the records after a blank line. */
-    private fun renderWith(picked: List<MemoryRecord>, maxChars: Int, lexicon: LexiconText, last: String?): MemoryContextBlock {
+    /**
+     * One block at [maxChars]. Lines are taken in priority order (pinned facts, then the reaction
+     * section, then wiki pages, then other facts); within a group they stop at the first line that
+     * does not fit. The text shows the header, pinned facts, wiki pages and other facts, then a blank
+     * line and the reaction section (lexicon line, last-reaction line).
+     */
+    private fun renderWith(
+        picked: List<MemoryRecord>,
+        wiki: List<WikiPage>,
+        maxChars: Int,
+        lexicon: LexiconText,
+        last: String?,
+    ): MemoryContextBlock {
         val section = listOf(lexicon.text, last.orEmpty()).filter { it.isNotEmpty() }.joinToString("\n")
-        if (section.isEmpty()) return render(picked, maxChars)
-        val budget = maxChars - section.length - 2
-        val base = if (budget > HEADER.length) render(picked, budget) else MemoryContextBlock("", 0, picked.size)
-        val text = if (base.text.isEmpty()) section else base.text + "\n\n" + section
-        return MemoryContextBlock(text, base.used, base.omitted, lexiconUsed = lexicon.used)
+        val pinnedLines = picked.filter { hasTag(it, TAG_PINNED) }.map { recordLine(it) }
+        val otherLines = picked.filter { !hasTag(it, TAG_PINNED) }.map { recordLine(it) }
+        val wikiLines = wiki.map { MemoryWiki.contextLine(it) }
+
+        // Length of the record part so far: the header plus "\n" and each line taken.
+        var length = HEADER.length
+        fun take(lines: List<String>, room: Int): List<String> {
+            val kept = ArrayList<String>()
+            for (line in lines) {
+                if (length + 1 + line.length > room) break
+                kept += line
+                length += 1 + line.length
+            }
+            return kept
+        }
+        val pinned = take(pinnedLines, maxChars)
+        // The section and the blank line before it; when there are no record lines it stands alone.
+        val sectionCost = if (section.isEmpty()) 0 else section.length + 2
+        val keepSection = section.isNotEmpty() && (
+            if (pinned.isEmpty()) section.length <= maxChars else length + sectionCost <= maxChars
+            )
+        val room = maxChars - if (keepSection) sectionCost else 0
+        val pages = take(wikiLines, room)
+        val others = take(otherLines, room)
+
+        val lines = pinned + pages + others
+        val recordsText = if (lines.isEmpty()) "" else (listOf(HEADER) + lines).joinToString("\n")
+        val text = when {
+            !keepSection -> recordsText
+            recordsText.isEmpty() -> section
+            else -> recordsText + "\n\n" + section
+        }
+        val used = pinned.size + others.size + pages.size
+        val total = picked.size + wiki.size
+        return MemoryContextBlock(
+            text = text,
+            used = used,
+            omitted = total - used,
+            lexiconUsed = if (keepSection) lexicon.used else 0,
+            wikiUsed = pages.size,
+        )
     }
+
+    private fun recordLine(r: MemoryRecord): String = "- ${keyText(r)}: ${valueText(r)}"
 
     /** A string value as is, anything else as canonical JSON, on one line. */
     private fun flatValue(r: MemoryRecord): String {

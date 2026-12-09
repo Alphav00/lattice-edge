@@ -7,9 +7,12 @@ import dev.lattice.edge.data.NoteEntity
 import dev.lattice.edge.model.ChatEvent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,8 +26,16 @@ class AndroidToolRunnerContractTest {
     private class FakeNotes : NoteDao {
         val saved = mutableListOf<NoteEntity>()
         override suspend fun insert(n: NoteEntity): Long { saved += n; return saved.size.toLong() }
-        override suspend fun search(q: String, limit: Int) = saved.filter { q in it.text }.take(limit)
-        override suspend fun latest(limit: Int) = saved.asReversed().take(limit)
+        override suspend fun search(q: String, limit: Int, includePrivate: Boolean) =
+            saved.filter { q in it.text && (includePrivate || !it.isPrivate) }.take(limit)
+        override suspend fun latest(limit: Int, includePrivate: Boolean) =
+            saved.asReversed().filter { includePrivate || !it.isPrivate }.take(limit)
+        override fun observeLive(): Flow<List<NoteEntity>> = flowOf(saved.toList())
+        override fun observeDeleted(): Flow<List<NoteEntity>> = flowOf(emptyList())
+        override suspend fun get(id: Long): NoteEntity? = null
+        override suspend fun edit(id: Long, text: String, isPrivate: Boolean, at: Long): Int = 0
+        override suspend fun softDelete(id: Long, at: Long): Int = 0
+        override suspend fun restore(id: Long): Int = 0
     }
 
     /**
@@ -98,6 +109,17 @@ class AndroidToolRunnerContractTest {
     @Test fun read_only_tool_runs_without_asking() = runTest {
         assertEquals("No matching notes", runner.run(LocalTools.RECALL, """{"query":"milk"}"""))
         assertTrue(broker.auditLog.value.isEmpty())
+    }
+
+    @Test fun recall_returns_private_notes_only_to_an_on_device_model() = runTest {
+        notes.saved += NoteEntity(id = 1, text = "milk open")
+        notes.saved += NoteEntity(id = 2, text = "milk private", isPrivate = true)
+        val query = """{"query":"milk"}"""
+        val cloud = runner.runWithContext(LocalTools.RECALL, query, ToolExecutionContext(sessionId = "s-1"))
+        assertTrue(cloud, "milk open" in cloud)
+        assertFalse(cloud, "milk private" in cloud)
+        val onDevice = runner.runOnDevice(LocalTools.RECALL, query)
+        assertTrue(onDevice, "milk private" in onDevice)
     }
 
     @Test fun unknown_tool_and_bad_json_return_text_instead_of_throwing() = runTest {

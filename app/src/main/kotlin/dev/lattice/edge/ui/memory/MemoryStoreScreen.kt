@@ -22,14 +22,29 @@ import androidx.compose.ui.platform.LocalContext
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.data.memory.MemoryExpiry
 import dev.lattice.edge.data.memory.MemoryStoreRepository
+import dev.lattice.edge.data.memory.WikiPages
+import dev.lattice.edge.data.NoteEntity
+import dev.lattice.edge.data.ScratchPad
 
 /**
  * Full-screen Memory Store, opened from the "Memory" row in Settings. Routes: list, record,
  * edit, add, deleted and the saved receipt; sheets for delete and backup. System back pops one
- * level, and from the list it calls [onClose].
+ * level, and from the list it calls [onClose]. Reactions, Scratch pad and Wiki open over the list.
+ *
+ * [proposal] (the Propose memory effect in Chat) opens Add prefilled from a reply; [onProposalOpened]
+ * clears it. Leaving that editor without saving writes nothing, and back at the list Memory closes,
+ * so Chi lands in Chat again.
  */
 @Composable
-fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit, reactions: ChatReactions? = null) {
+fun MemoryStoreScreen(
+    repo: MemoryStoreRepository,
+    onClose: () -> Unit,
+    reactions: ChatReactions? = null,
+    scratchPad: ScratchPad? = null,
+    wiki: WikiPages? = null,
+    proposal: MemoryProposal? = null,
+    onProposalOpened: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     // Saveable so the route stack and an unsaved draft survive rotation, theme and font-scale changes.
     val state = rememberSaveable(saver = MemoryStoreState.saver(repo, scope)) { MemoryStoreState(repo, scope) }
@@ -50,6 +65,16 @@ fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit, reaction
         }
     }
 
+    // Opened from a reply (Propose memory): back to the list closes Memory again.
+    var closeAtHome by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(proposal) {
+        if (proposal != null) {
+            state.openProposal(proposal)
+            closeAtHome = true
+            onProposalOpened()
+        }
+    }
+
     // Memory > Reactions (emoji lexicon): its own screen over the list; back returns to the list.
     var reactionsOpen by rememberSaveable { mutableStateOf(false) }
     if (reactions != null && reactionsOpen) {
@@ -58,8 +83,42 @@ fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit, reaction
         return
     }
 
+    // Memory > Scratch pad and Memory > Wiki, the same way. Promote to wiki opens the wiki editor prefilled.
+    var section by rememberSaveable { mutableStateOf<String?>(null) }
+    var wikiDraft by remember { mutableStateOf<WikiDraft?>(null) }
+    if (scratchPad != null && section == SECTION_SCRATCH) {
+        BackHandler { section = null }
+        ScratchPadScreen(
+            scratchPad,
+            onBack = { section = null },
+            onPromote = if (wiki != null) ({ note: NoteEntity ->
+                wikiDraft = WikiDraft(body = note.text)
+                section = SECTION_WIKI
+            }) else null,
+        )
+        return
+    }
+    if (wiki != null && section == SECTION_WIKI) {
+        WikiScreen(
+            wiki,
+            onBack = { section = null },
+            onOpenRecord = { recordId ->
+                section = null
+                state.openRecord(recordId)
+            },
+            draft = wikiDraft,
+            onDraftUsed = { wikiDraft = null },
+        )
+        return
+    }
+
     BackHandler {
-        if (!state.back()) onClose()
+        if (!state.back()) {
+            onClose()
+        } else if (closeAtHome && state.route == MemoryRoute.Home) {
+            closeAtHome = false
+            onClose()
+        }
     }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -68,7 +127,14 @@ fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit, reaction
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { state.readImport(ctx.contentResolver, it) }
     }
-    val back: () -> Unit = { if (!state.back()) onClose() }
+    val back: () -> Unit = {
+        if (!state.back()) {
+            onClose()
+        } else if (closeAtHome && state.route == MemoryRoute.Home) {
+            closeAtHome = false
+            onClose()
+        }
+    }
     val now = state.now
 
     when (val route = state.route) {
@@ -88,6 +154,8 @@ fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit, reaction
             onBackup = state::openBackup,
             snackbarHost = host,
             onReactions = if (reactions != null) ({ reactionsOpen = true }) else null,
+            onScratchPad = if (scratchPad != null) ({ section = SECTION_SCRATCH }) else null,
+            onWiki = if (wiki != null) ({ section = SECTION_WIKI }) else null,
         )
         is MemoryRoute.Record -> {
             val rec = state.record?.takeIf { it.recordId == route.recordId }
@@ -153,6 +221,9 @@ fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit, reaction
         null -> Unit
     }
 }
+
+private const val SECTION_SCRATCH = "scratch"
+private const val SECTION_WIKI = "wiki"
 
 private fun copyToClipboard(ctx: Context, label: String, text: String) {
     ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))

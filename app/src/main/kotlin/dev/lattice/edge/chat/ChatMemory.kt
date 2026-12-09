@@ -50,7 +50,7 @@ class ChatMemory(
         debugLog?.add(
             "memory",
             detail = "local ${blocks.local.used} (+${blocks.local.omitted} over cap), " +
-                "nano ${blocks.nano.used}, cloud ${blocks.cloud.used}" +
+                "nano ${blocks.nano.used}, cloud ${blocks.cloud.used}, wiki ${blocks.local.wikiUsed}/${blocks.cloud.wikiUsed}" +
                 (if (turn != null) ", lexicon ${blocks.local.lexiconUsed}/${blocks.cloud.lexiconUsed}, last reaction ${if (blocks.lastReaction) 1 else 0}" else ""),
         )
         return if (blocks.local.isEmpty && blocks.localOnlyValues.isEmpty()) req else req.copy(memory = blocks)
