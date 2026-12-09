@@ -46,6 +46,9 @@ class LocalEngineContractTest {
 
         assertTrue("Nano must normalize chunks", "StreamChunkNormalizer()" in nano)
         assertTrue("Nano must read its prompt inputs from NanoPolicy", "policy.defaultSystem" in nano && "policy.maxPromptChars" in nano)
+        val buildPrompt = nano.substringAfter("fun buildPrompt(").substringBefore("\n    }")
+        assertTrue("Nano must read NanoPolicy (the identity line) for each prompt", "policyProvider()" in buildPrompt)
+        assertEquals("Nano must not read NanoPolicy once and keep it", 1, Regex("""policyProvider\(\)""").findAll(nano).count())
         assertTrue("Nano must bind through ToolBinding", "ToolBinding.forNano(tools)" in nano)
         assertTrue("Nano must flush held chunks at the end", "chunks.finish()" in nano)
         assertTrue("the on-device check stays searchable", "TODO(runtime-verify)" in nano)

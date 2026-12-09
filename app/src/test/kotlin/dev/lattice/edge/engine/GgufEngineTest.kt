@@ -199,4 +199,47 @@ class GgufEngineTest {
         assertEquals("one two", events.filterIsInstance<ChatEvent.Token>().joinToString("") { it.text })
         assertEquals(ChatEvent.Done, events.last())
     }
+
+    @Test fun identity_line_is_read_for_each_reply_and_blank_sends_no_system_turn() = runTest {
+        val dir = tmp.newFolder("identity")
+        writeValidGguf(File(dir, "models/model.gguf"))
+        val seenTurns = mutableListOf<List<Pair<String, String>>>()
+        val prompts = mutableListOf<String>()
+        var templated = true
+        val backend = object : GgufBackend {
+            override fun isNativeAvailable() = true
+            override suspend fun load(modelPath: String, threads: Int) = Unit
+            override suspend fun formatChat(turns: List<Pair<String, String>>): String? {
+                seenTurns.add(turns)
+                return if (templated) "TEMPLATED" else null
+            }
+            override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) {
+                prompts += prompt
+                onToken("ok")
+            }
+            override suspend fun unload() = Unit
+        }
+        var identity = LocalPrompt.DEFAULT_IDENTITY
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L, identityProvider = { identity })
+        val chat = listOf(ChatMsg(Role.USER, "hi"))
+
+        engine.stream(chat, emptyList()).toList()
+        assertEquals("system" to LocalPrompt.DEFAULT_IDENTITY, seenTurns.last().first())
+
+        identity = "You are Pip."
+        engine.stream(chat, emptyList()).toList()
+        assertEquals("system" to "You are Pip.", seenTurns.last().first())
+
+        // A SYSTEM message still replaces the identity line.
+        engine.stream(listOf(ChatMsg(Role.SYSTEM, "Chi's prompt")) + chat, emptyList()).toList()
+        assertEquals("system" to "Chi's prompt", seenTurns.last().first())
+
+        identity = ""
+        engine.stream(chat, emptyList()).toList()
+        assertEquals(listOf("user" to "hi"), seenTurns.last())
+
+        templated = false
+        engine.stream(chat, emptyList()).toList()
+        assertEquals("<|user|>\nhi\n<|assistant|>\n", prompts.last())
+    }
 }
