@@ -33,6 +33,8 @@ object ScreenRedactor {
     const val MASK_CARD = "[number]"
     const val MASK_CODE = "[code]"
     const val MASK_ID = "[id]"
+    const val MASK_EMAIL = "[email]"
+    const val MASK_PHONE = "[phone]"
 
     private val WHITESPACE = Regex("\\s+")
     /** 13 to 19 digits, grouped by single spaces or dashes: a card or account number. */
@@ -42,6 +44,10 @@ object ScreenRedactor {
     private val DIGIT_RUN = Regex("(?<![\\d.,:/-])(?:\\d{4,8}|\\d{3}[ -]\\d{3})(?![\\d.,:/%-]|\\s?(?:am|pm|usd|eur|gbp)\\b)")
     /** A node that is only 4 to 8 digits, with at most one space or dash inside: a code shown alone. */
     private val CODE_ONLY = Regex("\\d{2,4}[ -]?\\d{2,4}")
+    private val EMAIL = Regex("(?<![\\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}(?![\\w])")
+    /** A run of digits with phone separators; kept only when it holds 7 to 15 digits and is not date-shaped. */
+    private val PHONE = Regex("(?<![\\w.])\\+?\\(?\\d[\\d ().-]{5,}\\d(?![\\w:])")
+    private val DATE = Regex("\\d{1,4}([./-])\\d{1,2}\\1\\d{1,4}")
 
     fun redact(
         snapshot: ScreenSnapshot,
@@ -89,6 +95,18 @@ object ScreenRedactor {
         if (CODE_ONLY.matches(t.trim()) && t.trim().count { it.isDigit() } in 4..8) return MASK_CODE
         if (CODE_WORDS.containsMatchIn(t)) t = DIGIT_RUN.replace(t, MASK_CODE)
         return t
+    }
+
+    /**
+     * The extra masking for the copy that may go to Open WebUI (#123 cloud slice): email addresses and phone
+     * numbers, which screen text often holds for other people. The on-device copy keeps them. Pure.
+     */
+    fun maskForCloud(text: String): String {
+        val t = EMAIL.replace(text, MASK_EMAIL)
+        return PHONE.replace(t) { m ->
+            val digits = m.value.count { it.isDigit() }
+            if (digits in 7..15 && !DATE.matches(m.value.trimStart('(', '+'))) MASK_PHONE else m.value
+        }
     }
 
     private fun label(s: String): String = MemoryContext.cut(s.replace(WHITESPACE, " ").trim(), LABEL_MAX_CHARS)

@@ -343,6 +343,9 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onHide = { ctx.graph.appScope.launch { ctx.graph.settings.setAvatarOverlay(false) } },
                             onClose = ::closePanel,
                             onMacro = { m -> panel = panel.copy(selectedMacro = m, status = null) },
+                            onScreenCloud = { on -> if (on) panel = panel.copy(screenCloudConfirm = true) else setScreenCloud(false) },
+                            onScreenCloudConfirm = { setScreenCloud(true) },
+                            onScreenCloudCancel = { panel = panel.copy(screenCloudConfirm = false) },
                         )
                     }
                 }
@@ -355,6 +358,25 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (runCatching { wm.addView(frameView, params) }.isFailure) { owner.destroy(); return }
         owner.resume()
         panelView = frameView; panelOwner = owner
+        refreshScreenCloud()
+    }
+
+    /** Reads which app is behind the panel and whether its screen may go to Open WebUI (#123). Package and label only. */
+    private fun refreshScreenCloud() {
+        scope.launch {
+            val row = runCatching { screenContext.cloudRow() }.getOrNull()
+            panel = panel.copy(screenCloud = row, screenCloudConfirm = panel.screenCloudConfirm && row != null && !row.allowed)
+        }
+    }
+
+    /** Stores the per-app SCREEN rule for the app the switch names; Allow on the warning or one tap to turn off. */
+    private fun setScreenCloud(allowed: Boolean) {
+        val row = panel.screenCloud ?: return
+        scope.launch {
+            runCatching { screenContext.setCloud(row.hostPackage, allowed) }
+                .onSuccess { panel = panel.copy(screenCloud = row.copy(allowed = allowed), screenCloudConfirm = false) }
+                .onFailure { panel = panel.copy(screenCloudConfirm = false, status = "Could not change the screen setting.") }
+        }
     }
 
     private fun closePanel() {
@@ -365,6 +387,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         ctx.graph.speech.stop(SpeechController.OVERLAY_ID)
         // A finished answer is stale once the panel closes; a running ask keeps going and shows on reopen.
         if (!panel.busy) { panel = panel.copy(answer = null, status = null); answerText = null }
+        panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
     }
 
     /**
@@ -393,6 +416,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             try {
                 val screen = screenContext.prepare()
                 if (screen.status != null) panel = panel.copy(status = screen.status)
+                // The app behind may have changed since the panel opened: keep the switch naming the right one.
+                if (screen.blocks != null) refreshScreenCloud()
                 val reply = ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)
                 // Keep the question and macro on failure so it can be retried without retyping;
                 // on success clear both, so the next ask is not silently gated with the old macro.
