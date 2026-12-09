@@ -283,6 +283,11 @@ class ScreenShots {
         }
     }
 
+    /** First launch: nothing read yet, no model, no reply. */
+    @Test fun hubEmpty() = both("hub_empty") {
+        AppFrame(TAB_HUB, {}) { HubContent(HubUi(), onOpen = {}, timeOf = { "" }) }
+    }
+
     /** Aero 2000 on an existing screen: Status, to see Panel and the dock restyled. */
     @Test fun statusAero() = paparazzi.snapshot("status_aero") {
         LatticeEdgeTheme(ThemeMode.AERO_2000) {

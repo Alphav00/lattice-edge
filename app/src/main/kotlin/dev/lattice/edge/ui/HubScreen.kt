@@ -6,7 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
@@ -49,10 +52,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.debug.DebugEvent
+import dev.lattice.edge.engine.LocalEngineContract
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.RouteDecision
@@ -66,6 +72,7 @@ import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.rememberReducedMotion
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
+import dev.lattice.edge.ui.theme.AeroChipShape
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.CodeStyle
@@ -79,6 +86,7 @@ import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.ui.theme.rememberSpin
 import kotlinx.coroutines.flow.map
 import java.text.DateFormat
+import java.text.NumberFormat
 import java.util.Date
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -142,8 +150,8 @@ data class HubUi(
     val companionName: String = "",
 )
 
-/** Whole-message cap for refine runs and the on-device context budget (decision #94). */
-internal const val HUB_WINDOW_CHARS = 4_000
+/** Whole-message cap for refine runs and the on-device context budget (decision #94): the engine contract's number. */
+internal const val HUB_WINDOW_CHARS = LocalEngineContract.MAX_PROMPT_CHARS
 
 /** The core's second line: where work goes by default. */
 internal fun hubRouteWord(routeMode: RouteMode, privateMode: Boolean): String = when {
@@ -157,12 +165,20 @@ internal fun hubRouteWord(routeMode: RouteMode, privateMode: Boolean): String = 
 internal fun hubRouteShape(routeMode: RouteMode, privateMode: Boolean): SignalRoute =
     if (!privateMode && routeMode == RouteMode.REMOTE) SignalRoute.REMOTE else SignalRoute.LOCAL
 
-/** Did a `fallback` or `error` event land after the last decision? */
+/**
+ * Did the last chat turn fall back or fail? The debug log is shared with the keyboard's refine path, so
+ * only this turn's events count: from the decision until the next `route` event after the turn's own
+ * one, and only events for an engine in the decision's order (or a bare chat-turn error with no engine).
+ */
 internal fun hubOutcome(decision: RouteDecision?, events: List<DebugEvent>): Pair<Boolean, Boolean> {
     if (decision == null) return false to false
-    val after = events.filter { it.atMillis >= decision.atMillis }
-    val fellBack = after.any { it.kind == "fallback" }
-    val failed = after.any { it.kind == "error" }
+    val after = events.filter { it.atMillis >= decision.atMillis }.sortedBy { it.atMillis }
+    val routes = after.filter { it.kind == "route" }
+    val end = routes.getOrNull(1)?.atMillis ?: Long.MAX_VALUE
+    val names = decision.order.map { it.name }.toSet()
+    val turn = after.filter { it.atMillis < end && (it.engine == null || it.engine in names) }
+    val fellBack = turn.any { it.kind == "fallback" }
+    val failed = turn.any { it.kind == "error" }
     return fellBack to failed
 }
 
@@ -172,16 +188,20 @@ internal fun hubAnsweringEngine(decision: RouteDecision?, fellBack: Boolean): En
     return if (fellBack) order.getOrNull(1) ?: order.firstOrNull() else order.firstOrNull()
 }
 
+internal fun hubNumber(n: Int): String = NumberFormat.getIntegerInstance().format(n)
+
 private fun count(n: Int?, one: String, many: String): String = when (n) {
     null -> "Reading"
     1 -> "1 $one"
-    else -> "${"%,d".format(n)} $many"
+    else -> "${hubNumber(n)} $many"
 }
 
 /** The six nodes, in clockwise order from the top. Counts have no shape; only routed things do. */
 internal fun hubNodes(ui: HubUi): List<HubNode> {
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
-    val chatRoute = if (ui.decision == null) null else if (ui.failed && engine == null) null else routeOf(engine)
+    // The shape is the last reply's route, so the word beside it names that reply's engine, not the count alone.
+    val chatRoute = if (engine == null) null else routeOf(engine)
+    val chatValue = count(ui.sessions, "session", "sessions") + (engine?.let { " · ${it.short}" } ?: "")
     val chatSignal = when {
         ui.failed -> SignalKind.FAULT
         ui.fellBack -> SignalKind.CAUTION
@@ -192,7 +212,7 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
     val localReady = ui.engines.any { it.key.local && it.value }
     val remoteReady = ui.engines.any { !it.key.local && it.value }
     return listOf(
-        HubNode(HubTarget.CHAT, "Chat", count(ui.sessions, "session", "sessions"), chatRoute, chatSignal),
+        HubNode(HubTarget.CHAT, "Chat", chatValue, chatRoute, chatSignal),
         HubNode(HubTarget.PROMPTS, "Prompts", count(ui.prompts, "saved", "saved")),
         HubNode(HubTarget.MEMORY, "Memory", count(ui.memories, "entry", "entries")),
         HubNode(
@@ -245,12 +265,17 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     var keyboard by remember { mutableStateOf<Boolean?>(null) }
     var online by remember { mutableStateOf(graph.network.isOnline()) }
 
-    // One probe per visit, and again when the model file or the Gemma state changes (#113).
+    // Keyboard and network are re-read every time the screen comes back (enable the IME in system settings,
+    // return): cheap calls, so on resume rather than on a timer.
+    LifecycleResumeEffect(Unit) {
+        online = graph.network.isOnline()
+        keyboard = keyboardEnabled(ctx)
+        onPauseOrDispose { }
+    }
+    // The engine probe runs once per visit, and again when the model file or the Gemma state changes (#113).
     LaunchedEffect(gemmaState, settings?.litertlmModelPath) {
         val f = graph.activeLitertlmFile()
         litertlmFile = if (f.isFile) f.name else null
-        online = graph.network.isOnline()
-        keyboard = keyboardEnabled(ctx)
         engines = mapOf(
             EngineId.NANO to graph.nano.available(),
             EngineId.GEMMA to graph.gemma.available(),
@@ -295,7 +320,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             Row(
                 Modifier
                     .clip(MaterialTheme.shapes.small)
-                    .then(if (isAero()) Modifier.aeroChrome(dev.lattice.edge.ui.theme.AeroChipShape) else Modifier)
+                    .then(if (isAero()) Modifier.aeroChrome(AeroChipShape) else Modifier)
                     .padding(horizontal = 10.dp, vertical = 6.dp)
                     .clearAndSetSemantics { contentDescription = "Default route: $word" },
                 verticalAlignment = Alignment.CenterVertically,
@@ -308,8 +333,9 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
 
         HubStage(
             nodes = nodes,
-            core = {
+            core = { coreSize ->
                 HubCore(
+                    size = coreSize,
                     name = "Lattice Edge",
                     routeWord = hubRouteWord(ui.routeMode, ui.privateMode),
                     route = hubRouteShape(ui.routeMode, ui.privateMode),
@@ -329,11 +355,11 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                     "Last route",
                     when {
                         d == null -> "No reply yet"
-                        ui.failed && engine == null -> "No engine answered · ${timeOf(d.atMillis)}"
                         ui.fellBack -> "${engine?.short ?: "?"} after ${d.order.firstOrNull()?.short ?: "?"} failed · ${timeOf(d.atMillis)}"
+                        ui.failed -> "${engine?.short ?: "?"} failed · ${timeOf(d.atMillis)}"
                         else -> "${engine?.short ?: "?"} · ${timeOf(d.atMillis)}"
                     },
-                    route = if (d == null) SignalRoute.IDLE else if (ui.failed && engine == null) null else routeOf(engine),
+                    route = if (d == null) SignalRoute.IDLE else routeOf(engine),
                     signal = when {
                         d == null -> null
                         ui.failed -> SignalKind.FAULT
@@ -385,7 +411,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                     },
                 )
                 Readout("Model", ui.litertlmFile ?: "No .litertlm file")
-                Readout("Window", "%,d chars".format(HUB_WINDOW_CHARS))
+                Readout("Window", "${hubNumber(HUB_WINDOW_CHARS)} chars")
                 Readout("Memories in chat", if (ui.memoryInChat) "On" else "Off")
                 if (ui.companionName.isNotBlank()) Readout("Companion", ui.companionName)
             }
@@ -434,13 +460,14 @@ private fun SignalReadout(label: String, value: String, route: SignalRoute?, sig
 }
 
 /**
- * The orbital stage. A custom Layout: the six [nodes] are measured first, then placed on a circle whose
- * radius leaves every node inside the square, starting at the top and going clockwise; [core] sits in the
- * middle. Rings and spokes are drawn behind: a dashed outer ring that turns once in 56 s, a solid inner ring
- * the other way in 36 s, both still under reduced motion. Spokes are hairlines from the centre to each node.
+ * The orbital stage. BoxWithConstraints gives the square's side; the core is sized from it (never under
+ * 124dp, and it grows with the text inside). The Layout measures the six tiles first and puts them on a
+ * circle whose radius keeps every tile inside the square, starting at the top and going clockwise. The
+ * measured radii feed the ring drawing, which sits in its own graphics layer so the 56 s / 36 s spins
+ * invalidate only that layer. Rings stand still under reduced motion. Spokes are hairlines to each tile.
  */
 @Composable
-fun HubStage(nodes: List<HubNode>, core: @Composable () -> Unit, onOpen: (HubTarget) -> Unit, modifier: Modifier = Modifier) {
+fun HubStage(nodes: List<HubNode>, core: @Composable (coreSize: Dp) -> Unit, onOpen: (HubTarget) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
     val reduced = rememberReducedMotion()
@@ -451,71 +478,78 @@ fun HubStage(nodes: List<HubNode>, core: @Composable () -> Unit, onOpen: (HubTar
     val innerColor = if (aero) AeroPalette.violet.copy(alpha = 0.28f) else cs.outlineVariant
     val spokeColor = cs.outlineVariant
     val glow = if (aero) AeroPalette.aqua.copy(alpha = 0.12f) else Color.Transparent
+    // Written in the measure pass, read in the draw pass: the orbit radius and the core's radius in px.
+    val ringRadius = remember { mutableFloatStateOf(0f) }
+    val coreRadius = remember { mutableFloatStateOf(0f) }
 
-    Layout(
-        content = {
-            Box(Modifier.layoutIdOf("core")) { core() }
-            nodes.forEach { n -> HubNodeTile(n, onOpen, Modifier.layoutIdOf(n.target.name)) }
-        },
-        modifier = modifier
-            .aspectRatio(1f)
-            .drawWithCache {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                // The ring radius is recomputed in the Layout below and passed in through the lambda, so here
-                // we draw at fixed fractions of the stage and let the Layout keep the nodes on the outer ring.
-                val rOuter = size.minDimension * RING_OUTER
-                val rInner = size.minDimension * RING_INNER
-                val rCore = size.minDimension * RING_CORE
-                val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
-                val stroke = Stroke(1.5.dp.toPx(), pathEffect = dash)
-                val thin = Stroke(1.5.dp.toPx())
-                val hair = Stroke(1.dp.toPx())
-                val one = 1.dp.toPx()
-                val wash = Brush.radialGradient(listOf(glow, Color.Transparent), center = Offset(cx, cy), radius = rOuter * 1.2f)
-                onDrawBehind {
-                    drawRect(wash)
-                    for (i in 0 until count) {
-                        val a = Math.toRadians(-90.0 + 360.0 * i / count)
-                        drawLine(spokeColor, Offset(cx, cy), Offset(cx + rOuter * cos(a).toFloat(), cy + rOuter * sin(a).toFloat()), one)
-                    }
-                    rotate(outerSpin?.value ?: 0f, Offset(cx, cy)) { drawCircle(outerColor, rOuter, Offset(cx, cy), style = stroke) }
-                    rotate(innerSpin?.value ?: 0f, Offset(cx, cy)) { drawCircle(innerColor, rInner, Offset(cx, cy), style = thin) }
-                    drawCircle(cs.outlineVariant, rCore, Offset(cx, cy), style = hair)
-                }
+    BoxWithConstraints(modifier.aspectRatio(1f)) {
+        val side = minOf(maxWidth, maxHeight)
+        val coreSize = maxOf(124.dp, side * CORE_FRACTION)
+        Layout(
+            content = {
+                Box(Modifier.layoutId("core")) { core(coreSize) }
+                nodes.forEach { n -> HubNodeTile(n, onOpen, Modifier.layoutId(n.target.name), maxWidth = side * TILE_MAX_FRACTION) }
             },
-    ) { measurables, constraints ->
-        val side = minOf(constraints.maxWidth, if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.maxWidth)
-        val loose = Constraints(maxWidth = side, maxHeight = side)
-        val nodePlaceables = nodes.map { n -> measurables.first { it.layoutId == n.target.name }.measure(loose) }
-        val corePlaceable = measurables.first { it.layoutId == "core" }.measure(loose)
-        val cx = side / 2
-        val cy = side / 2
-        val r = (side * RING_OUTER).roundToInt()
-        layout(side, side) {
-            corePlaceable.place(cx - corePlaceable.width / 2, cy - corePlaceable.height / 2)
-            nodePlaceables.forEachIndexed { i, p ->
-                val a = Math.toRadians(-90.0 + 360.0 * i / count)
-                val nx = cx + (r * cos(a)).roundToInt()
-                val ny = cy + (r * sin(a)).roundToInt()
-                // Keep the whole tile inside the stage even when a count is wide.
-                val x = (nx - p.width / 2).coerceIn(0, side - p.width)
-                val y = (ny - p.height / 2).coerceIn(0, side - p.height)
-                p.place(x, y)
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer()
+                .drawWithCache {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
+                    val dashed = Stroke(1.5.dp.toPx(), pathEffect = dash)
+                    val thin = Stroke(1.5.dp.toPx())
+                    val hair = Stroke(1.dp.toPx())
+                    val one = 1.dp.toPx()
+                    val wash = Brush.radialGradient(listOf(glow, Color.Transparent), center = Offset(cx, cy), radius = size.minDimension / 2f)
+                    onDrawBehind {
+                        val r = ringRadius.floatValue
+                        val rc = coreRadius.floatValue
+                        drawRect(wash)
+                        for (i in 0 until count) {
+                            val a = Math.toRadians(-90.0 + 360.0 * i / count)
+                            drawLine(spokeColor, Offset(cx, cy), Offset(cx + r * cos(a).toFloat(), cy + r * sin(a).toFloat()), one)
+                        }
+                        rotate(outerSpin?.value ?: 0f, Offset(cx, cy)) { drawCircle(outerColor, r, Offset(cx, cy), style = dashed) }
+                        rotate(innerSpin?.value ?: 0f, Offset(cx, cy)) { drawCircle(innerColor, (r + rc) / 2f, Offset(cx, cy), style = thin) }
+                        drawCircle(cs.outlineVariant, rc + 4.dp.toPx(), Offset(cx, cy), style = hair)
+                    }
+                },
+        ) { measurables, constraints ->
+            val sidePx = minOf(constraints.maxWidth, if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.maxWidth)
+            val loose = Constraints(maxWidth = sidePx, maxHeight = sidePx)
+            val tiles = nodes.map { n -> measurables.first { it.layoutId == n.target.name }.measure(loose) }
+            val corePlaceable = measurables.first { it.layoutId == "core" }.measure(loose)
+            val cx = sidePx / 2
+            val cy = sidePx / 2
+            // The orbit keeps the widest and tallest tile inside the square; the clamp below is the last resort.
+            val halfW = (tiles.maxOfOrNull { it.width } ?: 0) / 2
+            val halfH = (tiles.maxOfOrNull { it.height } ?: 0) / 2
+            val r = (sidePx / 2 - maxOf(halfW, halfH)).coerceAtLeast(corePlaceable.width / 2)
+            ringRadius.floatValue = r.toFloat()
+            coreRadius.floatValue = corePlaceable.width / 2f
+            layout(sidePx, sidePx) {
+                corePlaceable.place(cx - corePlaceable.width / 2, cy - corePlaceable.height / 2)
+                tiles.forEachIndexed { i, p ->
+                    val a = Math.toRadians(-90.0 + 360.0 * i / count)
+                    val nx = cx + (r * cos(a)).roundToInt()
+                    val ny = cy + (r * sin(a)).roundToInt()
+                    p.place((nx - p.width / 2).coerceIn(0, sidePx - p.width), (ny - p.height / 2).coerceIn(0, sidePx - p.height))
+                }
             }
         }
     }
 }
 
-private const val RING_OUTER = 0.395f
-private const val RING_INNER = 0.29f
-private const val RING_CORE = 0.21f
+/** Core diameter as a share of the stage side (the mock-up's 38cqw). */
+private const val CORE_FRACTION = 0.38f
 
-private fun Modifier.layoutIdOf(id: String): Modifier = this.layoutId(id)
+/** Widest a tile may be, as a share of the stage side, so two side tiles and the core fit across. */
+private const val TILE_MAX_FRACTION = 0.36f
 
 /** One orbit tile: title over value, with the route shape and state mark. 48dp minimum, press-scaled in Aero. */
 @Composable
-private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Modifier = Modifier) {
+private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Modifier = Modifier, maxWidth: Dp = 132.dp) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
     val interaction = remember { MutableInteractionSource() }
@@ -531,13 +565,11 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
     }
     Column(
         modifier
-            .sizeIn(minWidth = 88.dp, minHeight = InstrumentSpacing.minTouchTarget, maxWidth = 132.dp)
-            .aeroPressScale(interaction)
+            .sizeIn(minWidth = 88.dp, minHeight = InstrumentSpacing.minTouchTarget, maxWidth = maxOf(maxWidth, 88.dp))
+            .then(if (aero) Modifier.aeroPressScale(interaction) else Modifier)
             .pressFeedback(interaction)
             .then(
-                if (aero) Modifier.aeroChrome(shape) else Modifier.clip(shape).then(
-                    Modifier.drawWithCache { onDrawBehind { drawRect(cs.surfaceContainerHigh) } },
-                ).border(1.dp, cs.outlineVariant, shape),
+                if (aero) Modifier.aeroChrome(shape) else Modifier.clip(shape).background(cs.surfaceContainerHigh).border(1.dp, cs.outlineVariant, shape),
             )
             .clickable(interaction, null, role = Role.Button, onClickLabel = "Open ${node.title}") { onOpen(node.target) }
             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -548,7 +580,8 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
         Text(node.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (node.route != null || node.signal != null) {
-                Led(signal = node.signal, route = node.route, busy = node.busy, size = 8.dp)
+                // Tiles are a raised fill, where `outline` falls under 3:1: the idle ring takes on-surface-variant.
+                Led(signal = node.signal, route = node.route, busy = node.busy, size = 8.dp, idleColor = cs.onSurfaceVariant)
                 Spacer(Modifier.width(5.dp))
             }
             Text(node.value, style = CodeStyle, color = valueInk, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -558,12 +591,13 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
 
 /** The dark-glass sphere at the centre: name, default route with its shape, and the model file. */
 @Composable
-private fun HubCore(name: String, routeWord: String, route: SignalRoute, model: String) {
+private fun HubCore(size: Dp, name: String, routeWord: String, route: SignalRoute, model: String) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
     Column(
         Modifier
-            .size(124.dp)
+            // Never under the stage's share, and it grows with the text at large font scales (a circle that fits).
+            .sizeIn(minWidth = size, minHeight = size)
             .clip(CircleShape)
             .drawWithCache {
                 val fill = if (aero) {
@@ -587,7 +621,7 @@ private fun HubCore(name: String, routeWord: String, route: SignalRoute, model: 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, textAlign = TextAlign.Center)
+        Text(name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 2, textAlign = TextAlign.Center)
         Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Led(signal = null, route = route, size = 8.dp)
@@ -599,6 +633,6 @@ private fun HubCore(name: String, routeWord: String, route: SignalRoute, model: 
             )
         }
         Spacer(Modifier.height(2.dp))
-        Text(model, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(model, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }

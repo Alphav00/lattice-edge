@@ -28,6 +28,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,8 +38,9 @@ import androidx.compose.ui.unit.dp
  * Aero 2000: the Y2K scene-culture look from the Stitch "Dark Aero" mock-ups (2026-12-09). This file holds
  * what the mock-ups call quality: the 8/2/2/2 bevelled corners, the brushed gunmetal gradients with an inset
  * highlight, the holographic strip on a panel's left edge, the prismatic glimmer at the screen's edges, and a
- * press scale. Everything here is a no-op unless the theme is Aero ([InstrumentExtendedColors.aero]), so the
- * Instrument themes are untouched. Animated values are read in the draw phase only.
+ * press scale. [aeroPanel] and [PrismaticGlimmer] check the theme themselves; the other modifiers draw what they
+ * are asked to, and their callers gate on [isAero], so the Instrument themes are untouched. Animated values are
+ * read in the draw phase only, and brushes are built once in drawWithCache.
  */
 
 /** Panel / sheet corners: one soft top-left corner, the other three nearly square. */
@@ -80,13 +83,11 @@ fun isAero(): Boolean = LocalInstrumentColors.current.aero
 /**
  * Anodised gunmetal panel: vertical gradient, 1dp metal border whose left edge is aqua, an inset ice highlight
  * down the left, a dark inset line along the bottom, and the 3dp holographic strip (aqua, ice, violet, emerald)
- * glowing on the left. Clips to [shape]. Draws nothing special outside Aero (falls back to the flat panel).
+ * glowing on the left. Clips to [shape]. Outside Aero it changes nothing.
  */
 @Composable
-fun Modifier.aeroPanel(shape: Shape = AeroPanelShape, fallback: Color, fallbackEdge: Color): Modifier {
-    if (!isAero()) {
-        return this.clip(shape).drawBehind { drawRect(fallback) }.then(Modifier.aeroBorderFallback(fallbackEdge, shape))
-    }
+fun Modifier.aeroPanel(shape: Shape = AeroPanelShape): Modifier {
+    if (!isAero()) return this
     return this
         .clip(shape)
         .drawWithCache {
@@ -145,22 +146,25 @@ fun Modifier.aeroChrome(
     .then(Modifier.aeroBorder(if (selected) AeroPalette.aquaLight.copy(alpha = 0.35f) else border, shape))
 
 /** Window chrome (top bar and dock): the brushed gunmetal gradient with the metal hairline. */
-fun Modifier.aeroWindowChrome(top: Color, bottom: Color): Modifier = this.drawBehind {
-    drawRect(Brush.verticalGradient(listOf(top, bottom)))
-    drawRect(Color.White.copy(alpha = 0.08f), size = Size(size.width, 1.dp.toPx()))
+fun Modifier.aeroWindowChrome(top: Color, bottom: Color): Modifier = this.drawWithCache {
+    val fill = Brush.verticalGradient(listOf(top, bottom))
+    val one = 1.dp.toPx()
+    onDrawBehind {
+        drawRect(fill)
+        drawRect(Color.White.copy(alpha = 0.08f), size = Size(size.width, one))
+    }
 }
 
 /** The scene backdrop: a radial wash from [AeroPalette.sceneTop] at the top centre into the gunmetal. */
-fun Modifier.aeroScene(): Modifier = this.drawBehind {
-    drawRect(
-        Brush.radialGradient(
-            0f to AeroPalette.sceneTop,
-            0.48f to Color(0xFF111927),
-            1f to Color(0xFF0B111A),
-            center = Offset(size.width / 2f, 0f),
-            radius = maxOf(size.width, size.height) * 1.1f,
-        ),
+fun Modifier.aeroScene(): Modifier = this.drawWithCache {
+    val wash = Brush.radialGradient(
+        0f to AeroPalette.sceneTop,
+        0.48f to Color(0xFF111927),
+        1f to Color(0xFF0B111A),
+        center = Offset(size.width / 2f, 0f),
+        radius = maxOf(size.width, size.height) * 1.1f,
     )
+    onDrawBehind { drawRect(wash) }
 }
 
 private fun Modifier.aeroBorder(color: Color, shape: Shape, left: Color? = null): Modifier =
@@ -168,7 +172,6 @@ private fun Modifier.aeroBorder(color: Color, shape: Shape, left: Color? = null)
         if (left == null) Modifier else Modifier.drawBehind { drawRect(left, size = Size(1.dp.toPx(), size.height)) },
     )
 
-private fun Modifier.aeroBorderFallback(color: Color, shape: Shape): Modifier = this.border(1.dp, color, shape)
 
 /**
  * Slow rotation 0..360 for the orbit rings, or null when off or under reduced motion. Read it only in the
@@ -199,40 +202,37 @@ fun Modifier.aeroPressScale(interaction: InteractionSource): Modifier {
 }
 
 /**
- * Prismatic edge glimmer: a 2dp line that runs aqua, ice, violet, emerald across the screen edge, fading into
- * the scene over [height]. [top] puts the fade below the line (screen top); otherwise above (screen bottom,
- * just over the dock). The spectrum drifts slowly sideways unless reduced motion is on. Decorative and
- * untouchable: it takes no pointer input and has no semantics.
+ * Prismatic edge glimmer: a 2dp line that runs aqua, ice, violet, emerald along a screen edge and fades into
+ * the scene over [height]. [top] draws the line at the top with the fade below (the screen's top edge);
+ * otherwise the line is at the top of the box too, with the fade below it, so the box sits on the dock's top
+ * edge and never over content. [drift] slides the spectrum sideways (one shared [rememberSpin] for both
+ * edges; null = still, as under reduced motion). The brush is built once; the drift is a translate at draw
+ * time. Decorative and untouchable: no pointer input, no semantics. Draws nothing outside Aero.
  */
 @Composable
-fun BoxScope.PrismaticGlimmer(top: Boolean, height: Dp = if (top) 20.dp else 24.dp, active: Boolean = true) {
+fun BoxScope.PrismaticGlimmer(top: Boolean, drift: State<Float>?, height: Dp = if (top) 20.dp else 24.dp) {
     if (!isAero()) return
-    val drift = rememberSpin(enabled = true, periodMs = 14_000, label = if (top) "glimmerTop" else "glimmerBottom")
     Box(
         Modifier
-            .align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
+            .align(Alignment.TopCenter)
             .fillMaxWidth()
             .height(height)
-            .graphicsLayer { alpha = if (active) 1f else 0.72f }
             .drawWithCache {
                 val stops = if (top) {
                     listOf(AeroPalette.aqua, AeroPalette.ice, AeroPalette.violet, AeroPalette.emerald, AeroPalette.aqua)
                 } else {
                     listOf(AeroPalette.emerald, AeroPalette.aqua, AeroPalette.ice, AeroPalette.violet, AeroPalette.emerald)
                 }
-                val fade = if (top) {
-                    Brush.verticalGradient(0f to AeroPalette.aqua.copy(alpha = 0.22f), 0.45f to AeroPalette.violet.copy(alpha = 0.12f), 1f to Color.Transparent)
-                } else {
-                    Brush.verticalGradient(0f to Color.Transparent, 0.55f to AeroPalette.violet.copy(alpha = 0.13f), 1f to AeroPalette.aqua.copy(alpha = 0.24f))
-                }
+                val fade = Brush.verticalGradient(0f to AeroPalette.aqua.copy(alpha = 0.22f), 0.45f to AeroPalette.violet.copy(alpha = 0.12f), 1f to Color.Transparent)
+                // Twice the width, repeated: translating it by up to one width loops without a seam.
+                val spectrum = Brush.horizontalGradient(stops, startX = 0f, endX = size.width, tileMode = TileMode.Repeated)
                 val line = 2.dp.toPx()
                 onDrawBehind {
                     drawRect(fade)
-                    // The spectrum is twice the width and slides by the drift, so it loops without a seam.
                     val shift = ((drift?.value ?: 0f) / 360f) * size.width
-                    val spectrum = Brush.horizontalGradient(stops, startX = -size.width + shift, endX = size.width + shift, tileMode = androidx.compose.ui.graphics.TileMode.Repeated)
-                    val y = if (top) 0f else size.height - line
-                    drawRect(spectrum, topLeft = Offset(0f, y), size = Size(size.width, line))
+                    translate(left = -shift) {
+                        drawRect(spectrum, topLeft = Offset(0f, 0f), size = Size(size.width * 2f, line))
+                    }
                 }
             },
     )

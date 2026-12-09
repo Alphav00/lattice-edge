@@ -66,8 +66,10 @@ import dev.lattice.edge.ui.theme.LocalExtendedColors
 import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.color
 import dev.lattice.edge.ui.theme.halo
-import dev.lattice.edge.ui.theme.pressFeedback
+import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.aeroPanel
+import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.pressFeedback
 import kotlin.math.PI
 
 // Shared building blocks for the Obsidian / Plaza screens. Colors come only from the theme tokens.
@@ -324,11 +326,13 @@ private val Halo.signal: SignalKind get() = when (this) {
  * graphicsLayer, so it does not recompose.
  */
 @Composable
-fun Led(signal: SignalKind?, route: SignalRoute?, busy: Boolean = false, size: Dp = 10.dp) {
+fun Led(signal: SignalKind?, route: SignalRoute?, busy: Boolean = false, size: Dp = 10.dp, idleColor: Color? = null) {
     val mark = signal?.takeIf { it == SignalKind.CAUTION || it == SignalKind.FAULT }
     SignalGlyph(
         route = route,
-        routeColor = route?.color() ?: Color.Unspecified,
+        // [idleColor] replaces `outline` for the idle ring on raised fills (surface-container-high), where
+        // `outline` falls under 3:1; local and remote keep their signal colours.
+        routeColor = if (route == SignalRoute.IDLE && idleColor != null) idleColor else route?.color() ?: Color.Unspecified,
         mark = mark,
         markColor = mark?.color() ?: Color.Unspecified,
         size = size,
@@ -367,15 +371,15 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
  */
 @Composable
 fun Panel(modifier: Modifier = Modifier, accent: Halo? = null, content: @Composable ColumnScope.() -> Unit) {
-    val aero = dev.lattice.edge.ui.theme.isAero()
-    val shape = if (aero) dev.lattice.edge.ui.theme.AeroPanelShape else MaterialTheme.shapes.large
+    val aero = isAero()
+    val shape = if (aero) AeroPanelShape else MaterialTheme.shapes.large
     val edge = accent?.color() ?: MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier
             .fillMaxWidth()
             // Aero 2000: gunmetal gradient, bevelled corners and the holographic strip; an accent still colours the edge.
             .then(
-                if (aero) Modifier.aeroPanel(shape, fallback = panelColor(), fallbackEdge = edge).then(
+                if (aero) Modifier.aeroPanel(shape).then(
                     if (accent != null) Modifier.border(1.dp, edge, shape) else Modifier,
                 ) else Modifier.clip(shape).background(panelColor()).border(1.dp, edge, shape),
             )

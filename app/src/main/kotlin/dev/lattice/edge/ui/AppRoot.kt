@@ -58,6 +58,8 @@ import dev.lattice.edge.ui.theme.aeroChrome
 import dev.lattice.edge.ui.theme.aeroScene
 import dev.lattice.edge.ui.theme.aeroWindowChrome
 import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.rememberSpin
+import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.ui.theme.bevel
 import dev.lattice.edge.ui.theme.pressFeedback
 
@@ -80,7 +82,7 @@ fun AppRoot(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(TAB_HUB) }
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
-    // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings. No fifth dock tab.
+    // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings or the Hub's Memory node.
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -171,21 +173,23 @@ fun AppRoot(
 
 /**
  * Screen frame: content above the dock. In Aero 2000 the frame paints the scene's radial wash and the
- * prismatic glimmer along the top edge and just above the dock, both outside the content's touch area.
+ * prismatic glimmer: one along the screen's top edge (inside the status-bar inset, over nothing) and one on
+ * the dock's top edge, so neither lies over content. Both share one slow drift.
  */
 @Composable
 fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
     val aero = isAero()
+    val drift = rememberSpin(enabled = aero, periodMs = 14_000, label = "glimmer")
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxSize().then(if (aero) Modifier.aeroScene() else Modifier)) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Box(Modifier.weight(1f)) {
-                    content()
-                    PrismaticGlimmer(top = true)
-                    PrismaticGlimmer(top = false)
+                Box(Modifier.weight(1f)) { content() }
+                Box {
+                    Dock(tab, onTab)
+                    PrismaticGlimmer(top = false, drift = drift)
                 }
-                Dock(tab, onTab)
             }
+            PrismaticGlimmer(top = true, drift = drift)
         }
     }
 }
@@ -247,6 +251,7 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
