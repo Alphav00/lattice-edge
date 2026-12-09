@@ -28,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import dev.lattice.edge.avatar.AvatarFeedbackEvent
+import dev.lattice.edge.avatar.AvatarFeedbackLedger
 import dev.lattice.edge.avatar.AvatarMood
 import dev.lattice.edge.avatar.AvatarSignal
 import dev.lattice.edge.avatar.CompanionName
@@ -69,6 +71,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private val pm = ctx.getSystemService(PowerManager::class.java)
     private val atlasStore = AvatarAtlasStore(ctx)
     private val mood = AvatarMood(System.currentTimeMillis())
+    private val feedbackLedger = AvatarFeedbackLedger()
+    private var answerKept = false
+    private var lastAskInput: String? = null
+    private var lastAskMacro: Macro? = null
     /** Reads the visible text of the app behind the panel at each ask, when the user turned that on (#123). */
     private val screenContext = ScreenContextSession(ctx, scope)
     /** The running screen-cloud switch refresh or rule write (#123); cancelled when the panel closes. */
@@ -343,6 +349,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onAsk = ::ask,
                             onCancel = { askJob?.cancel() },
                             onCopy = ::copyAnswer,
+                            onRetry = ::retryAnswer,
+                            onPinSkill = ::pinSkill,
                             onSpeak = ::toggleSpeech,
                             onOpenApp = ::openApp,
                             onHide = { ctx.graph.appScope.launch { ctx.graph.settings.setAvatarOverlay(false) } },
@@ -400,15 +408,27 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     }
 
     private fun closePanel() {
+        val hadUnkeptAnswer = panel.answer != null && !panel.busy && !answerKept
+        val macroName = panel.selectedMacro?.name
+        val answerLen = panel.answer?.length ?: 0
+        val wasError = panel.answerIsError
         panelView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         panelOwner?.destroy()
         panelView = null; panelOwner = null
         // Closing the panel stops its answer being read aloud (D2); speech started in the app keeps going.
         ctx.graph.speech.stop(SpeechController.OVERLAY_ID)
         // A finished answer is stale once the panel closes; a running ask keeps going and shows on reopen.
-        if (!panel.busy) { panel = panel.copy(answer = null, status = null); answerText = null }
+        if (!panel.busy) { panel = panel.copy(answer = null, status = null); answerText = null; answerKept = false }
         screenCloudJob?.cancel(); screenCloudJob = null
         panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
+        if (hadUnkeptAnswer) {
+            recordFeedback(
+                signal = AvatarSignal.Dismissed,
+                macroName = macroName,
+                answerChars = answerLen,
+                answerIsError = wasError,
+            )
+        }
     }
 
     /**
@@ -430,6 +450,9 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         // Barge-in (D2): a new ask silences the last answer.
         ctx.graph.speech.stopAll()
         answerText = null
+        answerKept = false
+        lastAskInput = text
+        lastAskMacro = macro
         val queued = ctx.graph.chat.streaming.value != null
         panel = panel.copy(busy = true, answer = null, answerIsError = false, status = if (queued) "Waiting for the reply already running…" else null)
         signal(AvatarSignal.Busy)
@@ -474,7 +497,61 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private fun copyAnswer() {
         val a = panel.answer ?: return
         ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(companionName, a))
-        signal(AvatarSignal.Kept)
+        answerKept = true
+        recordFeedback(
+            signal = AvatarSignal.Kept,
+            macroName = panel.selectedMacro?.name,
+            answerChars = a.length,
+            answerIsError = panel.answerIsError,
+        )
+    }
+
+    private fun retryAnswer() {
+        if (panel.busy) return
+        val retryText = panel.input.trim().ifEmpty { lastAskInput.orEmpty() }
+        if (retryText.isEmpty()) return
+        val macro = panel.selectedMacro ?: lastAskMacro
+        recordFeedback(
+            signal = AvatarSignal.Retried,
+            macroName = macro?.name,
+            answerChars = panel.answer?.length ?: 0,
+            answerIsError = panel.answerIsError,
+        )
+        panel = panel.copy(input = retryText, selectedMacro = macro, status = null)
+        ask()
+    }
+
+    private fun pinSkill() {
+        val macro = panel.selectedMacro ?: return
+        recordFeedback(
+            signal = AvatarSignal.PinSkill,
+            macroName = macro.name,
+            answerChars = panel.answer?.length ?: 0,
+            answerIsError = panel.answerIsError,
+        )
+        panel = panel.copy(status = "Pinned skill: ${OverlayMacros.label(macro)}")
+    }
+
+    /** Emits pose transition and structured non-raw-text feedback event (never logs prompt/answer text). */
+    private fun recordFeedback(
+        signal: AvatarSignal,
+        macroName: String? = null,
+        answerChars: Int = 0,
+        answerIsError: Boolean = false,
+    ): AvatarFeedbackEvent? {
+        signal(signal)
+        val now = System.currentTimeMillis()
+        val ev = feedbackLedger.record(
+            signal = signal,
+            atMs = now,
+            macroName = macroName,
+            answerChars = answerChars,
+            answerIsError = answerIsError,
+        )
+        if (ev != null) {
+            ctx.graph.debugLog.add("avatar_feedback", detail = ev.logSummary())
+        }
+        return ev
     }
 
     private fun openApp() {
