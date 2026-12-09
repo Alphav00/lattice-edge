@@ -167,29 +167,48 @@ class MacroBundleGateTest {
         assertTrue("Expected Pass, got $res", res is GateResult.Pass<*>)
     }
 
-    /**
-     * ZP-01 must match scripts/verify_macro_gate.py, where Python's \\b is
-     * Unicode-aware. On the JVM \\b is ASCII-only, so a letter like 'É' or 'Δ' right before a marker
-     * counts as a word boundary and a bundle the reference validator accepts is hard-stopped.
-     */
-    @Test fun zp01_word_boundary_matches_python_reference_for_non_ascii_letters() {
-        for (s in listOf("\u00C9TODO", "TODO\u00E9", "\u0394XXX", "na\u00EFveFIXME\u00E9")) {
+    // ZP-01 word boundaries must match scripts/verify_macro_gate.py. Every expectation below was checked
+    // with Python 3.13: re.search(r'\b(TODO|FIXME|XXX|TBD|CHANGEME)\b', s). "No fire" means Python
+    // returns None, "fires" means it returns a match.
+
+    /** Unicode letters glued to a marker, including a supplementary-plane letter, do not fire ZP-01. */
+    @Test fun zp01_does_not_fire_on_marker_glued_to_unicode_letters() {
+        // \uD801\uDC00 is U+10400 DESERET CAPITAL LETTER LONG I (Lu), \u4E2D is a CJK ideograph (Lo).
+        for (s in listOf("\u00C9TODO", "TODO\u00E9", "\u0394XXX", "na\u00EFveFIXME\u00E9", "\uD801\uDC00TODO", "\u4E2DTODO")) {
             assertNull("ZP-01 fired on '$s' but Python's \\b does not", ZeroPlaceholderGate.scanText(s, "M"))
         }
         // Real markers are still caught.
         assertEquals("ZP-01", ZeroPlaceholderGate.scanText("\u00C9t\u00E9 TODO here", "M")?.gateId)
     }
 
-    /** ASCII word characters (digits, underscore) glued to a marker do not fire ZP-01, as in Python. */
-    @Test fun zp01_does_not_fire_on_marker_glued_to_ascii_word_characters() {
-        for (s in listOf("1TODO", "TODO2", "_TODO", "TODO_")) {
+    /** Digits of any kind (Nd, No) and underscore glued to a marker do not fire ZP-01. */
+    @Test fun zp01_does_not_fire_on_marker_glued_to_digits_or_underscore() {
+        // \u00B2 SUPERSCRIPT TWO and \u2460 CIRCLED DIGIT ONE are No; \u0661 ARABIC-INDIC ONE is Nd;
+        // \uD835\uDFCE is U+1D7CE MATHEMATICAL BOLD DIGIT ZERO (Nd).
+        for (s in listOf("1TODO", "TODO2", "_TODO", "TODO_", "\u00B2TODO", "TODO\u00B2", "\u2460TODO", "\u0661TODO", "TODO\uD835\uDFCE")) {
             assertNull("ZP-01 fired on '$s' but Python's \\b does not", ZeroPlaceholderGate.scanText(s, "M"))
         }
     }
 
-    /** Guard for the (?U) flag: plain ASCII markers still fire ZP-01 exactly as before. */
+    /** Combining marks, ZWJ and ZWNJ are not word characters in Python, so a marker next to them fires. */
+    @Test fun zp01_fires_next_to_combining_marks_and_joiners() {
+        // \u0301 COMBINING ACUTE ACCENT (Mn), \u200D ZWJ, \u200C ZWNJ, \uD83D\uDE00 is U+1F600 (So).
+        for (s in listOf("TODO\u0301", "e\u0301TODO", "\u200DTODO", "TODO\u200D", "TODO\u200C", "\uD83D\uDE00TODO")) {
+            assertEquals("ZP-01 missed '$s' but Python's \\b matches", "ZP-01", ZeroPlaceholderGate.scanText(s, "M")?.gateId)
+        }
+    }
+
+    /** A glued marker that is rejected must not hide a later real marker in the same text. */
+    @Test fun zp01_rejected_marker_does_not_hide_later_marker() {
+        val res = ZeroPlaceholderGate.scanText("\u0394XXX TBD", "M")
+        assertEquals("ZP-01", res?.gateId)
+        assertEquals("ERR_PLACEHOLDER_MARKER", res?.code)
+        assertTrue(res!!.message.contains("'TBD'"))
+    }
+
+    /** Plain ASCII markers still fire ZP-01 exactly as before. */
     @Test fun zp01_still_fires_on_plain_ascii_markers() {
-        for (s in listOf("TODO", "x TODO y", "(FIXME)", "see XXX.")) {
+        for (s in listOf("TODO", "x TODO y", "(FIXME)", "see XXX.", "CHANGEME")) {
             assertEquals("ZP-01 missed '$s'", "ZP-01", ZeroPlaceholderGate.scanText(s, "M")?.gateId)
         }
     }
