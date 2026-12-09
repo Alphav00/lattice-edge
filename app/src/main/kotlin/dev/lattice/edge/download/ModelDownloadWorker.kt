@@ -20,7 +20,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -74,6 +76,24 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             val total = if (len > 0) start + len else -1L
             var done = start
             var lastReport = 0L
+            val digest = MessageDigest.getInstance("SHA-256")
+            var headerSample = ByteArray(0)
+            if (append && start > 0L) {
+                FileInputStream(part).use { priorIn ->
+                    val priorBuf = ByteArray(1 shl 16)
+                    while (true) {
+                        val pn = priorIn.read(priorBuf)
+                        if (pn < 0) break
+                        if (pn > 0) {
+                            digest.update(priorBuf, 0, pn)
+                            if (headerSample.size < 256) {
+                                val take = minOf(pn, 256 - headerSample.size)
+                                headerSample += priorBuf.copyOfRange(0, take)
+                            }
+                        }
+                    }
+                }
+            }
             FileOutputStream(part, append).use { out ->
                 val input = r.body.byteStream()
                 val buf = ByteArray(1 shl 16)
@@ -82,6 +102,11 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
+                    digest.update(buf, 0, n)
+                    if (headerSample.size < 256) {
+                        val take = minOf(n, 256 - headerSample.size)
+                        headerSample += buf.copyOfRange(0, take)
+                    }
                     done += n
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 750) {
@@ -94,6 +119,24 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
                 }
             }
             if (total > 0 && done != total) return Result.retry()
+            val computedSha256 = ModelArtifactVerifier.toHex(digest.digest())
+            val actualSize = part.length()
+            if (ModelArtifactVerifier.looksLikeHtml(headerSample)) {
+                part.delete()
+                return Result.failure(workDataOf(KEY_ERROR to ModelArtifactVerifier.MISMATCH_MESSAGE))
+            }
+            val allowlist = loadAllowlist()
+            val entry = allowlist.findByUrl(url) ?: allowlist.findByName(name)
+            if (entry != null) {
+                when (val outcome = ModelArtifactVerifier.verifyAllowlisted(entry, actualSize, computedSha256, headerSample)) {
+                    is ModelArtifactVerifier.VerifyOutcome.Failed -> {
+                        part.delete()
+                        return Result.failure(workDataOf(KEY_ERROR to outcome.userMessage))
+                    }
+                    is ModelArtifactVerifier.VerifyOutcome.Verified,
+                    is ModelArtifactVerifier.VerifyOutcome.Unverified -> Unit
+                }
+            }
         }
         GemmaEngine.validateModelFile(part)?.let { err ->
             part.delete()
@@ -130,4 +173,9 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE)
         }
     }
+
+    private fun loadAllowlist(): ModelAllowlist = runCatching {
+        val raw = applicationContext.assets.open("model_allowlists/1_0_3.json").bufferedReader().use { it.readText() }
+        ModelAllowlist.parse(raw)
+    }.getOrElse { ModelAllowlist() }
 }
