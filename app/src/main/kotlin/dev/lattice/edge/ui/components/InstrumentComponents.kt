@@ -50,8 +50,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -243,9 +248,18 @@ fun InstrumentSlider(
     }
 }
 
+/** Fraction of the rail the thumb must travel before release counts as a confirm. */
+internal const val SLIDE_CONFIRM_FRACTION = 0.82f
+
+/** True when a thumb released at [offsetPx] on a rail with [maxDragPx] of travel confirms. */
+internal fun slideReachedConfirm(offsetPx: Float, maxDragPx: Float): Boolean =
+    maxDragPx > 0f && offsetPx >= maxDragPx * SLIDE_CONFIRM_FRACTION
+
 /**
- * Mechanical slide-to-confirm rail with spring return ([InstrumentMotion.spatialFast]),
- * haptic detent confirmation, and accessible click fallback for TalkBack/Switch Access.
+ * Mechanical slide-to-confirm rail with spring return ([InstrumentMotion.spatialFast], a snap under
+ * reduced motion) and haptic detent confirmation. Only a full slide confirms: a tap on the rail does
+ * nothing. Accessibility services (TalkBack, Switch Access) get a semantics-only click action instead.
+ * [danger] paints the thumb in the error colours and puts the rail in [InstrumentMood.FAULT].
  */
 @Composable
 fun InstrumentSlideAction(
@@ -254,11 +268,13 @@ fun InstrumentSlideAction(
     modifier: Modifier = Modifier,
     mood: InstrumentMood = InstrumentMood.FOCUSED,
     enabled: Boolean = true,
+    danger: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val reducedMotion = rememberReducedMotion()
     val thumbSize = InstrumentSpacing.minTouchTarget
     val thumbPx = with(density) { thumbSize.toPx() }
     var trackWidthPx by remember { mutableIntStateOf(0) }
@@ -266,6 +282,17 @@ fun InstrumentSlideAction(
     val maxDragPx = (trackWidthPx - thumbPx).coerceAtLeast(1f)
     val progress = (offsetX.value / maxDragPx).coerceIn(0f, 1f)
     val railShape = InstrumentShapes.large
+    val railMood = if (danger) InstrumentMood.FAULT else mood
+    val thumbColor = when {
+        !enabled -> cs.surfaceContainerHighest
+        danger -> cs.error
+        else -> cs.primary
+    }
+    val glyphColor = when {
+        !enabled -> cs.onSurfaceVariant
+        danger -> cs.onError
+        else -> cs.onPrimary
+    }
 
     Box(
         modifier = modifier
@@ -273,24 +300,29 @@ fun InstrumentSlideAction(
             .height(thumbSize + 8.dp)
             .clip(railShape)
             .background(cs.surfaceContainerLowest, railShape)
-            .moodRing(mood = mood, shape = railShape, active = enabled && progress > 0.05f, strokeWidth = 2.dp)
+            .moodRing(mood = railMood, shape = railShape, active = enabled && progress > 0.05f, strokeWidth = 2.dp)
             .border(1.dp, cs.outlineVariant, railShape)
-            .semantics { contentDescription = label }
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                onClickLabel = label,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onConfirm()
-                },
-            )
+            // Semantics only, no clickable: accessibility services can trigger the action, touches cannot.
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+                stateDescription = "Slide right to confirm, or double-tap with TalkBack"
+                if (enabled) {
+                    onClick(label = label) {
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onConfirm()
+                        true
+                    }
+                } else {
+                    disabled()
+                }
+            }
             .onSizeChanged { trackWidthPx = it.width }
             .padding(4.dp),
     ) {
         // Center prompt label fades as thumb slides across
         Text(
-            text = label.uppercase(),
+            text = label,
             style = MaterialTheme.typography.labelMedium,
             color = cs.onSurfaceVariant.copy(alpha = (1f - progress * 0.85f).coerceIn(0.15f, 1f)),
             maxLines = 1,
@@ -298,13 +330,14 @@ fun InstrumentSlideAction(
             modifier = Modifier.align(Alignment.Center),
         )
 
-        // Draggable tactile thumb
+        // Draggable tactile thumb; the rail carries the semantics, so the glyph is hidden from TalkBack.
         Box(
             modifier = Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .size(thumbSize)
                 .clip(InstrumentShapes.medium)
-                .background(if (enabled) cs.primary else cs.surfaceContainerHighest, InstrumentShapes.medium)
+                .background(thumbColor, InstrumentShapes.medium)
+                .clearAndSetSemantics {}
                 .draggable(
                     orientation = Orientation.Horizontal,
                     enabled = enabled,
@@ -316,13 +349,17 @@ fun InstrumentSlideAction(
                     },
                     onDragStopped = {
                         scope.launch {
-                            if (offsetX.value >= maxDragPx * 0.82f) {
+                            if (slideReachedConfirm(offsetX.value, maxDragPx)) {
                                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                 onConfirm()
                             } else {
                                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             }
-                            offsetX.animateTo(0f, InstrumentMotion.spatialFast())
+                            if (reducedMotion) {
+                                offsetX.snapTo(0f)
+                            } else {
+                                offsetX.animateTo(0f, InstrumentMotion.spatialFast())
+                            }
                         }
                     },
                 ),
@@ -331,7 +368,7 @@ fun InstrumentSlideAction(
             Text(
                 text = ">>>",
                 style = MaterialTheme.typography.labelSmall,
-                color = if (enabled) cs.onPrimary else cs.onSurfaceVariant,
+                color = glyphColor,
             )
         }
     }
