@@ -147,6 +147,14 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/**
+ * Every AppDatabase migration, oldest first. The app builder and the migration tests
+ * (src/sharedTest, dev.lattice.edge.data.schema) both use this list, so a new migration added
+ * here is tested by `all_migrations_reach_latest` without a new test. scripts/check-room-schemas.py
+ * fails CI if a version step has no Migration in this list.
+ */
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+
 @Database(entities = [MessageEntity::class, NoteEntity::class, SessionEntity::class], version = 3, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
@@ -156,7 +164,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun build(ctx: Context): AppDatabase =
             Room.databaseBuilder(ctx, AppDatabase::class.java, "lattice-edge.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(*ALL_MIGRATIONS)
                 .build()
     }
 }

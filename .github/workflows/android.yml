@@ -89,6 +89,48 @@ jobs:
             app/build/reports/tests/
           if-no-files-found: ignore
 
+      # Room schemas (issue #131). KSP writes app/schemas/<database>/<version>.json during the build
+      # above. Uploaded even when a later step fails, so a red run still hands over the JSON to
+      # commit. The two checks below run after the build on purpose (unlike the fail-fast checks
+      # above): they need KSP's output, and the upload must come before them.
+      - name: Upload Room schemas
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: room-schemas
+          path: app/schemas/
+          if-no-files-found: ignore
+
+      # Fails when the build changed or added a schema file: a version bump without its N.json
+      # committed, or an entity change without a version bump. Then the static check: every
+      # database exports its schema, has N.json for its version and a Migration for every step,
+      # and nothing calls fallbackToDestructiveMigration.
+      - name: Room schema guard
+        run: |
+          changed=$(git status --porcelain -- app/schemas)
+          if [ -n "$changed" ]; then
+            echo "::error::app/schemas differs from the build output. Download the room-schemas artifact of this run and commit these files (README, Room schemas and migration tests):"
+            echo "$changed"
+            git diff --stat -- app/schemas
+            exit 1
+          fi
+          python3 scripts/check-room-schemas.py
+
+      # Robolectric migration tests in their own Gradle invocation, apart from the Paparazzi tests
+      # (cashapp/paparazzi#1979); -ProomMigrationTests selects only dev.lattice.edge.data.schema.*.
+      # assembleDebugAndroidTest compiles the same src/sharedTest classes for the device run.
+      - name: Room migration tests (Robolectric)
+        id: room-migration-tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebugAndroidTest -ProomMigrationTests
+
+      - name: Upload Room migration test reports
+        if: always() && steps.room-migration-tests.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: room-migration-test-reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+
       - name: Verify liblattice_gguf.so is packaged for arm64-v8a only
         run: |
           apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
