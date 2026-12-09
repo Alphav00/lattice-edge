@@ -307,4 +307,31 @@ class AvatarModelTest {
         assertEquals(100L, m.previousPoseStartMs)
         assertEquals(300L, m.poseStartMs)
     }
+
+    @Test fun feedback_ledger_records_signals_without_raw_text() {
+        val ledger = AvatarFeedbackLedger()
+        val rawPrompt = "Secret user prompt text"
+        val rawAnswer = "Secret assistant reply text"
+
+        val kept = ledger.record(AvatarSignal.Kept, atMs = 10L, macroName = "SUMMARIZE", answerChars = rawAnswer.length)
+        val dismissed = ledger.record(AvatarSignal.Dismissed, atMs = 20L, macroName = "REWRITE", answerChars = rawAnswer.length)
+        val retried = ledger.record(AvatarSignal.Retried, atMs = 30L, macroName = "EXPLAIN", answerIsError = true)
+        val pinned = ledger.record(AvatarSignal.PinSkill, atMs = 40L, macroName = "TRANSLATE")
+
+        assertEquals(AvatarFeedbackEvent.Kind.KEPT, kept?.kind)
+        assertEquals(AvatarFeedbackLedger.REWARD_KEPT, kept?.reward)
+        assertEquals(AvatarFeedbackEvent.Kind.DISMISSED, dismissed?.kind)
+        assertEquals(AvatarFeedbackLedger.REWARD_DISMISSED, dismissed?.reward)
+        assertEquals(AvatarFeedbackEvent.Kind.RETRIED, retried?.kind)
+        assertEquals(AvatarFeedbackLedger.REWARD_RETRIED, retried?.reward)
+        assertEquals(AvatarFeedbackEvent.Kind.PIN_SKILL, pinned?.kind)
+        assertEquals(AvatarFeedbackLedger.REWARD_PIN_SKILL, pinned?.reward)
+
+        assertEquals(4, ledger.events.size)
+        ledger.events.forEach { ev ->
+            val summary = ev.logSummary()
+            assertFalse(summary.contains(rawPrompt))
+            assertFalse(summary.contains(rawAnswer))
+        }
+    }
 }
