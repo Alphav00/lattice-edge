@@ -47,6 +47,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
@@ -70,6 +71,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private val mood = AvatarMood(System.currentTimeMillis())
     /** Reads the visible text of the app behind the panel at each ask, when the user turned that on (#123). */
     private val screenContext = ScreenContextSession(ctx, scope)
+    /** The running screen-cloud switch refresh or rule write (#123); cancelled when the panel closes. */
+    private var screenCloudJob: Job? = null
+    /** A rule write in flight; refreshes and asks wait for it so they read the stored rule. */
+    private var screenCloudWrite: Job? = null
 
     private var bubbleView: BubbleFrame? = null
     private var bubbleOwner: OverlayLifecycleOwner? = null
@@ -343,6 +348,9 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onHide = { ctx.graph.appScope.launch { ctx.graph.settings.setAvatarOverlay(false) } },
                             onClose = ::closePanel,
                             onMacro = { m -> panel = panel.copy(selectedMacro = m, status = null) },
+                            onScreenCloud = { on -> if (on) panel = panel.copy(screenCloudConfirm = true) else setScreenCloud(false) },
+                            onScreenCloudConfirm = { setScreenCloud(true) },
+                            onScreenCloudCancel = { panel = panel.copy(screenCloudConfirm = false) },
                         )
                     }
                 }
@@ -355,6 +363,40 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (runCatching { wm.addView(frameView, params) }.isFailure) { owner.destroy(); return }
         owner.resume()
         panelView = frameView; panelOwner = owner
+        panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
+        refreshScreenCloud()
+    }
+
+    /** Reads which app is behind the panel and whether its screen may go to Open WebUI (#123). Package and label only. */
+    private fun refreshScreenCloud(waitForWrite: Boolean = true) {
+        // The latest refresh wins; one still running for an older panel or app is dropped.
+        screenCloudJob?.cancel()
+        screenCloudJob = scope.launch {
+            // Never from inside the write itself (it would wait for itself).
+            if (waitForWrite) screenCloudWrite?.join()
+            val row = try { screenContext.cloudRow() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            if (panelView == null) return@launch
+            panel = panel.copy(screenCloud = row, screenCloudConfirm = panel.screenCloudConfirm && row != null && !row.allowed && row.hostPackage == panel.screenCloud?.hostPackage)
+        }
+    }
+
+    /** Stores the per-app SCREEN rule for the app the switch names; Allow on the warning or one tap to turn off. */
+    private fun setScreenCloud(allowed: Boolean) {
+        val row = panel.screenCloud ?: return
+        // The rule write is not tied to the panel: once Allow or Off is tapped it is stored even if the panel closes.
+        // A refresh still running could read the rule before this write and show the old state: drop it.
+        screenCloudJob?.cancel()
+        val previous = screenCloudWrite
+        screenCloudWrite = scope.launch {
+            // Writes commit in tap order.
+            previous?.join()
+            val ok = try { withContext(NonCancellable) { screenContext.setCloud(row.hostPackage, allowed) }; true } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+            if (panelView == null) return@launch
+            panel = if (ok) panel.copy(screenCloud = row.copy(allowed = allowed), screenCloudConfirm = false)
+            else panel.copy(screenCloudConfirm = false, status = "Could not change the screen setting.")
+            // Read back what is stored, so the pill never shows a state the rule does not have.
+            refreshScreenCloud(waitForWrite = false)
+        }
     }
 
     private fun closePanel() {
@@ -365,6 +407,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         ctx.graph.speech.stop(SpeechController.OVERLAY_ID)
         // A finished answer is stale once the panel closes; a running ask keeps going and shows on reopen.
         if (!panel.busy) { panel = panel.copy(answer = null, status = null); answerText = null }
+        screenCloudJob?.cancel(); screenCloudJob = null
+        panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
     }
 
     /**
@@ -391,8 +435,12 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         signal(AvatarSignal.Busy)
         askJob = scope.launch {
             try {
+                // A switch tapped just before Ask is stored first, so this ask reads the rule as shown.
+                screenCloudWrite?.join()
                 val screen = screenContext.prepare()
                 if (screen.status != null) panel = panel.copy(status = screen.status)
+                // The app behind may have changed since the panel opened: keep the switch naming the right one.
+                if (screen.blocks != null) refreshScreenCloud()
                 val reply = ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)
                 // Keep the question and macro on failure so it can be retried without retyping;
                 // on success clear both, so the next ask is not silently gated with the old macro.

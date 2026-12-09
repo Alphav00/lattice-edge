@@ -19,6 +19,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.content.ContextCompat
 import dev.lattice.edge.screen.FocusedField
 import dev.lattice.edge.screen.ScreenNode
+import dev.lattice.edge.screen.ScreenHost
 import dev.lattice.edge.screen.ScreenSnapshot
 import dev.lattice.edge.screen.ScreenSource
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +67,9 @@ object ScreenGuard {
 /** Reads the visible text of the app in front, once, on demand (#123). Null when it cannot be read. */
 interface ScreenSnapshotPort {
     fun snapshot(): ScreenSnapshot?
+
+    /** The app behind the panel, by package and label only: reads none of its text. Null when it cannot be told. */
+    fun host(): ScreenHost? = null
 }
 
 /**
@@ -115,6 +119,25 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
         return covers && !barShown
     }
 
+    /** The topmost application window that is not ours, with its root node; null when there is none. */
+    private fun topForeignWindow(): Pair<AccessibilityWindowInfo, AccessibilityNodeInfo>? {
+        val ws = runCatching { windows }.getOrNull() ?: return null
+        for (w in ws.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }) {
+            val r = w.root ?: continue
+            if (r.packageName?.toString() != packageName) return w to r
+        }
+        return null
+    }
+
+    private fun appLabel(pkg: String): String? =
+        runCatching { packageManager.getApplicationInfo(pkg, 0).loadLabel(packageManager).toString() }.getOrNull()
+
+    /** Package and label of the app behind the panel (#123 cloud switch). Reads the root node's package only, no text. */
+    override fun host(): ScreenHost? {
+        val pkg = topForeignWindow()?.second?.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return null
+        return ScreenHost(pkg, appLabel(pkg))
+    }
+
     /**
      * The topmost application window that is not ours (the Val panel can be the active window, so
      * `rootInActiveWindow` is not used). At most [MAX_NODES] text nodes and [MAX_MILLIS] ms. Password and
@@ -122,14 +145,7 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
      */
     override fun snapshot(): ScreenSnapshot? {
         val started = SystemClock.uptimeMillis()
-        val ws = runCatching { windows }.getOrNull() ?: return null
-        var win: AccessibilityWindowInfo? = null
-        var root: AccessibilityNodeInfo? = null
-        for (w in ws.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }) {
-            val r = w.root ?: continue
-            if (r.packageName?.toString() != packageName) { win = w; root = r; break }
-        }
-        if (win == null || root == null) return null
+        val (win, root) = topForeignWindow() ?: return null
         val host = root.packageName?.toString()
         val nodes = ArrayList<ScreenNode>()
         var visited = 0
@@ -162,7 +178,7 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
         val field = runCatching { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.let {
             FocusedField(inputType = it.inputType, password = it.isPassword)
         }
-        val label = host?.let { h -> runCatching { packageManager.getApplicationInfo(h, 0).loadLabel(packageManager).toString() }.getOrNull() }
+        val label = host?.let { appLabel(it) }
         return ScreenSnapshot(
             source = ScreenSource.ACCESSIBILITY,
             hostPackage = host,

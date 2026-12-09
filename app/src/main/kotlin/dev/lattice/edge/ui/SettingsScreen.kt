@@ -45,9 +45,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
@@ -58,7 +60,12 @@ import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
+import dev.lattice.edge.ime.CloudRule
+import dev.lattice.edge.ime.SCREEN_RULE_ACTION
 import dev.lattice.edge.ime.ScopeReader
+import dev.lattice.edge.ime.data.CloudRuleEntity
+import dev.lattice.edge.ime.data.ImeDatabase
+import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LlamaCppJniBackend
@@ -137,7 +144,12 @@ data class SettingsUi(
     val chatterboxVoices: List<String>? = null,
     /** The Android TTS engine in use and the installed ones (#127); null = not bound yet. */
     val ttsEngine: ActiveTtsEngine? = null,
+    /** Apps whose screen text may go to Open WebUI (#123: per-app SCREEN rules set from Val's panel). */
+    val screenCloudApps: List<ScreenCloudApp> = emptyList(),
 )
+
+/** One app allowed to send its screen text to Open WebUI: [name] is its label, or the package when that is unknown. */
+data class ScreenCloudApp(val hostPackage: String, val name: String)
 
 /** A Chatterbox Save & Initialize / Test connection check (#114) in progress or done. */
 sealed interface ChatterboxCheck {
@@ -191,6 +203,8 @@ class SettingsActions(
     val onMemoryInChat: (Boolean) -> Unit = {},
     /** "Use the screen in answers" (#123): Val reads the visible text of the app in front when asked. */
     val onScreenContext: (Boolean) -> Unit = {},
+    /** Turns off one app's screen-to-Open-WebUI rule (#123). */
+    val onRevokeScreenCloud: (String) -> Unit = {},
     /** "Tell the model about reactions": Off, lexicon only, or lexicon plus the reaction on the last reply. */
     val onReactionContext: (ReactionContextMode) -> Unit = {},
     /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
@@ -223,6 +237,14 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     // The running Save & Initialize / Test connection check; a second tap replaces it.
     val chatterboxJob = remember { arrayOfNulls<Job>(1) }
     var chatterboxVoices by remember { mutableStateOf<List<String>?>(null) }
+    val imeDao = remember { ImeDatabase.get(ctx).dao() }
+    val cloudRules by remember { imeDao.cloudRulesFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val screenCloudApps = remember(cloudRules) {
+        ScreenCloud.allowedApps(cloudRules.map { CloudRule(it.hostPackage, it.action, it.enabled) }).map { p ->
+            val label = runCatching { ctx.packageManager.getApplicationInfo(p, 0).loadLabel(ctx.packageManager).toString() }.getOrNull()
+            ScreenCloudApp(p, label?.takeIf { it.isNotBlank() } ?: p)
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.import(it) }
@@ -273,7 +295,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -357,6 +379,9 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             onOpenMemory = onOpenMemory,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
             onScreenContext = { v -> scope.launch { graph.settings.setScreenContextEnabled(v) } },
+            onRevokeScreenCloud = { p ->
+                scope.launch { imeDao.upsertRule(CloudRuleEntity(ScreenCloud.ruleId(p), p, SCREEN_RULE_ACTION, false, System.currentTimeMillis())) }
+            },
             onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
             onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
@@ -403,6 +428,22 @@ private fun SectionLabel(index: Int, title: String) {
     }
 }
 
+/** Apps allowed to send screen text to Open WebUI, each with a Remove pill. Nothing shows when there are none. */
+@Composable
+private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Unit) {
+    if (apps.isEmpty()) return
+    val cs = MaterialTheme.colorScheme
+    Spacer(Modifier.height(10.dp))
+    Text("Screen may go to Open WebUI for", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+    apps.forEach { app ->
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(app.name, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            PillButton("Remove", { onRevoke(app.hostPackage) }, modifier = Modifier.semantics { contentDescription = "Stop sending ${app.name}'s screen to Open WebUI" })
+        }
+    }
+}
+
 /** Stateless settings screen: consent first, then models and voice, then the limits that apply. */
 @Composable
 fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollState = rememberScrollState()) {
@@ -425,9 +466,10 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
             Panel {
                 ToggleRow(
                     "Use the screen in answers",
-                    "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone, and the app cannot yet turn on cloud use for it. Off by default.",
+                    "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
                     ui.settings.screenContextEnabled, actions.onScreenContext,
                 )
+                ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
             }
             Panel {
                 ToggleRow(
