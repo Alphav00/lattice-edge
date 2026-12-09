@@ -6,9 +6,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
-import dev.lattice.edge.ui.memory.MemoryKeptCopy
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -45,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -75,6 +74,7 @@ import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
+import dev.lattice.edge.ui.memory.MemoryKeptCopy
 import dev.lattice.edge.ui.theme.Halo
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings

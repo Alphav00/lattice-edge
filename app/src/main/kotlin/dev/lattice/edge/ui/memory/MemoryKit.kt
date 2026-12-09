@@ -350,6 +350,13 @@ private val MemoryDateFormat: java.time.format.DateTimeFormatter =
 fun memoryDateTime(at: java.time.Instant): String =
     MemoryDateFormat.format(at.atZone(java.time.ZoneId.systemDefault()))
 
+/** Expiring within this window counts as an exception worth a status (re-review N1). */
+private val MemoryExpiringSoon: java.time.Duration = java.time.Duration.ofDays(1)
+
+/** True when [at] is at most a day after [now]: the one "expiring soon" cut-off for the list and the record. */
+internal fun isExpiringSoon(at: java.time.Instant, now: java.time.Instant): Boolean =
+    java.time.Duration.between(now, at) <= MemoryExpiringSoon
+
 /** "just now", "5 min ago", "in 3 h", "Yesterday", or a date. */
 fun relativeTime(at: java.time.Instant, now: java.time.Instant): String {
     val d = java.time.Duration.between(at, now)

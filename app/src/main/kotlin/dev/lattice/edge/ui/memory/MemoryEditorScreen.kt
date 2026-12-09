@@ -30,6 +30,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -178,7 +180,8 @@ fun MemoryEditorContent(
 @Composable
 private fun MemoryCodeEditor(ed: MemoryEditorState, requester: FocusRequester) {
     val cs = MaterialTheme.colorScheme
-    val lineCount = ed.value.text.count { it == '\n' } + 1
+    // derivedStateOf: the gutter recomposes when the line count changes, not on every keystroke.
+    val lineCount by remember(ed) { derivedStateOf { ed.value.text.count { it == '\n' } + 1 } }
     Row(
         Modifier
             .fillMaxWidth()

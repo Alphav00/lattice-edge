@@ -48,11 +48,7 @@ import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.theme.CodeStyle
 import kotlinx.serialization.json.JsonElement
-import java.time.Duration
 import java.time.Instant
-
-/** Expiring within this window counts as an exception worth a row status (re-review N1). */
-private val ExpiringSoon: Duration = Duration.ofDays(1)
 
 /**
  * Memory list (board 1) and its empty state (1b). Rows show status only for exceptions; the
@@ -205,7 +201,7 @@ internal fun rowException(rec: MemoryRecord, now: Instant): Pair<MemoryMark, Str
     when (val exp = memoryExpiryOf(rec, now)) {
         is MemoryExpiry.Expired -> MemoryMark.WARNING to "Expired"
         is MemoryExpiry.Expires ->
-            if (Duration.between(now, exp.at) <= ExpiringSoon) MemoryMark.WARNING to "Expires ${relativeTime(exp.at, now)}" else null
+            if (isExpiringSoon(exp.at, now)) MemoryMark.WARNING to "Expires ${relativeTime(exp.at, now)}" else null
         MemoryExpiry.Never -> null
     }
 

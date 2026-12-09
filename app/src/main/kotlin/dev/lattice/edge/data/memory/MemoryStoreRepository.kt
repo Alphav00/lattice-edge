@@ -489,14 +489,16 @@ class MemoryStoreRepository(
     /**
      * Deletes the listed records for good: per-row Purge and "Purge all" on the Deleted list. Only a
      * tombstone or an expired record is deleted; any other id is skipped. Needs confirmation through
-     * [ConfirmationBroker], as [hardPurgeTombstones] does. Pass [confirmedInApp] = true only after the
+     * [ConfirmationBroker], as [hardPurgeTombstones] does. Pass [inAppConfirmation] only after the
      * user confirmed in the app's own dialog: the broker then logs a pre-approved receipt instead of
-     * showing a second prompt. Writes one PURGE audit row per deleted record. Returns how many went.
+     * showing a second prompt. Tools and model paths must never pass one. Writes one PURGE audit row
+     * per deleted record, and a fresh bundle snapshot when an expired (still active) record went, so
+     * the latest snapshot cannot bring it back. Returns how many went.
      */
     suspend fun purge(
         recordIds: Collection<String>,
         actorRole: String,
-        confirmedInApp: Boolean = false,
+        inAppConfirmation: InAppPurgeConfirmation? = null,
         sessionId: String = "default",
     ): MemoryResult<Int> {
         val ids = recordIds.distinct()
@@ -505,7 +507,7 @@ class MemoryStoreRepository(
             tool = "memory_purge",
             summary = "Permanently delete ${ids.size} deleted or expired memories",
             sessionId = sessionId,
-            preApproved = confirmedInApp,
+            preApproved = inAppConfirmation != null,
         )
         if (!outcome.allowed) {
             return MemoryResult.Failure(
@@ -541,6 +543,7 @@ class MemoryStoreRepository(
                     ),
                 )
             }
+            if (eligible.any { it.active }) recordBundleSnapshotLocked(nowIso)
             count
         }
         return MemoryResult.Success(purged)
@@ -1340,3 +1343,10 @@ class MemoryStoreRepository(
         const val PREFLIGHT_RECORD_ID = "mem_preflight_draft"
     }
 }
+
+/**
+ * Proof that the user confirmed a purge in the Memory Store's own dialog (MemoryPurgeDialog), so
+ * [MemoryStoreRepository.purge] may log a pre-approved receipt instead of prompting again. Only the
+ * Memory Store UI makes one, right after that dialog; tools and model paths must not.
+ */
+class InAppPurgeConfirmation internal constructor()

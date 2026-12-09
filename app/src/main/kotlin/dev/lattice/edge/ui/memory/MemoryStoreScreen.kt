@@ -14,10 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import dev.lattice.edge.data.memory.MemoryExpiry
 import dev.lattice.edge.data.memory.MemoryStoreRepository
-import java.time.Instant
 
 /**
  * Full-screen Memory Store, opened from the "Memory" row in Settings. Routes: list, record,
@@ -27,7 +27,8 @@ import java.time.Instant
 @Composable
 fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val state = remember(repo) { MemoryStoreState(repo, scope) }
+    // Saveable so the route stack and an unsaved draft survive rotation, theme and font-scale changes.
+    val state = rememberSaveable(saver = MemoryStoreState.saver(repo, scope)) { MemoryStoreState(repo, scope) }
     val ctx = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val host: @Composable () -> Unit = { SnackbarHost(snackbar) }
@@ -56,7 +57,7 @@ fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit) {
         uri?.let { state.readImport(ctx.contentResolver, it) }
     }
     val back: () -> Unit = { if (!state.back()) onClose() }
-    val now = Instant.now()
+    val now = state.now
 
     when (val route = state.route) {
         MemoryRoute.Home -> MemoryListContent(

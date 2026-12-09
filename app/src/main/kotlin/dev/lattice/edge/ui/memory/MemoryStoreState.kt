@@ -8,13 +8,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import dev.lattice.edge.data.memory.InAppPurgeConfirmation
 import dev.lattice.edge.data.memory.MemoryCheck
 import dev.lattice.edge.data.memory.MemoryCheckResult
 import dev.lattice.edge.data.memory.MemoryCheckState
+import dev.lattice.edge.data.memory.MemoryExpiry
 import dev.lattice.edge.data.memory.MemoryHistoryEntry
 import dev.lattice.edge.data.memory.MemoryRemovedEntry
+import dev.lattice.edge.data.memory.MemoryRemovedState
 import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.memory.MemoryCanonicalizer
 import dev.lattice.edge.memory.MemoryCreateRequest
@@ -27,15 +32,20 @@ import dev.lattice.edge.memory.MemoryResult
 import dev.lattice.edge.memory.MemorySourceType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import java.time.Duration
+import java.time.Instant
 
 /** Where the Memory Store is. In-screen navigation, no nav library; BackHandler pops it. */
 sealed interface MemoryRoute {
@@ -75,7 +85,9 @@ class MemoryEditorState(
     var key by mutableStateOf(key)
     val value = TextFieldState(valueText)
     var tags by mutableStateOf(tagsText)
-    val originalValueText: String = valueText
+
+    /** The saved value, for the Changes view; empty when adding. */
+    val originalValueText: String = original?.let { prettyValue(it.value) }.orEmpty()
 
     /** Latest live checks 1 to 3; null until the first run finishes. */
     var checks by mutableStateOf<List<MemoryCheckResult>?>(null)
@@ -91,7 +103,10 @@ class MemoryEditorState(
 
     val isNew: Boolean get() = original == null
 
-    fun tagList(): List<String> = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    fun tagList(): List<String> = splitTags(tags)
+
+    /** One read of every field, so a save checks and writes the same text. */
+    fun draft(): MemoryDraft = MemoryDraft(namespace.trim(), key, value.text.toString(), splitTags(tags))
 
     companion object {
         fun forNew(namespace: String = "user"): MemoryEditorState = MemoryEditorState(null, namespace, "", "", "")
@@ -105,6 +120,11 @@ class MemoryEditorState(
         )
     }
 }
+
+/** The editor fields as read once at the start of a save. */
+data class MemoryDraft(val namespace: String, val key: String, val valueText: String, val tags: List<String>)
+
+private fun splitTags(text: String): List<String> = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
 /** A memory that already exists on the phone and is also in the file being imported (board 3b). */
 data class MemoryClash(val incoming: MemoryRecord, val mine: MemoryRecord, val identical: Boolean)
@@ -144,6 +164,13 @@ class MemoryStoreState(
     var busy by mutableStateOf(false)
         private set
 
+    /** The time the screens show; the ticker in [observe] moves it on while the Memory Store is open. */
+    var now by mutableStateOf<Instant>(Instant.now())
+        private set
+
+    /** Bumped by the ticker so the store's flows re-read with a fresh clock (expiry is computed, not stored). */
+    private val ticks = MutableStateFlow(0L)
+
     private val snackChannel = Channel<MemorySnack>(Channel.BUFFERED)
     val snacks: Flow<MemorySnack> = snackChannel.receiveAsFlow()
 
@@ -153,16 +180,39 @@ class MemoryStoreState(
     val visibleRecords: List<MemoryRecord>
         get() = namespaceFilter?.let { ns -> records.filter { it.namespace == ns } } ?: records
 
-    /** Follows the store; call once from a LaunchedEffect. */
+    /**
+     * Follows the store; call once from a LaunchedEffect. A ticker re-reads both lists at the next
+     * expiry, and at least once a minute, so a memory that expires while the screen is open moves to
+     * Deleted without waiting for another write.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun observe() = coroutineScope {
-        launch { repo.observeRemoved().collect { removed = it } }
-        repo.observeActive().collect { list ->
+        // After a configuration change the stack comes back without the open record.
+        val lastRecord = stack.lastOrNull { it is MemoryRoute.Record } as? MemoryRoute.Record
+        if (lastRecord != null && record?.recordId != lastRecord.recordId) launch { reloadRecord(lastRecord.recordId) }
+        launch { ticks.flatMapLatest { repo.observeRemoved() }.collect { removed = it } }
+        launch {
+            while (true) {
+                delay(nextTickDelayMs())
+                now = Instant.now()
+                ticks.value = ticks.value + 1
+            }
+        }
+        ticks.flatMapLatest { repo.observeActive() }.collect { list ->
             records = list
             loaded = true
             if (namespaceFilter != null && list.none { it.namespace == namespaceFilter }) namespaceFilter = null
             val open = record
             if (open != null && route is MemoryRoute.Record) reloadRecord(open.recordId)
         }
+    }
+
+    /** Time to the earliest expiry among the listed records, clamped to between 1 s and a minute. */
+    private fun nextTickDelayMs(): Long {
+        val current = Instant.now()
+        val next = records.mapNotNull { (repo.expiryOf(it) as? MemoryExpiry.Expires)?.at }.minOrNull()
+        val untilNext = next?.let { Duration.between(current, it).toMillis() + EXPIRY_TICK_SLACK_MS } ?: TICK_MAX_MS
+        return untilNext.coerceIn(TICK_MIN_MS, TICK_MAX_MS)
     }
 
     /** Pops one level. Returns false at the top, so the caller can close the Memory Store. */
@@ -230,79 +280,123 @@ class MemoryStoreState(
             }
     }
 
-    private fun preflight(ed: MemoryEditorState): List<MemoryCheckResult> = repo.preflight(
-        namespace = ed.namespace.trim(),
-        key = ed.key,
-        valueText = ed.value.text.toString(),
-        tags = ed.tagList(),
-        ttlSeconds = ed.original?.ttlSeconds,
-        recordId = ed.original?.recordId,
+    private fun preflight(ed: MemoryEditorState): List<MemoryCheckResult> = preflight(ed.draft(), ed.original)
+
+    private fun preflight(draft: MemoryDraft, original: MemoryRecord?): List<MemoryCheckResult> = repo.preflight(
+        namespace = draft.namespace,
+        key = draft.key,
+        valueText = draft.valueText,
+        tags = draft.tags,
+        ttlSeconds = original?.ttlSeconds,
+        recordId = original?.recordId,
     )
 
-    /** Save never greys out: it reruns the checks and sends focus to the first failure (note n4). */
+    /**
+     * Save never greys out: it reruns the checks and sends focus to the first failure (note n4).
+     * The fields are read once, so the checks and the write see the same text; [MemoryEditorState.saving]
+     * is set before the first suspension, so a second tap does nothing; and the stack only changes if
+     * this editor is still on top when the write returns (Back may have left it).
+     */
     fun save() {
         val ed = editor ?: return
         if (ed.saving) return
+        ed.saving = true
+        ed.saveError = null
+        val draft = ed.draft()
+        val original = ed.original
+        val editorRoute: MemoryRoute = original?.let { MemoryRoute.Edit(it.recordId) } ?: MemoryRoute.Add
         scope.launch {
-            ed.saveError = null
-            val results = withContext(Dispatchers.Default) { preflight(ed) }
-            ed.checks = results
-            val firstProblem = results.firstOrNull { it.state != MemoryCheckState.PASSED }
-            if (firstProblem != null) {
-                ed.focusField = fieldFor(firstProblem)
-                ed.focusTick++
-                return@launch
-            }
-            val value: JsonElement = MemoryCanonicalizer.strictJson.parseToJsonElement(ed.value.text.toString())
-            ed.saving = true
-            val original = ed.original
-            val result = if (original == null) {
-                repo.create(
-                    MemoryCreateRequest(
-                        namespace = ed.namespace.trim(),
-                        key = ed.key,
-                        value = value,
-                        tags = ed.tagList(),
-                        ttlSeconds = null,
-                        sourceType = MemorySourceType.EXPLICIT_USER_INPUT,
-                        sourceRef = SOURCE_REF,
-                        actorRole = ACTOR,
-                    ),
-                )
-            } else {
-                repo.manualEdit(
-                    MemoryManualEditRequest(
-                        recordId = original.recordId,
-                        expectedVersion = original.version,
-                        namespace = ed.namespace.trim(),
-                        key = ed.key,
-                        value = value,
-                        tags = ed.tagList(),
-                        ttlSeconds = original.ttlSeconds,
-                        actorRole = ACTOR,
-                        sourceRef = SOURCE_REF,
-                    ),
-                )
-            }
-            ed.saving = false
-            when (result) {
-                is MemoryResult.Success -> {
-                    val saved = result.value
-                    editor = null
-                    stack.removeAt(stack.lastIndex)
-                    if (original == null) stack.add(MemoryRoute.Record(saved.recordId))
-                    record = saved
-                    history = repo.history(saved.recordId)
-                    stack.add(MemoryRoute.Saved(saved, isNew = original == null))
-                }
-                is MemoryResult.Failure -> {
-                    ed.saveError = humanMessage(result.failure)
-                    ed.checks = withContext(Dispatchers.Default) { preflight(ed) }
-                    ed.focusField = if (result.failure.code == MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY) MemoryEditorField.KEY else MemoryEditorField.VALUE
+            try {
+                val results = withContext(Dispatchers.Default) { preflight(draft, original) }
+                ed.checks = results
+                val firstProblem = results.firstOrNull { it.state != MemoryCheckState.PASSED }
+                if (firstProblem != null) {
+                    ed.focusField = fieldFor(firstProblem)
                     ed.focusTick++
+                    return@launch
                 }
+                val value: JsonElement = runCatching { MemoryCanonicalizer.strictJson.parseToJsonElement(draft.valueText) }
+                    .getOrElse {
+                        ed.saveError = "The value is not valid JSON."
+                        ed.focusField = MemoryEditorField.VALUE
+                        ed.focusTick++
+                        return@launch
+                    }
+                val result = if (original == null) {
+                    repo.create(
+                        MemoryCreateRequest(
+                            namespace = draft.namespace,
+                            key = draft.key,
+                            value = value,
+                            tags = draft.tags,
+                            ttlSeconds = null,
+                            sourceType = MemorySourceType.EXPLICIT_USER_INPUT,
+                            sourceRef = SOURCE_REF,
+                            actorRole = ACTOR,
+                        ),
+                    )
+                } else {
+                    repo.manualEdit(
+                        MemoryManualEditRequest(
+                            recordId = original.recordId,
+                            expectedVersion = original.version,
+                            namespace = draft.namespace,
+                            key = draft.key,
+                            value = value,
+                            tags = draft.tags,
+                            ttlSeconds = original.ttlSeconds,
+                            actorRole = ACTOR,
+                            sourceRef = SOURCE_REF,
+                        ),
+                    )
+                }
+                val stillOpen = editor === ed && stack.lastOrNull() == editorRoute
+                when (result) {
+                    is MemoryResult.Success -> {
+                        val saved = result.value
+                        if (stillOpen) {
+                            editor = null
+                            stack.removeAt(stack.lastIndex)
+                            if (original == null) stack.add(MemoryRoute.Record(saved.recordId))
+                            record = saved
+                            history = repo.history(saved.recordId)
+                            stack.add(MemoryRoute.Saved(saved, isNew = original == null))
+                        } else {
+                            // The user went back while the write ran: refresh what is on screen, leave the stack.
+                            if (record?.recordId == saved.recordId) reloadRecord(saved.recordId)
+                            snackChannel.send(MemorySnack("Saved ${saved.key}."))
+                        }
+                    }
+                    is MemoryResult.Failure -> {
+                        val message = saveFailureMessage(result.failure, draft)
+                        if (stillOpen) {
+                            ed.saveError = message
+                            ed.checks = withContext(Dispatchers.Default) { preflight(draft, original) }
+                            ed.focusField = if (result.failure.code == MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY) MemoryEditorField.KEY else MemoryEditorField.VALUE
+                            ed.focusTick++
+                        } else {
+                            snackChannel.send(MemorySnack("Not saved. $message"))
+                        }
+                    }
+                }
+            } finally {
+                ed.saving = false
             }
         }
+    }
+
+    /**
+     * Like [humanMessage], but a duplicate key held by an expired memory points to Deleted: the
+     * holder still counts for the key, yet it is shown only there (review minor 3).
+     */
+    private fun saveFailureMessage(failure: MemoryFailure, draft: MemoryDraft): String {
+        if (failure.code == MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY) {
+            val heldByExpired = removed.any {
+                it.state == MemoryRemovedState.EXPIRED && it.record.namespace == draft.namespace && it.record.key == draft.key
+            }
+            if (heldByExpired) return "An expired memory in Deleted still uses this key. Restore or purge it there first."
+        }
+        return humanMessage(failure)
     }
 
     private fun fieldFor(check: MemoryCheckResult): MemoryEditorField {
@@ -369,7 +463,7 @@ class MemoryStoreState(
     fun confirmPurge(recordIds: List<String>) {
         overlay = null
         scope.launch {
-            when (val res = repo.purge(recordIds, ACTOR, confirmedInApp = true)) {
+            when (val res = repo.purge(recordIds, ACTOR, inAppConfirmation = InAppPurgeConfirmation())) {
                 is MemoryResult.Success -> snackChannel.send(
                     MemorySnack(if (res.value == 1) "Purged 1 memory for good." else "Purged ${res.value} memories for good."),
                 )
@@ -479,6 +573,89 @@ class MemoryStoreState(
         const val LIVE_CHECK_DEBOUNCE_MS = 300L
         const val ACTOR = "user"
         const val SOURCE_REF = "memory_editor"
+        private const val TICK_MIN_MS = 1_000L
+        private const val TICK_MAX_MS = 60_000L
+
+        /** Expiry is strict (isBefore), so tick just after the instant. */
+        private const val EXPIRY_TICK_SLACK_MS = 50L
+
+        /**
+         * Keeps the route stack, namespace filter and editor draft across a configuration change
+         * (rotation, theme, font scale). Sheets, dialogs and an import preview are not kept.
+         */
+        fun saver(repo: MemoryStoreRepository, scope: CoroutineScope): Saver<MemoryStoreState, Any> =
+            listSaver<MemoryStoreState, Any?>(
+                save = { state ->
+                    listOf(
+                        ArrayList(state.stack.map(::encodeRoute)),
+                        state.namespaceFilter,
+                        state.editor?.let { ed ->
+                            arrayListOf(
+                                ed.original?.let(::encodeRecord),
+                                ed.namespace,
+                                ed.key,
+                                ed.value.text.toString(),
+                                ed.tags,
+                                if (ed.showChanges) "1" else "0",
+                            )
+                        },
+                    )
+                },
+                restore = { saved ->
+                    MemoryStoreState(repo, scope).apply {
+                        @Suppress("UNCHECKED_CAST")
+                        val routes = (saved[0] as? List<String>).orEmpty().mapNotNull(::decodeRoute)
+                        if (routes.isNotEmpty() && routes.first() == MemoryRoute.Home) {
+                            stack.clear()
+                            stack.addAll(routes)
+                        }
+                        namespaceFilter = saved[1] as? String
+                        @Suppress("UNCHECKED_CAST")
+                        val ed = saved[2] as? List<String?>
+                        val top = stack.last()
+                        if (ed != null && ed.size == 6 && (top is MemoryRoute.Edit || top == MemoryRoute.Add)) {
+                            editor = MemoryEditorState(
+                                original = ed[0]?.let(::decodeRecord),
+                                namespace = ed[1].orEmpty(),
+                                key = ed[2].orEmpty(),
+                                valueText = ed[3].orEmpty(),
+                                tagsText = ed[4].orEmpty(),
+                            ).also { it.showChanges = ed[5] == "1" }
+                        } else if (top is MemoryRoute.Edit || top == MemoryRoute.Add) {
+                            stack.removeAt(stack.lastIndex)
+                        }
+                    }
+                },
+            )
+
+        private fun encodeRecord(r: MemoryRecord): String =
+            MemoryCanonicalizer.strictJson.encodeToString(MemoryRecord.serializer(), r)
+
+        private fun decodeRecord(text: String): MemoryRecord? =
+            runCatching { MemoryCanonicalizer.strictJson.decodeFromString(MemoryRecord.serializer(), text) }.getOrNull()
+
+        private fun encodeRoute(route: MemoryRoute): String = when (route) {
+            MemoryRoute.Home -> "home"
+            is MemoryRoute.Record -> "record:" + route.recordId
+            is MemoryRoute.Edit -> "edit:" + route.recordId
+            MemoryRoute.Add -> "add"
+            MemoryRoute.Deleted -> "deleted"
+            is MemoryRoute.Saved -> (if (route.isNew) "saved1:" else "saved0:") + encodeRecord(route.record)
+        }
+
+        private fun decodeRoute(text: String): MemoryRoute? {
+            val tag = text.substringBefore(':')
+            val rest = text.substringAfter(':', "")
+            return when (tag) {
+                "home" -> MemoryRoute.Home
+                "record" -> MemoryRoute.Record(rest)
+                "edit" -> MemoryRoute.Edit(rest)
+                "add" -> MemoryRoute.Add
+                "deleted" -> MemoryRoute.Deleted
+                "saved1", "saved0" -> decodeRecord(rest)?.let { MemoryRoute.Saved(it, isNew = tag == "saved1") }
+                else -> null
+            }
+        }
     }
 }
 

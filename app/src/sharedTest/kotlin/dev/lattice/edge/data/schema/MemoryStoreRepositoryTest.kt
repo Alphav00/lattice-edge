@@ -7,6 +7,7 @@ import dev.lattice.edge.data.ALL_MIGRATIONS
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.memory.MemoryCheck
 import dev.lattice.edge.data.memory.MemoryCheckState
+import dev.lattice.edge.data.memory.InAppPurgeConfirmation
 import dev.lattice.edge.data.memory.MemoryExpiry
 import dev.lattice.edge.data.memory.MemoryRemovedState
 import dev.lattice.edge.data.memory.MemoryStoreRepository
@@ -579,9 +580,17 @@ class MemoryStoreRepositoryTest {
         )
         assertEquals(3, repo.list(includeTombstones = true).size)
 
-        val count = unconfirmedRepo.purge(listOf(deleted.recordId, expiring.recordId, live.recordId), "user", confirmedInApp = true).ok()
+        val count = unconfirmedRepo.purge(
+            listOf(deleted.recordId, expiring.recordId, live.recordId),
+            "user",
+            inAppConfirmation = InAppPurgeConfirmation(),
+        ).ok()
         assertEquals(2, count)
         assertEquals(listOf(live.recordId), repo.list(includeTombstones = true).map { it.recordId })
+        // The expired record was still active, so purge wrote a snapshot without it.
+        val latest = db.memoryBundleVersionDao().latest()!!.snapshotJson
+        assertFalse(expiring.recordId in latest)
+        assertTrue(live.recordId in latest)
         val purgeAudit = db.memoryAuditLogDao().listAll().filter { it.operation == MemoryStagingOperation.PURGE.name }
         assertEquals(setOf(deleted.recordId, expiring.recordId), purgeAudit.map { it.recordId }.toSet())
         assertEquals(0, repo.purge(emptyList(), "user").ok())

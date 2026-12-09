@@ -143,7 +143,7 @@ fun MemoryRecordContent(
 internal fun recordStatus(record: MemoryRecord, expiry: MemoryExpiry, now: Instant): Pair<MemoryMark, String> = when {
     !record.active -> MemoryMark.FAILED to "Deleted"
     expiry is MemoryExpiry.Expired -> MemoryMark.WARNING to "Expired"
-    expiry is MemoryExpiry.Expires && java.time.Duration.between(now, expiry.at).toDays() < 1 -> MemoryMark.WARNING to "Expires ${relativeTime(expiry.at, now)}"
+    expiry is MemoryExpiry.Expires && isExpiringSoon(expiry.at, now) -> MemoryMark.WARNING to "Expires ${relativeTime(expiry.at, now)}"
     else -> MemoryMark.PASSED to "Checked"
 }
 
