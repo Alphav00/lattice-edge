@@ -3,17 +3,27 @@ package dev.lattice.edge.data
 import android.content.Context
 import androidx.room.ColumnInfo
 import androidx.room.Dao
-import androidx.room.Index
-import androidx.room.Update
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import dev.lattice.edge.data.memory.MIGRATION_3_4
+import dev.lattice.edge.data.memory.MemoryAuditLogDao
+import dev.lattice.edge.data.memory.MemoryAuditLogEntity
+import dev.lattice.edge.data.memory.MemoryBundleVersionDao
+import dev.lattice.edge.data.memory.MemoryBundleVersionEntity
+import dev.lattice.edge.data.memory.MemoryRecordDao
+import dev.lattice.edge.data.memory.MemoryRecordEntity
+import dev.lattice.edge.data.memory.MemoryStagingDao
+import dev.lattice.edge.data.memory.MemoryStagingEntity
+import dev.lattice.edge.data.memory.createMemoryTriggers
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -153,18 +163,52 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
  * here is tested by `all_migrations_reach_latest` without a new test. scripts/check-room-schemas.py
  * fails CI if a version step has no Migration in this list.
  */
-val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 
-@Database(entities = [MessageEntity::class, NoteEntity::class, SessionEntity::class], version = 3, exportSchema = true)
+@Database(
+    entities = [
+        MessageEntity::class,
+        NoteEntity::class,
+        SessionEntity::class,
+        MemoryRecordEntity::class,
+        MemoryStagingEntity::class,
+        MemoryAuditLogEntity::class,
+        MemoryBundleVersionEntity::class,
+    ],
+    version = 4,
+    exportSchema = true,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun noteDao(): NoteDao
     abstract fun sessionDao(): SessionDao
+    abstract fun memoryRecordDao(): MemoryRecordDao
+    abstract fun memoryStagingDao(): MemoryStagingDao
+    abstract fun memoryAuditLogDao(): MemoryAuditLogDao
+    abstract fun memoryBundleVersionDao(): MemoryBundleVersionDao
 
     companion object {
+        /**
+         * Shared open callback. Room creates tables from the entities on a fresh install and never
+         * runs MIGRATION_3_4 there, and Room's schema validation ignores triggers, so the memory
+         * uniqueness triggers are (re)created here with IF NOT EXISTS on every open: fresh
+         * installs, upgraded installs and a database that lost them all end up with both.
+         * The migration tests open their fresh-create database with this same callback.
+         */
+        val CALLBACK: RoomDatabase.Callback = object : RoomDatabase.Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                createMemoryTriggers(db)
+            }
+
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                createMemoryTriggers(db)
+            }
+        }
+
         fun build(ctx: Context): AppDatabase =
             Room.databaseBuilder(ctx, AppDatabase::class.java, "lattice-edge.db")
                 .addMigrations(*ALL_MIGRATIONS)
+                .addCallback(CALLBACK)
                 .build()
     }
 }

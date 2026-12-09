@@ -1,5 +1,6 @@
 package dev.lattice.edge.data.schema
 
+import android.database.SQLException
 import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -11,9 +12,13 @@ import dev.lattice.edge.data.ALL_MIGRATIONS
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.MIGRATION_1_2
 import dev.lattice.edge.data.MIGRATION_2_3
+import dev.lattice.edge.data.memory.MIGRATION_3_4
+import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT
+import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,7 +34,8 @@ import org.junit.runner.RunWith
  * app's own databases/ folder, and MigrationTestHelper deletes any file with the same name. The
  * name must never be the real `lattice-edge.db` (or `lattice_ime.db`), or a device run would
  * wipe the chat history. The init block refuses such a name before any file is touched, and
- * nothing here calls AppDatabase.build.
+ * nothing here calls AppDatabase.build. The fresh-create test opens its own test-only database
+ * through Room.databaseBuilder with AppDatabase.CALLBACK and deletes it afterwards.
  */
 @RunWith(AndroidJUnit4::class)
 class AppDatabaseMigrationTest {
@@ -37,6 +43,7 @@ class AppDatabaseMigrationTest {
 
     init {
         require(name !in REAL_DB_NAMES) { "Test database name $name is a real app database" }
+        require(FRESH_DB_NAME !in REAL_DB_NAMES) { "Test database name $FRESH_DB_NAME is a real app database" }
     }
 
     @get:Rule
@@ -46,6 +53,7 @@ class AppDatabaseMigrationTest {
 
     @Test fun test_database_name_is_not_a_real_app_database() {
         assertFalse(name in REAL_DB_NAMES)
+        assertFalse(FRESH_DB_NAME in REAL_DB_NAMES)
     }
 
     @Test fun v1_to_v2_preserves_messages() {
@@ -76,6 +84,50 @@ class AppDatabaseMigrationTest {
         db.query("SELECT title FROM sessions WHERE id = 1").use { c -> c.moveToFirst(); assertEquals("First chat", c.getString(0)) }
     }
 
+    /** v3 is what the Pixel has today: v3 -> v4 keeps chat rows and adds the memory tables and triggers. */
+    @Test fun v3_to_v4_creates_memory_tables() {
+        helper.createDatabase(name, 3).use { db ->
+            db.execSQL("INSERT INTO sessions (id, title, createdAt, updatedAt) VALUES (1, 'First chat', 1, 1)")
+            db.execSQL("INSERT INTO messages (role, content, engine, isError, createdAt, sessionId, reasoning) VALUES ('USER', 'hello', 'NANO', 0, 2, 1, 'r1')")
+        }
+        val db = helper.runMigrationsAndValidate(name, 4, true, MIGRATION_3_4)
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN " +
+                "('memory_records', 'memory_staging_buffer', 'memory_audit_log', 'memory_bundle_versions')",
+        ).use { c -> assertEquals(4, c.count) }
+        db.query("SELECT role, content, engine, sessionId, reasoning FROM messages").use { c ->
+            assertEquals(1, c.count)
+            c.moveToFirst()
+            assertEquals("USER", c.getString(0)); assertEquals("hello", c.getString(1)); assertEquals("NANO", c.getString(2))
+            assertEquals(1, c.getInt(3)); assertEquals("r1", c.getString(4))
+        }
+        db.query("SELECT title FROM sessions WHERE id = 1").use { c -> c.moveToFirst(); assertEquals("First chat", c.getString(0)) }
+        assertEquals(MEMORY_TRIGGERS, memoryTriggerNames(db))
+        assertActiveKeyIsUnique(db)
+    }
+
+    /**
+     * A fresh install never runs MIGRATION_3_4: Room creates the tables from the entities. The
+     * triggers must then come from AppDatabase.CALLBACK, so this opens a test-only database through
+     * Room with that callback (MigrationTestHelper.createDatabase runs no callback).
+     */
+    @Test fun fresh_create_has_memory_triggers() {
+        targetContext.deleteDatabase(FRESH_DB_NAME)
+        val room = Room.databaseBuilder(targetContext, AppDatabase::class.java, FRESH_DB_NAME)
+            .addMigrations(*ALL_MIGRATIONS)
+            .addCallback(AppDatabase.CALLBACK)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val db = room.openHelper.writableDatabase
+            assertEquals(MEMORY_TRIGGERS, memoryTriggerNames(db))
+            assertActiveKeyIsUnique(db)
+        } finally {
+            room.close()
+            targetContext.deleteDatabase(FRESH_DB_NAME)
+        }
+    }
+
     /** Walks every registered migration from v1 to the latest version; a new migration is covered here. */
     @Test fun all_migrations_reach_latest() {
         createV1()
@@ -104,6 +156,36 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    private fun memoryTriggerNames(db: SupportSQLiteDatabase): Set<String> =
+        db.query("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'memory_records'").use { c ->
+            val names = mutableSetOf<String>()
+            while (c.moveToNext()) names.add(c.getString(0))
+            names
+        }
+
+    /** At most one active row per (namespace, key); inactive duplicates are allowed. */
+    private fun assertActiveKeyIsUnique(db: SupportSQLiteDatabase) {
+        insertMemoryRow(db, "mem_a", active = 1)
+        assertThrows(SQLException::class.java) { insertMemoryRow(db, "mem_b", active = 1) }
+        insertMemoryRow(db, "mem_c", active = 0)
+        assertThrows(SQLException::class.java) {
+            db.execSQL("UPDATE memory_records SET active = 1 WHERE record_id = 'mem_c'")
+        }
+        db.query("SELECT record_id FROM memory_records WHERE active = 1").use { c ->
+            assertEquals(1, c.count); c.moveToFirst(); assertEquals("mem_a", c.getString(0))
+        }
+        db.query("SELECT COUNT(*) FROM memory_records").use { c -> c.moveToFirst(); assertEquals(2, c.getInt(0)) }
+    }
+
+    private fun insertMemoryRow(db: SupportSQLiteDatabase, recordId: String, active: Int) {
+        db.execSQL(
+            "INSERT INTO memory_records (`record_id`, `namespace`, `key`, `value_json`, `active`, `provenance_json`, " +
+                "`verification_json`, `created_at`, `updated_at`) VALUES (?, 'user', 'pref.theme', '1', ?, '{}', '{}', " +
+                "'2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            arrayOf<Any>(recordId, active),
+        )
+    }
+
     private fun createV1() {
         targetContext.deleteDatabase(name)
         val cfg = SupportSQLiteOpenHelper.Configuration.builder(targetContext).name(name)
@@ -125,9 +207,14 @@ class AppDatabaseMigrationTest {
     private companion object {
         /** Never `lattice-edge.db` or `lattice_ime.db`: see the class KDoc. */
         const val TEST_DB_NAME = "migration-test.db"
+
+        /** Test-only database for the fresh-create test; deleted after it. */
+        const val FRESH_DB_NAME = "memory-fresh-create-test.db"
         val REAL_DB_NAMES = setOf("lattice-edge.db", "lattice_ime.db")
 
         /** The newest version any registered migration reaches. */
         val LATEST: Int = ALL_MIGRATIONS.maxOf { it.endVersion }
+
+        val MEMORY_TRIGGERS = setOf(TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT, TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE)
     }
 }

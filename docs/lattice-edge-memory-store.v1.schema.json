@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pathofphi.com/schemas/lattice-edge-memory-store.v1.schema.json",
+  "title": "LatticeEdgeMemoryRecord",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_id",
+    "namespace",
+    "key",
+    "value",
+    "version",
+    "active",
+    "provenance",
+    "verification",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "record_id": {
+      "type": "string",
+      "pattern": "^mem_[a-zA-Z0-9_-]{8,64}$",
+      "description": "Immutable unique identifier assigned at creation."
+    },
+    "namespace": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]{0,127}$",
+      "description": "Logical domain (such as user.preferences, app.routing, val.context)."
+    },
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Unique key within namespace for active records."
+    },
+    "value": {
+      "type": ["object", "array", "string", "number", "boolean"],
+      "description": "Structured payload; must pass ZP-01..06 zero-placeholder scan."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonic per-record revision counter incremented on every committed mutation."
+    },
+    "active": {
+      "type": "boolean",
+      "default": true,
+      "description": "True for live canonical records; false for soft-deleted tombstones."
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "uniqueItems": true,
+      "default": []
+    },
+    "ttl_seconds": {
+      "type": ["integer", "null"],
+      "minimum": 60,
+      "maximum": 31536000,
+      "default": null
+    },
+    "provenance": { "$ref": "#/$defs/Provenance" },
+    "verification": { "$ref": "#/$defs/VerificationReceipt" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" }
+  },
+  "$defs": {
+    "Provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_type", "source_ref", "actor_role", "state_hash"],
+      "properties": {
+        "source_type": {
+          "type": "string",
+          "enum": ["explicit_user_input", "verified_tool_readback", "derived_deterministic"]
+        },
+        "source_ref": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "actor_role": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "state_hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "VerificationReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "artifact_ref", "sha256", "verified_at"],
+      "properties": {
+        "status": { "type": "string", "enum": ["VERIFIED", "UNVERIFIED", "FAILED"] },
+        "artifact_ref": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "verified_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
