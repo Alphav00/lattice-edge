@@ -22,6 +22,11 @@ object ApplyFeedback {
     /** What an Apply tap says when there is nothing it can write. [candidate] is the one on screen. */
     fun blocked(candidate: Candidate?): String {
         if (candidate == null) return "Nothing to apply yet"
+        // The run finished, but the model saw only part of the text: Copy would keep a rewrite of that
+        // part alone, and Cycle would hit the same cut.
+        if (candidate.error == Candidate.TOO_LONG) {
+            return "Can't apply: the text was too long for this model, so it only saw part of it. Select less and try again."
+        }
         val cause = candidate.error?.takeIf { it.isNotBlank() }?.let { " (${it.take(MAX_CAUSE)})" } ?: ""
         return if (candidate.text.isBlank()) {
             "Nothing to apply: the run ended with no text$cause. Tap Cycle to try again."
