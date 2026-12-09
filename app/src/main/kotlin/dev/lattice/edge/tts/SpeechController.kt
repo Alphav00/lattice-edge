@@ -11,7 +11,9 @@ import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.NetworkMonitor
 import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -40,6 +42,8 @@ class SpeechController(
      * secrets once here instead of once per request.
      */
     private val chatterboxSession: suspend (block: suspend () -> Unit) -> Unit = { it() },
+    /** Each Chatterbox chunk's outcome (first-audio latency or fallback reason; never text), for the Debug panel. */
+    private val onRemoteOutcome: (RemoteSpeechOutcome) -> Unit = {},
 ) {
     private val audio: AudioManager? = ctx.getSystemService(AudioManager::class.java)
     private val attrs: AudioAttributes = AudioAttributes.Builder()
@@ -73,6 +77,15 @@ class SpeechController(
     @Volatile private var privateMode = true
     @Volatile private var chatterboxVoice = ""
 
+    private val _lastRemote = MutableStateFlow<RemoteSpeechOutcome?>(null)
+
+    /**
+     * The outcome of the last chunk the remote voice was tried for (Status "Last reply"): a reply
+     * long enough to be split into chunks shows how its last chunk went, not the first. Null: not
+     * tried yet.
+     */
+    val lastRemote: StateFlow<RemoteSpeechOutcome?> = _lastRemote.asStateFlow()
+
     /** Chatterbox (#114), played through an AudioTrack with the same attributes as the focus request. */
     private val remote: SpeechSynthesizer? = chatterbox?.let { c ->
         val inner = ChatterboxSynthesizer(
@@ -87,6 +100,10 @@ class SpeechController(
                     !runCatching { network.isOnline() }.getOrDefault(false) -> ChatterboxFailure.Offline
                     else -> null
                 }
+            },
+            report = { o ->
+                _lastRemote.value = o
+                onRemoteOutcome(o)
             },
         )
         object : SpeechSynthesizer {

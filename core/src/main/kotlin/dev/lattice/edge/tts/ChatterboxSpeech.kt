@@ -132,17 +132,25 @@ class ChatterboxSpeechException(
 ) : Exception("Chatterbox: " + ChatterboxStatus.of(failure).label, cause)
 
 /**
- * Chatterbox as a #112 [SpeechSynthesizer] (#114). Each chunk from SpeechPlayer is cut into short
- * pieces ([maxPiece] characters, at sentence ends); the next piece is synthesized while the current
- * one plays, and the pieces of a chunk share one audio output so there is no gap between them.
+ * Chatterbox as a #112 [SpeechSynthesizer] (#114). Each chunk from SpeechPlayer is cut into pieces
+ * at sentence ends that grow ([SpeechText.growingSizes]: a short first piece of at most 80
+ * characters, cut at a clause if need be, so the first audio comes back quickly, then 200, then
+ * [maxPiece]); the next piece is
+ * synthesized while the current one plays, and the pieces of a chunk share one audio output so there
+ * is no gap between them.
  *
  * D4: one [noAudioTimeoutMs] deadline runs from the start of a chunk to its first audio and covers
  * both the health probe and the first synthesis, which run at the same time. A probe that says the
- * server is down, blocked or refusing drops the synthesis result. After that, waiting more than
- * [noAudioTimeoutMs] for a later piece is a timeout too. Every failure is thrown as a
- * [ChatterboxSpeechException] carrying the unplayed text, which SpeechPlayer hands to the on-device voice.
+ * server is down, blocked or refusing drops the synthesis result. After that, a later piece times out
+ * once there has been [noAudioTimeoutMs] of silence: the wait allows for the audio already written
+ * and still to be heard (the sink may return while it is buffered), plus [noAudioTimeoutMs]. Every
+ * failure is thrown as a [ChatterboxSpeechException] carrying the unplayed text, which SpeechPlayer
+ * hands to the on-device voice.
  *
- * The text goes only to [synthesize]; it is never logged or put in an exception message.
+ * Each chunk's outcome goes to [report]: the first-audio latency (time to the first audio, reported
+ * once the sink has played it without error), or the failure label, phase, piece length and time
+ * waited. A chunk reports at most one of each, and never a first audio when its first piece failed. The text goes only to [synthesize]; it is never logged, reported or put in
+ * an exception message.
  * [SpeechOptions.voice] names an on-device voice, so the Chatterbox voice comes from [voiceName].
  */
 class ChatterboxSynthesizer(
@@ -166,6 +174,10 @@ class ChatterboxSynthesizer(
     private val quickGate: () -> ChatterboxFailure? = { null },
     private val noAudioTimeoutMs: Long = NO_AUDIO_TIMEOUT_MS,
     private val maxPiece: Int = MAX_PIECE,
+    /** Milliseconds on a monotonic clock; the same time base as the coroutine delays (virtual in tests). */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Diagnostics for each chunk (never text); exceptions it throws are ignored. */
+    private val report: (RemoteSpeechOutcome) -> Unit = {},
 ) : SpeechSynthesizer {
 
     /**
@@ -174,18 +186,34 @@ class ChatterboxSynthesizer(
      * start, before audio focus is taken.
      */
     override suspend fun prepare() {
-        quickGate()?.let { throw ChatterboxSpeechException(it) }
-        cachedHealth()?.let { checkHealth(it) }
+        try {
+            quickGate()?.let { throw ChatterboxSpeechException(it) }
+            cachedHealth()?.let { checkHealth(it) }
+        } catch (e: ChatterboxSpeechException) {
+            emit(RemoteSpeechOutcome.FellBack(TtsProvider.CHATTERBOX, RemoteSpeechOutcome.reason(e.failure), SpeechPhase.PREPARE, null, 0))
+            throw e
+        }
     }
 
     override suspend fun speak(text: String, opts: SpeechOptions) {
-        val pieces = SpeechText.pieces(text, maxPiece)
+        val pieces = SpeechText.pieces(text, SpeechText.growingSizes(maxPiece))
         if (pieces.isEmpty()) return
         val voice = voiceName()
         sink.begin()
         // Index of the piece being fetched or played; everything before it has been played.
         var at = 0
         fun rest(): String = if (at == 0) text else pieces.drop(at).joinToString(" ")
+        val start = clock()
+        // When waiting for the current piece began, and when the audio written so far ends.
+        var waitFrom = start
+        var audioEnd = start
+        fun fellBack(f: ChatterboxFailure) = emit(
+            RemoteSpeechOutcome.FellBack(
+                TtsProvider.CHATTERBOX, RemoteSpeechOutcome.reason(f),
+                if (at == 0) SpeechPhase.FIRST_PIECE else SpeechPhase.LATER_PIECE,
+                pieces.getOrNull(at)?.length, clock() - waitFrom,
+            ),
+        )
         try {
             coroutineScope {
                 // A fresh cached verdict that blocks speech ends the chunk before any request (the real
@@ -198,13 +226,23 @@ class ChatterboxSynthesizer(
                 for (i in pieces.indices) {
                     at = i
                     val current = next
-                    val audio = withTimeoutOrNull(noAudioTimeoutMs) {
+                    // A later piece gets the audio still to be heard plus the no-audio allowance, so
+                    // the deadline counts from when the speaker goes quiet, not from the last write.
+                    if (i > 0) waitFrom = clock()
+                    val allowance = if (i == 0) noAudioTimeoutMs else (audioEnd - waitFrom).coerceAtLeast(0) + noAudioTimeoutMs
+                    val audio = withTimeoutOrNull(allowance) {
                         if (i == 0) firstAudio(health, current) else audioOrThrow(current.await())
                     } ?: throw ChatterboxSpeechException(ChatterboxFailure.Timeout)
+                    // Latency is to when the first audio came back; it is reported only once the sink
+                    // has taken it, so a play failure reports a fallback and never a first audio too.
+                    val latency = clock() - start
                     // Fetch the next piece while this one plays.
                     val last = i + 1 == pieces.size
                     if (!last) next = async { synthesize(pieces[i + 1], voice) }
+                    // This piece is heard after whatever is still buffered.
+                    audioEnd = maxOf(clock(), audioEnd) + audio.audio.durationMs
                     sink.play(audio.audio, last)
+                    if (i == 0) emit(RemoteSpeechOutcome.FirstAudio(TtsProvider.CHATTERBOX, latency))
                 }
                 at = pieces.size
                 // A probe still in flight is not waited for (or cached) once speech has finished.
@@ -214,14 +252,21 @@ class ChatterboxSynthesizer(
             sink.stop()
             throw e
         } catch (e: ChatterboxSpeechException) {
+            fellBack(e.failure)
             // Let the pieces already written play out before the fallback voice takes over.
             runCatching { sink.finish() }
             throw ChatterboxSpeechException(e.failure, rest())
         } catch (e: Exception) {
             // Anything else (an audio output failure, say) still hands over only the unplayed text.
+            val failure = ChatterboxFailure.BadAudio("playback failed")
+            fellBack(failure)
             runCatching { sink.finish() }
-            throw ChatterboxSpeechException(ChatterboxFailure.BadAudio("playback failed"), rest(), e)
+            throw ChatterboxSpeechException(failure, rest(), e)
         }
+    }
+
+    private fun emit(o: RemoteSpeechOutcome) {
+        runCatching { report(o) }
     }
 
     /**
