@@ -1,4 +1,4 @@
-# Avatar atlas layout (v1)
+# Avatar atlas layout (v1 and v2)
 
 The overlay avatar can show any sprite sheet. A layout file says where each pose's frames sit.
 
@@ -27,3 +27,18 @@ Background colour is part of the sheet. The bubble crop shows whatever is behind
 ## Checks
 
 `AtlasLayout.parse` in `:core` refuses, naming the field: a wrong `schema`, unknown fields or poses, missing `idle`, non-integer numbers, a portrait that does not fit in one cell, a frame outside the sheet, more than 32 frames for a pose, and a sheet over the pixel cap. The overlay only decodes a sheet when a layout fits its exact size.
+
+## Version 2 (timing)
+
+[avatar-atlas.v2.schema.json](avatar-atlas.v2.schema.json) adds optional timing fields. Every version 1 file keeps working unchanged, and changing its `schema` value to `lattice-edge/avatar-atlas@2` gives the same playback. A file that says `@1` and uses a new field is refused, naming the field. [strip-6.v2.layout.json](strip-6.v2.layout.json) is an example.
+
+| Field | Where | Meaning |
+|---|---|---|
+| `durationsMs` | pose | One value per frame, 16 to 2000 ms. Overrides `fps`. |
+| `loopMode` | pose | `loop` (default), `pingPong` (0 1 2 1 0) or `once` (holds the last frame). |
+| `easing` | pose | `linear` (default), `standard` or `decelerate`. Shapes the cycle phase `u` only; frame timing stays linear. |
+| `substeps` | pose | 0 to 4 blend steps between two frames. Keep 0 for pixel art: blending two cells ghosts the frames. |
+| `crossfadeMs` | top level or pose | 0 to 400 ms fade-out of the previous pose. 0 (default) is a hard cut. |
+| `source` | top level | Optional `generator` (plain text) and `sha256` (64 hex characters of the sheet). Never a prompt or a link. |
+
+Version 2 allows 64 frames per pose (version 1: 32). The sheet size cap is unchanged. The overlay does not draw crossfades or blends yet; that comes with the UI slice.

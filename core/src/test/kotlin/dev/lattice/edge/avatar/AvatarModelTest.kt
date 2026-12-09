@@ -248,4 +248,55 @@ class AvatarModelTest {
         assertEquals(HideReason.PASSWORD_FIELD, OverlayGuard.hideReason(inCall = false, passwordField = true, fullScreen = true))
         assertEquals(HideReason.FULL_SCREEN, OverlayGuard.hideReason(inCall = false, passwordField = false, fullScreen = true))
     }
+
+    @Test fun dismissed_goes_quiet_to_idle_never_to_error() {
+        for (from in listOf(AvatarSignal.Replied(false), AvatarSignal.Kept, AvatarSignal.Touched, AvatarSignal.Typing)) {
+            val m = AvatarMood(0)
+            m.on(from, 10)
+            assertEquals(AvatarPose.IDLE, m.on(AvatarSignal.Dismissed, 20))
+        }
+    }
+
+    @Test fun pin_approves_then_settles_and_returns_to_talk_during_speech() {
+        val m = AvatarMood(0)
+        assertEquals(AvatarPose.APPROVED, m.on(AvatarSignal.PinSkill, 100))
+        assertEquals(AvatarPose.APPROVED, m.tick(100 + AvatarMood.TRANSIENT_MS - 1))
+        assertEquals(AvatarPose.IDLE, m.tick(100 + AvatarMood.TRANSIENT_MS))
+        val s = AvatarMood(0)
+        s.on(AvatarSignal.Speaking(true), 10)
+        s.on(AvatarSignal.PinSkill, 20)
+        assertEquals(AvatarPose.TALK, s.tick(20 + AvatarMood.TRANSIENT_MS))
+    }
+
+    @Test fun retry_tunes_then_busy_thinks() {
+        val m = AvatarMood(0)
+        m.on(AvatarSignal.Replied(false), 10)
+        assertEquals(AvatarPose.TUNING, m.on(AvatarSignal.Retried, 20))
+        assertEquals(AvatarPose.GENERATING, m.on(AvatarSignal.Busy, 21))
+    }
+
+    @Test fun the_new_signals_never_break_the_thinking_lock() {
+        for (sig in listOf(AvatarSignal.Dismissed, AvatarSignal.Retried, AvatarSignal.PinSkill)) {
+            val m = AvatarMood(0)
+            m.on(AvatarSignal.Busy, 10)
+            assertEquals(AvatarPose.GENERATING, m.on(sig, 50))
+            assertEquals(10L, m.poseStartMs)
+            assertEquals(AvatarPose.IDLE, m.previousPose)
+        }
+    }
+
+    @Test fun previous_pose_updates_only_on_a_real_change() {
+        val m = AvatarMood(5)
+        assertEquals(null, m.previousPose)
+        m.on(AvatarSignal.Touched, 100)
+        assertEquals(AvatarPose.IDLE, m.previousPose)
+        assertEquals(5L, m.previousPoseStartMs)
+        m.on(AvatarSignal.Touched, 200)
+        assertEquals(AvatarPose.IDLE, m.previousPose)
+        assertEquals(100L, m.poseStartMs)
+        m.on(AvatarSignal.Typing, 300)
+        assertEquals(AvatarPose.WAVE, m.previousPose)
+        assertEquals(100L, m.previousPoseStartMs)
+        assertEquals(300L, m.poseStartMs)
+    }
 }
