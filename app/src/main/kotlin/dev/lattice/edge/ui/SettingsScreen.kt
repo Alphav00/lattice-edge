@@ -466,7 +466,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
             Panel {
                 ToggleRow(
                     "Use the screen in answers",
-                    "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with the same card numbers and codes removed. Private mode keeps it all here. Off by default.",
+                    "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
                     ui.settings.screenContextEnabled, actions.onScreenContext,
                 )
                 ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)

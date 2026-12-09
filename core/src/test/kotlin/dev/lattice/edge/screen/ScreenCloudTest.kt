@@ -71,7 +71,7 @@ class ScreenCloudTest {
         assertEquals(b.local.text, b.forEngine(EngineId.OWUI).text)
     }
 
-    @Test fun no_cloud_block_without_the_rule_whatever_the_masking() {
+    @Test fun no_cloud_block_without_the_rule() {
         val snap = ScreenSnapshot(ScreenSource.ACCESSIBILITY, "com.a", null, null, listOf(ScreenNode("hello")))
         val b = ScreenContext.blocks(snap, cloudAllowed = false)
         assertTrue(b.cloud.isEmpty)

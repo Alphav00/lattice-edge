@@ -368,11 +368,12 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     }
 
     /** Reads which app is behind the panel and whether its screen may go to Open WebUI (#123). Package and label only. */
-    private fun refreshScreenCloud() {
+    private fun refreshScreenCloud(waitForWrite: Boolean = true) {
         // The latest refresh wins; one still running for an older panel or app is dropped.
         screenCloudJob?.cancel()
         screenCloudJob = scope.launch {
-            screenCloudWrite?.join()
+            // Never from inside the write itself (it would wait for itself).
+            if (waitForWrite) screenCloudWrite?.join()
             val row = try { screenContext.cloudRow() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             if (panelView == null) return@launch
             panel = panel.copy(screenCloud = row, screenCloudConfirm = panel.screenCloudConfirm && row != null && !row.allowed && row.hostPackage == panel.screenCloud?.hostPackage)
@@ -383,11 +384,18 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private fun setScreenCloud(allowed: Boolean) {
         val row = panel.screenCloud ?: return
         // The rule write is not tied to the panel: once Allow or Off is tapped it is stored even if the panel closes.
+        // A refresh still running could read the rule before this write and show the old state: drop it.
+        screenCloudJob?.cancel()
+        val previous = screenCloudWrite
         screenCloudWrite = scope.launch {
+            // Writes commit in tap order.
+            previous?.join()
             val ok = try { withContext(NonCancellable) { screenContext.setCloud(row.hostPackage, allowed) }; true } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
             if (panelView == null) return@launch
             panel = if (ok) panel.copy(screenCloud = row.copy(allowed = allowed), screenCloudConfirm = false)
             else panel.copy(screenCloudConfirm = false, status = "Could not change the screen setting.")
+            // Read back what is stored, so the pill never shows a state the rule does not have.
+            refreshScreenCloud(waitForWrite = false)
         }
     }
 
