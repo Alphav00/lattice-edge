@@ -409,6 +409,7 @@ class OwuiEngine(
         const val MAX_TOOL_ROUNDS = 4
         /** How long a failed Ollama model lookup is trusted before /api/models is read again. */
         const val OLLAMA_LOOKUP_RETRY_MS = 60_000L
+        /** How long an Ollama model lookup may take before it is cancelled and counted as failed. */
         const val OLLAMA_LOOKUP_TIMEOUT_MS = 10_000L
         const val ACCESS_REJECTED = "Access rejected: check service token"
         private val JSON_TYPE = "application/json".toMediaType()

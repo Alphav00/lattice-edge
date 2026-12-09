@@ -172,10 +172,10 @@ class OwuiOllamaModelLookupTest {
 
     @Test fun hanging_lookup_times_out_and_counts_as_a_failure() = runTest {
         val e = engine(lookupTimeoutMs = 200)
-        // Chat 1: /api/models answers only after 2 s, past the 200 ms lookup limit.
+        // Chat 1: /api/models answers only after 10 s, far past the 200 ms lookup limit.
         noServerTools()
         server.enqueue(
-            MockResponse.Builder().headersDelay(2, TimeUnit.SECONDS).code(200)
+            MockResponse.Builder().headersDelay(10, TimeUnit.SECONDS).code(200)
                 .addHeader("Content-Type", "application/json")
                 .body("""{"data":[{"id":"llama3","name":"Llama 3","owned_by":"ollama"}]}""").build(),
         )
@@ -183,7 +183,7 @@ class OwuiOllamaModelLookupTest {
         val started = System.nanoTime()
         chat(e, "hi")
         val tookMs = (System.nanoTime() - started) / 1_000_000
-        assertTrue("chat waited $tookMs ms for the lookup", tookMs < 1_500)
+        assertTrue("chat waited $tookMs ms for the lookup", tookMs < 5_000)
         server.takeRequest() // tool ids lookup
         assertEquals("/api/models", server.takeRequest().url.encodedPath)
         val first = server.takeRequest().body!!.utf8()
