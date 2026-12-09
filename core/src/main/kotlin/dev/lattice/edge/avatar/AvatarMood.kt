@@ -14,13 +14,20 @@ sealed interface AvatarSignal {
     data object Typing : AvatarSignal
     /** The user kept an answer (copied it from the panel). */
     data object Kept : AvatarSignal
+    /** The panel closed on an answer that was not kept (#116). Quiet: back to idle, never an error. */
+    data object Dismissed : AvatarSignal
+    /** The user asked for the same question again (#116); a Busy signal follows at once. */
+    data object Retried : AvatarSignal
+    /** The user pinned the selected quick-macro chip (#116). Nothing but the chip is stored. */
+    data object PinSkill : AvatarSignal
     /** Text-to-speech started ([on] true) or ended ([on] false) reading a reply aloud (#112). */
     data class Speaking(val on: Boolean) : AvatarSignal
 }
 
 /**
  * Pure pose reducer for the overlay. Every [AvatarPose] has a producer: Appeared/Touched -> WAVE,
- * Busy -> GENERATING, Replied -> TALK or ERROR, Typing -> TUNING, Kept -> APPROVED, timeouts -> IDLE
+ * Busy -> GENERATING, Replied -> TALK or ERROR, Typing -> TUNING, Kept and PinSkill -> APPROVED,
+ * Retried -> TUNING, Dismissed -> IDLE, timeouts -> IDLE
  * and STANDBY. Speaking(true) -> TALK, held (no timeout) until Speaking(false) or another pose; a
  * transient pose that ends while speech still plays returns to TALK. Transient poses (greeting, talk,
  * error, done) otherwise fall back to [AvatarPose.IDLE] after [TRANSIENT_MS]; idle drops to [AvatarPose.STANDBY] after [STANDBY_MS] of
@@ -31,6 +38,12 @@ class AvatarMood(startMs: Long) {
         private set
     /** When [pose] began; the sprite frame counts from here. */
     var poseStartMs: Long = startMs
+        private set
+    /** The pose before the latest change, or null before the first change; a crossfade fades out of it. */
+    var previousPose: AvatarPose? = null
+        private set
+    /** When [previousPose] began, so the outgoing pose can still be sampled during a crossfade. */
+    var previousPoseStartMs: Long = startMs
         private set
     private var lastSignalMs: Long = startMs
     /** True between Speaking(true) and Speaking(false): TALK does not time out while speech plays. */
@@ -46,6 +59,9 @@ class AvatarMood(startMs: Long) {
             AvatarSignal.Appeared, AvatarSignal.Touched -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.WAVE
             AvatarSignal.Typing -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.TUNING
             AvatarSignal.Kept -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.APPROVED
+            AvatarSignal.PinSkill -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.APPROVED
+            AvatarSignal.Retried -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.TUNING
+            AvatarSignal.Dismissed -> if (pose == AvatarPose.GENERATING) pose else if (speaking) AvatarPose.TALK else AvatarPose.IDLE
             is AvatarSignal.Speaking -> {
                 speaking = signal.on
                 // Speech starting shows TALK; speech ending leaves the pose to its own timeout.
@@ -70,7 +86,12 @@ class AvatarMood(startMs: Long) {
     }
 
     private fun set(next: AvatarPose, nowMs: Long) {
-        if (next != pose) { pose = next; poseStartMs = nowMs }
+        if (next != pose) {
+            previousPose = pose
+            previousPoseStartMs = poseStartMs
+            pose = next
+            poseStartMs = nowMs
+        }
     }
 
     companion object {
