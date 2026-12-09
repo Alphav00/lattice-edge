@@ -48,6 +48,7 @@ import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Length
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
+import dev.lattice.edge.ime.SAVED_RULE_ACTION
 import dev.lattice.edge.ime.ScopePick
 import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ime.data.CloudRuleEntity
@@ -290,10 +291,10 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
     CloudSection(state, a, rules)
     val pkg = a.hostPackage ?: return@Column
     Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning)
-    listOf("TIGHTEN", "POLISH", "DECONSTRUCT", "MACRO", "TONE_LENGTH", "TRANSLATE").forEach { act ->
+    listOf("TIGHTEN", "POLISH", "DECONSTRUCT", "MACRO", "TONE_LENGTH", "TRANSLATE", SAVED_RULE_ACTION).forEach { act ->
         val on = rules.any { it.hostPackage == pkg && it.action == act && it.enabled }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(act, fontSize = 12.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
+            Text(if (act == SAVED_RULE_ACTION) "LIBRARY PROMPTS" else act, fontSize = 12.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
             Switch(checked = on, onCheckedChange = { a.setCloudRule(act, it) })
         }
     }

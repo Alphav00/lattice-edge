@@ -12,6 +12,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "saved_prompts")
@@ -22,7 +23,11 @@ data class SavedPromptEntity(
     /** Comma-joined tags. */
     val tags: String = "",
     val macroPresetId: String? = null,
-    val allowCloud: Boolean = false,
+    /**
+     * May this prompt use Open WebUI? On by default: the cloud still opens only when Open WebUI is the chosen
+     * engine and "Allow cloud everywhere" or a per-app rule is on. Off means "Keep on phone" (runs locally, #102).
+     */
+    val allowCloud: Boolean = true,
     val pinned: Boolean = false,
     val pinnedOrder: Int = 0,
     val useCount: Int = 0,
@@ -88,7 +93,29 @@ abstract class ImeDatabase : RoomDatabase() {
         fun get(ctx: Context): ImeDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(ctx.applicationContext, ImeDatabase::class.java, "lattice_ime.db")
                 .addMigrations(*IME_MIGRATIONS)
+                .addCallback(SavedPromptCloudUpgrade(ctx.applicationContext))
                 .build().also { instance = it }
         }
+    }
+}
+
+/**
+ * One-time data fix, no schema change: every prompt saved before this build was stored with allowCloud = false
+ * (each save path hardcoded it and no switch could turn it on), so Library prompts never reached Open WebUI.
+ * On the first open after the upgrade every saved prompt is set to allow the cloud once; after that the
+ * per-prompt "Keep on phone" switch is the user's. The flag lives in its own prefs file so a reinstall reruns it
+ * only on an empty table.
+ */
+internal class SavedPromptCloudUpgrade(private val ctx: Context) : RoomDatabase.Callback() {
+    override fun onOpen(db: SupportSQLiteDatabase) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(DONE, false)) return
+        db.execSQL("UPDATE saved_prompts SET allowCloud = 1")
+        prefs.edit().putBoolean(DONE, true).apply()
+    }
+
+    companion object {
+        const val PREFS = "lattice_ime_db_upgrades"
+        const val DONE = "saved_prompts_allow_cloud_v1"
     }
 }

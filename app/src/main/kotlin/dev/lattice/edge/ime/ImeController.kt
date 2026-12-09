@@ -328,7 +328,7 @@ class ImeController(
         val spec = state.lastSpec ?: return
         val body = PromptBuilder.system(spec) + "\n\n{{text}}"
         val now = System.currentTimeMillis()
-        scope.launch { db.upsertPrompt(SavedPromptEntity(UUID.randomUUID().toString(), title, body, "", null, false, false, 0, 0, now, now, 0, sha256(body))) }
+        scope.launch { db.upsertPrompt(SavedPromptEntity(id = UUID.randomUUID().toString(), title = title, body = body, createdAt = now, updatedAt = now, sourceHash = sha256(body))) }
         state.notice("Saved")
     }
 

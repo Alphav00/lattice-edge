@@ -16,6 +16,12 @@ sealed interface ImeAction {
     data class Saved(val id: String) : ImeAction { override val key get() = "SAVED:$id" }
 }
 
+/**
+ * Cloud-rule action that covers every saved Library prompt for one app. Without it a per-app rule could only
+ * name one prompt by id ("SAVED:<id>"), and the keyboard offers no such row, so Library prompts never matched.
+ */
+const val SAVED_RULE_ACTION = "SAVED"
+
 data class CloudRule(val hostPackage: String, val action: String, val enabled: Boolean)
 
 /**
@@ -47,7 +53,10 @@ object ImeRouterPolicy {
     ): Boolean {
         if (!savedAllowsCloud) return false
         if (allowEverywhere) return true
-        return rules.any { it.enabled && it.action == action.key && (it.hostPackage == pkg || it.hostPackage == "*") }
+        return rules.any {
+            it.enabled && (it.hostPackage == pkg || it.hostPackage == "*") &&
+                (it.action == action.key || (action is ImeAction.Saved && it.action == SAVED_RULE_ACTION))
+        }
     }
 
     /** True when some cloud permission is open for [pkg]: the flag, or any enabled rule for it (or `*`). Used to decide whether to contact the server for a model list. */
