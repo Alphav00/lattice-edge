@@ -20,6 +20,7 @@ class ImeState {
     var view by mutableStateOf(DrawerView.MACROS)
     var query by mutableStateOf("")
     var macros by mutableStateOf(emptySet<Macro>())
+    var customMacroIds by mutableStateOf(emptySet<String>())
     var tone by mutableStateOf(Tone.NEUTRAL)
     var length by mutableStateOf(Length.SAME)
     var scope by mutableStateOf(ScopePick.SENTENCE)
