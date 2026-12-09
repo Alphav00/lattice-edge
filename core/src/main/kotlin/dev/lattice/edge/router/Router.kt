@@ -193,7 +193,10 @@ class Router(
                 needsTools,
             )
         }
-        val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && !imageTurn && online && owuiHealthy()) {
+        // Mode Local or a picked local model never goes to Open WebUI: with nothing on-device ready the
+        // order stays empty and [run] reports that no engine is available, as for Private.
+        val localOverride = req.mode == RouteMode.LOCAL || preferredLocal != null
+        val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && !imageTurn && !localOverride && online && owuiHealthy()) {
             RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
         } else decision
         val final = applyFallback(base, req)
