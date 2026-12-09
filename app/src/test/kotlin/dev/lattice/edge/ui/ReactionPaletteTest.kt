@@ -1,8 +1,8 @@
 package dev.lattice.edge.ui
 
+import dev.lattice.edge.chat.RetryGate
 import dev.lattice.edge.chat.userTurnBefore
 import dev.lattice.edge.data.MessageEntity
-import dev.lattice.edge.memory.EmojiKey
 import dev.lattice.edge.memory.EmojiKey
 import dev.lattice.edge.memory.EmojiLexicon
 import dev.lattice.edge.model.Role
@@ -38,5 +38,36 @@ class ReactionPaletteTest {
         assertNull(userTurnBefore(rows, 1))
         assertNull(userTurnBefore(rows, 99))
         assertNull(userTurnBefore(listOf(msg(5, Role.ASSISTANT, "only")), 5))
+    }
+
+    private val chat = listOf(
+        msg(1, Role.USER, "first"), msg(2, Role.ASSISTANT, "a1"),
+        msg(3, Role.USER, "second"), msg(4, Role.ASSISTANT, "a2"),
+    )
+
+    @Test fun retry_is_only_offered_on_the_newest_reply_while_nothing_streams() {
+        val gate = RetryGate()
+        assertEquals(RetryGate.Decision.Blocked(RetryGate.NEWEST_ONLY), gate.tryRetry(chat, 2, streaming = false))
+        assertEquals(RetryGate.Decision.Blocked(RetryGate.WAIT), gate.tryRetry(chat, 4, streaming = true))
+        // The newest reply re-sends the last user turn.
+        assertEquals(RetryGate.Decision.Go("second"), gate.tryRetry(chat, 4, streaming = false))
+    }
+
+    @Test fun retry_never_doubles_a_turn() {
+        val gate = RetryGate()
+        assertEquals(RetryGate.Decision.Go("second"), gate.tryRetry(chat, 4, streaming = false))
+        // A second tap before the first retry's reply starts streaming is dropped.
+        assertEquals(RetryGate.Decision.Blocked(RetryGate.WAIT), gate.tryRetry(chat, 4, streaming = false))
+        gate.end()
+        // A Send in flight blocks a Retry too, until it returns.
+        gate.beginSend()
+        assertEquals(RetryGate.Decision.Blocked(RetryGate.WAIT), gate.tryRetry(chat, 4, streaming = false))
+        gate.end()
+        assertEquals(RetryGate.Decision.Go("second"), gate.tryRetry(chat, 4, streaming = false))
+        gate.end()
+        // An extra end never lets two retries through.
+        gate.end()
+        assertEquals(RetryGate.Decision.Go("second"), gate.tryRetry(chat, 4, streaming = false))
+        assertEquals(RetryGate.Decision.Blocked(RetryGate.WAIT), gate.tryRetry(chat, 4, streaming = false))
     }
 }

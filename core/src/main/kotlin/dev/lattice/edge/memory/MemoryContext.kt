@@ -103,6 +103,12 @@ object MemoryContext {
     const val KEY_MAX_CHARS = 80
     /** Shorter local-only values are not masked: they would match ordinary words. */
     const val REDACT_MIN_CHARS = 4
+    /**
+     * Shorter local-only lexicon meanings are not masked. Meanings are short everyday words ("good",
+     * "thanks", "love it"), and masking them as substrings would corrupt the Open WebUI history
+     * ("good" inside "goodbye"). They only ever appear in the on-device memory block anyway.
+     */
+    const val LEXICON_REDACT_MIN_CHARS = 12
     const val REDACTED = "[local-only memory]"
     const val NANO_MAX_CHARS = 800
     const val LOCAL_MAX_CHARS = 2_400
@@ -170,7 +176,9 @@ object MemoryContext {
         val lexCloud = if (withLexicon) lexiconRender(records, now, includeLocalOnly = false, useCounts = counts) else LexiconText.NONE
         val last = reactions?.let { lastReactionLine(it.lastReaction) }
         val localOnlyMeanings = if (withLexicon) {
-            lexiconPick(records, now).filter { it.localOnly }.map { cut(flatten(it.meaning), LEXICON_MEANING_MAX_CHARS).removeSuffix("…").trim() }
+            lexiconPick(records, now).filter { it.localOnly }
+                .map { cut(flatten(it.meaning), LEXICON_MEANING_MAX_CHARS).removeSuffix("…").trim() }
+                .filter { it.length >= LEXICON_REDACT_MIN_CHARS }
         } else emptyList()
         return MemoryContextBlocks(
             nano = renderWith(picked, NANO_MAX_CHARS, lexLocal, last),

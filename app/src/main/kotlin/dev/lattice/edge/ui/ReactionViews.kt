@@ -77,6 +77,11 @@ data class ChatReactionsUi(
     val onRowOpened: () -> Unit = {},
     val onSaveMeaning: (ask: ReactionAsk, meaning: String, effect: ReactionEffect) -> Unit = { _, _, _ -> },
     val onSkipMeaning: (ask: ReactionAsk) -> Unit = {},
+    /** Normalised keys whose lexicon effect is Retry: offered only on the newest reply, when nothing streams. */
+    val retryKeys: Set<String> = emptySet(),
+    /** A short note, such as why a Retry was not sent; shown briefly, then [onNoteShown]. */
+    val note: String? = null,
+    val onNoteShown: () -> Unit = {},
 )
 
 /** Header key next to Copy: a small face with a plus. Opens or closes the react row. */
@@ -108,7 +113,7 @@ internal fun ReactButton(open: Boolean, onClick: () -> Unit) {
 
 /** One emoji key, 48dp. [selected] when the reply already has it. */
 @Composable
-private fun EmojiKeyCell(emoji: String, selected: Boolean, label: String, onClick: () -> Unit) {
+private fun EmojiKeyCell(emoji: String, selected: Boolean, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(
         Modifier
@@ -116,7 +121,8 @@ private fun EmojiKeyCell(emoji: String, selected: Boolean, label: String, onClic
             .clip(RectangleShape)
             .background(if (selected) cs.secondaryContainer else cs.surfaceContainerHigh)
             .border(1.dp, if (selected) cs.primary else cs.outlineVariant, RectangleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.38f)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -124,10 +130,20 @@ private fun EmojiKeyCell(emoji: String, selected: Boolean, label: String, onClic
     }
 }
 
-/** The react row: [palette], then "+" for any other emoji. Tapping one adds it, or removes it when [current] has it. */
+/**
+ * The react row: [palette], then "+" for any other emoji. Tapping one adds it, or removes it when [current] has it.
+ * A Retry emoji ([retryKeys]) is disabled, with [retryBlocked] as the reason, unless this reply already has it
+ * (so it can still be removed).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ReactionRow(palette: List<String>, current: List<String>, onPick: (String) -> Unit) {
+internal fun ReactionRow(
+    palette: List<String>,
+    current: List<String>,
+    onPick: (String) -> Unit,
+    retryKeys: Set<String> = emptySet(),
+    retryBlocked: String? = null,
+) {
     var picking by remember { mutableStateOf(false) }
     val currentKeys = remember(current) { current.map(EmojiKey::normalize).toSet() }
     FlowRow(
@@ -137,7 +153,13 @@ internal fun ReactionRow(palette: List<String>, current: List<String>, onPick: (
     ) {
         palette.forEach { e ->
             val on = EmojiKey.normalize(e) in currentKeys
-            EmojiKeyCell(e, on, if (on) "Remove reaction $e" else "React $e") { onPick(e) }
+            val blocked = retryBlocked != null && !on && EmojiKey.normalize(e) in retryKeys
+            val label = when {
+                blocked -> "Retry $e unavailable. $retryBlocked"
+                on -> "Remove reaction $e"
+                else -> "React $e"
+            }
+            EmojiKeyCell(e, on, label, enabled = !blocked) { onPick(e) }
         }
         val cs = MaterialTheme.colorScheme
         Box(
@@ -149,6 +171,14 @@ internal fun ReactionRow(palette: List<String>, current: List<String>, onPick: (
         ) {
             Text("+", style = MaterialTheme.typography.titleLarge, color = cs.onSurfaceVariant)
         }
+    }
+    if (retryBlocked != null && palette.any { e -> EmojiKey.normalize(e) in retryKeys && EmojiKey.normalize(e) !in currentKeys }) {
+        Text(
+            retryBlocked,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp, top = 4.dp),
+        )
     }
     if (picking) {
         EmojiPickDialog(onDismiss = { picking = false }, onPick = { picking = false; onPick(it) })

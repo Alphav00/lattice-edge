@@ -75,6 +75,36 @@ class EmojiLexiconTest {
         assertEquals("", EmojiKey.display(""))
     }
 
+    @Test fun display_restores_the_selector_in_keycap_and_zwj_keys() {
+        val keycapOne = EmojiKey.normalize("1\uFE0F\u20E3")
+        assertEquals("1\u20E3", keycapOne)
+        assertEquals("1\uFE0F\u20E3", EmojiKey.display(keycapOne))
+        assertEquals("#\uFE0F\u20E3", EmojiKey.display("#\u20E3"))
+        // Heart on fire and the rainbow flag: the text-default base gets U+FE0F before the ZWJ.
+        assertEquals("$heart\uFE0F\u200D$fire", EmojiKey.display(EmojiKey.normalize("$heart\uFE0F\u200D$fire")))
+        val whiteFlag = "\uD83C\uDFF3"
+        val rainbow = "\uD83C\uDF08"
+        assertEquals("$whiteFlag\uFE0F\u200D$rainbow", EmojiKey.display("$whiteFlag\u200D$rainbow"))
+        // A woman runner: the trailing female sign gets it, the runner does not.
+        val runner = "\uD83C\uDFC3"
+        assertEquals("$runner\u200D\u2640\uFE0F", EmojiKey.display("$runner\u200D\u2640"))
+        // Wide emoji-default sequences are unchanged.
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
+        assertEquals(family, EmojiKey.display(family))
+    }
+
+    @Test fun short_local_only_meanings_are_not_masked_for_open_webui() {
+        val records = listOf(
+            lex(thumbsUp, "good", tags = listOf("local-only")),
+            lex(fire, "a private long meaning", tags = listOf("local-only")),
+        )
+        val blocks = MemoryContext.blocks(records, now, reactions = ReactionTurn(lexicon = true))
+        assertFalse("good" in blocks.localOnlyValues)
+        assertTrue("a private long meaning" in blocks.localOnlyValues)
+        // "goodbye" in the history stays as it is.
+        assertEquals("goodbye", blocks.redact("goodbye"))
+    }
+
     @Test fun only_emoji_can_be_reactions() {
         assertTrue(EmojiKey.looksLikeEmoji(thumbsUp))
         assertTrue(EmojiKey.looksLikeEmoji("$heart\uFE0F"))

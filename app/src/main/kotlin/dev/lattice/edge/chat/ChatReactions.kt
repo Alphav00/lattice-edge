@@ -1,5 +1,6 @@
 package dev.lattice.edge.chat
 
+import android.database.sqlite.SQLiteConstraintException
 import dev.lattice.edge.data.EmojiCount
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.MessageReactionDao
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.text.Normalizer
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Emoji reactions on chat replies and the emoji lexicon (phase 1). Reactions live in Room
@@ -46,7 +48,7 @@ class ChatReactions(
         /** Added. [entry] is the lexicon entry, if any; [ask] says the first-use sheet should open. */
         data class Added(val key: String, val entry: LexiconEntry?, val ask: Boolean) : Toggle
         data object Removed : Toggle
-        /** Not an emoji; nothing stored. */
+        /** Not an emoji, or the message is gone; nothing stored. */
         data object Refused : Toggle
     }
 
@@ -77,7 +79,14 @@ class ChatReactions(
             debugLog?.add("reaction", detail = "removed")
             return Toggle.Removed
         }
-        dao.insert(MessageReactionEntity(messageId = messageId, emoji = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC)))
+        try {
+            dao.insert(MessageReactionEntity(messageId = messageId, emoji = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC)))
+        } catch (_: SQLiteConstraintException) {
+            // INSERT OR IGNORE does not ignore a foreign-key failure: the reply was deleted (its chat
+            // cleared) between the tap and the insert. Nothing to react to; no crash.
+            debugLog?.add("reaction", detail = "refused: message gone")
+            return Toggle.Refused
+        }
         // A tap can only come from an open react row; this closes the race with the seeding that opening it started.
         seedDefaultsOnce()
         val entry = entryFor(key)
@@ -196,10 +205,60 @@ class ChatReactions(
 
 /**
  * The user turn a Retry reaction re-sends: the newest user message before [assistantId] in
- * [messages] (one session, oldest first). Null when there is none or it is blank.
+ * [messages] (one session, oldest first). Null when there is none or it is blank. Retry is only
+ * offered on the newest reply, so this is the last user turn.
  */
 fun userTurnBefore(messages: List<MessageEntity>, assistantId: Long): String? {
     val at = messages.indexOfFirst { it.id == assistantId }
     if (at <= 0) return null
     return messages.subList(0, at).lastOrNull { it.role == Role.USER.name }?.content?.takeIf { it.isNotBlank() }
+}
+
+/** Why Retry is not offered on [messageId], or null when it is: newest assistant reply, nothing streaming. */
+fun retryBlockReason(newestAssistantId: Long?, messageId: Long, streaming: Boolean): String? = when {
+    streaming -> RetryGate.WAIT
+    newestAssistantId != messageId -> RetryGate.NEWEST_ONLY
+    else -> null
+}
+
+/** The id of the newest assistant row in [messages] (one session, oldest first), or null. */
+fun newestAssistantId(messages: List<MessageEntity>): Long? = messages.lastOrNull { it.role == Role.ASSISTANT.name }?.id
+
+/**
+ * Guards the Retry effect against a double send. Every turn Chat starts (Send and Retry) holds the gate
+ * while it runs ([beginSend] / [tryRetry], then [end]). A Retry is taken only when no such turn is in
+ * flight and no reply streams, and only for the newest assistant reply; otherwise it is dropped with a
+ * short reason. A Send is never dropped (it is what Chi typed); one tapped while a Retry is starting
+ * waits for it on ChatRepository's lock, so the two run one after the other, never together.
+ */
+class RetryGate {
+    private val inFlight = AtomicInteger(0)
+
+    sealed interface Decision {
+        /** Re-send [text]; call [end] when that send returns. */
+        data class Go(val text: String) : Decision
+        data class Blocked(val reason: String) : Decision
+    }
+
+    fun beginSend() {
+        inFlight.incrementAndGet()
+    }
+
+    fun end() {
+        inFlight.updateAndGet { if (it > 0) it - 1 else 0 }
+    }
+
+    /** Takes the gate for a Retry of [messageId] in [messages], or says why not. */
+    fun tryRetry(messages: List<MessageEntity>, messageId: Long, streaming: Boolean): Decision {
+        retryBlockReason(newestAssistantId(messages), messageId, streaming)?.let { return Decision.Blocked(it) }
+        val text = userTurnBefore(messages, messageId) ?: return Decision.Blocked(NO_TURN)
+        if (!inFlight.compareAndSet(0, 1)) return Decision.Blocked(WAIT)
+        return Decision.Go(text)
+    }
+
+    companion object {
+        const val WAIT = "Retry waits until the reply finishes."
+        const val NEWEST_ONLY = "Retry works on the newest reply only."
+        const val NO_TURN = "Nothing to retry."
+    }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -234,12 +235,19 @@ private fun ReactionEntrySheet(
             Text("When you use it", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
             ReactionEffectPicker(effect) { effect = it }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            // One toggleable row, so TalkBack reads the label with the switch ("Keep on this phone, switch, off").
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(value = localOnly, role = Role.Switch, onValueChange = { localOnly = it }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text("Keep on this phone", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
                     Text("Tagged local-only: never sent to Open WebUI.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
-                Switch(checked = localOnly, onCheckedChange = { localOnly = it })
+                Switch(checked = localOnly, onCheckedChange = null)
             }
             error?.let {
                 Spacer(Modifier.height(8.dp))

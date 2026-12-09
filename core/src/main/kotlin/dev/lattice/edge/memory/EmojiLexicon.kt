@@ -66,8 +66,42 @@ object EmojiKey {
     fun normalize(raw: String): String =
         Normalizer.normalize(raw.trim(), Normalizer.Form.NFC).filter { it != VS15 && it != VS16 }
 
-    /** [key] for display: a lone code point gets U+FE0F back so it draws as an emoji, not as text. */
-    fun display(key: String): String = if (key.isNotEmpty() && key.codePointCount(0, key.length) == 1) key + VS16 else key
+    private const val ZWJ = 0x200D
+
+    /**
+     * Wide (non-BMP) emoji whose default presentation is text, so they need U+FE0F inside a sequence
+     * (the white flag in the rainbow flag, the eye in the eye-in-speech-bubble, and a few people).
+     */
+    private val TEXT_DEFAULT_WIDE = setOf(0x1F3F3, 0x1F441, 0x1F5E8, 0x1F575, 0x1F3CC, 0x1F3CB, 0x1F574, 0x1F5E3)
+
+    /**
+     * [key] for display, with U+FE0F put back where the stored key dropped it, so it draws as an emoji,
+     * not as text or as split glyphs: after a lone code point; after the base of a keycap ("1⃣" shows
+     * as "1️⃣"); and after a text-default symbol that ends a key or comes before a ZWJ ("❤‍🔥" shows as
+     * "❤️‍🔥", "🏳‍🌈" as "🏳️‍🌈"). A code point followed by a skin-tone modifier is left alone.
+     */
+    fun display(key: String): String {
+        if (key.isEmpty()) return key
+        val cps = key.codePoints().toArray()
+        if (cps.size == 1) return key + VS16
+        val sb = StringBuilder(key.length + 4)
+        for (i in cps.indices) {
+            val cp = cps[i]
+            sb.appendCodePoint(cp)
+            val next = cps.getOrNull(i + 1)
+            val needs = when (next) {
+                KEYCAP -> cp in '0'.code..'9'.code || cp == '#'.code || cp == '*'.code
+                null, ZWJ -> isTextDefaultSymbol(cp)
+                else -> false
+            }
+            if (needs) sb.append(VS16)
+        }
+        return sb.toString()
+    }
+
+    /** A BMP symbol (most of them default to text, and an extra U+FE0F on the others is harmless), or one of [TEXT_DEFAULT_WIDE]. */
+    private fun isTextDefaultSymbol(cp: Int): Boolean =
+        (cp < 0x10000 && Character.getType(cp) == Character.OTHER_SYMBOL.toInt()) || cp in TEXT_DEFAULT_WIDE
 
     /**
      * True when [raw] can be a reaction: at most [MAX_CODE_POINTS] code points, no letters or spaces,

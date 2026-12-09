@@ -11,6 +11,7 @@ import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.data.memory.MemoryStoreRepository
+import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.memory.EmojiKey
 import dev.lattice.edge.memory.EmojiLexicon
@@ -23,6 +24,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.ConfirmationBroker
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +113,46 @@ class ChatReactionsTest {
         // Re-adding works and the observed map follows.
         reactions.toggle(reply, down)
         assertEquals(mapOf(reply to listOf(down)), reactions.observeSession(session).first())
+    }
+
+    @Test fun a_reaction_on_a_deleted_message_is_refused_not_thrown() = runBlocking<Unit> {
+        val log = DebugLog()
+        val logged = ChatReactions(db.messageReactionDao(), store, settings, log)
+        val reply = message(Role.ASSISTANT, "hi")
+        db.messageDao().clearSession(session)
+        // The foreign key fails (INSERT OR IGNORE does not cover it); toggle reports Refused instead of crashing.
+        assertEquals(ChatReactions.Toggle.Refused, logged.toggle(reply, up))
+        assertEquals(emptyList<String>(), stored(reply))
+        assertTrue(log.events.value.any { it.kind == "reaction" && it.detail == "refused: message gone" })
+    }
+
+    @Test fun debug_log_never_holds_an_emoji_or_a_meaning() = runBlocking<Unit> {
+        val log = DebugLog()
+        val logged = ChatReactions(db.messageReactionDao(), store, settings, log)
+        val meaning = "my-private-unicorn-meaning"
+        val reply = message(Role.ASSISTANT, "hi")
+        logged.seedDefaultsOnce()
+        val key = (logged.toggle(reply, unicorn) as ChatReactions.Toggle.Added).key
+        logged.skip(key)
+        assertTrue(logged.saveMeaning(key, meaning, ReactionEffect.SIGNAL) is MemoryResult.Success)
+        logged.toggle(reply, up)
+        logged.toggle(reply, up)
+        assertTrue(logged.update(logged.entryFor(key)!!, "$meaning-2", ReactionEffect.SIGNAL, localOnly = true) is MemoryResult.Success)
+
+        // ChatMemory on the same turn context: counts only.
+        settings.setReactionContext(ReactionContextMode.LEXICON_AND_LAST)
+        val memory = ChatMemory(records = { store.list() }, debugLog = log, io = Dispatchers.Unconfined, reactions = { logged.turnContext() })
+        assertTrue(memory.attach(RouteRequest(listOf(ChatMsg(Role.USER, "q"))), enabled = true).memory != null)
+
+        val events = log.events.value
+        assertTrue(events.isNotEmpty())
+        val emoji = (EmojiLexicon.DEFAULTS.map { it.emoji } + listOf(up, down, heart, unicorn)).map(EmojiKey::normalize)
+        val meanings = EmojiLexicon.DEFAULTS.map { it.meaning } + meaning
+        events.forEach { e ->
+            val text = listOfNotNull(e.kind, e.engine, e.detail).joinToString(" ")
+            emoji.forEach { em -> assertFalse(text, EmojiKey.normalize(text).contains(em)) }
+            meanings.forEach { m -> assertFalse(text, text.contains(m)) }
+        }
     }
 
     @Test fun reactions_go_when_the_chat_is_cleared_or_the_message_is_deleted() = runBlocking<Unit> {
