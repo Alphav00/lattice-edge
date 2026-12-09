@@ -24,6 +24,7 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
+  powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Branch claude/my-feature   # CI build of an unmerged PR branch
   powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Source Build -SwitchIme -Interactive
   powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Source Installed
 #>
@@ -41,6 +42,7 @@ param(
   [switch]$Interactive,
   [string]$ExpectedCertDigest = '',
   [string]$Repo = 'Alphav00/lattice-edge',
+  [string]$Branch = 'main',
   [string]$TestPackage = 'dev.lattice.edge.test',
   [int]$LaunchWaitSec = 8
 )
@@ -339,15 +341,15 @@ function Stage3-GetApk {
     'Ci' {
       $gh = Resolve-Exe 'gh'
       if (-not $gh) { Stop-AtGate 'S3' 'Get APK' 'gh CLI not found; install it or use -Source Build' }
-      $json = & $gh run list -R $Repo --workflow android --branch main --status success --limit 1 --json databaseId,headSha,createdAt 2>&1 | ForEach-Object { "$_" }
+      $json = & $gh run list -R $Repo --workflow android --branch $Branch --status success --limit 1 --json databaseId,headSha,createdAt 2>&1 | ForEach-Object { "$_" }
       if ($LASTEXITCODE -ne 0) { Stop-AtGate 'S3' 'Get APK' "gh run list failed: $($json -join ' ') (try: gh auth login)" }
       $run = ($json -join "`n") | ConvertFrom-Json | Select-Object -First 1
-      if (-not $run) { Stop-AtGate 'S3' 'Get APK' 'no successful android run on main' }
+      if (-not $run) { Stop-AtGate 'S3' 'Get APK' "no successful android run on branch '$Branch' (CI builds a branch only while it has an open pull request)" }
       $dl = [IO.Path]::Combine($RunDir, 'apk')
       $o = & $gh run download $run.databaseId -R $Repo -n lattice-edge-debug-apk -D $dl 2>&1 | ForEach-Object { "$_" }
       $script:AppApk = Find-LatestFile $dl '*.apk'
       if (-not $script:AppApk) { Stop-AtGate 'S3' 'Get APK' "download failed: $($o -join ' ')" }
-      $script:Facts.ci_run = "$($run.databaseId) @ $($run.headSha.Substring(0, 7)) ($($run.createdAt))"
+      $script:Facts.ci_run = "$Branch run $($run.databaseId) @ $($run.headSha.Substring(0, 7)) ($($run.createdAt))"
       Add-Result 'S3' 'Get APK' 'PASS' "CI run $($script:Facts.ci_run)"
       Resolve-TestApk
     }

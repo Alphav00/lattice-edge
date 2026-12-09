@@ -31,6 +31,7 @@ param(
   [switch]$SwitchIme,
   [string]$ExpectedCertDigest = '',
   [string]$Repo = '',
+  [string]$Branch = '',
   [string]$TestPackage = '',
   [int]$LaunchWaitSec = 0
 )
