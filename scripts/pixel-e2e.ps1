@@ -17,8 +17,8 @@
     8  Keyboard           IME registered/enabled; with -SwitchIme, opens it on a field (K1);
                           companion overlay's screen guard registered, overlay grant read
     9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
-    10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V4,
-                          chat context C1-C2, memory MS1-MS4, reactions R1-R5, screens U1-U5,
+    10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V7,
+                          chat context C1-C2, memory MS1-MS4, reactions R1-R5, screens U1-U7,
                           voice T1-T5, Open WebUI O1, NPU N1; asked with -Interactive
   Writes report.md, results.json, logcat, screenshots and the backup to one run folder.
   Exit code: 0 when no stage FAILED, 1 otherwise, 2 when stopped at a gate.
@@ -632,7 +632,7 @@ $ManualCases = @(
   @('V1', 'Companion overlay off by default', 'Fresh install or after update: no floating bubble until Status > Val everywhere is on and Display over other apps is allowed.'),
   @('V2', 'Companion ask', 'Val everywhere on: tap the bubble, ask a short question (Gemma, GGUF or Open WebUI; Nano refuses from the overlay). Pass: answer in the panel, Copy works, Back closes the panel.'),
   @('V3', 'Companion hides on password', 'Lattice screen guard on in Accessibility. Focus a password field. Pass: bubble and panel hide, and come back after leaving the field.'),
-  # Merged after build 460 (the last full phone run), up to main 74dee78.
+  # Merged after build 460 (the last full phone run), up to main c74c5e1.
   @('K21', 'Private mode covers the keyboard (#191)', 'Private on (Settings > Consent & data), Open WebUI chosen on the keyboard, a cloud rule for the app. Run Polish. Pass: chip reads Private, the run is on-device, no Open WebUI request; Debug ime_run shows private=on.'),
   @('K22', 'Macro key icons (#192)', 'Open the macro keys. Pass: each of the 12 keys shows a small icon before its label, same order and height; icons follow on/off state in dark and light.'),
   @('K23', 'Library prompt on Open WebUI (#167)', 'Open WebUI chosen, Allow cloud everywhere on (or a LIBRARY PROMPTS rule for the app). Run a Library prompt. Pass: the reply comes from Open WebUI, not Gemma.'),
@@ -661,7 +661,12 @@ $ManualCases = @(
   @('K24', 'Current Sentence on an unpunctuated last sentence (#165)', 'Type "thanks, see you at 3" with no full stop, cursor inside it, run Tone with Current Sentence scope. Pass: the sentence is taken; no Can''t read the full sentence message.'),
   @('U4', 'Link that no app opens (#180)', 'In a Chat reply, open a link no app can handle. Pass: a short message says No app can open this link.'),
   @('U5', 'Tactile Instrument theme (#169, #179, #185)', 'Walk Chat, Status, Settings, Memory and the keyboard in Dark and Light. Pass: colours, shapes and type follow the theme; touch targets are at least 48dp; nothing unreadable.'),
-  @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash; Status notes sampling settings not applied. If NPU init fails, the next load shows NPU skipped: it failed before on this model and system build, and goes to GPU; choosing NPU again in Settings clears that and retries.')
+  @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash; Status notes sampling settings not applied. If NPU init fails, the next load shows NPU skipped: it failed before on this model and system build, and goes to GPU; choosing NPU again in Settings clears that and retries.'),
+  @('V5', 'Screen context off by default (#197)', 'After the update, Val everywhere on: open Settings and find Use the screen in answers. Pass: it is off; an ask from the panel shows no Using this screen line and Status > Debug log has no screen row.'),
+  @('V6', 'Screen context stays on the phone (#197)', 'Turn on Use the screen in answers and the Lattice screen guard in Accessibility. Open Chrome on a page with a distinctive sentence. Choose Open WebUI and turn on Allow cloud everywhere. Ask Val what is on the screen. Pass: the panel says Using this screen (Chrome). On-device.; the answer uses the page; no Open WebUI request; Debug log shows screen source=a11y nodes=N chars=M cloud=denied with no page text or app name. Private mode on gives the same result.'),
+  @('V7', 'Screen context refused where it must be (#197)', 'Setting still on. Ask Val with a password field focused, then from a password manager or Google Wallet, then with the screen guard turned off. Pass: the panel says Screen context is off while a sensitive field is open, then Screen context is off for this app, then Screen context unavailable. Turn on the screen guard in Accessibility.; each ask still gets an answer, without screen text.'),
+  @('U6', 'Hub telemetry (#198)', 'Aero theme, send a chat turn, read a reply aloud, open the Hub tab. Pass: the Telemetry panel has Route, Voice and Memory channel buttons; Route shows FIRST TOKEN and REPLY TIME in ms or s for that turn, and the trimmed count when C1 trimmed it; Memory STORED ENTRIES matches the Memory screen; edge sheen, globe and scope move without visible stutter (adb shell dumpsys gfxinfo dev.lattice.edge shows the janky frame share).'),
+  @('U7', 'Hub reduced motion and TalkBack (#198)', 'Turn Remove animations on in Accessibility (or Animator duration scale off), reopen the app, open the Hub. Pass: sheen, globe and scope stand still and LIVE or IDLE still shows. With TalkBack: each channel button reads Route channel, Voice channel or Memory channel; each well reads its name and value (none yet before a reply); the scope is skipped.')
 )
 
 function Stage10-Manual {

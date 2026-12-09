@@ -108,7 +108,7 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 
 ### Manual cases for changes after build 460
 
-Build 460 (main 914f1dc) was the last full phone run. These cases cover the phone-visible changes merged since, up to main 74dee78. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
+Build 460 (main 914f1dc) was the last full phone run. These cases cover the phone-visible changes merged since, up to main c74c5e1. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
 
 | Ids | Area | Pull requests |
 |---|---|---|
@@ -122,8 +122,10 @@ Build 460 (main 914f1dc) was the last full phone run. These cases cover the phon
 | T1 to T5 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values | #184 (#127), #129, #120, #122, #137 #163 |
 | O1 | Home server down reported as an HTTP status, not an Access rejection | #138 |
 | N1 | Gemma on NPU at temperature 0.3; NPU failure remembered | #184 (#146) |
+| V5 to V7 | Val screen context: off by default, kept on the phone even with cloud allowed, refused on sensitive fields, deny-listed apps and without the screen guard | #197 |
+| U6, U7 | Hub telemetry panel with real numbers and smooth motion; reduced motion and TalkBack | #198 |
 
-#164 (fallback when an engine throws a `java.lang.Error`) and #65 (ZP-01 word boundaries) have no phone case: their unit tests cover them and a phone cannot trigger them on demand.
+#164 (fallback when an engine throws a `java.lang.Error`) and #65 (ZP-01 word boundaries) have no phone case: their unit tests cover them and a phone cannot trigger them on demand. #195 (avatar feedback signals, motion spec and atlas v2 schema) has no phone case either: it changes only `:core`, and nothing in the app calls it yet.
 
 The first install of a build that includes #196 (main 08d9ed8 or later) on a phone that last ran build 460 migrates the chat database from version 3 through 4 (Memory Store, #140) to 5 (`message_reactions`). Stage 5 still checks that every database from the backup is there after the install; the stage 2 backup is the way back to an older build.
 
