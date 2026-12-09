@@ -23,10 +23,15 @@ android {
 
     // Room migration tests (issue #131) live in src/sharedTest: they compile into the local unit
     // tests (Robolectric, run in CI) and into androidTest (run on the Pixel with am instrument).
-    // Both read the exported schemas (app/schemas) as assets.
+    // Both read the exported schemas (app/schemas) as assets. Robolectric reads the app's merged
+    // assets, not the test source set's, so the unit-test copy comes from the debug source set
+    // (the schemas are a few KB in the debug APK only; release is unchanged). On the device the
+    // helper reads them from the test APK (androidTest assets).
     sourceSets {
         getByName("test") {
             kotlin.srcDir("src/sharedTest/kotlin")
+        }
+        getByName("debug") {
             assets.srcDir("$projectDir/schemas")
         }
         getByName("androidTest") {
