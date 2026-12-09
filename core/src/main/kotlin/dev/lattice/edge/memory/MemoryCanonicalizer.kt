@@ -12,7 +12,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.TreeMap
@@ -236,7 +235,7 @@ object MemoryCanonicalizer {
         val root = rootEl as? JsonObject ?: return MemoryResult.Failure(
             MemoryFailure(MemoryErrorCode.ERR_SCHEMA_INVALID, "IMPORT_PARSE", "Bundle root must be a JSON object"),
         )
-        val schemaVersion = root["schema_version"]?.jsonPrimitive?.takeIf { it.isString }?.content
+        val schemaVersion = (root["schema_version"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?: return MemoryResult.Failure(
                 MemoryFailure(MemoryErrorCode.ERR_SCHEMA_INVALID, "IMPORT_PARSE", "Missing schema_version"),
             )
