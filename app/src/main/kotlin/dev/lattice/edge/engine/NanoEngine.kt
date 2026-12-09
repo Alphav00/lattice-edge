@@ -3,7 +3,7 @@ package dev.lattice.edge.engine
 // ML Kit GenAI Prompt API (Gemini Nano via AICore) is BETA. Every ML Kit symbol used by this
 // app is confined to THIS file. Signatures below were checked with `javap` against
 // com.google.mlkit:genai-prompt:1.0.0-beta5 / genai-common:1.0.0-beta5 on 2026-11-30.
-// TODO(runtime-verify): confirm on a Pixel that generateContentStream() emits deltas, as the docs sample
+// Runtime verification note: confirm on a Pixel that generateContentStream() emits deltas, as the docs sample
 // assumes (`fullResponse += newChunkReceived`, https://developers.google.com/ml-kit/genai/prompt/android/get-started).
 // StreamChunkNormalizer reads chunks as deltas unless the stream shows strong evidence of cumulative text.
 

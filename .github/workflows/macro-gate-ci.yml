@@ -4,6 +4,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,42 +20,7 @@ jobs:
           python-version: "3.11"
       # Standard-library scan first: it fails in seconds, before any pip install.
       - name: ZP-01..06 Static Zero-Placeholder Gate
-        run: |
-          python3 - << 'PYEOF'
-          import pathlib, re, sys
-          targets = [
-              pathlib.Path("docs/macro-bundle.v1.schema.json"),
-              pathlib.Path("core/src/main/kotlin/dev/lattice/edge/gate/MacroBundleGate.kt"),
-              pathlib.Path("core/src/main/kotlin/dev/lattice/edge/tools/ToolRunner.kt"),
-              pathlib.Path("core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt"),
-              pathlib.Path("core/src/main/kotlin/dev/lattice/edge/engine/OwuiServerTools.kt"),
-              pathlib.Path("app/src/main/kotlin/dev/lattice/edge/tools/ConfirmationBroker.kt"),
-              pathlib.Path("app/src/main/kotlin/dev/lattice/edge/tools/AndroidToolRunner.kt"),
-              pathlib.Path("app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt"),
-              pathlib.Path("app/src/main/kotlin/dev/lattice/edge/AppGraph.kt"),
-              pathlib.Path("scripts/verify_macro_gate.py"),
-          ]
-          pats = [
-              ("ZP-01", re.compile(r"\b(TODO|FIXME|XXX|TBD|CHANGEME)\b")),
-              ("ZP-02", re.compile(r"(?<!\.)\.\.\.(?!\.)")),
-              ("ZP-03", re.compile(r"<placeholder[^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}")),
-              ("ZP-05", re.compile(r"\b(NotImplementedError|DUMMY_SECRET|lorem\s+ipsum)\b", re.IGNORECASE)),
-              ("ZP-06", re.compile(r"\[TBD\]|\[Insert\s+[^\]]+\]|\[XX\]%")),
-          ]
-          violations = 0
-          for f in targets:
-              txt = f.read_text(encoding="utf-8")
-              for gid, pat in pats:
-                  for m in pat.finditer(txt):
-                      line = txt[:m.start()].splitlines()[-1]
-                      if "Regex(" in line or "re.compile(" in line:
-                          continue
-                      print(f"VIOLATION {gid} in {f}: {m.group(0)}")
-                      violations += 1
-          if violations > 0:
-              sys.exit(1)
-          print("STATIC_GATE_VIOLATIONS=0")
-          PYEOF
+        run: python3 scripts/verify_zp_gate.py
       - name: Install schema and crypto dependencies
         run: python3 -m pip install --quiet "jsonschema==4.26.0" "cryptography==51.0.1"
       - name: G-07 / G-10 Macro Schema, Horus k1/k2 Ed25519 & Hard-Stop Suite
