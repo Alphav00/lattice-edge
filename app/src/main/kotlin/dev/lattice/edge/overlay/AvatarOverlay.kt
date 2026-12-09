@@ -467,6 +467,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 val reply = ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)
                 // Keep the question and macro on failure so it can be retried without retyping;
                 // on success clear both, so the next ask is not silently gated with the old macro.
+                if (!reply.isError) {
+                    lastAskInput = null
+                    lastAskMacro = null
+                }
                 panel = panel.copy(
                     busy = false, status = null, answer = reply.preview(MAX_ANSWER), answerIsError = reply.isError,
                     input = if (reply.isError) panel.input else "",
@@ -511,13 +515,13 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         val retryText = panel.input.trim().ifEmpty { lastAskInput.orEmpty() }
         if (retryText.isEmpty()) return
         val macro = panel.selectedMacro ?: lastAskMacro
+        panel = panel.copy(input = retryText, selectedMacro = macro, status = null)
         recordFeedback(
             signal = AvatarSignal.Retried,
             macroName = macro?.name,
             answerChars = panel.answer?.length ?: 0,
             answerIsError = panel.answerIsError,
         )
-        panel = panel.copy(input = retryText, selectedMacro = macro, status = null)
         ask()
     }
 
