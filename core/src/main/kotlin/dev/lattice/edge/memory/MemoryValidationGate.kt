@@ -29,6 +29,44 @@ object MemoryValidationGate {
     private val VALID_SOURCE_TYPES = setOf("explicit_user_input", "verified_tool_readback", "derived_deterministic")
     private val VALID_VERIFICATION_STATUSES = setOf("VERIFIED", "UNVERIFIED", "FAILED")
 
+    /**
+     * Deepest allowed nesting of arrays and objects inside a record's `value` (a scalar is depth 0,
+     * `{"a": 1}` is depth 1). The canonicalizer and the G2 scan walk values recursively, so this
+     * bound keeps them far from a StackOverflowError, which `catch (e: Exception)` would not catch.
+     */
+    const val MAX_VALUE_DEPTH = 32
+
+    /** True when [element] nests arrays or objects deeper than [limit]. Iterative, so any input is safe. */
+    fun valueDepthExceeds(element: JsonElement, limit: Int): Boolean {
+        val stack = ArrayDeque<Pair<JsonElement, Int>>()
+        stack.addLast(element to 0)
+        while (stack.isNotEmpty()) {
+            val (el, parentDepth) = stack.removeLast()
+            when (el) {
+                is JsonObject -> {
+                    val depth = parentDepth + 1
+                    if (depth > limit) return true
+                    for (child in el.values) stack.addLast(child to depth)
+                }
+                is JsonArray -> {
+                    val depth = parentDepth + 1
+                    if (depth > limit) return true
+                    for (child in el) stack.addLast(child to depth)
+                }
+                is JsonPrimitive, JsonNull -> Unit
+            }
+        }
+        return false
+    }
+
+    /** Fails with ERR_SCHEMA_INVALID when a caller-supplied value is nested deeper than [MAX_VALUE_DEPTH]. */
+    fun checkValueLimits(value: JsonElement, stage: String, recordId: String? = null): MemoryFailure? =
+        if (valueDepthExceeds(value, MAX_VALUE_DEPTH)) {
+            MemoryFailure(MemoryErrorCode.ERR_SCHEMA_INVALID, stage, "'value' nesting depth exceeds $MAX_VALUE_DEPTH", recordId = recordId)
+        } else {
+            null
+        }
+
     /** G1: Validate raw JSON object against Draft 2020-12 lattice-edge-memory-store.v1.schema.json. */
     fun validateJsonSchemaG1(rawJson: String): MemoryResult<MemoryRecord> {
         val el = try {
@@ -85,6 +123,9 @@ object MemoryValidationGate {
         val valueEl = obj["value"]
         if (valueEl == null || valueEl is JsonNull) {
             return failG1("'value' must be object, array, string, number, or boolean (not null)", recordId)
+        }
+        if (valueDepthExceeds(valueEl, MAX_VALUE_DEPTH)) {
+            return failG1("'value' nesting depth exceeds $MAX_VALUE_DEPTH", recordId)
         }
 
         val versionPrim = obj["version"] as? JsonPrimitive
@@ -302,7 +343,13 @@ object MemoryValidationGate {
         return MemoryResult.Success(Unit)
     }
 
-    /** G4: Read-back digest and verification evidence check. */
+    /**
+     * G4: Read-back digest and verification evidence check.
+     *
+     * On local writes the repository issues the receipt itself (status VERIFIED, artifact_ref pointing
+     * at the staging row, sha256 of the staged candidate) before this runs. So G4 proves only that the
+     * staging row reads back byte-identical to what was staged; it is not evidence from a second party.
+     */
     fun validateReadBackG4(
         stagedBytes: ByteArray?,
         expectedCandidateSha256: String,

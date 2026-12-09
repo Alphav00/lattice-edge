@@ -61,6 +61,7 @@ enum class MemoryStagingOperation {
     DELETE,
     IMPORT,
     MANUAL_EDIT,
+    ROLLBACK,
 }
 
 enum class MemoryGateStatus {

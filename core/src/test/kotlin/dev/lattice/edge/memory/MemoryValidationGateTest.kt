@@ -1,5 +1,7 @@
 package dev.lattice.edge.memory
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -176,5 +178,33 @@ class MemoryValidationGateTest {
         val verRes = MemoryCanonicalizer.parseAndVerifyBundle(badVer)
         assertTrue(verRes is MemoryResult.Failure)
         assertEquals(MemoryErrorCode.ERR_UNSUPPORTED_SCHEMA_VERSION, (verRes as MemoryResult.Failure).failure.code)
+    }
+
+    @Test
+    fun g1_rejects_value_nested_deeper_than_the_limit() {
+        var deep: JsonElement = JsonPrimitive("dark")
+        repeat(MemoryValidationGate.MAX_VALUE_DEPTH + 1) { deep = JsonArray(listOf(deep)) }
+        val obj = MemoryCanonicalizer.strictJson.encodeToJsonElement(MemoryRecord.serializer(), sampleRecord()) as JsonObject
+        val res = MemoryValidationGate.validateJsonObjectG1(JsonObject(obj + ("value" to deep)))
+        assertTrue(res is MemoryResult.Failure)
+        assertEquals(MemoryErrorCode.ERR_SCHEMA_INVALID, (res as MemoryResult.Failure).failure.code)
+    }
+
+    @Test
+    fun bundle_parse_rejects_missing_required_field_and_deep_nesting() {
+        val bundle = MemoryCanonicalizer.buildExportBundle(listOf(sampleRecord()), "2026-12-08T21:00:00Z", "bnd_0123456789abcdef")
+        val root = MemoryCanonicalizer.strictJson.encodeToJsonElement(MemoryExportBundle.serializer(), bundle) as JsonObject
+        val rec = (root.getValue("records") as JsonArray).single() as JsonObject
+        val stripped = JsonObject(root + ("records" to JsonArray(listOf(JsonObject(rec - "version")))))
+        val missing = MemoryCanonicalizer.parseAndVerifyBundle(
+            MemoryCanonicalizer.strictJson.encodeToString(JsonElement.serializer(), stripped),
+        )
+        assertTrue(missing is MemoryResult.Failure)
+        assertEquals(MemoryErrorCode.ERR_SCHEMA_INVALID, (missing as MemoryResult.Failure).failure.code)
+
+        val deep = MemoryCanonicalizer.parseAndVerifyBundle("{".repeat(50_000))
+        assertTrue(deep is MemoryResult.Failure)
+        assertEquals(MemoryErrorCode.ERR_SCHEMA_INVALID, (deep as MemoryResult.Failure).failure.code)
+        assertTrue(MemoryCanonicalizer.jsonTextNestingExceeds("{\"a\": \"[[[[\"}", 1).not())
     }
 }

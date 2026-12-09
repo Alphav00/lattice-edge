@@ -1,5 +1,7 @@
 package dev.lattice.edge.data.memory
 
+import android.database.SQLException
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.memory.MemoryAuditStatus
@@ -26,16 +28,31 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * On-device persistent memory store (issue #124).
+ *
+ * Every write stages a candidate, runs gates G1 (schema), G2 (zero-placeholder scan), G3 (repeat of
+ * the last failed attempt) and G4 (staging read-back digest), and then commits in one transaction.
+ *
+ * Concurrency: update, manual edit and soft delete take an `expectedVersion`. Inside the commit
+ * transaction the row is written by MemoryRecordDao.updateIfVersion, whose WHERE clause is
+ * `record_id = ? AND version = ?`; 0 changed rows is ERR_VERSION_CONFLICT (or ERR_RECORD_NOT_FOUND),
+ * so of two writers holding the same version exactly one commits. Uniqueness of the active (namespace, key) and of record_id is checked inside
+ * the same transaction and backed by the database triggers and primary key; a constraint error from
+ * SQLite is returned as ERR_DUPLICATE_RECORD_KEY or ERR_DUPLICATE_RECORD_ID, never thrown.
+ *
+ * The verification receipt on a local write is issued by this class (see G4 in MemoryValidationGate).
+ */
 class MemoryStoreRepository(
     private val db: AppDatabase,
     private val broker: ConfirmationBroker,
@@ -51,6 +68,12 @@ class MemoryStoreRepository(
 
     private class AbortImportTransactionException(val failure: MemoryFailure) : RuntimeException(failure.message)
 
+    /** Thrown inside a commit transaction to roll it back and report [failure]. */
+    private class CommitAbortException(val failure: MemoryFailure) : RuntimeException(failure.message)
+
+    /** The bundle record an import is working on, so a failure can be quarantined with its payload. */
+    private data class ImportInFlight(val stageId: String, val recordId: String, val payload: String)
+
     fun observeActive(): Flow<List<MemoryRecord>> =
         recordDao.observeActive().map { entities ->
             val now = clock()
@@ -58,24 +81,17 @@ class MemoryStoreRepository(
         }
 
     suspend fun create(request: MemoryCreateRequest): MemoryResult<MemoryRecord> {
+        MemoryValidationGate.checkValueLimits(request.value, "CREATE")?.let { return MemoryResult.Failure(it) }
         val nowIso = formatUtc(clock())
         val recordId = "mem_" + uuidHexGenerator().take(16)
-        val stageId = "stg_" + uuidHexGenerator().take(16)
+        val stageId = newStageId()
 
+        // Fast path only; runGatesAndCommit checks both again inside the commit transaction.
         if (recordDao.getById(recordId) != null) {
-            return MemoryResult.Failure(
-                MemoryFailure(MemoryErrorCode.ERR_DUPLICATE_RECORD_ID, "CREATE", "Duplicate record_id: $recordId", recordId = recordId),
-            )
+            return MemoryResult.Failure(duplicateIdFailure("CREATE", recordId))
         }
         if (recordDao.getActiveByNamespaceKey(request.namespace, request.key) != null) {
-            return MemoryResult.Failure(
-                MemoryFailure(
-                    MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY,
-                    "CREATE",
-                    "Active record already exists for (${request.namespace}, ${request.key})",
-                    recordId = recordId,
-                ),
-            )
+            return MemoryResult.Failure(duplicateKeyFailure("CREATE", request.namespace, request.key, recordId))
         }
 
         val canonicalVal = MemoryCanonicalizer.canonicalizeElement(request.value)
@@ -103,17 +119,12 @@ class MemoryStoreRepository(
                 actorRole = request.actorRole,
                 stateHash = stateHash,
             ),
-            verification = MemoryVerificationReceipt(
-                status = MemoryVerificationStatus.VERIFIED,
-                artifactRef = "sqlite://lattice-edge.db/memory_staging_buffer/$stageId",
-                sha256 = "",
-                verifiedAt = nowIso,
-            ),
+            verification = localReceipt(stagingArtifactRef(stageId), nowIso),
             createdAt = nowIso,
             updatedAt = nowIso,
         )
 
-        return runFiveStageGateAndCommit(
+        return runGatesAndCommit(
             candidateWithoutDigest = candidate,
             stageId = stageId,
             operation = MemoryStagingOperation.CREATE,
@@ -147,24 +158,19 @@ class MemoryStoreRepository(
 
     suspend fun update(request: MemoryUpdateRequest): MemoryResult<MemoryRecord> {
         val existingEntity = recordDao.getById(request.recordId)
-            ?: return MemoryResult.Failure(
-                MemoryFailure(MemoryErrorCode.ERR_RECORD_NOT_FOUND, "UPDATE", "Record not found: ${request.recordId}", recordId = request.recordId),
-            )
+            ?: return MemoryResult.Failure(notFoundFailure("UPDATE", request.recordId))
         val current = entityToRecord(existingEntity)
         if (current.version != request.expectedVersion) {
-            return MemoryResult.Failure(
-                MemoryFailure(
-                    MemoryErrorCode.ERR_VERSION_CONFLICT,
-                    "UPDATE",
-                    "Version conflict for ${request.recordId}: expected ${request.expectedVersion}, current ${current.version}",
-                    recordId = request.recordId,
-                ),
-            )
+            return MemoryResult.Failure(versionConflictFailure("UPDATE", request.recordId, request.expectedVersion, current.version))
         }
+        if (!current.active) {
+            return MemoryResult.Failure(inactiveFailure("UPDATE", request.recordId))
+        }
+        MemoryValidationGate.checkValueLimits(request.value, "UPDATE", request.recordId)?.let { return MemoryResult.Failure(it) }
 
         val nowIso = formatUtc(clock())
         val nextVersion = current.version + 1
-        val stageId = "stg_" + uuidHexGenerator().take(16)
+        val stageId = newStageId()
         val canonicalVal = MemoryCanonicalizer.canonicalizeElement(request.value)
         val stateHash = MemoryCanonicalizer.computeRecordStateHash(
             namespace = current.namespace,
@@ -186,16 +192,11 @@ class MemoryStoreRepository(
                 actorRole = request.actorRole,
                 stateHash = stateHash,
             ),
-            verification = MemoryVerificationReceipt(
-                status = MemoryVerificationStatus.VERIFIED,
-                artifactRef = "sqlite://lattice-edge.db/memory_staging_buffer/$stageId",
-                sha256 = "",
-                verifiedAt = nowIso,
-            ),
+            verification = localReceipt(stagingArtifactRef(stageId), nowIso),
             updatedAt = nowIso,
         )
 
-        return runFiveStageGateAndCommit(
+        return runGatesAndCommit(
             candidateWithoutDigest = candidate,
             stageId = stageId,
             operation = MemoryStagingOperation.UPDATE,
@@ -213,19 +214,10 @@ class MemoryStoreRepository(
         sourceRef: String = "manual_editor",
     ): MemoryResult<MemoryRecord> {
         val existingEntity = recordDao.getById(recordId)
-            ?: return MemoryResult.Failure(
-                MemoryFailure(MemoryErrorCode.ERR_RECORD_NOT_FOUND, "MANUAL_EDIT", "Record not found: $recordId", recordId = recordId),
-            )
+            ?: return MemoryResult.Failure(notFoundFailure("MANUAL_EDIT", recordId))
         val current = entityToRecord(existingEntity)
         if (current.version != expectedVersion) {
-            return MemoryResult.Failure(
-                MemoryFailure(
-                    MemoryErrorCode.ERR_VERSION_CONFLICT,
-                    "MANUAL_EDIT",
-                    "Version conflict for $recordId: expected $expectedVersion, current ${current.version}",
-                    recordId = recordId,
-                ),
-            )
+            return MemoryResult.Failure(versionConflictFailure("MANUAL_EDIT", recordId, expectedVersion, current.version))
         }
 
         when (val guard = MemoryValidationGate.validateManualEditProtectedFields(current, candidateJsonObj)) {
@@ -255,38 +247,24 @@ class MemoryStoreRepository(
 
     suspend fun manualEdit(request: MemoryManualEditRequest): MemoryResult<MemoryRecord> {
         val existingEntity = recordDao.getById(request.recordId)
-            ?: return MemoryResult.Failure(
-                MemoryFailure(MemoryErrorCode.ERR_RECORD_NOT_FOUND, "MANUAL_EDIT", "Record not found: ${request.recordId}", recordId = request.recordId),
-            )
+            ?: return MemoryResult.Failure(notFoundFailure("MANUAL_EDIT", request.recordId))
         val current = entityToRecord(existingEntity)
         if (current.version != request.expectedVersion) {
-            return MemoryResult.Failure(
-                MemoryFailure(
-                    MemoryErrorCode.ERR_VERSION_CONFLICT,
-                    "MANUAL_EDIT",
-                    "Version conflict for ${request.recordId}: expected ${request.expectedVersion}, current ${current.version}",
-                    recordId = request.recordId,
-                ),
-            )
+            return MemoryResult.Failure(versionConflictFailure("MANUAL_EDIT", request.recordId, request.expectedVersion, current.version))
         }
+        MemoryValidationGate.checkValueLimits(request.value, "MANUAL_EDIT", request.recordId)?.let { return MemoryResult.Failure(it) }
 
+        // Fast path only; the update trigger rejects the move at commit if another writer took the key.
         if (current.active && (request.namespace != current.namespace || request.key != current.key)) {
             val conflict = recordDao.getActiveByNamespaceKey(request.namespace, request.key)
             if (conflict != null && conflict.recordId != current.recordId) {
-                return MemoryResult.Failure(
-                    MemoryFailure(
-                        MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY,
-                        "MANUAL_EDIT",
-                        "Active record already exists for (${request.namespace}, ${request.key})",
-                        recordId = request.recordId,
-                    ),
-                )
+                return MemoryResult.Failure(duplicateKeyFailure("MANUAL_EDIT", request.namespace, request.key, request.recordId))
             }
         }
 
         val nowIso = formatUtc(clock())
         val nextVersion = current.version + 1
-        val stageId = "stg_" + uuidHexGenerator().take(16)
+        val stageId = newStageId()
         val canonicalVal = MemoryCanonicalizer.canonicalizeElement(request.value)
         val stateHash = MemoryCanonicalizer.computeRecordStateHash(
             namespace = request.namespace,
@@ -310,16 +288,11 @@ class MemoryStoreRepository(
                 actorRole = request.actorRole,
                 stateHash = stateHash,
             ),
-            verification = MemoryVerificationReceipt(
-                status = MemoryVerificationStatus.VERIFIED,
-                artifactRef = "sqlite://lattice-edge.db/memory_staging_buffer/$stageId",
-                sha256 = "",
-                verifiedAt = nowIso,
-            ),
+            verification = localReceipt(stagingArtifactRef(stageId), nowIso),
             updatedAt = nowIso,
         )
 
-        return runFiveStageGateAndCommit(
+        return runGatesAndCommit(
             candidateWithoutDigest = candidate,
             stageId = stageId,
             operation = MemoryStagingOperation.MANUAL_EDIT,
@@ -331,47 +304,20 @@ class MemoryStoreRepository(
 
     suspend fun softDelete(recordId: String, expectedVersion: Int, actorRole: String): MemoryResult<MemoryRecord> {
         val existingEntity = recordDao.getById(recordId)
-            ?: return MemoryResult.Failure(
-                MemoryFailure(MemoryErrorCode.ERR_RECORD_NOT_FOUND, "DELETE", "Record not found: $recordId", recordId = recordId),
-            )
+            ?: return MemoryResult.Failure(notFoundFailure("DELETE", recordId))
         val current = entityToRecord(existingEntity)
         if (current.version != expectedVersion) {
-            return MemoryResult.Failure(
-                MemoryFailure(
-                    MemoryErrorCode.ERR_VERSION_CONFLICT,
-                    "DELETE",
-                    "Version conflict for $recordId: expected $expectedVersion, current ${current.version}",
-                    recordId = recordId,
-                ),
-            )
+            return MemoryResult.Failure(versionConflictFailure("DELETE", recordId, expectedVersion, current.version))
+        }
+        if (!current.active) {
+            return MemoryResult.Failure(inactiveFailure("DELETE", recordId))
         }
 
         val nowIso = formatUtc(clock())
-        val nextVersion = current.version + 1
-        val stageId = "stg_" + uuidHexGenerator().take(16)
-        val stateHash = MemoryCanonicalizer.computeRecordStateHash(
-            namespace = current.namespace,
-            key = current.key,
-            canonicalValue = current.value,
-            version = nextVersion,
-            active = false,
-            tags = current.tags,
-            ttlSeconds = current.ttlSeconds,
-        )
-        val candidate = current.copy(
-            version = nextVersion,
-            active = false,
-            provenance = current.provenance.copy(actorRole = actorRole, stateHash = stateHash),
-            verification = MemoryVerificationReceipt(
-                status = MemoryVerificationStatus.VERIFIED,
-                artifactRef = "sqlite://lattice-edge.db/memory_staging_buffer/$stageId",
-                sha256 = "",
-                verifiedAt = nowIso,
-            ),
-            updatedAt = nowIso,
-        )
+        val stageId = newStageId()
+        val candidate = tombstoneOf(current, actorRole, stagingArtifactRef(stageId), nowIso)
 
-        return runFiveStageGateAndCommit(
+        return runGatesAndCommit(
             candidateWithoutDigest = candidate,
             stageId = stageId,
             operation = MemoryStagingOperation.DELETE,
@@ -381,14 +327,33 @@ class MemoryStoreRepository(
         )
     }
 
+    /**
+     * Permanently deletes tombstones whose updated_at is before [retentionCutoffIso]. The cutoff must
+     * be an RFC 3339 timestamp with an offset and not in the future; timestamps are compared as
+     * instants, not as strings. Needs user confirmation through [ConfirmationBroker].
+     */
     suspend fun hardPurgeTombstones(
         retentionCutoffIso: String,
         actorRole: String,
         sessionId: String = "default",
     ): MemoryResult<Int> {
+        val cutoff = parseInstantOrNull(retentionCutoffIso)
+            ?: return MemoryResult.Failure(
+                MemoryFailure(
+                    MemoryErrorCode.ERR_SCHEMA_INVALID,
+                    "HARD_PURGE",
+                    "Retention cutoff must be an RFC 3339 timestamp with an offset, such as 2026-01-31T00:00:00Z",
+                ),
+            )
+        if (cutoff.isAfter(clock())) {
+            return MemoryResult.Failure(
+                MemoryFailure(MemoryErrorCode.ERR_SCHEMA_INVALID, "HARD_PURGE", "Retention cutoff ${formatUtc(cutoff)} is in the future"),
+            )
+        }
+        val cutoffUtc = formatUtc(cutoff)
         val outcome = broker.confirmWithOutcome(
             tool = "memory_hard_purge",
-            summary = "Hard-purge inactive memory tombstones updated before $retentionCutoffIso",
+            summary = "Permanently delete memory tombstones last changed before $cutoffUtc",
             sessionId = sessionId,
         )
         if (!outcome.allowed) {
@@ -402,14 +367,20 @@ class MemoryStoreRepository(
         }
         val nowIso = formatUtc(clock())
         val purged = db.withTransaction {
-            val count = recordDao.purgeTombstonesBefore(retentionCutoffIso)
+            val ids = recordDao.listTombstones()
+                .filter { entity -> parseInstantOrNull(entity.updatedAt)?.isBefore(cutoff) == true }
+                .map { it.recordId }
+            var count = 0
+            for (chunk in ids.chunked(PURGE_CHUNK)) {
+                count += recordDao.deleteTombstonesByIds(chunk)
+            }
             auditDao.append(
                 MemoryAuditLogEntity(
                     recordId = "mem_purge_batch",
                     operation = MemoryStagingOperation.DELETE.name,
                     fromVersion = 0,
                     toVersion = 0,
-                    stateSha25612 = MemoryCanonicalizer.sha256_12("purge:$retentionCutoffIso:$count"),
+                    stateSha25612 = MemoryCanonicalizer.sha256_12("purge:$cutoffUtc:$count"),
                     actorRole = actorRole,
                     status = MemoryAuditStatus.VERIFIED.name,
                     errorCode = null,
@@ -430,6 +401,23 @@ class MemoryStoreRepository(
 
     suspend fun exportBundleJson(): String = MemoryCanonicalizer.encodeBundle(exportBundle())
 
+    /**
+     * Imports an export bundle in one transaction: either every record is applied or nothing is.
+     *
+     * Each record must pass G1 on its raw JSON (in parseAndVerifyBundle), G1 and G2 on the decoded
+     * record, a recomputed state_hash that equals the one in the bundle, and carry status VERIFIED.
+     * The bundle's receipt is then replaced by a fresh local one, staged and checked by G4 like any
+     * local write. A record "conflicts" when its record_id exists or another active record holds its
+     * (namespace, key):
+     * - REJECT_ON_CONFLICT: any conflict aborts the import.
+     * - SKIP_IDENTICAL: a record whose record_id exists with the same state hash is skipped; any
+     *   other conflict aborts.
+     * - OVERWRITE_IF_NEWER_VERSION: a newer version replaces the record with the same record_id, or,
+     *   when a different record holds the (namespace, key), tombstones that record and inserts the
+     *   bundle record. An older or equal version is skipped. A record whose record_id exists while a
+     *   different record holds its new (namespace, key) aborts the import.
+     * A failure writes one QUARANTINED staging row and one REJECTED audit row after the rollback.
+     */
     suspend fun importBundle(
         rawJson: String,
         conflictPolicy: MemoryImportConflictPolicy = MemoryImportConflictPolicy.REJECT_ON_CONFLICT,
@@ -444,31 +432,49 @@ class MemoryStoreRepository(
         var importedCount = 0
         var skippedCount = 0
         var overwrittenCount = 0
-        var quarantinedRecordId: String? = null
-        var quarantinedPayload: String? = null
-        var quarantinedStageId: String? = null
+        var inFlight: ImportInFlight? = null
 
         try {
             val bundleVersion = db.withTransaction {
                 for (rec in parsed.records) {
-                    val stageId = "stg_" + uuidHexGenerator().take(16)
-                    val stagedJson = MemoryCanonicalizer.strictJson.encodeToString(MemoryRecord.serializer(), rec)
+                    val stageId = newStageId()
+                    val bundleJson = MemoryCanonicalizer.strictJson.encodeToString(MemoryRecord.serializer(), rec)
+                    inFlight = ImportInFlight(stageId, rec.recordId, bundleJson)
+
+                    fun abort(failure: MemoryFailure): Nothing =
+                        throw AbortImportTransactionException(failure.copy(stageId = stageId, recordId = failure.recordId ?: rec.recordId))
+
+                    fun conflict(message: String): Nothing =
+                        abort(MemoryFailure(MemoryErrorCode.ERR_IMPORT_CONFLICT, "IMPORT", message, recordId = rec.recordId))
 
                     val g1 = MemoryValidationGate.validateRecordSchemaG1(rec)
-                    if (g1 is MemoryResult.Failure) {
-                        quarantinedStageId = stageId
-                        quarantinedRecordId = rec.recordId
-                        quarantinedPayload = stagedJson
-                        throw AbortImportTransactionException(g1.failure.copy(stageId = stageId))
-                    }
+                    if (g1 is MemoryResult.Failure) abort(g1.failure)
                     val g2 = MemoryValidationGate.validateZeroPlaceholderG2(rec)
-                    if (g2 is MemoryResult.Failure) {
-                        quarantinedStageId = stageId
-                        quarantinedRecordId = rec.recordId
-                        quarantinedPayload = stagedJson
-                        throw AbortImportTransactionException(g2.failure.copy(stageId = stageId))
+                    if (g2 is MemoryResult.Failure) abort(g2.failure)
+
+                    val recomputedHash = stateHashOf(rec)
+                    if (recomputedHash != rec.provenance.stateHash) {
+                        abort(
+                            MemoryFailure(
+                                MemoryErrorCode.ERR_BUNDLE_CHECKSUM_MISMATCH,
+                                "IMPORT",
+                                "state_hash of ${rec.recordId} does not match its content",
+                                recordId = rec.recordId,
+                            ),
+                        )
+                    }
+                    if (rec.verification.status != MemoryVerificationStatus.VERIFIED) {
+                        abort(
+                            MemoryFailure(
+                                MemoryErrorCode.ERR_MISSING_VERIFICATION_EVIDENCE,
+                                "IMPORT",
+                                "Bundle record ${rec.recordId} has verification status ${rec.verification.status}",
+                                recordId = rec.recordId,
+                            ),
+                        )
                     }
 
+                    val (local, stagedJson) = sealCandidate(rec.copy(verification = localReceipt(stagingArtifactRef(stageId), nowIso)))
                     stagingDao.upsert(
                         MemoryStagingEntity(
                             stageId = stageId,
@@ -481,107 +487,82 @@ class MemoryStoreRepository(
                         ),
                     )
                     val readBack = stagingDao.getById(stageId)
-                    val expectedSha = MemoryCanonicalizer.sha256Hex(stagedJson)
                     val g4 = MemoryValidationGate.validateReadBackG4(
                         stagedBytes = readBack?.candidateJson?.toByteArray(StandardCharsets.UTF_8),
-                        expectedCandidateSha256 = expectedSha,
-                        verification = rec.verification,
+                        expectedCandidateSha256 = MemoryCanonicalizer.sha256Hex(stagedJson),
+                        verification = local.verification,
                         recordId = rec.recordId,
                     )
-                    if (g4 is MemoryResult.Failure) {
-                        quarantinedStageId = stageId
-                        quarantinedRecordId = rec.recordId
-                        quarantinedPayload = stagedJson
-                        throw AbortImportTransactionException(g4.failure.copy(stageId = stageId))
-                    }
+                    if (g4 is MemoryResult.Failure) abort(g4.failure)
 
                     val existingById = recordDao.getById(rec.recordId)?.let(::entityToRecord)
-                    val existingByNsKey = if (rec.active) {
-                        recordDao.getActiveByNamespaceKey(rec.namespace, rec.key)?.let(::entityToRecord)
+                    val occupant = if (local.active) {
+                        recordDao.getActiveByNamespaceKey(local.namespace, local.key)
+                            ?.takeIf { it.recordId != rec.recordId }
+                            ?.let(::entityToRecord)
                     } else {
                         null
                     }
-                    val existing = existingById ?: existingByNsKey
 
-                    if (existing != null) {
-                        when (conflictPolicy) {
-                            MemoryImportConflictPolicy.REJECT_ON_CONFLICT -> {
-                                quarantinedStageId = stageId
-                                quarantinedRecordId = rec.recordId
-                                quarantinedPayload = stagedJson
-                                throw AbortImportTransactionException(
-                                    MemoryFailure(
-                                        MemoryErrorCode.ERR_IMPORT_CONFLICT,
-                                        "IMPORT",
-                                        "Conflict on record_id=${rec.recordId} or (${rec.namespace}, ${rec.key})",
-                                        stageId = stageId,
-                                        recordId = rec.recordId,
-                                    ),
-                                )
+                    if (existingById == null && occupant == null) {
+                        recordDao.insert(recordToEntity(local))
+                        stagingDao.updateGateStatus(stageId, MemoryGateStatus.PASSED.name, null)
+                        appendImportAudit(local.recordId, 0, local.version, local.provenance.stateHash, actorRole, nowIso)
+                        importedCount++
+                        continue
+                    }
+
+                    when (conflictPolicy) {
+                        MemoryImportConflictPolicy.REJECT_ON_CONFLICT ->
+                            conflict("Conflict on record_id=${rec.recordId} or (${rec.namespace}, ${rec.key})")
+
+                        MemoryImportConflictPolicy.SKIP_IDENTICAL -> {
+                            if (existingById != null && occupant == null && stateHashOf(existingById) == recomputedHash) {
+                                stagingDao.updateGateStatus(stageId, MemoryGateStatus.PASSED.name, null)
+                                skippedCount++
+                            } else {
+                                conflict("Non-identical conflict on ${rec.recordId} under SKIP_IDENTICAL")
                             }
-                            MemoryImportConflictPolicy.SKIP_IDENTICAL -> {
-                                if (existing.recordId == rec.recordId && existing.provenance.stateHash == rec.provenance.stateHash) {
+                        }
+
+                        MemoryImportConflictPolicy.OVERWRITE_IF_NEWER_VERSION -> {
+                            if (existingById != null) {
+                                if (rec.version <= existingById.version) {
                                     stagingDao.updateGateStatus(stageId, MemoryGateStatus.PASSED.name, null)
                                     skippedCount++
-                                    continue
+                                } else if (occupant != null) {
+                                    conflict(
+                                        "${rec.recordId} would move onto (${rec.namespace}, ${rec.key}), " +
+                                            "which active record ${occupant.recordId} holds",
+                                    )
                                 } else {
-                                    quarantinedStageId = stageId
-                                    quarantinedRecordId = rec.recordId
-                                    quarantinedPayload = stagedJson
-                                    throw AbortImportTransactionException(
-                                        MemoryFailure(
-                                            MemoryErrorCode.ERR_IMPORT_CONFLICT,
-                                            "IMPORT",
-                                            "Non-identical conflict on ${rec.recordId} under SKIP_IDENTICAL",
-                                            stageId = stageId,
-                                            recordId = rec.recordId,
-                                        ),
-                                    )
-                                }
-                            }
-                            MemoryImportConflictPolicy.OVERWRITE_IF_NEWER_VERSION -> {
-                                if (rec.version > existing.version) {
-                                    recordDao.update(recordToEntity(rec))
+                                    val rows = updateIfVersion(recordToEntity(local), existingById.version)
+                                    if (rows != 1) conflict("${rec.recordId} changed during import")
                                     stagingDao.updateGateStatus(stageId, MemoryGateStatus.PASSED.name, null)
-                                    auditDao.append(
-                                        MemoryAuditLogEntity(
-                                            recordId = rec.recordId,
-                                            operation = MemoryStagingOperation.IMPORT.name,
-                                            fromVersion = existing.version,
-                                            toVersion = rec.version,
-                                            stateSha25612 = rec.provenance.stateHash.take(12),
-                                            actorRole = actorRole,
-                                            status = MemoryAuditStatus.VERIFIED.name,
-                                            errorCode = null,
-                                            timestamp = nowIso,
-                                        ),
-                                    )
+                                    appendImportAudit(local.recordId, existingById.version, local.version, local.provenance.stateHash, actorRole, nowIso)
                                     overwrittenCount++
-                                } else {
+                                }
+                            } else {
+                                val holder = requireNotNull(occupant)
+                                if (rec.version <= holder.version) {
                                     stagingDao.updateGateStatus(stageId, MemoryGateStatus.PASSED.name, null)
                                     skippedCount++
+                                } else {
+                                    // Replace: tombstone the record that holds the key, then insert the bundle record.
+                                    val tombstone = tombstoneOf(holder, actorRole, stagingArtifactRef(stageId), nowIso)
+                                    val rows = updateIfVersion(recordToEntity(tombstone), holder.version)
+                                    if (rows != 1) conflict("${holder.recordId} changed during import")
+                                    appendImportAudit(tombstone.recordId, holder.version, tombstone.version, tombstone.provenance.stateHash, actorRole, nowIso)
+                                    recordDao.insert(recordToEntity(local))
+                                    stagingDao.updateGateStatus(stageId, MemoryGateStatus.PASSED.name, null)
+                                    appendImportAudit(local.recordId, 0, local.version, local.provenance.stateHash, actorRole, nowIso)
+                                    overwrittenCount++
                                 }
                             }
                         }
-                    } else {
-                        recordDao.insert(recordToEntity(rec))
-                        stagingDao.updateGateStatus(stageId, MemoryGateStatus.PASSED.name, null)
-                        auditDao.append(
-                            MemoryAuditLogEntity(
-                                recordId = rec.recordId,
-                                operation = MemoryStagingOperation.IMPORT.name,
-                                fromVersion = 0,
-                                toVersion = rec.version,
-                                stateSha25612 = rec.provenance.stateHash.take(12),
-                                actorRole = actorRole,
-                                status = MemoryAuditStatus.VERIFIED.name,
-                                errorCode = null,
-                                timestamp = nowIso,
-                            ),
-                        )
-                        importedCount++
                     }
                 }
+                inFlight = null
                 recordBundleSnapshotLocked(nowIso)
             }
 
@@ -595,36 +576,27 @@ class MemoryStoreRepository(
                 ),
             )
         } catch (abort: AbortImportTransactionException) {
-            val qStageId = quarantinedStageId ?: ("stg_" + uuidHexGenerator().take(16))
-            stagingDao.upsert(
-                MemoryStagingEntity(
-                    stageId = qStageId,
-                    targetRecordId = quarantinedRecordId,
-                    operation = MemoryStagingOperation.IMPORT.name,
-                    candidateJson = quarantinedPayload ?: rawJson,
-                    gateStatus = MemoryGateStatus.QUARANTINED.name,
-                    errorCode = abort.failure.code.name,
-                    createdAt = nowIso,
-                ),
-            )
-            auditDao.append(
-                MemoryAuditLogEntity(
-                    recordId = quarantinedRecordId ?: "mem_import_batch",
-                    operation = MemoryStagingOperation.IMPORT.name,
-                    fromVersion = 0,
-                    toVersion = 0,
-                    stateSha25612 = MemoryCanonicalizer.sha256_12(quarantinedPayload ?: rawJson),
-                    actorRole = actorRole,
-                    status = MemoryAuditStatus.REJECTED.name,
-                    errorCode = abort.failure.code.name,
-                    timestamp = nowIso,
-                ),
-            )
-            return MemoryResult.Failure(abort.failure)
+            return quarantineImport(abort.failure, inFlight, rawJson, actorRole, nowIso)
+        } catch (e: SQLException) {
+            if (!isConstraintError(e)) throw e
+            val current = inFlight
+            val failure = constraintFailure(e, "IMPORT", current?.recordId).copy(stageId = current?.stageId)
+            return quarantineImport(failure, current, rawJson, actorRole, nowIso)
         }
     }
 
-    suspend fun rollbackToBundleVersion(bundleVersion: Long, actorRole: String): MemoryResult<Long> {
+    /**
+     * Restores the active set of a stored bundle snapshot. Needs user confirmation through
+     * [ConfirmationBroker], as a hard purge does. Nothing is deleted: active records that are not in
+     * the snapshot become tombstones (version + 1), and snapshot records are written back as they were
+     * stored (their versions can be lower than the versions they replace). Audit rows use operation
+     * ROLLBACK with status ROLLED_BACK.
+     */
+    suspend fun rollbackToBundleVersion(
+        bundleVersion: Long,
+        actorRole: String,
+        sessionId: String = "default",
+    ): MemoryResult<Long> {
         val target = bundleDao.getByVersion(bundleVersion)
             ?: return MemoryResult.Failure(
                 MemoryFailure(MemoryErrorCode.ERR_RECORD_NOT_FOUND, "ROLLBACK", "Bundle version not found: $bundleVersion"),
@@ -633,32 +605,63 @@ class MemoryStoreRepository(
             is MemoryResult.Failure -> return res
             is MemoryResult.Success -> res.value
         }
+        val outcome = broker.confirmWithOutcome(
+            tool = "memory_rollback",
+            summary = "Roll back memory to bundle version $bundleVersion (${parsed.records.size} records); " +
+                "active records not in it become tombstones",
+            sessionId = sessionId,
+        )
+        if (!outcome.allowed) {
+            return MemoryResult.Failure(
+                MemoryFailure(
+                    MemoryErrorCode.ERR_CONFIRMATION_REQUIRED,
+                    "ROLLBACK",
+                    "User confirmation required for rollback (${outcome.status})",
+                ),
+            )
+        }
 
         val nowIso = formatUtc(clock())
-        val newBundleVersion = db.withTransaction {
-            recordDao.deleteAll()
-            for (rec in parsed.records) {
-                recordDao.insert(recordToEntity(rec))
-                auditDao.append(
-                    MemoryAuditLogEntity(
-                        recordId = rec.recordId,
-                        operation = MemoryStagingOperation.IMPORT.name,
-                        fromVersion = 0,
-                        toVersion = rec.version,
-                        stateSha25612 = rec.provenance.stateHash.take(12),
-                        actorRole = actorRole,
-                        status = MemoryAuditStatus.ROLLED_BACK.name,
-                        errorCode = null,
-                        timestamp = nowIso,
-                    ),
-                )
+        val artifactRef = "sqlite://lattice-edge.db/memory_bundle_versions/$bundleVersion"
+        return try {
+            val newBundleVersion = db.withTransaction {
+                val snapshotIds = parsed.records.map { it.recordId }.toSet()
+                // Phase 1: no row stays active, so phase 2 cannot trip the (namespace, key) trigger.
+                for (entity in recordDao.listActive()) {
+                    val current = entityToRecord(entity)
+                    if (current.recordId in snapshotIds) {
+                        recordDao.deactivate(current.recordId)
+                    } else {
+                        val tombstone = tombstoneOf(current, actorRole, artifactRef, nowIso)
+                        if (updateIfVersion(recordToEntity(tombstone), current.version) != 1) {
+                            throw CommitAbortException(versionConflictFailure("ROLLBACK", current.recordId, current.version, null))
+                        }
+                        appendRollbackAudit(tombstone.recordId, current.version, tombstone.version, tombstone.provenance.stateHash, actorRole, nowIso)
+                    }
+                }
+                // Phase 2: write the snapshot rows back.
+                for (rec in parsed.records) {
+                    val existing = recordDao.getById(rec.recordId)
+                    if (existing == null) {
+                        recordDao.insert(recordToEntity(rec))
+                    } else if (recordDao.update(recordToEntity(rec)) != 1) {
+                        throw CommitAbortException(versionConflictFailure("ROLLBACK", rec.recordId, existing.version, null))
+                    }
+                    appendRollbackAudit(rec.recordId, existing?.version ?: 0, rec.version, rec.provenance.stateHash, actorRole, nowIso)
+                }
+                recordBundleSnapshotLocked(nowIso)
             }
-            recordBundleSnapshotLocked(nowIso)
+            MemoryResult.Success(newBundleVersion)
+        } catch (e: CommitAbortException) {
+            MemoryResult.Failure(e.failure)
+        } catch (e: SQLException) {
+            if (!isConstraintError(e)) throw e
+            MemoryResult.Failure(constraintFailure(e, "ROLLBACK", null))
         }
-        return MemoryResult.Success(newBundleVersion)
     }
 
-    private suspend fun runFiveStageGateAndCommit(
+    /** G1 to G4 on a staged candidate, then the commit (insert, or version-checked update) in one transaction. */
+    private suspend fun runGatesAndCommit(
         candidateWithoutDigest: MemoryRecord,
         stageId: String,
         operation: MemoryStagingOperation,
@@ -666,17 +669,7 @@ class MemoryStoreRepository(
         isNewRecord: Boolean,
         nowIso: String,
     ): MemoryResult<MemoryRecord> {
-        val preJson = MemoryCanonicalizer.strictJson.encodeToString(
-            MemoryRecord.serializer(),
-            candidateWithoutDigest.copy(
-                verification = candidateWithoutDigest.verification.copy(sha256 = "0".repeat(64)),
-            ),
-        )
-        val candidateDigest = MemoryCanonicalizer.sha256Hex(preJson)
-        val candidate = candidateWithoutDigest.copy(
-            verification = candidateWithoutDigest.verification.copy(sha256 = candidateDigest),
-        )
-        val stagedJson = MemoryCanonicalizer.strictJson.encodeToString(MemoryRecord.serializer(), candidate)
+        val (candidate, stagedJson) = sealCandidate(candidateWithoutDigest)
 
         stagingDao.upsert(
             MemoryStagingEntity(
@@ -713,39 +706,64 @@ class MemoryStoreRepository(
 
         val readBack = stagingDao.getById(stageId)
         val readBackBytes = readBack?.candidateJson?.toByteArray(StandardCharsets.UTF_8)
-        val expectedStagedSha = MemoryCanonicalizer.sha256Hex(stagedJson)
         val g4 = MemoryValidationGate.validateReadBackG4(
             stagedBytes = readBackBytes,
-            expectedCandidateSha256 = expectedStagedSha,
-            verification = candidate.verification.copy(sha256 = expectedStagedSha),
+            expectedCandidateSha256 = MemoryCanonicalizer.sha256Hex(stagedJson),
+            verification = candidate.verification,
             recordId = candidate.recordId,
         )
         if (g4 is MemoryResult.Failure) {
             return quarantineAndReject(stageId, candidate, operation, fromVersion, g4.failure, nowIso)
         }
 
-        db.withTransaction {
-            val entity = recordToEntity(candidate)
-            if (isNewRecord) {
-                recordDao.insert(entity)
-            } else {
-                recordDao.update(entity)
+        val commitFailure: MemoryFailure? = try {
+            db.withTransaction {
+                val entity = recordToEntity(candidate)
+                if (isNewRecord) {
+                    if (recordDao.getById(candidate.recordId) != null) {
+                        throw CommitAbortException(duplicateIdFailure(operation.name, candidate.recordId))
+                    }
+                    if (candidate.active && recordDao.getActiveByNamespaceKey(candidate.namespace, candidate.key) != null) {
+                        throw CommitAbortException(duplicateKeyFailure(operation.name, candidate.namespace, candidate.key, candidate.recordId))
+                    }
+                    recordDao.insert(entity)
+                } else if (updateIfVersion(entity, fromVersion) != 1) {
+                    val now = recordDao.getById(candidate.recordId)
+                    throw CommitAbortException(
+                        if (now == null) {
+                            notFoundFailure(operation.name, candidate.recordId)
+                        } else {
+                            versionConflictFailure(operation.name, candidate.recordId, fromVersion, now.version)
+                        },
+                    )
+                }
+                stagingDao.updateGateStatus(stageId, MemoryGateStatus.PASSED.name, null)
+                auditDao.append(
+                    MemoryAuditLogEntity(
+                        recordId = candidate.recordId,
+                        operation = operation.name,
+                        fromVersion = fromVersion,
+                        toVersion = candidate.version,
+                        stateSha25612 = candidate.provenance.stateHash.take(12),
+                        actorRole = candidate.provenance.actorRole,
+                        status = MemoryAuditStatus.VERIFIED.name,
+                        errorCode = null,
+                        timestamp = nowIso,
+                    ),
+                )
+                recordBundleSnapshotLocked(nowIso)
             }
-            stagingDao.updateGateStatus(stageId, MemoryGateStatus.PASSED.name, null)
-            auditDao.append(
-                MemoryAuditLogEntity(
-                    recordId = candidate.recordId,
-                    operation = operation.name,
-                    fromVersion = fromVersion,
-                    toVersion = candidate.version,
-                    stateSha25612 = candidate.provenance.stateHash.take(12),
-                    actorRole = candidate.provenance.actorRole,
-                    status = MemoryAuditStatus.VERIFIED.name,
-                    errorCode = null,
-                    timestamp = nowIso,
-                ),
-            )
-            recordBundleSnapshotLocked(nowIso)
+            null
+        } catch (e: CommitAbortException) {
+            e.failure
+        } catch (e: SQLException) {
+            if (!isConstraintError(e)) throw e
+            constraintFailure(e, operation.name, candidate.recordId)
+        }
+        if (commitFailure != null) {
+            // A lost race is not a failed state transition: keep it out of the G3 fingerprint so the
+            // caller can re-read and retry the same value.
+            return quarantineAndReject(stageId, candidate, operation, fromVersion, commitFailure, nowIso, recordFingerprint = false)
         }
         lastFailedFingerprintByRecord.remove(candidate.recordId)
         return MemoryResult.Success(candidate)
@@ -758,13 +776,15 @@ class MemoryStoreRepository(
         fromVersion: Int,
         failure: MemoryFailure,
         nowIso: String,
+        recordFingerprint: Boolean = true,
     ): MemoryResult<MemoryRecord> {
-        val fp = MemoryValidationGate.computeAttemptFingerprint(
-            candidate.recordId,
-            candidate.value,
-            candidate.verification.status,
-        )
-        lastFailedFingerprintByRecord[candidate.recordId] = fp
+        if (recordFingerprint) {
+            lastFailedFingerprintByRecord[candidate.recordId] = MemoryValidationGate.computeAttemptFingerprint(
+                candidate.recordId,
+                candidate.value,
+                candidate.verification.status,
+            )
+        }
         stagingDao.updateGateStatus(stageId, MemoryGateStatus.QUARANTINED.name, failure.code.name)
         auditDao.append(
             MemoryAuditLogEntity(
@@ -774,6 +794,43 @@ class MemoryStoreRepository(
                 toVersion = candidate.version,
                 stateSha25612 = candidate.provenance.stateHash.take(12),
                 actorRole = candidate.provenance.actorRole,
+                status = MemoryAuditStatus.REJECTED.name,
+                errorCode = failure.code.name,
+                timestamp = nowIso,
+            ),
+        )
+        return MemoryResult.Failure(failure.copy(stageId = stageId))
+    }
+
+    /** Runs after the import transaction rolled back: one QUARANTINED staging row and one REJECTED audit row. */
+    private suspend fun quarantineImport(
+        failure: MemoryFailure,
+        inFlight: ImportInFlight?,
+        rawJson: String,
+        actorRole: String,
+        nowIso: String,
+    ): MemoryResult<MemoryImportReport> {
+        val stageId = inFlight?.stageId ?: newStageId()
+        val payload = inFlight?.payload ?: rawJson
+        stagingDao.upsert(
+            MemoryStagingEntity(
+                stageId = stageId,
+                targetRecordId = inFlight?.recordId,
+                operation = MemoryStagingOperation.IMPORT.name,
+                candidateJson = payload,
+                gateStatus = MemoryGateStatus.QUARANTINED.name,
+                errorCode = failure.code.name,
+                createdAt = nowIso,
+            ),
+        )
+        auditDao.append(
+            MemoryAuditLogEntity(
+                recordId = inFlight?.recordId ?: "mem_import_batch",
+                operation = MemoryStagingOperation.IMPORT.name,
+                fromVersion = 0,
+                toVersion = 0,
+                stateSha25612 = MemoryCanonicalizer.sha256_12(payload),
+                actorRole = actorRole,
                 status = MemoryAuditStatus.REJECTED.name,
                 errorCode = failure.code.name,
                 timestamp = nowIso,
@@ -796,6 +853,177 @@ class MemoryStoreRepository(
                 createdAt = nowIso,
             ),
         )
+    }
+
+    private suspend fun updateIfVersion(entity: MemoryRecordEntity, expectedVersion: Int): Int =
+        recordDao.updateIfVersion(
+            recordId = entity.recordId,
+            expectedVersion = expectedVersion,
+            namespace = entity.namespace,
+            key = entity.key,
+            valueJson = entity.valueJson,
+            newVersion = entity.version,
+            active = entity.active,
+            tagsJson = entity.tagsJson,
+            ttlSeconds = entity.ttlSeconds,
+            provenanceJson = entity.provenanceJson,
+            verificationJson = entity.verificationJson,
+            updatedAt = entity.updatedAt,
+        )
+
+    private suspend fun appendImportAudit(
+        recordId: String,
+        fromVersion: Int,
+        toVersion: Int,
+        stateHash: String,
+        actorRole: String,
+        nowIso: String,
+    ) {
+        auditDao.append(
+            MemoryAuditLogEntity(
+                recordId = recordId,
+                operation = MemoryStagingOperation.IMPORT.name,
+                fromVersion = fromVersion,
+                toVersion = toVersion,
+                stateSha25612 = stateHash.take(12),
+                actorRole = actorRole,
+                status = MemoryAuditStatus.VERIFIED.name,
+                errorCode = null,
+                timestamp = nowIso,
+            ),
+        )
+    }
+
+    private suspend fun appendRollbackAudit(
+        recordId: String,
+        fromVersion: Int,
+        toVersion: Int,
+        stateHash: String,
+        actorRole: String,
+        nowIso: String,
+    ) {
+        auditDao.append(
+            MemoryAuditLogEntity(
+                recordId = recordId,
+                operation = MemoryStagingOperation.ROLLBACK.name,
+                fromVersion = fromVersion,
+                toVersion = toVersion,
+                stateSha25612 = stateHash.take(12),
+                actorRole = actorRole,
+                status = MemoryAuditStatus.ROLLED_BACK.name,
+                errorCode = null,
+                timestamp = nowIso,
+            ),
+        )
+    }
+
+    /** [current] as a tombstone: version + 1, inactive, recomputed state hash and a sealed local receipt. */
+    private fun tombstoneOf(current: MemoryRecord, actorRole: String, artifactRef: String, nowIso: String): MemoryRecord {
+        val nextVersion = current.version + 1
+        val stateHash = MemoryCanonicalizer.computeRecordStateHash(
+            namespace = current.namespace,
+            key = current.key,
+            canonicalValue = current.value,
+            version = nextVersion,
+            active = false,
+            tags = current.tags,
+            ttlSeconds = current.ttlSeconds,
+        )
+        val unsealed = current.copy(
+            version = nextVersion,
+            active = false,
+            provenance = current.provenance.copy(actorRole = actorRole, stateHash = stateHash),
+            verification = localReceipt(artifactRef, nowIso),
+            updatedAt = nowIso,
+        )
+        return sealCandidate(unsealed).first
+    }
+
+    /**
+     * Sets verification.sha256 to the SHA-256 of the record encoded with an all-zero sha256, and
+     * returns the sealed record with its encoded JSON (what gets staged and read back by G4).
+     */
+    private fun sealCandidate(candidate: MemoryRecord): Pair<MemoryRecord, String> {
+        val preJson = MemoryCanonicalizer.strictJson.encodeToString(
+            MemoryRecord.serializer(),
+            candidate.copy(verification = candidate.verification.copy(sha256 = ZERO_SHA256)),
+        )
+        val sealed = candidate.copy(
+            verification = candidate.verification.copy(sha256 = MemoryCanonicalizer.sha256Hex(preJson)),
+        )
+        return sealed to MemoryCanonicalizer.strictJson.encodeToString(MemoryRecord.serializer(), sealed)
+    }
+
+    private fun localReceipt(artifactRef: String, nowIso: String) = MemoryVerificationReceipt(
+        status = MemoryVerificationStatus.VERIFIED,
+        artifactRef = artifactRef,
+        sha256 = "",
+        verifiedAt = nowIso,
+    )
+
+    private fun stagingArtifactRef(stageId: String) = "sqlite://lattice-edge.db/memory_staging_buffer/$stageId"
+
+    private fun newStageId() = "stg_" + uuidHexGenerator().take(16)
+
+    private fun stateHashOf(r: MemoryRecord): String = MemoryCanonicalizer.computeRecordStateHash(
+        namespace = r.namespace,
+        key = r.key,
+        canonicalValue = r.value,
+        version = r.version,
+        active = r.active,
+        tags = r.tags,
+        ttlSeconds = r.ttlSeconds,
+    )
+
+    private fun notFoundFailure(stage: String, recordId: String) =
+        MemoryFailure(MemoryErrorCode.ERR_RECORD_NOT_FOUND, stage, "Record not found: $recordId", recordId = recordId)
+
+    private fun inactiveFailure(stage: String, recordId: String) =
+        MemoryFailure(MemoryErrorCode.ERR_RECORD_NOT_FOUND, stage, "Record is a tombstone: $recordId", recordId = recordId)
+
+    private fun versionConflictFailure(stage: String, recordId: String, expected: Int, current: Int?) =
+        MemoryFailure(
+            MemoryErrorCode.ERR_VERSION_CONFLICT,
+            stage,
+            "Version conflict for $recordId: expected $expected, current ${current ?: "changed"}",
+            recordId = recordId,
+        )
+
+    private fun duplicateIdFailure(stage: String, recordId: String) =
+        MemoryFailure(MemoryErrorCode.ERR_DUPLICATE_RECORD_ID, stage, "Duplicate record_id: $recordId", recordId = recordId)
+
+    private fun duplicateKeyFailure(stage: String, namespace: String, key: String, recordId: String) =
+        MemoryFailure(
+            MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY,
+            stage,
+            "Active record already exists for ($namespace, $key)",
+            recordId = recordId,
+        )
+
+    /**
+     * SQLite constraint errors (SQLiteConstraintException, or a wrapper whose message names the
+     * SQLITE_CONSTRAINT result code). Other SQL errors are not ours to map and are rethrown.
+     */
+    private fun isConstraintError(e: SQLException): Boolean =
+        e is SQLiteConstraintException ||
+            e.message?.contains("constraint", ignoreCase = true) == true ||
+            e.message?.contains(MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY.name) == true
+
+    /** The (namespace, key) triggers raise ERR_DUPLICATE_RECORD_KEY; anything else here is the record_id primary key. */
+    private fun constraintFailure(e: SQLException, stage: String, recordId: String?): MemoryFailure {
+        val isKey = e.message?.contains(MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY.name) == true
+        return MemoryFailure(
+            code = if (isKey) MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY else MemoryErrorCode.ERR_DUPLICATE_RECORD_ID,
+            stage = stage,
+            message = if (isKey) "Another active record holds this (namespace, key)" else "record_id already exists",
+            recordId = recordId,
+        )
+    }
+
+    private fun parseInstantOrNull(value: String): Instant? = try {
+        OffsetDateTime.parse(value).toInstant()
+    } catch (_: DateTimeParseException) {
+        null
     }
 
     private fun recordToEntity(r: MemoryRecord): MemoryRecordEntity = MemoryRecordEntity(
@@ -836,4 +1064,11 @@ class MemoryStoreRepository(
 
     private fun formatUtc(instant: Instant): String =
         DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(instant.atOffset(ZoneOffset.UTC))
+
+    private companion object {
+        val ZERO_SHA256: String = "0".repeat(64)
+
+        /** Ids per DELETE, well under SQLite's bound-parameter limit. */
+        const val PURGE_CHUNK = 500
+    }
 }

@@ -141,10 +141,88 @@ object MemoryCanonicalizer {
     private val BUNDLE_ID_PATTERN = Regex("^bnd_[a-f0-9]{16}$")
     private val SEMVER_PATTERN = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)$")
 
+    /** Largest bundle accepted by [parseAndVerifyBundle], in UTF-8 bytes (4 MiB). */
+    const val MAX_BUNDLE_BYTES = 4 * 1024 * 1024
+
+    /**
+     * Deepest array and object nesting accepted in a bundle's text: bundle object, records array and
+     * record object (3), plus the deepest allowed record value ([MemoryValidationGate.MAX_VALUE_DEPTH]).
+     */
+    const val MAX_BUNDLE_NESTING_DEPTH = MemoryValidationGate.MAX_VALUE_DEPTH + 3
+
+    /** UTF-8 byte length of [text], counted without allocating the encoded bytes. */
+    fun utf8Length(text: String): Long {
+        var bytes = 0L
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                c.code < 0x80 -> bytes += 1
+                c.code < 0x800 -> bytes += 2
+                Character.isHighSurrogate(c) && i + 1 < text.length && Character.isLowSurrogate(text[i + 1]) -> {
+                    bytes += 4
+                    i++
+                }
+                else -> bytes += 3
+            }
+            i++
+        }
+        return bytes
+    }
+
+    /**
+     * True when the JSON text nests arrays or objects deeper than [limit]. A linear scan that skips
+     * string contents, run before parsing so no recursive walk ever sees a too-deep document.
+     */
+    fun jsonTextNestingExceeds(text: String, limit: Int): Boolean {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (c in text) {
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    c == '\\' -> escaped = true
+                    c == '"' -> inString = false
+                }
+                continue
+            }
+            when (c) {
+                '"' -> inString = true
+                '[', '{' -> {
+                    depth++
+                    if (depth > limit) return true
+                }
+                ']', '}' -> if (depth > 0) depth--
+            }
+        }
+        return false
+    }
+
+    /**
+     * Parses and checks an export bundle: size and nesting limits, SemVer major 1, G1 on every raw
+     * record object (before serializer defaults could fill a missing field), bundle_id format,
+     * record_count and bundle_sha256. It does not check each record's state_hash or verification
+     * receipt; the repository's import re-runs the record gates and recomputes the state hash.
+     */
     fun parseAndVerifyBundle(rawJson: String): MemoryResult<MemoryExportBundle> {
+        if (rawJson.length > MAX_BUNDLE_BYTES || utf8Length(rawJson) > MAX_BUNDLE_BYTES) {
+            return MemoryResult.Failure(
+                MemoryFailure(MemoryErrorCode.ERR_SCHEMA_INVALID, "IMPORT_PARSE", "Bundle exceeds the $MAX_BUNDLE_BYTES-byte limit"),
+            )
+        }
         if (rawJson.startsWith("\uFEFF")) {
             return MemoryResult.Failure(
                 MemoryFailure(MemoryErrorCode.ERR_ZERO_PLACEHOLDER_VIOLATION, "IMPORT_PARSE", "UTF-8 BOM is forbidden in bundle"),
+            )
+        }
+        if (jsonTextNestingExceeds(rawJson, MAX_BUNDLE_NESTING_DEPTH)) {
+            return MemoryResult.Failure(
+                MemoryFailure(
+                    MemoryErrorCode.ERR_SCHEMA_INVALID,
+                    "IMPORT_PARSE",
+                    "Bundle nesting depth exceeds $MAX_BUNDLE_NESTING_DEPTH (record values may nest at most ${MemoryValidationGate.MAX_VALUE_DEPTH} levels)",
+                ),
             )
         }
         val cleanJson = rawJson.replace("\r\n", "\n")
@@ -171,6 +249,19 @@ object MemoryCanonicalizer {
             return MemoryResult.Failure(
                 MemoryFailure(MemoryErrorCode.ERR_UNSUPPORTED_SCHEMA_VERSION, "IMPORT_PARSE", "Unsupported major schema_version: $schemaVersion"),
             )
+        }
+
+        val rawRecords = root["records"] as? JsonArray ?: return MemoryResult.Failure(
+            MemoryFailure(MemoryErrorCode.ERR_SCHEMA_INVALID, "IMPORT_PARSE", "Bundle 'records' must be an array"),
+        )
+        rawRecords.forEachIndexed { index, el ->
+            val recObj = el as? JsonObject ?: return MemoryResult.Failure(
+                MemoryFailure(MemoryErrorCode.ERR_SCHEMA_INVALID, "IMPORT_PARSE", "records[$index] must be an object"),
+            )
+            val g1 = MemoryValidationGate.validateJsonObjectG1(recObj)
+            if (g1 is MemoryResult.Failure) {
+                return MemoryResult.Failure(g1.failure.copy(stage = "IMPORT_PARSE", message = "records[$index]: ${g1.failure.message}"))
+            }
         }
 
         val bundle = try {

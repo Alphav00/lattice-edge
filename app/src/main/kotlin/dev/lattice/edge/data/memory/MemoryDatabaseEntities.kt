@@ -126,14 +126,46 @@ interface MemoryRecordDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: MemoryRecordEntity)
 
+    /** Replaces the row with the same record_id; returns the number of rows changed (0 or 1). */
     @Update
-    suspend fun update(entity: MemoryRecordEntity)
+    suspend fun update(entity: MemoryRecordEntity): Int
 
-    @Query("DELETE FROM memory_records")
-    suspend fun deleteAll()
+    /**
+     * Optimistic-concurrency write: replaces every mutable column only while the stored version is
+     * still [expectedVersion]. Returns the number of rows changed; 0 means the record is gone or
+     * another writer committed first. The repository calls it inside its commit transaction.
+     */
+    @Query(
+        "UPDATE memory_records SET namespace = :namespace, `key` = :key, value_json = :valueJson, " +
+            "version = :newVersion, active = :active, tags_json = :tagsJson, ttl_seconds = :ttlSeconds, " +
+            "provenance_json = :provenanceJson, verification_json = :verificationJson, updated_at = :updatedAt " +
+            "WHERE record_id = :recordId AND version = :expectedVersion",
+    )
+    suspend fun updateIfVersion(
+        recordId: String,
+        expectedVersion: Int,
+        namespace: String,
+        key: String,
+        valueJson: String,
+        newVersion: Int,
+        active: Boolean,
+        tagsJson: String,
+        ttlSeconds: Int?,
+        provenanceJson: String,
+        verificationJson: String,
+        updatedAt: String,
+    ): Int
 
-    @Query("DELETE FROM memory_records WHERE active = 0 AND updated_at < :cutoffIso")
-    suspend fun purgeTombstonesBefore(cutoffIso: String): Int
+    /** Clears the active flag only (used inside a rollback before the snapshot rows are rewritten). */
+    @Query("UPDATE memory_records SET active = 0 WHERE record_id = :recordId")
+    suspend fun deactivate(recordId: String): Int
+
+    @Query("SELECT * FROM memory_records WHERE active = 0 ORDER BY record_id ASC")
+    suspend fun listTombstones(): List<MemoryRecordEntity>
+
+    /** Deletes the listed rows if they are still tombstones. Callers pass at most 500 ids per call. */
+    @Query("DELETE FROM memory_records WHERE active = 0 AND record_id IN (:recordIds)")
+    suspend fun deleteTombstonesByIds(recordIds: List<String>): Int
 }
 
 @Dao
@@ -254,6 +286,9 @@ const val TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE = "trg_memory_ns_key_active_update
 
 /**
  * Creates both (namespace, key, active) uniqueness triggers on memory_records if they are missing.
+ *
+ * Because of IF NOT EXISTS, a later change to the trigger SQL never reaches an upgraded device on
+ * its own: the migration that changes it must DROP TRIGGER first and then call this function.
  * Called from MIGRATION_3_4 (upgrades) and from AppDatabase.CALLBACK on create and on every open
  * (fresh installs, where Room builds the tables from the entities and runs no migration). Room's
  * schema validation does not cover triggers, so this function is their only source.
