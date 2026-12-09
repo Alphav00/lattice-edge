@@ -25,7 +25,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -48,6 +50,8 @@ class ImeController(
         cloudRules = { db.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) } },
         // Read from the store on every run, so turning it off takes effect on the next run.
         cloudEverywhere = { cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false) },
+        // The app's Private setting, read on every run: when on, nothing the keyboard sends reaches the cloud.
+        privateMode = { graph.settings.snapshot().privateMode },
     )
     /** What Cycle reruns. Written only from a Ready outcome, so a refused attempt never changes it. */
     private var lastRun: RefineRun? = null
@@ -76,6 +80,16 @@ class ImeController(
 
     init { scope.launch { reloadNeverAi() } }
 
+    /** Private turning on mid-run stops a run that went out non-private, as a rule or flag change does. */
+    init {
+        scope.launch {
+            graph.settings.flow.map { it.privateMode }.distinctUntilChanged().collect { private ->
+                refreshPrivateMode()
+                if (private) stopCloudRunIfClosed()
+            }
+        }
+    }
+
     /** Call after any never_ai_packages change. Re-runs Gate 0 for the current field. */
     suspend fun reloadNeverAi() {
         neverAi = db.neverAi().toSet(); neverAiLoaded = true
@@ -93,6 +107,7 @@ class ImeController(
         cancelRun(); writer.invalidate(); state.clearFieldData()
         info = editorInfo
         recomputeCloudOpen()
+        scope.launch { refreshPrivateMode() }
         val a = editorInfo?.initialSelStart ?: -1
         val b = editorInfo?.initialSelEnd ?: -1
         selStart = minOf(a, b); selEnd = maxOf(a, b) // a selection can be reported backwards
@@ -137,11 +152,12 @@ class ImeController(
         cancelRun()
         lateinit var nextJob: Job
         nextJob = scope.launch(start = CoroutineStart.LAZY) {
+            refreshPrivateMode()
             when (val outcome = session.prepare(req)) {
                 is RefineOutcome.Refused -> {
                     state.message = outcome.reason
                     if (outcome.reason == RefineSession.CLOUD_OFF_REFUSAL || outcome.reason == RefineSession.SAVED_NO_CLOUD_REFUSAL) {
-                        graph.debugLog.add("ime_run", detail = "refused; " + ImeRouterPolicy.logWords(false, state.engine))
+                        graph.debugLog.add("ime_run", detail = "refused; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
                     }
                     // The switch is one tap away in the Buffer tab's cloud section.
                     if (outcome.reason == RefineSession.CLOUD_OFF_REFUSAL) show(DrawerView.BUFFER)
@@ -196,13 +212,14 @@ class ImeController(
         lateinit var next: Job
         next = scope.launch(start = CoroutineStart.LAZY) {
             // The engine and model are the ones selected now; the run only supplies prompt, action and saved flag.
+            refreshPrivateMode()
             val sens = if (classify(info)) Sensitivity.SENSITIVE else Sensitivity.NORMAL
             when (val r = session.rerun(run, src.text, state.engine, effectiveModel(), sens)) {
                 is Rerun.Refused -> {
                     // A moved-on field is dropped silently; the run is not for the user's current field.
                     if (r.reason == RefineSession.HOST_CHANGED) return@launch
                     state.message = r.reason
-                    graph.debugLog.add("ime_run", detail = "refused; " + ImeRouterPolicy.logWords(false, state.engine))
+                    graph.debugLog.add("ime_run", detail = "refused; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
                     if (r.reason == RefineSession.CLOUD_OFF_REFUSAL) show(DrawerView.BUFFER)
                 }
                 is Rerun.Go -> {
@@ -226,7 +243,7 @@ class ImeController(
         graph.debugLog.add(
             "ime_run",
             detail = (state.source?.let { "source chars=${it.text.length}" + (state.sourceFieldChars?.let { f -> " of $f" } ?: "") } ?: "no source range") +
-                "; " + ImeRouterPolicy.logWords(!prepared.private, state.engine),
+                "; " + ImeRouterPolicy.logWords(!prepared.private, state.engine, state.privateMode),
         )
         engines.owuiModel = (prepared.choice as? ModelChoice.Remote)?.modelId
         // Routed to Open WebUI: show the cloud glyph now, before the router or any engine runs (spec 4.3).
@@ -354,7 +371,13 @@ class ImeController(
     /** HUD state: is any cloud permission open for the current host app (flag, or an enabled rule)? */
     private fun recomputeCloudOpen() {
         val pkg = info?.packageName
-        state.cloudOpen = pkg != null && ImeRouterPolicy.cloudOpenFor(rulesCache, pkg, cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false))
+        state.cloudOpen = pkg != null && ImeRouterPolicy.cloudOpenFor(rulesCache, pkg, cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false), state.privateMode)
+    }
+
+    /** Reads the app's Private setting into the keyboard state (chip, Debug words) and updates the HUD. */
+    private suspend fun refreshPrivateMode() {
+        state.privateMode = graph.settings.snapshot().privateMode
+        recomputeCloudOpen()
     }
 
     /** Cancels a running keyboard run that went out as non-private once its permission is gone. */
@@ -404,7 +427,9 @@ class ImeController(
             // No contact with the server unless cloud is open for this host app (flag, or an enabled rule).
             val pkg = info?.packageName
             val rules = db.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) }
-            if (pkg == null || !ImeRouterPolicy.cloudOpenFor(rules, pkg, cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false))) {
+            val isPrivate = graph.settings.snapshot().privateMode
+            state.privateMode = isPrivate
+            if (pkg == null || !ImeRouterPolicy.cloudOpenFor(rules, pkg, cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false), isPrivate)) {
                 state.modelsNote = "Cloud is off for this app: using the app's default model."
                 return@launch
             }

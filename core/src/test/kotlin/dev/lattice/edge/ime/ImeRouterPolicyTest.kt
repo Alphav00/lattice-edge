@@ -172,6 +172,27 @@ class ImeRouterPolicyTest {
         assertTrue(ImeRouterPolicy.cloudOpenFor(emptyList(), "com.other", true))
     }
 
+    @Test fun private_mode_beats_allow_everywhere_and_a_matching_rule() {
+        val polish = ImeAction.Refine(RefineAction.POLISH)
+        val rules = listOf(CloudRule("com.app", "POLISH", true), CloudRule("*", SAVED_RULE_ACTION, true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(emptyList(), "com.app", polish, allowEverywhere = true, privateMode = true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", polish, privateMode = true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Saved("a"), savedAllowsCloud = true, allowEverywhere = true, privateMode = true))
+        assertTrue(ImeRouterPolicy.cloudAllowed(rules, "com.app", polish, privateMode = false))
+    }
+
+    @Test fun cloud_open_for_is_false_when_private() {
+        val rules = listOf(CloudRule("com.app", "POLISH", true))
+        assertFalse(ImeRouterPolicy.cloudOpenFor(rules, "com.app", false, privateMode = true))
+        assertFalse(ImeRouterPolicy.cloudOpenFor(emptyList(), "com.other", true, privateMode = true))
+        assertTrue(ImeRouterPolicy.cloudOpenFor(rules, "com.app", false, privateMode = false))
+    }
+
+    @Test fun log_words_say_private_only_when_it_applied() {
+        assertEquals("cloud=denied; choice=owui; private=on", ImeRouterPolicy.logWords(false, KeyboardEngine.OWUI, privateMode = true))
+        assertEquals("cloud=denied; choice=owui", ImeRouterPolicy.logWords(false, KeyboardEngine.OWUI))
+    }
+
     @Test fun log_words_carry_no_text_or_app() {
         assertEquals("cloud=denied; choice=device", ImeRouterPolicy.logWords(false, KeyboardEngine.DEVICE))
         assertEquals("cloud=allowed; choice=owui", ImeRouterPolicy.logWords(true, KeyboardEngine.OWUI))
