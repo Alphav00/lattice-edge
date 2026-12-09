@@ -13,7 +13,11 @@ data class MemoryContextPolicy(
     val namespaces: List<String> = MemoryContext.DEFAULT_NAMESPACES,
     /** The whole block, header included, stays within this many characters. */
     val maxChars: Int = MemoryContext.LOCAL_MAX_CHARS,
-    /** False for a block that leaves the phone: records tagged [MemoryContext.TAG_LOCAL_ONLY] are left out. */
+    /**
+     * False for a block that leaves the phone: records tagged [MemoryContext.TAG_LOCAL_ONLY] are left out.
+     * Only those records are dropped: a local-only value that another record quotes is not masked
+     * (the Open WebUI block from [MemoryContext.blocks] masks it).
+     */
     val includeLocalOnly: Boolean = true,
 ) {
     init {
@@ -52,8 +56,9 @@ data class MemoryContextBlocks(
     val local: MemoryContextBlock,
     /**
      * The same selection without `local-only` records, for Open WebUI. Each record's key and value and
-     * each lexicon meaning are masked ([redact]) before they are cut and counted against the cap, so a
-     * record that quotes a local-only value does not carry it there. The header is never masked.
+     * each lexicon meaning are masked ([redact]) before they are cut and counted against the cap, and the
+     * joined "key: value" once more, so a record that quotes a local-only value does not carry it there.
+     * The header is never masked.
      */
     val cloud: MemoryContextBlock,
     /**
@@ -118,6 +123,10 @@ object MemoryContext {
     /** At most this many emoji in the "Chi reacted" line. */
     const val LAST_REACTION_MAX = 8
 
+    /**
+     * One block for [policy]. With [MemoryContextPolicy.includeLocalOnly] false, local-only records are left
+     * out but other records are not masked; use [blocks] for the Open WebUI block.
+     */
     fun select(records: List<MemoryRecord>, now: Instant, policy: MemoryContextPolicy = MemoryContextPolicy()): MemoryContextBlock =
         render(pick(records, now, policy.namespaces).filter { policy.includeLocalOnly || !isLocalOnly(it) }, policy.maxChars)
 
@@ -134,21 +143,27 @@ object MemoryContext {
         )
 
     /** [text] with every [values] entry (any case) replaced by [REDACTED]; longest first. */
-    internal fun redact(text: String, values: Set<String>): String {
-        if (values.isEmpty()) return text
+    internal fun redact(text: String, values: Set<String>): String =
+        if (values.isEmpty()) text else redactInOrder(text, values.sortedByDescending { it.length })
+
+    /** [redact] with [values] already sorted longest first. */
+    private fun redactInOrder(text: String, values: List<String>): String {
         var out = text
-        for (v in values.sortedByDescending { it.length }) {
+        for (v in values) {
             if (out.contains(v, ignoreCase = true)) out = out.replace(v, REDACTED, ignoreCase = true)
         }
         return out
     }
 
-    /** [mask] applies to each key and value before it is cut, so the cap holds for the masked text. */
+    /**
+     * [mask] applies to each key and value before it is cut, and again to the joined "key: value" (a
+     * masked value can span the join), so the cap holds for the masked text. The header is not masked.
+     */
     private fun render(picked: List<MemoryRecord>, maxChars: Int, mask: (String) -> String = { it }): MemoryContextBlock {
         val sb = StringBuilder(HEADER)
         var used = 0
         for (r in picked) {
-            val line = "\n- ${keyText(r, mask)}: ${valueText(r, mask)}"
+            val line = "\n- " + mask("${keyText(r, mask)}: ${valueText(r, mask)}")
             if (sb.length + line.length > maxChars) break
             sb.append(line)
             used++
@@ -194,7 +209,8 @@ object MemoryContext {
             } + localOnlyMeanings
             ).filter { it.length >= REDACT_MIN_CHARS }.toSet()
         // Another record can quote a local-only value: the cloud block masks it as the Router masks the history.
-        val mask: (String) -> String = { redact(it, localOnlyValues) }
+        val redactOrder = localOnlyValues.sortedByDescending { it.length }
+        val mask: (String) -> String = { redactInOrder(it, redactOrder) }
         val lexCloud = if (withLexicon) lexiconRender(records, now, includeLocalOnly = false, useCounts = counts, mask = mask) else LexiconText.NONE
         return MemoryContextBlocks(
             nano = renderWith(picked, NANO_MAX_CHARS, lexLocal, last),

@@ -184,6 +184,19 @@ class MemoryContextTest {
         assertEquals("a ${MemoryContext.REDACTED} b", blocks.redact("a $long b"))
     }
 
+    @Test fun local_only_value_spanning_the_key_value_join_is_masked_in_the_cloud_block() {
+        val records = listOf(
+            rec("lock", JsonPrimitive("gate: 4471"), tags = listOf("local-only")),
+            rec("gate", JsonPrimitive("4471")),
+        )
+        val blocks = MemoryContext.blocks(records, now)
+        assertTrue("- gate: 4471" in blocks.local.text)
+        assertFalse("gate: 4471" in blocks.cloud.text)
+        assertEquals(listOf(MemoryContext.HEADER, "- ${MemoryContext.REDACTED}"), blocks.cloud.text.lines())
+        assertEquals(1, blocks.cloud.used)
+        assertEquals(0, blocks.cloud.omitted)
+    }
+
     @Test fun keys_are_flattened_and_capped() {
         val b = MemoryContext.select(
             listOf(
