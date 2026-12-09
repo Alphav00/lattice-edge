@@ -1,6 +1,7 @@
 package dev.lattice.edge.engine
 
 import android.os.SystemClock
+import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -99,6 +101,10 @@ class GemmaEngine(
     /** Absolute path of the file [engine] was loaded from; a different active file forces a reload. */
     private var loadedPath: String? = null
     @Volatile private var fallbackReason: String? = null
+    /** The chat conversation kept between turns (#142); guarded by [convLock]. */
+    private var live: Live? = null
+    private var reuseCount = 0
+    private var rebuildCount = 0
 
     /**
      * True while the loaded engine runs on the internal CPU safety fallback (GPU or NPU failed to
@@ -109,6 +115,11 @@ class GemmaEngine(
 
     private val _state = MutableStateFlow("Not loaded")
     val state: StateFlow<String> = _state.asStateFlow()
+
+    /** The window the Router fits history to (#143). */
+    override val contextTokens: Int get() = MAX_NUM_TOKENS
+
+    override val replyTokens: Int? get() = optionsProvider().clamped().maxTokens
 
     override suspend fun available(): Boolean = isValidModelFile(activeModelFile())
 
@@ -151,6 +162,8 @@ class GemmaEngine(
 
     /** Closes the loaded engine, if any. Callers hold [convLock] and [lock]. */
     private fun closeEngine() {
+        // Never close the Engine under a live conversation.
+        closeLive()
         engine?.let { runCatching { it.close() } }
         engine = null
         engineBackend = null
@@ -269,63 +282,73 @@ class GemmaEngine(
         GemmaBackend.NPU -> Backend.NPU(nativeLibraryDir = runtime.nativeLibraryDir)
     }
 
-    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = channelFlow {
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = stream(history, tools, TurnContext())
+
+    /**
+     * Streams one reply. With a [TurnContext.conversationId] the conversation is kept after a clean
+     * finish and the next turn of that chat sends only its new USER message when
+     * [ConversationReuse.decide] allows it (#142); otherwise a new conversation is built from the whole
+     * history, as before. Any other turn (keyboard, another chat, changed settings) closes the kept one
+     * first: one conversation per native Engine.
+     */
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = channelFlow {
         val lastUserIdx = history.indexOfLast { it.role == Role.USER }
         if (lastUserIdx < 0) { send(ChatEvent.Error("Gemma: no user message")); return@channelFlow }
-        val prior = history.subList(0, lastUserIdx).mapNotNull {
-            when (it.role) {
-                Role.USER -> Message.user(it.content)
-                Role.ASSISTANT -> Message.model(it.content)
-                else -> null
-            }
-        }
         val binding = ToolBinding.forGemma(tools)
-        // LiteRT-LM runs tool calls itself (automatic tool calling) and does not stream them back,
-        // so the dispatch reports each call and its result as ChatEvent.ToolCall / ToolResult.
         // The tool thread checks the stream job, so no tool starts after Stop.
         val streamJob = coroutineContext.job
-        val dispatch = ToolDispatch(binding, toolRunner, onEvent = { send(it) }, idPrefix = "gemma", isActive = { streamJob.isActive })
         // Mutual exclusion with GGUF before any load, outside this engine's locks (see [Runtime.beforeLoad]).
         runtime.beforeLoad()
         // One conversation per native Engine, held through the cleanup below (see [convLock]). A user
-        // cancel while waiting here exits before any conversation exists, so nothing is cancelled twice.
+        // cancel while waiting here exits before any conversation is touched, so nothing is cancelled twice.
         convLock.withLock {
             val (eng, loadedOn) = lock.withLock { ensureEngine() to engineBackend }
             val options = optionsProvider().clamped()
+            val window = ContextBudget.windowFor(MAX_NUM_TOKENS, options.maxTokens)
             val sysText = systemText(history, binding.bound)
-            val toolProviders = GemmaToolSet.providers(binding, dispatch)
-            // NPU-compiled models use their built-in sampler (#146); GPU and CPU take the chat's settings.
-            val sampler = if (GemmaNpu.samplerAllowed(loadedOn)) samplerConfigFor(options) else null
-            val thinking = options.thinking?.let { ThinkingConfig(enableThinking = it) }
-            // A blank identity line with no SYSTEM text, memory or tools means no system instruction, so
-            // the argument is left out (it has a default) instead of sending an empty Contents.
-            val config = if (sysText.isEmpty()) {
-                ConversationConfig(
-                    initialMessages = prior,
-                    tools = toolProviders,
-                    samplerConfig = sampler,
-                    maxOutputToken = options.maxTokens,
-                    thinkingConfig = thinking,
-                )
-            } else {
-                ConversationConfig(
-                    systemInstruction = Contents.of(sysText),
-                    initialMessages = prior,
-                    tools = toolProviders,
-                    samplerConfig = sampler,
-                    maxOutputToken = options.maxTokens,
-                    thinkingConfig = thinking,
-                )
+            val key = turn.conversationId?.let {
+                ConversationReuse.Key(it, loadedPath.orEmpty(), loadedOn?.name ?: "CPU", sysText, binding.bound.map { t -> t.name }, options.toString())
             }
-            val conversation = eng.createConversation(config)
+            val kept = live
+            val decision = ConversationReuse.decide(
+                liveKey = kept?.key,
+                liveSeen = kept?.seen.orEmpty(),
+                liveTokens = kept?.tokens ?: 0,
+                key = key,
+                history = history,
+                trimmed = turn.trimmed,
+                // NPU rebuilds every turn until a device check shows reuse is safe there.
+                backendAllowsReuse = loadedOn != GemmaBackend.NPU,
+                inputBudget = window.inputBudget,
+            )
+            val conv: Live
+            if (decision is ConversationReuse.Decision.Continue && kept != null) {
+                conv = kept
+                reuseCount++
+            } else {
+                closeLive()
+                rebuildCount++
+                conv = openConversation(eng, history, lastUserIdx, sysText, binding, options, window, loadedOn, key)
+            }
+            Log.d(TAG, "conversation ${if (conv === kept) "reused" else "rebuilt"} (reused $reuseCount, rebuilt $rebuildCount)")
+            // Tool calls in this turn report to this stream (the conversation's tools outlive it).
+            conv.relay.onEvent = { ev ->
+                if (ev is ChatEvent.ToolResult) conv.tokens += ContextBudget.estimate(ContextBudget.capToolResult(ev.output))
+                send(ev)
+            }
+            conv.relay.active = { streamJob.isActive }
+            val userText = history[lastUserIdx].content
+            val reply = StringBuilder()
             var finished = false
             try {
-                conversation.sendMessageAsync(history[lastUserIdx].content)
+                conv.send(userText)
                     .stallGuard(FIRST_TEXT_TIMEOUT_MS, IDLE_TIMEOUT_MS, TOTAL_TIMEOUT_MS, SystemClock::elapsedRealtime)
-                    .collect { msg ->
+                    .collect { events ->
                         currentCoroutineContext().ensureActive()
-                        val text = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
-                        for (event in LocalStream.events(text, msg.channels)) send(event)
+                        for (event in events) {
+                            if (event is ChatEvent.Token) reply.append(event.text)
+                            send(event)
+                        }
                     }
                 finished = true
             } catch (t: StreamStalledException) {
@@ -333,11 +356,22 @@ class GemmaEngine(
                 send(ChatEvent.Error(stallMessage(t), t))
                 return@channelFlow
             } finally {
+                conv.relay.active = { false }
+                conv.relay.onEvent = {}
                 withContext(NonCancellable + Dispatchers.IO) {
-                    // The Flow form of sendMessageAsync ends with awaitClose {}, which does not stop native
-                    // decoding. Stop it before close() on timeout, cancel or error (#33).
-                    if (!finished) runCatching { conversation.cancelProcess() }
-                    runCatching { conversation.close() }
+                    if (finished && key != null && reply.isNotBlank()) {
+                        // Kept for the chat's next turn: what it has seen is the stored history plus this reply.
+                        conv.seen = conv.seen + ConversationReuse.fingerprint(history[lastUserIdx]) +
+                            ConversationReuse.fingerprint(ChatMsg(Role.ASSISTANT, reply.toString()))
+                        conv.tokens += ContextBudget.estimate(history[lastUserIdx]) + ContextBudget.estimate(ChatMsg(Role.ASSISTANT, reply.toString()))
+                        live = conv
+                    } else {
+                        // The Flow form of sendMessageAsync ends with awaitClose {}, which does not stop native
+                        // decoding. Stop it before close() on timeout, cancel or error (#33).
+                        if (!finished) runCatching { conv.cancel() }
+                        runCatching { conv.close() }
+                        if (live === conv) live = null
+                    }
                 }
             }
         }
@@ -346,6 +380,93 @@ class GemmaEngine(
         if (e is CancellationException) throw e
         emit(ChatEvent.Error("Gemma: ${friendlyError(e, requestedBackend ?: runCatching { runtime.backend() }.getOrNull())}", e))
     }.flowOn(Dispatchers.Default)
+
+    /** A new conversation from the whole (already fitted) history; the caller holds [convLock] and closed the kept one. */
+    private fun openConversation(
+        eng: Engine,
+        history: List<ChatMsg>,
+        lastUserIdx: Int,
+        sysText: String,
+        binding: ToolBinding,
+        options: GenerationOptions,
+        window: ContextBudget.Window,
+        loadedOn: GemmaBackend?,
+        key: ConversationReuse.Key?,
+    ): Live {
+        val priorTurns = ConversationReuse.turns(history.subList(0, lastUserIdx))
+        val prior = priorTurns.map { if (it.role == Role.USER) Message.user(it.content) else Message.model(it.content) }
+        // LiteRT-LM runs tool calls itself (automatic tool calling) and does not stream them back,
+        // so the dispatch reports each call and its result as ChatEvent.ToolCall / ToolResult, through
+        // the relay to whichever stream is using the conversation at the time.
+        val relay = ToolRelay()
+        val dispatch = ToolDispatch(binding, toolRunner, onEvent = { relay.onEvent(it) }, idPrefix = "gemma", isActive = { relay.active() })
+        val toolProviders = GemmaToolSet.providers(binding, dispatch)
+        // NPU-compiled models use their built-in sampler (#146); GPU and CPU take the chat's settings.
+        val sampler = if (GemmaNpu.samplerAllowed(loadedOn)) samplerConfigFor(options) else null
+        val thinking = options.thinking?.let { ThinkingConfig(enableThinking = it) }
+        // A set Max tokens is held to the reply reserve the Router fitted the history for (at most half the window).
+        val maxOut = options.maxTokens?.let { window.reserveOutput }
+        // A blank identity line with no SYSTEM text, memory or tools means no system instruction, so
+        // the argument is left out (it has a default) instead of sending an empty Contents.
+        val config = if (sysText.isEmpty()) {
+            ConversationConfig(
+                initialMessages = prior,
+                tools = toolProviders,
+                samplerConfig = sampler,
+                maxOutputToken = maxOut,
+                thinkingConfig = thinking,
+            )
+        } else {
+            ConversationConfig(
+                systemInstruction = Contents.of(sysText),
+                initialMessages = prior,
+                tools = toolProviders,
+                samplerConfig = sampler,
+                maxOutputToken = maxOut,
+                thinkingConfig = thinking,
+            )
+        }
+        val conversation = eng.createConversation(config)
+        return Live(
+            key = key,
+            relay = relay,
+            send = { text ->
+                conversation.sendMessageAsync(text).map { msg ->
+                    val t = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
+                    LocalStream.events(t, msg.channels)
+                }
+            },
+            cancel = { conversation.cancelProcess() },
+            close = { conversation.close() },
+        ).also {
+            it.seen = priorTurns.map(ConversationReuse::fingerprint)
+            it.tokens = ContextBudget.estimate(sysText) + ContextBudget.MESSAGE_OVERHEAD + ContextBudget.estimate(priorTurns)
+        }
+    }
+
+    /** Closes the kept conversation, if any. Callers hold [convLock]. */
+    private fun closeLive() {
+        live?.let { runCatching { it.close() } }
+        live = null
+    }
+
+    /** Where a kept conversation's tool calls report; swapped for each turn's stream. */
+    private class ToolRelay {
+        @Volatile var onEvent: suspend (ChatEvent) -> Unit = {}
+        @Volatile var active: () -> Boolean = { false }
+    }
+
+    /** One LiteRT-LM conversation and what it has seen; guarded by [convLock]. */
+    private class Live(
+        val key: ConversationReuse.Key?,
+        val relay: ToolRelay,
+        val send: (String) -> Flow<List<ChatEvent>>,
+        val cancel: () -> Unit,
+        val close: () -> Unit,
+    ) {
+        var seen: List<Long> = emptyList()
+        var tokens: Int = 0
+    }
 
     /**
      * A SYSTEM message replaces the identity line; the tool rule stays whenever tools are offered.
@@ -376,12 +497,13 @@ class GemmaEngine(
         const val GEMMA_TEMPERATURE = 1.0
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
         const val MIN_MODEL_BYTES = 1_000_000L
+        private const val TAG = "GemmaEngine"
         /** A reply may run as long as it keeps producing text (#68, #83); these only catch a stall. */
         const val FIRST_TEXT_TIMEOUT_MS = 90_000L
         /** Longer than the 60 s a tool call may wait for the user's Allow, when the stream is silent. */
         const val IDLE_TIMEOUT_MS = 75_000L
         const val TOTAL_TIMEOUT_MS = 300_000L
-        /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.0). */
+        /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.1). */
         const val MAX_NUM_TOKENS = 4096
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
 

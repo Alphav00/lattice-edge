@@ -40,6 +40,7 @@ class ReplyTracker {
         when (ev) {
             is RouterEvent.Started -> Unit
             is RouterEvent.FellBack -> text = ""
+            is RouterEvent.ContextTrimmed -> Unit
             is RouterEvent.Event -> when (val e = ev.event) {
                 is ChatEvent.Token -> text += e.text
                 is ChatEvent.Error -> error = e.message

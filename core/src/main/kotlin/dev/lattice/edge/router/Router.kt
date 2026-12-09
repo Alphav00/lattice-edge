@@ -1,6 +1,7 @@
 package dev.lattice.edge.router
 
 import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -72,6 +73,8 @@ data class RouteRequest(
      * block for each engine it streams to (see [MemoryContextBlocks.forEngine]), fallbacks included.
      */
     val memory: MemoryContextBlocks? = null,
+    /** The chat this turn belongs to, so an engine may keep its conversation (#142); null never reuses. */
+    val conversationId: String? = null,
 )
 
 data class RouteDecision(
@@ -85,6 +88,8 @@ sealed interface RouterEvent {
     data class Started(val engine: EngineId, val decision: RouteDecision) : RouterEvent
     data class FellBack(val from: EngineId, val to: EngineId, val reason: String) : RouterEvent
     data class Event(val engine: EngineId?, val event: ChatEvent) : RouterEvent
+    /** [engine]'s context window could not take the whole history: [turns] messages were left out or cut (#143). */
+    data class ContextTrimmed(val engine: EngineId, val turns: Int) : RouterEvent
 }
 
 /**
@@ -120,8 +125,7 @@ class Router(
         val tokens = estimateTokens(req.history)
         // The memory block counts only toward the Nano-or-Gemma choice, never toward localTokenLimit:
         // memory alone must not send a chat to Open WebUI. That choice is whether Nano can take the
-        // turn, so it counts the block Nano would get. TODO(#143): ContextBudget.fit should keep the
-        // memory block whole and trim history first, so Gemma's window is not squeezed near the limit.
+        // turn, so it counts the block Nano would get. Each engine's window is fitted later, in [fitFor].
         val memoryTokens = req.memory?.let { it.nano.text.length / 4 } ?: 0
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
@@ -209,6 +213,9 @@ class Router(
                     req.toolsEnabled && tools.isNotEmpty() -> tools
                     else -> emptyList()
                 }
+                val fit = fitFor(engine, historyFor(id, req))
+                if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
+                val turn = dev.lattice.edge.engine.TurnContext(req.conversationId, fit.trimmed)
                 var failure: String? = null
                 // The wait only matters when there is somewhere to fall back to.
                 val watch = req.fallback.enabled && id != d.order.last()
@@ -219,7 +226,7 @@ class Router(
                 val ch = Channel<ChatEvent>(Channel.UNLIMITED)
                 val producer = streams.launch {
                     try {
-                        engine.stream(historyFor(id, req), engineTools)
+                        engine.stream(fit.history, engineTools, turn)
                             .let { if (req.ephemeral) it.flowOn(dev.lattice.edge.engine.OwuiEphemeral) else it }
                             .collect { ch.trySend(it) }
                         ch.close()
@@ -307,6 +314,16 @@ class Router(
         val block = mem.forEngine(id).takeIf { !it.isEmpty } ?: return history
         val at = history.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) history.size else it }
         return history.take(at) + ChatMsg(Role.SYSTEM, block.text, memory = true) + history.drop(at)
+    }
+
+    /**
+     * [history] fitted to [engine]'s context window (#143), after the memory block was added, so the
+     * block and the SYSTEM messages stay whole and old turns go first. Engines without a window
+     * (Open WebUI, Nano with its own character budget) get it unchanged.
+     */
+    private fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
+        val window = engine.contextTokens ?: return ContextBudget.Fit(history, 0, 0, 0, 0)
+        return ContextBudget.fit(history, ContextBudget.windowFor(window, engine.replyTokens))
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"

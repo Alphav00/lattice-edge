@@ -72,6 +72,7 @@ class ToolDispatch(
             "Tool $name was not offered for this request. It was NOT run."
         }
         onEvent(ChatEvent.ToolResult(id, name, result))
-        return result
+        // The model gets at most ContextBudget.TOOL_RESULT_MAX_CHARS of it, so one result cannot fill the window (#143).
+        return dev.lattice.edge.engine.ContextBudget.capToolResult(result)
     }
 }

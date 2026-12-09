@@ -198,6 +198,11 @@ class GgufEngine(
 
     override val id: EngineId = EngineId.GGUF
 
+    /** n_ctx of the native context (lattice_gguf.cpp kContextTokens); the Router fits history to it (#143). */
+    override val contextTokens: Int get() = CONTEXT_TOKENS
+
+    override val replyTokens: Int? get() = optionsProvider().clamped().maxTokens ?: LlamaCppJniBackend.MAX_NEW_TOKENS
+
     val defaultModelFile: File = File(filesDir, "models/model.gguf")
 
     private val lock = Mutex()
@@ -345,6 +350,8 @@ class GgufEngine(
     companion object {
         const val NATIVE_UNAVAILABLE_MSG = "GGUF native runtime (liblattice_gguf.so) is not available on this device"
         const val MIN_MODEL_BYTES = 1_000_000L
+        /** Must match kContextTokens in lattice_gguf.cpp. */
+        const val CONTEXT_TOKENS = 4096
         /** ASCII "GGUF": 0x47 0x47 0x55 0x46 */
         val GGUF_MAGIC = byteArrayOf(0x47, 0x47, 0x55, 0x46)
         private const val HEADER_BYTES = 24

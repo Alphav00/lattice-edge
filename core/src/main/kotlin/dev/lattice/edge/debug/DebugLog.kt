@@ -113,6 +113,7 @@ class TurnRecorder(
                 log.add("fallback", ev.from.name, elapsed(), "to ${ev.to.name}: ${ev.reason.take(maxErrorChars)}")
                 start(ev.to.name)
             }
+            is RouterEvent.ContextTrimmed -> log.add("trimmed", ev.engine.name, detail = "${ev.turns} messages left out or cut")
             is RouterEvent.Event -> when (val e = ev.event) {
                 is ChatEvent.Token -> if (!sawToken) {
                     sawToken = true
