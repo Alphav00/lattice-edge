@@ -17,8 +17,9 @@
     8  Keyboard           IME registered/enabled; with -SwitchIme, opens it on a field (K1);
                           companion overlay's screen guard registered, overlay grant read
     9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
-    10 Manual cases       model smoke, K1-K23, companion overlay V1-V3, chat context C1-C2,
-                          memory MS1-MS4, reactions R1-R5, screens U1-U3, voice T1-T2, NPU N1;
+    10 Manual cases       model smoke, K1-K24, companion overlay V1-V4, chat context C1-C2,
+                          models M3, Val V4, memory MS1-MS4, reactions R1-R5, screens U1-U5,
+                          voice T1-T5, Open WebUI O1, NPU N1, keyboard K21-K24;
                           asked with -Interactive
   Writes report.md, results.json, logcat, screenshots and the backup to one run folder.
   Exit code: 0 when no stage FAILED, 1 otherwise, 2 when stopped at a gate.
@@ -632,27 +633,36 @@ $ManualCases = @(
   @('V1', 'Companion overlay off by default', 'Fresh install or after update: no floating bubble until Status > Val everywhere is on and Display over other apps is allowed.'),
   @('V2', 'Companion ask', 'Val everywhere on: tap the bubble, ask a short question (Gemma, GGUF or Open WebUI; Nano refuses from the overlay). Pass: answer in the panel, Copy works, Back closes the panel.'),
   @('V3', 'Companion hides on password', 'Lattice screen guard on in Accessibility. Focus a password field. Pass: bubble and panel hide, and come back after leaving the field.'),
-  # Merged after build 460 (the last full phone run), up to main 08d9ed8.
+  # Merged after build 460 (the last full phone run), up to main 74dee78.
   @('K21', 'Private mode covers the keyboard (#191)', 'Private on (Settings > Consent & data), Open WebUI chosen on the keyboard, a cloud rule for the app. Run Polish. Pass: chip reads Private, the run is on-device, no Open WebUI request; Debug ime_run shows private=on.'),
   @('K22', 'Macro key icons (#192)', 'Open the macro keys. Pass: each of the 12 keys shows a small icon before its label, same order and height; icons follow on/off state in dark and light.'),
-  @('K23', 'Library prompt on Open WebUI (#167)', 'Open WebUI chosen, Allow cloud everywhere on (or a saved-prompt rule for the app). Run a Library prompt. Pass: the reply comes from Open WebUI, not Gemma.'),
-  @('C1', 'Long chat is trimmed, not refused (#143)', 'Airplane mode, Gemma, a chat longer than the 4096-token window. Send one more turn. Pass: a reply arrives; the route reason shows trimmed: N; no crash.'),
+  @('K23', 'Library prompt on Open WebUI (#167)', 'Open WebUI chosen, Allow cloud everywhere on (or a LIBRARY PROMPTS rule for the app). Run a Library prompt. Pass: the reply comes from Open WebUI, not Gemma.'),
+  @('C1', 'Long chat is trimmed, not refused (#143)', 'Airplane mode, Gemma, a chat longer than the 4096-token window. Send one more turn. Pass: a reply arrives, no crash, and Status > Debug log has a trimmed row: N messages left out or cut.'),
   @('C2', 'Gemma conversation reuse (#142)', 'Same chat, GPU: send turn 2 and turn 6. Pass: logcat tag GemmaEngine says reused on the follow-up turns; stop a reply mid-way, send again: it says rebuilt and answers normally. Switching chats also rebuilds.'),
   @('MS1', 'Memory Store screens (#178)', 'Settings > Memory: add a record, edit it, delete it, Undo, delete again, restore it from Deleted, make a backup. Pass: each step shows the result and survives a restart.'),
   @('MS2', 'Purge needs a slide (#190)', 'Memory > Deleted > Purge. Pass: one tap on the red rail does nothing; a full slide purges; Cancel leaves the record.'),
   @('MS3', 'Memories reach chat (#186)', 'Add user/name = a test name. Ask "what is my name?" offline. Pass: the reply uses it and the route chip reads memory: N. Tag it local-only, ask with Open WebUI: the reply does not know it.'),
   @('MS4', 'Identity line setting (#189)', 'Settings: change the identity line, ask Gemma who it is talking to. Pass: the on-device reply follows the new line; Open WebUI keeps its server prompt.'),
   @('R1', 'React to a reply (#196)', 'Chat: tap React on an assistant reply, pick thumbs-up. Restart the app. Pass: the chip is still under the reply; tapping the chip removes it.'),
-  @('R2', 'First-use meaning sheet (#196)', 'React with an emoji not in Memory > Reactions. Pass: the reaction is saved at once and a sheet asks its meaning (three suggestions, free text, effect, Skip). Skip three times on three reactions: no fourth ask.'),
+  @('R2', 'First-use meaning sheet (#196)', 'React with an emoji not in Memory > Reactions. Pass: the reaction is saved at once and a sheet asks its meaning (three suggestions, free text, effect, Skip). Skip it, then react with the same emoji on two more replies and skip each time: after the third skip it is not asked again.'),
   @('R3', 'Lexicon screen (#196)', 'Memory > Reactions: edit a meaning, turn Keep on this phone on for one entry, delete another. Pass: changes stay after restart; a deleted default does not come back.'),
   @('R4', 'Retry effect (#196)', 'React with the retry emoji on the newest reply. Pass: the question is sent again and a new reply appears below; the old reply stays. On an older reply, or while a reply streams, Retry is disabled with a reason.'),
-  @('R5', 'Reactions reach the model (#196)', 'Settings: Tell the model about reactions = lexicon + last reaction. React thumbs-down, send a new turn. Pass: the route chip memory count includes the lexicon; Debug shows counts only, no emoji meaning.'),
-  @('U1', 'Status overview (#187)', 'Status tab. Pass: four tiles (Engines, Voice, Network, Last route) with real values; tapping a tile scrolls to its section; Refresh and Copy log sit above the gesture bar.'),
+  @('R5', 'Reactions reach the model (#196)', 'Settings: Tell the model about reactions = Lexicon + last (the default). React thumbs-down, send a new turn. Pass: the route chip memory count includes the lexicon; Debug shows counts only, no emoji meaning.'),
+  @('U1', 'Status overview (#187)', 'Status tab. Pass: four tiles (Engines, Voice backend, Network, Last route) with real values; tapping a tile scrolls to its section; Refresh and Copy log sit above the gesture bar.'),
   @('U2', 'Settings sections (#188)', 'Settings. Pass: sections 1 Consent & data, 2 Models & voice, 3 Limits, then Appearance & device; the Private toggle matches the Chat pill.'),
-  @('U3', 'Hub tab and Aero theme (#193)', 'Open the Hub tab in dark, light and Aero 2000. Pass: route, engine and fallback read correctly after a chat turn; the glimmer and rings scroll without visible stutter.'),
+  @('U3', 'Hub tab and Aero theme (#193)', 'Open the Hub tab with the theme on Dark, Light and Aero. Pass: route, engine and fallback read correctly after a chat turn; the glimmer and rings scroll without visible stutter.'),
   @('T1', 'TTS engine picker (#127)', 'Settings > Voice: switch the system TTS engine, read a reply aloud. Pass: the new engine speaks.'),
   @('T2', 'Chatterbox start and fallback (#129)', 'Chatterbox reachable: read a long reply aloud. Pass: speech starts within a few seconds; Status Last reply shows chatterbox. Server off: falls back to the system voice and Debug logs tts_fallback.'),
-  @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash. If NPU init fails, the failure is remembered: the next load does not try NPU again until the model file or the Android build changes.')
+  @('V4', 'Val quick-macro chips (#117)', 'Val panel: tap the Compress chip, ask a short question. Pass: the answer follows the macro; tap the chip again to clear it. A typed ask with no chip is never blocked by the gate.'),
+  @('M3', 'Any .litertlm model (#118)', 'Settings: import a second .litertlm file and pick it. Pass: Status tile LITERT-LM shows its file name and Ready; Last route reads LITERT-LM (file); a non-gemma file gets no tools.'),
+  @('T3', 'Speak in Chat and Val (#120)', 'Tap Speak on a Chat reply and in Val''s panel. Pass: it reads aloud; typing, a new turn or closing the panel stops it; nothing plays during a call.'),
+  @('T4', 'Chatterbox settings and Status (#122)', 'Settings > Voice: Chatterbox, Save & Initialize, Test connection. Pass: the result reads Online, Offline or Access denied; Status Voice backend panel shows Endpoint, CF Service Token, API Key and Health. Private mode never uses Chatterbox.'),
+  @('T5', 'Bad Chatterbox values do not crash (#137, #163)', 'Settings > Voice: set the URL to https://voice example.com (a space in the host), open Status and Settings. Then paste an API key with a hidden character. Pass: both screens show Not configured; no crash.'),
+  @('O1', 'Home server down message (#138)', 'Open WebUI chosen, home server or tunnel down: Test connection and send a chat. Pass: the error names an HTTP status (for example Open WebUI HTTP 502), not Access rejected.'),
+  @('K24', 'Current Sentence on an unpunctuated last sentence (#165)', 'Type "thanks, see you at 3" with no full stop, cursor inside it, run Tone with Current Sentence scope. Pass: the sentence is taken; no Can''t read the full sentence message.'),
+  @('U4', 'Link that no app opens (#180)', 'In a Chat reply, open a link no app can handle. Pass: a short message says No app can open this link.'),
+  @('U5', 'Tactile Instrument theme (#169, #179, #185)', 'Walk Chat, Status, Settings, Memory and the keyboard in Dark and Light. Pass: colours, shapes and type follow the theme; touch targets are at least 48dp; nothing unreadable.'),
+  @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash; Status notes sampling settings not applied. If NPU init fails, the next load shows NPU skipped: it failed before on this model and system build, and goes to GPU; choosing NPU again in Settings clears that and retries.')
 )
 
 function Stage10-Manual {

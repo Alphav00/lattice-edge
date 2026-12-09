@@ -108,19 +108,24 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 
 ### Manual cases for changes after build 460
 
-Build 460 (main 914f1dc) was the last full phone run. These cases cover what merged since, up to main 08d9ed8. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
+Build 460 (main 914f1dc) was the last full phone run. These cases cover the phone-visible changes merged since, up to main 74dee78. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
 
 | Ids | Area | Pull requests |
 |---|---|---|
-| K21 to K23 | Private mode on the keyboard, macro key icons, Library prompt on Open WebUI | #191, #192, #167 |
+| K21 to K24 | Private mode on the keyboard, macro key icons, Library prompt on Open WebUI, Current Sentence on an unpunctuated last sentence | #191, #192, #167, #165 |
+| V4 | Quick-macro chips in Val's panel | #117 |
+| M3 | Any `.litertlm` model in the LiteRT-LM engine | #118 |
 | C1, C2 | Long chats trimmed to the 4096-token window; Gemma conversation reused across turns | #194 (#143, #142) |
 | MS1 to MS4 | Memory Store screens, slide-to-purge, memories in chat, identity line | #178, #190, #186, #189 |
 | R1 to R5 | Reactions on replies, first-use meaning sheet, lexicon screen, Retry, reaction lines sent to the model | #196 |
-| U1 to U3 | Status overview, Settings sections, Hub tab and Aero 2000 theme | #187, #188, #193 |
-| T1, T2 | System TTS engine picker; Chatterbox short first piece and fallback | #184 (#127), #129 |
+| U1 to U5 | Status overview, Settings sections, Hub tab and Aero theme, link-open message, Tactile Instrument theme | #187, #188, #193, #180, #169 #179 #185 |
+| T1 to T5 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values | #184 (#127), #129, #120, #122, #137 #163 |
+| O1 | Home server down reported as an HTTP status, not an Access rejection | #138 |
 | N1 | Gemma on NPU at temperature 0.3; NPU failure remembered | #184 (#146) |
 
-Builds that include #196 (main 08d9ed8 and later) move the chat database to version 5 (`message_reactions`). Stage 5 still checks that every database from the backup is there after the install; the stage 2 backup is the way back to an older build.
+#164 (fallback when an engine throws a `java.lang.Error`) and #65 (ZP-01 word boundaries) have no phone case: their unit tests cover them and a phone cannot trigger them on demand.
+
+The first install of a build that includes #196 (main 08d9ed8 or later) on a phone that last ran build 460 migrates the chat database from version 3 through 4 (Memory Store, #140) to 5 (`message_reactions`). Stage 5 still checks that every database from the backup is there after the install; the stage 2 backup is the way back to an older build.
 
 ## What it never does
 
