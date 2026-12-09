@@ -328,6 +328,7 @@ class AvatarModelTest {
         assertEquals(AvatarFeedbackLedger.REWARD_PIN_SKILL, pinned?.reward)
 
         assertEquals(4, ledger.events.size)
+        assertTrue(ledger.events.isNotEmpty())
         ledger.events.forEach { ev ->
             val summary = ev.logSummary()
             assertFalse(summary.contains(rawPrompt))
