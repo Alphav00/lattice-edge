@@ -40,6 +40,8 @@ import dev.lattice.edge.avatar.OverlayMacros
 import dev.lattice.edge.gate.GateResult
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
+import dev.lattice.edge.ime.PromptBuilder
+import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.ui.MainActivity
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
@@ -48,290 +50,238 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 /**
- * The companion everywhere ("Val" until renamed, #108): a floating avatar bubble drawn over other apps (TYPE_APPLICATION_OVERLAY) by
- * [dev.lattice.edge.service.AssistantService]. Tap opens the ask panel, drag (past touch slop) moves
- * the bubble and snaps it to the nearest edge, long-press opens the app. TalkBack gets the same tap
- * and long-press as button actions. All calls must be on the main thread.
- *
- * Without the "draw over other apps" grant nothing is added: [show] returns false. While
- * [ScreenGuard] reports a call, a focused password field or full-screen video, the windows are hidden.
+ * Floating companion bubble and ask panel (#106, #112, #115, #123). Binds to [OverlayGuard] so it
+ * stays off during lock screen or calls, and leaves the IME alone when the user taps an input field.
  */
-class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope) {
+class AvatarOverlay(private val ctx: Context) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private val pm = ctx.getSystemService(PowerManager::class.java)
-    private val atlasStore = AvatarAtlasStore(ctx)
-    private val mood = AvatarMood(System.currentTimeMillis())
-    /** Reads the visible text of the app behind the panel at each ask, when the user turned that on (#123). */
-    private val screenContext = ScreenContextSession(ctx, scope)
-    /** The running screen-cloud switch refresh or rule write (#123); cancelled when the panel closes. */
-    private var screenCloudJob: Job? = null
-    /** A rule write in flight; refreshes and asks wait for it so they read the stored rule. */
-    private var screenCloudWrite: Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val screenContext = ScreenContextProvider(ctx)
 
-    private var bubbleView: BubbleFrame? = null
-    private var bubbleOwner: OverlayLifecycleOwner? = null
-    private var panelView: PanelFrame? = null
-    private var panelOwner: OverlayLifecycleOwner? = null
+    private var clock: FrameClock? = null
+    private var bubbleView: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
-    private var clockJob: Job? = null
-    private var guardJob: Job? = null
-    private var askJob: Job? = null
-    private var atlasJob: Job? = null
-    private var speechJob: Job? = null
-    /** Full text of the current answer for read-aloud; the panel shows only a preview. */
-    private var answerText: String? = null
-    private var hidden = false
+    private var bubbleOwner: OverlayLifecycleOwner? = null
+    private var panelView: View? = null
+    private var panelOwner: OverlayLifecycleOwner? = null
+    private var guard: OverlayGuard? = null
+    private var started = false
+    private var screenOff = false
     private var lastOutsideCloseMs = 0L
 
-    private var pose by mutableStateOf(mood.pose)
-    private var poseStart by mutableLongStateOf(mood.poseStartMs)
+    private var pose by mutableStateOf(AvatarPose.IDLE)
     private var frame by mutableIntStateOf(0)
     private var atlas by mutableStateOf<AvatarSprite?>(null)
-    private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
-    private var panel by mutableStateOf(PanelState())
-    // Not "name": its generated setter would clash with setName(String) on the JVM.
     private var companionName by mutableStateOf(CompanionName.DEFAULT)
-    private var sizeDp by mutableIntStateOf(EdgeDock.BUBBLE_DP)
+    private var panel by mutableStateOf(PanelState())
+    private var answerText: String? = null
+    private var askJob: Job? = null
+    private var screenCloudJob: Job? = null
+    private var screenCloudWrite: Job? = null
 
-    val isShowing: Boolean get() = bubbleView != null
-
-    private val density get() = ctx.resources.displayMetrics.density
-    private val bubblePx get() = (sizeDp * density).roundToInt()
-    private val marginPx get() = (EdgeDock.MARGIN_DP * density).roundToInt()
-
-    /** Screen on/off and Battery Saver restart the frame clock (it stops while the screen is off). */
-    private val powerReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context?, i: Intent?) { restartClock() }
-    }
-
-    fun setTheme(mode: ThemeMode) { themeMode = mode }
-
-    /** The companion's name (#108) for the panel, the TalkBack label and the clipboard label. */
-    fun setName(raw: String) {
-        companionName = CompanionName.normalize(raw)
-        updateLabel()
-    }
-
-    /**
-     * Bubble diameter in dp (clamped and snapped by [EdgeDock.bubbleDp]). While showing, the window is
-     * resized in place: same edge, same relative height, kept on screen. An open panel closes, since it
-     * was placed against the old bubble.
-     */
-    fun setSize(dp: Int) {
-        val d = EdgeDock.bubbleDp(dp)
-        if (d == sizeDp) return
-        val v = bubbleView
-        val p = bubbleParams
-        if (v == null || p == null) { sizeDp = d; return }
-        val (w, h, top, bottom) = screen()
-        val edge = EdgeDock.snap(p.x + bubblePx / 2, w)
-        val f = EdgeDock.toFraction(p.y, h, bubblePx)
-        sizeDp = d
-        p.width = bubblePx; p.height = bubblePx
-        p.x = EdgeDock.dockedX(edge, w, bubblePx, marginPx)
-        p.y = EdgeDock.clampY(EdgeDock.fromFraction(f, h, bubblePx), h, bubblePx, top, bottom)
-        runCatching { wm.updateViewLayout(v, p) }
-        closePanel()
-    }
-
-    /** Re-reads the imported atlas (after an import or a reset in the app). */
-    fun reloadAtlas() {
-        // A sheet can be up to 8.4 MP (about 33 MB decoded): decode off the main thread, publish on [scope].
-        atlasJob?.cancel()
-        atlasJob = scope.launch { atlas = withContext(Dispatchers.IO) { atlasStore.load() } }
-    }
-
-    fun signal(s: AvatarSignal) {
-        mood.on(s, System.currentTimeMillis())
-        sync()
-    }
-
-    private fun sync() {
-        val changed = mood.pose != pose || mood.poseStartMs != poseStart
-        pose = mood.pose; poseStart = mood.poseStartMs
-        updateLabel()
-        if (changed) restartClock()
-    }
-
-    /** TalkBack label follows the pose, whichever path changed it (signal or timeout). */
-    private fun updateLabel() {
-        val v = bubbleView ?: return
-        val label = "$companionName, ${pose.label}. Tap to ask, long-press to open the app."
-        if (v.contentDescription != label) v.contentDescription = label
-    }
-
-    /** Adds the bubble. Returns false without the overlay grant or if the system refuses the window. */
-    fun show(edge: DockEdge, yFraction: Float): Boolean {
-        if (bubbleView != null) return true
-        if (!Settings.canDrawOverlays(ctx)) return false
-        reloadAtlas()
-        val (w, h, top, bottom) = screen()
-        val y = EdgeDock.clampY(EdgeDock.fromFraction(yFraction, h, bubblePx), h, bubblePx, top, bottom)
-        val params = overlayParams(focusable = false).apply {
-            width = bubblePx; height = bubblePx
-            x = EdgeDock.dockedX(edge, w, bubblePx, marginPx)
-            this.y = y
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            when (i?.action) {
+                Intent.ACTION_SCREEN_OFF -> { screenOff = true; syncVisibility() }
+                Intent.ACTION_USER_PRESENT, Intent.ACTION_SCREEN_ON -> { screenOff = false; syncVisibility() }
+            }
         }
-        val owner = OverlayLifecycleOwner()
+    }
+
+    fun start() {
+        if (started) return
+        started = true
+        screenOff = pm?.isInteractive == false
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        ContextCompat.registerReceiver(ctx, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+
+        val g = OverlayGuard(
+            ctx = ctx,
+            isLocked = { isKeyguardLocked() },
+            isInCall = { isInCall() },
+            onStateChanged = { syncVisibility() },
+        )
+        guard = g
+        g.register()
+
+        val clk = FrameClock(scope) { frame = it }
+        clock = clk
+        clk.start()
+
+        scope.launch {
+            ctx.graph.avatarPose.flow.collect { p ->
+                pose = p
+                if (p == AvatarPose.TALK || p == AvatarPose.ERROR) {
+                    if (panel.busy) finishAskFromPose(p)
+                    else if (panelView != null) refreshScreenCloud()
+                }
+            }
+        }
+        scope.launch {
+            ctx.graph.settings.flow.collect { s ->
+                companionName = CompanionName.clean(s.avatarName)
+                val want = s.avatarOverlay
+                val wasOn = bubbleView != null
+                if (!want && wasOn) removeBubble()
+                else if (want) syncVisibility()
+            }
+        }
+        scope.launch {
+            ctx.graph.avatarAtlas.atlas.collect { loaded ->
+                atlas = loaded
+            }
+        }
+        syncVisibility()
+    }
+
+    /** Updates the avatar's mood from a user/session signal and maps the resulting mood to its pose. */
+    fun signal(s: AvatarSignal) {
+        val next = AvatarMood.step(pose.mood, s)
+        pose = AvatarPose.fromMood(next, speaking = ctx.graph.speech.state.value.busy)
+    }
+
+    /** If the panel is still waiting on a reply when the pose settles, finish it here as a backup. */
+    private fun finishAskFromPose(p: AvatarPose) {
+        val stream = ctx.graph.chat.streaming.value
+        val text = stream?.text?.trim().orEmpty()
+        if (p == AvatarPose.ERROR) {
+            val reason = text.ifEmpty { "Could not get a reply." }
+            panel = panel.copy(busy = false, status = null, answer = reason, answerIsError = true)
+            answerText = null
+        } else if (text.isNotEmpty()) {
+            panel = panel.copy(busy = false, status = null, answer = text.take(MAX_ANSWER), answerIsError = false, input = "", selectedMacro = null)
+            answerText = text
+            ctx.graph.speech.autoSpeak(SpeechController.OVERLAY_ID, dev.lattice.edge.chat.ChatReply(text, isError = false))
+        }
+    }
+
+    fun stop() {
+        if (!started) return
+        started = false
+        closePanel()
+        removeBubble()
+        clock?.stop(); clock = null
+        guard?.unregister(); guard = null
+        runCatching { ctx.unregisterReceiver(receiver) }
+        scope.cancel()
+    }
+
+    private fun isKeyguardLocked(): Boolean {
+        val km = ctx.getSystemService(android.app.KeyguardManager::class.java)
+        return km?.isKeyguardLocked == true
+    }
+
+    private fun isInCall(): Boolean {
+        val tm = ctx.getSystemService(android.telephony.TelephonyManager::class.java)
+        return tm?.callState != android.telephony.TelephonyManager.CALL_STATE_IDLE
+    }
+
+    private fun syncVisibility() {
+        val allowed = guard?.canShow() == true && !screenOff
+        if (!allowed) {
+            closePanel()
+            removeBubble()
+            return
+        }
+        if (bubbleView == null && ctx.graph.settings.snapshot().avatarOverlay) {
+            addBubble()
+        }
+    }
+
+    private fun addBubble() {
+        if (bubbleView != null || !Settings.canDrawOverlays(ctx)) return
+        val params = overlayParams(focusable = false).apply {
+            val scr = screen()
+            val savedX = ctx.graph.settings.snapshot().avatarX
+            val savedY = ctx.graph.settings.snapshot().avatarY
+            val pos = EdgeDock.clamp(savedX, savedY, scr.w, scr.h, scr.top, scr.bottom, bubblePx())
+            x = pos.x; y = pos.y
+        }
+        val owner = OverlayLifecycleOwner().apply { onCreate() }
         val compose = ComposeView(ctx).apply {
             owner.attachTo(this)
-            // The frame around it is the one accessible node (a button); the drawing is decoration.
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp) } }
+            setContent {
+                val themeMode by ctx.graph.settings.flow.collectAsStateSafe()
+                LatticeEdgeTheme(themeMode) {
+                    AvatarBubble(companionName, pose, frame, atlas, bubbleSizeDp())
+                }
+            }
         }
         val frameView = BubbleFrame(ctx).apply {
             owner.attachTo(this)
             addView(compose)
+            setOnClickListener { onBubbleTap() }
+            setOnLongClickListener { openApp(); true }
         }
-        if (runCatching { wm.addView(frameView, params) }.isFailure) { owner.destroy(); return false }
+        if (runCatching { wm.addView(frameView, params) }.isFailure) {
+            owner.destroy()
+            return
+        }
         owner.resume()
-        bubbleView = frameView; bubbleOwner = owner; bubbleParams = params
-        updateLabel()
-        ContextCompat.registerReceiver(
-            ctx, powerReceiver,
-            IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-            },
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        guardJob = scope.launch {
-            combine(ScreenGuard.inCall, ScreenGuard.passwordField, ScreenGuard.fullScreen) { call, pwd, full ->
-                OverlayGuard.hideReason(call, pwd, full)
-            }.collect { reason -> setHidden(reason != null) }
-        }
-        screenContext.start()
-        // The panel's Speak/Stop pill follows the shared speech state (#112).
-        speechJob = scope.launch {
-            ctx.graph.speech.state.collect { s ->
-                val on = s.isActive(SpeechController.OVERLAY_ID)
-                if (panel.speaking != on) panel = panel.copy(speaking = on)
-            }
-        }
-        signal(AvatarSignal.Appeared)
-        restartClock()
-        return true
+        bubbleView = frameView; bubbleParams = params; bubbleOwner = owner
     }
 
-    fun hide() {
-        closePanel()
-        clockJob?.cancel(); clockJob = null
-        guardJob?.cancel(); guardJob = null
-        screenContext.stop()
-        speechJob?.cancel(); speechJob = null
-        if (bubbleView != null) runCatching { ctx.unregisterReceiver(powerReceiver) }
+    private fun removeBubble() {
         bubbleView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         bubbleOwner?.destroy()
-        bubbleView = null; bubbleOwner = null; bubbleParams = null
+        bubbleView = null; bubbleParams = null; bubbleOwner = null
     }
 
-    /** Guard: hide both windows at once (no animation), show again when the reason clears. */
-    private fun setHidden(h: Boolean) {
-        if (h == hidden) return
-        hidden = h
-        if (h) closePanel()
-        bubbleView?.visibility = if (h) View.GONE else View.VISIBLE
-        restartClock()
-    }
-
-    /** Rotation or a display change: keep the docked edge and the relative height. */
-    fun onConfigurationChanged() {
-        val v = bubbleView ?: return
-        val p = bubbleParams ?: return
-        val (oldW, _, _, _) = lastScreen ?: screen()
-        val edge = EdgeDock.snap(p.x + bubblePx / 2, oldW)
-        val oldH = lastScreen?.h ?: screen().h
-        val f = EdgeDock.toFraction(p.y, oldH, bubblePx)
-        val (w, h, top, bottom) = screen()
-        p.x = EdgeDock.dockedX(edge, w, bubblePx, marginPx)
-        p.y = EdgeDock.clampY(EdgeDock.fromFraction(f, h, bubblePx), h, bubblePx, top, bottom)
-        runCatching { wm.updateViewLayout(v, p) }
-        closePanel()
-    }
-
-    /** One sprite clock for bubble and panel; stops with the screen, slows for Battery Saver. */
-    private fun restartClock() {
-        clockJob?.cancel()
-        if (bubbleView == null || hidden) return
-        clockJob = scope.launch {
-            while (isActive) {
-                val now = System.currentTimeMillis()
-                if (mood.tick(now) != pose) { pose = mood.pose; poseStart = mood.poseStartMs; updateLabel() }
-                val reduced = reducedMotion()
-                val saver = pm?.isPowerSaveMode == true
-                val animate = FrameClock.animates(saver, reduced)
-                frame = if (!animate) 0 else atlas?.layout?.frameAt(pose, now - poseStart) ?: pose.frameAt(now - poseStart)
-                val fps = atlas?.layout?.fps(pose) ?: pose.fps
-                val wait = FrameClock.intervalMs(pose, pm?.isInteractive != false, saver, reduced, fps) ?: break
-                delay(wait)
-            }
-        }
-    }
-
-    /** Animator or transition scale 0 ("Remove animations") counts as reduced motion. */
-    private fun reducedMotion(): Boolean {
-        val cr = ctx.contentResolver
-        return Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ||
-            Settings.Global.getFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f
-    }
-
-    private fun onTap() {
-        // Barge-in (D2): touching her stops any reply being read aloud.
-        ctx.graph.speech.stopAll()
-        signal(AvatarSignal.Touched)
-        // A tap on the bubble first reaches the panel as an outside touch; don't reopen what it just closed.
-        if (System.currentTimeMillis() - lastOutsideCloseMs < 400) return
-        if (panelView != null) closePanel() else openPanel()
-    }
-
-    /** Snaps to the nearest edge, keeps the bubble on screen, and saves where it rests. */
     private fun settle() {
-        val v = bubbleView ?: return
         val p = bubbleParams ?: return
-        val (w, h, top, bottom) = screen()
-        val edge = EdgeDock.snap(p.x + bubblePx / 2, w)
-        p.x = EdgeDock.dockedX(edge, w, bubblePx, marginPx)
-        p.y = EdgeDock.clampY(p.y, h, bubblePx, top, bottom)
+        val v = bubbleView ?: return
+        val scr = screen()
+        val pos = EdgeDock.snap(p.x, p.y, scr.w, scr.h, scr.top, scr.bottom, bubblePx())
+        p.x = pos.x; p.y = pos.y
         runCatching { wm.updateViewLayout(v, p) }
-        val f = EdgeDock.toFraction(p.y, h, bubblePx)
-        // App scope: the save survives the service stopping right after a drag.
-        ctx.graph.appScope.launch { ctx.graph.settings.setAvatarDock(edge.name, f) }
+        val edge = EdgeDock.edgeFor(pos.x, pos.y, scr.w, scr.h, bubblePx())
+        ctx.graph.appScope.launch { ctx.graph.settings.setAvatarPosition(pos.x, pos.y, edge.name) }
+    }
+
+    private fun bubbleSizeDp() = ctx.graph.settings.snapshot().avatarSizeDp.dp
+    private fun bubblePx(): Int = (bubbleSizeDp().value * ctx.resources.displayMetrics.density).toInt()
+
+    private fun onBubbleTap() {
+        if (panelView != null) { closePanel(); return }
+        // A touch outside a TYPE_APPLICATION_OVERLAY window often delivers ACTION_OUTSIDE and then
+        // re-delivers the tap to the bubble; ignore a tap right after an outside dismiss.
+        if (android.os.SystemClock.elapsedRealtime() - lastOutsideCloseMs < 250L) return
+        if (System.currentTimeMillis() - lastOutsideCloseMs < 250L) return
+        openPanel()
     }
 
     private fun openPanel() {
-        val anchor = bubbleParams ?: return
-        val (w, h, _, _) = screen()
-        val side = (12 * density).roundToInt()
-        val above = anchor.y >= h / 2
+        if (panelView != null || !Settings.canDrawOverlays(ctx)) return
+        val scr = screen()
+        val maxDp = ((scr.h - scr.top - scr.bottom) * 0.78f / ctx.resources.displayMetrics.density).coerceIn(220f, 560f).dp
         val params = overlayParams(focusable = true).apply {
-            width = (w - 2 * side).coerceAtLeast(bubblePx)
-            height = WindowManager.LayoutParams.WRAP_CONTENT
-            // Top half: the panel's top edge sits just below the bubble.
-            // Bottom half: gravity BOTTOM measures y up from the screen bottom, so h - anchor.y is the
-            // distance from the bottom to the bubble's top edge; the panel's bottom sits just above it.
-            gravity = (if (above) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+            width = WindowManager.LayoutParams.MATCH_PARENT
             x = 0
-            y = if (above) h - anchor.y + marginPx else anchor.y + bubblePx + marginPx
-            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            y = scr.top + (ctx.resources.displayMetrics.density * 24).toInt()
         }
-        val maxDp = (EdgeDock.panelMaxHeight(h) / density).dp
-        val owner = OverlayLifecycleOwner()
+        val owner = OverlayLifecycleOwner().apply { onCreate() }
         val compose = ComposeView(ctx).apply {
             owner.attachTo(this)
             setContent {
+                val settings by ctx.graph.settings.flow.collectAsStateSafeSettings()
+                val themeMode = settings.themeMode
+                val isPrivate = settings.privateMode
+                val effectivePanel = if (isPrivate && panel.screenCloud != null) panel.copy(screenCloud = null, screenCloudConfirm = false) else panel
                 LatticeEdgeTheme(themeMode) {
                     Box {
                         AvatarPanel(
-                            companionName, pose, frame, atlas, panel, maxHeight = maxDp,
+                            companionName, pose, frame, atlas, effectivePanel, maxHeight = maxDp,
                             onInput = { v ->
                                 panel = panel.copy(input = v.take(MAX_INPUT))
                                 if (v.isNotBlank()) {
@@ -348,6 +298,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onHide = { ctx.graph.appScope.launch { ctx.graph.settings.setAvatarOverlay(false) } },
                             onClose = ::closePanel,
                             onMacro = { m -> panel = panel.copy(selectedMacro = m, status = null) },
+                            onTone = { t -> panel = panel.copy(tone = t, status = null) },
+                            onStructuredJson = { enabled -> panel = panel.copy(structuredJson = enabled, status = null) },
                             onScreenCloud = { on -> if (on) panel = panel.copy(screenCloudConfirm = true) else setScreenCloud(false) },
                             onScreenCloudConfirm = { setScreenCloud(true) },
                             onScreenCloudCancel = { panel = panel.copy(screenCloudConfirm = false) },
@@ -420,12 +372,34 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         val text = panel.input.trim()
         if (text.isEmpty() || panel.busy) return
         val macro = panel.selectedMacro
-        val instruction: String? = if (macro == null) null else when (val gate = OverlayMacros.expand(macro, text)) {
-            is GateResult.HardStop -> {
-                panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
-                return
+        val hasToneOrJson = panel.tone != Tone.NEUTRAL || panel.structuredJson
+        val gateId = macro?.name ?: "TONE_ADJUSTMENT"
+        val instruction: String? = if (macro == null && !hasToneOrJson) {
+            null
+        } else if (macro != null) {
+            when (val gate = OverlayMacros.expand(macro, text)) {
+                is GateResult.HardStop -> {
+                    panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
+                    return
+                }
+                is GateResult.Pass -> {
+                    val base = gate.value.instruction
+                    if (hasToneOrJson) {
+                        PromptBuilder.system(PromptBuilder.Spec(tone = panel.tone, structuredJson = panel.structuredJson)) + "\n" + base
+                    } else {
+                        base
+                    }
+                }
             }
-            is GateResult.Pass -> gate.value.instruction
+        } else {
+            val sysPrompt = PromptBuilder.system(PromptBuilder.Spec(tone = panel.tone, structuredJson = panel.structuredJson))
+            when (val gate = dev.lattice.edge.gate.ZeroPlaceholderGate.validatePreDispatch(sysPrompt + "\n\n" + text, gateId)) {
+                is dev.lattice.edge.gate.GateResult.HardStop -> {
+                    panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
+                    return
+                }
+                is dev.lattice.edge.gate.GateResult.Pass -> sysPrompt
+            }
         }
         // Barge-in (D2): a new ask silences the last answer.
         ctx.graph.speech.stopAll()
