@@ -6,7 +6,7 @@
 buildscript {
     dependencies {
         constraints {
-            classpath("org.bouncycastle:bcprov-jdk18on:1.85") {
+            classpath("org.bouncycastle:bcprov-jdk18on:1.87") {
                 because("GHSA alerts 6-10 (critical/high/medium): fixed in 1.80.2 / 1.85")
             }
             classpath("org.bouncycastle:bcpkix-jdk18on:1.85") {
@@ -49,7 +49,7 @@ plugins {
 // raises a version that is below its floor; a higher or dynamic (range/+) request is left alone,
 // and the CI guard catches anything that still resolves too low.
 val securityFloors = mapOf(
-    "org.bouncycastle:bcprov-jdk18on" to "1.85", // alerts 6-10
+    "org.bouncycastle:bcprov-jdk18on" to "1.87", // alerts 6-10
     "org.bouncycastle:bcpkix-jdk18on" to "1.85", // alert 5 (fixed in 1.84)
     "org.bouncycastle:bcutil-jdk18on" to "1.85", // aligned with bcprov/bcpkix
     "com.google.guava:guava" to "33.7.2", // alert 11; -jre or -android, see below
