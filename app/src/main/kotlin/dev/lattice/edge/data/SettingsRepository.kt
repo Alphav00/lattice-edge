@@ -18,6 +18,7 @@ import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
+import dev.lattice.edge.tts.TtsEngineChoice
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.widget.LatticeWidget
@@ -104,6 +105,8 @@ data class AppSettings(
     val ttsRate: Float = 1f,
     /** Engine voice name; "" = the engine's default voice. */
     val ttsVoice: String = "",
+    /** Android TTS engine package (#127); "" = the system default engine. */
+    val ttsEngine: String = "",
     /** Chatterbox server (#114), behind Cloudflare Access; https only. */
     val chatterboxBaseUrl: String = ChatterboxConfig.DEFAULT_BASE_URL,
     /** Synthesis path, OpenAI-style body (D1). */
@@ -113,7 +116,7 @@ data class AppSettings(
     val chatterboxVoiceName: String = "",
 ) {
     /** The voice settings as one value for the speech controller. */
-    val tts: TtsPrefs get() = TtsPrefs(ttsAutoSpeak, ttsProvider, ttsRate, ttsVoice)
+    val tts: TtsPrefs get() = TtsPrefs(ttsAutoSpeak, ttsProvider, ttsRate, ttsVoice, ttsEngine)
 
     /** The Chatterbox server settings as one value. */
     val chatterbox: ChatterboxSettings
@@ -157,6 +160,8 @@ class SettingsRepository(private val ctx: Context) {
         val ttsProvider = stringPreferencesKey("tts_provider")
         val ttsRate = floatPreferencesKey("tts_rate")
         val ttsVoice = stringPreferencesKey("tts_voice")
+        val ttsEngine = stringPreferencesKey("tts_engine")
+        val gemmaNpuFailed = stringPreferencesKey("gemma_npu_failed_key")
         val cbBaseUrl = stringPreferencesKey("chatterbox_base_url")
         val cbSpeechPath = stringPreferencesKey("chatterbox_speech_path")
         val cbHealthPath = stringPreferencesKey("chatterbox_health_path")
@@ -169,7 +174,7 @@ class SettingsRepository(private val ctx: Context) {
 
     private fun Preferences.toSettings(): AppSettings {
         val d = AppSettings()
-        val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice])
+        val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice], this[K.ttsEngine])
         val cb = ChatterboxSettings.decode(this[K.cbBaseUrl], this[K.cbSpeechPath], this[K.cbHealthPath], this[K.cbVoice])
         return AppSettings(
             owuiBaseUrl = this[K.baseUrl] ?: d.owuiBaseUrl,
@@ -202,6 +207,7 @@ class SettingsRepository(private val ctx: Context) {
             ttsProvider = tts.provider,
             ttsRate = tts.rate,
             ttsVoice = tts.voice,
+            ttsEngine = tts.engine,
             chatterboxBaseUrl = cb.baseUrl,
             chatterboxSpeechPath = cb.speechPath,
             chatterboxHealthPath = cb.healthPath,
@@ -214,7 +220,11 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
-    suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit { it[K.backend] = v.name }
+    /** Choosing NPU also forgets a remembered NPU failure (#146), so the next load tries NPU again. */
+    suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit {
+        it[K.backend] = v.name
+        if (v == GemmaBackend.NPU) it.remove(K.gemmaNpuFailed)
+    }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
     suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
     suspend fun setLitertlmModelPath(v: String) = ctx.settingsStore.edit { it[K.litertlmModelPath] = v.trim() }
@@ -245,6 +255,23 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setTtsProvider(v: TtsProvider) = ctx.settingsStore.edit { it[K.ttsProvider] = v.name }
     suspend fun setTtsRate(v: Float) = ctx.settingsStore.edit { it[K.ttsRate] = TtsPrefs.clampRate(v) }
     suspend fun setTtsVoice(v: String) = ctx.settingsStore.edit { it[K.ttsVoice] = v.trim() }
+    /**
+     * A voice belongs to one engine, so changing the engine goes back to its default voice. The voice
+     * is kept when the engine does not really change, for example "System default" picked while the
+     * saved package is the system default engine ([systemDefault], "" when unknown).
+     */
+    suspend fun setTtsEngine(v: String, systemDefault: String = "") = ctx.settingsStore.edit {
+        val pkg = v.trim()
+        if (!TtsEngineChoice.sameEngine(pkg, it[K.ttsEngine], systemDefault)) it.remove(K.ttsVoice)
+        it[K.ttsEngine] = pkg
+    }
+
+    /** Gemma's NPU failure key (#146; see GemmaNpu.failureKey), or null when NPU has not failed. */
+    suspend fun gemmaNpuFailedKey(): String? = ctx.settingsStore.data.first()[K.gemmaNpuFailed]?.takeIf { it.isNotBlank() }
+    /** Stores the NPU failure key; null clears it. */
+    suspend fun setGemmaNpuFailedKey(v: String?) = ctx.settingsStore.edit {
+        if (v.isNullOrBlank()) it.remove(K.gemmaNpuFailed) else it[K.gemmaNpuFailed] = v
+    }
     /** Saves the Chatterbox server settings at once, normalized (blank fields go back to the defaults). */
     suspend fun setChatterbox(v: ChatterboxSettings) = ctx.settingsStore.edit {
         val n = ChatterboxSettings.decode(v.baseUrl, v.speechPath, v.healthPath, v.voiceName)

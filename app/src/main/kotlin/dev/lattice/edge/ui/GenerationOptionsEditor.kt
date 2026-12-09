@@ -42,6 +42,7 @@ const val GENERATION_SUPPORT_NOTE =
         "GGUF hides <think> blocks, Nano has no thinking mode. " +
         "Open WebUI: all (top_k and repeat penalty only for Ollama models). " +
         "GGUF: all. Gemma: temperature, top_p, top_k, max tokens, seed. " +
+        "Gemma on NPU uses the model's built-in sampling. " +
         "Nano: temperature, top_k, max tokens, seed. Other values are not available on that engine."
 
 /**

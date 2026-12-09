@@ -1,6 +1,7 @@
 package dev.lattice.edge
 
 import android.app.Application
+import android.os.Build
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.memory.MemoryStoreRepository
@@ -91,6 +92,10 @@ class AppGraph(app: Application) {
             nativeLibraryDir = app.applicationInfo.nativeLibraryDir,
             backend = { settings.snapshot().backend },
             beforeLoad = { coordinator.prepareFor(EngineId.GEMMA) },
+            // NPU init failures are remembered per model file and system build (#146).
+            npuFailedKey = { settings.gemmaNpuFailedKey() },
+            setNpuFailedKey = { settings.setGemmaNpuFailedKey(it) },
+            buildFingerprint = Build.FINGERPRINT.orEmpty(),
         ),
         toolRunner,
         optionsProvider = { genOptionsCached },
