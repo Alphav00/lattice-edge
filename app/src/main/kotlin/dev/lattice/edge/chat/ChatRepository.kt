@@ -165,10 +165,13 @@ class ChatRepository(
         val session = ensureSession()
         val s = settings.snapshot()
         val sessionRow = sessions.get(session)
+        // Private mode as this turn runs it: written on both rows so dreaming (phase 3) can leave them out.
+        val turnPrivate = s.privateMode
         // A screen turn's rows stay on the phone (#123): marked now, and the Router keeps marked rows out of Open WebUI history.
         val userId = dao.insert(MessageEntity(
             role = Role.USER.name, content = text, sessionId = session,
             routeReason = if (screen != null) LocalOnlyRows.MARKER else null,
+            isPrivate = turnPrivate,
         ))
         // A new chat is named after its first message.
         if (sessionRow != null && sessionRow.title == "New chat") sessions.update(sessionRow.copy(title = text.trim().take(40)))
@@ -199,7 +202,7 @@ class ChatRepository(
         // Messages the answering engine's window left out (#143), shown as "trimmed: N" in the route reason.
         var trimmed: Int? = null
         try {
-            val base = RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
+            val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
                 conversationId = "chat:$session")
             val withMemory = memory?.attach(base, s.memoryInChat) ?: base
             val req = if (screen == null) withMemory else {
@@ -271,6 +274,7 @@ class ChatRepository(
                         sessionId = session,
                         reasoning = reply.reasoning.takeIf { it.isNotBlank() },
                         toolCallsJson = reply.toolCalls.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
+                        isPrivate = turnPrivate,
                     ),
                 )
                 _finished.tryEmit(stored.isError)

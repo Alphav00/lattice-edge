@@ -88,6 +88,8 @@ fun AppRoot(
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings or the Hub's Memory node.
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
+    // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from the Hub header.
+    var kitOpen by rememberSaveable { mutableStateOf(false) }
     // A Propose memory tap in Chat: Memory opens on the prefilled editor, then this is cleared.
     var proposal by remember { mutableStateOf<MemoryProposal?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
@@ -99,7 +101,11 @@ fun AppRoot(
         }
     }
 
-    if (memoryOpen) {
+    if (kitOpen) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            HubShowcaseScreen(onClose = { kitOpen = false })
+        }
+    } else if (memoryOpen) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             MemoryStoreScreen(
                 graph.memoryStore,
@@ -119,6 +125,7 @@ fun AppRoot(
                         HubTarget.CHAT -> tab = TAB_CHAT
                         HubTarget.PROMPTS -> tab = TAB_PROMPTS
                         HubTarget.MEMORY -> memoryOpen = true
+                        HubTarget.KIT -> kitOpen = true
                         HubTarget.STATUS -> tab = TAB_STATUS
                         // Keyboard setup lives in Settings (enable the IME, per-app rules).
                         HubTarget.SETTINGS, HubTarget.KEYBOARD -> tab = TAB_SETTINGS

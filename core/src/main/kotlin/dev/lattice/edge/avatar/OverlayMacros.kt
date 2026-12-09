@@ -11,7 +11,7 @@ import dev.lattice.edge.ime.PromptBuilder
  * Quick-macro chips in the companion's ask panel (#115). A chip adds one built-in macro's instruction
  * to the ask; the expanded prompt goes through the pre-dispatch gate (G1) before anything is sent.
  * Typed asks without a chip are not gated: ZP rules are built for generated artifacts and would refuse
- * ordinary questions such as "what does TBD mean".
+ * ordinary questions such as "what does that acronym mean".
  */
 object OverlayMacros {
     /** The chips shown in the panel, in display order. */

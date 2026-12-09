@@ -13,7 +13,11 @@ data class MemoryContextPolicy(
     val namespaces: List<String> = MemoryContext.DEFAULT_NAMESPACES,
     /** The whole block, header included, stays within this many characters. */
     val maxChars: Int = MemoryContext.LOCAL_MAX_CHARS,
-    /** False for a block that leaves the phone: records tagged [MemoryContext.TAG_LOCAL_ONLY] are left out. */
+    /**
+     * False for a block that leaves the phone: records tagged [MemoryContext.TAG_LOCAL_ONLY] are left out.
+     * Only those records are dropped: a local-only value that another record quotes is not masked
+     * (the Open WebUI block from [MemoryContext.blocks] masks it).
+     */
     val includeLocalOnly: Boolean = true,
 ) {
     init {
@@ -52,7 +56,13 @@ data class MemoryContextBlocks(
     val nano: MemoryContextBlock,
     /** Every selected record, for Gemma and GGUF. */
     val local: MemoryContextBlock,
-    /** The same selection without `local-only` records, for Open WebUI. */
+    /**
+     * The same selection without `local-only` records and pages, for Open WebUI. Each record's key and
+     * value, each wiki page's title and body and each lexicon meaning are masked ([redact]) before they are
+     * cut and counted against the cap, and each joined line once more, so a record or page that quotes a
+     * local-only value does not carry it there.
+     * The header is never masked.
+     */
     val cloud: MemoryContextBlock,
     /**
      * Values of the selected `local-only` records (as rendered, at least [MemoryContext.REDACT_MIN_CHARS]
@@ -74,14 +84,7 @@ data class MemoryContextBlocks(
         if (values.isEmpty()) this else copy(localOnlyValues = localOnlyValues + values)
 
     /** [text] with every [localOnlyValues] entry (any case) replaced by [MemoryContext.REDACTED]; longest first. */
-    fun redact(text: String): String {
-        if (localOnlyValues.isEmpty()) return text
-        var out = text
-        for (v in localOnlyValues.sortedByDescending { it.length }) {
-            if (out.contains(v, ignoreCase = true)) out = out.replace(v, MemoryContext.REDACTED, ignoreCase = true)
-        }
-        return out
-    }
+    fun redact(text: String): String = MemoryContext.redact(text, localOnlyValues)
 }
 
 /**
@@ -136,6 +139,10 @@ object MemoryContext {
     /** At most this many emoji in the "Chi reacted" line. */
     const val LAST_REACTION_MAX = 8
 
+    /**
+     * One block for [policy]. With [MemoryContextPolicy.includeLocalOnly] false, local-only records are left
+     * out but other records are not masked; use [blocks] for the Open WebUI block.
+     */
     fun select(records: List<MemoryRecord>, now: Instant, policy: MemoryContextPolicy = MemoryContextPolicy()): MemoryContextBlock =
         render(pick(records, now, policy.namespaces).filter { policy.includeLocalOnly || !isLocalOnly(it) }, policy.maxChars)
 
@@ -151,11 +158,28 @@ object MemoryContext {
                 .thenBy { it.key },
         )
 
-    private fun render(picked: List<MemoryRecord>, maxChars: Int): MemoryContextBlock {
+    /** [text] with every [values] entry (any case) replaced by [REDACTED]; longest first. */
+    internal fun redact(text: String, values: Set<String>): String =
+        if (values.isEmpty()) text else redactInOrder(text, values.sortedByDescending { it.length })
+
+    /** [redact] with [values] already sorted longest first. */
+    private fun redactInOrder(text: String, values: List<String>): String {
+        var out = text
+        for (v in values) {
+            if (out.contains(v, ignoreCase = true)) out = out.replace(v, REDACTED, ignoreCase = true)
+        }
+        return out
+    }
+
+    /**
+     * [mask] applies to each key and value before it is cut, and again to the joined "key: value" (a
+     * masked value can span the join), so the cap holds for the masked text. The header is not masked.
+     */
+    private fun render(picked: List<MemoryRecord>, maxChars: Int, mask: (String) -> String = { it }): MemoryContextBlock {
         val sb = StringBuilder(HEADER)
         var used = 0
         for (r in picked) {
-            val line = "\n- ${keyText(r)}: ${valueText(r)}"
+            val line = "\n- " + mask("${keyText(r, mask)}: ${valueText(r, mask)}")
             if (sb.length + line.length > maxChars) break
             sb.append(line)
             used++
@@ -189,7 +213,6 @@ object MemoryContext {
         val withLexicon = reactions?.lexicon == true
         val counts = reactions?.useCounts.orEmpty()
         val lexLocal = if (withLexicon) lexiconRender(records, now, includeLocalOnly = true, useCounts = counts) else LexiconText.NONE
-        val lexCloud = if (withLexicon) lexiconRender(records, now, includeLocalOnly = false, useCounts = counts) else LexiconText.NONE
         val last = reactions?.let { lastReactionLine(it.lastReaction) }
         val localOnlyMeanings = if (withLexicon) {
             lexiconPick(records, now).filter { it.localOnly }
@@ -200,20 +223,25 @@ object MemoryContext {
         val localOnlyPages = wiki.filter { it.localOnly }.flatMap { p ->
             listOf(flatten(p.body), MemoryWiki.excerpt(p.body).removeSuffix("…")).map { it.trim() }
         }
+        val localOnlyValues = (
+            localOnly.flatMap { r ->
+                // The whole value, and the cut form a block shows when it is long.
+                listOf(flatValue(r), valueText(r).removeSuffix("…")).map { it.trim() }
+            } + localOnlyMeanings + localOnlyPages
+            ).filter { it.length >= REDACT_MIN_CHARS }.toSet()
+        // Another record or page can quote a local-only value: the cloud block masks it as the Router masks the history.
+        val redactOrder = localOnlyValues.sortedByDescending { it.length }
+        val mask: (String) -> String = { redactInOrder(it, redactOrder) }
+        val lexCloud = if (withLexicon) lexiconRender(records, now, includeLocalOnly = false, useCounts = counts, mask = mask) else LexiconText.NONE
         val cloudWiki = wiki.filter { !it.localOnly }
         val nano = renderWith(picked, wiki, NANO_MAX_CHARS, lexLocal, last)
         val local = renderWith(picked, wiki, LOCAL_MAX_CHARS, lexLocal, last)
-        val cloud = renderWith(picked.filter { !isLocalOnly(it) }, cloudWiki, CLOUD_MAX_CHARS, lexCloud, last)
+        val cloud = renderWith(picked.filter { !isLocalOnly(it) }, cloudWiki, CLOUD_MAX_CHARS, lexCloud, last, mask)
         return MemoryContextBlocks(
             nano = nano,
             local = local,
             cloud = cloud,
-            localOnlyValues = (
-                localOnly.flatMap { r ->
-                    // The whole value, and the cut form a block shows when it is long.
-                    listOf(flatValue(r), valueText(r).removeSuffix("…")).map { it.trim() }
-                } + localOnlyMeanings + localOnlyPages
-                ).filter { it.length >= REDACT_MIN_CHARS }.toSet(),
+            localOnlyValues = localOnlyValues,
             lastReaction = last != null && listOf(nano, local, cloud).any { it.text.contains(last) },
         )
     }
@@ -281,6 +309,7 @@ object MemoryContext {
         includeLocalOnly: Boolean,
         useCounts: Map<String, Int>,
         maxChars: Int = LEXICON_MAX_CHARS,
+        mask: (String) -> String = { it },
     ): LexiconText {
         val entries = lexiconPick(records, now)
             .filter { includeLocalOnly || !it.localOnly }
@@ -288,7 +317,7 @@ object MemoryContext {
         val sb = StringBuilder(LEXICON_PREFIX)
         var used = 0
         for (e in entries) {
-            val part = (if (used == 0) "" else "; ") + "${e.emoji} = ${cut(flatten(e.meaning).trim(), LEXICON_MEANING_MAX_CHARS)}"
+            val part = (if (used == 0) "" else "; ") + "${e.emoji} = ${cut(mask(flatten(e.meaning).trim()), LEXICON_MEANING_MAX_CHARS)}"
             if (sb.length + part.length > maxChars) continue
             sb.append(part)
             used++
@@ -301,6 +330,10 @@ object MemoryContext {
      * section, then wiki pages, then other facts); within a group they stop at the first line that
      * does not fit. The text shows the header, pinned facts, wiki pages and other facts, then a blank
      * line and the reaction section (lexicon line, last-reaction line).
+     *
+     * [mask] applies to each record's key and value and each page's title and body before they are cut,
+     * and again to the joined line (a masked value can span the join), so the cap holds for the masked
+     * text. The header is not masked; [lexicon] comes already masked from [lexiconRender].
      */
     private fun renderWith(
         picked: List<MemoryRecord>,
@@ -308,11 +341,12 @@ object MemoryContext {
         maxChars: Int,
         lexicon: LexiconText,
         last: String?,
+        mask: (String) -> String = { it },
     ): MemoryContextBlock {
         val section = listOf(lexicon.text, last.orEmpty()).filter { it.isNotEmpty() }.joinToString("\n")
-        val pinnedLines = picked.filter { hasTag(it, TAG_PINNED) }.map { recordLine(it) }
-        val otherLines = picked.filter { !hasTag(it, TAG_PINNED) }.map { recordLine(it) }
-        val wikiLines = wiki.map { MemoryWiki.contextLine(it) }
+        val pinnedLines = picked.filter { hasTag(it, TAG_PINNED) }.map { recordLine(it, mask) }
+        val otherLines = picked.filter { !hasTag(it, TAG_PINNED) }.map { recordLine(it, mask) }
+        val wikiLines = wiki.map { MemoryWiki.contextLine(it, mask) }
 
         // Length of the record part so far: the header plus "\n" and each line taken.
         var length = HEADER.length
@@ -353,7 +387,9 @@ object MemoryContext {
         )
     }
 
-    private fun recordLine(r: MemoryRecord): String = "- ${keyText(r)}: ${valueText(r)}"
+    /** `- key: value`; [mask] applies to the key and value before they are cut, and again to the joined text. */
+    private fun recordLine(r: MemoryRecord, mask: (String) -> String = { it }): String =
+        "- " + mask("${keyText(r, mask)}: ${valueText(r, mask)}")
 
     /** A string value as is, anything else as canonical JSON, on one line. */
     private fun flatValue(r: MemoryRecord): String {
@@ -362,11 +398,11 @@ object MemoryContext {
         return flatten(raw)
     }
 
-    /** [flatValue] at most [VALUE_MAX_CHARS]. */
-    private fun valueText(r: MemoryRecord): String = cut(flatValue(r), VALUE_MAX_CHARS)
+    /** [flatValue] after [mask], at most [VALUE_MAX_CHARS]. */
+    private fun valueText(r: MemoryRecord, mask: (String) -> String = { it }): String = cut(mask(flatValue(r)), VALUE_MAX_CHARS)
 
-    /** The key on one line, at most [KEY_MAX_CHARS] (an imported key can hold line breaks). */
-    private fun keyText(r: MemoryRecord): String = cut(flatten(r.key).trim(), KEY_MAX_CHARS)
+    /** The key on one line after [mask], at most [KEY_MAX_CHARS] (an imported key can hold line breaks). */
+    private fun keyText(r: MemoryRecord, mask: (String) -> String = { it }): String = cut(mask(flatten(r.key).trim()), KEY_MAX_CHARS)
 
     private fun flatten(s: String): String = s.replace('\n', ' ').replace('\r', ' ')
 

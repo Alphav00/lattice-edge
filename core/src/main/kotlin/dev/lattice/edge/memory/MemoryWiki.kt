@@ -84,14 +84,18 @@ object MemoryWiki {
         )
     }
 
-    /** The body on one line, cut to [EXCERPT_MAX_CHARS] (ending in an ellipsis character when cut). */
-    fun excerpt(body: String): String =
-        MemoryContext.cut(body.replace('\n', ' ').replace('\r', ' ').trim(), EXCERPT_MAX_CHARS)
+    /** The body on one line after [mask], cut to [EXCERPT_MAX_CHARS] (ending in an ellipsis character when cut). */
+    fun excerpt(body: String, mask: (String) -> String = { it }): String =
+        MemoryContext.cut(mask(body.replace('\n', ' ').replace('\r', ' ').trim()), EXCERPT_MAX_CHARS)
 
-    /** The page title on one line, at most [MemoryContext.KEY_MAX_CHARS]. */
-    fun lineTitle(page: WikiPage): String =
-        MemoryContext.cut(page.title.replace('\n', ' ').replace('\r', ' ').trim(), MemoryContext.KEY_MAX_CHARS)
+    /** The page title on one line after [mask], at most [MemoryContext.KEY_MAX_CHARS]. */
+    fun lineTitle(page: WikiPage, mask: (String) -> String = { it }): String =
+        MemoryContext.cut(mask(page.title.replace('\n', ' ').replace('\r', ' ').trim()), MemoryContext.KEY_MAX_CHARS)
 
-    /** The memory block line for [page]: `- <title>: <excerpt>`. */
-    fun contextLine(page: WikiPage): String = "- ${lineTitle(page)}: ${excerpt(page.body)}"
+    /**
+     * The memory block line for [page]: `- <title>: <excerpt>`. [mask] (the Open WebUI block's) applies to
+     * the title and body before they are cut, and again to the joined text.
+     */
+    fun contextLine(page: WikiPage, mask: (String) -> String = { it }): String =
+        "- " + mask("${lineTitle(page, mask)}: ${excerpt(page.body, mask)}")
 }
