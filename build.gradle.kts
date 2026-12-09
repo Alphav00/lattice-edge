@@ -24,7 +24,7 @@ buildscript {
             classpath("org.jdom:jdom2:2.0.6.1") {
                 because("Alert 3 (high): XXE fixed in jdom2 2.0.6.1")
             }
-            classpath("org.apache.commons:commons-lang3:3.18.0") {
+            classpath("org.apache.commons:commons-lang3:3.22.0") {
                 because("Alert 2 (medium): fixed in commons-lang3 3.18.0")
             }
             classpath("org.apache.httpcomponents:httpclient:4.5.14") {
@@ -55,7 +55,7 @@ val securityFloors = mapOf(
     "com.google.guava:guava" to "33.7.2", // alert 11; -jre or -android, see below
     "org.bitbucket.b_c:jose4j" to "0.9.7", // alert 4
     "org.jdom:jdom2" to "2.0.6.1", // alert 3
-    "org.apache.commons:commons-lang3" to "3.18.0", // alert 2
+    "org.apache.commons:commons-lang3" to "3.22.0", // alert 2
     "org.apache.httpcomponents:httpclient" to "4.5.14", // alert 1 (fixed in 4.5.13)
 )
 
