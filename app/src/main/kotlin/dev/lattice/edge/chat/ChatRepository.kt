@@ -232,9 +232,9 @@ class ChatRepository(
         } finally {
             withContext(NonCancellable) {
                 stored = tracker.finish(thrown, cancelled)
-                // Records the engine that answered was given (its own block: Open WebUI never gets local-only ones).
-                // Not on an error row: there the engine is only the last one tried.
-                val memoryUsed = reply.engine?.let { request?.memory?.forEngine(it)?.used }?.takeIf { it > 0 && !stored.isError }
+                // Records and lexicon entries the engine that answered was given (its own block: Open WebUI never
+                // gets local-only ones). Not on an error row: there the engine is only the last one tried.
+                val memoryUsed = reply.engine?.let { request?.memory?.forEngine(it) }?.let { it.used + it.lexiconUsed }?.takeIf { it > 0 && !stored.isError }
                 dao.insert(
                     MessageEntity(
                         role = Role.ASSISTANT.name,

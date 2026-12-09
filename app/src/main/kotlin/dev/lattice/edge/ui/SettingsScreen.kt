@@ -64,6 +64,7 @@ import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LlamaCppJniBackend
 import dev.lattice.edge.engine.LiteRtModels
 import dev.lattice.edge.engine.LocalPrompt
+import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.ui.components.short
@@ -188,6 +189,8 @@ class SettingsActions(
     val onOpenMemory: () -> Unit = {},
     /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
     val onMemoryInChat: (Boolean) -> Unit = {},
+    /** "Tell the model about reactions": Off, lexicon only, or lexicon plus the reaction on the last reply. */
+    val onReactionContext: (ReactionContextMode) -> Unit = {},
     /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
     val onPrivate: (Boolean) -> Unit = {},
 )
@@ -351,6 +354,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             },
             onOpenMemory = onOpenMemory,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
+            onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
             onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
@@ -411,7 +415,10 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                     ui.settings.privateMode, actions.onPrivate,
                 )
             }
-            MemoryEntryCard(actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat)
+            MemoryEntryCard(
+                actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
+                ui.settings.reactionContext, actions.onReactionContext,
+            )
             Panel {
                 ToggleRow(
                     "On-device tools", "Timers, links and notes. Each action asks first.",
@@ -510,7 +517,13 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
 /** The "Memory" row: opens the Memory Store full screen, with no fifth dock tab. */
 @Composable
-private fun MemoryEntryCard(onOpen: () -> Unit, inChat: Boolean, onInChat: (Boolean) -> Unit) {
+private fun MemoryEntryCard(
+    onOpen: () -> Unit,
+    inChat: Boolean,
+    onInChat: (Boolean) -> Unit,
+    reactionContext: ReactionContextMode = ReactionContextMode.DEFAULT,
+    onReactionContext: (ReactionContextMode) -> Unit = {},
+) {
     val cs = MaterialTheme.colorScheme
     Panel {
         Row(
@@ -532,6 +545,25 @@ private fun MemoryEntryCard(onOpen: () -> Unit, inChat: Boolean, onInChat: (Bool
             "Use memories in chat",
             "Memories in user and user.* go with each chat turn; no-ai keeps one out. Ones tagged local-only are not sent to Open WebUI, and while this is on, exact quotes of them in earlier replies are masked before Open WebUI sees the chat. A reworded mention is not caught.",
             inChat, onInChat,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("Tell the model about reactions", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Text(
+            if (inChat) {
+                "What your emoji mean (Memory > Reactions), and the emoji you put on its last reply. Local-only meanings are not sent to Open WebUI."
+            } else {
+                "Needs \"Use memories in chat\". What your emoji mean, and the emoji you put on the last reply."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        PillSegments(
+            options = ReactionContextMode.entries,
+            selected = reactionContext,
+            label = { it.label },
+            onSelect = onReactionContext,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

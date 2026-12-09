@@ -12,6 +12,7 @@ import dev.lattice.edge.data.ALL_MIGRATIONS
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.MIGRATION_1_2
 import dev.lattice.edge.data.MIGRATION_2_3
+import dev.lattice.edge.data.MIGRATION_4_5
 import dev.lattice.edge.data.memory.MIGRATION_3_4
 import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT
 import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE
@@ -104,6 +105,31 @@ class AppDatabaseMigrationTest {
         db.query("SELECT title FROM sessions WHERE id = 1").use { c -> c.moveToFirst(); assertEquals("First chat", c.getString(0)) }
         assertEquals(MEMORY_TRIGGERS, memoryTriggerNames(db))
         assertActiveKeyIsUnique(db)
+    }
+
+    /** v4 -> v5 keeps chat and memory rows and adds message_reactions, whose rows go with their message. */
+    @Test fun v4_to_v5_adds_message_reactions_with_cascade() {
+        helper.createDatabase(name, 4).use { db ->
+            db.execSQL("INSERT INTO sessions (id, title, createdAt, updatedAt) VALUES (1, 'First chat', 1, 1)")
+            db.execSQL("INSERT INTO messages (id, role, content, engine, isError, createdAt, sessionId) VALUES (7, 'ASSISTANT', 'hi', 'NANO', 0, 2, 1)")
+            insertMemoryRow(db, "mem_keepme01", active = 1)
+        }
+        val db = helper.runMigrationsAndValidate(name, 5, true, MIGRATION_4_5)
+        db.query("SELECT content FROM messages WHERE id = 7").use { c -> c.moveToFirst(); assertEquals("hi", c.getString(0)) }
+        db.query("SELECT COUNT(*) FROM memory_records").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+
+        db.execSQL("PRAGMA foreign_keys = ON")
+        db.execSQL("INSERT INTO message_reactions (messageId, emoji, createdAt) VALUES (7, 'x', 3)")
+        // One row per (message, emoji).
+        assertThrows(SQLException::class.java) {
+            db.execSQL("INSERT INTO message_reactions (messageId, emoji, createdAt) VALUES (7, 'x', 4)")
+        }
+        // A reaction needs its message.
+        assertThrows(SQLException::class.java) {
+            db.execSQL("INSERT INTO message_reactions (messageId, emoji, createdAt) VALUES (99, 'y', 4)")
+        }
+        db.execSQL("DELETE FROM messages WHERE id = 7")
+        db.query("SELECT COUNT(*) FROM message_reactions").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
     }
 
     /**
