@@ -44,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -373,16 +375,18 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
 
 /** Rows of the "Limits" panel: fixed caps from the code, plus the saved fallback wait. GGUF only when it is on. */
 internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pair<String, String>> = buildList {
-    add("Message cap" to "${ScopeReader.WHOLE_MAX} characters")
+    add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
     add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out")
-    if (gguf) add("GGUF reply cap" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens")
+    if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
     add("Fallback wait" to "$fallbackWaitSeconds s")
 }
 
 /** Numbered section label: a mono index, then the [GroupLabel] style title. */
 @Composable
 private fun SectionLabel(index: Int, title: String) {
-    Row(Modifier.padding(start = 22.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.semantics(mergeDescendants = true) { heading() }.padding(start = 22.dp, top = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Text("$index", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(10.dp))
         Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -400,7 +404,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
             Panel {
                 // Same setting as the Chat screen's Private pill.
                 ToggleRow(
-                    "Private mode", "On-device only. Open WebUI and Chatterbox are not called.",
+                    "Private mode", "Chat and read-aloud stay on this phone. The keyboard follows its own cloud rules.",
                     ui.settings.privateMode, actions.onPrivate,
                 )
             }
@@ -419,7 +423,6 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
         }
 
         SectionLabel(2, "Models & voice")
-        GroupLabel("On-device models")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ui.gguf != null) {
                 ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
