@@ -10,6 +10,12 @@ import org.junit.Test
 class AvatarFeedbackTest {
     private val rewards = FeedbackRewards()
 
+    @Test fun a_partial_reward_table_falls_back_to_the_defaults() {
+        val partial = FeedbackRewards(mapOf(FeedbackKind.KEPT to 2.0))
+        assertEquals(2.0, partial.of(FeedbackEvent(FeedbackKind.KEPT, 1, 0, null, null, DwellBucket.UNDER_2S)), 0.0)
+        assertEquals(-1.0, partial.of(FeedbackEvent(FeedbackKind.RETRIED, 1, 0, null, null, DwellBucket.UNDER_2S)), 0.0)
+    }
+
     private fun ledger(failed: Boolean = false, sink: (FeedbackEvent) -> Unit = {}) =
         FeedbackLedger(sink).also { it.begin(7, 1_000, failed, RouteTag.LOCAL, Macro.COMPRESS) }
 

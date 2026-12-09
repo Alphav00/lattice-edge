@@ -59,6 +59,10 @@ class AvatarMotionTest {
         assertEquals(m.sample(143).frame, 1)
     }
 
+    @Test fun easing_of_nan_is_zero() {
+        for (easing in Easing.entries) assertEquals(0f, easing.apply(Float.NaN), 0f)
+    }
+
     @Test fun u_stays_below_one_and_rises_within_a_cycle() {
         for (easing in Easing.entries) {
             val m = PoseMotion(4, durationsMs = listOf(100, 100, 100, 100), easing = easing)

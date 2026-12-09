@@ -8,7 +8,7 @@
   "gutter": { "x": 7, "y": 0 },
   "portrait": { "x": 78, "y": 100, "size": 520 },
   "crossfadeMs": 120,
-  "source": { "generator": "hand-drawn strip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" },
+  "source": { "generator": "hand-drawn strip" },
   "poses": {
     "idle": { "frames": [[0, 0], [3, 0], [5, 0]], "durationsMs": [900, 160, 160], "easing": "standard" },
     "talk": { "frames": [[2, 0], [0, 0]], "durationsMs": [140, 140], "loopMode": "pingPong" },

@@ -17,6 +17,7 @@ enum class Easing(val x1: Float, val y1: Float, val x2: Float, val y2: Float) {
 
     /** Eased value for [t] in [0, 1]; 0 maps to 0 and 1 maps to 1. */
     fun apply(t: Float): Float {
+        if (t.isNaN()) return 0f
         val c = t.coerceIn(0f, 1f)
         if (this == LINEAR || c == 0f || c == 1f) return c
         var lo = 0.0

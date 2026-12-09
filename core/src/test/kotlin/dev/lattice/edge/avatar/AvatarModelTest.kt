@@ -257,6 +257,14 @@ class AvatarModelTest {
         }
     }
 
+    @Test fun dismissed_during_speech_returns_to_talk_not_idle() {
+        val m = AvatarMood(0)
+        m.on(AvatarSignal.Speaking(true), 5)
+        assertEquals(AvatarPose.TALK, m.on(AvatarSignal.Dismissed, 20))
+        m.on(AvatarSignal.Speaking(false), 30)
+        assertEquals(AvatarPose.IDLE, m.on(AvatarSignal.Dismissed, 40))
+    }
+
     @Test fun pin_approves_then_settles_and_returns_to_talk_during_speech() {
         val m = AvatarMood(0)
         assertEquals(AvatarPose.APPROVED, m.on(AvatarSignal.PinSkill, 100))

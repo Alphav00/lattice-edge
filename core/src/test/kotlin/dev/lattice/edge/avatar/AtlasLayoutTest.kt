@@ -3,6 +3,7 @@ package dev.lattice.edge.avatar
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -120,6 +121,7 @@ class AtlasLayoutTest {
         assertEquals(2, l.version)
         assertEquals(120, l.crossfadeMs)
         assertEquals("hand-drawn strip", l.source?.generator)
+        assertNull(l.source?.sha256)
         val idle = l.motion(AvatarPose.IDLE)
         assertEquals(listOf(900, 160, 160), idle.durationsMs)
         assertEquals(Easing.STANDARD, idle.easing)
@@ -175,6 +177,14 @@ class AtlasLayoutTest {
         assertTrue(reason(v2("", top = ""","source":{"sha256":"${"g".repeat(64)}"}""")).contains("source.sha256"))
         assertTrue(reason(v2("", top = ""","source":{"generator":"https://x.example/?token=1"}""")).contains("source.generator"))
         assertTrue(reason(v2("", top = ""","source":{"prompt":"a cat"}""")).contains("source.prompt"))
+    }
+
+    @Test fun motion_is_built_once_per_pose_and_equality_ignores_the_cache() {
+        val l = ok(doc("strip-6.v2.layout.json"))
+        assertTrue(l.motion(AvatarPose.IDLE) === l.motion(AvatarPose.IDLE))
+        val copy = l.copy()
+        assertEquals(l, copy)
+        assertEquals(l.motion(AvatarPose.TALK), copy.motion(AvatarPose.TALK))
     }
 
     @Test fun an_unknown_schema_is_refused() {

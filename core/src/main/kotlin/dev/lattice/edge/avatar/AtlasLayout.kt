@@ -75,7 +75,14 @@ data class AtlasLayout(
      * Timing of [pose]. A version 1 pose is [AvatarMotion.legacy] (same frames as before, hard cut);
      * a version 2 pose reads its own durations, loop mode, easing, substeps and crossfade.
      */
-    fun motion(pose: AvatarPose): PoseMotion {
+    fun motion(pose: AvatarPose): PoseMotion = motions.getValue(pose)
+
+    /** Built once per layout, so the frame clock does not allocate on every tick. */
+    private val motions: Map<AvatarPose, PoseMotion> by lazy {
+        AvatarPose.entries.associateWith { buildMotion(it) }
+    }
+
+    private fun buildMotion(pose: AvatarPose): PoseMotion {
         val pf = framesOf(pose)
         if (version == 1) return AvatarMotion.legacy(pf.cells.size, fps(pose))
         return PoseMotion(

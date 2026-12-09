@@ -43,7 +43,7 @@ class FeedbackRewards(private val table: Map<FeedbackKind, Double> = DEFAULT) {
     /** Reward of [event]; a Dismissed under 2 s counts 0 because it is often an accidental touch. */
     fun of(event: FeedbackEvent): Double =
         if (event.kind == FeedbackKind.DISMISSED && event.dwell == DwellBucket.UNDER_2S) 0.0
-        else table.getValue(event.kind)
+        else table[event.kind] ?: DEFAULT.getValue(event.kind)
 
     companion object {
         val DEFAULT: Map<FeedbackKind, Double> = mapOf(

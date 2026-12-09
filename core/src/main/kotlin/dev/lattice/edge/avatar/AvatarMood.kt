@@ -61,7 +61,7 @@ class AvatarMood(startMs: Long) {
             AvatarSignal.Kept -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.APPROVED
             AvatarSignal.PinSkill -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.APPROVED
             AvatarSignal.Retried -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.TUNING
-            AvatarSignal.Dismissed -> if (pose == AvatarPose.GENERATING) pose else AvatarPose.IDLE
+            AvatarSignal.Dismissed -> if (pose == AvatarPose.GENERATING) pose else if (speaking) AvatarPose.TALK else AvatarPose.IDLE
             is AvatarSignal.Speaking -> {
                 speaking = signal.on
                 // Speech starting shows TALK; speech ending leaves the pose to its own timeout.
