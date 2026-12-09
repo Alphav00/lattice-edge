@@ -1,8 +1,18 @@
 name: android
 
+# Pull requests build once (the pull_request event); branch pushes build only on main.
 on:
   push:
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: read
+
+# A newer commit on the same pull request cancels the older run. Runs on main always finish.
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -11,15 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      # Enhanced caching (v6 default): proprietary gradle-actions-caching, free for public repos.
-      # Set `with: cache-provider: basic` to go back to the MIT actions/cache wrapper.
-      - uses: gradle/actions/setup-gradle@v6
-
+      # Cheapest check first: needs only Python, so a bad token file fails before JDK/Gradle setup.
       - name: Validate design tokens and keyboard layout against JSON Schema
         run: |
           python3 -m pip install --quiet "jsonschema==4.26.0"
@@ -34,6 +36,26 @@ jobs:
               print(f'[TOKEN_VALIDATION_ERROR] {e.json_path}: {e.message}')
           raise SystemExit(1 if errors else 0)
           PY
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Enhanced caching (v6 default): proprietary gradle-actions-caching, free for public repos.
+      # Set `with: cache-provider: basic` to go back to the MIT actions/cache wrapper.
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Regression guard for the security floors in build.gradle.kts (Dependabot alerts 1-11):
+      # the plugin classpath (buildEnvironment) plus every configuration of :app and :core, the
+      # same set GitHub's dependency submission resolves (ksp, lint, unit-test, androidTest ...).
+      - name: Check for known-vulnerable dependencies
+        run: |
+          mkdir -p build/dep-reports
+          ./gradlew --no-daemon -q buildEnvironment > build/dep-reports/buildEnvironment.txt
+          ./gradlew --no-daemon -q :app:dependencies > build/dep-reports/app-all-configurations.txt
+          ./gradlew --no-daemon -q :core:dependencies > build/dep-reports/core-all-configurations.txt
+          python3 scripts/check-vulnerable-deps.py build/dep-reports/*.txt
 
       - name: Decode persistent debug keystore
         env:
@@ -52,28 +74,20 @@ jobs:
             echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 not set; falling back to ephemeral ~/.android/debug.keystore (install-overtop may fail with INSTALL_FAILED_UPDATE_INCOMPATIBLE)."
           fi
 
-      - name: Decode release keystore
-        env:
-          ANDROID_RELEASE_KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
-          RELEASE_KEYSTORE_PASS: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASS }}
-          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASS: ${{ secrets.ANDROID_RELEASE_KEY_PASS }}
-        run: |
-          if [ -n "$ANDROID_RELEASE_KEYSTORE_B64" ]; then
-            echo "$ANDROID_RELEASE_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/lattice-release.keystore"
-            echo "LATTICE_RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/lattice-release.keystore" >> "$GITHUB_ENV"
-            echo "LATTICE_RELEASE_KEYSTORE_PASS=$RELEASE_KEYSTORE_PASS" >> "$GITHUB_ENV"
-            echo "LATTICE_RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "LATTICE_RELEASE_KEY_PASS=$RELEASE_KEY_PASS" >> "$GITHUB_ENV"
-            echo "LATTICE_RELEASE_SIGNED=1" >> "$GITHUB_ENV"
-          else
-            echo "::notice::ANDROID_RELEASE_KEYSTORE_B64 not set; release APK step is skipped."
-          fi
-
       # The runner image ships the Android SDK with licenses accepted; AGP downloads
       # platform 37 / build-tools it needs on first use.
       - name: Unit tests and debug APK
         run: ./gradlew --no-daemon :core:test testDebugUnitTest assembleDebug
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            core/build/reports/tests/
+            app/build/reports/tests/
+          if-no-files-found: ignore
 
       - name: Verify liblattice_gguf.so is packaged for arm64-v8a only
         run: |
@@ -94,6 +108,50 @@ jobs:
           APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs "$APK_PATH" | grep -E "certificate (DN|SHA-256 digest)"
 
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: lattice-edge-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  # Signed release APK: main only, after `build` is green, so the release key never reaches
+  # pull request builds.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Enhanced caching (v6 default): proprietary gradle-actions-caching, free for public repos.
+      # Set `with: cache-provider: basic` to go back to the MIT actions/cache wrapper.
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Decode release keystore
+        env:
+          ANDROID_RELEASE_KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+          RELEASE_KEYSTORE_PASS: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASS: ${{ secrets.ANDROID_RELEASE_KEY_PASS }}
+        run: |
+          if [ -n "$ANDROID_RELEASE_KEYSTORE_B64" ]; then
+            echo "$ANDROID_RELEASE_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/lattice-release.keystore"
+            echo "LATTICE_RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/lattice-release.keystore" >> "$GITHUB_ENV"
+            echo "LATTICE_RELEASE_KEYSTORE_PASS=$RELEASE_KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "LATTICE_RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "LATTICE_RELEASE_KEY_PASS=$RELEASE_KEY_PASS" >> "$GITHUB_ENV"
+            echo "LATTICE_RELEASE_SIGNED=1" >> "$GITHUB_ENV"
+          else
+            echo "::notice::ANDROID_RELEASE_KEYSTORE_B64 not set; release APK step is skipped."
+          fi
+
       - name: Signed release APK
         if: env.LATTICE_RELEASE_SIGNED == '1'
         run: ./gradlew --no-daemon assembleRelease
@@ -104,21 +162,4 @@ jobs:
         with:
           name: lattice-edge-release-apk
           path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-reports
-          path: |
-            core/build/reports/tests/
-            app/build/reports/tests/
-          if-no-files-found: ignore
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: lattice-edge-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

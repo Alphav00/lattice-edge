@@ -21,7 +21,7 @@ class EngineCoordinator(
     constructor(gemma: GemmaEngine, gguf: GgufEngine) : this(
         releaseGemma = { gemma.release() },
         releaseGguf = { gguf.release() },
-        validateGemma = { GemmaEngine.validateModelFile(gemma.modelFile) },
+        validateGemma = { GemmaEngine.validateModelFile(gemma.activeModelFile()) },
         validateGguf = { gguf.validateRuntimeAndModel() },
     )
 
@@ -31,7 +31,7 @@ class EngineCoordinator(
     private val _localModelError = MutableStateFlow<String?>(null)
     val localModelError: StateFlow<String?> = _localModelError.asStateFlow()
 
-    /** Called when [ModelChoice] or the configured GGUF model path changes. */
+    /** Called when [ModelChoice] or the configured GGUF or .litertlm model path changes. */
     suspend fun onChoiceChanged(choice: ModelChoice) = lock.withLock {
         val target = (choice as? ModelChoice.Local)?.engine
         if (activeHeavyLocal != null && activeHeavyLocal != target) {
@@ -52,7 +52,10 @@ class EngineCoordinator(
         }
     }
 
-    /** Releases any other heavy local engine before [engineId] initializes. */
+    /**
+     * Releases any other heavy local engine before [engineId] initializes. The engines call this
+     * before each load (also under Auto and fallback), never while holding their own locks.
+     */
     suspend fun prepareFor(engineId: EngineId) = lock.withLock {
         if (activeHeavyLocal != null && activeHeavyLocal != engineId) {
             when (activeHeavyLocal) {

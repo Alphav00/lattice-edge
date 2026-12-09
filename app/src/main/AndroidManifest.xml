@@ -17,6 +17,14 @@
     <!-- Optional: hide Val during calls. Asked for only from the Status screen. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
+    <!-- Read-aloud (#112): TextToSpeech binds the system speech engine; with package visibility
+         (targetSdk 30+) it cannot see the engine without this query, and fails silently. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".LatticeApp"
         android:allowBackup="false"

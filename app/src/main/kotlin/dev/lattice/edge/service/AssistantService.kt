@@ -14,8 +14,12 @@ import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.CallWatcher
+import dev.lattice.edge.tts.PlaybackState
+import dev.lattice.edge.tts.SpeechController
 import android.content.res.Configuration
 import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.CoroutineScope
@@ -61,7 +65,12 @@ class AssistantService : Service() {
         )
         _running.value = true
         graph.appScope.launch { LatticeWidget.refresh(this@AssistantService) }
-        scope.launch { graph.gemma.warmUp() }
+        scope.launch {
+            // Warming loads the LiteRT-LM model, which unloads GGUF (EngineCoordinator.prepareFor),
+            // so only warm it when it is the engine the user will get: Auto or a Local LiteRT-LM pick.
+            val choice = runCatching { graph.settings.snapshot().choice }.getOrNull()
+            if (choice == ModelChoice.Auto || choice == ModelChoice.Local(EngineId.GEMMA)) graph.gemma.warmUp()
+        }
         startAvatarOverlay()
     }
 
@@ -92,6 +101,11 @@ class AssistantService : Service() {
         }
         // Every finished turn (app, notification or overlay) says whether it failed.
         mainScope.launch { graph.chat.finished.collect { failed -> ov.signal(AvatarSignal.Replied(failed)) } }
+        // Read-aloud (#112, D5): she talks while any reply is being spoken.
+        mainScope.launch {
+            graph.speech.state.map { it is PlaybackState.Speaking }.distinctUntilChanged()
+                .collect { on -> ov.signal(AvatarSignal.Speaking(on)) }
+        }
     }
 
     /** The settings the overlay follows; a change in any of them re-applies it. */
@@ -151,10 +165,12 @@ class AssistantService : Service() {
         scope.launch {
             val answer = graph.chat.send(text)
             notifyAssistant("You: $text\n\n${answer.preview(1_500)}")
+            graph.speech.autoSpeak(SpeechController.chatId(answer.content), answer)
         }
     }
 
     override fun onDestroy() {
+        graph.speech.stopAll()
         callWatcher?.stop(); callWatcher = null
         overlay?.hide()
         overlay = null

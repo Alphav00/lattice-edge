@@ -1,0 +1,193 @@
+package dev.lattice.edge.tts
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import dev.lattice.edge.data.SettingsRepository
+import dev.lattice.edge.overlay.ScreenGuard
+import dev.lattice.edge.router.NetworkMonitor
+import dev.lattice.edge.router.StoredReply
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+
+/**
+ * The one playback owner (#112, D4), shared by Chat and the overlay through AppGraph. Wraps the pure
+ * [SpeechPlayer] with Android audio focus (AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, USAGE_ASSISTANT; given
+ * back when an utterance ends, fails or is stopped; losing it stops speech) and the saved voice
+ * settings. Nothing is spoken during a call.
+ *
+ * With a [chatterbox] client (#114) the Chatterbox voice is registered too. The provider setting
+ * applies everywhere, the overlay included (D4); routing still falls back to the on-device voice in
+ * private mode, offline, after a Chatterbox error, or after ~8 s with no audio.
+ */
+class SpeechController(
+    ctx: Context,
+    settings: SettingsRepository,
+    private val network: NetworkMonitor,
+    scope: CoroutineScope,
+    /** True while a chat turn is streaming (ChatRepository.streaming), so auto-speak never talks over it. */
+    private val turnRunning: () -> Boolean = { false },
+    /** The Chatterbox server client; null leaves only the on-device voice. */
+    chatterbox: ChatterboxClient? = null,
+    /**
+     * Runs one Chatterbox chunk (its health probe and every piece's request). AppGraph reads the
+     * secrets once here instead of once per request.
+     */
+    private val chatterboxSession: suspend (block: suspend () -> Unit) -> Unit = { it() },
+    /** Each Chatterbox chunk's outcome (first-audio latency or fallback reason; never text), for the Debug panel. */
+    private val onRemoteOutcome: (RemoteSpeechOutcome) -> Unit = {},
+) {
+    private val audio: AudioManager? = ctx.getSystemService(AudioManager::class.java)
+    private val attrs: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    /** The on-device voice; also lists voices for Settings. */
+    val system = AndroidTts(ctx, attrs)
+
+    private val focus: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(attrs)
+        .setOnAudioFocusChangeListener(
+            { change ->
+                // Another app (a call, a navigation prompt, music) took the speaker: stop, don't resume.
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stopAll()
+            },
+            Handler(Looper.getMainLooper()),
+        )
+        .build()
+
+    private val hooks = object : PlaybackHooks {
+        override fun acquire(): Boolean =
+            audio?.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        override fun release() { audio?.abandonAudioFocusRequest(focus) }
+    }
+
+    @Volatile private var prefs = TtsPrefs()
+    // Fail closed: treated as private until the first settings value arrives, so a remote voice is
+    // never picked on a stale default.
+    @Volatile private var privateMode = true
+    @Volatile private var chatterboxVoice = ""
+
+    private val _lastRemote = MutableStateFlow<RemoteSpeechOutcome?>(null)
+
+    /**
+     * The outcome of the last chunk the remote voice was tried for (Status "Last reply"): a reply
+     * long enough to be split into chunks shows how its last chunk went, not the first. Null: not
+     * tried yet.
+     */
+    val lastRemote: StateFlow<RemoteSpeechOutcome?> = _lastRemote.asStateFlow()
+
+    /** Chatterbox (#114), played through an AudioTrack with the same attributes as the focus request. */
+    private val remote: SpeechSynthesizer? = chatterbox?.let { c ->
+        val inner = ChatterboxSynthesizer(
+            synthesize = { text, voice -> c.synthesize(text, voice) },
+            sink = AndroidPcmPlayer(attrs),
+            voiceName = { chatterboxVoice },
+            precheck = { c.health() },
+            cachedHealth = { c.cachedHealth() },
+            quickGate = {
+                when {
+                    privateMode -> ChatterboxFailure.BlockedPrivate
+                    !runCatching { network.isOnline() }.getOrDefault(false) -> ChatterboxFailure.Offline
+                    else -> null
+                }
+            },
+            report = { o ->
+                _lastRemote.value = o
+                onRemoteOutcome(o)
+            },
+        )
+        object : SpeechSynthesizer {
+            // No network here: fails fast so SpeechPlayer falls back before taking audio focus.
+            override suspend fun prepare() = inner.prepare()
+            override suspend fun speak(text: String, opts: SpeechOptions) = chatterboxSession { inner.speak(text, opts) }
+            override fun stop() = inner.stop()
+        }
+    }
+
+    private val player = SpeechPlayer(
+        scope,
+        buildMap<TtsProvider, SpeechSynthesizer> {
+            put(TtsProvider.SYSTEM, system)
+            remote?.let { put(TtsProvider.CHATTERBOX, it) }
+        },
+        hooks,
+    )
+
+    val state: StateFlow<PlaybackState> = player.state
+
+    init {
+        settings.flow.onEach {
+            prefs = it.tts
+            chatterboxVoice = it.chatterboxVoiceName
+            privateMode = it.privateMode
+        }.launchIn(scope)
+        // A call starting silences the assistant at once.
+        ScreenGuard.inCall.filter { it }.onEach { stopAll() }.launchIn(scope)
+    }
+
+    /** Providers that can speak right now (Settings shows the others as not available yet). */
+    val available: Set<TtsProvider> get() = player.available
+
+    /** Reads [markdown] aloud as [id], replacing anything playing. False (and silent) during a call. */
+    fun speak(id: String, markdown: String): Boolean {
+        if (inCall()) { stopAll(); return false }
+        val p = prefs
+        player.speak(
+            SpeechRequest(
+                id = id, markdown = markdown, preferred = p.provider, options = p.options,
+                privateMode = privateMode, online = runCatching { network.isOnline() }.getOrDefault(false),
+            ),
+        )
+        return true
+    }
+
+    /** Speak/Stop button: stops [id] when it is playing, otherwise reads [markdown]. */
+    fun toggle(id: String, markdown: String) {
+        if (state.value.isActive(id)) stop(id) else speak(id, markdown)
+    }
+
+    /**
+     * Auto-speak (off by default, D1): reads a finished, successful reply when the setting is on.
+     * Skipped when the next queued turn has already started streaming: that turn stopped read-aloud
+     * and its own reply is the one to read.
+     */
+    fun autoSpeak(id: String, reply: StoredReply) {
+        if (!prefs.autoSpeak || reply.isError || reply.text.isBlank()) return
+        if (turnRunning()) return
+        speak(id, reply.text)
+    }
+
+    /** Stops [id] only, leaving other playback alone. */
+    fun stop(id: String) = player.stop(id)
+
+    /** Stops whatever is playing (barge-in, a new turn, teardown). */
+    fun stopAll() = player.stop()
+
+    /** Settings' Test button. */
+    fun test() { speak(TEST_ID, "Hi, this is how I sound.") }
+
+    private fun inCall(): Boolean {
+        if (ScreenGuard.inCall.value) return true
+        val mode = audio?.mode ?: return false
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE
+    }
+
+    companion object {
+        /** The overlay panel's answer. */
+        const val OVERLAY_ID = "overlay"
+        const val TEST_ID = "settings-test"
+
+        /** A chat reply, keyed by its text so the same row shows Stop whether auto-speak or the button started it. */
+        fun chatId(content: String): String = "chat:" + content.hashCode()
+    }
+}

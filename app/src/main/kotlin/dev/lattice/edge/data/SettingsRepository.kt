@@ -16,6 +16,10 @@ import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
+import dev.lattice.edge.tts.ChatterboxConfig
+import dev.lattice.edge.tts.ChatterboxSettings
+import dev.lattice.edge.tts.TtsPrefs
+import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -37,6 +41,8 @@ data class AppSettings(
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
     val modelUrl: String = "",
     val ggufModelPath: String = "",
+    /** Active .litertlm file for the LiteRT-LM engine (#113); "" = legacy models/gemma.litertlm if present. */
+    val litertlmModelPath: String = "",
     val serviceEnabled: Boolean = false,
     val choice: ModelChoice = ModelChoice.Auto,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -64,7 +70,29 @@ data class AppSettings(
     val companionName: String = CompanionName.DEFAULT,
     /** Avatar bubble diameter in dp, EdgeDock.MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps. */
     val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
+    /** Read each finished reply aloud (#112). Off by default everywhere (D1). */
+    val ttsAutoSpeak: Boolean = false,
+    /** Voice provider; remote ones fall back to SYSTEM in private mode or offline (D3). */
+    val ttsProvider: TtsProvider = TtsProvider.SYSTEM,
+    /** Speech rate, TtsPrefs.MIN_RATE..MAX_RATE; 1 = normal. */
+    val ttsRate: Float = 1f,
+    /** Engine voice name; "" = the engine's default voice. */
+    val ttsVoice: String = "",
+    /** Chatterbox server (#114), behind Cloudflare Access; https only. */
+    val chatterboxBaseUrl: String = ChatterboxConfig.DEFAULT_BASE_URL,
+    /** Synthesis path, OpenAI-style body (D1). */
+    val chatterboxSpeechPath: String = ChatterboxConfig.DEFAULT_SPEECH_PATH,
+    val chatterboxHealthPath: String = ChatterboxConfig.DEFAULT_HEALTH_PATH,
+    /** Chatterbox voice by name (D3); "" = the server's default voice. */
+    val chatterboxVoiceName: String = "",
 ) {
+    /** The voice settings as one value for the speech controller. */
+    val tts: TtsPrefs get() = TtsPrefs(ttsAutoSpeak, ttsProvider, ttsRate, ttsVoice)
+
+    /** The Chatterbox server settings as one value. */
+    val chatterbox: ChatterboxSettings
+        get() = ChatterboxSettings(chatterboxBaseUrl, chatterboxSpeechPath, chatterboxHealthPath, chatterboxVoiceName)
+
     companion object {
         /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
         const val DEFAULT_OWUI_BASE_URL = "https://webui.pathofphi.com"
@@ -81,6 +109,7 @@ class SettingsRepository(private val ctx: Context) {
         val backend = stringPreferencesKey("backend")
         val modelUrl = stringPreferencesKey("model_url")
         val ggufModelPath = stringPreferencesKey("gguf_model_path")
+        val litertlmModelPath = stringPreferencesKey("litertlm_model_path")
         val service = booleanPreferencesKey("service_enabled")
         val choice = stringPreferencesKey("model_choice")
         val theme = stringPreferencesKey("theme_mode")
@@ -98,6 +127,14 @@ class SettingsRepository(private val ctx: Context) {
         val avatarY = floatPreferencesKey("avatar_y")
         val companionName = stringPreferencesKey("companion_name")
         val avatarSize = intPreferencesKey("avatar_size_dp")
+        val ttsAutoSpeak = booleanPreferencesKey("tts_auto_speak")
+        val ttsProvider = stringPreferencesKey("tts_provider")
+        val ttsRate = floatPreferencesKey("tts_rate")
+        val ttsVoice = stringPreferencesKey("tts_voice")
+        val cbBaseUrl = stringPreferencesKey("chatterbox_base_url")
+        val cbSpeechPath = stringPreferencesKey("chatterbox_speech_path")
+        val cbHealthPath = stringPreferencesKey("chatterbox_health_path")
+        val cbVoice = stringPreferencesKey("chatterbox_voice_name")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -106,6 +143,8 @@ class SettingsRepository(private val ctx: Context) {
 
     private fun Preferences.toSettings(): AppSettings {
         val d = AppSettings()
+        val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice])
+        val cb = ChatterboxSettings.decode(this[K.cbBaseUrl], this[K.cbSpeechPath], this[K.cbHealthPath], this[K.cbVoice])
         return AppSettings(
             owuiBaseUrl = this[K.baseUrl] ?: d.owuiBaseUrl,
             owuiModel = this[K.model] ?: d.owuiModel,
@@ -115,6 +154,7 @@ class SettingsRepository(private val ctx: Context) {
             backend = GemmaBackend.fromStored(this[K.backend]),
             modelUrl = this[K.modelUrl] ?: d.modelUrl,
             ggufModelPath = this[K.ggufModelPath] ?: d.ggufModelPath,
+            litertlmModelPath = this[K.litertlmModelPath] ?: d.litertlmModelPath,
             serviceEnabled = this[K.service] ?: d.serviceEnabled,
             choice = ModelChoice.decode(this[K.choice]),
             themeMode = this[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.themeMode,
@@ -132,6 +172,14 @@ class SettingsRepository(private val ctx: Context) {
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
             companionName = CompanionName.normalize(this[K.companionName]),
             avatarSizeDp = EdgeDock.bubbleDp(this[K.avatarSize]),
+            ttsAutoSpeak = tts.autoSpeak,
+            ttsProvider = tts.provider,
+            ttsRate = tts.rate,
+            ttsVoice = tts.voice,
+            chatterboxBaseUrl = cb.baseUrl,
+            chatterboxSpeechPath = cb.speechPath,
+            chatterboxHealthPath = cb.healthPath,
+            chatterboxVoiceName = cb.voiceName,
         )
     }
 
@@ -143,6 +191,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit { it[K.backend] = v.name }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
     suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
+    suspend fun setLitertlmModelPath(v: String) = ctx.settingsStore.edit { it[K.litertlmModelPath] = v.trim() }
     suspend fun setThemeMode(v: ThemeMode) {
         ctx.settingsStore.edit { it[K.theme] = v.name }
         LatticeWidget.refresh(ctx)
@@ -166,6 +215,18 @@ class SettingsRepository(private val ctx: Context) {
         if (name == CompanionName.DEFAULT) it.remove(K.companionName) else it[K.companionName] = name
     }
     suspend fun setAvatarSizeDp(v: Int) = ctx.settingsStore.edit { it[K.avatarSize] = EdgeDock.bubbleDp(v) }
+    suspend fun setTtsAutoSpeak(v: Boolean) = ctx.settingsStore.edit { it[K.ttsAutoSpeak] = v }
+    suspend fun setTtsProvider(v: TtsProvider) = ctx.settingsStore.edit { it[K.ttsProvider] = v.name }
+    suspend fun setTtsRate(v: Float) = ctx.settingsStore.edit { it[K.ttsRate] = TtsPrefs.clampRate(v) }
+    suspend fun setTtsVoice(v: String) = ctx.settingsStore.edit { it[K.ttsVoice] = v.trim() }
+    /** Saves the Chatterbox server settings at once, normalized (blank fields go back to the defaults). */
+    suspend fun setChatterbox(v: ChatterboxSettings) = ctx.settingsStore.edit {
+        val n = ChatterboxSettings.decode(v.baseUrl, v.speechPath, v.healthPath, v.voiceName)
+        it[K.cbBaseUrl] = n.baseUrl
+        it[K.cbSpeechPath] = n.speechPath
+        it[K.cbHealthPath] = n.healthPath
+        it[K.cbVoice] = n.voiceName
+    }
     suspend fun setGenDefaults(v: GenerationOptions) = ctx.settingsStore.edit { it[K.genDefaults] = v.clamped().encode() }
 
     /** Sets (or with null / all-default values, clears) the sampling override for chat [sessionId]. */

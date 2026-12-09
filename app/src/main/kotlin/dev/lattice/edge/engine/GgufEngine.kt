@@ -170,6 +170,11 @@ class GgufEngine(
     private val minModelBytes: Long = MIN_MODEL_BYTES,
     /** Sampling settings for the current chat (#52). */
     private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
+    /**
+     * Called before a load, with this engine's lock not held, so the EngineCoordinator can release
+     * the LiteRT-LM engine first (also under Auto and fallback).
+     */
+    private val beforeLoad: suspend () -> Unit = {},
 ) : ChatEngine {
     constructor(
         ctx: Context,
@@ -177,12 +182,14 @@ class GgufEngine(
         backend: GgufBackend = LlamaCppJniBackend(),
         minModelBytes: Long = MIN_MODEL_BYTES,
         optionsProvider: () -> GenerationOptions = { GenerationOptions() },
+        beforeLoad: suspend () -> Unit = {},
     ) : this(
         filesDir = ctx.filesDir,
         modelPathProvider = { runCatching { settings.snapshot().ggufModelPath }.getOrDefault("") },
         backend = backend,
         minModelBytes = minModelBytes,
         optionsProvider = optionsProvider,
+        beforeLoad = beforeLoad,
     )
 
     override val id: EngineId = EngineId.GGUF
@@ -222,6 +229,7 @@ class GgufEngine(
             return
         }
         try {
+            beforeLoad()
             lock.withLock { ensureLoaded(file) }
         } catch (e: CancellationException) {
             throw e
@@ -275,6 +283,7 @@ class GgufEngine(
             emit(ChatEvent.Error("GGUF: no user message"))
             return@flow
         }
+        beforeLoad()
         lock.withLock {
             val file = activeModelFile()
             ensureLoaded(file)

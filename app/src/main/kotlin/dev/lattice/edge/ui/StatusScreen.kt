@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -44,12 +45,14 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
@@ -60,6 +63,9 @@ import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
+import dev.lattice.edge.tts.ChatterboxStatus
+import dev.lattice.edge.tts.RemoteSpeechOutcome
+import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.Led
@@ -78,11 +84,12 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun StatusScreen(graph: AppGraph) {
+fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val running by AssistantService.running.collectAsStateWithLifecycle()
@@ -141,7 +148,43 @@ fun StatusScreen(graph: AppGraph) {
         }
     }
 
-    LaunchedEffect(refresh) {
+    // Chatterbox voice backend (#114). Probed only while it is the chosen voice; the client's
+    // own gate answers private mode and offline without a request.
+    // Null until the store has answered, so its first real value is not taken for a change.
+    val savedSecrets by graph.secrets.saved.collectAsStateWithLifecycle(initialValue = null as Set<SecretKey>?)
+    // Network state, re-read every few seconds while Status is shown (it has no change callback here).
+    val online by produceState(initialValue = graph.network.isOnline()) {
+        while (true) {
+            delay(NETWORK_POLL_MS)
+            value = graph.network.isOnline()
+        }
+    }
+    var voiceHealth by remember { mutableStateOf<ChatterboxStatus?>(null) }
+    // How Chatterbox did on the last chunk it was tried for (first audio, or why it fell back).
+    val lastVoiceReply by graph.speech.lastRemote.collectAsStateWithLifecycle()
+    val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
+    // The network and saved secrets the last probe ran with; a change makes the cached result stale.
+    val probedWith = remember { arrayOfNulls<Any>(2) }
+    LaunchedEffect(refresh, chatterboxChosen, settings?.privateMode, settings?.chatterboxBaseUrl, settings?.chatterboxHealthPath, online, savedSecrets) {
+        voiceHealth = null
+        // Wait for the saved secrets; the effect runs again once they arrive.
+        val secretsNow = savedSecrets ?: return@LaunchedEffect
+        if (probedWith[0] != null && (probedWith[0] != online || probedWith[1] != secretsNow)) {
+            graph.chatterbox.invalidateHealth()
+        }
+        probedWith[0] = online
+        probedWith[1] = secretsNow
+        if (chatterboxChosen) voiceHealth = ChatterboxStatus.of(graph.chatterbox.health())
+    }
+
+    var litertlmFile by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(refresh, gemmaState, settings?.litertlmModelPath) {
+        val f = graph.activeLitertlmFile()
+        litertlmFile = if (f.isFile) f.name else null
+    }
+
+    // The active .litertlm path changes which file GEMMA checks, so it re-runs this too (#113).
+    LaunchedEffect(refresh, settings?.litertlmModelPath) {
         engines = mapOf(
             EngineId.NANO to graph.nano.available(),
             EngineId.GEMMA to graph.gemma.available(),
@@ -155,6 +198,7 @@ fun StatusScreen(graph: AppGraph) {
         engines = engines,
         gemmaState = gemmaState,
         ggufState = ggufState,
+        litertlmFile = litertlmFile,
         appVersion = appVersion,
         debugEvents = debugEvents,
         onCopyDebug = {
@@ -162,7 +206,7 @@ fun StatusScreen(graph: AppGraph) {
             cm?.setPrimaryClip(ClipData.newPlainText("Lattice Edge debug events", "Lattice Edge $appVersion\n" + DebugLog.asText(debugEvents)))
         },
         onClearDebug = { graph.debugLog.clear() },
-        online = graph.network.isOnline(),
+        online = online,
         decision = decision,
         onService = { on ->
             scope.launch { graph.settings.setServiceEnabled(on) }
@@ -175,7 +219,18 @@ fun StatusScreen(graph: AppGraph) {
                 AssistantService.stop(ctx)
             }
         },
-        onRefresh = { graph.owui.invalidateHealth(); refresh++ },
+        onRefresh = { graph.owui.invalidateHealth(); graph.chatterbox.invalidateHealth(); refresh++ },
+        voice = settings?.let { s ->
+            VoiceBackendUi(
+                endpoint = s.chatterboxBaseUrl,
+                cfTokenSaved = savedSecrets.orEmpty().containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET)),
+                apiKeySaved = SecretKey.CHATTERBOX_API_KEY in savedSecrets.orEmpty(),
+                chosen = chatterboxChosen,
+                health = voiceHealth,
+                lastReply = lastVoiceReply,
+                onConfigure = onOpenSettings,
+            )
+        },
         avatar = settings?.let { s ->
             AvatarOverlayUi(
                 on = s.avatarOverlay,
@@ -217,6 +272,87 @@ fun StatusScreen(graph: AppGraph) {
             )
         },
     )
+}
+
+/**
+ * The Status "Voice backend" panel (#114). [health] null = still checking, or not probed because
+ * Chatterbox is not the chosen voice ([chosen] false).
+ */
+data class VoiceBackendUi(
+    val endpoint: String,
+    val cfTokenSaved: Boolean,
+    val apiKeySaved: Boolean,
+    val chosen: Boolean,
+    val health: ChatterboxStatus?,
+    /**
+     * How Chatterbox did on the last chunk it was tried for (for a reply of several chunks, its last
+     * chunk); null: none since the app started.
+     */
+    val lastReply: RemoteSpeechOutcome? = null,
+    val onConfigure: () -> Unit = {},
+)
+
+@Composable
+private fun VoiceBackendPanel(ui: VoiceBackendUi) {
+    val cs = MaterialTheme.colorScheme
+    val halo = when {
+        !ui.chosen -> null
+        ui.health == null -> Halo.AMBER
+        ui.health.ok -> Halo.EMERALD
+        else -> Halo.CORAL
+    }
+    Panel(accent = halo) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Chatterbox TTS", style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
+            if (halo != null) {
+                Led(halo, busy = ui.health == null, size = 9.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when { ui.health == null -> "CHECKING"; ui.health.ok -> "ONLINE"; else -> ui.health.label.uppercase() },
+                    style = CodeStyle, color = halo.ink(),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Readout("Endpoint", ui.endpoint)
+        Readout(
+            "CF Service Token", if (ui.cfTokenSaved) "Saved" else "Missing",
+            valueColor = if (ui.cfTokenSaved) Halo.EMERALD.ink() else Halo.AMBER.ink(),
+        )
+        Readout(
+            "API Key", if (ui.apiKeySaved) "Saved" else "Missing",
+            valueColor = if (ui.apiKeySaved) Halo.EMERALD.ink() else Halo.AMBER.ink(),
+        )
+        Readout(
+            "Health",
+            when {
+                !ui.chosen -> "Not in use (on-device voice)"
+                ui.health == null -> "Checking"
+                else -> ui.health.statusLabel
+            },
+            valueColor = halo?.ink() ?: cs.onSurfaceVariant,
+        )
+        // The readout is one line; the full sentence (reason, piece, timing) wraps below it.
+        val last = ui.lastReply
+        Readout(
+            "Last reply",
+            when (last) {
+                null -> "None yet"
+                is RemoteSpeechOutcome.FirstAudio -> last.provider.label
+                is RemoteSpeechOutcome.FellBack -> "Fell back"
+            },
+            valueColor = when (last) {
+                null -> cs.onSurfaceVariant
+                is RemoteSpeechOutcome.FirstAudio -> Halo.EMERALD.ink()
+                is RemoteSpeechOutcome.FellBack -> Halo.CORAL.ink()
+            },
+        )
+        if (last != null) {
+            Text(last.summary(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        PillButton("Configure in Settings", ui.onConfigure)
+    }
 }
 
 /** State and actions of the "<name> everywhere" panel; null hides the panel (snapshot tests). */
@@ -358,10 +494,16 @@ fun StatusContent(
     onCopyDebug: () -> Unit = {},
     onClearDebug: () -> Unit = {},
     avatar: AvatarOverlayUi? = null,
+    /** Active .litertlm file name (#113), shown on the LiteRT-LM tile and in the last route. */
+    litertlmFile: String? = null,
+    /** Chatterbox voice backend panel (#114); null hides it (snapshot tests). */
+    voice: VoiceBackendUi? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        ScreenHeader("Status", if (online) "Online" else "Offline, on-device engines only") {
+        // Chatterbox is named in the header only when it is the chosen voice and its state is known.
+        val voiceHeader = voice?.takeIf { it.chosen }?.health
+        ScreenHeader("Status", ChatterboxStatus.headerSubtitle(online, voiceHeader)) {
             PillButton("Refresh", onRefresh)
         }
 
@@ -369,7 +511,7 @@ fun StatusContent(
             Panel(accent = if (running) Halo.EMERALD else Halo.AMBER) {
                 ToggleRow(
                     "Always-on assistant",
-                    if (running) "Running. Reply from the notification." else "Standby. Turn on to keep Gemma warm.",
+                    if (running) "Running. Reply from the notification." else "Standby. Turn on to keep the LiteRT-LM model warm.",
                     running, onService,
                 )
             }
@@ -380,24 +522,36 @@ fun StatusContent(
         }
 
         GroupLabel("Engines")
+        // Two columns: the LiteRT-LM tile carries the active file name, which needs the width.
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI).forEach { e -> EngineTile(e, engines[e], Modifier.weight(1f)) }
+            EngineTile(EngineId.NANO, engines[EngineId.NANO], Modifier.weight(1f))
+            EngineTile(
+                EngineId.GEMMA, engines[EngineId.GEMMA], Modifier.weight(1f),
+                title = LITERTLM_TILE,
+                subtitle = litertlmFile ?: "on-device",
+                readyText = litertlmReadyText(gemmaState),
+            )
         }
-        if (EngineId.GGUF in engines) {
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                EngineTile(EngineId.GGUF, engines[EngineId.GGUF], Modifier.fillMaxWidth())
-            }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            EngineTile(EngineId.OWUI, engines[EngineId.OWUI], Modifier.weight(1f))
+            if (EngineId.GGUF in engines) EngineTile(EngineId.GGUF, engines[EngineId.GGUF], Modifier.weight(1f))
+            else Spacer(Modifier.weight(1f))
         }
         Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
             if (appVersion != null) {
                 Readout("App version", appVersion)
             }
-            Readout("Gemma engine", gemmaState)
+            Readout("LiteRT-LM engine", gemmaState)
             if (ggufState != null) {
                 Readout("GGUF engine", ggufState)
             }
             Readout("Network", if (online) "online" else "offline", valueColor = if (online) Halo.EMERALD.ink() else Halo.AMBER.ink())
+        }
+
+        if (voice != null) {
+            GroupLabel("Voice backend")
+            Column(Modifier.padding(horizontal = 16.dp)) { VoiceBackendPanel(voice) }
         }
 
         GroupLabel("Last route")
@@ -411,7 +565,7 @@ fun StatusContent(
                     )
                 }
             } else {
-                RouteTrace(decision, engines)
+                RouteTrace(decision, engines, litertlmFile)
             }
         }
 
@@ -453,12 +607,32 @@ fun StatusContent(
     }
 }
 
+/** Tile title of the LiteRT-LM engine (EngineId.GEMMA), as in the Status mockup (#113). */
+private const val LITERTLM_TILE = "LITERT-LM"
+
+/** How often Status re-reads the network state. */
+private const val NETWORK_POLL_MS = 3_000L
+
+/** "Ready on GPU" -> "Ready (GPU)"; "Ready on CPU (fallback ...)" -> "Ready (CPU)"; otherwise "Ready". */
+internal fun litertlmReadyText(gemmaState: String): String {
+    if (!gemmaState.startsWith("Ready on ")) return "Ready"
+    val backend = gemmaState.removePrefix("Ready on ").substringBefore(' ').trim()
+    return if (backend.isEmpty()) "Ready" else "Ready ($backend)"
+}
+
 /** One engine as a tall tile: sigil, short name, LED and state word. */
 @Composable
-private fun EngineTile(engine: EngineId, ok: Boolean?, modifier: Modifier = Modifier) {
+private fun EngineTile(
+    engine: EngineId,
+    ok: Boolean?,
+    modifier: Modifier = Modifier,
+    title: String = engine.short,
+    subtitle: String = if (engine.local) "on-device" else "home server",
+    readyText: String = "Ready",
+) {
     val cs = MaterialTheme.colorScheme
     val halo = when (ok) { null -> Halo.AMBER; false -> Halo.CORAL; true -> if (engine.local) Halo.EMERALD else Halo.CYAN }
-    val state = when (ok) { null -> "Checking"; true -> "Ready"; false -> "Offline" }
+    val state = when (ok) { null -> "Checking"; true -> readyText; false -> "Offline" }
     Column(
         modifier
             .clip(RectangleShape)
@@ -473,8 +647,8 @@ private fun EngineTile(engine: EngineId, ok: Boolean?, modifier: Modifier = Modi
             Led(halo, busy = ok == null, size = 9.dp)
         }
         Spacer(Modifier.height(18.dp))
-        Text(engine.short, style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
-        Text(if (engine.local) "on-device" else "home server", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(10.dp))
         Text(state, style = CodeStyle, color = halo.ink())
     }
@@ -482,7 +656,7 @@ private fun EngineTile(engine: EngineId, ok: Boolean?, modifier: Modifier = Modi
 
 /** The router's try order as a real sequence: numbered stops on a rail, first stop highlighted. */
 @Composable
-private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>) {
+private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litertlmFile: String?) {
     val cs = MaterialTheme.colorScheme
     Panel(accent = Halo.CYAN) {
         Text(d.reason, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
@@ -506,7 +680,10 @@ private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>) {
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     EngineSigil(e, halo.ink(), 10.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text(e.label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                    Text(
+                        if (e == EngineId.GEMMA && litertlmFile != null) "$LITERTLM_TILE ($litertlmFile)" else e.label,
+                        style = MaterialTheme.typography.titleSmall, color = cs.onSurface,
+                    )
                     if (engines[e] == false) {
                         Spacer(Modifier.width(8.dp))
                         Text("offline", style = CodeStyle, color = Halo.CORAL.ink())

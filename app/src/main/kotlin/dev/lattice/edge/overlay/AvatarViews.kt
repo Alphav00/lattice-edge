@@ -3,6 +3,7 @@ package dev.lattice.edge.overlay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +45,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.avatar.AvatarPose
+import dev.lattice.edge.avatar.OverlayMacros
+import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ui.components.PillButton
 import kotlin.math.PI
 import kotlin.math.sin
@@ -155,6 +159,12 @@ data class PanelState(
     val busy: Boolean = false,
     /** One-line status under the field, e.g. queued behind a running reply, or cancelled. */
     val status: String? = null,
+    /** Quick-macro chip (#115) applied to the next ask; null asks the plain question. */
+    val selectedMacro: Macro? = null,
+    /** The answer is being read aloud (#112): the Speak pill reads "Stop". */
+    val speaking: Boolean = false,
+    /** The answer is an error, not a reply: no Speak pill (error text is never read aloud). */
+    val answerIsError: Boolean = false,
 )
 
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
@@ -173,6 +183,10 @@ fun AvatarPanel(
     onOpenApp: () -> Unit,
     onHide: () -> Unit,
     onClose: () -> Unit,
+    /** Chip tapped: the macro to select, or null when the selected chip is tapped again. */
+    onMacro: (Macro?) -> Unit = {},
+    /** Speak/Stop pill (#112): read the answer aloud, or stop reading it. */
+    onSpeak: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     Column(
@@ -219,12 +233,45 @@ fun AvatarPanel(
             keyboardActions = KeyboardActions(onSend = { onAsk() }),
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (state.busy) PillButton("Cancel", onCancel, filled = true)
-            else PillButton("Ask", onAsk, filled = true, enabled = state.input.isNotBlank())
-            if (state.answer != null && !state.busy) PillButton("Copy", onCopy)
-            PillButton("Open app", onOpenApp)
-            Spacer(Modifier.weight(1f))
+        // Quick-macro chips (#115): one at a time; tap the selected chip again to clear it.
+        // One scrolling row, so the chips never wrap and push the action row out of the capped panel.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OverlayMacros.CHIPS.forEach { m ->
+                val on = state.selectedMacro == m
+                val label = OverlayMacros.label(m)
+                PillButton(
+                    label,
+                    onClick = { onMacro(if (on) null else m) },
+                    filled = on,
+                    enabled = !state.busy,
+                    modifier = Modifier.semantics {
+                        contentDescription = "$label macro"
+                        selected = on
+                    },
+                )
+            }
+        }
+        // With an answer the row holds up to five pills, more than a phone's width: the left group
+        // scrolls (like the chip row above) and Hide stays pinned on the right.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.busy) PillButton("Cancel", onCancel, filled = true)
+                else PillButton("Ask", onAsk, filled = true, enabled = state.input.isNotBlank())
+                if (state.answer != null && !state.busy) {
+                    if (!state.answerIsError) {
+                        PillButton(
+                            if (state.speaking) "Stop" else "Speak", onSpeak,
+                            modifier = Modifier.semantics { contentDescription = if (state.speaking) "Stop reading aloud" else "Read answer aloud" },
+                        )
+                    }
+                    PillButton("Copy", onCopy)
+                }
+                PillButton("Open app", onOpenApp)
+            }
+            Spacer(Modifier.width(8.dp))
             // A long name would push the pills off the row: past HIDE_LABEL_MAX it is just "Hide".
             PillButton(if (name.length <= HIDE_LABEL_MAX) "Hide $name" else "Hide", onHide)
         }
