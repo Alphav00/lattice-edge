@@ -75,6 +75,7 @@ class ChatReactionsTest {
     private var session = 0L
 
     @Before fun setUp() = runBlocking<Unit> {
+        assumeOffDevice()
         db = Room.inMemoryDatabaseBuilder(targetContext, AppDatabase::class.java)
             .addCallback(AppDatabase.CALLBACK)
             .allowMainThreadQueries()
@@ -89,7 +90,7 @@ class ChatReactionsTest {
     }
 
     @After fun tearDown() {
-        db.close()
+        if (::db.isInitialized) db.close()
     }
 
     private suspend fun message(role: Role, text: String, s: Long = session): Long =
