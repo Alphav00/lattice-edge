@@ -27,8 +27,34 @@ import kotlinx.coroutines.flow.map
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
 
-/** System = follow dark mode; Obsidian = dark tokens; Plaza = light tokens; Horus / Horus dark = Horus Lighthouse light and dark tokens. */
-enum class ThemeMode { SYSTEM, OBSIDIAN, PLAZA, HORUS, HORUS_DARK }
+/** System = follow dark mode; INSTRUMENT_DARK / INSTRUMENT_LIGHT = Tactile Instrument tokens. */
+enum class ThemeMode {
+    SYSTEM,
+    INSTRUMENT_DARK,
+    INSTRUMENT_LIGHT,
+    @Deprecated("Migrated to INSTRUMENT_DARK", ReplaceWith("INSTRUMENT_DARK"))
+    OBSIDIAN,
+    @Deprecated("Migrated to INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
+    PLAZA,
+    @Deprecated("Migrated to INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
+    HORUS,
+    @Deprecated("Migrated to INSTRUMENT_DARK", ReplaceWith("INSTRUMENT_DARK"))
+    HORUS_DARK;
+
+    fun canonical(): ThemeMode = when (this) {
+        SYSTEM -> SYSTEM
+        INSTRUMENT_DARK, OBSIDIAN, HORUS_DARK -> INSTRUMENT_DARK
+        INSTRUMENT_LIGHT, PLAZA, HORUS -> INSTRUMENT_LIGHT
+    }
+
+    companion object {
+        fun fromStored(raw: String?): ThemeMode = when (raw) {
+            "INSTRUMENT_DARK", "OBSIDIAN", "HORUS_DARK" -> INSTRUMENT_DARK
+            "INSTRUMENT_LIGHT", "PLAZA", "HORUS" -> INSTRUMENT_LIGHT
+            else -> SYSTEM
+        }
+    }
+}
 
 /** Non-secret settings. Secrets live in [SecretStore]. */
 data class AppSettings(
@@ -157,7 +183,7 @@ class SettingsRepository(private val ctx: Context) {
             litertlmModelPath = this[K.litertlmModelPath] ?: d.litertlmModelPath,
             serviceEnabled = this[K.service] ?: d.serviceEnabled,
             choice = ModelChoice.decode(this[K.choice]),
-            themeMode = this[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.themeMode,
+            themeMode = ThemeMode.fromStored(this[K.theme]),
             fallbackEnabled = this[K.fbOn] ?: d.fallbackEnabled,
             fallbackPin = this[K.fbPin]?.let { runCatching { EngineId.valueOf(it) }.getOrNull() },
             fallbackWaitSeconds = this[K.fbWait] ?: d.fallbackWaitSeconds,
@@ -193,7 +219,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
     suspend fun setLitertlmModelPath(v: String) = ctx.settingsStore.edit { it[K.litertlmModelPath] = v.trim() }
     suspend fun setThemeMode(v: ThemeMode) {
-        ctx.settingsStore.edit { it[K.theme] = v.name }
+        ctx.settingsStore.edit { it[K.theme] = v.canonical().name }
         LatticeWidget.refresh(ctx)
     }
     suspend fun setServiceEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.service] = v }

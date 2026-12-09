@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.graph
-import dev.lattice.edge.ui.theme.LatticeTheme
+import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import dev.lattice.edge.service.AssistantService
 import kotlinx.coroutines.launch
 
@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         setContent {
             val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
-            LatticeTheme(s.themeMode) {
+            LatticeEdgeTheme(s.themeMode) {
                 AppRoot(
                     graph = graph,
                     incomingSavePromptText = incomingSavePromptText,
