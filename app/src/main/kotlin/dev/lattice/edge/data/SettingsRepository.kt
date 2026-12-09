@@ -75,7 +75,7 @@ data class AppSettings(
     val privateMode: Boolean = false,
     val toolsEnabled: Boolean = true,
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
-    /** Gemma speculative decoding (#148); OFF until the phone gate passes. No UI row yet. */
+    /** Gemma speculative decoding (#148); opt-in in Settings, default OFF until the phone gate passes. */
     val gemmaSpeculative: SpeculativeMode = SpeculativeMode.DEFAULT,
     val modelUrl: String = "",
     val ggufModelPath: String = "",

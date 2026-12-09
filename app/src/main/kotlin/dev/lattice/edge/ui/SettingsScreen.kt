@@ -70,6 +70,7 @@ import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LlamaCppJniBackend
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.SpeculativeMode
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
@@ -165,6 +166,7 @@ class SettingsActions(
     val onCancelDownload: () -> Unit = {},
     val onImport: () -> Unit = {},
     val onBackend: (Backend) -> Unit = {},
+    val onGemmaSpeculative: (SpeculativeMode) -> Unit = {},
     val onLoadModel: () -> Unit = {},
     val onDeleteModel: () -> Unit = {},
     /** Makes models/<name> the active .litertlm file. */
@@ -321,6 +323,12 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             onCancelDownload = { ModelDownloadWorker.cancel(ctx) },
             onImport = { picker.launch(arrayOf("*/*")) },
             onBackend = { b -> scope.launch { graph.settings.setBackend(b) } },
+            onGemmaSpeculative = { mode ->
+                scope.launch {
+                    graph.settings.setGemmaSpeculative(mode)
+                    graph.gemma.release()
+                }
+            },
             onLoadModel = { scope.launch { graph.gemma.warmUp() } },
             onDeleteModel = {
                 scope.launch {
@@ -772,6 +780,13 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         Text("Runs on", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
         PillSegments(Backend.entries, ui.settings.backend, { it.name }, actions.onBackend, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        ToggleRow(
+            "Faster replies (speculative decoding)",
+            "Uses multi-token prediction (MTP) on GPU when the .litertlm file has MTP heads. Reloads the engine on change; ignored on NPU and CPU, and falls back cleanly if unsupported.",
+            ui.settings.gemmaSpeculative == SpeculativeMode.ON,
+            { on -> actions.onGemmaSpeculative(if (on) SpeculativeMode.ON else SpeculativeMode.OFF) },
+        )
     }
 }
 

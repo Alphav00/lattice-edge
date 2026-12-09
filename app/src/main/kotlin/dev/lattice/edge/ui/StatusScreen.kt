@@ -963,10 +963,10 @@ private const val LITERTLM_TILE = "LITERT-LM"
 /** How often Status re-reads the network state. */
 private const val NETWORK_POLL_MS = 3_000L
 
-/** "Ready on GPU" -> "Ready (GPU)"; "Ready on CPU (fallback ...)" -> "Ready (CPU)"; otherwise "Ready". */
+/** "Ready on GPU" -> "Ready (GPU)"; "Ready on GPU + MTP" -> "Ready (GPU + MTP)"; "Ready on CPU (fallback from GPU)" -> "Ready (CPU)"; otherwise "Ready". */
 internal fun litertlmReadyText(gemmaState: String): String {
     if (!gemmaState.startsWith("Ready on ")) return "Ready"
-    val backend = gemmaState.removePrefix("Ready on ").substringBefore(' ').trim()
+    val backend = gemmaState.removePrefix("Ready on ").substringBefore('(').trim()
     return if (backend.isEmpty()) "Ready" else "Ready ($backend)"
 }
 

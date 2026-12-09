@@ -160,4 +160,17 @@ class StatusOverviewTest {
         assertEquals(SignalRoute.REMOTE, t.route)
         assertEquals("Last route: ${EngineId.OWUI.label}. At t42", t.spoken)
     }
+
+    @Test fun litertlm_ready_text_preserves_gpu_mtp_and_strips_parenthetical_notes() {
+        assertEquals("Ready (GPU)", litertlmReadyText("Ready on GPU"))
+        assertEquals("Ready (GPU + MTP)", litertlmReadyText("Ready on GPU + MTP"))
+        assertEquals(
+            "Ready (GPU + MTP)",
+            litertlmReadyText("Ready on GPU + MTP (NPU skipped: it failed before on this model and system build)"),
+        )
+        assertEquals("Ready (NPU)", litertlmReadyText("Ready on NPU (sampling settings not applied)"))
+        assertEquals("Ready (CPU)", litertlmReadyText("Ready on CPU (fallback from GPU: boom)"))
+        assertEquals("Ready", litertlmReadyText("Not loaded"))
+        assertEquals("Ready", litertlmReadyText("Ready on "))
+    }
 }
