@@ -31,18 +31,34 @@ class TtsPolicyTest {
         assertEquals(TtsProvider.SYSTEM, d.provider)
         assertEquals(1f, d.rate, 0f)
         assertEquals("", d.voice)
+        assertEquals("", d.engine)
 
         val e = TtsPrefs.decode(true, "CHATTERBOX", 9f, "  en-us-x-iol-local ")
         assertTrue(e.autoSpeak)
         assertEquals(TtsProvider.CHATTERBOX, e.provider)
         assertEquals(TtsPrefs.MAX_RATE, e.rate, 0f)
         assertEquals("en-us-x-iol-local", e.voice)
+        assertEquals("", e.engine)
+
+        assertEquals("org.woheller69.ttsengine", TtsPrefs.decode(null, null, null, null, " org.woheller69.ttsengine ").engine)
+        assertEquals("", TtsPrefs.decode(null, null, null, null, "   ").engine)
 
         assertEquals(TtsProvider.SYSTEM, TtsPrefs.decode(null, "NOPE", null, null).provider)
         assertEquals(TtsPrefs.MIN_RATE, TtsPrefs.decode(null, null, 0.1f, null).rate, 0f)
         assertEquals(1f, TtsPrefs.decode(null, null, Float.NaN, null).rate, 0f)
         assertEquals(SpeechOptions(1.5f, "v"), TtsPrefs(rate = 1.5f, voice = "v").options)
         assertEquals(0.5f, SpeechOptions(rate = 0f).clamped().rate, 0f)
+    }
+
+    @Test fun engine_choice_uses_saved_engine_only_when_installed() {
+        val installed = listOf("com.google.android.tts", "org.woheller69.ttsengine")
+        assertEquals(TtsEngineChoice("", false), TtsEngineChoice.resolve("", installed))
+        assertEquals(TtsEngineChoice("", false), TtsEngineChoice.resolve(null, installed))
+        assertEquals(TtsEngineChoice("", false), TtsEngineChoice.resolve("  ", emptyList()))
+        assertEquals(TtsEngineChoice("org.woheller69.ttsengine", false), TtsEngineChoice.resolve(" org.woheller69.ttsengine", installed))
+        // Uninstalled: the system default, flagged so Settings and Status can say so.
+        assertEquals(TtsEngineChoice("", true), TtsEngineChoice.resolve("com.example.gone", installed))
+        assertEquals(TtsEngineChoice("", true), TtsEngineChoice.resolve("org.woheller69.ttsengine", emptyList()))
     }
 
     @Test fun playback_state_activity() {

@@ -64,6 +64,12 @@ class GemmaEngine(
          * release the other heavy local engine first (also under Auto and fallback).
          */
         val beforeLoad: suspend () -> Unit = {},
+        /** The stored NPU failure key (#146), or null; see [GemmaNpu.failureKey]. */
+        val npuFailedKey: suspend () -> String? = { null },
+        /** Stores (or with null clears) the NPU failure key. */
+        val setNpuFailedKey: suspend (String?) -> Unit = {},
+        /** Build.FINGERPRINT, part of the NPU failure key, so an OS update tries NPU again. */
+        val buildFingerprint: String = "",
     )
 
     override val id: EngineId = EngineId.GEMMA
@@ -161,40 +167,67 @@ class GemmaEngine(
             if (requestedBackend == wanted && loadedPath == path) return it
             closeEngine()
         }
-        _state.value = "Loading ${file.name} on $wanted..."
-        val result = withContext(Dispatchers.Default) {
-            try {
-                Triple(initEngine(file, backendFor(wanted)), wanted, null as String?)
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                // CPU is no longer a user choice (#68), but a GPU/NPU init failure is still recoverable:
-                // load on CPU rather than turn it into a hard error, so the Router's fallback is not needed.
-                val reason = friendlyError(t, wanted)
-                _state.value = "Loading on CPU ($wanted failed: $reason)..."
+        // NPU init failures are remembered per file and system build (#146): skip straight to GPU.
+        val npuKey = if (wanted == GemmaBackend.NPU) GemmaNpu.failureKey(file.name, file.length(), runtime.buildFingerprint) else null
+        val storedNpuKey = if (npuKey != null) runCatching { runtime.npuFailedKey() }.getOrNull() else null
+        val skipNpu = npuKey != null && GemmaNpu.skipNpu(wanted, storedNpuKey, npuKey)
+        val first = if (skipNpu) GemmaBackend.GPU else wanted
+        _state.value = "Loading ${file.name} on $first..."
+        var npuFailed = false
+        val result = try {
+            withContext(Dispatchers.Default) {
                 try {
-                    Triple(initEngine(file, Backend.CPU()), null, reason)
-                } catch (cpuErr: Throwable) {
-                    if (cpuErr is CancellationException) throw cpuErr
-                    throw IllegalStateException(
-                        "Gemma failed on $wanted ($reason) and CPU fallback (${friendlyError(cpuErr, null)})",
-                        cpuErr,
-                    )
+                    Loaded(initEngine(file, backendFor(first)), first, null, if (skipNpu) GemmaNpu.SKIPPED_NOTE else null)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    var reason = friendlyError(t, first)
+                    var gpuLoaded: Loaded? = null
+                    if (first == GemmaBackend.NPU) {
+                        // An NPU failure tries GPU first; that is not the slow CPU path [onCpuFallback] reports.
+                        npuFailed = true
+                        _state.value = "Loading on GPU (NPU failed: $reason)"
+                        try {
+                            gpuLoaded = Loaded(initEngine(file, backendFor(GemmaBackend.GPU)), GemmaBackend.GPU, null, "fallback from NPU: $reason")
+                        } catch (gpuErr: Throwable) {
+                            if (gpuErr is CancellationException) throw gpuErr
+                            reason = "$reason; GPU: ${friendlyError(gpuErr, GemmaBackend.GPU)}"
+                        }
+                    }
+                    // CPU is no longer a user choice (#68), but a GPU/NPU init failure is still recoverable:
+                    // load on CPU rather than turn it into a hard error, so the Router's fallback is not needed.
+                    gpuLoaded ?: run {
+                        _state.value = "Loading on CPU ($first failed: $reason)..."
+                        try {
+                            Loaded(initEngine(file, Backend.CPU()), null, reason, null)
+                        } catch (cpuErr: Throwable) {
+                            if (cpuErr is CancellationException) throw cpuErr
+                            throw IllegalStateException(
+                                "Gemma failed on $first ($reason) and CPU fallback (${friendlyError(cpuErr, null)})",
+                                cpuErr,
+                            )
+                        }
+                    }
                 }
             }
+        } finally {
+            if (npuFailed && npuKey != null) runCatching { runtime.setNpuFailedKey(npuKey) }
         }
-        val (loaded, actual, fbReason) = result
-        engine = loaded
-        engineBackend = actual
+        // NPU worked: a key left from another file or system build is stale.
+        if (result.backend == GemmaBackend.NPU && storedNpuKey != null) runCatching { runtime.setNpuFailedKey(null) }
+        engine = result.engine
+        engineBackend = result.backend
         requestedBackend = wanted
         loadedPath = path
-        fallbackReason = fbReason
-        _state.value = if (fbReason != null) {
-            "Ready on CPU (fallback from $wanted: $fbReason)"
-        } else {
-            "Ready on $actual"
-        }
-        return loaded
+        fallbackReason = result.cpuReason
+        _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note)
+        return result.engine
     }
+
+    /**
+     * One load's outcome. [backend] null = the CPU safety fallback, with [cpuReason]; [note] says why
+     * a GPU engine runs instead of the NPU one asked for (skipped or failed).
+     */
+    private class Loaded(val engine: Engine, val backend: GemmaBackend?, val cpuReason: String?, val note: String?)
 
     private fun initEngine(file: File, backend: Backend): Engine {
         val candidate = Engine(
@@ -241,13 +274,14 @@ class GemmaEngine(
         // One conversation per native Engine, held through the cleanup below (see [convLock]). A user
         // cancel while waiting here exits before any conversation exists, so nothing is cancelled twice.
         convLock.withLock {
-            val eng = lock.withLock { ensureEngine() }
+            val (eng, loadedOn) = lock.withLock { ensureEngine() to engineBackend }
             val options = optionsProvider().clamped()
             val config = ConversationConfig(
                 systemInstruction = Contents.of(systemText(history, binding.bound)),
                 initialMessages = prior,
                 tools = GemmaToolSet.providers(binding, dispatch),
-                samplerConfig = samplerConfigFor(options),
+                // NPU-compiled models use their built-in sampler (#146); GPU and CPU take the chat's settings.
+                samplerConfig = if (GemmaNpu.samplerAllowed(loadedOn)) samplerConfigFor(options) else null,
                 maxOutputToken = options.maxTokens,
                 thinkingConfig = options.thinking?.let { ThinkingConfig(enableThinking = it) },
             )
@@ -360,6 +394,8 @@ class GemmaEngine(
                 "opencl" in lower || "cl_device" in lower || "cl_out_of" in lower || "libopencl" in lower ||
                     (backend == GemmaBackend.GPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "gpu" in lower)) ->
                     "GPU/OpenCL is unavailable or unsupported on this device"
+                // Before the generic NPU branch: an NPU model built for newer EdgeTPU firmware (#146).
+                GemmaNpu.isFirmwareMismatch(raw) -> GemmaNpu.FIRMWARE_MESSAGE
                 "npu" in lower || "htp" in lower || "qnn" in lower || "hexagon" in lower || "neuron" in lower ||
                     "literttops" in lower || "plugin" in lower ||
                     (backend == GemmaBackend.NPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "delegate" in lower)) ->
