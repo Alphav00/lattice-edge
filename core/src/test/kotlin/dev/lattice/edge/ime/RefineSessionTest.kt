@@ -308,6 +308,23 @@ class RefineSessionTest {
         assertEquals(0, owui.calls)
     }
 
+    /** The Library bug: a saved prompt that allows the cloud reaches Open WebUI when it is chosen and the cloud is open. */
+    @Test fun a_library_prompt_runs_on_open_webui_with_allow_everywhere_or_the_saved_rule() = runTest {
+        val saved = ImeAction.Saved("p")
+        for (open in listOf<Pair<Boolean, List<CloudRule>>>(true to emptyList(), false to listOf(CloudRule("com.test.app", SAVED_RULE_ACTION, true)))) {
+            val owui = Counting(EngineId.OWUI)
+            val gemma = Counting(EngineId.GEMMA)
+            val session = RefineSession(FakePort(selStart = 0, selEnd = 5), router(owui, gemma), cloudEverywhere = { open.first }) { open.second }
+            val ready = session.prepare(
+                req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(action = saved, engine = KeyboardEngine.OWUI)
+            ) as RefineOutcome.Ready
+            assertFalse(ready.request.private)
+            session.run(ready.request).toList()
+            assertEquals(1, owui.calls)
+            assertEquals(0, gemma.calls)
+        }
+    }
+
     private suspend fun readyRun(session: RefineSession, engine: KeyboardEngine) =
         (session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = engine)) as RefineOutcome.Ready)
 

@@ -140,6 +140,19 @@ class ImeRouterPolicyTest {
         assertTrue(ImeRouterPolicy.cloudAllowed(emptyList(), "com.app", saved, savedAllowsCloud = true, allowEverywhere = true))
     }
 
+    @Test fun the_saved_rule_opens_every_library_prompt_for_that_app_only() {
+        val rules = listOf(CloudRule("com.app", SAVED_RULE_ACTION, true))
+        assertTrue(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Saved("a"), savedAllowsCloud = true))
+        assertTrue(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Saved("b"), savedAllowsCloud = true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.other", ImeAction.Saved("a"), savedAllowsCloud = true))
+        // It covers saved prompts only, never a built-in action.
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", polish))
+        // A prompt kept on the phone still beats the rule.
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Saved("a"), savedAllowsCloud = false))
+        // Switched off, it opens nothing.
+        assertFalse(ImeRouterPolicy.cloudAllowed(listOf(CloudRule("com.app", SAVED_RULE_ACTION, false)), "com.app", ImeAction.Saved("a"), savedAllowsCloud = true))
+    }
+
     @Test fun the_flag_covers_every_action_but_is_off_by_default() {
         val actions = listOf(
             ImeAction.Refine(RefineAction.TIGHTEN), polish, ImeAction.Refine(RefineAction.DECONSTRUCT),
