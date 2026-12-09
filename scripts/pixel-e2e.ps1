@@ -18,7 +18,8 @@
                           companion overlay's screen guard registered, overlay grant read
     9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
     10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V7,
-                          chat context C1-C2, memory MS1-MS4, reactions R1-R5, screens U1-U7,
+                          chat context C1-C2, memory MS1-MS4, reactions R1-R5 and RX1-RX2, scratch pad SP1-SP3,
+                          wiki WK1-WK3, screens U1-U7,
                           voice T1-T5, Open WebUI O1, NPU N1; asked with -Interactive
   Writes report.md, results.json, logcat, screenshots and the backup to one run folder.
   Exit code: 0 when no stage FAILED, 1 otherwise, 2 when stopped at a gate.
@@ -632,7 +633,7 @@ $ManualCases = @(
   @('V1', 'Companion overlay off by default', 'Fresh install or after update: no floating bubble until Status > Val everywhere is on and Display over other apps is allowed.'),
   @('V2', 'Companion ask', 'Val everywhere on: tap the bubble, ask a short question (Gemma, GGUF or Open WebUI; Nano refuses from the overlay). Pass: answer in the panel, Copy works, Back closes the panel.'),
   @('V3', 'Companion hides on password', 'Lattice screen guard on in Accessibility. Focus a password field. Pass: bubble and panel hide, and come back after leaving the field.'),
-  # Merged after build 460 (the last full phone run), up to main c74c5e1.
+  # Merged after build 460 (the last full phone run), up to main 74dee78.
   @('K21', 'Private mode covers the keyboard (#191)', 'Private on (Settings > Consent & data), Open WebUI chosen on the keyboard, a cloud rule for the app. Run Polish. Pass: chip reads Private, the run is on-device, no Open WebUI request; Debug ime_run shows private=on.'),
   @('K22', 'Macro key icons (#192)', 'Open the macro keys. Pass: each of the 12 keys shows a small icon before its label, same order and height; icons follow on/off state in dark and light.'),
   @('K23', 'Library prompt on Open WebUI (#167)', 'Open WebUI chosen, Allow cloud everywhere on (or a LIBRARY PROMPTS rule for the app). Run a Library prompt. Pass: the reply comes from Open WebUI, not Gemma.'),
@@ -661,6 +662,14 @@ $ManualCases = @(
   @('K24', 'Current Sentence on an unpunctuated last sentence (#165)', 'Type "thanks, see you at 3" with no full stop, cursor inside it, run Tone with Current Sentence scope. Pass: the sentence is taken; no Can''t read the full sentence message.'),
   @('U4', 'Link that no app opens (#180)', 'In a Chat reply, open a link no app can handle. Pass: a short message says No app can open this link.'),
   @('U5', 'Tactile Instrument theme (#169, #179, #185)', 'Walk Chat, Status, Settings, Memory and the keyboard in Dark and Light. Pass: colours, shapes and type follow the theme; touch targets are at least 48dp; nothing unreadable.'),
+  @('SP1', 'Scratch pad notes (#208)', 'Memory > Scratch pad: add a note, edit it, search for a word in it, delete it, tap Undo, delete again and restore it from Deleted. Pass: each step shows the result and survives a restart; a deleted note is in Deleted, never gone.'),
+  @('SP2', 'Pin a reply (#208)', 'Memory > Reactions: give an emoji the Pin effect, then react with it on an assistant reply. Pass: Chat says Pinned to the scratch pad; the note is there with its source word reading pin. Remove the reaction and react again: Chat says Already on the scratch pad and no second note appears.'),
+  @('SP3', 'Private notes stay on the phone (#208)', 'Scratch pad: add a note with Private on and a recognisable phrase of 12 or more characters. Ask Gemma about it: it recalls it. Switch to Open WebUI and ask the same: the reply does not know it, and Open WebUI history shows no trace of the phrase.'),
+  @('WK1', 'Wiki pages (#208)', 'Memory > Wiki: create a page with a title and a body that contains [[other-page]]. Open it. Pass: Links on this page lists other-page with Create page; creating it opens an editor, and saving it turns the entry into Open. Page > History opens the record history and Back returns to the page.'),
+  @('WK2', 'Wiki page in chat (#208)', 'Wiki, with Memory on: save one page with Use in chat on and one with it off. Ask Gemma about each. Pass: only the first one is known (title plus the start of its body); with Keep on this phone on it is not known on Open WebUI.'),
+  @('WK3', 'Promote a note to the wiki (#208)', 'Scratch pad: open a note, tap Promote to wiki. Pass: the wiki editor opens prefilled; Save page creates the page and the note stays on the scratch pad.'),
+  @('RX1', 'Explain effect (#208)', 'Give an emoji the Explain effect, react with it on the newest reply. Pass: Explain your last answer. is sent as a new turn and a new reply follows; the old reply stays. On an older reply, or while a reply streams, Explain is disabled with a reason.'),
+  @('RX2', 'Propose memory effect (#208)', 'Give an emoji the Propose memory effect, react with it on a reply. Pass: the New memory screen opens prefilled and labelled From assistant reply, and says nothing is saved until you tap Check and save; after Check and save the record is in the Memory list.'),
   @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash; Status notes sampling settings not applied. If NPU init fails, the next load shows NPU skipped: it failed before on this model and system build, and goes to GPU; choosing NPU again in Settings clears that and retries.'),
   @('V5', 'Screen context off by default (#197)', 'After the update, Val everywhere on: open Settings and find Use the screen in answers. Pass: it is off; an ask from the panel shows no Using this screen line and Status > Debug log has no screen row.'),
   @('V6', 'Screen context stays on the phone (#197)', 'Turn on Use the screen in answers and the Lattice screen guard in Accessibility. Open Chrome on a page with a distinctive sentence. Choose Open WebUI and turn on Allow cloud everywhere. Ask Val what is on the screen. Pass: the panel says Using this screen (Chrome). On-device.; the answer uses the page; no Open WebUI request; Debug log shows screen source=a11y nodes=N chars=M cloud=denied with no page text or app name. Private mode on gives the same result.'),
