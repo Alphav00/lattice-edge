@@ -27,7 +27,10 @@ import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.SpeechPhase
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
@@ -286,6 +289,13 @@ class ScreenShots {
     /** First launch: nothing read yet, no model, no reply. */
     @Test fun hubEmpty() = both("hub_empty") {
         AppFrame(TAB_HUB, {}) { HubContent(HubUi(), onOpen = {}, timeOf = { "" }) }
+    }
+
+    /** Narrow phone (360 dp): tiles keep clear of the core and of each other. */
+    @Test fun hubAeroNarrow() = paparazzi.snapshot("hub_aero_narrow") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) {
+            Box(Modifier.width(360.dp)) { AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) } }
+        }
     }
 
     /** Aero 2000 on an existing screen: Status, to see Panel and the dock restyled. */

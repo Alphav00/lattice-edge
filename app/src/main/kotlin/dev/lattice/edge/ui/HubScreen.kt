@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,9 +89,11 @@ import kotlinx.coroutines.flow.map
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /*
  * Hub: the central screen from the "Y2K Scene Hub" mock-up (Chi, 2026-12-09). Six nodes orbit a core; each
@@ -519,23 +522,41 @@ fun HubStage(nodes: List<HubNode>, core: @Composable (coreSize: Dp) -> Unit, onO
             val sidePx = minOf(constraints.maxWidth, if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.maxWidth)
             val loose = Constraints(maxWidth = sidePx, maxHeight = sidePx)
             val tiles = nodes.map { n -> measurables.first { it.layoutId == n.target.name }.measure(loose) }
-            val corePlaceable = measurables.first { it.layoutId == "core" }.measure(loose)
             val cx = sidePx / 2
             val cy = sidePx / 2
-            // The orbit keeps the widest and tallest tile inside the square; the clamp below is the last resort.
-            val halfW = (tiles.maxOfOrNull { it.width } ?: 0) / 2
-            val halfH = (tiles.maxOfOrNull { it.height } ?: 0) / 2
-            val r = (sidePx / 2 - maxOf(halfW, halfH)).coerceAtLeast(corePlaceable.width / 2)
-            ringRadius.floatValue = r.toFloat()
+            val half = sidePx / 2f
+            // One orbit for every tile: the largest radius at which each tile, on its own angle, stays inside the
+            // square (a tile at 30 degrees can sit further out than its width alone would allow).
+            val r = tiles.mapIndexed { i, p ->
+                val a = Math.toRadians(-90.0 + 360.0 * i / count)
+                val c = abs(cos(a)).toFloat()
+                val s = abs(sin(a)).toFloat()
+                val byX = if (c < 1e-3f) Float.MAX_VALUE else (half - p.width / 2f) / c
+                val byY = if (s < 1e-3f) Float.MAX_VALUE else (half - p.height / 2f) / s
+                minOf(byX, byY)
+            }.minOrNull()?.coerceAtLeast(0f) ?: 0f
+            val centres = tiles.mapIndexed { i, p ->
+                val a = Math.toRadians(-90.0 + 360.0 * i / count)
+                val nx = (cx + (r * cos(a)).roundToInt() - p.width / 2).coerceIn(0, sidePx - p.width)
+                val ny = (cy + (r * sin(a)).roundToInt() - p.height / 2).coerceIn(0, sidePx - p.height)
+                IntOffset(nx, ny)
+            }
+            // The core never runs under a tile: its radius stops a gap short of the nearest tile edge (only small
+            // screens and large font scales shrink it, down to a floor).
+            val nearest = tiles.indices.minOfOrNull { i ->
+                val p = tiles[i]
+                val o = centres[i]
+                val dx = maxOf(o.x - cx, 0, cx - (o.x + p.width)).toFloat()
+                val dy = maxOf(o.y - cy, 0, cy - (o.y + p.height)).toFloat()
+                sqrt(dx * dx + dy * dy)
+            } ?: half
+            val coreMax = (2f * (nearest - CORE_GAP.toPx())).roundToInt().coerceAtLeast(CORE_FLOOR.roundToPx()).coerceAtMost(sidePx)
+            val corePlaceable = measurables.first { it.layoutId == "core" }.measure(Constraints(maxWidth = coreMax, maxHeight = coreMax))
+            ringRadius.floatValue = maxOf(r, corePlaceable.width / 2f)
             coreRadius.floatValue = corePlaceable.width / 2f
             layout(sidePx, sidePx) {
                 corePlaceable.place(cx - corePlaceable.width / 2, cy - corePlaceable.height / 2)
-                tiles.forEachIndexed { i, p ->
-                    val a = Math.toRadians(-90.0 + 360.0 * i / count)
-                    val nx = cx + (r * cos(a)).roundToInt()
-                    val ny = cy + (r * sin(a)).roundToInt()
-                    p.place((nx - p.width / 2).coerceIn(0, sidePx - p.width), (ny - p.height / 2).coerceIn(0, sidePx - p.height))
-                }
+                tiles.forEachIndexed { i, p -> p.place(centres[i]) }
             }
         }
     }
@@ -545,7 +566,11 @@ fun HubStage(nodes: List<HubNode>, core: @Composable (coreSize: Dp) -> Unit, onO
 private const val CORE_FRACTION = 0.38f
 
 /** Widest a tile may be, as a share of the stage side, so two side tiles and the core fit across. */
-private const val TILE_MAX_FRACTION = 0.36f
+private const val TILE_MAX_FRACTION = 0.30f
+
+/** Clear space between the core and the nearest tile, and the smallest the core may shrink to. */
+private val CORE_GAP = 6.dp
+private val CORE_FLOOR = 96.dp
 
 /** One orbit tile: title over value, with the route shape and state mark. 48dp minimum, press-scaled in Aero. */
 @Composable

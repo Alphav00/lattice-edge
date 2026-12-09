@@ -217,6 +217,8 @@ fun BoxScope.PrismaticGlimmer(top: Boolean, drift: State<Float>?, height: Dp = i
             .align(Alignment.TopCenter)
             .fillMaxWidth()
             .height(height)
+            // Own layer: the drift redraws only this strip, not the window behind it.
+            .graphicsLayer()
             .drawWithCache {
                 val stops = if (top) {
                     listOf(AeroPalette.aqua, AeroPalette.ice, AeroPalette.violet, AeroPalette.emerald, AeroPalette.aqua)
