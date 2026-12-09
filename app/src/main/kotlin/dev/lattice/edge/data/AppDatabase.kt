@@ -23,6 +23,7 @@ import dev.lattice.edge.data.memory.MemoryRecordDao
 import dev.lattice.edge.data.memory.MemoryRecordEntity
 import dev.lattice.edge.data.memory.MemoryStagingDao
 import dev.lattice.edge.data.memory.MemoryStagingEntity
+import dev.lattice.edge.data.memory.createMemoryTriggers
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -156,6 +157,14 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/**
+ * Every AppDatabase migration, oldest first. The app builder and the migration tests
+ * (src/sharedTest, dev.lattice.edge.data.schema) both use this list, so a new migration added
+ * here is tested by `all_migrations_reach_latest` without a new test. scripts/check-room-schemas.py
+ * fails CI if a version step has no Migration in this list.
+ */
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
 @Database(
     entities = [
         MessageEntity::class,
@@ -179,9 +188,27 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun memoryBundleVersionDao(): MemoryBundleVersionDao
 
     companion object {
+        /**
+         * Shared open callback. Room creates tables from the entities on a fresh install and never
+         * runs MIGRATION_3_4 there, and Room's schema validation ignores triggers, so the memory
+         * uniqueness triggers are (re)created here with IF NOT EXISTS on every open: fresh
+         * installs, upgraded installs and a database that lost them all end up with both.
+         * The migration tests open their fresh-create database with this same callback.
+         */
+        val CALLBACK: RoomDatabase.Callback = object : RoomDatabase.Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                createMemoryTriggers(db)
+            }
+
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                createMemoryTriggers(db)
+            }
+        }
+
         fun build(ctx: Context): AppDatabase =
             Room.databaseBuilder(ctx, AppDatabase::class.java, "lattice-edge.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(*ALL_MIGRATIONS)
+                .addCallback(CALLBACK)
                 .build()
     }
 }

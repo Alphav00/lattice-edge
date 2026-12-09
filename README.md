@@ -81,6 +81,10 @@ Without an Android SDK you can still run the router and OWUI tests:
 
 CI (`.github/workflows/android.yml`) runs tests and `assembleDebug` on every push and PR, then uploads the debug APK as the `lattice-edge-debug-apk` artifact.
 
+### Room schemas and migration tests
+
+Both Room databases (`AppDatabase`, `ImeDatabase`) export their schema to `app/schemas/<database class>/<version>.json`, and those files are committed. KSP rewrites them on every build, and CI uploads them as the `room-schemas` artifact. The "Room schema guard" step fails when the build output differs from git (a version bump without its new JSON, or an entity change without a version bump), and `scripts/check-room-schemas.py` fails when a database does not export its schema, has no JSON for its current version, has a version step without a registered `Migration`, or uses `fallbackToDestructiveMigration`. To add a schema version: bump `version`, add the `Migration` to `ALL_MIGRATIONS` (or `IME_MIGRATIONS`), push, download `room-schemas` from the failed run's artifacts and commit only the new `N.json` exactly as generated (never edit an older one). The migration tests live in `app/src/sharedTest/kotlin/dev/lattice/edge/data/schema/` and run in CI on Robolectric with `./gradlew :app:testDebugUnitTest -ProomMigrationTests` (a plain `testDebugUnitTest` skips them, so they never share a JVM with the Paparazzi tests); the same classes are compiled into `androidTest` and run on the Pixel through `am instrument`. There they run inside the app's own process and `MigrationTestHelper` deletes any database file with the test's name, so a test database must never be named `lattice-edge.db` or `lattice_ime.db`: that would wipe the chat history or the saved prompts and macros. Each test class refuses those names before touching any file.
+
 ## Pinned versions (checked 2026-11-30)
 
 | Component | Version | How it was checked |

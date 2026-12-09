@@ -1,0 +1,6 @@
+# Test fixtures are parsed byte-for-byte (DiffEngineTest splits on "\n~~~\n"), so keep them
+# LF on every checkout. Without this, core.autocrlf=true on Windows turns them CRLF and the
+# host unit tests fail there while passing on Linux CI.
+core/src/test/resources/** text eol=lf
+# Shell scripts run in Linux/Termux; CRLF breaks them.
+*.sh text eol=lf

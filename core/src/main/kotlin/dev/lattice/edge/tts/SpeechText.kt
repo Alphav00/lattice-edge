@@ -37,27 +37,94 @@ object SpeechText {
     }
 
     /**
-     * Packs already-plain [text] into pieces of at most [max] characters, cut at sentence ends (and
-     * at spaces inside an over-long sentence). Used by remote voices, which answer faster for short
-     * requests. Empty when [text] is blank.
+     * First piece of a remote voice's chunk: short (about one clause), so the first audio comes back
+     * well inside the no-audio deadline even from a slow server.
      */
-    fun pieces(text: String, max: Int): List<String> {
+    const val FIRST_PIECE = 80
+
+    /** Second piece: larger, but small enough to be ready about when the first one has been heard. */
+    const val SECOND_PIECE = 200
+
+    /**
+     * Piece limits for a remote voice whose largest piece is [max]: [FIRST_PIECE], then
+     * [SECOND_PIECE], then [max] for the rest (each capped at [max]).
+     */
+    fun growingSizes(max: Int): List<Int> {
         require(max >= 1)
+        return listOf(minOf(FIRST_PIECE, max), minOf(SECOND_PIECE, max), max)
+    }
+
+    /**
+     * Packs already-plain [text] into pieces of at most [max] characters, cut at sentence ends (and
+     * inside an over-long sentence as [pieces] with a list of sizes describes). Used by remote voices,
+     * which answer faster for short requests. Empty when [text] is blank.
+     */
+    fun pieces(text: String, max: Int): List<String> = pieces(text, listOf(max))
+
+    /**
+     * Like [pieces] with one limit, but piece i is at most [sizes] at i (the last size for every
+     * piece after that). Whole sentences are packed while they fit. A sentence longer than the limit
+     * is cut after the last clause mark (, ; : or a spaced dash) in the second half of the limit, else
+     * at the last space, else hard (never inside a surrogate pair); its rest starts the next piece.
+     * With [growingSizes] the first piece is the opening sentence (or sentences, or clause) within
+     * [FIRST_PIECE] characters. Empty when [text] is blank.
+     */
+    fun pieces(text: String, sizes: List<Int>): List<String> {
+        require(sizes.isNotEmpty() && sizes.all { it >= 1 })
+        val queue = ArrayDeque(sentences(text.replace(WS, " ").trim()))
         val out = ArrayList<String>()
-        val cur = StringBuilder()
-        for (sentence in sentences(text.replace(WS, " ").trim())) {
-            for (piece in hardSplit(sentence, max)) {
+        while (queue.isNotEmpty()) {
+            val max = sizes[minOf(out.size, sizes.lastIndex)]
+            val cur = StringBuilder()
+            while (queue.isNotEmpty()) {
+                val s = queue.first()
                 val sep = if (cur.isEmpty()) 0 else 1
-                if (cur.length + sep + piece.length > max) {
-                    cur.toString().trim().takeIf { it.isNotEmpty() }?.let { out += it }
-                    cur.setLength(0)
+                if (cur.length + sep + s.length <= max) {
+                    if (sep == 1) cur.append(' ')
+                    cur.append(s)
+                    queue.removeFirst()
+                    continue
                 }
-                if (cur.isNotEmpty()) cur.append(' ')
-                cur.append(piece)
+                if (cur.isEmpty()) {
+                    // One sentence longer than the limit: cut it at a clause, a word or (last) hard.
+                    val cut = clauseCut(s, max) ?: spaceOrHardCut(s, max)
+                    cur.append(s.substring(0, cut).trim())
+                    val rest = s.substring(cut).trim()
+                    if (rest.isEmpty()) queue.removeFirst() else queue[0] = rest
+                }
+                break
             }
+            out += cur.toString()
         }
-        cur.toString().trim().takeIf { it.isNotEmpty() }?.let { out += it }
         return out
+    }
+
+    /**
+     * Where to cut [s] (longer than [max]) after a clause mark: just after the last , ; : or spaced
+     * dash that is followed by a space, so the head is at most [max] characters. Marks in the first
+     * half of the limit are ignored, so a piece is never a stub like "Well,". Null: no such mark.
+     */
+    private fun clauseCut(s: String, max: Int): Int? {
+        val floor = max / 2
+        for (i in minOf(max, s.length) - 1 downTo maxOf(floor, 1)) {
+            if (i + 1 >= s.length || s[i + 1] != ' ') continue
+            val c = s[i]
+            if (c == ',' || c == ';' || c == ':') return i + 1
+            if (c in DASHES && s[i - 1] == ' ') return i + 1
+        }
+        return null
+    }
+
+    /**
+     * Where to cut [s] (longer than [max]): at the last space before the limit, else hard at [max],
+     * moved back one so a surrogate pair (an emoji, say) is never split. With [max] 1 and a pair at
+     * the start, the pair is kept whole, one character over the limit.
+     */
+    private fun spaceOrHardCut(s: String, max: Int): Int {
+        s.lastIndexOf(' ', max).takeIf { it > 0 }?.let { return it }
+        if (max >= s.length) return s.length
+        if (!(s[max - 1].isHighSurrogate() && s[max].isLowSurrogate())) return max
+        return if (max > 1) max - 1 else 2
     }
 
     /** Markdown stripped to readable paragraphs. Code blocks (and raw tables) are not read out. */
@@ -88,13 +155,16 @@ object SpeechText {
         return if (s.isEmpty() || s.last() in ".!?…:;") s else "$s."
     }
 
-    /** A "sentence" longer than [max] is cut at the last space before the limit (or hard, without one). */
+    /**
+     * A "sentence" longer than [max] is cut at the last space before the limit (or hard, without one,
+     * never inside a surrogate pair).
+     */
     private fun hardSplit(s: String, max: Int): List<String> {
         if (s.length <= max) return listOf(s)
         val out = ArrayList<String>()
         var rest = s
         while (rest.length > max) {
-            val cut = rest.lastIndexOf(' ', max).takeIf { it > 0 } ?: max
+            val cut = spaceOrHardCut(rest, max)
             out += rest.substring(0, cut).trim()
             rest = rest.substring(cut).trim()
         }
@@ -102,6 +172,7 @@ object SpeechText {
         return out
     }
 
+    private const val DASHES = "-\u2013\u2014"
     private val WS = Regex("\\s+")
     private val SENTENCE_END = Regex("(?<=[.!?…])\\s+")
 }

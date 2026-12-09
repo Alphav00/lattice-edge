@@ -1,3 +1,8 @@
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.process.CommandLineArgumentProvider
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -16,7 +21,28 @@ android {
         }
     }
 
-    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    // Room migration tests (issue #131) live in src/sharedTest: they compile into the local unit
+    // tests (Robolectric, run in CI) and into androidTest (run on the Pixel with am instrument).
+    // Both read the exported schemas (app/schemas) as assets. Robolectric reads the app's merged
+    // assets, not the test source set's, so the unit-test copy comes from the debug source set
+    // (the schemas are a few KB in the debug APK only; release is unchanged). On the device the
+    // helper reads them from the test APK (androidTest assets).
+    sourceSets {
+        getByName("test") {
+            kotlin.srcDir("src/sharedTest/kotlin")
+        }
+        getByName("debug") {
+            assets.srcDir("$projectDir/schemas")
+        }
+        getByName("androidTest") {
+            kotlin.srcDir("src/sharedTest/kotlin")
+            assets.srcDir("$projectDir/schemas")
+        }
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 
     defaultConfig {
         applicationId = "dev.lattice.edge"
@@ -130,6 +156,36 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Robolectric migration tests (src/sharedTest, issue #131).
+    testImplementation(libs.robolectric)
+    testImplementation(libs.room.testing)
+    testImplementation(libs.androidx.test.ext.junit)
 }
 
-ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+// Room writes app/schemas/<database FQCN>/<version>.json on every KSP run. Declaring the folder
+// as a task input (instead of a plain string argument) keeps the Gradle build cache from
+// restoring KSP output when a schema file was deleted or edited, so the CI schema guard sees it.
+// https://developer.android.com/training/data-storage/room/migrating-db-versions
+class RoomSchemaArgProvider(
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val schemaDir: File,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("room.schemaLocation=${schemaDir.path}")
+}
+
+ksp { arg(RoomSchemaArgProvider(File(projectDir, "schemas"))) }
+
+// The Room migration tests (package dev.lattice.edge.data.schema) run on Robolectric, and
+// Paparazzi plus Robolectric in one test JVM fails on and off on AGP 9 (cashapp/paparazzi#1979).
+// So a normal test run skips them, and CI runs them on their own with -ProomMigrationTests.
+val roomMigrationTestsOnly = providers.gradleProperty("roomMigrationTests").isPresent
+tasks.withType<Test>().configureEach {
+    filter {
+        if (roomMigrationTestsOnly) {
+            includeTestsMatching("dev.lattice.edge.data.schema.*")
+        } else {
+            excludeTestsMatching("dev.lattice.edge.data.schema.*")
+        }
+    }
+}

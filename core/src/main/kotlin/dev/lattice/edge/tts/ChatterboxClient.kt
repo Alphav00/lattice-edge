@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -47,9 +48,12 @@ class ChatterboxConfig(
     /** OpenAI `model` field; omitted when null (decision D1 keeps the body to input + voice). */
     val model: String? = null,
 ) {
-    /** https only: the service token and key must never go out in clear text. */
+    /**
+     * A valid https URL only: the service token and key must never go out in clear text, and a
+     * malformed URL (stray space, bad port) would make OkHttp throw when the request is built.
+     */
     val configured: Boolean
-        get() = baseUrl.startsWith("https://")
+        get() = baseUrl.toHttpUrlOrNull()?.isHttps == true
 
     /** Redacted on purpose so secrets never reach logs or crash reports. */
     override fun toString(): String =
@@ -89,7 +93,7 @@ data object ChatterboxOnline : HealthResult
 sealed interface ChatterboxFailure : SynthesisResult, VoicesResult, HealthResult {
     /** Private mode is on: nothing was sent. */
     data object BlockedPrivate : ChatterboxFailure
-    /** No https base URL. */
+    /** No valid https base URL. */
     data object NotConfigured : ChatterboxFailure
     /** No network, the host is unreachable, or Cloudflare reports the origin down (502-504, 520-530). */
     data object Offline : ChatterboxFailure
@@ -298,6 +302,7 @@ class ChatterboxClient(
         r.isRedirect -> ChatterboxFailure.AccessRejected
         isOriginDown(r.code) -> ChatterboxFailure.Offline
         r.code >= 500 -> ChatterboxFailure.HttpError(r.code)
+        // CfAccess now checks the status too; kept here so Chatterbox's ordering stays explicit.
         (r.isSuccessful || r.code == 401 || r.code == 403) && CfAccess.isAccessRejection(r) ->
             ChatterboxFailure.AccessRejected
         r.code == 401 || r.code == 403 -> ChatterboxFailure.Unauthorized(r.code)

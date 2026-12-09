@@ -204,32 +204,6 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         )
         db.execSQL(
             """
-            CREATE TRIGGER IF NOT EXISTS `trg_memory_ns_key_active_insert`
-            BEFORE INSERT ON `memory_records`
-            WHEN NEW.active = 1 AND EXISTS (
-                SELECT 1 FROM `memory_records`
-                WHERE `namespace` = NEW.namespace AND `key` = NEW.key AND `active` = 1
-            )
-            BEGIN
-                SELECT RAISE(ABORT, 'ERR_DUPLICATE_RECORD_KEY');
-            END
-            """.trimIndent(),
-        )
-        db.execSQL(
-            """
-            CREATE TRIGGER IF NOT EXISTS `trg_memory_ns_key_active_update`
-            BEFORE UPDATE ON `memory_records`
-            WHEN NEW.active = 1 AND EXISTS (
-                SELECT 1 FROM `memory_records`
-                WHERE `namespace` = NEW.namespace AND `key` = NEW.key AND `active` = 1 AND `record_id` != NEW.record_id
-            )
-            BEGIN
-                SELECT RAISE(ABORT, 'ERR_DUPLICATE_RECORD_KEY');
-            END
-            """.trimIndent(),
-        )
-        db.execSQL(
-            """
             CREATE TABLE IF NOT EXISTS `memory_staging_buffer` (
                 `stage_id` TEXT NOT NULL,
                 `target_record_id` TEXT,
@@ -270,5 +244,45 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
             )
             """.trimIndent(),
         )
+        createMemoryTriggers(db)
     }
+}
+
+/** Names of the triggers that keep at most one active row per (namespace, key) in memory_records. */
+const val TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT = "trg_memory_ns_key_active_insert"
+const val TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE = "trg_memory_ns_key_active_update"
+
+/**
+ * Creates both (namespace, key, active) uniqueness triggers on memory_records if they are missing.
+ * Called from MIGRATION_3_4 (upgrades) and from AppDatabase.CALLBACK on create and on every open
+ * (fresh installs, where Room builds the tables from the entities and runs no migration). Room's
+ * schema validation does not cover triggers, so this function is their only source.
+ */
+fun createMemoryTriggers(db: SupportSQLiteDatabase) {
+    db.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS `$TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT`
+        BEFORE INSERT ON `memory_records`
+        WHEN NEW.active = 1 AND EXISTS (
+            SELECT 1 FROM `memory_records`
+            WHERE `namespace` = NEW.namespace AND `key` = NEW.key AND `active` = 1
+        )
+        BEGIN
+            SELECT RAISE(ABORT, 'ERR_DUPLICATE_RECORD_KEY');
+        END
+        """.trimIndent(),
+    )
+    db.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS `$TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE`
+        BEFORE UPDATE ON `memory_records`
+        WHEN NEW.active = 1 AND EXISTS (
+            SELECT 1 FROM `memory_records`
+            WHERE `namespace` = NEW.namespace AND `key` = NEW.key AND `active` = 1 AND `record_id` != NEW.record_id
+        )
+        BEGIN
+            SELECT RAISE(ABORT, 'ERR_DUPLICATE_RECORD_KEY');
+        END
+        """.trimIndent(),
+    )
 }
