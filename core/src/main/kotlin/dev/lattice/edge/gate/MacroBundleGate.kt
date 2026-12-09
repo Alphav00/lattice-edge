@@ -164,7 +164,7 @@ object ZeroPlaceholderGate {
     }
 
     /**
-     * First ZP-01 marker with a word boundary on both sides, as Python's `\b(TODO|...)\b` finds it.
+     * First ZP-01 marker with a word boundary on both sides, as Python's ZP-01 check finds it.
      * Neighbours are whole code points, so supplementary-plane letters count. A marker glued to a word
      * character is skipped and the search goes on, so it cannot hide a later real marker.
      */
