@@ -204,4 +204,20 @@ class MemoryContextTest {
         assertEquals("- e: " + "y".repeat(MemoryContext.VALUE_MAX_CHARS - 2) + "…", line)
         assertFalse(line.any { it.isSurrogate() })
     }
+
+    @Test fun private_notes_are_masked_whole_and_by_long_line() {
+        val values = MemoryContext.privateNoteValues(
+            listOf("  Gate code 7731\nshort\nKey under the blue pot  ", "abc", "Pin 4321"),
+        )
+        assertEquals(
+            setOf("Gate code 7731\nshort\nKey under the blue pot", "Gate code 7731", "Key under the blue pot", "Pin 4321"),
+            values,
+        )
+        val blocks = MemoryContextBlocks(MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY)
+        assertSame(blocks, blocks.withMasked(emptySet()))
+        assertEquals(
+            "It is ${MemoryContext.REDACTED}, and buy milk.",
+            blocks.withMasked(values).redact("It is key under the blue pot, and buy milk."),
+        )
+    }
 }

@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.Duration
 import java.time.Instant
 
@@ -71,6 +72,32 @@ data class MemorySnack(val message: String, val actionLabel: String? = null, val
 /** Editor fields that a failed check can send focus to. */
 enum class MemoryEditorField { NAMESPACE, KEY, VALUE, TAGS }
 
+/**
+ * A memory proposed from an assistant reply (the Propose memory effect). Nothing is written until Chi
+ * saves the editor it opens; the saved record's provenance source_ref is [sourceRef].
+ */
+data class MemoryProposal(val messageId: Long, val valueText: String) {
+    val sourceRef: String get() = "$SOURCE_REF_PREFIX$messageId"
+
+    companion object {
+        const val SOURCE_REF_PREFIX = "reply:"
+
+        /** A proposal holds at most this much of the reply. */
+        const val VALUE_MAX_CHARS = 1_000
+
+        /** The editor's line that says where the draft came from. */
+        const val ORIGIN_LABEL = "From assistant reply"
+
+        /** The reply as a JSON string value, cut to [VALUE_MAX_CHARS] (never inside a surrogate pair). */
+        fun fromReply(messageId: Long, reply: String): MemoryProposal {
+            val text = reply.trim()
+            var end = minOf(text.length, VALUE_MAX_CHARS)
+            if (end < text.length && end > 0 && text[end - 1].isHighSurrogate()) end--
+            return MemoryProposal(messageId, JsonPrimitive(text.substring(0, end)).toString())
+        }
+    }
+}
+
 /** State of the shared Edit / Add editor (boards 4, 4b, 5). */
 @Stable
 class MemoryEditorState(
@@ -80,6 +107,10 @@ class MemoryEditorState(
     key: String,
     valueText: String,
     tagsText: String,
+    /** Where a new draft came from, shown above the fields (Propose memory); null for a plain Add or Edit. */
+    val origin: String? = null,
+    /** source_ref for a new record; null means the editor's own [MemoryStoreState.SOURCE_REF]. */
+    val sourceRef: String? = null,
 ) {
     var namespace by mutableStateOf(namespace)
     var key by mutableStateOf(key)
@@ -111,6 +142,17 @@ class MemoryEditorState(
     companion object {
         fun forNew(namespace: String = "user"): MemoryEditorState = MemoryEditorState(null, namespace, "", "", "")
 
+        /** Namespace `user`, an empty key for Chi to fill, the reply as the value; the origin line shows. */
+        fun forProposal(p: MemoryProposal): MemoryEditorState = MemoryEditorState(
+            original = null,
+            namespace = "user",
+            key = "",
+            valueText = p.valueText,
+            tagsText = "",
+            origin = MemoryProposal.ORIGIN_LABEL,
+            sourceRef = p.sourceRef,
+        )
+
         fun forRecord(record: MemoryRecord): MemoryEditorState = MemoryEditorState(
             original = record,
             namespace = record.namespace,
@@ -125,6 +167,22 @@ class MemoryEditorState(
 data class MemoryDraft(val namespace: String, val key: String, val valueText: String, val tags: List<String>)
 
 private fun splitTags(text: String): List<String> = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+/**
+ * The create request a save of a new draft sends. Chi saves it, so it is explicit_user_input even when
+ * the draft came from a reply; [sourceRef] ("reply:<id>" for Propose memory) says where it came from,
+ * and null means the editor ([MemoryStoreState.SOURCE_REF]).
+ */
+fun newRecordRequest(draft: MemoryDraft, value: JsonElement, sourceRef: String?): MemoryCreateRequest = MemoryCreateRequest(
+    namespace = draft.namespace,
+    key = draft.key,
+    value = value,
+    tags = draft.tags,
+    ttlSeconds = null,
+    sourceType = MemorySourceType.EXPLICIT_USER_INPUT,
+    sourceRef = sourceRef ?: MemoryStoreState.SOURCE_REF,
+    actorRole = MemoryStoreState.ACTOR,
+)
 
 /** A memory that already exists on the phone and is also in the file being imported (board 3b). */
 data class MemoryClash(val incoming: MemoryRecord, val mine: MemoryRecord, val identical: Boolean)
@@ -248,6 +306,12 @@ class MemoryStoreState(
         stack.add(MemoryRoute.Add)
     }
 
+    /** Opens Add prefilled from a reply (Propose memory). Back leaves it without writing anything. */
+    fun openProposal(p: MemoryProposal) {
+        editor = MemoryEditorState.forProposal(p)
+        stack.add(MemoryRoute.Add)
+    }
+
     fun openEdit() {
         val rec = record ?: return
         editor = MemoryEditorState.forRecord(rec)
@@ -323,18 +387,7 @@ class MemoryStoreState(
                         return@launch
                     }
                 val result = if (original == null) {
-                    repo.create(
-                        MemoryCreateRequest(
-                            namespace = draft.namespace,
-                            key = draft.key,
-                            value = value,
-                            tags = draft.tags,
-                            ttlSeconds = null,
-                            sourceType = MemorySourceType.EXPLICIT_USER_INPUT,
-                            sourceRef = SOURCE_REF,
-                            actorRole = ACTOR,
-                        ),
-                    )
+                    repo.create(newRecordRequest(draft, value, ed.sourceRef))
                 } else {
                     repo.manualEdit(
                         MemoryManualEditRequest(
@@ -597,6 +650,8 @@ class MemoryStoreState(
                                 ed.value.text.toString(),
                                 ed.tags,
                                 if (ed.showChanges) "1" else "0",
+                                ed.origin,
+                                ed.sourceRef,
                             )
                         },
                     )
@@ -613,13 +668,15 @@ class MemoryStoreState(
                         @Suppress("UNCHECKED_CAST")
                         val ed = saved[2] as? List<String?>
                         val top = stack.last()
-                        if (ed != null && ed.size == 6 && (top is MemoryRoute.Edit || top == MemoryRoute.Add)) {
+                        if (ed != null && ed.size == 8 && (top is MemoryRoute.Edit || top == MemoryRoute.Add)) {
                             editor = MemoryEditorState(
                                 original = ed[0]?.let(::decodeRecord),
                                 namespace = ed[1].orEmpty(),
                                 key = ed[2].orEmpty(),
                                 valueText = ed[3].orEmpty(),
                                 tagsText = ed[4].orEmpty(),
+                                origin = ed[6],
+                                sourceRef = ed[7],
                             ).also { it.showChanges = ed[5] == "1" }
                         } else if (top is MemoryRoute.Edit || top == MemoryRoute.Add) {
                             stack.removeAt(stack.lastIndex)

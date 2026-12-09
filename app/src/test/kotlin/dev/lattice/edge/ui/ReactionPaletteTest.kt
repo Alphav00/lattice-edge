@@ -70,4 +70,17 @@ class ReactionPaletteTest {
         assertEquals(RetryGate.Decision.Go("second"), gate.tryRetry(chat, 4, streaming = false))
         assertEquals(RetryGate.Decision.Blocked(RetryGate.WAIT), gate.tryRetry(chat, 4, streaming = false))
     }
+
+    @Test fun explain_uses_the_retry_gate_and_sends_a_fixed_turn() {
+        val gate = RetryGate()
+        assertEquals(RetryGate.Decision.Blocked(RetryGate.NEWEST_ONLY), gate.tryExplain(chat, 2, streaming = false))
+        assertEquals(RetryGate.Decision.Blocked(RetryGate.WAIT), gate.tryExplain(chat, 4, streaming = true))
+        assertEquals(RetryGate.Decision.Go(RetryGate.EXPLAIN_PROMPT), gate.tryExplain(chat, 4, streaming = false))
+        assertEquals("Explain your last answer.", RetryGate.EXPLAIN_PROMPT)
+        // One turn at a time: a Retry or a second Explain waits.
+        assertEquals(RetryGate.Decision.Blocked(RetryGate.WAIT), gate.tryRetry(chat, 4, streaming = false))
+        assertEquals(RetryGate.Decision.Blocked(RetryGate.WAIT), gate.tryExplain(chat, 4, streaming = false))
+        gate.end()
+        assertEquals(RetryGate.Decision.Go("second"), gate.tryRetry(chat, 4, streaming = false))
+    }
 }
