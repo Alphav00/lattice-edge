@@ -80,7 +80,7 @@ fun AppRoot(
 
     if (memoryOpen) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            MemoryStoreScreen(graph.memoryStore, onClose = { memoryOpen = false })
+            MemoryStoreScreen(graph.memoryStore, onClose = { memoryOpen = false }, reactions = graph.reactions)
         }
     } else {
         AppFrame(tab, { tab = it }) {

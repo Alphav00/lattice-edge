@@ -80,6 +80,14 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.chat.switchReasonOf
 import dev.lattice.edge.chat.memoryNoteOf
+import dev.lattice.edge.chat.ChatReactions
+import dev.lattice.edge.chat.userTurnBefore
+import dev.lattice.edge.memory.EmojiKey
+import dev.lattice.edge.memory.EmojiLexicon
+import dev.lattice.edge.memory.MemoryResult
+import dev.lattice.edge.memory.ReactionEffect
+import dev.lattice.edge.ui.memory.humanMessage
+import java.util.concurrent.atomic.AtomicBoolean
 import dev.lattice.edge.ui.components.CopiedToast
 import dev.lattice.edge.ui.components.CopyButton
 import dev.lattice.edge.ui.components.EngineSigil
@@ -115,6 +123,40 @@ fun ChatScreen(
     val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
     val playback by graph.speech.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val sessionId by graph.chat.currentSessionId.collectAsStateWithLifecycle(initialValue = 0L)
+    val reactionsByMessage by remember(sessionId) { graph.reactions.observeSession(sessionId) }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val lexicon by remember { graph.reactions.observeLexicon() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val useCounts by remember { graph.reactions.observeUseCounts() }.collectAsStateWithLifecycle(initialValue = emptyMap())
+    var ask by remember { mutableStateOf<ReactionAsk?>(null) }
+    // One Retry at a time: a second tap while a retry is starting or a reply streams does nothing.
+    val retrying = remember { AtomicBoolean(false) }
+
+    // App scope: the reply keeps streaming if the user switches tabs.
+    // A new turn stops read-aloud; with auto-speak on (off by default) the finished reply is read.
+    val send: (String) -> Unit = { text ->
+        graph.speech.stopAll()
+        graph.appScope.launch {
+            val reply = graph.chat.send(text)
+            graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+        }
+    }
+    // Retry effect: re-sends the user turn before the reply, never while a reply streams.
+    val retry: (Long) -> Unit = { messageId ->
+        val text = userTurnBefore(messages, messageId)
+        if (text != null && graph.chat.streaming.value == null && retrying.compareAndSet(false, true)) {
+            graph.speech.stopAll()
+            graph.appScope.launch {
+                try {
+                    val reply = graph.chat.send(text)
+                    graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                } finally {
+                    retrying.set(false)
+                }
+            }
+        }
+    }
+    val palette = remember(lexicon, useCounts) { reactionPalette(lexicon.map { it.emoji }, useCounts) }
 
     // Picks up the migrated "First chat" (or makes one) so Chat never shows a session-less view.
     LaunchedEffect(Unit) { graph.chat.ensureSession() }
@@ -130,15 +172,7 @@ fun ChatScreen(
         onRouteMode = { m -> scope.launch { graph.settings.setRouteMode(m) } },
         onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
-        // App scope: the reply keeps streaming if the user switches tabs.
-        // A new turn stops read-aloud; with auto-speak on (off by default) the finished reply is read.
-        onSend = { text ->
-            graph.speech.stopAll()
-            graph.appScope.launch {
-                val reply = graph.chat.send(text)
-                graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
-            }
-        },
+        onSend = send,
         playback = playback,
         onSpeak = { text -> graph.speech.toggle(SpeechController.chatId(text), text) },
         queuedConfirmations = queuedConfirmations,
@@ -181,7 +215,53 @@ fun ChatScreen(
                 scope.launch { graph.settings.setChatGenOptions(sid, o) }
             }
         },
+        reactions = ChatReactionsUi(
+            byMessage = reactionsByMessage,
+            palette = palette,
+            ask = ask,
+            onToggle = { messageId, emoji ->
+                scope.launch {
+                    val r = graph.reactions.toggle(messageId, emoji)
+                    if (r is ChatReactions.Toggle.Added) {
+                        if (r.ask) {
+                            ask = ReactionAsk(r.key, messageId)
+                        } else if (r.entry?.effect == ReactionEffect.RETRY) {
+                            retry(messageId)
+                        }
+                    }
+                }
+            },
+            onRowOpened = { graph.appScope.launch { graph.reactions.seedDefaultsOnce() } },
+            onSaveMeaning = { a, meaning, effect ->
+                ask = a.copy(saving = true, error = null)
+                scope.launch {
+                    when (val res = graph.reactions.saveMeaning(a.key, meaning, effect)) {
+                        is MemoryResult.Success -> {
+                            ask = null
+                            if (effect == ReactionEffect.RETRY) retry(a.messageId)
+                        }
+                        is MemoryResult.Failure -> {
+                            ask = a.copy(saving = false, error = humanMessage(res.failure))
+                        }
+                    }
+                }
+            },
+            onSkipMeaning = { a ->
+                ask = null
+                scope.launch { graph.reactions.skip(a.key) }
+            },
+        ),
     )
+}
+
+/** React row emoji: the five defaults, then other lexicon entries, most used first, at most [max]. */
+internal fun reactionPalette(lexiconKeys: List<String>, useCounts: Map<String, Int>, max: Int = 8): List<String> {
+    val defaults = EmojiLexicon.DEFAULT_EMOJIS
+    val defaultKeys = defaults.map(EmojiKey::normalize).toSet()
+    val extra = lexiconKeys.filter { it !in defaultKeys }.distinct()
+        .sortedWith(compareByDescending<String> { useCounts[it] ?: 0 }.thenBy { it })
+        .map(EmojiKey::display)
+    return (defaults + extra).take(max)
 }
 
 /** This chat's sampling override (#52), the Settings defaults under it, and how to save a new override. */
@@ -220,6 +300,8 @@ fun ChatContent(
     playback: PlaybackState = PlaybackState.Idle,
     /** Speak/Stop on an assistant reply, given its text; null hides the control. */
     onSpeak: ((String) -> Unit)? = null,
+    /** Emoji reactions on assistant replies; null hides the react key. */
+    reactions: ChatReactionsUi? = null,
 ) {
     var editingGen by remember { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf(initialInput) }
@@ -329,6 +411,7 @@ fun ChatContent(
                     Message(
                         it, copy, onSavePrompt = { txt -> savePromptDraft = txt },
                         speaking = playback.isActive(SpeechController.chatId(it.content)), onSpeak = onSpeak,
+                        reactions = reactions,
                     )
                 }
                 streaming?.let { s ->
@@ -375,6 +458,15 @@ fun ChatContent(
         )
     }
     CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    val reactUi = reactions
+    val pendingAsk = reactUi?.ask
+    if (reactUi != null && pendingAsk != null) {
+        ReactionMeaningSheet(
+            ask = pendingAsk,
+            onSave = { meaning, effect -> reactUi.onSaveMeaning(pendingAsk, meaning, effect) },
+            onSkip = { reactUi.onSkipMeaning(pendingAsk) },
+        )
+    }
     savePromptDraft?.let { body ->
         SavePromptDialog(
             initialBody = body,
@@ -492,6 +584,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
 private fun Message(
     m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null,
     speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
+    reactions: ChatReactionsUi? = null,
 ) {
     if (m.role == Role.USER.name) {
         UserBubble(m.content, onCopy, onSavePrompt)
@@ -511,6 +604,13 @@ private fun Message(
             onCopy = onCopy, onSavePrompt = onSavePrompt,
             // Error rows are not read aloud.
             speaking = speaking, onSpeak = if (m.isError) null else onSpeak,
+            reactions = reactions?.byMessage?.get(m.id).orEmpty(),
+            // Error rows take no reactions.
+            react = if (m.isError || reactions == null) null else ReactTarget(
+                palette = reactions.palette,
+                onPick = { e -> reactions.onToggle(m.id, e) },
+                onRowOpened = reactions.onRowOpened,
+            ),
         )
     }
 }
@@ -554,8 +654,13 @@ private fun AssistantBlock(
     speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
     /** "memory: N" when the answering engine was given N Memory Store records. */
     memoryNote: String? = null,
+    /** Emoji on this reply, oldest first. */
+    reactions: List<String> = emptyList(),
+    /** React key and row; null hides them (streaming and error rows). */
+    react: ReactTarget? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    var reactOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
@@ -566,6 +671,12 @@ private fun AssistantBlock(
             if (onSavePrompt != null && text.isNotBlank()) {
                 SavePromptChip { onSavePrompt(text) }
                 Spacer(Modifier.width(4.dp))
+            }
+            if (react != null && text.isNotBlank()) {
+                ReactButton(reactOpen) {
+                    if (!reactOpen) react.onRowOpened()
+                    reactOpen = !reactOpen
+                }
             }
             if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
             if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
@@ -606,8 +717,19 @@ private fun AssistantBlock(
                 }
             }
         }
+        if (react != null && reactOpen) {
+            ReactionRow(react.palette, reactions) { e -> react.onPick(e) }
+        }
+        ReactionChips(reactions, onRemove = react?.onPick)
     }
 }
+
+/** What the react key of one reply needs. */
+private class ReactTarget(
+    val palette: List<String>,
+    val onPick: (String) -> Unit,
+    val onRowOpened: () -> Unit,
+)
 
 /** Speak / Stop key next to Copy (#112): a speaker glyph, or a stop square while this reply is read aloud. */
 @Composable

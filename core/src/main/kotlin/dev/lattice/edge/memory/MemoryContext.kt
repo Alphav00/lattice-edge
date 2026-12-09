@@ -21,15 +21,20 @@ data class MemoryContextPolicy(
     }
 }
 
-/** Rendered memory text for one destination. [text] is empty when [used] is 0. */
+/**
+ * Rendered memory text for one destination. [text] is empty when it holds no record and no
+ * reaction lines; it can hold reaction lines only ([used] 0).
+ */
 data class MemoryContextBlock(
     val text: String,
     /** Records in [text]. */
     val used: Int,
     /** Records that were selected but did not fit in the character cap. */
     val omitted: Int,
+    /** Lexicon entries in [text] (see [MemoryContext.lexiconLines]). */
+    val lexiconUsed: Int = 0,
 ) {
-    val isEmpty: Boolean get() = used == 0
+    val isEmpty: Boolean get() = text.isEmpty()
 
     companion object {
         val EMPTY = MemoryContextBlock("", 0, 0)
@@ -53,6 +58,8 @@ data class MemoryContextBlocks(
      * WebUI, so an earlier on-device reply that quoted one does not carry it there (see [redact]).
      */
     val localOnlyValues: Set<String> = emptySet(),
+    /** True when "Chi reacted ... to your last reply." is in the blocks. */
+    val lastReaction: Boolean = false,
 ) {
     fun forEngine(id: EngineId): MemoryContextBlock = when (id) {
         EngineId.NANO -> nano
@@ -70,6 +77,16 @@ data class MemoryContextBlocks(
         return out
     }
 }
+
+/**
+ * What a chat turn says about reactions. Null (or [lexicon] false and no [lastReaction]) adds nothing.
+ * [useCounts] (normalised emoji to times used) orders the lexicon so the most used entries fit the cap.
+ */
+data class ReactionTurn(
+    val lexicon: Boolean,
+    val lastReaction: List<String> = emptyList(),
+    val useCounts: Map<String, Int> = emptyMap(),
+)
 
 /**
  * Picks Memory Store records for a chat turn and renders them as one block of text (pure, deterministic).
@@ -91,6 +108,12 @@ object MemoryContext {
     const val LOCAL_MAX_CHARS = 2_400
     const val CLOUD_MAX_CHARS = 4_000
     val DEFAULT_NAMESPACES = listOf("user")
+    const val LEXICON_PREFIX = "Chi's reactions: "
+    /** The lexicon line, prefix included, stays within this many characters. */
+    const val LEXICON_MAX_CHARS = 300
+    const val LEXICON_MEANING_MAX_CHARS = 80
+    /** At most this many emoji in the "Chi reacted" line. */
+    const val LAST_REACTION_MAX = 8
 
     fun select(records: List<MemoryRecord>, now: Instant, policy: MemoryContextPolicy = MemoryContextPolicy()): MemoryContextBlock =
         render(pick(records, now, policy.namespaces).filter { policy.includeLocalOnly || !isLocalOnly(it) }, policy.maxChars)
@@ -128,19 +151,103 @@ object MemoryContext {
 
     private fun isLocalOnly(r: MemoryRecord): Boolean = hasTag(r, TAG_LOCAL_ONLY)
 
-    /** The three blocks of one turn: Nano, Gemma/GGUF and Open WebUI, each at its own cap. */
-    fun blocks(records: List<MemoryRecord>, now: Instant, namespaces: List<String> = DEFAULT_NAMESPACES): MemoryContextBlocks {
+    /**
+     * The three blocks of one turn: Nano, Gemma/GGUF and Open WebUI, each at its own cap. With
+     * [reactions], the lexicon line and the last-reaction line close each block and count toward its
+     * cap (records get what is left); the Open WebUI block leaves out `local-only` lexicon entries.
+     */
+    fun blocks(
+        records: List<MemoryRecord>,
+        now: Instant,
+        namespaces: List<String> = DEFAULT_NAMESPACES,
+        reactions: ReactionTurn? = null,
+    ): MemoryContextBlocks {
         val picked = pick(records, now, namespaces)
         val localOnly = picked.filter { isLocalOnly(it) }
+        val withLexicon = reactions?.lexicon == true
+        val counts = reactions?.useCounts.orEmpty()
+        val lexLocal = if (withLexicon) lexiconRender(records, now, includeLocalOnly = true, useCounts = counts) else LexiconText.NONE
+        val lexCloud = if (withLexicon) lexiconRender(records, now, includeLocalOnly = false, useCounts = counts) else LexiconText.NONE
+        val last = reactions?.let { lastReactionLine(it.lastReaction) }
+        val localOnlyMeanings = if (withLexicon) {
+            lexiconPick(records, now).filter { it.localOnly }.map { cut(flatten(it.meaning), LEXICON_MEANING_MAX_CHARS).removeSuffix("…").trim() }
+        } else emptyList()
         return MemoryContextBlocks(
-            nano = render(picked, NANO_MAX_CHARS),
-            local = render(picked, LOCAL_MAX_CHARS),
-            cloud = render(picked.filter { !isLocalOnly(it) }, CLOUD_MAX_CHARS),
-            localOnlyValues = localOnly.flatMap { r ->
-                // The whole value, and the cut form a block shows when it is long.
-                listOf(flatValue(r), valueText(r).removeSuffix("…")).map { it.trim() }
-            }.filter { it.length >= REDACT_MIN_CHARS }.toSet(),
+            nano = renderWith(picked, NANO_MAX_CHARS, lexLocal, last),
+            local = renderWith(picked, LOCAL_MAX_CHARS, lexLocal, last),
+            cloud = renderWith(picked.filter { !isLocalOnly(it) }, CLOUD_MAX_CHARS, lexCloud, last),
+            localOnlyValues = (
+                localOnly.flatMap { r ->
+                    // The whole value, and the cut form a block shows when it is long.
+                    listOf(flatValue(r), valueText(r).removeSuffix("…")).map { it.trim() }
+                } + localOnlyMeanings
+                ).filter { it.length >= REDACT_MIN_CHARS }.toSet(),
+            lastReaction = last != null,
         )
+    }
+
+    /**
+     * The lexicon as one line: "Chi's reactions: 👍 = good answer; 👎 = bad answer", at most [maxChars]
+     * with whole entries only, most used first ([useCounts]), then by emoji. Empty when nothing fits.
+     * Kept: active, VERIFIED, not expired, in [EmojiLexicon.NAMESPACE], not `no-ai`, a non-blank meaning;
+     * `local-only` entries only when [includeLocalOnly] (never for Open WebUI).
+     */
+    fun lexiconLines(
+        records: List<MemoryRecord>,
+        now: Instant,
+        includeLocalOnly: Boolean,
+        useCounts: Map<String, Int> = emptyMap(),
+        maxChars: Int = LEXICON_MAX_CHARS,
+    ): String = lexiconRender(records, now, includeLocalOnly, useCounts, maxChars).text
+
+    /** "Chi reacted 👎 to your last reply.", or null when [emojis] holds none. */
+    fun lastReactionLine(emojis: List<String>): String? {
+        val shown = emojis.map { flatten(it).trim() }.filter { it.isNotEmpty() }.distinct().take(LAST_REACTION_MAX)
+        return if (shown.isEmpty()) null else "Chi reacted ${shown.joinToString(" ")} to your last reply."
+    }
+
+    private data class LexiconText(val text: String, val used: Int) {
+        companion object {
+            val NONE = LexiconText("", 0)
+        }
+    }
+
+    private fun lexiconPick(records: List<MemoryRecord>, now: Instant): List<LexiconEntry> = records
+        .filter { it.active && it.verification.status == MemoryVerificationStatus.VERIFIED && !isExpired(it, now) }
+        .filter { it.namespace == EmojiLexicon.NAMESPACE && !hasTag(it, TAG_NO_AI) }
+        .mapNotNull { EmojiLexicon.entryOf(it) }
+        .filter { it.emoji.isNotEmpty() && it.meaning.isNotBlank() }
+        .distinctBy { it.emoji }
+
+    private fun lexiconRender(
+        records: List<MemoryRecord>,
+        now: Instant,
+        includeLocalOnly: Boolean,
+        useCounts: Map<String, Int>,
+        maxChars: Int = LEXICON_MAX_CHARS,
+    ): LexiconText {
+        val entries = lexiconPick(records, now)
+            .filter { includeLocalOnly || !it.localOnly }
+            .sortedWith(compareByDescending<LexiconEntry> { useCounts[it.emoji] ?: 0 }.thenBy { it.emoji })
+        val sb = StringBuilder(LEXICON_PREFIX)
+        var used = 0
+        for (e in entries) {
+            val part = (if (used == 0) "" else "; ") + "${e.emoji} = ${cut(flatten(e.meaning).trim(), LEXICON_MEANING_MAX_CHARS)}"
+            if (sb.length + part.length > maxChars) continue
+            sb.append(part)
+            used++
+        }
+        return if (used == 0) LexiconText.NONE else LexiconText(sb.toString(), used)
+    }
+
+    /** [render] at [maxChars] less the reaction lines, which follow the records after a blank line. */
+    private fun renderWith(picked: List<MemoryRecord>, maxChars: Int, lexicon: LexiconText, last: String?): MemoryContextBlock {
+        val section = listOf(lexicon.text, last.orEmpty()).filter { it.isNotEmpty() }.joinToString("\n")
+        if (section.isEmpty()) return render(picked, maxChars)
+        val budget = maxChars - section.length - 2
+        val base = if (budget > HEADER.length) render(picked, budget) else MemoryContextBlock("", 0, picked.size)
+        val text = if (base.text.isEmpty()) section else base.text + "\n\n" + section
+        return MemoryContextBlock(text, base.used, base.omitted, lexiconUsed = lexicon.used)
     }
 
     /** A string value as is, anything else as canonical JSON, on one line. */

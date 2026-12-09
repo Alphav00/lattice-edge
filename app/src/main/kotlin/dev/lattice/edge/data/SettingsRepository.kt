@@ -14,6 +14,7 @@ import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LocalPrompt
+import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
@@ -26,6 +27,8 @@ import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
 
@@ -91,6 +94,8 @@ data class AppSettings(
     val sendPhoneToolsToOwui: Boolean = false,
     /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
     val memoryInChat: Boolean = true,
+    /** "Tell the model about reactions" (emoji lexicon and the reaction on the last reply); applies while [memoryInChat] is on. */
+    val reactionContext: ReactionContextMode = ReactionContextMode.DEFAULT,
     /** App-wide sampling defaults (#52); empty = each engine's own defaults. */
     val genDefaults: GenerationOptions = GenerationOptions(),
     /** Per-chat sampling overrides by session id; a set field wins over [genDefaults]. */
@@ -159,6 +164,10 @@ class SettingsRepository(private val ctx: Context) {
         val agentsMd = stringPreferencesKey("agents_md")
         val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
         val memoryInChat = booleanPreferencesKey("memory_in_chat")
+        val reactionContext = stringPreferencesKey("reaction_context")
+        /** Emoji key -> times Chi skipped the first-use sheet (JSON object). Not in the Memory Store. */
+        val reactionAsks = stringPreferencesKey("reaction_asks")
+        val reactionDefaultsSeeded = booleanPreferencesKey("reaction_defaults_seeded")
         val genDefaults = stringPreferencesKey("gen_options_default")
         val chatGen = stringPreferencesKey("gen_options_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
@@ -208,6 +217,7 @@ class SettingsRepository(private val ctx: Context) {
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
             memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
+            reactionContext = ReactionContextMode.fromStored(this[K.reactionContext]),
             genDefaults = GenerationOptions.decode(this[K.genDefaults]),
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
@@ -254,6 +264,35 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
     suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
+    suspend fun setReactionContext(v: ReactionContextMode) = ctx.settingsStore.edit { it[K.reactionContext] = v.name }
+
+    /** Times Chi skipped the meaning sheet, by normalised emoji. */
+    suspend fun reactionAsks(): Map<String, Int> = decodeAsks(ctx.settingsStore.data.first()[K.reactionAsks])
+
+    /** Counts one more skip for [key]. */
+    suspend fun bumpReactionAsk(key: String) {
+        ctx.settingsStore.edit {
+            val m = decodeAsks(it[K.reactionAsks]).toMutableMap()
+            m[key] = (m[key] ?: 0) + 1
+            it[K.reactionAsks] = Json.encodeToString(m)
+        }
+    }
+
+    /** Forgets the skips for [key] (its meaning is saved now). */
+    suspend fun clearReactionAsk(key: String) {
+        ctx.settingsStore.edit {
+            val m = decodeAsks(it[K.reactionAsks]).toMutableMap()
+            if (m.remove(key) != null) it[K.reactionAsks] = Json.encodeToString(m)
+        }
+    }
+
+    /** True once the five default lexicon entries were written (they are seeded once, so a deleted default stays deleted). */
+    suspend fun reactionDefaultsSeeded(): Boolean = ctx.settingsStore.data.first()[K.reactionDefaultsSeeded] == true
+    suspend fun setReactionDefaultsSeeded(v: Boolean = true) = ctx.settingsStore.edit { it[K.reactionDefaultsSeeded] = v }
+
+    private fun decodeAsks(raw: String?): Map<String, Int> =
+        raw?.let { runCatching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
+
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"

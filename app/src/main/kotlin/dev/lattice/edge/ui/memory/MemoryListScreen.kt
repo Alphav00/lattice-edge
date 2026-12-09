@@ -71,6 +71,8 @@ fun MemoryListContent(
     onDeleted: () -> Unit,
     onBackup: () -> Unit,
     snackbarHost: @Composable () -> Unit = {},
+    /** Opens Memory > Reactions (the emoji lexicon); null hides the link. */
+    onReactions: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Scaffold(
@@ -86,6 +88,9 @@ fun MemoryListContent(
                             onClick = { menu = false; onDeleted() },
                         )
                         DropdownMenuItem(text = { Text("Back up and restore") }, onClick = { menu = false; onBackup() })
+                        if (onReactions != null) {
+                            DropdownMenuItem(text = { Text("Reactions") }, onClick = { menu = false; onReactions() })
+                        }
                     }
                 }
             }
@@ -109,6 +114,16 @@ fun MemoryListContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "header") { MemoryListHeader(totalCount, loaded) }
+            if (onReactions != null) {
+                item(key = "reactions-link") {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onReactions).padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text("Reactions: what each emoji means", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                    }
+                }
+            }
             if (namespaces.size > 1) {
                 item(key = "chips") {
                     Row(

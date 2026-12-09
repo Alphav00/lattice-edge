@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -87,8 +88,21 @@ interface MessageDao {
     @Insert
     suspend fun insert(m: MessageEntity): Long
 
+    @Query("DELETE FROM message_reactions WHERE messageId IN (SELECT id FROM messages WHERE sessionId = :session)")
+    suspend fun clearSessionReactions(session: Long)
+
     @Query("DELETE FROM messages WHERE sessionId = :session")
-    suspend fun clearSession(session: Long)
+    suspend fun clearSessionMessages(session: Long)
+
+    /**
+     * Deletes the session's messages and their reactions in one transaction. The foreign key would
+     * cascade on its own; the explicit delete keeps that true even with foreign keys off.
+     */
+    @Transaction
+    suspend fun clearSession(session: Long) {
+        clearSessionReactions(session)
+        clearSessionMessages(session)
+    }
 }
 
 @Dao
@@ -163,7 +177,7 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
  * here is tested by `all_migrations_reach_latest` without a new test. scripts/check-room-schemas.py
  * fails CI if a version step has no Migration in this list.
  */
-val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
 @Database(
     entities = [
@@ -174,8 +188,9 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIG
         MemoryStagingEntity::class,
         MemoryAuditLogEntity::class,
         MemoryBundleVersionEntity::class,
+        MessageReactionEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -186,6 +201,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun memoryStagingDao(): MemoryStagingDao
     abstract fun memoryAuditLogDao(): MemoryAuditLogDao
     abstract fun memoryBundleVersionDao(): MemoryBundleVersionDao
+    abstract fun messageReactionDao(): MessageReactionDao
 
     companion object {
         /**
