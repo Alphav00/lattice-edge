@@ -25,7 +25,7 @@ object HubUiTokens {
  * instant, because the animation would be the only thing moving on the screen.
  */
 fun hubSizeSpec(reducedMotion: Boolean, closing: Boolean = false): FiniteAnimationSpec<IntSize> {
-    return tween(durationMOllis = hubDurationMs(reducedMotion, closing))
+    return tween(durationMillis = hubDurationMs(reducedMotion, closing))
 }
 
 /** The fade that runs beside the size change of a section. */
