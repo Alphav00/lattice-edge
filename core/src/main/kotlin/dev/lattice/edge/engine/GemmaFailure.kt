@@ -26,6 +26,9 @@ enum class GemmaFailure {
         get() = this == FIRMWARE || this == NPU || this == NATIVE_LIBRARY || this == UNSUPPORTED
 
     companion object {
+        /** "npu" not inside a longer word ("input"); "NPU_", "npu:" and "gemma-npu" still match. */
+        private val NPU_WORD = Regex("(?<![a-z])npu(?![a-z])")
+
         /** [t] and its causes, joined, as the checks and the fallback message read them. */
         fun rawMessage(t: Throwable): String = generateSequence(t) { it.cause }
             .mapNotNull { it.message?.takeIf(String::isNotBlank) ?: it.javaClass.simpleName }
@@ -45,7 +48,7 @@ enum class GemmaFailure {
                     (backend == GemmaBackend.GPU && (linkError || "dlopen" in lower || "jni" in lower || "gpu" in lower)) ->
                     GPU
                 GemmaNpu.isFirmwareMismatch(lower) -> FIRMWARE
-                "npu" in lower || "htp" in lower || "qnn" in lower || "hexagon" in lower || "neuron" in lower ||
+                NPU_WORD.containsMatchIn(lower) || "htp" in lower || "qnn" in lower || "hexagon" in lower || "neuron" in lower ||
                     "literttops" in lower || "plugin" in lower ||
                     (backend == GemmaBackend.NPU && (linkError || "dlopen" in lower || "jni" in lower || "delegate" in lower)) ->
                     NPU
