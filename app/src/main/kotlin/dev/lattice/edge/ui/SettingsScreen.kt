@@ -407,7 +407,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
             Panel {
                 // Same setting as the Chat screen's Private pill.
                 ToggleRow(
-                    "Private mode", "Chat and read-aloud stay on this phone. The keyboard follows its own cloud rules.",
+                    "Private mode", "Chat, keyboard and read-aloud stay on this phone.",
                     ui.settings.privateMode, actions.onPrivate,
                 )
             }

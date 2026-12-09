@@ -39,6 +39,8 @@ class ImeState {
     var modelsNote by mutableStateOf<String?>(null)
     /** True when some cloud permission is open for the current host app (flag or an enabled rule). HUD only. */
     var cloudOpen by mutableStateOf(false)
+    /** The app's Private setting, read when the keyboard opens and on each run. When on, the keyboard stays on the phone. */
+    var privateMode by mutableStateOf(false)
     /** True when the last model-list load failed; the keyboard then uses the app's default model. */
     var owuiModelsFailed by mutableStateOf(false)
 

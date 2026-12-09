@@ -378,6 +378,57 @@ class RefineSessionTest {
         assertEquals(0, owui.calls)
     }
 
+    @Test fun owui_picked_with_private_on_runs_on_the_phone_and_is_not_refused() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val rules = listOf(CloudRule("com.test.app", "POLISH", true))
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { true }, privateMode = { true }) { rules }
+        val ready = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI)
+        ) as RefineOutcome.Ready
+        assertTrue(ready.request.private)
+        assertEquals(RouteMode.LOCAL, ready.request.mode)
+        session.run(ready.request).toList()
+        assertEquals(0, owui.calls)
+        assertEquals(1, gemma.calls)
+    }
+
+    @Test fun owui_picked_with_rules_closed_and_private_off_is_still_refused() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui, Counting(EngineId.GEMMA)), privateMode = { false }) { emptyList() }
+        val outcome = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI)
+        )
+        assertEquals(RefineOutcome.Refused(RefineSession.CLOUD_OFF_REFUSAL), outcome)
+        assertEquals(0, owui.calls)
+    }
+
+    @Test fun cycle_with_owui_selected_and_private_on_goes_local() = runTest {
+        var priv = false
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui, Counting(EngineId.GEMMA)), cloudEverywhere = { true }, privateMode = { priv }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.DEVICE)
+        priv = true
+        val go = session.rerun(first.run, first.text, KeyboardEngine.OWUI, "m1", Sensitivity.NORMAL) as Rerun.Go
+        assertTrue(go.request.private)
+        assertEquals(RouteMode.LOCAL, go.request.mode)
+        assertEquals(ModelChoice.Auto, go.request.choice)
+        session.run(go.request).toList()
+        assertEquals(0, owui.calls)
+    }
+
+    @Test fun cycle_with_owui_selected_rules_closed_and_private_off_is_still_refused() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui, Counting(EngineId.GEMMA)), privateMode = { false }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.DEVICE)
+        assertEquals(Rerun.Refused(RefineSession.CLOUD_OFF_REFUSAL), session.rerun(first.run, first.text, KeyboardEngine.OWUI, null, Sensitivity.NORMAL))
+        assertEquals(0, owui.calls)
+    }
+
     @Test fun a_reversed_selection_is_normalized_instead_of_ignored() = runTest {
         val port = FakePort(buffer = "The quick brown fox", selStart = 9, selEnd = 4)
         val gemma = Counting(EngineId.GEMMA, "QUICK")
