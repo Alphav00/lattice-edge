@@ -302,7 +302,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         val edge = EdgeDock.snap(p.x + bubblePx / 2, w)
         p.x = EdgeDock.dockedX(edge, w, bubblePx, marginPx)
         p.y = EdgeDock.clampY(p.y, h, bubblePx, top, bottom)
-        runCatching { wm.updateViewLayout(v, p) }\n        val f = EdgeDock.toFraction(p.y, h, bubblePx)
+        runCatching { wm.updateViewLayout(v, p) }
+        val f = EdgeDock.toFraction(p.y, h, bubblePx)
         // App scope: the save survives the service stopping right after a drag.
         ctx.graph.appScope.launch { ctx.graph.settings.setAvatarDock(edge.name, f) }
     }
