@@ -3,6 +3,8 @@ package dev.lattice.edge.engine
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
@@ -10,6 +12,7 @@ import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -54,18 +57,37 @@ class OwuiStaleChatLinkTest {
     @Test fun deleted_server_chat_does_not_leave_the_session_permanently_broken() = runTest {
         store.put("s1", OwuiChatLink("deleted-chat", "old-asst"))
         val e = engine()
-        repeat(2) {
-            server.enqueue(jsonResp(200, """{"id":"rex","meta":{"toolIds":["terminal"]}}"""))
-            server.enqueue(jsonResp(401, """{"detail":"You do not have permission to access this resource."}"""))
-        }
+        server.enqueue(jsonResp(200, """{"id":"rex","meta":{"toolIds":["terminal"]}}"""))
+        server.enqueue(jsonResp(401, """{"detail":"You do not have permission to access this resource."}"""))
         val first = e.stream(listOf(ChatMsg(Role.USER, "ls my drive")), emptyList()).toList()
         assertEquals(ChatEvent.Error("Open WebUI HTTP 401"), first.last())
+        server.takeRequest() // tool ids lookup
+        assertEquals("/api/v1/chats/deleted-chat", server.takeRequest().url.encodedPath)
         // After the server said the chat is gone, the session must not stay pinned to it.
         assertNotEquals(
             "dead chat link kept after the server rejected it",
             "deleted-chat",
             store.get("s1")?.chatId,
         )
+
+        // The next turn of the same session starts a fresh chat and gets a normal answer.
+        server.enqueue(jsonResp(200, """{"id":"rex","meta":{"toolIds":["terminal"]}}"""))
+        server.enqueue(jsonResp(200, """{"id":"fresh-chat"}"""))
+        server.enqueue(jsonResp(200, """{"status":true,"task_ids":["t1"],"chat_id":"fresh-chat"}"""))
+        server.enqueue(jsonResp(200, """{"task_ids":[]}"""))
+        val next = backgroundScope.async(Dispatchers.IO) { e.stream(listOf(ChatMsg(Role.USER, "again")), emptyList()).toList() }
+        server.takeRequest() // tool ids lookup
+        assertEquals("next turn did not start a fresh chat", "/api/v1/chats/new", server.takeRequest().url.encodedPath)
+        val comp = server.takeRequest().body!!.utf8()
+        assertTrue(comp, comp.contains("\"chat_id\":\"fresh-chat\""))
+        val asstId = Regex("\"id\":\"([0-9a-f-]{36})\",\"user_message\"").find(comp)!!.groupValues[1]
+        server.takeRequest() // task poll
+        server.enqueue(jsonResp(200, """{"id":"fresh-chat","chat":{"history":{"messages":{"$asstId":{"content":"done"}}}}}"""))
+        assertEquals(
+            listOf(ChatEvent.Working("Open WebUI is running tools"), ChatEvent.Token("done"), ChatEvent.Done),
+            next.await(),
+        )
+        assertEquals(OwuiChatLink("fresh-chat", asstId), store.get("s1"))
     }
 
     @Test fun server_error_keeps_the_chat_link() = runTest {
