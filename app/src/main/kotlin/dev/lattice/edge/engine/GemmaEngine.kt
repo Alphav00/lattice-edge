@@ -50,6 +50,8 @@ class GemmaEngine(
     private val toolRunner: ToolRunner,
     /** Sampling settings for the current chat (#52). */
     private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
+    /** The identity line from Settings, read for each reply; blank means none. */
+    private val identityProvider: () -> String = { LocalPrompt.DEFAULT_IDENTITY },
 ) : ChatEngine {
     /** Paths and settings from the platform, so the engine holds no Context or SettingsRepository. */
     class Runtime(
@@ -329,10 +331,17 @@ class GemmaEngine(
         emit(ChatEvent.Error("Gemma: ${friendlyError(e, requestedBackend ?: runCatching { runtime.backend() }.getOrNull())}", e))
     }.flowOn(Dispatchers.Default)
 
-    /** A SYSTEM message replaces the identity line; the tool rule stays whenever tools are offered. */
+    /**
+     * A SYSTEM message replaces the identity line; the tool rule stays whenever tools are offered.
+     * With a blank identity line and no SYSTEM messages or memory, the text is empty (or the tool rule alone).
+     */
     private fun systemText(history: List<ChatMsg>, tools: List<ToolSpec>): String {
-        val base = LocalPrompt.system(history, IDENTITY)
-        return if (tools.isEmpty()) base else "$base\n\n$TOOL_RULE"
+        val base = LocalPrompt.system(history, identityProvider())
+        return when {
+            tools.isEmpty() -> base
+            base.isEmpty() -> TOOL_RULE
+            else -> "$base\n\n$TOOL_RULE"
+        }
     }
 
     /**
@@ -353,7 +362,6 @@ class GemmaEngine(
         const val GEMMA_TOP_K = 64
         const val GEMMA_TOP_P = 0.95
         const val GEMMA_TEMPERATURE = 1.0
-        const val IDENTITY = "You are Lattice Edge, Chi's personal assistant running on her phone. Be concise."
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
         const val MIN_MODEL_BYTES = 1_000_000L
         /** A reply may run as long as it keeps producing text (#68, #83); these only catch a stall. */

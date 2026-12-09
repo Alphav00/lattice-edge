@@ -19,7 +19,9 @@ import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.engine.NanoEngine
+import dev.lattice.edge.engine.NanoPolicy
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.ime.data.ImeDatabase
@@ -61,6 +63,8 @@ class AppGraph(app: Application) {
     @Volatile private var currentSessionIdCached = 0L
     /** Settings default overridden by the current chat's values (#52); read by every engine. */
     @Volatile private var genOptionsCached = GenerationOptions()
+    /** Settings' identity line, read by the on-device engines for each reply; blank means none. */
+    @Volatile private var identityLineCached = LocalPrompt.DEFAULT_IDENTITY
 
     /** The sampling options every engine currently uses (the keyboard's own Open WebUI engine reads this). */
     fun currentGenOptions(): GenerationOptions = genOptionsCached
@@ -84,7 +88,10 @@ class AppGraph(app: Application) {
     suspend fun activeLitertlmFile(): File =
         LiteRtModels.resolveOrLegacy(runCatching { settings.snapshot().litertlmModelPath }.getOrDefault(""), modelsDir)
 
-    val nano = NanoEngine(optionsProvider = { genOptionsCached })
+    val nano = NanoEngine(
+        policyProvider = { NanoPolicy(defaultSystem = identityLineCached) },
+        optionsProvider = { genOptionsCached },
+    )
     // Explicit types: the beforeLoad lambdas read [coordinator], which is built from gemma and gguf.
     val gemma: GemmaEngine = GemmaEngine(
         GemmaEngine.Runtime(
@@ -100,11 +107,13 @@ class AppGraph(app: Application) {
         ),
         toolRunner,
         optionsProvider = { genOptionsCached },
+        identityProvider = { identityLineCached },
     )
     val gguf: GgufEngine = GgufEngine(
         app, settings,
         optionsProvider = { genOptionsCached },
         beforeLoad = { coordinator.prepareFor(EngineId.GGUF) },
+        identityProvider = { identityLineCached },
     )
     val coordinator: EngineCoordinator = EngineCoordinator(gemma, gguf)
     val owui = OwuiEngine(
@@ -121,6 +130,7 @@ class AppGraph(app: Application) {
             sendPhoneToolsCached = it.sendPhoneToolsToOwui
             currentSessionIdCached = it.currentSessionId
             genOptionsCached = it.genDefaults.overriddenBy(it.chatGenOptions[it.currentSessionId])
+            identityLineCached = it.identityLine
         }.launchIn(appScope)
 
         settings.flow

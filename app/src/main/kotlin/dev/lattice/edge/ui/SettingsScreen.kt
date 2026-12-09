@@ -58,6 +58,7 @@ import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.ui.components.short
@@ -158,6 +159,7 @@ class SettingsActions(
     val onFallbackPin: (EngineId?) -> Unit = {},
     val onFallbackWait: (Int) -> Unit = {},
     val onSystemPrompt: (String) -> Unit = {},
+    val onIdentityLine: (String) -> Unit = {},
     val onAgentsMd: (String) -> Unit = {},
     val onSendPhoneToolsToOwui: (Boolean) -> Unit = {},
     val onSelectChoice: (ModelChoice) -> Unit = {},
@@ -343,6 +345,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             onOpenMemory = onOpenMemory,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
+            onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
             onSelectChoice = { c -> scope.launch { graph.settings.setChoice(c) } },
@@ -493,10 +496,27 @@ private fun MemoryEntryCard(onOpen: () -> Unit, inChat: Boolean, onInChat: (Bool
 @Composable
 private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
     var sysPrompt by remember(ui.settings.systemPrompt) { mutableStateOf(ui.settings.systemPrompt) }
+    var identity by remember(ui.settings.identityLine) { mutableStateOf(ui.settings.identityLine) }
     var agents by remember(ui.settings.agentsMd) { mutableStateOf(ui.settings.agentsMd) }
     Panel {
         Text("System Prompt & AGENTS.md", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            identity, { identity = it }, Modifier.fillMaxWidth(),
+            label = { Text("Identity line") },
+            minLines = 1, maxLines = 3,
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Used by on-device models when the System prompt is empty. Not sent to Open WebUI. Leave blank for none.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { identity = LocalPrompt.DEFAULT_IDENTITY }) { Text("Reset") }
+        }
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             sysPrompt, { sysPrompt = it }, Modifier.fillMaxWidth(),
             label = { Text("System prompt") },
@@ -515,6 +535,7 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
         Spacer(Modifier.height(12.dp))
         PillButton("Save prompt alignment", {
             actions.onSystemPrompt(sysPrompt)
+            actions.onIdentityLine(identity)
             actions.onAgentsMd(agents)
         }, filled = true)
     }

@@ -12,24 +12,37 @@ import dev.lattice.edge.model.Role
  *
  * A memory block ([ChatMsg.memory], attached by the Router) never replaces anything: it goes after
  * the system text, which is the SYSTEM messages or, when there are none, [default].
+ *
+ * The on-device engines pass the identity line from Settings as [default]; a blank one means no
+ * identity line, so the system text is then only the SYSTEM messages and the memory block, or empty.
  */
 object LocalPrompt {
+    /** The identity line on-device engines use when Settings has none stored (AppSettings.identityLine). */
+    const val DEFAULT_IDENTITY = "You are Lattice Edge, Chi's concise personal assistant."
+
     fun system(history: List<ChatMsg>, default: String): String {
         val base = history.filter { it.role == Role.SYSTEM && !it.memory && it.content.isNotBlank() }
-            .joinToString("\n\n") { it.content }.ifBlank { default }
+            .joinToString("\n\n") { it.content }.ifBlank { default.trim() }
         val memory = history.filter { it.role == Role.SYSTEM && it.memory && it.content.isNotBlank() }
             .joinToString("\n\n") { it.content }
-        return if (memory.isEmpty()) base else "$base\n\n$memory"
+        return when {
+            memory.isEmpty() -> base
+            base.isEmpty() -> memory
+            else -> "$base\n\n$memory"
+        }
     }
 
     /**
      * History for an engine that takes chat messages (Open WebUI). Without a memory block it is
      * returned as is; with one, all system text becomes one leading SYSTEM message in [system]'s
      * order (system messages or [default], then the block), followed by the other turns.
+     * Open WebUI passes an empty [default], so it never receives the on-device identity line.
      */
     fun mergeSystem(history: List<ChatMsg>, default: String): List<ChatMsg> {
         if (history.none { it.role == Role.SYSTEM && it.memory }) return history
-        return listOf(ChatMsg(Role.SYSTEM, system(history, default))) + history.filter { it.role != Role.SYSTEM }
+        val sys = system(history, default)
+        val turns = history.filter { it.role != Role.SYSTEM }
+        return if (sys.isEmpty()) turns else listOf(ChatMsg(Role.SYSTEM, sys)) + turns
     }
 
     /**
@@ -57,6 +70,7 @@ object LocalPrompt {
             )
             size += line.length + 1
         }
-        return sys + "\n\n" + turns.joinToString("\n") + "\nAssistant:"
+        val body = turns.joinToString("\n") + "\nAssistant:"
+        return if (sys.isEmpty()) body else sys + "\n\n" + body
     }
 }

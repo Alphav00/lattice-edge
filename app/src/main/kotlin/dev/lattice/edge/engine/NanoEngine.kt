@@ -25,12 +25,14 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
 /**
- * [policy] carries the default system text and prompt budget; tools bind through [ToolBinding.forNano].
+ * [policyProvider] gives the default system text (the identity line from Settings) and prompt budget;
+ * it is read for each prompt, so a Settings change takes effect on the next reply. Tools bind through
+ * [ToolBinding.forNano].
  * [optionsProvider] gives the sampling settings for the current chat (#52): Nano takes temperature,
  * topK, seed and max tokens.
  */
 class NanoEngine(
-    private val policy: NanoPolicy = NanoPolicy(),
+    private val policyProvider: () -> NanoPolicy = { NanoPolicy() },
     private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
 ) : ChatEngine {
     override val id: EngineId = EngineId.NANO
@@ -103,6 +105,8 @@ class NanoEngine(
     }
 
     /** Nano has a small context: keep the newest turns that fit in ~[NanoPolicy.maxPromptChars]. */
-    private fun buildPrompt(history: List<ChatMsg>): String =
-        LocalPrompt.nano(history, policy.defaultSystem, policy.maxPromptChars)
+    private fun buildPrompt(history: List<ChatMsg>): String {
+        val policy = policyProvider()
+        return LocalPrompt.nano(history, policy.defaultSystem, policy.maxPromptChars)
+    }
 }

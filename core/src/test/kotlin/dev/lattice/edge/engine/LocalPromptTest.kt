@@ -12,7 +12,7 @@ import java.io.File
 
 /** The keyboard's instructions travel as a SYSTEM message; on-device engines must keep them (KEYBOARD_SPEC 2.2). */
 class LocalPromptTest {
-    private val default = "You are Lattice Edge, Chi's concise personal assistant."
+    private val default = LocalPrompt.DEFAULT_IDENTITY
     private val spec = PromptBuilder.Spec(refine = RefineAction.TIGHTEN)
     private val keyboard = ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, "um so I think we should go"), cloudAllowed = false).history
 
@@ -91,6 +91,49 @@ class LocalPromptTest {
         )
         val withPrompt = listOf(ChatMsg(Role.SYSTEM, "P"), ChatMsg(Role.SYSTEM, "M", memory = true), ChatMsg(Role.USER, "u"))
         assertEquals(listOf(ChatMsg(Role.SYSTEM, "P\n\nM"), ChatMsg(Role.USER, "u")), LocalPrompt.mergeSystem(withPrompt, default))
+    }
+
+    @Test fun default_identity_keeps_the_previous_text() {
+        assertEquals("You are Lattice Edge, Chi's concise personal assistant.", LocalPrompt.DEFAULT_IDENTITY)
+        assertEquals(LocalPrompt.DEFAULT_IDENTITY, NanoPolicy.DEFAULT_SYSTEM)
+    }
+
+    @Test fun custom_identity_line_is_used_when_there_are_no_system_messages() {
+        val chat = listOf(ChatMsg(Role.USER, "hi"))
+        assertEquals("You are Pip.", LocalPrompt.system(chat, "You are Pip."))
+        assertEquals("You are Pip.\n\nUser: hi\nAssistant:", LocalPrompt.nano(chat, "You are Pip.", 4_000))
+        // A SYSTEM message (Chi's prompt or the keyboard's instructions) still replaces it.
+        val withPrompt = listOf(ChatMsg(Role.SYSTEM, "Chi's prompt"), ChatMsg(Role.USER, "hi"))
+        assertEquals("Chi's prompt", LocalPrompt.system(withPrompt, "You are Pip."))
+        assertEquals(PromptBuilder.system(spec), LocalPrompt.system(keyboard, "You are Pip."))
+    }
+
+    @Test fun blank_identity_line_means_no_system_text() {
+        val chat = listOf(ChatMsg(Role.USER, "hi"))
+        for (blank in listOf("", "   ")) {
+            assertEquals("", LocalPrompt.system(chat, blank))
+            assertEquals("User: hi\nAssistant:", LocalPrompt.nano(chat, blank, 4_000))
+        }
+        // The memory block stands alone, with no leading separator.
+        val mem = listOf(ChatMsg(Role.SYSTEM, "MEMORY BLOCK", memory = true), ChatMsg(Role.USER, "hi"))
+        assertEquals("MEMORY BLOCK", LocalPrompt.system(mem, ""))
+        assertEquals("MEMORY BLOCK\n\nUser: hi\nAssistant:", LocalPrompt.nano(mem, "", 4_000))
+        // SYSTEM messages still go first, then the memory block.
+        val both = listOf(ChatMsg(Role.SYSTEM, "P"), ChatMsg(Role.SYSTEM, "MEMORY BLOCK", memory = true), ChatMsg(Role.USER, "hi"))
+        assertEquals("P\n\nMEMORY BLOCK", LocalPrompt.system(both, ""))
+    }
+
+    /** Open WebUI merges with an empty default: the identity line never reaches it. */
+    @Test fun merge_system_with_empty_default_sends_only_system_messages_and_memory() {
+        val plain = listOf(ChatMsg(Role.USER, "u"))
+        assertTrue(LocalPrompt.mergeSystem(plain, "") === plain)
+        val memOnly = listOf(ChatMsg(Role.SYSTEM, "M", memory = true), ChatMsg(Role.USER, "u"))
+        assertEquals(listOf(ChatMsg(Role.SYSTEM, "M"), ChatMsg(Role.USER, "u")), LocalPrompt.mergeSystem(memOnly, ""))
+        val withPrompt = listOf(ChatMsg(Role.SYSTEM, "P"), ChatMsg(Role.SYSTEM, "A"), ChatMsg(Role.SYSTEM, "M", memory = true), ChatMsg(Role.USER, "u"))
+        assertEquals(listOf(ChatMsg(Role.SYSTEM, "P\n\nA\n\nM"), ChatMsg(Role.USER, "u")), LocalPrompt.mergeSystem(withPrompt, ""))
+        // A blank memory block leaves no empty SYSTEM message behind.
+        val blankMem = listOf(ChatMsg(Role.SYSTEM, " ", memory = true), ChatMsg(Role.USER, "u"))
+        assertEquals(listOf(ChatMsg(Role.USER, "u")), LocalPrompt.mergeSystem(blankMem, ""))
     }
 
     @Test fun huge_instructions_still_leave_room_for_the_text() {

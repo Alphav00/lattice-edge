@@ -13,6 +13,7 @@ import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
@@ -81,6 +82,11 @@ data class AppSettings(
     /** Chat session shown in Chat and used by notification replies. 0 = none yet. */
     val currentSessionId: Long = 0,
     val systemPrompt: String = "",
+    /**
+     * The identity line on-device engines (Nano, Gemma, GGUF) use when no SYSTEM message replaces it.
+     * Blank means no identity line. Never sent to Open WebUI.
+     */
+    val identityLine: String = LocalPrompt.DEFAULT_IDENTITY,
     val agentsMd: String = "",
     val sendPhoneToolsToOwui: Boolean = false,
     /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
@@ -149,6 +155,7 @@ class SettingsRepository(private val ctx: Context) {
         val fbWait = intPreferencesKey("fallback_wait_s")
         val session = longPreferencesKey("current_session")
         val systemPrompt = stringPreferencesKey("system_prompt")
+        val identityLine = stringPreferencesKey("identity_line")
         val agentsMd = stringPreferencesKey("agents_md")
         val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
         val memoryInChat = booleanPreferencesKey("memory_in_chat")
@@ -197,6 +204,7 @@ class SettingsRepository(private val ctx: Context) {
             fallbackWaitSeconds = this[K.fbWait] ?: d.fallbackWaitSeconds,
             currentSessionId = this[K.session] ?: d.currentSessionId,
             systemPrompt = this[K.systemPrompt] ?: d.systemPrompt,
+            identityLine = this[K.identityLine] ?: d.identityLine,
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
             memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
@@ -242,6 +250,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setFallbackWaitSeconds(v: Int) = ctx.settingsStore.edit { it[K.fbWait] = v.coerceIn(1, 600) }
     suspend fun setCurrentSession(id: Long) = ctx.settingsStore.edit { it[K.session] = id }
     suspend fun setSystemPrompt(v: String) = ctx.settingsStore.edit { it[K.systemPrompt] = v }
+    suspend fun setIdentityLine(v: String) = ctx.settingsStore.edit { it[K.identityLine] = v }
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
     suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
