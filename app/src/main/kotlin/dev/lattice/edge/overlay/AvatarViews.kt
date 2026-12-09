@@ -188,6 +188,8 @@ fun AvatarPanel(
     onOpenApp: () -> Unit,
     onHide: () -> Unit,
     onClose: () -> Unit,
+    onRetry: () -> Unit = {},
+    onPinSkill: () -> Unit = {},
     /** Chip tapped: the macro to select, or null when the selected chip is tapped again. */
     onMacro: (Macro?) -> Unit = {},
     /** Speak/Stop pill (#112): read the answer aloud, or stop reading it. */
@@ -280,6 +282,14 @@ fun AvatarPanel(
                         )
                     }
                     PillButton("Copy", onCopy)
+                    PillButton("Retry", onRetry)
+                }
+                if (state.selectedMacro != null && !state.busy) {
+                    PillButton(
+                        "Pin skill",
+                        onPinSkill,
+                        modifier = Modifier.semantics { contentDescription = "Pin selected skill" },
+                    )
                 }
                 PillButton("Open app", onOpenApp)
             }
