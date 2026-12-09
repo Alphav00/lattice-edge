@@ -28,6 +28,9 @@ data class TtsEngineInfo(val name: String, val label: String)
  * The engine the on-device voice is bound to (#127). [name]/[label] are the engine in use (the
  * system default when none was chosen); [fellBack] is true when the saved engine is not installed
  * and the default is used instead. [engines] lists every installed engine for the picker.
+ * Known limit: [fellBack] is read from the installed list only. A saved engine that is installed
+ * but fails to connect makes the platform bind the default, while this still names the saved one
+ * (there is no public getter for the engine actually bound).
  */
 data class ActiveTtsEngine(
     val name: String,
@@ -35,10 +38,13 @@ data class ActiveTtsEngine(
     val defaultLabel: String,
     val fellBack: Boolean,
     val engines: List<TtsEngineInfo>,
+    /** The system default engine's package ("" when unknown). */
+    val defaultName: String = "",
 )
 
 /**
- * The on-device voice (#112): Android [TextToSpeech], bound lazily on first use. Audio goes out with
+ * The on-device voice (#112): Android [TextToSpeech], bound lazily on first use (speaking, the
+ * Settings voice list, or Status while the on-device voice is the chosen provider). Audio goes out with
  * [attrs] (USAGE_ASSISTANT), the same attributes the controller requests audio focus with.
  * Only voices that work without a network connection are offered, so speech never leaves the phone.
  * App-scoped (one per process, owned by SpeechController): the engine is never shut down explicitly,
@@ -147,7 +153,7 @@ class AndroidTts(private val ctx: Context, private val attrs: AudioAttributes) :
         val defLabel = installed.firstOrNull { it.name == def }?.label ?: def
         val name = choice.engine.ifEmpty { def }
         val label = installed.firstOrNull { it.name == name }?.label ?: name
-        return ActiveTtsEngine(name, label, defLabel, choice.fellBack, installed)
+        return ActiveTtsEngine(name, label, defLabel, choice.fellBack, installed, defaultName = def)
     }
 
     /** Installed engines, binding the chosen engine first. Empty when no engine answers. */
@@ -168,8 +174,14 @@ class AndroidTts(private val ctx: Context, private val attrs: AudioAttributes) :
         val done = CompletableDeferred<Unit>()
         pending[id] = done
         try {
+            // Another engine was chosen after [t] was handed out (#127): its unbind already counted
+            // pending chunks as stopped, so this one is stopped too rather than an engine error.
+            if (!isBound(t)) return
             val rc = t.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
-            if (rc != TextToSpeech.SUCCESS) throw IllegalStateException("Speech engine refused the text")
+            if (rc != TextToSpeech.SUCCESS) {
+                if (!isBound(t)) return
+                throw IllegalStateException("Speech engine refused the text")
+            }
             done.await()
         } catch (e: CancellationException) {
             runCatching { t.stop() }
@@ -178,6 +190,9 @@ class AndroidTts(private val ctx: Context, private val attrs: AudioAttributes) :
             pending.remove(id)
         }
     }
+
+    /** True while [t] is still the bound engine. */
+    private fun isBound(t: TextToSpeech): Boolean = synchronized(lock) { tts === t }
 
     override fun stop() {
         val t = synchronized(lock) { tts } ?: return

@@ -18,6 +18,7 @@ import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
+import dev.lattice.edge.tts.TtsEngineChoice
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.widget.LatticeWidget
@@ -219,7 +220,11 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
-    suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit { it[K.backend] = v.name }
+    /** Choosing NPU also forgets a remembered NPU failure (#146), so the next load tries NPU again. */
+    suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit {
+        it[K.backend] = v.name
+        if (v == GemmaBackend.NPU) it.remove(K.gemmaNpuFailed)
+    }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
     suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
     suspend fun setLitertlmModelPath(v: String) = ctx.settingsStore.edit { it[K.litertlmModelPath] = v.trim() }
@@ -250,10 +255,14 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setTtsProvider(v: TtsProvider) = ctx.settingsStore.edit { it[K.ttsProvider] = v.name }
     suspend fun setTtsRate(v: Float) = ctx.settingsStore.edit { it[K.ttsRate] = TtsPrefs.clampRate(v) }
     suspend fun setTtsVoice(v: String) = ctx.settingsStore.edit { it[K.ttsVoice] = v.trim() }
-    /** A voice belongs to one engine, so changing the engine goes back to its default voice. */
-    suspend fun setTtsEngine(v: String) = ctx.settingsStore.edit {
+    /**
+     * A voice belongs to one engine, so changing the engine goes back to its default voice. The voice
+     * is kept when the engine does not really change, for example "System default" picked while the
+     * saved package is the system default engine ([systemDefault], "" when unknown).
+     */
+    suspend fun setTtsEngine(v: String, systemDefault: String = "") = ctx.settingsStore.edit {
         val pkg = v.trim()
-        if (pkg != it[K.ttsEngine].orEmpty().trim()) it.remove(K.ttsVoice)
+        if (!TtsEngineChoice.sameEngine(pkg, it[K.ttsEngine], systemDefault)) it.remove(K.ttsVoice)
         it[K.ttsEngine] = pkg
     }
 

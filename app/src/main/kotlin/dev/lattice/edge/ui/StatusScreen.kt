@@ -162,9 +162,12 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     var voiceHealth by remember { mutableStateOf<ChatterboxStatus?>(null) }
     // How Chatterbox did on the last chunk it was tried for (first audio, or why it fell back).
     val lastVoiceReply by graph.speech.lastRemote.collectAsStateWithLifecycle()
-    // The Android TTS engine of the on-device voice (#127); binding it once fills this in.
+    // The Android TTS engine of the on-device voice (#127); binding it once fills this in. Status
+    // binds it only while the on-device voice is the chosen provider, so opening Status does not
+    // start a TTS service otherwise; until something binds it the readout says "Not started".
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
-    LaunchedEffect(refresh) { graph.speech.system.engines() }
+    val systemVoiceChosen = settings?.ttsProvider == TtsProvider.SYSTEM
+    LaunchedEffect(refresh, systemVoiceChosen) { if (systemVoiceChosen) graph.speech.system.engines() }
     val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
     // The network and saved secrets the last probe ran with; a change makes the cached result stale.
     val probedWith = remember { arrayOfNulls<Any>(2) }

@@ -318,7 +318,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             onTtsAutoSpeak = { v -> scope.launch { graph.settings.setTtsAutoSpeak(v) } },
             onTtsRate = { v -> scope.launch { graph.settings.setTtsRate(v) } },
             onTtsVoice = { v -> scope.launch { graph.settings.setTtsVoice(v) } },
-            onTtsEngine = { v -> scope.launch { graph.settings.setTtsEngine(v) } },
+            onTtsEngine = { v -> scope.launch { graph.settings.setTtsEngine(v, ttsEngine?.defaultName.orEmpty()) } },
             // Save first is not needed: the controller follows the settings flow as soon as it changes.
             onTtsTest = { graph.speech.test() },
             onSaveChatterbox = { cb, key ->

@@ -61,6 +61,17 @@ class TtsPolicyTest {
         assertEquals(TtsEngineChoice("", true), TtsEngineChoice.resolve("org.woheller69.ttsengine", emptyList()))
     }
 
+    @Test fun same_engine_reads_blank_as_the_system_default() {
+        val google = "com.google.android.tts"
+        assertTrue(TtsEngineChoice.sameEngine("", " ", google))
+        assertTrue(TtsEngineChoice.sameEngine("", google, google))
+        assertTrue(TtsEngineChoice.sameEngine(" $google", null, google))
+        assertFalse(TtsEngineChoice.sameEngine("", "org.woheller69.ttsengine", google))
+        // Default unknown: "" only matches "".
+        assertTrue(TtsEngineChoice.sameEngine(null, ""))
+        assertFalse(TtsEngineChoice.sameEngine("", google))
+    }
+
     @Test fun playback_state_activity() {
         assertTrue(PlaybackState.Speaking("a").isActive("a"))
         assertTrue(PlaybackState.Preparing("a").isActive("a"))

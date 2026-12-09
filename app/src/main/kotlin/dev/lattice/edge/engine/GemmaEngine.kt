@@ -169,7 +169,7 @@ class GemmaEngine(
         }
         // NPU init failures are remembered per file and system build (#146): skip straight to GPU.
         val npuKey = if (wanted == GemmaBackend.NPU) GemmaNpu.failureKey(file.name, file.length(), runtime.buildFingerprint) else null
-        val storedNpuKey = if (npuKey != null) runCatching { runtime.npuFailedKey() }.getOrNull() else null
+        val storedNpuKey = if (npuKey != null) settingsCall { runtime.npuFailedKey() } else null
         val skipNpu = npuKey != null && GemmaNpu.skipNpu(wanted, storedNpuKey, npuKey)
         val first = if (skipNpu) GemmaBackend.GPU else wanted
         _state.value = "Loading ${file.name} on $first..."
@@ -184,7 +184,9 @@ class GemmaEngine(
                     var gpuLoaded: Loaded? = null
                     if (first == GemmaBackend.NPU) {
                         // An NPU failure tries GPU first; that is not the slow CPU path [onCpuFallback] reports.
-                        npuFailed = true
+                        // Only a lasting failure (firmware, plugin, driver, unsupported) is remembered;
+                        // out of memory and other errors may pass, so NPU is tried again next load.
+                        npuFailed = GemmaFailure.classify(t, first).rememberForNpu
                         _state.value = "Loading on GPU (NPU failed: $reason)"
                         try {
                             gpuLoaded = Loaded(initEngine(file, backendFor(GemmaBackend.GPU)), GemmaBackend.GPU, null, "fallback from NPU: $reason")
@@ -197,8 +199,10 @@ class GemmaEngine(
                     // load on CPU rather than turn it into a hard error, so the Router's fallback is not needed.
                     gpuLoaded ?: run {
                         _state.value = "Loading on CPU ($first failed: $reason)..."
+                        // Keep the "NPU skipped" note when GPU was only tried because of it.
+                        val cpuReason = if (skipNpu) "${GemmaNpu.SKIPPED_NOTE}; GPU: $reason" else reason
                         try {
-                            Loaded(initEngine(file, Backend.CPU()), null, reason, null)
+                            Loaded(initEngine(file, Backend.CPU()), null, cpuReason, null)
                         } catch (cpuErr: Throwable) {
                             if (cpuErr is CancellationException) throw cpuErr
                             throw IllegalStateException(
@@ -210,10 +214,11 @@ class GemmaEngine(
                 }
             }
         } finally {
-            if (npuFailed && npuKey != null) runCatching { runtime.setNpuFailedKey(npuKey) }
+            // NonCancellable: a load cancelled after NPU failed still records the failure.
+            if (npuFailed && npuKey != null) withContext(NonCancellable) { settingsCall { runtime.setNpuFailedKey(npuKey) } }
         }
         // NPU worked: a key left from another file or system build is stale.
-        if (result.backend == GemmaBackend.NPU && storedNpuKey != null) runCatching { runtime.setNpuFailedKey(null) }
+        if (result.backend == GemmaBackend.NPU && storedNpuKey != null) settingsCall { runtime.setNpuFailedKey(null) }
         engine = result.engine
         engineBackend = result.backend
         requestedBackend = wanted
@@ -221,6 +226,15 @@ class GemmaEngine(
         fallbackReason = result.cpuReason
         _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note)
         return result.engine
+    }
+
+    /** Runs a settings read or write; a failure gives null, a cancellation is rethrown. */
+    private suspend fun <T> settingsCall(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     /**
@@ -383,32 +397,7 @@ class GemmaEngine(
             return null
         }
 
-        fun friendlyError(t: Throwable, backend: GemmaBackend?): String {
-            val raw = generateSequence(t) { it.cause }
-                .mapNotNull { it.message?.takeIf(String::isNotBlank) ?: it.javaClass.simpleName }
-                .joinToString(" | ")
-            val lower = raw.lowercase()
-            return when {
-                t is OutOfMemoryError || "bad_alloc" in lower || "cannot allocate memory" in lower || "out of memory" in lower || "enomem" in lower ->
-                    "Not enough memory to load model"
-                "opencl" in lower || "cl_device" in lower || "cl_out_of" in lower || "libopencl" in lower ||
-                    (backend == GemmaBackend.GPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "gpu" in lower)) ->
-                    "GPU/OpenCL is unavailable or unsupported on this device"
-                // Before the generic NPU branch: an NPU model built for newer EdgeTPU firmware (#146).
-                GemmaNpu.isFirmwareMismatch(raw) -> GemmaNpu.FIRMWARE_MESSAGE
-                "npu" in lower || "htp" in lower || "qnn" in lower || "hexagon" in lower || "neuron" in lower ||
-                    "literttops" in lower || "plugin" in lower ||
-                    (backend == GemmaBackend.NPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "delegate" in lower)) ->
-                    "NPU plugin or driver is unavailable on this device"
-                t is UnsatisfiedLinkError || "dlopen failed" in lower || "unsatisfiedlinkerror" in lower ->
-                    "Native runtime library failed to load on this device"
-                "unsupported or unknown file format" in lower || "invalid_argument" in lower || "flatbuffer" in lower ||
-                    "magic" in lower || "corrupt" in lower || "truncated" in lower ->
-                    "Model file is corrupt or unsupported; re-download or import a valid .litertlm file"
-                "no such file" in lower || "enoent" in lower ->
-                    "Model file not found"
-                else -> t.message?.takeIf(String::isNotBlank) ?: t.javaClass.simpleName
-            }
-        }
+        /** The user-facing message for [t]; the classification and its order live in [GemmaFailure] (#146). */
+        fun friendlyError(t: Throwable, backend: GemmaBackend?): String = GemmaFailure.message(t, backend)
     }
 }

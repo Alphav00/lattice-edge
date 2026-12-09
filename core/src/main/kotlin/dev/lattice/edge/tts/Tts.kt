@@ -95,6 +95,17 @@ data class TtsEngineChoice(val engine: String, val fellBack: Boolean) {
                 else -> TtsEngineChoice("", fellBack = true)
             }
         }
+
+        /**
+         * True when [a] and [b] name the same engine, "" (or blank) standing for [systemDefault].
+         * With [systemDefault] unknown (blank), "" only matches "".
+         */
+        fun sameEngine(a: String?, b: String?, systemDefault: String = ""): Boolean {
+            val def = systemDefault.trim()
+            val x = a?.trim().orEmpty().ifEmpty { def }
+            val y = b?.trim().orEmpty().ifEmpty { def }
+            return x == y
+        }
     }
 }
 
