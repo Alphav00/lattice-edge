@@ -75,6 +75,8 @@ data class InstrumentExtendedColors(
     val signalCaution: Color,
     val signalFault: Color,
     val codeBackground: Color,
+    /** Aero 2000 is on: panels take the gunmetal gradient, bevelled corners and the holographic strip. */
+    val aero: Boolean = false,
 )
 
 val InstrumentDarkExtended = InstrumentExtendedColors(
@@ -154,3 +156,45 @@ internal fun InstrumentExtendedColors.toLegacyExtended(): ExtendedColors = if (d
 @Suppress("DEPRECATION")
 @Deprecated("Use LocalInstrumentColors")
 val LocalExtendedColors = staticCompositionLocalOf { InstrumentDarkExtended.toLegacyExtended() }
+
+// Aero 2000 (Y2K scene culture, dark): from the Stitch "Dark Aero" mock-ups, 2026-12-09. Gunmetal surfaces,
+// aqua primary, emerald local signal, violet reserved for the prismatic edge. Dark only.
+
+/** Aero 2000 colour scheme. Surfaces are the gunmetal ladder; `primaryContainer` is the deep-aqua fill of the mock-up's buttons and active tabs. */
+val AeroColors = darkColorScheme(
+    surface = Color(0xFF0B111A),
+    surfaceDim = Color(0xFF070B12),
+    surfaceBright = Color(0xFF25344D),
+    surfaceContainerLowest = Color(0xFF0B111A),
+    surfaceContainerLow = Color(0xFF111927),
+    surfaceContainer = Color(0xFF162032),
+    surfaceContainerHigh = Color(0xFF1E2B40),
+    surfaceContainerHighest = Color(0xFF25344D),
+    onSurface = Color(0xFFF1F5F9),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    outline = Color(0xFF5C7090),
+    outlineVariant = Color(0xFF2D3F59),
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF07162E),
+    primaryContainer = Color(0xFF0369A1),
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    secondary = Color(0xFF34D399),
+    onSecondary = Color(0xFF07162E),
+    tertiary = Color(0xFF38BDF8),
+    onTertiary = Color(0xFF07162E),
+    error = Color(0xFFFB7185),
+    onError = Color(0xFF07162E),
+    background = Color(0xFF0B111A),
+    onBackground = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF1E2B40),
+)
+
+val AeroExtended = InstrumentExtendedColors(
+    dark = true,
+    signalLocal = Color(0xFF34D399),
+    signalRemote = Color(0xFF38BDF8),
+    signalCaution = Color(0xFFFBBF24),
+    signalFault = Color(0xFFFB7185),
+    codeBackground = Color(0xFF090F17),
+    aero = true,
+)

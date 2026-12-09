@@ -59,7 +59,7 @@ class ScreenShots {
     private fun chat(
         messages: List<MessageEntity>, streaming: StreamingReply? = null, private: Boolean = false, mode: RouteMode = RouteMode.AUTO,
         choice: ModelChoice = ModelChoice.Auto, sessions: ChatSessionsUi = sessionsUi, overlay: ChatOverlay = ChatOverlay.NONE, copied: Boolean = false,
-    ) = AppFrame(0, {}) {
+    ) = AppFrame(TAB_CHAT, {}) {
         ChatContent(messages, streaming, mode, private, choice, models, {}, {}, {}, {}, sessions, ChatSessionActions(), initialOverlay = overlay, initialCopied = copied)
     }
 
@@ -83,7 +83,7 @@ class ScreenShots {
     }
 
     @Test fun settingsFallback() = both("settings_fallback") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
                     settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
@@ -128,11 +128,11 @@ class ScreenShots {
     }
 
     @Test fun settingsFirstRun() = both("settings_first_run") {
-        AppFrame(1, {}) { SettingsContent(SettingsUi(nanoStatus = "DOWNLOADABLE"), SettingsActions()) }
+        AppFrame(TAB_SETTINGS, {}) { SettingsContent(SettingsUi(nanoStatus = "DOWNLOADABLE"), SettingsActions()) }
     }
 
     @Test fun settingsDownloading() = both("settings_downloading") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
                     settings = AppSettings(modelUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it/resolve/main/gemma-4-E2B-it.litertlm"),
@@ -145,7 +145,7 @@ class ScreenShots {
     }
 
     @Test fun settingsReady() = both("settings_ready") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(modelFileMb = 2600, gemmaState = "Ready on GPU", importStatus = "Imported 2600 MB", nanoStatus = "AVAILABLE"),
                 SettingsActions(),
@@ -154,7 +154,7 @@ class ScreenShots {
     }
 
     @Test fun settingsImportFailed() = both("settings_import_failed") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(importStatus = "Import failed: not a .litertlm file", download = DownloadUi(false, null, "Download failed: HTTP 403", failed = true), nanoStatus = "UNAVAILABLE"),
                 SettingsActions(),
@@ -163,7 +163,7 @@ class ScreenShots {
     }
 
     @Test fun settingsConnection() = both("settings_connection") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
                     savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
@@ -176,11 +176,11 @@ class ScreenShots {
     }
 
     @Test fun statusChecking() = both("status_checking") {
-        AppFrame(2, {}) { StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}) }
+        AppFrame(TAB_STATUS, {}) { StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}) }
     }
 
     @Test fun statusLive() = both("status_live") {
-        AppFrame(2, {}) {
+        AppFrame(TAB_STATUS, {}) {
             StatusContent(
                 running = true,
                 engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
@@ -194,7 +194,7 @@ class ScreenShots {
 
     /** #114: Chatterbox chosen and down: header subtitle and the Voice backend panel. */
     @Test fun statusVoiceBackend() = both("status_voice_backend") {
-        AppFrame(2, {}) {
+        AppFrame(TAB_STATUS, {}) {
             StatusContent(
                 running = true, engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.OWUI to true),
                 gemmaState = "Ready on GPU", online = true, decision = null, onService = {}, onRefresh = {},
@@ -209,7 +209,7 @@ class ScreenShots {
 
     /** #114: the Chatterbox server card under Voice. */
     @Test fun settingsChatterbox() = both("settings_chatterbox") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
                     settings = AppSettings(ttsProvider = TtsProvider.CHATTERBOX, chatterboxVoiceName = "Emily"),
@@ -226,7 +226,7 @@ class ScreenShots {
 
     /** #108: a renamed companion and a non-default bubble size, in Status and in the overlay views. */
     @Test fun statusCompanionNamed() = both("status_companion_named") {
-        AppFrame(2, {}) {
+        AppFrame(TAB_STATUS, {}) {
             StatusContent(
                 running = true, engines = emptyMap(), gemmaState = "Ready on GPU", online = true,
                 decision = null, onService = {}, onRefresh = {},
@@ -246,6 +246,54 @@ class ScreenShots {
                 "Clip", AvatarPose.TALK, 0, null, PanelState(answer = "Here is what I found."), maxHeight = 480.dp,
                 onInput = {}, onAsk = {}, onCancel = {}, onCopy = {}, onOpenApp = {}, onHide = {}, onClose = {},
             )
+        }
+    }
+
+    private val hubUi = HubUi(
+        sessions = 3, prompts = 12, memories = 142,
+        engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to false, EngineId.OWUI to false),
+        privateMode = false, routeMode = RouteMode.AUTO, keyboardEnabled = true,
+        decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "default order", needsTools = false, atMillis = 0),
+        online = true, litertlmFile = "gemma-3n-E2B-it.litertlm", ttsEngine = "Google TTS", memoryInChat = false,
+    )
+
+    /** The Hub (Y2K scene hub) on the two Instrument themes. */
+    @Test fun hub() = both("hub") {
+        AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) }
+    }
+
+    /** The Hub in Aero 2000: gunmetal gradients, bevelled corners, holographic strip, prismatic glimmer. */
+    @Test fun hubAero() = paparazzi.snapshot("hub_aero") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) { AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) } }
+    }
+
+    /** Aero 2000 fallback state: Open WebUI failed, Gemma answered (dot then diamond). */
+    @Test fun hubAeroFallback() = paparazzi.snapshot("hub_aero_fallback") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) {
+            AppFrame(TAB_HUB, {}) {
+                HubContent(
+                    hubUi.copy(
+                        routeMode = RouteMode.REMOTE,
+                        decision = RouteDecision(listOf(EngineId.OWUI, EngineId.GEMMA), "cloud first", needsTools = false, atMillis = 0),
+                        fellBack = true,
+                    ),
+                    onOpen = {}, timeOf = { "09:52" },
+                )
+            }
+        }
+    }
+
+    /** Aero 2000 on an existing screen: Status, to see Panel and the dock restyled. */
+    @Test fun statusAero() = paparazzi.snapshot("status_aero") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) {
+            AppFrame(TAB_STATUS, {}) {
+                StatusContent(
+                    running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                    gemmaState = "Ready on GPU", online = true,
+                    decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                    onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+                )
+            }
         }
     }
 }

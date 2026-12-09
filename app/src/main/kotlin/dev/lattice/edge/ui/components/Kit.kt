@@ -67,6 +67,7 @@ import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.color
 import dev.lattice.edge.ui.theme.halo
 import dev.lattice.edge.ui.theme.pressFeedback
+import dev.lattice.edge.ui.theme.aeroPanel
 import kotlin.math.PI
 
 // Shared building blocks for the Obsidian / Plaza screens. Colors come only from the theme tokens.
@@ -366,14 +367,18 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
  */
 @Composable
 fun Panel(modifier: Modifier = Modifier, accent: Halo? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = MaterialTheme.shapes.large
+    val aero = dev.lattice.edge.ui.theme.isAero()
+    val shape = if (aero) dev.lattice.edge.ui.theme.AeroPanelShape else MaterialTheme.shapes.large
     val edge = accent?.color() ?: MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(panelColor())
-            .border(1.dp, edge, shape)
+            // Aero 2000: gunmetal gradient, bevelled corners and the holographic strip; an accent still colours the edge.
+            .then(
+                if (aero) Modifier.aeroPanel(shape, fallback = panelColor(), fallbackEdge = edge).then(
+                    if (accent != null) Modifier.border(1.dp, edge, shape) else Modifier,
+                ) else Modifier.clip(shape).background(panelColor()).border(1.dp, edge, shape),
+            )
             .padding(InstrumentSpacing.lg),
         content = content,
     )

@@ -22,8 +22,10 @@ fun LatticeEdgeTheme(
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val dark = when (themeMode.canonical()) {
-        ThemeMode.INSTRUMENT_DARK -> true
+    val mode = themeMode.canonical()
+    val aero = mode == ThemeMode.AERO_2000
+    val dark = when (mode) {
+        ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000 -> true
         ThemeMode.INSTRUMENT_LIGHT -> false
         else -> isSystemInDarkTheme()
     }
@@ -32,10 +34,15 @@ fun LatticeEdgeTheme(
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
+        aero -> AeroColors
         dark -> InstrumentDarkColors
         else -> InstrumentLightColors
     }
-    val extended = if (dark) InstrumentDarkExtended else InstrumentLightExtended
+    val extended = when {
+        aero -> AeroExtended
+        dark -> InstrumentDarkExtended
+        else -> InstrumentLightExtended
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
