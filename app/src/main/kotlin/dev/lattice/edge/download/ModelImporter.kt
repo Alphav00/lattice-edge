@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 
 /** Copies user-picked .litertlm or .gguf files (Storage Access Framework) into app-specific storage. */
 class ModelImporter(
@@ -31,6 +32,8 @@ class ModelImporter(
      * Imports any .litertlm file as models/<sanitized name> and makes it the active LiteRT-LM model
      * (#113). Other .litertlm files stay on disk; one with the same name is replaced.
      */
+    private data class CopiedArtifact(val bytes: Long, val sha256: String, val headerSample: ByteArray)
+
     fun import(uri: Uri) {
         scope.launch(Dispatchers.IO) {
             // Some providers give no display name or one without .litertlm; the header check below
@@ -41,13 +44,26 @@ class ModelImporter(
             val part = File(target.parentFile, "$name.import")
             try {
                 _status.value = "Importing…"
-                copyUriToFile(uri, part)
+                val copied = copyUriToFile(uri, part)
                 GemmaEngine.validateModelFile(part)?.let { error(it) }
+                val allowlist = loadAllowlist()
+                val verificationBadge = when (
+                    val outcome = ModelArtifactVerifier.verifyOrMarkUnverified(
+                        allowlist = allowlist,
+                        actualSize = copied.bytes,
+                        actualSha256 = copied.sha256,
+                        headerSample = copied.headerSample,
+                    )
+                ) {
+                    is ModelArtifactVerifier.VerifyOutcome.Failed -> error(outcome.userMessage)
+                    is ModelArtifactVerifier.VerifyOutcome.Verified -> "Verified (sha256: ${copied.sha256.take(12)}…)"
+                    is ModelArtifactVerifier.VerifyOutcome.Unverified -> "unverified (sha256: ${copied.sha256.take(12)}…)"
+                }
                 gemma.release()
                 if (target.exists()) target.delete()
                 check(part.renameTo(target)) { "Could not move model into place" }
                 settings.setLitertlmModelPath(target.absolutePath)
-                _status.value = "Imported $name, ${target.length() / 1_000_000} MB"
+                _status.value = "Imported $name, ${target.length() / 1_000_000} MB · $verificationBadge"
             } catch (e: Exception) {
                 part.delete()
                 _status.value = "Import failed: ${e.message}"
@@ -66,13 +82,26 @@ class ModelImporter(
             val part = File(target.parentFile, "$name.import")
             try {
                 _status.value = "Importing GGUF…"
-                copyUriToFile(uri, part)
+                val copied = copyUriToFile(uri, part)
                 GgufEngine.validateModelFile(part)?.let { error(it) }
+                val allowlist = loadAllowlist()
+                val verificationBadge = when (
+                    val outcome = ModelArtifactVerifier.verifyOrMarkUnverified(
+                        allowlist = allowlist,
+                        actualSize = copied.bytes,
+                        actualSha256 = copied.sha256,
+                        headerSample = copied.headerSample,
+                    )
+                ) {
+                    is ModelArtifactVerifier.VerifyOutcome.Failed -> error(outcome.userMessage)
+                    is ModelArtifactVerifier.VerifyOutcome.Verified -> "Verified (sha256: ${copied.sha256.take(12)}…)"
+                    is ModelArtifactVerifier.VerifyOutcome.Unverified -> "unverified (sha256: ${copied.sha256.take(12)}…)"
+                }
                 gguf.release()
                 if (target.exists()) target.delete()
                 check(part.renameTo(target)) { "Could not move GGUF model into place" }
                 settings.setGgufModelPath(target.absolutePath)
-                _status.value = "Imported GGUF ${target.length() / 1_000_000} MB"
+                _status.value = "Imported GGUF ${target.length() / 1_000_000} MB · $verificationBadge"
             } catch (e: Exception) {
                 part.delete()
                 _status.value = "GGUF import failed: ${e.message}"
@@ -80,17 +109,29 @@ class ModelImporter(
         }
     }
 
-    private fun copyUriToFile(uri: Uri, part: File) {
+    private fun loadAllowlist(): ModelAllowlist = runCatching {
+        val raw = ctx.assets.open("model_allowlists/1_0_3.json").bufferedReader().use { it.readText() }
+        ModelAllowlist.parse(raw)
+    }.getOrElse { ModelAllowlist() }
+
+    private fun copyUriToFile(uri: Uri, part: File): CopiedArtifact {
         val input = ctx.contentResolver.openInputStream(uri) ?: error("Cannot open file")
+        val digest = MessageDigest.getInstance("SHA-256")
+        var headerSample = ByteArray(0)
+        var done = 0L
         input.use { src ->
             FileOutputStream(part).use { out ->
                 val buf = ByteArray(1 shl 16)
-                var done = 0L
                 var last = 0L
                 while (true) {
                     val n = src.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
+                    digest.update(buf, 0, n)
+                    if (headerSample.size < 256) {
+                        val take = minOf(n, 256 - headerSample.size)
+                        headerSample += buf.copyOfRange(0, take)
+                    }
                     done += n
                     if (done - last > 50_000_000) {
                         last = done
@@ -99,6 +140,11 @@ class ModelImporter(
                 }
             }
         }
+        return CopiedArtifact(
+            bytes = done,
+            sha256 = ModelArtifactVerifier.toHex(digest.digest()),
+            headerSample = headerSample,
+        )
     }
 
     private fun resolveDisplayName(uri: Uri): String? = runCatching {
