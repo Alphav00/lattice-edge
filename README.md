@@ -7,6 +7,11 @@ Always-on personal AI for one person on a Google Pixel 10. It answers from on-de
 - **Tools:** `get_time`, `battery_status`, `set_timer`, `open_url`, `remember`, `recall`. They run on the phone for both Gemma and OWUI models. Tools with side effects (`set_timer`, `open_url`, `remember`) need an in-app confirmation first.
 - **Home-screen widget:** a Glance widget that shows whether the assistant is on, with an **Ask** button that opens Chat.
 - **Always-on:** a `specialUse` foreground service keeps Gemma loaded. Its notification has an inline reply box, there is a Quick Settings tile, and the service restarts after reboot.
+- **On-device GGUF:** a llama.cpp engine (`app/src/main/cpp/lattice_gguf.cpp`) runs GGUF models on the CPU as another local engine behind the same router.
+- **Keyboard:** an input method with refine actions (Tighten, Polish, Tone, Translate), a 12-key macro pad, a Prompt Library drawer and a diff view before any text is replaced. On-device by default; Open WebUI only when you pick it and a cloud rule allows it. See [docs/KEYBOARD_SPEC.md](docs/KEYBOARD_SPEC.md).
+- **Val:** an opt-in avatar that floats over every app and answers through the same chat path (off by default). See [docs/VAL_OVERLAY.md](docs/VAL_OVERLAY.md).
+- **Voice:** replies can be spoken in Chat and Val with the system text-to-speech engine or a Chatterbox server, falling back to the system voice when Chatterbox is slow or down.
+- **Memory Store:** Settings > Memory lists, adds, edits, deletes and restores saved memories behind a validation gate, with backup and import.
 
 Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks).
 
@@ -61,7 +66,7 @@ In Settings, under Gemini Nano, tap **Download / update Gemini Nano** if the sta
 
 ## Build and install
 
-You need JDK 17+ and the Android SDK (platform 37). CI builds without any local SDK.
+You need JDK 21 to run Gradle (the Paparazzi plugin requires it; the code still compiles to Java 17) and the Android SDK (platform 37). CI builds without any local SDK.
 
 ```sh
 ./gradlew :core:test testDebugUnitTest assembleDebug

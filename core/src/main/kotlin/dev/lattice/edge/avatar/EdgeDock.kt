@@ -22,7 +22,7 @@ object EdgeDock {
     /** A stored size back to an allowed diameter: clamped and snapped to [BUBBLE_STEP_DP]; null is the default. */
     fun bubbleDp(stored: Int?): Int {
         val v = (stored ?: BUBBLE_DP).coerceIn(MIN_BUBBLE_DP, MAX_BUBBLE_DP)
-        return MIN_BUBBLE_DP + ((v - MIN_BUBBLE_DP + BUBBLE_STEP_DP / 2) / BUBBLE_STEP_DP) * BUBBLE_STEP_DP
+        return MIN_BUBBLE_DP + (v - MIN_BUBBLE_DP + BUBBLE_STEP_DP / 2) / BUBBLE_STEP_DP * BUBBLE_STEP_DP
     }
     /** Gap kept between the bubble and the screen edge, dp. */
     const val MARGIN_DP = 6

@@ -119,7 +119,7 @@ class Router(
         val local = localChain(gemmaForTools, tokens, preferredLocal)
         val online = network.isOnline()
 
-        suspend fun owuiHealthy() = online && (engines[EngineId.OWUI]?.available() == true)
+        suspend fun owuiHealthy() = online && engines[EngineId.OWUI]?.available() == true
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
         fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
 

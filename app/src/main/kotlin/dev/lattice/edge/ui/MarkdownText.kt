@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.Modifier
@@ -119,6 +121,7 @@ private fun LiveBlocks(source: String, color: Color, bodyStyle: TextStyle, modif
 @Composable
 private fun LinkConfirmDialog(url: String, onDismiss: () -> Unit) {
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     val shown = remember(url) {
         val hostStart = url.indexOf("://") + 3
         var hostEnd = hostStart
@@ -135,7 +138,12 @@ private fun LinkConfirmDialog(url: String, onDismiss: () -> Unit) {
         text = { Text(shown) },
         confirmButton = {
             TextButton(onClick = {
-                try { uriHandler.openUri(url) } catch (e: Exception) { }
+                try {
+                    uriHandler.openUri(url)
+                } catch (e: Exception) {
+                    // No app handles this link (Compose throws IllegalArgumentException); say so instead of doing nothing.
+                    Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show()
+                }
                 onDismiss()
             }) { Text("Open") }
         },

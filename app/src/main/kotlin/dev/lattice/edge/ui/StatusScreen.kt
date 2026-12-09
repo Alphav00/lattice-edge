@@ -436,7 +436,10 @@ private fun CompanionNameRow(name: String, onName: (String) -> Unit) {
     var draft by remember(name) { mutableStateOf(name) }
     val changed = CompanionName.normalize(draft) != name
     val focus = LocalFocusManager.current
-    val save = { if (changed) onName(draft); focus.clearFocus() }
+    val save = {
+        if (changed) onName(draft)
+        focus.clearFocus()
+    }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = draft,

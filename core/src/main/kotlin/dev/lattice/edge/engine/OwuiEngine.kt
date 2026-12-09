@@ -138,7 +138,7 @@ class OwuiEngine(
             if (isAccessRejection(r)) error(ACCESS_REJECTED)
             if (!r.isSuccessful) error("OWUI /api/models HTTP ${r.code}")
             val root = json.parseToJsonElement(r.body.string())
-            val arr = (root as? JsonObject)?.get("data") as? JsonArray ?: (root as? JsonArray) ?: JsonArray(emptyList())
+            val arr = (root as? JsonObject)?.get("data") as? JsonArray ?: root as? JsonArray ?: JsonArray(emptyList())
             arr.mapNotNull { el ->
                 val o = el as? JsonObject ?: return@mapNotNull null
                 val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
@@ -239,7 +239,11 @@ class OwuiEngine(
                         )
                         if (err != null) { emit(ChatEvent.Error(err)); return@flow }
                         fullThinking?.let { emit(ChatEvent.Thinking(it)) }
-                        fullToken?.let { gotText = true; if (it.isNotBlank()) gotNonBlank = true; emit(ChatEvent.Token(it)) }
+                        fullToken?.let {
+                            gotText = true
+                            if (it.isNotBlank()) gotNonBlank = true
+                            emit(ChatEvent.Token(it))
+                        }
                     } else {
                         val source = r.body.source()
                         while (true) {
@@ -259,7 +263,11 @@ class OwuiEngine(
                             )
                             if (err != null) { emit(ChatEvent.Error(err)); return@flow }
                             thinking?.let { emit(ChatEvent.Thinking(it)) }
-                            token?.let { gotText = true; if (it.isNotBlank()) gotNonBlank = true; emit(ChatEvent.Token(it)) }
+                            token?.let {
+                                gotText = true
+                                if (it.isNotBlank()) gotNonBlank = true
+                                emit(ChatEvent.Token(it))
+                            }
                         }
                     }
                 }
@@ -333,7 +341,7 @@ class OwuiEngine(
             return "Open WebUI error: $msg"
         }
         val choice = (obj["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
-        val part = (choice[if (isFull) "message" else "delta"] as? JsonObject) ?: return null
+        val part = choice[if (isFull) "message" else "delta"] as? JsonObject ?: return null
         val thought = part["reasoning_content"]?.jsonPrimitive?.contentOrNull
             ?: part["reasoning"]?.jsonPrimitive?.contentOrNull
             ?: part["thinking"]?.jsonPrimitive?.contentOrNull
