@@ -40,8 +40,23 @@ def nodes():
     return out
 
 
+def dismiss_system_dialogs(ns=None):
+    """A cold CI emulator often shows "<app> isn't responding" for the launcher; answer Wait."""
+    ns = nodes() if ns is None else ns
+    if any("isn't responding" in n["text"] for n in ns):
+        wait = [n for n in ns if n["text"] == "Wait"]
+        if wait:
+            adb("shell", "input", "tap", str(wait[0]["x"]), str(wait[0]["y"]))
+            time.sleep(1.5)
+            return True
+    return False
+
+
 def find(label, last=False):
-    hits = [n for n in nodes() if label in (n["text"], n["desc"])]
+    ns = nodes()
+    if dismiss_system_dialogs(ns):
+        ns = nodes()
+    hits = [n for n in ns if label in (n["text"], n["desc"])]
     if not hits:
         return None
     return sorted(hits, key=lambda n: n["y"])[-1 if last else 0]
@@ -70,6 +85,7 @@ def scroll_to(label, swipes=20):
 
 
 def shot(name):
+    dismiss_system_dialogs()
     png = OUT / f"{name}.png"
     with open(png, "wb") as fh:
         subprocess.run(["adb", "exec-out", "screencap", "-p"], check=True, stdout=fh)
@@ -110,6 +126,8 @@ def main():
     adb("shell", "settings", "put", "global", "window_animation_scale", "0")
     adb("shell", "settings", "put", "global", "transition_animation_scale", "0")
     adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
+    time.sleep(20)  # let the launcher settle so it does not raise an ANR over the app
+    dismiss_system_dialogs()
     adb("shell", "am", "start", "-W", "-n", f"{PKG}/.ui.MainActivity")
     time.sleep(8)
     shot("00-launch")
