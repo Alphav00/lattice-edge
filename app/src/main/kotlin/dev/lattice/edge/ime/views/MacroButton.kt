@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,6 +91,13 @@ fun MacroButton(
             .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Decorative: the tile's merged semantics already carry MacroOrder.describe(...).
+        Icon(
+            macro.glyph,
+            contentDescription = null,
+            tint = if (on) ext.onTileOn else cs.onSurfaceVariant,
+            modifier = Modifier.padding(end = 6.dp).size(16.dp),
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
                 code,
