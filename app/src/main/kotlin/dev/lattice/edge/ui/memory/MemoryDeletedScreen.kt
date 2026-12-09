@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -131,7 +130,8 @@ private fun MemoryDeletedRow(entry: MemoryRemovedEntry, now: Instant, onRestore:
 /**
  * Purge cannot be undone, so it asks first, in red (re-review N5), and needs a deliberate slide.
  * The rail sits in the dialog's text slot (body, rail, Cancel) so it gets the dialog's full width
- * instead of the squeezed confirm-button slot.
+ * instead of the squeezed confirm-button slot (about 264dp on a 360dp phone, above the 240dp a
+ * comfortable slide needs).
  */
 @Composable
 fun MemoryPurgeDialog(label: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
@@ -147,7 +147,7 @@ fun MemoryPurgeDialog(label: String, onConfirm: () -> Unit, onDismiss: () -> Uni
                     label = "Slide to purge",
                     onConfirm = onConfirm,
                     danger = true,
-                    modifier = Modifier.widthIn(min = 240.dp).fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 TextButton(

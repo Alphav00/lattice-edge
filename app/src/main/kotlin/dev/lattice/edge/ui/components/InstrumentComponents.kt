@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -279,7 +278,10 @@ fun InstrumentSlideAction(
     val thumbPx = with(density) { thumbSize.toPx() }
     var trackWidthPx by remember { mutableIntStateOf(0) }
     val offsetX = remember { Animatable(0f) }
-    val maxDragPx = (trackWidthPx - thumbPx).coerceAtLeast(1f)
+    // Raw travel (negative before the rail is measured) decides confirms; the clamped value only
+    // bounds the drag and the progress fraction.
+    val travelPx = trackWidthPx - thumbPx
+    val maxDragPx = travelPx.coerceAtLeast(1f)
     val progress = (offsetX.value / maxDragPx).coerceIn(0f, 1f)
     val railShape = InstrumentShapes.large
     val railMood = if (danger) InstrumentMood.FAULT else mood
@@ -303,7 +305,8 @@ fun InstrumentSlideAction(
             .moodRing(mood = railMood, shape = railShape, active = enabled && progress > 0.05f, strokeWidth = 2.dp)
             .border(1.dp, cs.outlineVariant, railShape)
             // Semantics only, no clickable: accessibility services can trigger the action, touches cannot.
-            .semantics {
+            // clearAndSetSemantics makes the rail one TalkBack stop and hides the label Text and thumb.
+            .clearAndSetSemantics {
                 contentDescription = label
                 role = Role.Button
                 stateDescription = "Slide right to confirm, or double-tap with TalkBack"
@@ -349,7 +352,7 @@ fun InstrumentSlideAction(
                     },
                     onDragStopped = {
                         scope.launch {
-                            if (slideReachedConfirm(offsetX.value, maxDragPx)) {
+                            if (slideReachedConfirm(offsetX.value, travelPx)) {
                                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                 onConfirm()
                             } else {
