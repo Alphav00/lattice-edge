@@ -24,21 +24,21 @@ class ChatMemory(
     /** [req] with its memory blocks set; [req] itself when [enabled] is false, the read fails or nothing is selected. */
     suspend fun attach(req: RouteRequest, enabled: Boolean): RouteRequest {
         if (!enabled) return req
-        val all = try {
-            withContext(io) { records() }
+        // The read, the selection and the rendering all run on [io], never on the caller's (Main) thread.
+        val blocks = try {
+            withContext(io) { MemoryContext.blocks(records(), clock()) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             debugLog?.add("memory", detail = "read failed: ${e.javaClass.simpleName}")
             return req
         }
-        val blocks = MemoryContext.blocks(all, clock())
         debugLog?.add(
             "memory",
             detail = "local ${blocks.local.used} (+${blocks.local.omitted} over cap), " +
                 "nano ${blocks.nano.used}, cloud ${blocks.cloud.used}",
         )
-        return if (blocks.local.isEmpty) req else req.copy(memory = blocks)
+        return if (blocks.local.isEmpty && blocks.localOnlyValues.isEmpty()) req else req.copy(memory = blocks)
     }
 }
 

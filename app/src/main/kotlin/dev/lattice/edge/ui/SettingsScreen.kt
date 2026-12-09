@@ -468,7 +468,7 @@ private fun MemoryEntryCard(onOpen: () -> Unit, inChat: Boolean, onInChat: (Bool
         Spacer(Modifier.height(10.dp))
         ToggleRow(
             "Use memories in chat",
-            "Memories in user and user.* go with each chat turn. Ones tagged local-only stay on this phone; no-ai keeps one out.",
+            "Memories in user and user.* go with each chat turn; no-ai keeps one out. Ones tagged local-only are not sent to Open WebUI, and while this is on, exact quotes of them in earlier replies are masked before Open WebUI sees the chat. A reworded mention is not caught.",
             inChat, onInChat,
         )
     }

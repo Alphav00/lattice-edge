@@ -1,6 +1,7 @@
 package dev.lattice.edge.router
 
 import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.memory.MemoryContext
 import dev.lattice.edge.memory.MemoryContextBlock
 import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.model.ChatEvent
@@ -259,6 +260,7 @@ class RouterTest {
         nano = MemoryContextBlock("NANO-MEM name=Chi pin=SECRET", 2, 0),
         local = MemoryContextBlock("LOCAL-MEM name=Chi pin=SECRET", 2, 0),
         cloud = MemoryContextBlock("CLOUD-MEM name=Chi", 1, 0),
+        localOnlyValues = setOf("SECRET"),
     )
 
     private fun memoryText(e: FakeEngine): String? = e.lastHistory.singleOrNull { it.memory }?.content
@@ -330,11 +332,69 @@ class RouterTest {
         assertEquals(EngineId.OWUI, withMem.order.last())
     }
 
-    @Test fun local_block_counts_toward_the_nano_limit() = runTest {
-        // ~1,001 tokens: Nano without memory; +600 for the block goes past nanoTokenLimit (1,200), so Gemma leads.
+    @Test fun nano_block_counts_toward_the_nano_limit() = runTest {
+        // ~1,001 tokens: Nano without memory; +200 for the 800-char Nano block goes past nanoTokenLimit (1,200).
         val history = user("x".repeat(4_000))
-        val big = memory.copy(local = MemoryContextBlock("m".repeat(2_400), 30, 0))
+        val big = memory.copy(nano = MemoryContextBlock("m".repeat(800), 10, 0))
         assertEquals(EngineId.NANO, router().decide(RouteRequest(history)).order.first())
         assertEquals(EngineId.GEMMA, router().decide(RouteRequest(history, memory = big)).order.first())
+        // The larger Gemma block is not what Nano gets, so it does not push the chat off Nano.
+        val bigLocalOnly = memory.copy(local = MemoryContextBlock("m".repeat(2_400), 30, 0))
+        assertEquals(EngineId.NANO, router().decide(RouteRequest(history, memory = bigLocalOnly)).order.first())
+    }
+
+    // ---- A local-only value quoted in an earlier on-device reply is masked before Open WebUI ----
+
+    /** Turn 1 went to Gemma, which quoted the local-only value; turn 2 is the request. */
+    private val echoHistory = listOf(
+        ChatMsg(Role.SYSTEM, "Chi's prompt"),
+        ChatMsg(Role.USER, "what's my door code?"),
+        ChatMsg(Role.ASSISTANT, "Your door code is secret, and SECRET again.", EngineId.GEMMA),
+        ChatMsg(Role.USER, "thanks, now tell me a joke"),
+    )
+
+    private fun leaked(e: FakeEngine) = e.lastHistory.filter { !it.memory }.any { it.content.contains("secret", ignoreCase = true) }
+
+    private fun assertMasked(owui: FakeEngine) {
+        assertFalse(owui.lastHistory.toString(), leaked(owui))
+        assertEquals(
+            "Your door code is ${MemoryContext.REDACTED}, and ${MemoryContext.REDACTED} again.",
+            owui.lastHistory.single { it.role == Role.ASSISTANT }.content,
+        )
+        assertEquals("CLOUD-MEM name=Chi", memoryText(owui))
+    }
+
+    @Test fun fallback_from_gemma_to_owui_masks_a_quoted_local_only_value() = runTest {
+        val gemma = FakeEngine(EngineId.GEMMA, script = listOf(ChatEvent.Error("boom")))
+        val owui = FakeEngine(EngineId.OWUI)
+        val req = RouteRequest(echoHistory, memory = memory)
+        router(nano = FakeEngine(EngineId.NANO, up = false), gemma = gemma, owui = owui).run(req).toList()
+        assertEquals(1, owui.calls)
+        assertMasked(owui)
+        // On-device engines see the history as stored; the request itself is untouched.
+        assertTrue(leaked(gemma))
+        assertEquals(echoHistory, req.history)
+    }
+
+    @Test fun pinned_owui_masks_a_quoted_local_only_value() = runTest {
+        val owui = FakeEngine(EngineId.OWUI)
+        router(owui = owui)
+            .run(RouteRequest(echoHistory, fallback = FallbackPolicy(pin = EngineId.OWUI), memory = memory)).toList()
+        assertEquals(1, owui.calls)
+        assertMasked(owui)
+    }
+
+    @Test fun remote_masks_a_quoted_local_only_value_even_with_no_cloud_block() = runTest {
+        val owui = FakeEngine(EngineId.OWUI)
+        router(owui = owui).run(RouteRequest(echoHistory, mode = RouteMode.REMOTE, memory = memory)).toList()
+        assertEquals(1, owui.calls)
+        assertMasked(owui)
+
+        val bare = FakeEngine(EngineId.OWUI)
+        router(owui = bare).run(
+            RouteRequest(echoHistory, mode = RouteMode.REMOTE, memory = memory.copy(cloud = MemoryContextBlock.EMPTY)),
+        ).toList()
+        assertFalse(leaked(bare))
+        assertTrue(bare.lastHistory.none { it.memory })
     }
 }

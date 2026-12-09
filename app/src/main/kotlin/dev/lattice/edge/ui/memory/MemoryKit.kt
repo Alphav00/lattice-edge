@@ -55,7 +55,7 @@ import dev.lattice.edge.ui.theme.CodeStyle
 // every status is a shape plus a word, never colour alone. Minimum text is 12sp, minimum target 48dp.
 
 /** Chat, notification replies and Val read memories (Settings > "Use memories in chat"); the keyboard does not yet. */
-const val MemoryKeptCopy = "Stored on this phone. With \"Use memories in chat\" on, chats use them, Open WebUI too unless tagged local-only."
+const val MemoryKeptCopy = "Stored on this phone. With \"Use memories in chat\" on, chats use them. Ones tagged local-only are not sent to Open WebUI."
 
 /** Above this font scale, meta rows put their status on its own line (re-review N3). */
 const val MemoryWrapFontScale = 1.3f

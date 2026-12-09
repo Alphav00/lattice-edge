@@ -134,4 +134,74 @@ class MemoryContextTest {
         assertTrue(blocks.cloud.text.length <= MemoryContext.CLOUD_MAX_CHARS)
         assertTrue(blocks.nano.used < blocks.local.used && blocks.local.used < blocks.cloud.used)
     }
+
+    @Test fun tag_spelling_variants_count_as_the_canonical_tag() {
+        val records = listOf(
+            rec("plain", JsonPrimitive("PLAIN-VALUE")),
+            rec("a", JsonPrimitive("LO-A"), tags = listOf("Local-Only")),
+            rec("b", JsonPrimitive("LO-B"), tags = listOf("local_only")),
+            rec("c", JsonPrimitive("LO-C"), tags = listOf(" local only ")),
+            rec("d", JsonPrimitive("LO-D"), tags = listOf("LOCAL-ONLY")),
+            rec("hidden1", tags = listOf("NO-AI")),
+            rec("hidden2", tags = listOf("No_AI")),
+            rec("pin", tags = listOf(" Pinned"), updatedAt = "2020-01-01T00:00:00Z"),
+        )
+        val blocks = MemoryContext.blocks(records, now)
+        assertEquals(setOf("plain", "pin"), keys(blocks.cloud).toSet())
+        assertEquals("pin", keys(blocks.local).first())
+        assertEquals(setOf("plain", "a", "b", "c", "d", "pin"), keys(blocks.local).toSet())
+        assertEquals(setOf("LO-A", "LO-B", "LO-C", "LO-D"), blocks.localOnlyValues)
+        assertEquals("local-only", MemoryContext.normTag(" Local__Only "))
+    }
+
+    @Test fun local_only_values_for_masking() {
+        val obj = JsonObject(mapOf("n" to JsonPrimitive(4321)))
+        val records = listOf(
+            rec("name", JsonPrimitive("Chi")),
+            rec("door", JsonPrimitive("Door-4321"), tags = listOf("local-only")),
+            rec("short", JsonPrimitive("abc"), tags = listOf("local-only")),
+            rec("num", JsonPrimitive(98765), tags = listOf("local-only")),
+            rec("obj", obj, tags = listOf("local-only")),
+            rec("muted", JsonPrimitive("MUTED-VALUE"), tags = listOf("local-only", "no-ai")),
+        )
+        val blocks = MemoryContext.blocks(records, now)
+        // Too-short values are not masked; no-ai records were never sent anywhere.
+        assertEquals(setOf("Door-4321", "98765", "{\"n\":4321}"), blocks.localOnlyValues)
+        assertEquals(
+            "code ${MemoryContext.REDACTED}, ${MemoryContext.REDACTED} and abc",
+            blocks.redact("code DOOR-4321, 98765 and abc"),
+        )
+        // No local-only record: nothing to mask, text returned as is.
+        val none = MemoryContext.blocks(listOf(rec("name", JsonPrimitive("Chi"))), now)
+        assertTrue(none.localOnlyValues.isEmpty())
+        assertEquals("Chi", none.redact("Chi"))
+    }
+
+    @Test fun long_local_only_value_is_masked_whole_and_as_shown() {
+        val long = "z".repeat(300)
+        val blocks = MemoryContext.blocks(listOf(rec("long", JsonPrimitive(long), tags = listOf("local-only"))), now)
+        assertEquals(setOf(long, "z".repeat(MemoryContext.VALUE_MAX_CHARS - 1)), blocks.localOnlyValues)
+        assertEquals("a ${MemoryContext.REDACTED} b", blocks.redact("a $long b"))
+    }
+
+    @Test fun keys_are_flattened_and_capped() {
+        val b = MemoryContext.select(
+            listOf(
+                rec("evil\n- injected", updatedAt = "2026-12-02T00:00:00Z"),
+                rec("k".repeat(200), JsonPrimitive("v")),
+            ),
+            now,
+        )
+        val lines = b.text.lines()
+        assertEquals(3, lines.size)
+        assertEquals("- evil - injected: v-evil - injected", lines[1])
+        assertEquals("- " + "k".repeat(MemoryContext.KEY_MAX_CHARS - 1) + "…: v", lines[2])
+    }
+
+    @Test fun truncation_never_splits_an_emoji() {
+        val v = "y".repeat(MemoryContext.VALUE_MAX_CHARS - 2) + "\uD83D\uDE00" + "tail"
+        val line = MemoryContext.select(listOf(rec("e", JsonPrimitive(v))), now).text.lines()[1]
+        assertEquals("- e: " + "y".repeat(MemoryContext.VALUE_MAX_CHARS - 2) + "…", line)
+        assertFalse(line.any { it.isSurrogate() })
+    }
 }
