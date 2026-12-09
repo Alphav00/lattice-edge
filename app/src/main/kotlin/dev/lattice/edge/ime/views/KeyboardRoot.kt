@@ -214,6 +214,7 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
                         Pill(
                             label = "S${slot + 1} · ${routed.name}",
                             on = on,
+                            modifier = Modifier.weight(1f).height(48.dp),
                             onClick = {
                                 state.customMacroIds = if (on) state.customMacroIds - routed.id else state.customMacroIds + routed.id
                             },
@@ -261,19 +262,30 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
 }
 
 @Composable
-fun Pill(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+fun Pill(label: String, on: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val style = LocalControlStyle.current
-    Text(
-        label,
-        color = if (on) cs.onPrimary else cs.onSurface,
-        fontSize = 13.sp,
-        lineHeight = if (style.outlined) DrawerMetrics.PILL_LINE.sp else TextUnit.Unspecified,
-        modifier = Modifier.alpha(if (enabled) 1f else 0.4f).padding(DrawerMetrics.PILL_MARGIN.dp).clip(style.pill)
+    Box(
+        modifier
+            .alpha(if (enabled) 1f else 0.4f)
+            .padding(DrawerMetrics.PILL_MARGIN.dp)
+            .clip(style.pill)
             .background(if (on) cs.primary else cs.surfaceContainer)
             .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
-    )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (on) cs.onPrimary else cs.onSurface,
+            fontSize = 13.sp,
+            lineHeight = if (style.outlined) DrawerMetrics.PILL_LINE.sp else TextUnit.Unspecified,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** Wide footer button of the drawer: [primary] is the filled one. Equal widths come from the caller's weight. */
