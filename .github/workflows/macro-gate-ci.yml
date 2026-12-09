@@ -56,6 +56,6 @@ jobs:
           print("STATIC_GATE_VIOLATIONS=0")
           PYEOF
       - name: Install schema and crypto dependencies
-        run: python3 -m pip install --quiet "jsonschema==4.26.0" "cryptography>=42.0.0"
+        run: python3 -m pip install --quiet "jsonschema==4.26.0" "cryptography==51.0.1"
       - name: G-07 / G-10 Macro Schema, Horus k1/k2 Ed25519 & Hard-Stop Suite
         run: python3 scripts/verify_macro_gate.py

@@ -477,7 +477,7 @@ private class Inline(private val t: String) {
             if (ch.isWhitespace()) break
             if (ch == '(') d++
             else if (ch == ')') {
-                if (d == 0) return if (j > s) j to (j + 1) else null
+                if (d == 0) return if (j > s) j to j + 1 else null
                 d--
             }
             j++
@@ -489,7 +489,7 @@ private class Inline(private val t: String) {
         val cap2 = minOf(hi, j + MAX_URL)
         while (j < cap2) {
             urlBudget--
-            if (t[j] == ')') return urlEnd to (j + 1)
+            if (t[j] == ')') return urlEnd to j + 1
             j++
         }
         return null

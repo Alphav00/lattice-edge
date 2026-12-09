@@ -86,9 +86,10 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 750) {
                         lastReport = now
-                        val pct = if (total > 0) ((done * 100) / total).toInt() else null
+                        val pct = if (total > 0) (done * 100 / total).toInt() else null
                         setProgress(workDataOf(KEY_DONE to done, KEY_TOTAL to total))
-                        setForeground(info("${done / 1_000_000} MB" + (if (total > 0) " of ${total / 1_000_000} MB" else ""), pct))
+                        val ofTotal = if (total > 0) " of ${total / 1_000_000} MB" else ""
+                        setForeground(info("${done / 1_000_000} MB$ofTotal", pct))
                     }
                 }
             }

@@ -56,7 +56,10 @@ class SpeechPlayerTest {
         val log = mutableListOf<String>()
         val acquired get() = log.count { it == "acquire" }
         val released get() = log.count { it == "release" }
-        override fun acquire(): Boolean { if (allow) log += "acquire"; return allow }
+        override fun acquire(): Boolean {
+            if (allow) log += "acquire"
+            return allow
+        }
         override fun release() { log += "release" }
     }
 

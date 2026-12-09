@@ -36,7 +36,7 @@ class WavTest {
             val out = ByteArrayOutputStream()
             val block = channels * bits / 8
             out.write(le16(0xFFFE)); out.write(le16(channels)); out.write(le32(sampleRate.toLong()))
-            out.write(le32((sampleRate.toLong() * block))); out.write(le16(block)); out.write(le16(bits))
+            out.write(le32(sampleRate.toLong() * block)); out.write(le16(block)); out.write(le16(bits))
             out.write(le16(22)) // cbSize
             out.write(le16(bits)) // valid bits
             out.write(le32(0x4)) // channel mask: front centre

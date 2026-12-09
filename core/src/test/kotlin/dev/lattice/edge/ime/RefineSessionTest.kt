@@ -326,7 +326,7 @@ class RefineSessionTest {
     }
 
     private suspend fun readyRun(session: RefineSession, engine: KeyboardEngine) =
-        (session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = engine)) as RefineOutcome.Ready)
+        session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = engine)) as RefineOutcome.Ready
 
     @Test fun a_rerun_is_refused_on_a_sensitive_field_and_for_another_host() = runTest {
         val port = FakePort(selStart = 0, selEnd = 5)

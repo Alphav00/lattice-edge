@@ -36,7 +36,12 @@ class LatticeWidget : GlanceAppWidget() {
         // Same palette as the app (docs/design-tokens.json): surface-container, on-surface, signal-local/signal-caution.
         val bg = if (dark) Color(0xFF1B1F27) else Color(0xFFE8ECF2)
         val ink = if (dark) Color(0xFFEEF1F6) else Color(0xFF11141A)
-        val status = if (on) (if (dark) Color(0xFF34D399) else Color(0xFF065F46)) else (if (dark) Color(0xFFFBBF24) else Color(0xFF92400E))
+        val status = when {
+            on && dark -> Color(0xFF34D399)
+            on -> Color(0xFF065F46)
+            dark -> Color(0xFFFBBF24)
+            else -> Color(0xFF92400E)
+        }
         provideContent {
             Column(GlanceModifier.fillMaxSize().background(bg).padding(12.dp)) {
                 Text("Lattice Edge", style = TextStyle(color = ColorProvider(ink)))
