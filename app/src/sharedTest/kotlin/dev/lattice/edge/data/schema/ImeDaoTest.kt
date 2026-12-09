@@ -15,7 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +31,7 @@ class ImeDaoTest {
         db = Room.inMemoryDatabaseBuilder(context, ImeDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        dao = db.imeDao()
+        dao = db.dao()
     }
 
     @After
@@ -65,7 +65,7 @@ class ImeDaoTest {
 
     @Test
     fun prompts_cloud_toggle_and_delete() = runTest {
-        val p = prompt("p-cloud", title = "Cloud Prompt", allowCloud = true)
+        val p = prompt("p-cloud", title = "Cloud Prompt", pinnedOrder = 0, allowCloud = true)
         dao.upsertPrompt(p)
 
         dao.setPromptAllowCloud("p-cloud", allowCloud = false, at = 2000)
@@ -84,16 +84,19 @@ class ImeDaoTest {
         dao.upsertMacro(m2)
         dao.upsertMacro(m3)
 
-        val assigned = dao.assignMacroSlot("m-3", slot = 0, at = 3000)
-        assertTrue(assigned)
+        dao.assignMacroSlot("m-3", slot = 0, at = 3000)
         assertEquals(0, dao.macroById("m-3")?.gridSlot)
         assertNull(dao.macroById("m-1")?.gridSlot)
 
         // Invalid slot out of 0..11 range must be rejected.
-        assertFalse(dao.assignMacroSlot("m-3", slot = 12, at = 3001))
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                dao.assignMacroSlot("m-3", slot = 12, at = 3001)
+            }
+        }
 
         dao.setMacroGridOrder("m-2", gridOrder = 0, at = 3002)
-        val ordered = dao.allCustomMacros().first()
+        val ordered = dao.customMacros().first()
         assertEquals(listOf("m-2", "m-3", "m-1"), ordered.map { it.id })
 
         dao.deleteMacro("m-2")
@@ -132,9 +135,9 @@ class ImeDaoTest {
         name = name,
         fragment = "Fragment for $name",
         gridOrder = gridOrder,
-        gridSlot = gridSlot,
         createdAt = 1L,
         updatedAt = 1L,
         sourceHash = "mhash-$id",
+        gridSlot = gridSlot,
     )
 }
