@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.model.EngineId
 
@@ -30,14 +31,17 @@ object InstrumentMotion {
     fun <T> effectDefault(): SpringSpec<T> = spring(dampingRatio = 1.0f, stiffness = 1600f)
 }
 
-/** True when system animator or transition duration scale is 0. */
+/** True when system animator or transition duration scale is 0, or in Preview/Paparazzi mode. */
 @Composable
 fun rememberReducedMotion(): Boolean {
+    if (LocalInspectionMode.current) return true
     val ctx = LocalContext.current
     return remember(ctx) {
         val cr = ctx.contentResolver
-        Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ||
-            Settings.Global.getFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f
+        runCatching {
+            Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ||
+                Settings.Global.getFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
     }
 }
 
@@ -77,10 +81,12 @@ fun Modifier.focusRing(shape: Shape): Modifier =
  * Pass the same [interaction] to the clickable/Button.
  */
 @Composable
-fun Modifier.pressFeedback(interaction: MutableInteractionSource): Modifier {
+fun Modifier.pressFeedback(interaction: MutableInteractionSource, enabled: Boolean = true): Modifier {
     val pressed by interaction.collectIsPressedAsState()
     val haptics = LocalHapticFeedback.current
-    LaunchedEffect(pressed) { if (pressed) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+    LaunchedEffect(pressed, enabled) {
+        if (enabled && pressed) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
     return this
 }
 
