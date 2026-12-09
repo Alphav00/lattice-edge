@@ -8,6 +8,13 @@ updates:
       time: "09:00"
       timezone: "America/New_York"
     open-pull-requests-limit: 5
+    # One weekly PR for all Gradle version bumps instead of one PR each.
+    # Security updates still arrive as their own PRs.
+    groups:
+      gradle-weekly:
+        applies-to: version-updates
+        patterns:
+          - "*"
     labels:
       - "dependencies"
       - "security"

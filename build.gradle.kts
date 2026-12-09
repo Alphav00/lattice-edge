@@ -6,19 +6,19 @@
 buildscript {
     dependencies {
         constraints {
-            classpath("org.bouncycastle:bcprov-jdk18on:1.85") {
+            classpath("org.bouncycastle:bcprov-jdk18on:1.87") {
                 because("GHSA alerts 6-10 (critical/high/medium): fixed in 1.80.2 / 1.85")
             }
-            classpath("org.bouncycastle:bcpkix-jdk18on:1.85") {
-                because("Alert 5 (medium): fixed in 1.84; aligned with bcprov 1.85")
+            classpath("org.bouncycastle:bcpkix-jdk18on:1.87") {
+                because("Alert 5 (medium): fixed in 1.84; aligned with bcprov 1.87")
             }
-            classpath("org.bouncycastle:bcutil-jdk18on:1.85") {
-                because("Keep Bouncy Castle modules aligned with bcprov/bcpkix 1.85")
+            classpath("org.bouncycastle:bcutil-jdk18on:1.87") {
+                because("Keep Bouncy Castle modules aligned with bcprov/bcpkix 1.87")
             }
-            classpath("com.google.guava:guava:33.7.2-jre") {
+            classpath("com.google.guava:guava:33.8.0-jre") {
                 because("Alert 11 (high): fixed in guava 33.7.2")
             }
-            classpath("org.bitbucket.b_c:jose4j:0.9.6") {
+            classpath("org.bitbucket.b_c:jose4j:0.9.7") {
                 because("Alert 4 (high): fixed in jose4j 0.9.6")
             }
             classpath("org.jdom:jdom2:2.0.6.1") {
@@ -49,11 +49,11 @@ plugins {
 // raises a version that is below its floor; a higher or dynamic (range/+) request is left alone,
 // and the CI guard catches anything that still resolves too low.
 val securityFloors = mapOf(
-    "org.bouncycastle:bcprov-jdk18on" to "1.85", // alerts 6-10
-    "org.bouncycastle:bcpkix-jdk18on" to "1.85", // alert 5 (fixed in 1.84)
-    "org.bouncycastle:bcutil-jdk18on" to "1.85", // aligned with bcprov/bcpkix
+    "org.bouncycastle:bcprov-jdk18on" to "1.87", // alerts 6-10
+    "org.bouncycastle:bcpkix-jdk18on" to "1.87", // alert 5 (fixed in 1.84)
+    "org.bouncycastle:bcutil-jdk18on" to "1.87", // aligned with bcprov/bcpkix
     "com.google.guava:guava" to "33.7.2", // alert 11; -jre or -android, see below
-    "org.bitbucket.b_c:jose4j" to "0.9.6", // alert 4
+    "org.bitbucket.b_c:jose4j" to "0.9.7", // alert 4
     "org.jdom:jdom2" to "2.0.6.1", // alert 3
     "org.apache.commons:commons-lang3" to "3.18.0", // alert 2
     "org.apache.httpcomponents:httpclient" to "4.5.14", // alert 1 (fixed in 4.5.13)
