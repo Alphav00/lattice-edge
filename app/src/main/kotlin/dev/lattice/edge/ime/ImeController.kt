@@ -25,7 +25,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -77,6 +79,16 @@ class ImeController(
     private var neverAiLoaded = false
 
     init { scope.launch { reloadNeverAi() } }
+
+    /** Private turning on mid-run stops a run that went out non-private, as a rule or flag change does. */
+    init {
+        scope.launch {
+            graph.settings.flow.map { it.privateMode }.distinctUntilChanged().collect { private ->
+                refreshPrivateMode()
+                if (private) stopCloudRunIfClosed()
+            }
+        }
+    }
 
     /** Call after any never_ai_packages change. Re-runs Gate 0 for the current field. */
     suspend fun reloadNeverAi() {
