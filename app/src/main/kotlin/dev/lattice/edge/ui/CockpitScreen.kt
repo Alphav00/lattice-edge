@@ -57,13 +57,13 @@ import kotlinx.coroutines.withContext
 private val cockpitTabs = listOf("Telemetry", "Sign", "Upload", "Skills", "Key")
 
 /**
- * Horus cockpit: the Candy Cockpit deck's Horus jobs, native. Telemetry reads the beacon and checks it
+ * Horus cockpit (the dock's Horus tab): the Candy Cockpit deck's Horus jobs, native. Telemetry reads the beacon and checks it
  * against golden K1/K2; Sign signs notes with this phone's agent key; Upload posts a signed sighting;
  * Skills pulls content-addressed skill bundles; Key shows the device public key to register.
  * No secret is shown, logged or sent: uploads are authorised by signature alone.
  */
 @Composable
-fun CockpitScreen(onClose: () -> Unit) {
+fun CockpitScreen(onClose: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -95,7 +95,7 @@ fun CockpitScreen(onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Horus cockpit ⚛", style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = onClose) { Text("Close") }
+            onClose?.let { TextButton(onClick = it) { Text("Close") } }
         }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             cockpitTabs.forEachIndexed { i, label ->

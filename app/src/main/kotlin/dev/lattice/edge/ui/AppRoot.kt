@@ -65,13 +65,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.ui.theme.bevel
 import dev.lattice.edge.ui.theme.pressFeedback
 
-/** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. */
-private val tabs = listOf("Hub", "Chat", "Prompts", "Settings", "Status")
+/** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. Horus is last. */
+private val tabs = listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
 internal const val TAB_HUB = 0
 internal const val TAB_CHAT = 1
 internal const val TAB_PROMPTS = 2
 internal const val TAB_SETTINGS = 3
 internal const val TAB_STATUS = 4
+internal const val TAB_HORUS = 5
 
 @Composable
 fun AppRoot(
@@ -86,8 +87,6 @@ fun AppRoot(
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings or the Hub's Memory node.
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
-    // Horus cockpit: full screen over the tabs, opened from Settings.
-    var cockpitOpen by rememberSaveable { mutableStateOf(false) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LaunchedEffect(editPromptId, editMacroId) {
@@ -97,11 +96,7 @@ fun AppRoot(
         }
     }
 
-    if (cockpitOpen) {
-        Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.surface) {
-            CockpitScreen(onClose = { cockpitOpen = false })
-        }
-    } else if (memoryOpen) {
+    if (memoryOpen) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             MemoryStoreScreen(graph.memoryStore, onClose = { memoryOpen = false }, reactions = graph.reactions)
         }
@@ -133,7 +128,8 @@ fun AppRoot(
                     editMacroId = editMacroId,
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
-                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenCockpit = { cockpitOpen = true })
+                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true })
+                TAB_HORUS -> CockpitScreen()
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
         }
@@ -257,7 +253,7 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                 ) {
                     Text(
                         label,
-                        // Five tabs: labelMedium keeps "Settings" on one line at 360dp.
+                        // Six tabs: labelMedium on one line; a label that does not fit ends in an ellipsis.
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,

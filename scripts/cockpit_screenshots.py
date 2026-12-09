@@ -131,12 +131,9 @@ def main():
     adb("shell", "am", "start", "-W", "-n", f"{PKG}/.ui.MainActivity")
     time.sleep(8)
     shot("00-launch")
-    tap("Settings", last=True)
-    if not scroll_to("Horus cockpit"):
-        shot("99-settings-no-cockpit")
-        sys.exit("Horus cockpit row not found in Settings")
-    shot("01-settings-entry")
-    tap("Horus cockpit")
+    if not tap("Horus", last=True):  # the dock's last tab
+        shot("99-no-horus-tab")
+        sys.exit("Horus tab not found in the dock")
     time.sleep(10)  # first beacon read hits horus.pathofphi.com
     shot("02-telemetry")
 
