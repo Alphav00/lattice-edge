@@ -13,6 +13,8 @@ sealed interface ImeAction {
     data object MacroRun : ImeAction { override val key = "MACRO" }
     data object ToneLength : ImeAction { override val key = "TONE_LENGTH" }
     data object Translate : ImeAction { override val key = "TRANSLATE" }
+    /** Screen text read by Val (#123). Only a rule that names this package and SCREEN opens the cloud for it. */
+    data object Screen : ImeAction { override val key = SCREEN_RULE_ACTION }
     data class Saved(val id: String) : ImeAction { override val key get() = "SAVED:$id" }
 }
 
@@ -21,6 +23,9 @@ sealed interface ImeAction {
  * name one prompt by id ("SAVED:<id>"), and the keyboard offers no such row, so Library prompts never matched.
  */
 const val SAVED_RULE_ACTION = "SAVED"
+
+/** Cloud-rule action for screen text (#123). Neither allow-everywhere nor a `*` rule opens it. */
+const val SCREEN_RULE_ACTION = "SCREEN"
 
 data class CloudRule(val hostPackage: String, val action: String, val enabled: Boolean)
 
@@ -55,6 +60,8 @@ object ImeRouterPolicy {
     ): Boolean {
         if (privateMode) return false
         if (!savedAllowsCloud) return false
+        // Screen text is the most personal thing the app reads: only a rule for this very app opens the cloud.
+        if (action is ImeAction.Screen) return rules.any { it.enabled && it.hostPackage == pkg && it.action == SCREEN_RULE_ACTION }
         if (allowEverywhere) return true
         return rules.any {
             it.enabled && (it.hostPackage == pkg || it.hostPackage == "*") &&

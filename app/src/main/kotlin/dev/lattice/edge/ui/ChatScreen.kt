@@ -84,12 +84,14 @@ import dev.lattice.edge.chat.switchReasonOf
 import dev.lattice.edge.chat.memoryNoteOf
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.RetryGate
+import dev.lattice.edge.chat.gatedEffectKeys
 import dev.lattice.edge.chat.newestAssistantId
 import dev.lattice.edge.chat.retryBlockReason
 import dev.lattice.edge.memory.EmojiKey
 import dev.lattice.edge.memory.EmojiLexicon
 import dev.lattice.edge.memory.MemoryResult
 import dev.lattice.edge.memory.ReactionEffect
+import dev.lattice.edge.ui.memory.MemoryProposal
 import dev.lattice.edge.ui.memory.humanMessage
 import dev.lattice.edge.ui.components.CopiedToast
 import dev.lattice.edge.ui.components.CopyButton
@@ -115,6 +117,8 @@ fun ChatScreen(
     graph: AppGraph,
     prefillInput: String? = null,
     onConsumedPrefill: () -> Unit = {},
+    /** Propose memory effect: opens the Memory editor prefilled from a reply (AppRoot shows it). */
+    onProposeMemory: (MemoryProposal) -> Unit = {},
 ) {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val messages by graph.chat.messages.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -178,17 +182,61 @@ fun ChatScreen(
             }
         }
     }
+    // Explain effect: "Explain your last answer." as a new user turn, under the same gate as Retry.
+    val explain: (Long) -> Unit = remember(graph) {
+        { messageId ->
+            when (val d = retryGate.tryExplain(currentMessages, messageId, graph.chat.streaming.value != null)) {
+                is RetryGate.Decision.Blocked -> {
+                    reactionNote = d.reason
+                }
+                is RetryGate.Decision.Go -> {
+                    graph.speech.stopAll()
+                    graph.appScope.launch {
+                        try {
+                            val reply = graph.chat.send(d.text)
+                            graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                        } finally {
+                            retryGate.end()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val proposeMemory by rememberUpdatedState(onProposeMemory)
+    // Runs one effect for [messageId] through dispatchReactionEffects, which holds the precedence:
+    // [replyText] is the reply as it was when Chi tapped, read from the row by its id at the tap,
+    // before any effect runs, so a Pin or Propose memory never reads a regenerated reply.
+    val effectHandlers = remember(graph) {
+        ReactionEffectHandlers(
+            retry = { id -> retry(id) },
+            explain = { id -> explain(id) },
+            pin = { id, text ->
+                graph.appScope.launch {
+                    val noteId = graph.scratchPad.pin(id, text)
+                    reactionNote = if (noteId != null) "Pinned to the scratch pad." else "Already on the scratch pad."
+                }
+            },
+            propose = { id, text -> proposeMemory(MemoryProposal.fromReply(id, text)) },
+            note = { reactionNote = it },
+        )
+    }
+    val runEffect: (Long, String?, ReactionEffect) -> Unit = remember(graph) {
+        { messageId, replyText, effect -> dispatchReactionEffects(messageId, replyText, listOf(effect), effectHandlers) }
+    }
     val palette = remember(lexicon, useCounts) { reactionPalette(lexicon.map { it.emoji }, useCounts) }
-    val retryKeys = remember(lexicon) { lexicon.filter { it.effect == ReactionEffect.RETRY }.map { it.emoji }.toSet() }
+    val retryKeys = remember(lexicon) { gatedEffectKeys(lexicon) }
     val onToggleReaction: (Long, String) -> Unit = remember(graph, scope) {
         { messageId, emoji ->
+            // Read now, at the tap: the reply text for Pin and Propose memory.
+            val replyText = currentMessages.firstOrNull { it.id == messageId }?.content
             scope.launch {
                 val r = graph.reactions.toggle(messageId, emoji)
                 if (r is ChatReactions.Toggle.Added) {
                     if (r.ask) {
-                        ask = ReactionAsk(r.key, messageId)
-                    } else if (r.entry?.effect == ReactionEffect.RETRY) {
-                        retry(messageId)
+                        ask = ReactionAsk(r.key, messageId, replyText = replyText)
+                    } else {
+                        r.entry?.effect?.let { runEffect(messageId, replyText, it) }
                     }
                 }
             }
@@ -202,7 +250,7 @@ fun ChatScreen(
                 when (val res = graph.reactions.saveMeaning(a.key, meaning, effect)) {
                     is MemoryResult.Success -> {
                         ask = null
-                        if (effect == ReactionEffect.RETRY) retry(a.messageId)
+                        runEffect(a.messageId, a.replyText, effect)
                     }
                     is MemoryResult.Failure -> {
                         ask = a.copy(saving = false, error = humanMessage(res.failure))

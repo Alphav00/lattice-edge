@@ -161,9 +161,9 @@ class EmojiLexiconTest {
         assertEquals(3, EmojiLexicon.suggestions("\uD83E\uDD84").size) // unicorn: generic
     }
 
-    @Test fun defaults_are_five_and_only_signal_and_retry_run_in_phase_one() {
+    @Test fun defaults_are_five_and_every_effect_runs_from_phase_two() {
         assertEquals(5, EmojiLexicon.DEFAULTS.size)
-        assertEquals(setOf(ReactionEffect.SIGNAL, ReactionEffect.RETRY), ReactionEffect.entries.filter { it.available }.toSet())
+        assertEquals(ReactionEffect.entries.toSet(), ReactionEffect.entries.filter { it.available }.toSet())
         EmojiLexicon.DEFAULTS.forEach { assertEquals(it.emoji, EmojiKey.normalize(it.emoji)) }
     }
 

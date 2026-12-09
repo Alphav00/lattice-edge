@@ -2,6 +2,8 @@ package dev.lattice.edge.chat
 
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.memory.MemoryContext
+import dev.lattice.edge.memory.MemoryContextBlock
+import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.memory.MemoryRecord
 import dev.lattice.edge.memory.ReactionTurn
 import dev.lattice.edge.router.RouteRequest
@@ -19,6 +21,10 @@ import java.time.Instant
  * [reactions] (emoji lexicon and the reaction on the previous reply) is read on the same turn, only
  * while memory is on; null from it, or no lambda, adds nothing. A failed reactions read leaves the
  * records block as it would be without reactions.
+ *
+ * [privateNotes] (the text of live private scratch pad notes) is read on every turn, memory on or off:
+ * its masking set ([MemoryContext.privateNoteValues]) joins the turn's local-only values, so the Router
+ * masks a private note in every message it sends to Open WebUI. No note text reaches the Debug panel.
  */
 class ChatMemory(
     private val records: suspend () -> List<MemoryRecord>,
@@ -26,10 +32,17 @@ class ChatMemory(
     private val clock: () -> Instant = { Instant.now() },
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val reactions: (suspend () -> ReactionTurn?)? = null,
+    private val privateNotes: (suspend () -> List<String>)? = null,
 ) {
-    /** [req] with its memory blocks set; [req] itself when [enabled] is false, the read fails or nothing is selected. */
+    /**
+     * [req] with its memory blocks set; [req] itself when nothing is selected and no private note
+     * needs masking. With [enabled] false the blocks are empty and carry only the private note masks.
+     */
     suspend fun attach(req: RouteRequest, enabled: Boolean): RouteRequest {
-        if (!enabled) return req
+        val masked = privateNoteMasks()
+        if (!enabled) {
+            return if (masked.isEmpty()) req else req.copy(memory = EMPTY_BLOCKS.withMasked(masked))
+        }
         // The read, the selection and the rendering all run on [io], never on the caller's (Main) thread.
         val turn = try {
             reactions?.let { read -> withContext(io) { read() } }
@@ -40,20 +53,40 @@ class ChatMemory(
             null
         }
         val blocks = try {
-            withContext(io) { MemoryContext.blocks(records(), clock(), reactions = turn) }
+            withContext(io) { MemoryContext.blocks(records(), clock(), reactions = turn) }.withMasked(masked)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             debugLog?.add("memory", detail = "read failed: ${e.javaClass.simpleName}")
-            return req
+            return if (masked.isEmpty()) req else req.copy(memory = EMPTY_BLOCKS.withMasked(masked))
         }
         debugLog?.add(
             "memory",
             detail = "local ${blocks.local.used} (+${blocks.local.omitted} over cap), " +
-                "nano ${blocks.nano.used}, cloud ${blocks.cloud.used}" +
+                "nano ${blocks.nano.used}, cloud ${blocks.cloud.used}, wiki ${blocks.local.wikiUsed}/${blocks.cloud.wikiUsed}" +
                 (if (turn != null) ", lexicon ${blocks.local.lexiconUsed}/${blocks.cloud.lexiconUsed}, last reaction ${if (blocks.lastReaction) 1 else 0}" else ""),
         )
         return if (blocks.local.isEmpty && blocks.localOnlyValues.isEmpty()) req else req.copy(memory = blocks)
+    }
+
+    /**
+     * The masking set of the live private notes, empty without [privateNotes]. A failed read is
+     * logged by type only and masks nothing.
+     */
+    private suspend fun privateNoteMasks(): Set<String> {
+        val read = privateNotes ?: return emptySet()
+        return try {
+            withContext(io) { MemoryContext.privateNoteValues(read()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            debugLog?.add("memory", detail = "private notes read failed: ${e.javaClass.simpleName}")
+            emptySet()
+        }
+    }
+
+    private companion object {
+        val EMPTY_BLOCKS = MemoryContextBlocks(MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY)
     }
 }
 

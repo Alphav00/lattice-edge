@@ -214,7 +214,7 @@ fun userTurnBefore(messages: List<MessageEntity>, assistantId: Long): String? {
     return messages.subList(0, at).lastOrNull { it.role == Role.USER.name }?.content?.takeIf { it.isNotBlank() }
 }
 
-/** Why Retry is not offered on [messageId], or null when it is: newest assistant reply, nothing streaming. */
+/** Why Retry and Explain are not offered on [messageId], or null when they are: newest assistant reply, nothing streaming. */
 fun retryBlockReason(newestAssistantId: Long?, messageId: Long, streaming: Boolean): String? = when {
     streaming -> RetryGate.WAIT
     newestAssistantId != messageId -> RetryGate.NEWEST_ONLY
@@ -225,7 +225,7 @@ fun retryBlockReason(newestAssistantId: Long?, messageId: Long, streaming: Boole
 fun newestAssistantId(messages: List<MessageEntity>): Long? = messages.lastOrNull { it.role == Role.ASSISTANT.name }?.id
 
 /**
- * Guards the Retry effect against a double send. Every turn Chat starts (Send and Retry) holds the gate
+ * Guards the Retry and Explain effects against a double send. Every turn Chat starts (Send and Retry) holds the gate
  * while it runs ([beginSend] / [tryRetry], then [end]). A Retry is taken only when no such turn is in
  * flight and no reply streams, and only for the newest assistant reply; otherwise it is dropped with a
  * short reason. A Send is never dropped (it is what Chi typed); one tapped while a Retry is starting
@@ -248,6 +248,16 @@ class RetryGate {
         inFlight.updateAndGet { if (it > 0) it - 1 else 0 }
     }
 
+    /**
+     * Takes the gate for an Explain on [messageId]: the same rules as Retry (newest reply only, nothing
+     * streaming or starting). [Decision.Go] carries [EXPLAIN_PROMPT], sent as a new user turn.
+     */
+    fun tryExplain(messages: List<MessageEntity>, messageId: Long, streaming: Boolean): Decision {
+        retryBlockReason(newestAssistantId(messages), messageId, streaming)?.let { return Decision.Blocked(it) }
+        if (!inFlight.compareAndSet(0, 1)) return Decision.Blocked(WAIT)
+        return Decision.Go(EXPLAIN_PROMPT)
+    }
+
     /** Takes the gate for a Retry of [messageId] in [messages], or says why not. */
     fun tryRetry(messages: List<MessageEntity>, messageId: Long, streaming: Boolean): Decision {
         retryBlockReason(newestAssistantId(messages), messageId, streaming)?.let { return Decision.Blocked(it) }
@@ -257,8 +267,15 @@ class RetryGate {
     }
 
     companion object {
-        const val WAIT = "Retry waits until the reply finishes."
-        const val NEWEST_ONLY = "Retry works on the newest reply only."
+        const val WAIT = "Retry and Explain wait until the reply finishes."
+        const val NEWEST_ONLY = "Retry and Explain work on the newest reply only."
         const val NO_TURN = "Nothing to retry."
+
+        /** What the Explain effect sends. */
+        const val EXPLAIN_PROMPT = "Explain your last answer."
     }
 }
+
+/** Emoji whose effect starts a new turn (Retry, Explain): the react row disables them where [RetryGate] would refuse. */
+fun gatedEffectKeys(lexicon: List<LexiconEntry>): Set<String> =
+    lexicon.filter { it.effect == ReactionEffect.RETRY || it.effect == ReactionEffect.EXPLAIN }.map { it.emoji }.toSet()

@@ -61,6 +61,7 @@ powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Source Installed
 
 - **Expected:** stage 6 reads `OK (n tests)`. Nothing of the app is reinstalled; only the separate test package `dev.lattice.edge.test` is installed.
 - The tests run inside the app's own data folder. New androidTests must use their own database names or in-memory databases, and must never clear or delete the app's databases.
+- The app has one settings file (DataStore), which tests cannot rename. A test that writes settings through `SettingsRepository` must call `assumeOffDevice()` (`app/src/sharedTest/.../data/schema/OffDevice.kt`) first in `@Before`: it runs under Robolectric in CI and is skipped on the phone. `ChatReactionsTest` and `ChatRepositoryMemoryTest` do this; on the phone they would otherwise change the current chat, the "memories in chat" switch and the reactions seed flag.
 
 ## Run it on every connect
 
@@ -103,7 +104,31 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 | 8 | Keyboard | IME registered and enabled; with `-SwitchIme`, it is shown on a text field and nothing crashed (K1, automated part) | record |
 | 8b | Companion overlay | `overlay.ValGuardService` is registered; the "Display over other apps" grant is read and recorded (info only) | record |
 | 9 | Log scan | from stage 6 on (logcat is cleared once, at the start of stage 6): no `FATAL EXCEPTION`, `ANR`, native `Fatal signal` or tombstone header for `dev.lattice.edge` (libc logs it as `ev.lattice.edge`, the 15-character process name) | record |
-| 10 | Manual cases | M1 model loads, M2 chat reply, K1 to K18 from `docs/KEYBOARD_SPEC.md` 8.2, K19 and K20 for the cloud choice (spec 4.3), V1 to V3 for the companion overlay (`docs/VAL_OVERLAY.md`) | asked or listed |
+| 10 | Manual cases | M1 model loads, M2 chat reply, K1 to K18 from `docs/KEYBOARD_SPEC.md` 8.2, K19 and K20 for the cloud choice (spec 4.3), V1 to V3 for the companion overlay (`docs/VAL_OVERLAY.md`), and the cases for changes merged after build 460 (table below) | asked or listed |
+
+### Manual cases for changes after build 460
+
+Build 460 (main 914f1dc) was the last full phone run. These cases cover the phone-visible changes merged since, up to main bd62b8b. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
+
+| Ids | Area | Pull requests |
+|---|---|---|
+| K21 to K24 | Private mode on the keyboard, macro key icons, Library prompt on Open WebUI, Current Sentence on an unpunctuated last sentence | #191, #192, #167, #165 |
+| V4 | Quick-macro chips in Val's panel | #117 |
+| M3 | Any `.litertlm` model in the LiteRT-LM engine | #118 |
+| C1, C2 | Long chats trimmed to the 4096-token window; Gemma conversation reused across turns | #194 (#143, #142) |
+| MS1 to MS4 | Memory Store screens, slide-to-purge, memories in chat, identity line | #178, #190, #186, #189 |
+| R1 to R5 | Reactions on replies, first-use meaning sheet, lexicon screen, Retry, reaction lines sent to the model | #196 |
+| SP1 to SP3 | Scratch pad notes, Pin a reply, private notes kept off Open WebUI | #208 |
+| WK1 to WK3 | Wiki pages and links, Use in chat, Promote to wiki | #208 |
+| RX1, RX2 | Explain and Propose memory reaction effects | #208 |
+| U1 to U5 | Status overview, Settings sections, Hub tab and Aero theme, link-open message, Tactile Instrument theme | #187, #188, #193, #180, #169 #179 #185 |
+| T1 to T5 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values | #184 (#127), #129, #120, #122, #137 #163 |
+| O1 | Home server down reported as an HTTP status, not an Access rejection | #138 |
+| N1 | Gemma on NPU at temperature 0.3; NPU failure remembered | #184 (#146) |
+
+#164 (fallback when an engine throws a `java.lang.Error`) and #65 (ZP-01 word boundaries) have no phone case: their unit tests cover them and a phone cannot trigger them on demand.
+
+The first install of a build that includes #196 (main 08d9ed8 or later) on a phone that last ran build 460 migrates the chat database from version 3 through 4 (Memory Store, #140) to 5 (`message_reactions`). A build with #208 (main bd62b8b or later) goes on to version 6 (scratch pad columns on `notes`: source, private, source message, derived from, updated, deleted). Stage 5 still checks that every database from the backup is there after the install; the stage 2 backup is the way back to an older build.
 
 ## What it never does
 

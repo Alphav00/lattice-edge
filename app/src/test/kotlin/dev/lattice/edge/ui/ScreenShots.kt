@@ -291,6 +291,15 @@ class ScreenShots {
         AppFrame(TAB_HUB, {}) { HubContent(HubUi(), onOpen = {}, timeOf = { "" }) }
     }
 
+    /** Aero 2000 mid-reply: Telemetry reads LIVE with this turn's first token; the core's mood ring is on-device flow. */
+    @Test fun hubAeroStreaming() = paparazzi.snapshot("hub_aero_streaming") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) {
+            AppFrame(TAB_HUB, {}) {
+                HubContent(hubUi.copy(telemetry = HubTelemetry(firstTokenMs = 380, streaming = true, trimmed = 2)), onOpen = {}, timeOf = { "09:41" })
+            }
+        }
+    }
+
     /** Narrow phone (360 dp): tiles keep clear of the core and of each other. */
     @Test fun hubAeroNarrow() = paparazzi.snapshot("hub_aero_narrow") {
         LatticeEdgeTheme(ThemeMode.AERO_2000) {

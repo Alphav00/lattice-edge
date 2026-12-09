@@ -7,13 +7,18 @@ import kotlin.math.ceil
 /**
  * Fits a chat history into an on-device engine's context window (#143).
  *
- * Always kept whole: every SYSTEM message (system header, AGENTS.md, a quick-macro instruction, the
+ * The screen block (#123) is the first thing trimmed (head kept; dropped whole if it cannot fit).
+ * Otherwise always kept whole: every SYSTEM message (system header, AGENTS.md, a quick-macro instruction, the
  * memory block) and the last USER message. If those alone are too big, the first plain SYSTEM message
  * is cut from its end until the last USER message has up to half the budget; then, if still over, the
  * last USER message keeps its tail (never less than [MIN_USER_TOKENS]); then the SYSTEM message is cut
  * further. The remaining room is filled newest first with whole USER/ASSISTANT turns; the oldest go
  * first, and a reply is never left at the front without the USER message it answered. A turn group that
  * does not fit whole is kept as a tail when at least [MIN_PARTIAL_TOKENS] of room are left. Old turns are dropped, never summarised.
+ *
+ * An image costs [IMAGE_TOKENS] and is never cut: trimming only shortens text, so a message keeps its images
+ * whole or is dropped whole with them. When the pinned messages and their images still exceed the window,
+ * [Fit.overBudget] is true; [dev.lattice.edge.vision.ImageInput.gate] keeps that from happening on a normal run.
  *
  * Sizes are estimates ([estimate]): no tokenizer is reachable from the on-device runtimes.
  */
@@ -22,6 +27,8 @@ object ContextBudget {
     const val DEFAULT_RESERVE = 1024
     const val MIN_RESERVE = 256
     const val MESSAGE_OVERHEAD = 8
+    /** Fixed estimate for one image (#149): the encoder emits about this many tokens at the 768 px default. */
+    const val IMAGE_TOKENS = 280
     const val MIN_PARTIAL_TOKENS = 200
     /** The last USER message keeps at least this much of its tail, however large the SYSTEM messages are. */
     const val MIN_USER_TOKENS = 64
@@ -42,6 +49,8 @@ object ContextBudget {
         val trimmedTurns: Int,
         val trimmedChars: Int,
         val estTokens: Int,
+        /** The kept history still estimates above the window's input budget: images and pinned text could not be cut further. */
+        val overBudget: Boolean = false,
     ) {
         val trimmed: Boolean get() = droppedTurns > 0 || trimmedTurns > 0
         /** The N of the "trimmed: N" route-reason note. */
@@ -73,7 +82,8 @@ object ContextBudget {
         return dense + ceil(other / 3.5).toInt()
     }
 
-    fun estimate(m: ChatMsg, overhead: Int = MESSAGE_OVERHEAD): Int = estimate(m.content) + overhead
+    /** Text, per-message overhead and [IMAGE_TOKENS] for each image the message carries. */
+    fun estimate(m: ChatMsg, overhead: Int = MESSAGE_OVERHEAD): Int = estimate(m.content) + overhead + m.imageCount * IMAGE_TOKENS
 
     fun estimate(history: List<ChatMsg>, overhead: Int = MESSAGE_OVERHEAD): Int = history.sumOf { estimate(it, overhead) }
 
@@ -100,7 +110,27 @@ object ContextBudget {
 
         // Pinned messages cut so far (each counts once in trimmedTurns).
         val cut = HashSet<Int>()
-        val sysIdx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && !out[it].memory }
+        val sysIdx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && !out[it].isContextBlock }
+
+        // The screen block (#123) is trimmed before anything else: its head stays (the title is on top),
+        // and it goes entirely when even that does not fit. Memory and the system header stay whole until then.
+        val screenIdx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && out[it].screen }
+        if (screenIdx != null && pinnedCost > budget) {
+            val m = out[screenIdx]
+            val est = estimate(m.content)
+            val over = pinnedCost - budget
+            val head = headWithin(m.content, (est - over).coerceAtLeast(0))
+            if (head.isEmpty()) {
+                // Gone: counted as a dropped message, not a cut one.
+                pinned[screenIdx] = false
+                pinnedCost -= estimate(m, perMessageOverhead)
+            } else if (head.length < m.content.length) {
+                cut += screenIdx
+                trimmedChars += m.content.length - head.length
+                out[screenIdx] = m.copy(content = head)
+                pinnedCost += estimate(head) - est
+            }
+        }
 
         // Cuts the first plain SYSTEM message from its end until the pinned cost is within budget + [allowance].
         fun cutSystem(allowance: Int) {
@@ -184,7 +214,8 @@ object ContextBudget {
         }
         val result = out.filterIndexed { i, _ -> keep[i] }
         val dropped = out.size - result.size
-        return Fit(result, dropped, trimmedTurns, trimmedChars, estimate(result, perMessageOverhead))
+        val finalEst = estimate(result, perMessageOverhead)
+        return Fit(result, dropped, trimmedTurns, trimmedChars, finalEst, overBudget = finalEst > budget)
     }
 
     /** The longest tail of [text] whose estimate is at most [tokens]. */

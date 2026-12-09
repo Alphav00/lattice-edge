@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
@@ -15,6 +17,10 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.content.ContextCompat
+import dev.lattice.edge.screen.FocusedField
+import dev.lattice.edge.screen.ScreenNode
+import dev.lattice.edge.screen.ScreenSnapshot
+import dev.lattice.edge.screen.ScreenSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +28,8 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Signals that hide Val for a moment. Each one is opt-in:
  * - calls: [CallWatcher], with READ_PHONE_STATE when granted, else the audio mode (no permission);
- * - password fields: [ValGuardService], an Accessibility service the user turns on by hand;
+ * - password fields: [ValGuardService], an Accessibility service the user turns on by hand (it can also
+ *   read the visible text once per ask, when the user turned that on: see [ValGuardService.snapshot]);
  * - full-screen video: also [ValGuardService], from the window list (no system bar on screen and
  *   the active app window covering the display).
  */
@@ -33,6 +40,13 @@ object ScreenGuard {
     val inCall: StateFlow<Boolean> = _inCall.asStateFlow()
     val passwordField: StateFlow<Boolean> = _passwordField.asStateFlow()
     val fullScreen: StateFlow<Boolean> = _fullScreen.asStateFlow()
+
+    @Volatile private var snapshotPort: ScreenSnapshotPort? = null
+
+    /** The running guard service as a snapshot source, or null when the service is off. */
+    val snapshots: ScreenSnapshotPort? get() = snapshotPort
+
+    internal fun setSnapshotPort(p: ScreenSnapshotPort?) { snapshotPort = p }
 
     internal fun setInCall(v: Boolean) { _inCall.value = v }
     internal fun setPasswordField(v: Boolean) { _passwordField.value = v }
@@ -49,12 +63,26 @@ object ScreenGuard {
     }
 }
 
+/** Reads the visible text of the app in front, once, on demand (#123). Null when it cannot be read. */
+interface ScreenSnapshotPort {
+    fun snapshot(): ScreenSnapshot?
+}
+
 /**
- * Accessibility service that answers two questions only: is the focused field a password field, and
- * is the app in front showing full screen (video, games)? It reads no text, keeps nothing, and sends
- * nothing anywhere.
+ * Accessibility service. Events and window changes answer two questions only: is the focused field a
+ * password field, and is the app in front showing full screen (video, games)? Those paths read no text.
+ *
+ * Text is read in one place only, [snapshot], and only when the user turned on "Use the screen in Val's
+ * answers" and asked Val something: the overlay calls it at send time, off the main thread. It reads no
+ * text in the background, keeps nothing (the caller holds the result for that one ask only) and sends nothing by itself: the caller redacts it and the Router keeps
+ * it on the phone unless a per-app SCREEN rule says otherwise.
  */
-class ValGuardService : AccessibilityService() {
+class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        ScreenGuard.setSnapshotPort(this)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
         when (e.eventType) {
@@ -87,12 +115,78 @@ class ValGuardService : AccessibilityService() {
         return covers && !barShown
     }
 
+    /**
+     * The topmost application window that is not ours (the Val panel can be the active window, so
+     * `rootInActiveWindow` is not used). At most [MAX_NODES] text nodes and [MAX_MILLIS] ms. Password and
+     * data-sensitive views are recorded without their text. Text and descriptions only; no screenshots.
+     */
+    override fun snapshot(): ScreenSnapshot? {
+        val started = SystemClock.uptimeMillis()
+        val ws = runCatching { windows }.getOrNull() ?: return null
+        var win: AccessibilityWindowInfo? = null
+        var root: AccessibilityNodeInfo? = null
+        for (w in ws.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }) {
+            val r = w.root ?: continue
+            if (r.packageName?.toString() != packageName) { win = w; root = r; break }
+        }
+        if (win == null || root == null) return null
+        val host = root.packageName?.toString()
+        val nodes = ArrayList<ScreenNode>()
+        var visited = 0
+        fun walk(n: AccessibilityNodeInfo?) {
+            if (n == null || nodes.size >= MAX_NODES || visited >= MAX_VISITED || SystemClock.uptimeMillis() - started > MAX_MILLIS) return
+            visited++
+            if (n.isVisibleToUser) {
+                val sensitive = Build.VERSION.SDK_INT >= 34 && n.isAccessibilityDataSensitive
+                val raw = n.text ?: n.contentDescription
+                val hidden = n.isPassword || sensitive
+                if (hidden || !raw.isNullOrBlank()) {
+                    nodes += ScreenNode(
+                        text = if (hidden) "" else raw.toString(),
+                        className = n.className?.toString(),
+                        viewIdName = n.viewIdResourceName,
+                        editable = n.isEditable,
+                        password = n.isPassword,
+                        sensitive = sensitive,
+                        focused = n.isFocused,
+                    )
+                }
+            }
+            for (i in 0 until n.childCount) {
+                val c = n.getChild(i)
+                walk(c)
+                @Suppress("DEPRECATION") runCatching { c?.recycle() }
+            }
+        }
+        walk(root)
+        val field = runCatching { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.let {
+            FocusedField(inputType = it.inputType, password = it.isPassword)
+        }
+        val label = host?.let { h -> runCatching { packageManager.getApplicationInfo(h, 0).loadLabel(packageManager).toString() }.getOrNull() }
+        return ScreenSnapshot(
+            source = ScreenSource.ACCESSIBILITY,
+            hostPackage = host,
+            appLabel = label,
+            windowTitle = win.title?.toString(),
+            nodes = nodes,
+            focusedField = field,
+            capturedAtMillis = System.currentTimeMillis(),
+        )
+    }
+
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        ScreenGuard.setSnapshotPort(null)
         ScreenGuard.setPasswordField(false)
         ScreenGuard.setFullScreen(false)
         return super.onUnbind(intent)
+    }
+
+    private companion object {
+        const val MAX_NODES = 200
+        const val MAX_VISITED = 1_500
+        const val MAX_MILLIS = 150L
     }
 }
 

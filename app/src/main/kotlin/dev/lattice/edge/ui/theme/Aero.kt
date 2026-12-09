@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,37 +82,88 @@ object AeroPalette {
 fun isAero(): Boolean = LocalInstrumentColors.current.aero
 
 /**
+ * The screen's shared shimmer clock (0..360, one shared animation for every panel and both glimmers), provided
+ * by AppFrame. Null outside Aero, under reduced motion and in screenshots: then everything stands still.
+ */
+val LocalAeroDrift = staticCompositionLocalOf<State<Float>?> { null }
+
+/**
  * Anodised gunmetal panel: vertical gradient, 1dp metal border whose left edge is aqua, an inset ice highlight
- * down the left, a dark inset line along the bottom, and the 3dp holographic strip (aqua, ice, violet, emerald)
- * glowing on the left. Clips to [shape]. Outside Aero it changes nothing.
+ * down the left, a dark inset line along the bottom, and the holographic edge: a 3dp strip (aqua, ice, violet,
+ * emerald) with a soft aqua bloom, drawn over the content so nothing inside can cover it, and a bright sheen
+ * that runs down it on the shared [LocalAeroDrift] clock. The panel draws in its own layer and its content in
+ * another, so the sheen redraws only the edge. Clips to [shape]. Outside Aero it changes nothing.
  */
 @Composable
 fun Modifier.aeroPanel(shape: Shape = AeroPanelShape): Modifier {
     if (!isAero()) return this
+    val drift = LocalAeroDrift.current
     return this
+        // clip is a layer of its own: the edge draws there, and the sheen invalidates only it.
         .clip(shape)
         .drawWithCache {
             val fill = Brush.verticalGradient(listOf(AeroPalette.panelTop, AeroPalette.panelBottom))
-            val strip = Brush.verticalGradient(
-                0f to AeroPalette.aqua.copy(alpha = 0.12f),
-                0.28f to AeroPalette.aqua,
-                0.5f to AeroPalette.ice,
-                0.72f to AeroPalette.violet,
-                1f to AeroPalette.emerald.copy(alpha = 0.14f),
-            )
+            val strip = holoStrip()
             val one = 1.dp.toPx()
             val stripW = 3.dp.toPx()
-            onDrawBehind {
+            val bloomW = 16.dp.toPx()
+            val bloom = Brush.horizontalGradient(
+                0f to AeroPalette.aqua.copy(alpha = 0.32f), 0.35f to AeroPalette.violet.copy(alpha = 0.10f), 1f to Color.Transparent,
+                startX = 0f, endX = bloomW,
+            )
+            val sheenH = minOf(size.height * 0.45f, 72.dp.toPx())
+            val sheen = Brush.verticalGradient(
+                0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.95f), 1f to Color.Transparent,
+                startY = 0f, endY = sheenH,
+            )
+            val sheenGlow = Brush.verticalGradient(
+                0f to Color.Transparent, 0.5f to AeroPalette.aquaLight.copy(alpha = 0.45f), 1f to Color.Transparent,
+                startY = 0f, endY = sheenH,
+            )
+            onDrawWithContent {
                 drawRect(fill)
-                // Soft glow behind the strip, then the strip itself.
-                drawRect(AeroPalette.aqua.copy(alpha = 0.18f), size = Size(stripW * 4f, size.height))
+                drawRect(bloom, size = Size(bloomW, size.height))
+                drawContent()
                 drawRect(strip, size = Size(stripW, size.height))
+                if (drift != null) {
+                    // Twice per turn of the shared clock: the sheen enters at the top and leaves at the bottom.
+                    val t = ((drift.value * 2f) % 360f) / 360f
+                    translate(top = -sheenH + t * (size.height + sheenH)) {
+                        drawRect(sheenGlow, size = Size(stripW * 4f, sheenH))
+                        drawRect(sheen, size = Size(stripW, sheenH))
+                    }
+                }
                 // Inset highlight beside the strip and a dark inset line at the bottom.
                 drawRect(AeroPalette.ice.copy(alpha = 0.28f), topLeft = Offset(stripW, 0f), size = Size(one, size.height))
                 drawRect(Color.Black.copy(alpha = 0.55f), topLeft = Offset(0f, size.height - one), size = Size(size.width, one))
             }
         }
         .then(Modifier.aeroBorder(AeroPalette.borderPanel, shape, left = AeroPalette.aqua.copy(alpha = 0.55f)))
+        // The content's own layer: a sheen frame replays it rather than redrawing it.
+        .graphicsLayer()
+}
+
+/** The holographic strip's spectrum, top to bottom, as the mock-ups' `.panel::before`. */
+fun holoStrip(): Brush = Brush.verticalGradient(
+    0f to AeroPalette.aqua.copy(alpha = 0.12f),
+    0.28f to AeroPalette.aqua,
+    0.5f to AeroPalette.ice,
+    0.72f to AeroPalette.violet,
+    1f to AeroPalette.emerald.copy(alpha = 0.14f),
+)
+
+/**
+ * The bar across the top of an Aero panel (`.panel__head`): a lighter gunmetal gradient, a metal line under it
+ * with a faint aqua inset. Callers put the aqua mono title and the meta inside.
+ */
+fun Modifier.aeroPanelHead(): Modifier = this.drawWithCache {
+    val fill = Brush.verticalGradient(listOf(AeroPalette.headTop, AeroPalette.headBottom))
+    val one = 1.dp.toPx()
+    onDrawBehind {
+        drawRect(fill)
+        drawRect(AeroPalette.aqua.copy(alpha = 0.12f), topLeft = Offset(0f, size.height - 2f * one), size = Size(size.width, one))
+        drawRect(AeroPalette.borderMetal, topLeft = Offset(0f, size.height - one), size = Size(size.width, one))
+    }
 }
 
 /**

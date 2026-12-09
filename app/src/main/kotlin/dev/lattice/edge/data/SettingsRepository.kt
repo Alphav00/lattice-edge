@@ -14,6 +14,7 @@ import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LocalPrompt
+import dev.lattice.edge.engine.SpeculativeMode
 import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
@@ -74,6 +75,8 @@ data class AppSettings(
     val privateMode: Boolean = false,
     val toolsEnabled: Boolean = true,
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
+    /** Gemma speculative decoding (#148); OFF until the phone gate passes. No UI row yet. */
+    val gemmaSpeculative: SpeculativeMode = SpeculativeMode.DEFAULT,
     val modelUrl: String = "",
     val ggufModelPath: String = "",
     /** Active .litertlm file for the LiteRT-LM engine (#113); "" = legacy models/gemma.litertlm if present. */
@@ -98,6 +101,13 @@ data class AppSettings(
     val sendPhoneToolsToOwui: Boolean = false,
     /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
     val memoryInChat: Boolean = true,
+    /**
+     * Val reads the visible text of the app in front when asked (#123). Off by default; needs the screen guard
+     * (Accessibility). Cloud use is a separate per-app SCREEN rule, never this switch.
+     */
+    val screenContextEnabled: Boolean = false,
+    /** User-edited deny list for screen text, one package or `prefix.*` per line; null = [dev.lattice.edge.screen.ScreenDenyList.DEFAULT]. */
+    val screenDenyList: String? = null,
     /** "Tell the model about reactions" (emoji lexicon and the reaction on the last reply); applies while [memoryInChat] is on. */
     val reactionContext: ReactionContextMode = ReactionContextMode.DEFAULT,
     /** App-wide sampling defaults (#52); empty = each engine's own defaults. */
@@ -168,6 +178,8 @@ class SettingsRepository(private val ctx: Context) {
         val agentsMd = stringPreferencesKey("agents_md")
         val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
         val memoryInChat = booleanPreferencesKey("memory_in_chat")
+        val screenContext = booleanPreferencesKey("screen_context_enabled")
+        val screenDeny = stringPreferencesKey("screen_context_deny_list")
         val reactionContext = stringPreferencesKey("reaction_context")
         /** Emoji key -> times Chi skipped the first-use sheet (JSON object). Not in the Memory Store. */
         val reactionAsks = stringPreferencesKey("reaction_asks")
@@ -184,6 +196,7 @@ class SettingsRepository(private val ctx: Context) {
         val ttsRate = floatPreferencesKey("tts_rate")
         val ttsVoice = stringPreferencesKey("tts_voice")
         val ttsEngine = stringPreferencesKey("tts_engine")
+        val gemmaSpeculative = stringPreferencesKey("gemma_speculative")
         val gemmaNpuFailed = stringPreferencesKey("gemma_npu_failed_key")
         val cbBaseUrl = stringPreferencesKey("chatterbox_base_url")
         val cbSpeechPath = stringPreferencesKey("chatterbox_speech_path")
@@ -206,6 +219,7 @@ class SettingsRepository(private val ctx: Context) {
             privateMode = this[K.private] ?: d.privateMode,
             toolsEnabled = this[K.tools] ?: d.toolsEnabled,
             backend = GemmaBackend.fromStored(this[K.backend]),
+            gemmaSpeculative = SpeculativeMode.fromStored(this[K.gemmaSpeculative]),
             modelUrl = this[K.modelUrl] ?: d.modelUrl,
             ggufModelPath = this[K.ggufModelPath] ?: d.ggufModelPath,
             litertlmModelPath = this[K.litertlmModelPath] ?: d.litertlmModelPath,
@@ -221,6 +235,8 @@ class SettingsRepository(private val ctx: Context) {
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
             memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
+            screenContextEnabled = this[K.screenContext] ?: d.screenContextEnabled,
+            screenDenyList = this[K.screenDeny],
             reactionContext = ReactionContextMode.fromStored(this[K.reactionContext]),
             genDefaults = GenerationOptions.decode(this[K.genDefaults]),
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
@@ -251,6 +267,7 @@ class SettingsRepository(private val ctx: Context) {
         it[K.backend] = v.name
         if (v == GemmaBackend.NPU) it.remove(K.gemmaNpuFailed)
     }
+    suspend fun setGemmaSpeculative(v: SpeculativeMode) = ctx.settingsStore.edit { it[K.gemmaSpeculative] = v.name }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
     suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
     suspend fun setLitertlmModelPath(v: String) = ctx.settingsStore.edit { it[K.litertlmModelPath] = v.trim() }
@@ -268,6 +285,9 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
     suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
+    suspend fun setScreenContextEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.screenContext] = v }
+    /** Null puts back the built-in deny list. */
+    suspend fun setScreenDenyList(v: String?) = ctx.settingsStore.edit { if (v == null) it.remove(K.screenDeny) else it[K.screenDeny] = v }
     suspend fun setReactionContext(v: ReactionContextMode) = ctx.settingsStore.edit { it[K.reactionContext] = v.name }
 
     /** Times Chi skipped the meaning sheet, by normalised emoji. */

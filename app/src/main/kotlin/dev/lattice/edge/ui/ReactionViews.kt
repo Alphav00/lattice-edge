@@ -62,6 +62,8 @@ data class ReactionAsk(
     val messageId: Long,
     val saving: Boolean = false,
     val error: String? = null,
+    /** The reply text as it was when Chi tapped, for a Pin or Propose memory chosen in the sheet. */
+    val replyText: String? = null,
 )
 
 /** Reactions in Chat; null hides the react control (screenshots and previews). */
@@ -132,7 +134,7 @@ private fun EmojiKeyCell(emoji: String, selected: Boolean, label: String, enable
 
 /**
  * The react row: [palette], then "+" for any other emoji. Tapping one adds it, or removes it when [current] has it.
- * A Retry emoji ([retryKeys]) is disabled, with [retryBlocked] as the reason, unless this reply already has it
+ * A Retry or Explain emoji ([retryKeys]) is disabled, with [retryBlocked] as the reason, unless this reply already has it
  * (so it can still be removed).
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -155,7 +157,7 @@ internal fun ReactionRow(
             val on = EmojiKey.normalize(e) in currentKeys
             val blocked = retryBlocked != null && !on && EmojiKey.normalize(e) in retryKeys
             val label = when {
-                blocked -> "Retry $e unavailable. $retryBlocked"
+                blocked -> "$e unavailable. $retryBlocked"
                 on -> "Remove reaction $e"
                 else -> "React $e"
             }
@@ -258,7 +260,7 @@ private fun EmojiPickDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
 }
 
 /**
- * Effect choice. Signal and Retry work in phase 1; the others are listed, disabled, as coming soon.
+ * Effect choice. Every effect runs since phase 2; one marked unavailable would show, disabled, as coming soon.
  * An entry that already holds a later-phase effect keeps it selected.
  */
 @Composable

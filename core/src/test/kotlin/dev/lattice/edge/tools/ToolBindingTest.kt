@@ -75,6 +75,28 @@ class ToolBindingTest {
         )
     }
 
+    @Test fun dispatch_runs_tools_as_on_device_calls() = runTest {
+        val routes = mutableListOf<String>()
+        val runner = object : ToolRunner {
+            override suspend fun run(name: String, argumentsJson: String): String {
+                routes += "run"
+                return "ok"
+            }
+
+            override suspend fun runOnDevice(name: String, argumentsJson: String): String {
+                routes += "on-device"
+                return "ok"
+            }
+        }
+        val dispatch = ToolDispatch(ToolBinding.forGemma(listOf(spec(LocalTools.RECALL))), runner, {}, "gemma")
+
+        dispatch.call(LocalTools.RECALL, """{"query":"milk"}""")
+
+        assertEquals(listOf("on-device"), routes)
+        // A context nobody filled in is a cloud route, so private data stays out by default.
+        assertFalse(ToolExecutionContext().onDevice)
+    }
+
     @Test fun dispatch_refuses_a_tool_outside_the_binding_without_running_it() = runTest {
         var ran = 0
         val events = mutableListOf<ChatEvent>()

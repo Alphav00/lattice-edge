@@ -189,6 +189,8 @@ class SettingsActions(
     val onOpenMemory: () -> Unit = {},
     /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
     val onMemoryInChat: (Boolean) -> Unit = {},
+    /** "Use the screen in answers" (#123): Val reads the visible text of the app in front when asked. */
+    val onScreenContext: (Boolean) -> Unit = {},
     /** "Tell the model about reactions": Off, lexicon only, or lexicon plus the reaction on the last reply. */
     val onReactionContext: (ReactionContextMode) -> Unit = {},
     /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
@@ -354,6 +356,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             },
             onOpenMemory = onOpenMemory,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
+            onScreenContext = { v -> scope.launch { graph.settings.setScreenContextEnabled(v) } },
             onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
             onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
@@ -419,6 +422,13 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                 actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
                 ui.settings.reactionContext, actions.onReactionContext,
             )
+            Panel {
+                ToggleRow(
+                    "Use the screen in answers",
+                    "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone, and the app cannot yet turn on cloud use for it. Off by default.",
+                    ui.settings.screenContextEnabled, actions.onScreenContext,
+                )
+            }
             Panel {
                 ToggleRow(
                     "On-device tools", "Timers, links and notes. Each action asks first.",

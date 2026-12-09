@@ -2,6 +2,7 @@ package dev.lattice.edge.engine
 
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
+import dev.lattice.edge.vision.ImageInput
 
 /**
  * Whether an on-device engine may send only the new USER message to the conversation it kept from
@@ -21,6 +22,8 @@ object ConversationReuse {
         val systemText: String,
         val tools: List<String>,
         val settings: String,
+        /** Whether speculative decoding was applied to the loaded engine (#148); a change rebuilds. */
+        val speculative: Boolean = false,
     )
 
     sealed interface Decision {
@@ -31,8 +34,12 @@ object ConversationReuse {
     /** The turns a conversation holds: USER and ASSISTANT messages, in order. */
     fun turns(history: List<ChatMsg>): List<ChatMsg> = history.filter { it.role == Role.USER || it.role == Role.ASSISTANT }
 
-    fun fingerprint(m: ChatMsg): Long =
-        (m.role.ordinal.toLong() shl 56) xor (m.content.length.toLong() shl 32) xor (m.content.hashCode().toLong() and 0xffffffffL)
+    fun fingerprint(m: ChatMsg): Long {
+        val base = (m.role.ordinal.toLong() shl 56) xor (m.content.length.toLong() shl 32) xor (m.content.hashCode().toLong() and 0xffffffffL)
+        if (m.attachments.isEmpty()) return base
+        // Attachment ids are part of the fingerprint (#149): the same text with another image is another turn.
+        return base xor (m.attachments.map { it.id }.hashCode().toLong() * 0x9E3779B97F4A7C15uL.toLong())
+    }
 
     /**
      * [liveKey]/[liveSeen]/[liveTokens]: the kept conversation (null key when there is none) and the
@@ -56,6 +63,9 @@ object ConversationReuse {
         if (liveKey != key) return Decision.Rebuild("settings changed")
         val t = turns(history)
         val newUser = t.lastOrNull()?.takeIf { it.role == Role.USER } ?: return Decision.Rebuild("no new user message")
+        // Never reuse a conversation once the history holds an image (#149). Replayed history counts too:
+        // ImageInput.replay clears attachments but leaves its marker in the text, so either one trips this.
+        if (t.any { ImageInput.holdsImage(it) }) return Decision.Rebuild("history holds an image")
         if (t.size != liveSeen.size + 1) return Decision.Rebuild("history changed")
         for (i in liveSeen.indices) if (fingerprint(t[i]) != liveSeen[i]) return Decision.Rebuild("history changed")
         if (liveTokens + ContextBudget.estimate(newUser) > inputBudget) return Decision.Rebuild("window full")
@@ -85,7 +95,13 @@ object ConversationReuse {
         reply: String,
         outputTokens: Int,
         outputCap: Int?,
+        /**
+         * The turn carried an image (#149): its conversation is never kept. Pass [ImageInput.isImageTurn] of the
+         * history as the turn arrived, before [ImageInput.replay]; the default only keeps older callers compiling.
+         */
+        hadImages: Boolean = false,
     ): Boolean {
+        if (hadImages) return false
         if (!hasConversationId || !backendAllowsReuse || trimmed || !finished || reply.isBlank()) return false
         if (outputCap != null && outputTokens.toLong() * 10 >= outputCap.toLong() * 9) return false
         return true
