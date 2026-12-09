@@ -79,8 +79,59 @@ class ImageInputTest {
         val u2 = ChatMsg(Role.USER, "see", attachments = img("a"))
         val seen = listOf(u1, a1).map(ConversationReuse::fingerprint)
         val d = ConversationReuse.decide(key, seen, 50, key, listOf(u1, a1, u2), false, true, 2800)
-        assertEquals(ConversationReuse.Decision.Rebuild("image turn"), d)
+        assertEquals(ConversationReuse.Decision.Rebuild("history holds an image"), d)
         assertFalse(ConversationReuse.keepAfterTurn(true, true, false, true, "ok", 10, 1024, hadImages = true))
         assertTrue(ConversationReuse.keepAfterTurn(true, true, false, true, "ok", 10, 1024))
+    }
+
+    @Test fun reuse_also_rebuilds_for_replayed_history_with_the_omitted_marker() {
+        val key = ConversationReuse.Key("c", "/m", "GPU", "sys", emptyList(), "o")
+        val u1 = ChatMsg(Role.USER, "see", attachments = img("a"))
+        val a1 = ChatMsg(Role.ASSISTANT, "cat")
+        val u2 = ChatMsg(Role.USER, "thanks")
+        val replayed = ImageInput.replay(listOf(u1, a1, u2))
+        val seen = replayed.take(2).map(ConversationReuse::fingerprint)
+        val d = ConversationReuse.decide(key, seen, 50, key, replayed, false, true, 2800)
+        assertEquals(ConversationReuse.Decision.Rebuild("history holds an image"), d)
+    }
+
+    @Test fun fit_reports_over_budget_for_many_images_and_for_a_tiny_window() {
+        val many = ChatMsg(Role.USER, "q", attachments = img("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"))
+        val big = ContextBudget.fit(listOf(many), ContextBudget.windowFor(4096, null))
+        assertTrue(big.overBudget)
+        assertEquals(12, big.history.last().imageCount)
+        val tiny = ContextBudget.fit(listOf(ChatMsg(Role.USER, "q", attachments = img("a"))), ContextBudget.Window(300, 256))
+        assertTrue(tiny.overBudget)
+        assertTrue(ContextBudget.fit(listOf(ChatMsg(Role.USER, "q", attachments = img("a"))), ContextBudget.Window(300, 256)).estTokens > ContextBudget.IMAGE_TOKENS - 1)
+    }
+
+    @Test fun fit_with_a_negative_input_budget_reports_over_budget() {
+        val w = ContextBudget.Window(100, 400)
+        assertEquals(0, w.inputBudget)
+        assertTrue(ContextBudget.fit(listOf(ChatMsg(Role.USER, "hello there")), w).overBudget)
+        assertFalse(ContextBudget.fit(listOf(ChatMsg(Role.USER, "hi")), ContextBudget.windowFor(4096, null)).overBudget)
+    }
+
+    @Test fun gate_caps_images_and_checks_the_window() {
+        val four = listOf(ChatMsg(Role.USER, "q", attachments = img("1", "2", "3", "4")))
+        val five = listOf(ChatMsg(Role.USER, "q", attachments = img("1", "2", "3", "4", "5")))
+        assertEquals(ImageGate.Allowed, ImageInput.gate(four, VisionSupport.Supported, 2867))
+        assertEquals(BlockCause.TOO_MANY_IMAGES, (ImageInput.gate(five, VisionSupport.Unknown, 2867) as ImageGate.Blocked).cause)
+        assertEquals(BlockCause.OVER_BUDGET, (ImageInput.gate(four, VisionSupport.Supported, 1000) as ImageGate.Blocked).cause)
+        assertEquals(BlockCause.OVER_BUDGET, (ImageInput.gate(four, VisionSupport.Supported, -5) as ImageGate.Blocked).cause)
+        assertEquals(ImageGate.Allowed, ImageInput.gate(four, VisionSupport.Supported, null))
+    }
+
+    @Test fun cloud_safe_drops_image_groups_and_tagged_replies_but_keeps_system() {
+        val h = listOf(
+            ChatMsg(Role.SYSTEM, "sys"), older, reply, ChatMsg(Role.TOOL, "t"),
+            ChatMsg(Role.USER, "plain"), ChatMsg(Role.ASSISTANT, "ok"),
+            ChatMsg(Role.ASSISTANT, "tagged", imageDerived = true),
+        )
+        assertEquals(listOf("sys", "plain", "ok"), ImageInput.cloudSafe(h).map { it.content })
+    }
+
+    @Test fun keep_after_turn_is_false_for_an_image_turn_of_the_original_history() {
+        assertFalse(ConversationReuse.keepAfterTurn(true, true, false, true, "ok", 10, 1024, hadImages = ImageInput.isImageTurn(history)))
     }
 }

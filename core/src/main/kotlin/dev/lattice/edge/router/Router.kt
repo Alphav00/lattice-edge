@@ -13,8 +13,10 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.screen.ScreenContextBlock
-import dev.lattice.edge.vision.ImageInput
 import dev.lattice.edge.screen.ScreenContextBlocks
+import dev.lattice.edge.vision.ImageGate
+import dev.lattice.edge.vision.ImageInput
+import dev.lattice.edge.vision.VisionSupport
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -126,9 +128,23 @@ class Router(
      * Gemma builds are known to, so other files get no tool specs, like Nano and GGUF.
      */
     private val gemmaSupportsTools: suspend () -> Boolean = { true },
+    /** Whether the active .litertlm file reads images (#149). Only asked for image turns. */
+    private val gemmaVision: suspend () -> VisionSupport = { VisionSupport.Supported },
 ) {
     private val _last = MutableStateFlow<RouteDecision?>(null)
     val lastDecision: StateFlow<RouteDecision?> = _last.asStateFlow()
+
+    /**
+     * Whether an image turn may run: [ImageGate.Allowed] for a turn without images, otherwise the answer of
+     * [ImageInput.gate] for the active Gemma file and its window. [run] streams nothing on a Blocked result;
+     * the app shows the notice and may resend [ImageGate.Blocked.textOnly].
+     */
+    suspend fun imageGate(req: RouteRequest): ImageGate {
+        if (!ImageInput.isImageTurn(req.history)) return ImageGate.Allowed
+        val gemma = engines[EngineId.GEMMA]
+        val budget = gemma?.contextTokens?.let { ContextBudget.windowFor(it, gemma.replyTokens).inputBudget }
+        return ImageInput.gate(req.history, gemmaVision(), budget)
+    }
 
     suspend fun decide(req: RouteRequest): RouteDecision {
         val lastUser = req.history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
@@ -140,6 +156,7 @@ class Router(
         val memoryTokens = (req.memory?.let { it.nano.text.length / 4 } ?: 0) + (req.screen?.let { it.nano.text.length / 4 } ?: 0)
         val screenLocalOnly = screenLocalOnly(req)
         val imageTurn = ImageInput.isImageTurn(req.history)
+        val blocked = if (imageTurn) imageGate(req) as? ImageGate.Blocked else null
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
         // otherwise the request follows the normal on-device order.
@@ -152,6 +169,7 @@ class Router(
         fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
 
         val decision = when {
+            blocked != null -> RouteDecision(emptyList(), "image: blocked (${blocked.cause.name.lowercase()})", needsTools)
             imageTurn -> RouteDecision(local.filter { it == EngineId.GEMMA }, "image: on-device only", needsTools)
             req.private -> localOnly("private: on-device only")
             screenLocalOnly -> localOnly("screen context: on-device only")
@@ -189,15 +207,19 @@ class Router(
         var order = d.order
         var reason = d.reason
         val pin = f.pin
+        val imageTurn = ImageInput.isImageTurn(req.history)
         if (pin != null) {
-            if (pin == EngineId.OWUI && (req.private || screenLocalOnly(req) || ImageInput.isImageTurn(req.history))) {
+            if (pin == EngineId.OWUI && (req.private || screenLocalOnly(req) || imageTurn)) {
                 reason += when {
                     req.private -> "; pin OWUI ignored: private"
-                    ImageInput.isImageTurn(req.history) -> "; pin OWUI ignored: image"
+                    imageTurn -> "; pin OWUI ignored: image"
                     else -> "; pin OWUI ignored: screen context"
                 }
-            } else if (pin != EngineId.GEMMA && ImageInput.isImageTurn(req.history)) {
+            } else if (pin != EngineId.GEMMA && imageTurn) {
                 reason += "; pin ${pin.label} ignored: image needs Gemma"
+            } else if (imageTurn && order.isEmpty()) {
+                // Blocked or no Gemma ready: a pin must not put Gemma back in front of an image turn that may not run.
+                reason += "; pin ${pin.label} ignored: image turn not runnable"
             } else {
                 order = listOf(pin) + order.filter { it != pin }
                 reason = "pinned: ${pin.label}; $reason"
@@ -212,6 +234,13 @@ class Router(
 
     fun run(req: RouteRequest): Flow<RouterEvent> = flow {
         val d = decide(req)
+        if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
+            val gate = imageGate(req)
+            val msg = if (gate is ImageGate.Blocked) gate.notice
+            else "No on-device model with vision is ready for this image. Download or select a Gemma model in Settings. Images are never sent to Open WebUI."
+            emit(RouterEvent.Event(null, ChatEvent.Error(msg)))
+            return@flow
+        }
         if (d.order.isEmpty()) {
             emit(RouterEvent.Event(null, ChatEvent.Error("No engine available (${d.reason}). Download a model in Settings or connect OWUI.")))
             return@flow
@@ -237,6 +266,10 @@ class Router(
                     else -> emptyList()
                 }
                 val fit = fitFor(engine, historyFor(id, req))
+                if (fit.overBudget && ImageInput.isImageTurn(req.history)) {
+                    emit(RouterEvent.Event(id, ChatEvent.Error("The images do not fit the model window (about ${fit.estTokens} tokens). Send the text only, or attach fewer.")))
+                    return@flow
+                }
                 if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
                 val turn = TurnContext(req.conversationId, fit.trimmed)
                 var failure: String? = null
@@ -334,7 +367,7 @@ class Router(
         // Rows tagged local-only (screen turns and replies built on them) never go to Open WebUI.
         // Rows that carry an attachment never go either (#149), and older images replay as text only.
         val visible = if (id == EngineId.OWUI) {
-            req.history.filterNot { it.localOnly || it.attachments.isNotEmpty() }
+            ImageInput.cloudSafe(req.history).filterNot { it.localOnly }
         } else ImageInput.replay(req.history)
         val history = if (mem != null && id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
             visible.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }

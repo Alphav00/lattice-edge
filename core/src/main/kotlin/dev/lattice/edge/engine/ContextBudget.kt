@@ -17,7 +17,8 @@ import kotlin.math.ceil
  * does not fit whole is kept as a tail when at least [MIN_PARTIAL_TOKENS] of room are left. Old turns are dropped, never summarised.
  *
  * An image costs [IMAGE_TOKENS] and is never cut: trimming only shortens text, so a message keeps its images
- * whole or is dropped whole with them.
+ * whole or is dropped whole with them. When the pinned messages and their images still exceed the window,
+ * [Fit.overBudget] is true; [dev.lattice.edge.vision.ImageInput.gate] keeps that from happening on a normal run.
  *
  * Sizes are estimates ([estimate]): no tokenizer is reachable from the on-device runtimes.
  */
@@ -48,6 +49,8 @@ object ContextBudget {
         val trimmedTurns: Int,
         val trimmedChars: Int,
         val estTokens: Int,
+        /** The kept history still estimates above the window's input budget: images and pinned text could not be cut further. */
+        val overBudget: Boolean = false,
     ) {
         val trimmed: Boolean get() = droppedTurns > 0 || trimmedTurns > 0
         /** The N of the "trimmed: N" route-reason note. */
@@ -211,7 +214,8 @@ object ContextBudget {
         }
         val result = out.filterIndexed { i, _ -> keep[i] }
         val dropped = out.size - result.size
-        return Fit(result, dropped, trimmedTurns, trimmedChars, estimate(result, perMessageOverhead))
+        val finalEst = estimate(result, perMessageOverhead)
+        return Fit(result, dropped, trimmedTurns, trimmedChars, finalEst, overBudget = finalEst > budget)
     }
 
     /** The longest tail of [text] whose estimate is at most [tokens]. */

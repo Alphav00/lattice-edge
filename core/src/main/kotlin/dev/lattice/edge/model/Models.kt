@@ -42,6 +42,11 @@ data class ChatMsg(
     val localOnly: Boolean = false,
     /** Files attached to this message (#149), by id. Images never reach a cloud engine ([ImageInput]). */
     val attachments: List<Attachment> = emptyList(),
+    /**
+     * A reply built on an image turn (#149). Set by the app on the assistant row that answers an image
+     * message; the Router drops such a row from the history it sends to Open WebUI, whatever [localOnly] says.
+     */
+    val imageDerived: Boolean = false,
 ) {
     /** The number of image attachments. */
     val imageCount: Int get() = attachments.count { it.kind == AttachmentKind.IMAGE }
