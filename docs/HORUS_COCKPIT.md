@@ -1,0 +1,32 @@
+# Horus cockpit
+
+The Candy Cockpit userscript (v3.4.0) does its Horus work from a browser tab. This screen does the same jobs natively in Lattice Edge. Open it from **Settings > Horus cockpit**.
+
+| Tab | What it does | Talks to |
+|---|---|---|
+| Telemetry | Reads `/.well-known/horus.json`, fetches epoch `{seq}.json` and `.sig`, checks the bytes match and the signature verifies under golden K1 or K2. Shows FRESH, STALE (now >= exp), DANGER (light FR), UNVERIFIED or UNREACHABLE. Polls once a minute while open. | `GET horus.pathofphi.com` |
+| Sign | Signs a free-text note with this phone's agent key. Output is a `HORUS-SIGNED-NOTE v1` block with `sha256_12`, `byte_count` and `sig`. | nothing |
+| Upload | Turns the latest reading into a sighting and posts it, signed, after a confirm dialog. | `POST /api/horus/sighting` |
+| Skills | Reads `/skills.json`, downloads manifest and bundle, keeps them only if each hashes to the sha256 in its URL. | `GET horus.pathofphi.com` |
+| Key | Shows this phone's public key and fingerprint, and the pinned golden public keys. | nothing |
+
+## Keys
+
+- **Golden K1/K2** stay on bld-golden. The app holds only their public halves (`HorusTrust.GOLDEN_PUBKEYS`), used to verify charts. Those values are `not_verified` until compared with `/opt/bld-golden/horus/K1.pub` and `K2.pub`.
+- **Device key**: Ed25519, made by Tink on first use, keyset sealed by an Android Keystore master key (`horus_agent_master_key`). It never leaves the phone and is never a golden key.
+- No Cloudflare Access token or other secret is used by the cockpit. Uploads are authorised by signature alone, exactly as the Worker's `sighting()` checks them.
+
+## One-time setup (Chi, on the Horus side)
+
+1. Open the cockpit, **Key** tab, copy the public key.
+2. Pick an agent name matching `[A-Za-z0-9_-]{1,32}`, and write the public key to the HORUS KV namespace as `agent:<name>`.
+3. Enter the same agent name and a node label on the **Upload** tab.
+
+Until step 2 is done, uploads answer `401 unknown_agent`. The app never writes KV.
+
+## Not yet covered
+
+- Beacon lag (the `_horus` TXT record vs the chart) needs a DNS lookup; Telemetry does not check it yet.
+- Skill bundles are stored under `files/horus-skills/` but not unpacked or run.
+
+Code: `core/.../horus/` (pure Kotlin, unit-tested on the JVM) and `app/.../horus/`, `ui/CockpitScreen.kt`.

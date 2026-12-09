@@ -187,6 +187,8 @@ class SettingsActions(
     val onClearChatterboxKey: () -> Unit = {},
     /** Opens the full-screen Memory Store (issue #124 item 4). */
     val onOpenMemory: () -> Unit = {},
+    /** Opens the full-screen Horus cockpit (telemetry, signing, upload, skills). */
+    val onOpenCockpit: () -> Unit = {},
     /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
     val onMemoryInChat: (Boolean) -> Unit = {},
     /** "Use the screen in answers" (#123): Val reads the visible text of the app in front when asked. */
@@ -198,7 +200,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
+fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenCockpit: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
@@ -355,6 +357,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                 }
             },
             onOpenMemory = onOpenMemory,
+            onOpenCockpit = onOpenCockpit,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
             onScreenContext = { v -> scope.launch { graph.settings.setScreenContextEnabled(v) } },
             onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
@@ -422,6 +425,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                 actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
                 ui.settings.reactionContext, actions.onReactionContext,
             )
+            CockpitEntryCard(actions.onOpenCockpit)
             Panel {
                 ToggleRow(
                     "Use the screen in answers",
@@ -521,6 +525,28 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                 Spacer(Modifier.height(12.dp))
                 PillButton("Open battery settings", actions.onBattery)
             }
+        }
+    }
+}
+
+/** The "Horus cockpit" row: opens the cockpit full screen, like Memory, with no extra dock tab. */
+@Composable
+private fun CockpitEntryCard(onOpen: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Panel {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Open Horus cockpit", onClick = onOpen),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Horus cockpit", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text("Beacon telemetry, signed notes and sightings, skill updates.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
     }
 }
