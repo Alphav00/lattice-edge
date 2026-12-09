@@ -13,7 +13,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -37,9 +36,12 @@ import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.avatar.FrameClock
 import dev.lattice.edge.avatar.OverlayGuard
 import dev.lattice.edge.avatar.OverlayMacros
-import dev.lattice.edge.gate.GateResult
 import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.gate.GateResult
+import dev.lattice.edge.gate.ZeroPlaceholderGate
 import dev.lattice.edge.graph
+import dev.lattice.edge.ime.PromptBuilder
+import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.ui.MainActivity
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
@@ -184,7 +186,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         val compose = ComposeView(ctx).apply {
             owner.attachTo(this)
             // The frame around it is the one accessible node (a button); the drawing is decoration.
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp) } }
         }
         val frameView = BubbleFrame(ctx).apply {
@@ -238,7 +240,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (h == hidden) return
         hidden = h
         if (h) closePanel()
-        bubbleView?.visibility = if (h) View.GONE else View.VISIBLE
+        bubbleView?.visibility = if (h) android.view.View.GONE else android.view.View.VISIBLE
         restartClock()
     }
 
@@ -348,6 +350,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onHide = { ctx.graph.appScope.launch { ctx.graph.settings.setAvatarOverlay(false) } },
                             onClose = ::closePanel,
                             onMacro = { m -> panel = panel.copy(selectedMacro = m, status = null) },
+                            onTone = { t -> panel = panel.copy(tone = t, status = null) },
+                            onStructuredJson = { enabled -> panel = panel.copy(structuredJson = enabled, status = null) },
                             onScreenCloud = { on -> if (on) panel = panel.copy(screenCloudConfirm = true) else setScreenCloud(false) },
                             onScreenCloudConfirm = { setScreenCloud(true) },
                             onScreenCloudCancel = { panel = panel.copy(screenCloudConfirm = false) },
@@ -413,19 +417,42 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     /**
      * Sends through the same chat path as the app and the notification reply (shared history).
-     * With a quick-macro chip selected (#115) the expanded prompt must pass the pre-dispatch gate (G1)
-     * first; a hard stop shows its code in the status line and nothing is sent. Typed asks are not gated.
+     * With a quick-macro chip selected (#115) or tone/JSON options enabled (#200 / CHI-91), the
+     * prompt must pass the pre-dispatch gate (G1) first; a hard stop shows its code in the status
+     * line and nothing is sent. Typed plain asks are not gated.
      */
     private fun ask() {
         val text = panel.input.trim()
         if (text.isEmpty() || panel.busy) return
         val macro = panel.selectedMacro
-        val instruction: String? = if (macro == null) null else when (val gate = OverlayMacros.expand(macro, text)) {
-            is GateResult.HardStop -> {
-                panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
-                return
+        val hasToneOrJson = panel.tone != Tone.NEUTRAL || panel.structuredJson
+        val gateId = macro?.name ?: "TONE_ADJUSTMENT"
+        val instruction: String? = if (macro == null && !hasToneOrJson) {
+            null
+        } else if (macro != null) {
+            when (val gate = OverlayMacros.expand(macro, text)) {
+                is GateResult.HardStop -> {
+                    panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
+                    return
+                }
+                is GateResult.Pass -> {
+                    val base = gate.value.instruction
+                    if (hasToneOrJson) {
+                        PromptBuilder.system(PromptBuilder.Spec(tone = panel.tone, structuredJson = panel.structuredJson)) + "\n" + base
+                    } else {
+                        base
+                    }
+                }
             }
-            is GateResult.Pass -> gate.value.instruction
+        } else {
+            val sysPrompt = PromptBuilder.system(PromptBuilder.Spec(tone = panel.tone, structuredJson = panel.structuredJson))
+            when (val gate = ZeroPlaceholderGate.validatePreDispatch(sysPrompt + "\n\n" + text, gateId)) {
+                is GateResult.HardStop -> {
+                    panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
+                    return
+                }
+                is GateResult.Pass -> sysPrompt
+            }
         }
         // Barge-in (D2): a new ask silences the last answer.
         ctx.graph.speech.stopAll()

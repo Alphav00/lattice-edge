@@ -254,7 +254,19 @@ private fun ToneView(state: ImeState, a: DrawerActions) = Column(Modifier.paddin
     Row(Modifier.horizontalScroll(rememberScrollState())) { Tone.entries.forEach { t -> Pill(t.name.lowercase().replaceFirstChar { it.uppercase() }, state.tone == t) { state.tone = t } } }
     Text("Length", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row { Length.entries.forEach { l -> Pill(l.name.lowercase().replaceFirstChar { it.uppercase() }, state.length == l) { state.length = l } } }
-    Pill("Preview Diff", true) { a.runSpec(PromptBuilder.Spec(tone = state.tone, length = state.length), "TONE_LENGTH") }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Pill("JSON Schema", state.structuredJson) { state.structuredJson = !state.structuredJson }
+        Pill("Preview Diff", true) {
+            a.runSpec(
+                PromptBuilder.Spec(
+                    tone = state.tone,
+                    length = state.length,
+                    structuredJson = state.structuredJson,
+                ),
+                "TONE_LENGTH",
+            )
+        }
+    }
 }
 
 private val LANGS = listOf("English", "Spanish", "French", "German", "Italian", "Portuguese", "Japanese")
