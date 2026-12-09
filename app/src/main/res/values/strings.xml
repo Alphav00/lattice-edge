@@ -5,5 +5,5 @@
     <string name="widget_description">Assistant status and an Ask button</string>
     <!-- Android reads these once from resources, so they cannot follow the companion's name (#108). -->
     <string name="guard_label">Lattice screen guard</string>
-    <string name="guard_description">Hides the avatar companion while a password field has focus or an app is full screen. It reads no text, stores nothing and sends nothing.</string>
+    <string name="guard_description">Hides the avatar companion while a password field has focus or an app is full screen. If you also turn on \"Use the screen in answers\" in Lattice Settings, it reads the visible text of the app in front when you ask the companion about it. Password fields and apps on your never-AI or deny lists are skipped. The text is not stored, stays on the phone unless you allow cloud use for that app, and is read only when you ask. With that setting off it reads no text.</string>
 </resources>

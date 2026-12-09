@@ -188,6 +188,8 @@ class SettingsActions(
     val onOpenMemory: () -> Unit = {},
     /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
     val onMemoryInChat: (Boolean) -> Unit = {},
+    /** "Use the screen in answers" (#123): Val reads the visible text of the app in front when asked. */
+    val onScreenContext: (Boolean) -> Unit = {},
     /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
     val onPrivate: (Boolean) -> Unit = {},
 )
@@ -351,6 +353,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             },
             onOpenMemory = onOpenMemory,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
+            onScreenContext = { v -> scope.launch { graph.settings.setScreenContextEnabled(v) } },
             onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
@@ -412,6 +415,13 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                 )
             }
             MemoryEntryCard(actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat)
+            Panel {
+                ToggleRow(
+                    "Use the screen in answers",
+                    "When you ask the companion, it reads the visible text of the app in front (needs the Lattice screen guard in Accessibility). Password fields and never-AI apps are skipped. Stays on this phone unless you allow cloud use for that app. Off by default.",
+                    ui.settings.screenContextEnabled, actions.onScreenContext,
+                )
+            }
             Panel {
                 ToggleRow(
                     "On-device tools", "Timers, links and notes. Each action asks first.",

@@ -12,6 +12,8 @@ import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.screen.ScreenContextBlock
+import dev.lattice.edge.screen.ScreenContextBlocks
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -75,6 +77,12 @@ data class RouteRequest(
      * block for each engine it streams to (see [MemoryContextBlocks.forEngine]), fallbacks included.
      */
     val memory: MemoryContextBlocks? = null,
+    /**
+     * Visible screen text for this turn (#123), or null. Not part of [history]: [Router.run] attaches the
+     * block for each engine it streams to. When [ScreenContextBlocks.cloudAllowed] is false the request is
+     * on-device only, like [private]: Open WebUI is kept out of the run, fallbacks included.
+     */
+    val screen: ScreenContextBlocks? = null,
     /** The chat this turn belongs to, so an engine may keep its conversation (#142); null never reuses. */
     val conversationId: String? = null,
 )
@@ -128,7 +136,8 @@ class Router(
         // The memory block counts only toward the Nano-or-Gemma choice, never toward localTokenLimit:
         // memory alone must not send a chat to Open WebUI. That choice is whether Nano can take the
         // turn, so it counts the block Nano would get. Each engine's window is fitted later, in [fitFor].
-        val memoryTokens = req.memory?.let { it.nano.text.length / 4 } ?: 0
+        val memoryTokens = (req.memory?.let { it.nano.text.length / 4 } ?: 0) + (req.screen?.let { it.nano.text.length / 4 } ?: 0)
+        val screenLocalOnly = screenLocalOnly(req)
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
         // otherwise the request follows the normal on-device order.
@@ -142,6 +151,7 @@ class Router(
 
         val decision = when {
             req.private -> localOnly("private: on-device only")
+            screenLocalOnly -> localOnly("screen context: on-device only")
             req.mode == RouteMode.LOCAL || preferredLocal != null -> localOnly("user override: Local")
             req.mode == RouteMode.REMOTE ->
                 if (!online) localOnly("Remote picked but offline")
@@ -162,7 +172,7 @@ class Router(
                 needsTools,
             )
         }
-        val base = if (decision.order.isEmpty() && !req.private && online && owuiHealthy()) {
+        val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && online && owuiHealthy()) {
             RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
         } else decision
         val final = applyFallback(base, req)
@@ -177,8 +187,8 @@ class Router(
         var reason = d.reason
         val pin = f.pin
         if (pin != null) {
-            if (pin == EngineId.OWUI && req.private) {
-                reason += "; pin OWUI ignored: private"
+            if (pin == EngineId.OWUI && (req.private || screenLocalOnly(req))) {
+                reason += if (req.private) "; pin OWUI ignored: private" else "; pin OWUI ignored: screen context"
             } else {
                 order = listOf(pin) + order.filter { it != pin }
                 reason = "pinned: ${pin.label}; $reason"
@@ -206,6 +216,8 @@ class Router(
         try {
             for (id in d.order) {
                 val engine = engines[id] ?: continue
+                // Defence in depth: decide() never lists Open WebUI for a screen turn that may not leave the phone.
+                if (id == EngineId.OWUI && screenLocalOnly(req)) continue
                 if (previous == null) emit(RouterEvent.Started(id, d))
                 else emit(RouterEvent.FellBack(previous, id, lastError))
 
@@ -309,13 +321,27 @@ class Router(
      * carry it there. Only this per-engine copy changes; the stored rows and [RouteRequest.history] do not.
      */
     private fun historyFor(id: EngineId, req: RouteRequest): List<ChatMsg> {
-        val mem = req.memory ?: return req.history
-        val history = if (id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
+        val mem = req.memory
+        val history = if (mem != null && id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
             req.history.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }
         } else req.history
-        val block = mem.forEngine(id).takeIf { !it.isEmpty } ?: return history
+        val blocks = listOfNotNull(
+            mem?.forEngine(id)?.takeIf { !it.isEmpty }?.let { ChatMsg(Role.SYSTEM, it.text, memory = true) },
+            screenBlockFor(id, req)?.let { ChatMsg(Role.SYSTEM, it.text, screen = true) },
+        )
+        if (blocks.isEmpty()) return history
         val at = history.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) history.size else it }
-        return history.take(at) + ChatMsg(Role.SYSTEM, block.text, memory = true) + history.drop(at)
+        return history.take(at) + blocks + history.drop(at)
+    }
+
+    /** True when the turn carries screen text that may not leave the phone: Open WebUI is out of the question. */
+    private fun screenLocalOnly(req: RouteRequest): Boolean = req.screen?.let { !it.cloudAllowed } == true
+
+    /** The screen block [id] may see, or null. Open WebUI gets none unless the turn's screen rule allowed the cloud. */
+    private fun screenBlockFor(id: EngineId, req: RouteRequest): ScreenContextBlock? {
+        val screen = req.screen ?: return null
+        if (id == EngineId.OWUI && !screen.cloudAllowed) return null
+        return screen.forEngine(id).takeIf { !it.isEmpty }
     }
 
     /**

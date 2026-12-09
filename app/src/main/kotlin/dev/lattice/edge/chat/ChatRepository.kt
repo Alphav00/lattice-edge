@@ -20,6 +20,8 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.RouteRequest
+import dev.lattice.edge.screen.ScreenContextBlocks
+import dev.lattice.edge.screen.ScreenTurn
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
 import dev.lattice.edge.router.ReplyTracker
@@ -154,8 +156,11 @@ class ChatRepository(
      * Sends [text] and returns the reply as saved (an error row when it did not finish).
      * [systemExtra] (#115: an overlay quick-macro instruction) is appended to the system header for this
      * turn only; it is not stored. Null leaves the request exactly as before.
+     * [screen] (#123) is the visible text of the app Val was opened over, already redacted and checked against
+     * the per-app SCREEN rule by the caller. It is turn-only like [systemExtra]: never stored, never in a stored row.
+     * A turn with [screen] runs without tools, and on-device only unless the rule allowed the cloud ([ScreenTurn.attach]).
      */
-    suspend fun send(text: String, systemExtra: String? = null): StoredReply = oneAtATime.withLock {
+    suspend fun send(text: String, systemExtra: String? = null, screen: ScreenContextBlocks? = null): StoredReply = oneAtATime.withLock {
         val session = ensureSession()
         val s = settings.snapshot()
         val sessionRow = sessions.get(session)
@@ -186,7 +191,11 @@ class ChatRepository(
         try {
             val base = RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
                 conversationId = "chat:$session")
-            val req = memory?.attach(base, s.memoryInChat) ?: base
+            val withMemory = memory?.attach(base, s.memoryInChat) ?: base
+            val req = if (screen == null) withMemory else {
+                debugLog?.add("screen", detail = screen.logWords())
+                ScreenTurn.attach(withMemory, screen)
+            }
             request = req
             router.run(req).collect { ev ->
                 tracker.on(ev)

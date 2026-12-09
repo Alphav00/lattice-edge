@@ -95,6 +95,13 @@ data class AppSettings(
     val sendPhoneToolsToOwui: Boolean = false,
     /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
     val memoryInChat: Boolean = true,
+    /**
+     * Val reads the visible text of the app in front when asked (#123). Off by default; needs the screen guard
+     * (Accessibility). Cloud use is a separate per-app SCREEN rule, never this switch.
+     */
+    val screenContextEnabled: Boolean = false,
+    /** User-edited deny list for screen text, one package or `prefix.*` per line; null = [dev.lattice.edge.screen.ScreenDenyList.DEFAULT]. */
+    val screenDenyList: String? = null,
     /** App-wide sampling defaults (#52); empty = each engine's own defaults. */
     val genDefaults: GenerationOptions = GenerationOptions(),
     /** Per-chat sampling overrides by session id; a set field wins over [genDefaults]. */
@@ -163,6 +170,8 @@ class SettingsRepository(private val ctx: Context) {
         val agentsMd = stringPreferencesKey("agents_md")
         val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
         val memoryInChat = booleanPreferencesKey("memory_in_chat")
+        val screenContext = booleanPreferencesKey("screen_context_enabled")
+        val screenDeny = stringPreferencesKey("screen_context_deny_list")
         val genDefaults = stringPreferencesKey("gen_options_default")
         val chatGen = stringPreferencesKey("gen_options_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
@@ -212,6 +221,8 @@ class SettingsRepository(private val ctx: Context) {
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
             memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
+            screenContextEnabled = this[K.screenContext] ?: d.screenContextEnabled,
+            screenDenyList = this[K.screenDeny],
             genDefaults = GenerationOptions.decode(this[K.genDefaults]),
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
@@ -258,6 +269,9 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
     suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
+    suspend fun setScreenContextEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.screenContext] = v }
+    /** Null puts back the built-in deny list. */
+    suspend fun setScreenDenyList(v: String?) = ctx.settingsStore.edit { if (v == null) it.remove(K.screenDeny) else it[K.screenDeny] = v }
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
