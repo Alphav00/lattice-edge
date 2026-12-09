@@ -9,6 +9,7 @@ import dev.lattice.edge.net.CfAccess
 import dev.lattice.edge.tools.ToolExecutionContext
 import dev.lattice.edge.tools.ToolRunner
 import dev.lattice.edge.tools.toOpenAiTool
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +100,8 @@ class OwuiEngine(
     @Volatile private var healthOk: Boolean = false
     /** model id -> owned_by, from the last /api/models read. */
     @Volatile private var ownedByCache: Map<String, String?> = emptyMap()
+    /** [clock] time of the last failed /api/models lookup in [isOllamaModel]; null after a success. */
+    @Volatile private var lookupFailedAt: Long? = null
 
     override suspend fun available(): Boolean {
         val cfg = configProvider() ?: return false
@@ -149,10 +152,19 @@ class OwuiEngine(
 
     /** True when Open WebUI serves [model] from Ollama; unknown counts as not Ollama (OpenAI-safe params). */
     private suspend fun isOllamaModel(model: String): Boolean {
-        if (model !in ownedByCache) {
-            // Cache "not Ollama" only when the list loaded; after a failure, look again next call.
-            val listed = runCatching { listModels() }.isSuccess
-            if (listed && model !in ownedByCache) ownedByCache = ownedByCache + (model to null)
+        val failedAt = lookupFailedAt
+        val waiting = failedAt != null && clock() - failedAt in 0 until OLLAMA_LOOKUP_RETRY_MS
+        if (model !in ownedByCache && !waiting) {
+            // Cache "not Ollama" only when the list loaded. After a failure, skip the lookup for
+            // OLLAMA_LOOKUP_RETRY_MS so a hanging /api/models does not stall every chat.
+            val result = runCatching { listModels() }
+            result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            if (result.isSuccess) {
+                lookupFailedAt = null
+                if (model !in ownedByCache) ownedByCache = ownedByCache + (model to null)
+            } else {
+                lookupFailedAt = clock()
+            }
         }
         return ownedByCache[model] == "ollama"
     }
@@ -377,6 +389,8 @@ class OwuiEngine(
         const val HEADER_CF_ID = CfAccess.HEADER_CF_ID
         const val HEADER_CF_SECRET = CfAccess.HEADER_CF_SECRET
         const val MAX_TOOL_ROUNDS = 4
+        /** How long a failed Ollama model lookup is trusted before /api/models is read again. */
+        const val OLLAMA_LOOKUP_RETRY_MS = 60_000L
         const val ACCESS_REJECTED = "Access rejected: check service token"
         private val JSON_TYPE = "application/json".toMediaType()
 
