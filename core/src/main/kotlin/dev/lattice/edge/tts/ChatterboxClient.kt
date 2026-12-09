@@ -93,7 +93,7 @@ data object ChatterboxOnline : HealthResult
 sealed interface ChatterboxFailure : SynthesisResult, VoicesResult, HealthResult {
     /** Private mode is on: nothing was sent. */
     data object BlockedPrivate : ChatterboxFailure
-    /** No valid https base URL. */
+    /** No valid https base URL, or a saved token or key that cannot be sent as a header. */
     data object NotConfigured : ChatterboxFailure
     /** No network, the host is unreachable, or Cloudflare reports the origin down (502-504, 520-530). */
     data object Offline : ChatterboxFailure
@@ -241,9 +241,20 @@ class ChatterboxClient(
     private suspend fun gate(): Gate {
         val cfg = configProvider() ?: return Gate.Fail(ChatterboxFailure.NotConfigured)
         if (cfg.privateMode) return Gate.Fail(ChatterboxFailure.BlockedPrivate)
-        if (!cfg.configured) return Gate.Fail(ChatterboxFailure.NotConfigured)
+        if (!cfg.configured || !headersSendable(cfg)) return Gate.Fail(ChatterboxFailure.NotConfigured)
         if (!network.isOnline()) return Gate.Fail(ChatterboxFailure.Offline)
         return Gate.Ok(cfg)
+    }
+
+    /**
+     * False when a header [request] would add holds a character OkHttp refuses (anything but tab
+     * and printable ASCII, e.g. a pasted zero-width space): header() would throw before [execute].
+     */
+    private fun headersSendable(cfg: ChatterboxConfig): Boolean {
+        fun ok(v: String) = v.all { it == '\t' || it in ' '..'~' }
+        val cfSent = cfg.cfClientId.isNotBlank() && cfg.cfClientSecret.isNotBlank()
+        return (!cfSent || (ok(cfg.cfClientId) && ok(cfg.cfClientSecret))) &&
+            (cfg.apiKey.isBlank() || ok(cfg.apiKey))
     }
 
     private fun request(cfg: ChatterboxConfig, path: String): Request.Builder {
