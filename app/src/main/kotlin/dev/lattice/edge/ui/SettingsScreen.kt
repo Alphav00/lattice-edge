@@ -76,6 +76,7 @@ import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.memory.MemoryKeptCopy
 import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.tts.ActiveTtsEngine
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
 import dev.lattice.edge.tts.ChatterboxStatus
@@ -85,6 +86,9 @@ import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -124,6 +128,8 @@ data class SettingsUi(
     val chatterboxStatus: ChatterboxCheck? = null,
     /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
     val chatterboxVoices: List<String>? = null,
+    /** The Android TTS engine in use and the installed ones (#127); null = not bound yet. */
+    val ttsEngine: ActiveTtsEngine? = null,
 )
 
 /** A Chatterbox Save & Initialize / Test connection check (#114) in progress or done. */
@@ -163,6 +169,8 @@ class SettingsActions(
     val onTtsAutoSpeak: (Boolean) -> Unit = {},
     val onTtsRate: (Float) -> Unit = {},
     val onTtsVoice: (String) -> Unit = {},
+    /** Android TTS engine package (#127); "" = the system default. */
+    val onTtsEngine: (String) -> Unit = {},
     val onTtsTest: () -> Unit = {},
     /** Saves the Chatterbox server settings and (when typed) its API key, then checks the server. */
     val onSaveChatterbox: (settings: ChatterboxSettings, apiKey: String) -> Unit = { _, _ -> },
@@ -222,7 +230,14 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
         nanoStatus = graph.nano.status().name
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
-    LaunchedEffect(Unit) { voices = graph.speech.system.voices() }
+    val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    // The voice list belongs to the chosen engine (#127): reload it whenever the saved engine changes.
+    LaunchedEffect(Unit) {
+        graph.settings.flow.map { it.ttsEngine }.distinctUntilChanged().collectLatest { engine ->
+            graph.speech.system.setEngine(engine)
+            voices = graph.speech.system.voices()
+        }
+    }
 
     /** Fresh health probe and voice list (#114); the cached result is dropped first. */
     suspend fun checkChatterbox() {
@@ -244,7 +259,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -305,6 +320,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             onTtsAutoSpeak = { v -> scope.launch { graph.settings.setTtsAutoSpeak(v) } },
             onTtsRate = { v -> scope.launch { graph.settings.setTtsRate(v) } },
             onTtsVoice = { v -> scope.launch { graph.settings.setTtsVoice(v) } },
+            onTtsEngine = { v -> scope.launch { graph.settings.setTtsEngine(v, ttsEngine?.defaultName.orEmpty()) } },
             // Save first is not needed: the controller follows the settings flow as soon as it changes.
             onTtsTest = { graph.speech.test() },
             onSaveChatterbox = { cb, key ->
@@ -843,6 +859,8 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         Spacer(Modifier.height(8.dp))
         Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(6.dp))
+        TtsEngineRow(ui.ttsEngine, s.ttsEngine, actions.onTtsEngine)
+        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             var open by remember { mutableStateOf(false) }
             val current = ui.voices.firstOrNull { it.name == s.ttsVoice }?.label
@@ -866,6 +884,37 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
         }
+    }
+}
+
+/**
+ * Android TTS engine picker (#127): the system default, then each installed engine. Changing it
+ * goes back to that engine's default voice and reloads the voice list.
+ */
+@Composable
+private fun TtsEngineRow(active: ActiveTtsEngine?, saved: String, onEngine: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    val defaultText = active?.defaultLabel?.takeIf { it.isNotBlank() }?.let { "System default ($it)" } ?: "System default"
+    val current = when {
+        saved.isBlank() || active?.fellBack == true -> defaultText
+        else -> active?.engines?.firstOrNull { it.name == saved }?.label ?: saved
+    }
+    Box(Modifier.fillMaxWidth()) {
+        PillButton("Engine: $current", { open = true }, Modifier.fillMaxWidth())
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text(defaultText) }, { open = false; onEngine("") })
+            active?.engines.orEmpty().forEach { e ->
+                DropdownMenuItem({ Text(e.label) }, { open = false; onEngine(e.name) })
+            }
+        }
+    }
+    if (active?.fellBack == true) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "The saved engine is not installed; using the system default.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
     }
 }
 

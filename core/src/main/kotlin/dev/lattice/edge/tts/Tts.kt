@@ -58,6 +58,8 @@ data class TtsPrefs(
     val rate: Float = 1f,
     /** Engine voice name; "" = the engine's default voice. */
     val voice: String = "",
+    /** Android TTS engine package for the on-device voice (#127); "" = the system default engine. */
+    val engine: String = "",
 ) {
     val options: SpeechOptions get() = SpeechOptions(rate, voice)
 
@@ -68,12 +70,42 @@ data class TtsPrefs(
         fun clampRate(v: Float?): Float = if (v == null || v.isNaN()) 1f else v.coerceIn(MIN_RATE, MAX_RATE)
 
         /** Decodes raw stored values (any of them missing or bad) into settings. */
-        fun decode(autoSpeak: Boolean?, provider: String?, rate: Float?, voice: String?): TtsPrefs = TtsPrefs(
+        fun decode(autoSpeak: Boolean?, provider: String?, rate: Float?, voice: String?, engine: String? = null): TtsPrefs = TtsPrefs(
             autoSpeak = autoSpeak ?: false,
             provider = TtsProvider.fromStored(provider),
             rate = clampRate(rate),
             voice = voice?.trim().orEmpty(),
+            engine = engine?.trim().orEmpty(),
         )
+    }
+}
+
+/**
+ * The Android TTS engine to bind (#127). [engine] "" = the system default; [fellBack] is true when
+ * a saved engine is no longer installed and the default is used instead.
+ */
+data class TtsEngineChoice(val engine: String, val fellBack: Boolean) {
+    companion object {
+        /** The saved engine when it is installed, else the system default. Never throws. */
+        fun resolve(saved: String?, installed: Collection<String>): TtsEngineChoice {
+            val pkg = saved?.trim().orEmpty()
+            return when {
+                pkg.isEmpty() -> TtsEngineChoice("", fellBack = false)
+                pkg in installed -> TtsEngineChoice(pkg, fellBack = false)
+                else -> TtsEngineChoice("", fellBack = true)
+            }
+        }
+
+        /**
+         * True when [a] and [b] name the same engine, "" (or blank) standing for [systemDefault].
+         * With [systemDefault] unknown (blank), "" only matches "".
+         */
+        fun sameEngine(a: String?, b: String?, systemDefault: String = ""): Boolean {
+            val def = systemDefault.trim()
+            val x = a?.trim().orEmpty().ifEmpty { def }
+            val y = b?.trim().orEmpty().ifEmpty { def }
+            return x == y
+        }
     }
 }
 

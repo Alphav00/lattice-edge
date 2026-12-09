@@ -162,6 +162,12 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     var voiceHealth by remember { mutableStateOf<ChatterboxStatus?>(null) }
     // How Chatterbox did on the last chunk it was tried for (first audio, or why it fell back).
     val lastVoiceReply by graph.speech.lastRemote.collectAsStateWithLifecycle()
+    // The Android TTS engine of the on-device voice (#127); binding it once fills this in. Status
+    // binds it only while the on-device voice is the chosen provider, so opening Status does not
+    // start a TTS service otherwise; until something binds it the readout says "Not started".
+    val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    val systemVoiceChosen = settings?.ttsProvider == TtsProvider.SYSTEM
+    LaunchedEffect(refresh, systemVoiceChosen) { if (systemVoiceChosen) graph.speech.system.engines() }
     val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
     // The network and saved secrets the last probe ran with; a change makes the cached result stale.
     val probedWith = remember { arrayOfNulls<Any>(2) }
@@ -228,6 +234,9 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 chosen = chatterboxChosen,
                 health = voiceHealth,
                 lastReply = lastVoiceReply,
+                onDeviceEngine = ttsEngine?.let { e ->
+                    if (e.fellBack) "${e.label} (saved engine not installed, using default)" else e.label
+                },
                 onConfigure = onOpenSettings,
             )
         },
@@ -290,6 +299,8 @@ data class VoiceBackendUi(
      */
     val lastReply: RemoteSpeechOutcome? = null,
     val onConfigure: () -> Unit = {},
+    /** The on-device voice's Android TTS engine (#127), with a note when it fell back; null = not bound yet. */
+    val onDeviceEngine: String? = null,
 )
 
 @Composable
@@ -355,6 +366,7 @@ private fun VoiceBackendPanel(ui: VoiceBackendUi) {
         if (last != null) {
             Text(last.summary(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
         }
+        Readout("On-device engine", ui.onDeviceEngine ?: "Not started")
         Spacer(Modifier.height(10.dp))
         PillButton("Configure in Settings", ui.onConfigure)
     }
