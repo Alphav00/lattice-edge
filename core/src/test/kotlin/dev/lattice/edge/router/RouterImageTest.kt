@@ -185,7 +185,7 @@ class RouterImageTest {
         val (router, _) = rig()
         val d = router.decide(RouteRequest(withImage, fallback = FallbackPolicy(enabled = false, pin = EngineId.GGUF)))
         assertEquals(listOf(EngineId.GEMMA), d.order)
-        assertTrue(d.reason.contains("pin GGUF ignored: image needs Gemma"))
+        assertTrue(d.reason.contains("pin GGUF Local ignored: image needs Gemma"))
     }
 
     @Test fun private_with_an_image_stays_on_gemma() = runTest {
