@@ -176,6 +176,22 @@ class MemoryWikiTest {
         assertEquals("Reply: ${MemoryContext.REDACTED}", b.redact("Reply: $secret"))
     }
 
+    @Test fun cloud_block_masks_a_local_only_value_quoted_by_an_in_chat_page() {
+        val secret = "12 Elm Street"
+        val b = MemoryContext.blocks(
+            listOf(
+                fact("home_address", secret, tags = listOf("local-only")),
+                page("visits", "Visits", "Guests come to $secret on Sundays."),
+            ),
+            now,
+        )
+        assertTrue(secret in b.localOnlyValues)
+        assertFalse(b.cloud.text.contains(secret, ignoreCase = true))
+        assertTrue("- Visits: Guests come to ${MemoryContext.REDACTED} on Sundays." in b.cloud.text)
+        assertEquals(1, b.cloud.wikiUsed)
+        assertTrue("- Visits: Guests come to $secret on Sundays." in b.local.text)
+    }
+
     @Test fun long_local_only_page_is_masked_whole_and_as_shown() {
         val body = "private notes about the house ".repeat(20).trim()
         val b = MemoryContext.blocks(listOf(page("home", "Home", body, tags = listOf(MemoryWiki.TAG_IN_CHAT, "local-only"))), now)

@@ -9,6 +9,11 @@ object PromptBuilder {
     const val POLISH_LENGTH = "Keep about the same length."
     /** Only where the reply replaces the user's text and nothing asks for analysis. */
     const val REWRITE_ONLY = "Return only the rewritten text. Do not wrap it in quotes. No commentary, no leading blank lines."
+    const val STRUCTURED_JSON_INSTRUCTION =
+        "Return ONLY a single valid JSON object matching schema_version \"$TONE_ADJUSTMENT_SCHEMA_VERSION\". " +
+            "Output raw JSON only: no markdown fences, no prose preamble, and no trailing commentary. " +
+            "Required keys: \"tone\", \"target_register\" (\"casual\"|\"neutral\"|\"formal\"|\"warm\"|\"direct\"), " +
+            "\"rewritten_text\", \"schema_version\" (\"$TONE_ADJUSTMENT_SCHEMA_VERSION\"), and \"constraints\" (string array)."
     const val PLACEHOLDER = "{{text}}"
 
     /** TABLE and YAML_SPEC are mutually exclusive: selecting one replaces the other. */
@@ -27,6 +32,7 @@ object PromptBuilder {
         val length: Length = Length.SAME,
         val translateTo: String? = null,
         val savedBody: String? = null,
+        val structuredJson: Boolean = false,
     )
 
     /** System prompt only (no field text). */
@@ -41,13 +47,17 @@ object PromptBuilder {
         spec.translateTo?.let { parts += "Translate the text into $it." }
         spec.tone.fragment?.let { parts += it }
         spec.length.fragment?.let { parts += it }
-        if (replacesText(spec)) parts += REWRITE_ONLY
+        if (spec.structuredJson) {
+            parts += STRUCTURED_JSON_INSTRUCTION
+        } else if (replacesText(spec)) {
+            parts += REWRITE_ONLY
+        }
         return parts.joinToString("\n")
     }
 
-    /** True when the reply replaces the text and no analysis macro, custom macro or saved body is involved. */
+    /** True when the reply replaces the text and no analysis macro, custom macro, saved body or JSON schema is involved. */
     fun replacesText(spec: Spec): Boolean =
-        spec.savedBody == null && spec.macros.isEmpty() && spec.custom.isEmpty() &&
+        !spec.structuredJson && spec.savedBody == null && spec.macros.isEmpty() && spec.custom.isEmpty() &&
             (spec.refine == RefineAction.TIGHTEN || spec.refine == RefineAction.POLISH ||
                 spec.tone != Tone.NEUTRAL || spec.length != Length.SAME || spec.translateTo != null)
 

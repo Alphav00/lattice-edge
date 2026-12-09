@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -111,7 +112,7 @@ import kotlinx.coroutines.flow.map
  */
 
 /** Where a hub node leads. */
-enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD }
+enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, KIT }
 
 /** One orbiting node: title, a short value, and the route shape / state mark for it (null = no shape). */
 data class HubNode(
@@ -332,6 +333,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenHeader("Hub", "Everything in one place. Tap a node to open it.") {
             val word = hubRouteWord(ui.routeMode, ui.privateMode)
+            HubKitChip(onClick = { onOpen(HubTarget.KIT) })
             Row(
                 Modifier
                     .clip(MaterialTheme.shapes.small)
@@ -767,5 +769,22 @@ private val GLOBE_POINTS: FloatArray = FloatArray((GLOBE_RINGS + 1) * GLOBE_SEG 
             out[n++] = sin(lat).toFloat()
             out[n++] = (cos(lat) * sin(lon)).toFloat()
         }
+    }
+}
+
+/** A chip in the Hub header that opens the Hub UI kit: the tabs, the accordion and the expandable section. */
+@Composable
+private fun HubKitChip(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .heightIn(min = InstrumentSpacing.minTouchTarget)
+            .clip(MaterialTheme.shapes.small)
+            .then(if (isAero()) Modifier.aeroChrome(AeroChipShape) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Kit", style = CodeStyle, color = cs.onSurface, maxLines = 1)
     }
 }
