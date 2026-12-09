@@ -57,7 +57,7 @@ Steps are checked from top to bottom. "Local chain" means the on-device engines 
 | 4 | Auto, offline | local chain | `offline` |
 | 5 | Auto, cloud model picked or ~tokens > 3000 | OWUI > local chain (if healthy), else local | `cloud model picked` / `long context` |
 | 6 | Auto, otherwise | local chain > OWUI | `short plain chat` / `tools needed: Gemma` |
-| 7 | Nothing local ready, online, OWUI healthy, not private | OWUI | `no on-device engine ready` |
+| 7 | Nothing local ready, online, OWUI healthy, not private; never in Mode Local or with a local model picked | OWUI | `no on-device engine ready` |
 
 Local chain order:
 
