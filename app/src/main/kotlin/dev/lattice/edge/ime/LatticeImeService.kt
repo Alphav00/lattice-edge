@@ -146,7 +146,7 @@ class LatticeImeService : InputMethodService() {
         override fun runSaved(p: SavedPromptEntity) { touchIdle(); controller.runSaved(p) }
         override fun newCustomPrompt(title: String, body: String) {
             val now = System.currentTimeMillis()
-            scope.launch { db.upsertPrompt(SavedPromptEntity(UUID.randomUUID().toString(), title.take(80), body.take(8000), "custom", null, false, false, 0, 0, now, now, 0, sha256(body))) }
+            scope.launch { db.upsertPrompt(SavedPromptEntity(id = UUID.randomUUID().toString(), title = title.take(80), body = body.take(8000), tags = "custom", createdAt = now, updatedAt = now, sourceHash = sha256(body))) }
         }
         override fun editPrompt(p: SavedPromptEntity) {
             requestHideSelf(0)

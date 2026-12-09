@@ -132,6 +132,8 @@ fun PromptLibraryScreen(
                                     title = p.title,
                                     body = p.body,
                                     tags = p.tags.joinToString(","),
+                                    // Imported files stay default-deny (ImportValidator); the Edit dialog can open them.
+                                    allowCloud = p.allowCloud,
                                     pinned = p.pinned,
                                     createdAt = now,
                                     updatedAt = now,

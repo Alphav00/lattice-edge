@@ -111,7 +111,8 @@ internal class SavedPromptCloudUpgrade(private val ctx: Context) : RoomDatabase.
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getBoolean(DONE, false)) return
         db.execSQL("UPDATE saved_prompts SET allowCloud = 1")
-        prefs.edit().putBoolean(DONE, true).apply()
+        // commit(), not apply(): a lost write would rerun the flip and undo a later "Keep on phone" choice.
+        prefs.edit().putBoolean(DONE, true).commit()
     }
 
     companion object {
