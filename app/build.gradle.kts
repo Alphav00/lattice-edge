@@ -181,6 +181,7 @@ ksp { arg(RoomSchemaArgProvider(File(projectDir, "schemas"))) }
 // So a normal test run skips them, and CI runs them on their own with -ProomMigrationTests.
 val roomMigrationTestsOnly = providers.gradleProperty("roomMigrationTests").isPresent
 tasks.withType<Test>().configureEach {
+    testLogging { showStandardStreams = true }
     filter {
         if (roomMigrationTestsOnly) {
             includeTestsMatching("dev.lattice.edge.data.schema.*")
