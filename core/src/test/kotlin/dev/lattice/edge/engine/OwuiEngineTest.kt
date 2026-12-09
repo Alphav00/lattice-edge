@@ -219,17 +219,50 @@ class OwuiEngineTest {
         assertFalse(body.contains("set_timer"))
     }
 
-    @Test fun memory_block_joins_one_system_message_after_the_identity() = runTest {
+    @Test fun memory_block_goes_alone_in_one_system_message_without_the_identity_line() = runTest {
         noTools()
         server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
         val history = listOf(ChatMsg(Role.SYSTEM, "MEM-BLOCK", memory = true), ChatMsg(Role.USER, "what's my name?"))
         engine().stream(history, emptyList()).toList()
         server.takeRequest()
         val body = server.takeRequest().body!!.utf8()
-        assertTrue(body, body.contains("\"role\":\"system\""))
         assertEquals(body, 1, Regex("\"role\":\"system\"").findAll(body).count())
-        assertTrue(body, body.contains("MEM-BLOCK"))
-        assertTrue(body, body.contains("Lattice Edge") && body.indexOf("Lattice Edge") < body.indexOf("MEM-BLOCK"))
+        assertTrue(body, body.contains("\"role\":\"system\",\"content\":\"MEM-BLOCK\""))
+        assertFalse(body, body.contains("Lattice Edge"))
+    }
+
+    @Test fun memory_block_follows_chis_prompt_in_one_system_message() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        val history = listOf(
+            ChatMsg(Role.SYSTEM, "CHI-PROMPT"),
+            ChatMsg(Role.SYSTEM, "MEM-BLOCK", memory = true),
+            ChatMsg(Role.USER, "hi"),
+        )
+        engine().stream(history, emptyList()).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertEquals(body, 1, Regex("\"role\":\"system\"").findAll(body).count())
+        assertTrue(body, body.contains("CHI-PROMPT\\n\\nMEM-BLOCK"))
+        assertFalse(body, body.contains("Lattice Edge"))
+    }
+
+    @Test fun without_memory_the_history_goes_as_is_with_no_identity_line() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertFalse(body, body.contains("\"role\":\"system\""))
+        assertFalse(body, body.contains("Lattice Edge"))
+
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.SYSTEM, "P"), ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        val body2 = server.takeRequest().body!!.utf8()
+        assertEquals(body2, 1, Regex("\"role\":\"system\"").findAll(body2).count())
+        assertTrue(body2, body2.contains("\"role\":\"system\",\"content\":\"P\""))
     }
 
     private fun enqueueServerTurn(chatId: String, newChat: Boolean, reply: String, asstIdHolder: () -> String) {

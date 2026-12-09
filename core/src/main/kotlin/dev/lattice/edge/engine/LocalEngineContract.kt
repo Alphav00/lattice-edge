@@ -4,7 +4,10 @@ import dev.lattice.edge.model.ChatEvent
 
 /** Prompt policy for Gemini Nano; the defaults are the values NanoEngine used to hard-code. */
 data class NanoPolicy(
-    /** System text used when the history carries no SYSTEM message (see [LocalPrompt.system]). */
+    /**
+     * System text used when the history carries no SYSTEM message (see [LocalPrompt.system]): the
+     * identity line from Settings in the app; blank means none.
+     */
     val defaultSystem: String = DEFAULT_SYSTEM,
     /** Nano has a small context: the prompt keeps the newest turns that fit in about this many chars. */
     val maxPromptChars: Int = MAX_PROMPT_CHARS,
@@ -14,7 +17,7 @@ data class NanoPolicy(
     }
 
     companion object {
-        const val DEFAULT_SYSTEM = "You are Lattice Edge, Chi's concise personal assistant."
+        const val DEFAULT_SYSTEM = LocalPrompt.DEFAULT_IDENTITY
         const val MAX_PROMPT_CHARS = 4_000
     }
 }
