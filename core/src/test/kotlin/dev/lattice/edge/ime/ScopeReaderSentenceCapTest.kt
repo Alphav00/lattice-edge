@@ -16,8 +16,8 @@ class ScopeReaderSentenceCapTest {
         val plain = ScopeReader.resolve(sel, "", "", 2000, 0, sel.length, ed)
         assertEquals(ScopeReader.Result.Refused(ScopeReader.SELECTION_TOO_LONG), plain)
         val sentence = ScopeReader.resolve(sel, "", "", 2000, 0, sel.length, ed, sentenceOnly = true)
-        assertTrue("sentence scope took ${(sentence as? ScopeReader.Result.Ok)?.range?.text?.length} chars past the ${ScopeReader.WHOLE_MAX} cap",
-            sentence is ScopeReader.Result.Refused)
+        assertEquals("sentence scope took ${(sentence as? ScopeReader.Result.Ok)?.range?.text?.length} chars past the ${ScopeReader.WHOLE_MAX} cap",
+            ScopeReader.Result.Refused(ScopeReader.SELECTION_TOO_LONG), sentence)
     }
 
     @Test fun sentence_scope_keeps_short_and_at_cap_sentences() {
