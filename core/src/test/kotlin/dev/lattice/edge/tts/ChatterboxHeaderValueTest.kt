@@ -70,6 +70,26 @@ class ChatterboxHeaderValueTest {
         assertEquals("Bearer $apiKey", req.headers["Authorization"])
     }
 
+    @Test fun a_tab_inside_a_value_is_allowed_and_the_headers_are_sent() = runTest {
+        server.enqueue(MockResponse.Builder().code(200).body("ok").build())
+        assertEquals(ChatterboxOnline, client(cfSecret = "test\tsecret", apiKey = "test\tkey").health())
+        val req = server.takeRequest()
+        assertEquals("test\tsecret", req.headers[CfAccess.HEADER_CF_SECRET])
+        assertEquals("Bearer test\tkey", req.headers["Authorization"])
+    }
+
+    @Test fun a_del_character_in_a_value_is_not_configured() = runTest {
+        val r = runCatching { client(apiKey = "$apiKey\u007F").health() }
+        assertEquals(Result.success(ChatterboxFailure.NotConfigured as HealthResult), r)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun a_non_ascii_api_key_with_blank_access_values_is_not_configured() = runTest {
+        val r = runCatching { client(cfId = "", cfSecret = "", apiKey = "$apiKey\u200B").health() }
+        assertEquals(Result.success(ChatterboxFailure.NotConfigured as HealthResult), r)
+        assertEquals(0, server.requestCount)
+    }
+
     @Test fun a_non_ascii_access_id_is_ignored_when_the_secret_is_blank_because_neither_is_sent() = runTest {
         server.enqueue(MockResponse.Builder().code(200).body("ok").build())
         assertEquals(ChatterboxOnline, client(cfId = "$cfId​", cfSecret = "").health())
