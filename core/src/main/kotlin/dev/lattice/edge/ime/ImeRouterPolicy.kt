@@ -71,7 +71,8 @@ object ImeRouterPolicy {
 
     /** True when some cloud permission is open for [pkg]: the flag, or any enabled rule for it (or `*`). Used to decide whether to contact the server for a model list. Always false when [privateMode] is on. */
     fun cloudOpenFor(rules: List<CloudRule>, pkg: String, allowEverywhere: Boolean, privateMode: Boolean = false): Boolean =
-        !privateMode && (allowEverywhere || rules.any { it.enabled && (it.hostPackage == pkg || it.hostPackage == "*") })
+        // A SCREEN rule (Val's screen text, #123) opens nothing for the keyboard, so it does not count here.
+        !privateMode && (allowEverywhere || rules.any { it.enabled && it.action != SCREEN_RULE_ACTION && (it.hostPackage == pkg || it.hostPackage == "*") })
 
     /**
      * Cloud not allowed: private, on-device only, whatever [engine] is.

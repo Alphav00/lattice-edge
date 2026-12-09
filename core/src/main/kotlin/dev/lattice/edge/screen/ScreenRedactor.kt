@@ -45,8 +45,14 @@ object ScreenRedactor {
     /** A node that is only 4 to 8 digits, with at most one space or dash inside: a code shown alone. */
     private val CODE_ONLY = Regex("\\d{2,4}[ -]?\\d{2,4}")
     private val EMAIL = Regex("(?<![\\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}(?![\\w])")
-    /** A run of digits with phone separators; kept only when it holds 7 to 15 digits and is not date-shaped. */
-    private val PHONE = Regex("(?<![\\w.])\\+?\\(?\\d[\\d ().-]{5,}\\d(?![\\w:])")
+    /** An address the per-line cut ([NODE_MAX_CHARS], `…`) ended in the middle of. */
+    private val EMAIL_CUT = Regex("(?<![\\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*…")
+    /**
+     * A run of digits with phone separators (ASCII and no-break space, hyphen and dash variants). A run of
+     * 7 or more digits is masked unless it is one date; neighbouring numbers merged into one run are masked
+     * together. Not followed by a word character or `:digit` (a clock time), so "2026-12-09 20:40" stays.
+     */
+    private val PHONE = Regex("(?<![\\w])\\+?\\(?\\d[\\d ().\\u00A0\\u2010\\u2011\\u2012\\u2013-]{5,}\\d(?![\\w]|:\\d)")
     private val DATE = Regex("\\d{1,4}([./-])\\d{1,2}\\1\\d{1,4}")
 
     fun redact(
@@ -100,12 +106,13 @@ object ScreenRedactor {
     /**
      * The extra masking for the copy that may go to Open WebUI (#123 cloud slice): email addresses and phone
      * numbers, which screen text often holds for other people. The on-device copy keeps them. Pure.
+     * It errs towards masking: long order numbers, ZIP+4 codes and year ranges can become `[phone]` too.
      */
     fun maskForCloud(text: String): String {
-        val t = EMAIL.replace(text, MASK_EMAIL)
+        val t = EMAIL_CUT.replace(EMAIL.replace(text, MASK_EMAIL), "$MASK_EMAIL…")
         return PHONE.replace(t) { m ->
             val digits = m.value.count { it.isDigit() }
-            if (digits in 7..15 && !DATE.matches(m.value.trimStart('(', '+'))) MASK_PHONE else m.value
+            if (digits >= 7 && !DATE.matches(m.value.trimStart('(', '+'))) MASK_PHONE else m.value
         }
     }
 

@@ -39,6 +39,13 @@ class ScreenCloudTest {
         assertFalse(ImeRouterPolicy.cloudAllowed(listOf(rule), "com.other", ImeAction.Screen))
     }
 
+    @Test fun a_screen_rule_does_not_open_the_keyboard_cloud() {
+        val rules = listOf(CloudRule("com.a", SCREEN_RULE_ACTION, true))
+        assertFalse(ImeRouterPolicy.cloudOpenFor(rules, "com.a", allowEverywhere = false))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.a", ImeAction.MacroRun))
+        assertTrue(ImeRouterPolicy.cloudOpenFor(rules + CloudRule("com.a", "POLISH", true), "com.a", allowEverywhere = false))
+    }
+
     @Test fun switch_is_not_offered_where_the_screen_is_never_read_or_private_mode_is_on() {
         val deny = ScreenDenyList.DEFAULT
         assertTrue(ScreenCloud.offerable(ScreenHost("com.android.chrome", "Chrome"), emptySet(), own, deny, false))
@@ -62,10 +69,20 @@ class ScreenCloudTest {
         assertEquals("Tel: [phone]", ScreenRedactor.maskForCloud("Tel: 020 7946 0958"))
     }
 
+    @Test fun cloud_mask_covers_neighbouring_numbers_odd_separators_and_cut_addresses() {
+        assertEquals("[phone]", ScreenRedactor.maskForCloud("555-123-4567 555-987-6543"))
+        assertEquals("[phone]", ScreenRedactor.maskForCloud("+44 20 7946 0958 2026-12-09"))
+        assertEquals("[phone]: mobile", ScreenRedactor.maskForCloud("555-123-4567: mobile"))
+        assertEquals("Tel.[phone]", ScreenRedactor.maskForCloud("Tel.555-123-4567"))
+        assertEquals("[phone]", ScreenRedactor.maskForCloud("555\u00A0123\u00A04567"))
+        assertEquals("[phone]", ScreenRedactor.maskForCloud("555\u2011123\u20114567"))
+        assertEquals("From [email]…", ScreenRedactor.maskForCloud("From ana.longname@examp…"))
+    }
+
     @Test fun cloud_mask_keeps_dates_times_prices_and_short_numbers() {
         listOf(
             "Due 2026-12-09 20:40", "On 12/09/2026", "On 09.12.2026", "Total $1,234.56", "Room 1204",
-            "Version 1.2.3", "Order #12345", "Score 3-1", "10:30 am",
+            "Version 1.2.3", "Order #12345", "Score 3-1", "10:30 am", "Meet 2026-12-09 at 10:30",
         ).forEach { assertEquals(it, ScreenRedactor.maskForCloud(it)) }
     }
 

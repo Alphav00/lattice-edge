@@ -90,8 +90,9 @@ class ScreenContextSession(private val ctx: Context, private val scope: Coroutin
             dao.neverAi().toSet() to dao.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) }
         }
         if (!ScreenCloud.offerable(host, neverAi, ctx.packageName, deny, s.privateMode)) return null
-        val name = host.appLabel?.takeIf { it.isNotBlank() } ?: host.hostPackage
-        return ScreenCloudRow(host.hostPackage, name, ScreenCloud.isAllowed(rules, host.hostPackage))
+        val pkg = host.hostPackage.trim()
+        val name = host.appLabel?.takeIf { it.isNotBlank() } ?: pkg
+        return ScreenCloudRow(pkg, name, ScreenCloud.isAllowed(rules, pkg))
     }
 
     /** Stores the per-app SCREEN rule for [pkg]: the same row the keyboard's per-app switches write. */
