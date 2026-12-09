@@ -2,11 +2,11 @@ package dev.lattice.edge.ui
 
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,8 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +58,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
@@ -77,23 +81,27 @@ import dev.lattice.edge.ui.theme.AeroChipShape
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.InstrumentMood
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.aeroChrome
 import dev.lattice.edge.ui.theme.aeroPressScale
 import dev.lattice.edge.ui.theme.color
 import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.moodFor
+import dev.lattice.edge.ui.theme.moodRing
 import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.ui.theme.rememberSpin
-import kotlinx.coroutines.flow.map
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.map
 
 /*
  * Hub: the central screen from the "Y2K Scene Hub" mock-up (Chi, 2026-12-09). Six nodes orbit a core; each
@@ -151,6 +159,8 @@ data class HubUi(
     val ttsEngine: String? = null,
     val memoryInChat: Boolean = true,
     val companionName: String = "",
+    /** Timings and live state for the Telemetry panel, read from the debug log. */
+    val telemetry: HubTelemetry = HubTelemetry(),
 )
 
 /** Whole-message cap for refine runs and the on-device context budget (decision #94): the scope reader's whole-message cap. */
@@ -260,6 +270,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    val streamingReply by graph.chat.streaming.collectAsStateWithLifecycle()
     val sessions by remember { graph.db.sessionDao().observeSummaries().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val prompts by remember { graph.imeDb.dao().searchPrompts("").map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val memories by remember { graph.memoryStore.observeActive().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
@@ -307,6 +318,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
+            telemetry = hubTelemetry(decision, debugEvents, streaming = streamingReply != null),
         ),
         onOpen = onOpen,
     )
@@ -343,6 +355,13 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                     routeWord = hubRouteWord(ui.routeMode, ui.privateMode),
                     route = hubRouteShape(ui.routeMode, ui.privateMode),
                     model = ui.litertlmFile?.removeSuffix(".litertlm") ?: "No model file",
+                    mood = moodFor(engine, streaming = ui.telemetry.streaming, fellBack = ui.fellBack, failed = ui.failed),
+                    lastTurn = when {
+                        ui.decision == null -> ""
+                        ui.failed -> "Last reply failed"
+                        ui.fellBack -> "Last reply fell back"
+                        else -> ""
+                    },
                 )
             },
             onOpen = onOpen,
@@ -350,9 +369,11 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
         )
 
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Panel {
-                PanelTitle("Signals", "from Router and Status")
-                Spacer(Modifier.height(InstrumentSpacing.sm))
+            Panel(title = "Telemetry", meta = if (ui.telemetry.streaming) "live" else "signals") {
+                TelemetryBody(ui, timeOf)
+            }
+
+            Panel(title = "Signals", meta = "from Router and Status") {
                 val d = ui.decision
                 SignalReadout(
                     "Last route",
@@ -402,9 +423,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                 )
             }
 
-            Panel {
-                PanelTitle("Runtime", "from Settings")
-                Spacer(Modifier.height(InstrumentSpacing.sm))
+            Panel(title = "Runtime", meta = "from Settings") {
                 Readout(
                     "Engine",
                     when (ui.routeMode) {
@@ -431,15 +450,6 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
 private fun rememberTimeFormat(): (Long) -> String {
     val f = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     return { at -> f.format(Date(at)) }
-}
-
-@Composable
-private fun PanelTitle(title: String, meta: String) {
-    val cs = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = if (isAero()) AeroPalette.aqua else cs.onSurface, modifier = Modifier.weight(1f))
-        Text(meta, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 }
 
 /** A Readout with the route shape and state mark before the value. */
@@ -585,8 +595,16 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
         else -> when (node.route) {
             SignalRoute.LOCAL -> SignalKind.LOCAL.color()
             SignalRoute.REMOTE -> SignalKind.REMOTE.color()
+            // Aero: counts take the mock-up's violet ("reserved" tiles); elsewhere they stay neutral.
+            null -> if (aero) AeroPalette.violet else cs.onSurfaceVariant
             else -> cs.onSurfaceVariant
         }
+    }
+    // Aero tiles carry their hue in the edge too (the mock-up's accent / positive / reserved borders).
+    val edge = when {
+        node.signal == SignalKind.FAULT || node.signal == SignalKind.CAUTION -> valueInk.copy(alpha = 0.55f)
+        node.route == SignalRoute.IDLE -> AeroPalette.borderMetal
+        else -> valueInk.copy(alpha = 0.45f)
     }
     Column(
         modifier
@@ -594,7 +612,7 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
             .then(if (aero) Modifier.aeroPressScale(interaction) else Modifier)
             .pressFeedback(interaction)
             .then(
-                if (aero) Modifier.aeroChrome(shape) else Modifier.clip(shape).background(cs.surfaceContainerHigh).border(1.dp, cs.outlineVariant, shape),
+                if (aero) Modifier.aeroChrome(shape, border = edge) else Modifier.clip(shape).background(cs.surfaceContainerHigh).border(1.dp, cs.outlineVariant, shape),
             )
             .clickable(interaction, null, role = Role.Button, onClickLabel = "Open ${node.title}") { onOpen(node.target) }
             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -614,15 +632,23 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
     }
 }
 
-/** The dark-glass sphere at the centre: name, default route with its shape, and the model file. */
+/**
+ * The dark-glass sphere at the centre: a turning wireframe globe, the name, and the default route with its
+ * shape. The mood ring round its rim sweeps the colours of the last turn's state (calm, on-device flow, cloud
+ * link, caution after a fall-back, fault after a failure; see [moodFor]); it stands still under reduced motion.
+ * The ring is ambient colour: the Chat node carries the state's mark, and the core's spoken text names it.
+ * The model file is spoken, and shown in the Runtime panel. Above 115% font scale the globe steps aside so the
+ * words keep the room inside the circle.
+ */
 @Composable
-private fun HubCore(diameter: Dp, name: String, routeWord: String, route: SignalRoute, model: String) {
+private fun HubCore(diameter: Dp, name: String, routeWord: String, route: SignalRoute, model: String, mood: InstrumentMood, lastTurn: String) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
     Column(
         Modifier
             // Never under the stage's share, and it grows with the text at large font scales (a circle that fits).
             .sizeIn(minWidth = diameter, minHeight = diameter)
+            .moodRing(mood, CircleShape, active = true, strokeWidth = 2.5.dp)
             .clip(CircleShape)
             .drawWithCache {
                 val fill = if (aero) {
@@ -633,20 +659,29 @@ private fun HubCore(diameter: Dp, name: String, routeWord: String, route: Signal
                 } else {
                     Brush.linearGradient(listOf(cs.surfaceContainerHigh, cs.surfaceContainer))
                 }
-                val ring = if (aero) AeroPalette.aqua.copy(alpha = 0.5f) else cs.outline
-                val stroke = Stroke(1.5.dp.toPx())
+                val glass = Brush.radialGradient(
+                    0f to Color.White.copy(alpha = if (aero) 0.14f else 0.06f), 1f to Color.Transparent,
+                    center = Offset(size.width * 0.36f, size.height * 0.22f), radius = size.width * 0.32f,
+                )
                 onDrawBehind {
                     drawCircle(fill)
-                    if (aero) drawCircle(Color.White.copy(alpha = 0.15f), radius = size.minDimension / 2f - 3.dp.toPx(), style = Stroke(2.dp.toPx()))
-                    drawCircle(ring, radius = size.minDimension / 2f - stroke.width / 2f, style = stroke)
+                    drawCircle(glass)
+                    if (aero) drawCircle(Color.White.copy(alpha = 0.15f), radius = size.minDimension / 2f - 4.dp.toPx(), style = Stroke(2.dp.toPx()))
                 }
             }
             .padding(10.dp)
-            .clearAndSetSemantics { contentDescription = "$name. $routeWord. Model $model" },
+            .clearAndSetSemantics { contentDescription = listOf(name, routeWord, "Model $model", lastTurn).filter { it.isNotBlank() }.joinToString(". ") },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 2, textAlign = TextAlign.Center)
+        if (LocalDensity.current.fontScale <= 1.15f) {
+            WireGlobe(Modifier.size(diameter * 0.36f))
+            Spacer(Modifier.height(2.dp))
+        }
+        Text(
+            name.uppercase(), style = CodeStyle.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+            color = cs.onSurface, maxLines = 2, textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Led(signal = null, route = route, size = 8.dp)
@@ -657,7 +692,80 @@ private fun HubCore(diameter: Dp, name: String, routeWord: String, route: Signal
                 maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(2.dp))
-        Text(model, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * The mock-up's core canvas: a wireframe globe (5 latitude rings of 8 points, joined along rings and
+ * meridians) turning about its vertical axis with a little perspective, stroked aqua to violet. The points are
+ * worked out once; each frame only projects them, in this box's own layer. Still (turned a little) under
+ * reduced motion.
+ */
+@Composable
+private fun WireGlobe(modifier: Modifier) {
+    val aero = isAero()
+    val cs = MaterialTheme.colorScheme
+    val spin = rememberSpin(enabled = true, periodMs = 4_800, label = "globe")
+    val from = if (aero) AeroPalette.aqua else cs.primary
+    val to = if (aero) AeroPalette.violet else cs.tertiary
+    Box(
+        modifier
+            .graphicsLayer()
+            .drawWithCache {
+                val stroke = Stroke(1.1.dp.toPx())
+                val brush = Brush.linearGradient(listOf(from, to), start = Offset.Zero, end = Offset(size.width, size.height))
+                val px = FloatArray(GLOBE_POINTS.size / 3)
+                val py = FloatArray(GLOBE_POINTS.size / 3)
+                val path = Path()
+                val r = size.minDimension * 0.38f
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                onDrawBehind {
+                    val angle = Math.toRadians((spin?.value ?: 20f).toDouble())
+                    val ca = cos(angle).toFloat()
+                    val sa = sin(angle).toFloat()
+                    for (i in px.indices) {
+                        val x = GLOBE_POINTS[i * 3]
+                        val y = GLOBE_POINTS[i * 3 + 1]
+                        val z = GLOBE_POINTS[i * 3 + 2]
+                        val rx = x * ca - z * sa
+                        val rz = x * sa + z * ca
+                        val k = 1.55f / (2.35f - rz)
+                        px[i] = cx + rx * r * k
+                        py[i] = cy + y * r * k
+                    }
+                    path.reset()
+                    for (ring in 0..GLOBE_RINGS) {
+                        val base = ring * GLOBE_SEG
+                        for (j in 0 until GLOBE_SEG) {
+                            val a = base + j
+                            val b = base + (j + 1) % GLOBE_SEG
+                            path.moveTo(px[a], py[a]); path.lineTo(px[b], py[b])
+                            if (ring < GLOBE_RINGS) {
+                                val c = (ring + 1) * GLOBE_SEG + j
+                                path.moveTo(px[a], py[a]); path.lineTo(px[c], py[c])
+                            }
+                        }
+                    }
+                    drawPath(path, brush, style = stroke)
+                }
+            },
+    )
+}
+
+private const val GLOBE_RINGS = 4
+private const val GLOBE_SEG = 8
+
+/** Unit-sphere points, ring by ring from the south pole, as x, y, z triples (an array: no iterator per frame). */
+private val GLOBE_POINTS: FloatArray = FloatArray((GLOBE_RINGS + 1) * GLOBE_SEG * 3).also { out ->
+    var n = 0
+    for (i in 0..GLOBE_RINGS) {
+        val lat = PI * i / GLOBE_RINGS - PI / 2
+        for (j in 0 until GLOBE_SEG) {
+            val lon = 2 * PI * j / GLOBE_SEG
+            out[n++] = (cos(lat) * cos(lon)).toFloat()
+            out[n++] = sin(lat).toFloat()
+            out[n++] = (cos(lat) * sin(lon)).toFloat()
+        }
     }
 }

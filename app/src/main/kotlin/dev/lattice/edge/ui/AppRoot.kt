@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import dev.lattice.edge.ui.components.rememberReducedMotion
 import dev.lattice.edge.ui.memory.MemoryStoreScreen
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
+import dev.lattice.edge.ui.theme.LocalAeroDrift
 import dev.lattice.edge.ui.theme.PrismaticGlimmer
 import dev.lattice.edge.ui.theme.SpringBounce
 import dev.lattice.edge.ui.theme.aeroChrome
@@ -180,16 +182,19 @@ fun AppRoot(
 fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
     val aero = isAero()
     val drift = rememberSpin(enabled = aero, periodMs = 14_000, label = "glimmer")
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Box(Modifier.fillMaxSize().then(if (aero) Modifier.aeroScene() else Modifier)) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Box(Modifier.weight(1f)) { content() }
-                Box {
-                    Dock(tab, onTab)
-                    PrismaticGlimmer(top = false, drift = drift)
+    // One shimmer clock for the frame: the glimmers drift and every Aero panel's holographic sheen runs on it.
+    CompositionLocalProvider(LocalAeroDrift provides drift) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Box(Modifier.fillMaxSize().then(if (aero) Modifier.aeroScene() else Modifier)) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Box(Modifier.weight(1f)) { content() }
+                    Box {
+                        Dock(tab, onTab)
+                        PrismaticGlimmer(top = false, drift = drift)
+                    }
                 }
+                PrismaticGlimmer(top = true, drift = drift)
             }
-            PrismaticGlimmer(top = true, drift = drift)
         }
     }
 }
