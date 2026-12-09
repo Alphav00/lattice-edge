@@ -18,29 +18,17 @@ object GemmaSpeculativeFlag {
 
     /** Sets the flag to [on]; true when it now holds that value, false when it could not be set. */
     fun apply(on: Boolean): Boolean {
-        val result = runCatching { set(on) }
-        val ok = result.getOrDefault(false)
-        if (!ok) {
-            val why = result.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "symbol not found"
-            Log.w(TAG, "speculative decoding flag not set to $on ($why); running without it")
+        val outcome = ReflectiveFlag.set(CLASS_NAME, FIELD, SETTER, on)
+        if (outcome == ReflectiveFlag.Outcome.Set) return true
+        val why = when (outcome) {
+            is ReflectiveFlag.Outcome.MissingClass -> "class not found"
+            ReflectiveFlag.Outcome.MissingMember -> "symbol not found"
+            is ReflectiveFlag.Outcome.Failed -> "${outcome.cause.javaClass.simpleName}: ${outcome.cause.message}"
+            ReflectiveFlag.Outcome.Set -> ""
         }
-        return ok
-    }
-
-    private fun set(on: Boolean): Boolean {
-        val cls = Class.forName(CLASS_NAME)
-        val instance = runCatching { cls.getField("INSTANCE").get(null) }.getOrNull()
-        // Kotlin object or companion with a property setter.
-        val setter = cls.methods.firstOrNull { it.name == SETTER && it.parameterTypes.size == 1 }
-        if (setter != null) {
-            setter.invoke(if (java.lang.reflect.Modifier.isStatic(setter.modifiers)) null else instance, on)
-            return true
-        }
-        // A plain field, static or on the object instance.
-        val field = runCatching { cls.getField(FIELD) }.getOrNull()
-            ?: runCatching { cls.getDeclaredField(FIELD).also { it.isAccessible = true } }.getOrNull()
-            ?: return false
-        field.set(if (java.lang.reflect.Modifier.isStatic(field.modifiers)) null else instance, on)
-        return true
+        // Only worth a warning when the user asked for the flag; the default-off path stays quiet.
+        if (on) Log.w(TAG, "speculative decoding flag not set ($why); running without it")
+        else Log.d(TAG, "speculative decoding flag not cleared ($why)")
+        return false
     }
 }

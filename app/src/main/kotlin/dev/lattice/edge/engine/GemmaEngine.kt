@@ -105,6 +105,7 @@ class GemmaEngine(
     /** True when the flag was actually applied to the loaded engine; part of the reuse key. */
     private var loadedSpeculative = false
     @Volatile private var lastInitSpeculative = false
+    private val speculativeFailures = SpeculativeFailureMemory()
     /** Absolute path of the file [engine] was loaded from; a different active file forces a reload. */
     private var loadedPath: String? = null
     @Volatile private var fallbackReason: String? = null
@@ -277,16 +278,18 @@ class GemmaEngine(
      */
     private fun initEngine(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode): Engine {
         val decision = SpeculativePolicy.effective(mode, on)
-        val flagOn = decision.enabled && GemmaSpeculativeFlag.apply(true)
+        val skipped = decision.enabled && speculativeFailures.blocked(mode, file.absolutePath, on)
+        val flagOn = decision.enabled && !skipped && GemmaSpeculativeFlag.apply(true)
         if (!flagOn) GemmaSpeculativeFlag.apply(false)
-        Log.d(TAG, "speculative decoding ${if (flagOn) "on" else "off"} (${if (decision.enabled && !flagOn) "flag unavailable" else decision.reason})")
+        Log.d(TAG, "speculative decoding ${if (flagOn) "on" else "off"} (${if (skipped) "unavailable for this model and backend" else if (decision.enabled && !flagOn) "flag unavailable" else decision.reason})")
         try {
             val engine = buildEngine(file, backend)
             lastInitSpeculative = flagOn
             return engine
         } catch (t: Throwable) {
             if (t is CancellationException || !SpeculativePolicy.retryWithoutFlag(flagOn)) throw t
-            Log.w(TAG, "init failed with speculative decoding on (${t.message}); retrying without it")
+            Log.w(TAG, "speculative decoding unavailable (${t.message}); retrying without it and not trying again for this model and backend")
+            speculativeFailures.remember(file.absolutePath, on)
             GemmaSpeculativeFlag.apply(false)
             val engine = buildEngine(file, backend)
             lastInitSpeculative = false
@@ -377,6 +380,7 @@ class GemmaEngine(
             val userText = history[lastUserIdx].content
             val turnStart = SystemClock.elapsedRealtime()
             var firstTokenAt = 0L
+            var firstEventAt = 0L
             val reply = StringBuilder()
             // Thinking text is decoded into the conversation too, so it counts toward what a kept one holds.
             val thinking = StringBuilder()
@@ -390,9 +394,13 @@ class GemmaEngine(
                             when (event) {
                                 is ChatEvent.Token -> {
                                     if (firstTokenAt == 0L) firstTokenAt = SystemClock.elapsedRealtime()
+                                    if (firstEventAt == 0L) firstEventAt = firstTokenAt
                                     reply.append(event.text)
                                 }
-                                is ChatEvent.Thinking -> thinking.append(event.text)
+                                is ChatEvent.Thinking -> {
+                                    if (firstEventAt == 0L) firstEventAt = SystemClock.elapsedRealtime()
+                                    thinking.append(event.text)
+                                }
                                 else -> {}
                             }
                             send(event)
@@ -409,7 +417,7 @@ class GemmaEngine(
                 withContext(NonCancellable + Dispatchers.IO) {
                     val replyText = reply.toString()
                     val thinkingText = thinking.toString()
-                    logSpeed(replyText, thinkingText, turnStart, firstTokenAt, loadedOn)
+                    logSpeed(replyText, thinkingText, turnStart, firstEventAt, firstTokenAt, loadedOn)
                     val keep = ConversationReuse.keepAfterTurn(
                         hasConversationId = key != null,
                         backendAllowsReuse = backendAllowsReuse,
@@ -443,16 +451,19 @@ class GemmaEngine(
 
     /**
      * Diagnostic for the phone gate (#148): logcat tag GemmaEngine, one line per turn with the
-     * estimated decode speed and time to first token, tagged with the speculative setting, so on and
+     * estimated decode speed (from the first thinking or reply event) and time to first reply token, tagged with the speculative setting, so on and
      * off runs compare without any UI. Token counts are estimates ([ContextBudget.estimate]).
      */
-    private fun logSpeed(reply: String, thinking: String, start: Long, firstTokenAt: Long, loadedOn: GemmaBackend?) {
-        if (firstTokenAt == 0L) return
+    private fun logSpeed(reply: String, thinking: String, start: Long, firstEventAt: Long, firstTokenAt: Long, loadedOn: GemmaBackend?) {
+        if (firstEventAt == 0L) return
         val end = SystemClock.elapsedRealtime()
-        val tokens = ContextBudget.estimate(reply) + ContextBudget.estimate(thinking)
-        val rate = SpeculativePolicy.tokensPerSecond(tokens, end - firstTokenAt)
+        val replyTokens = ContextBudget.estimate(reply)
+        val thinkingTokens = ContextBudget.estimate(thinking)
+        // The clock starts at the first event, thinking included, so thinking tokens in the count are timed too.
+        val rate = SpeculativePolicy.tokensPerSecond(replyTokens + thinkingTokens, end - firstEventAt)
         val rateText = rate?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "n/a"
-        Log.d(TAG, "turn speed: ~$tokens tokens, $rateText tok/s, first token ${firstTokenAt - start} ms, total ${end - start} ms, backend ${loadedOn?.name ?: "CPU"}, speculative $loadedSpeculative")
+        val ttft = if (firstTokenAt == 0L) "n/a" else "${firstTokenAt - start} ms"
+        Log.d(TAG, "turn speed: ~$replyTokens reply + ~$thinkingTokens thinking tokens, $rateText tok/s, first token $ttft, total ${end - start} ms, backend ${loadedOn?.name ?: "CPU"}, speculative $loadedSpeculative")
     }
 
     /** A new conversation from the whole (already fitted) history; the caller holds [convLock] and closed the kept one. */

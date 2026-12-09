@@ -13,8 +13,8 @@ import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
-import dev.lattice.edge.engine.SpeculativeMode
 import dev.lattice.edge.engine.LocalPrompt
+import dev.lattice.edge.engine.SpeculativeMode
 import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
