@@ -34,6 +34,7 @@ powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
 | Option | Default | What it does |
 |---|---|---|
 | `-Source Ci` | yes | Downloads `lattice-edge-debug-apk` from the latest green `android` run on `main`. |
+| `-Branch <name>` | `main` | With `-Source Ci`: use the latest green CI build of that branch instead. This is how to test an unmerged change on the phone: CI builds a branch while it has an open pull request, and its run number always installs over main's earlier builds (decision 2026-12-09). |
 | `-Source Build` | | Runs host unit tests (a failure stops the run), builds the app and the androidTest APK from this checkout. For a fresh or spare test phone only: see "Instrumented tests on the main phone" below. |
 | `-Source Apk -Apk <file> [-TestApk <file>]` | | Installs an APK you already have. |
 | `-Source Installed` | | Tests what is on the phone now; installs nothing. |
@@ -49,7 +50,7 @@ powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
 
 ### Instrumented tests on the main phone
 
-A local build has `versionCode` 1 (`app/build.gradle.kts` takes the CI run number, else `LATTICE_VERSION_CODE`, else 1). The phone runs a CI build (460 or later), so `-Source Build` against it always stops at stage 4 ("No downgrade"). That stop is on purpose: the script never installs with `-d`. Use `-Source Build` only on a fresh or spare test phone that holds nothing to keep.
+A local build has `versionCode` 1 (`app/build.gradle.kts` takes the CI run number, else `LATTICE_VERSION_CODE`, else 1). The phone runs a CI build (460 or later), so `-Source Build` against it always stops at stage 4 ("No downgrade"). That stop is on purpose: the script never installs with `-d`. Use `-Source Build` only on a fresh or spare test phone that holds nothing to keep. To try an unmerged change on the main phone, use `-Branch <name>` (CI's build of that branch) instead.
 
 To run the androidTest APK against the app already on the main phone, build only the test APK, from the same commit as the phone's build, and pass it to `-Source Installed`:
 

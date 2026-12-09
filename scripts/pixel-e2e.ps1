@@ -25,6 +25,7 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
+  powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Branch claude/my-feature   # CI build of an unmerged PR branch
   powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Source Build -SwitchIme -Interactive
   powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Source Installed
 #>
@@ -42,6 +43,7 @@ param(
   [switch]$Interactive,
   [string]$ExpectedCertDigest = '',
   [string]$Repo = 'Alphav00/lattice-edge',
+  [string]$Branch = 'main',
   [string]$TestPackage = 'dev.lattice.edge.test',
   [int]$LaunchWaitSec = 8
 )
@@ -379,21 +381,24 @@ function Stage3-GetApk {
     'Ci' {
       $gh = Resolve-Exe 'gh'
       if (-not $gh) { Stop-AtGate 'S3' 'Get APK' 'gh CLI not found; install it or use -Source Build' }
+      # main builds on push; other branches build only on their pull request. --event keeps a
+      # pull request whose head branch is also called main (from a fork) out of the main pick.
+      $ghEvent = $(if ($Branch -eq 'main') { 'push' } else { 'pull_request' })
       # stderr goes to its own file so a gh notice cannot break the JSON on stdout.
       $ghErr = [IO.Path]::Combine($RunDir, 'gh-stderr.txt')
-      $json = & $gh run list -R $Repo --workflow android --branch main --event push --status success --limit 1 --json databaseId,headSha,createdAt 2> $ghErr | ForEach-Object { "$_" }
+      $json = & $gh run list -R $Repo --workflow android --branch $Branch --event $ghEvent --status success --limit 1 --json databaseId,headSha,createdAt 2> $ghErr | ForEach-Object { "$_" }
       $ghRc = $LASTEXITCODE
       $errTxt = $(if (Test-Path $ghErr) { ((Get-Content $ghErr) -join ' ').Trim() } else { '' })
       if ($ghRc -ne 0) { Stop-AtGate 'S3' 'Get APK' "gh run list failed (exit $ghRc): $errTxt (try: gh auth login)" }
       $run = $null
       try { $run = ($json -join "`n") | ConvertFrom-Json | Select-Object -First 1 }
       catch { Stop-AtGate 'S3' 'Get APK' "gh run list output is not JSON: $(($json -join ' ').Trim()) $errTxt" }
-      if (-not $run) { Stop-AtGate 'S3' 'Get APK' 'no successful android run on main' }
+      if (-not $run) { Stop-AtGate 'S3' 'Get APK' "no successful android run on branch '$Branch' (CI builds a branch only while it has an open pull request)" }
       $dl = [IO.Path]::Combine($RunDir, 'apk')
       $o = & $gh run download $run.databaseId -R $Repo -n lattice-edge-debug-apk -D $dl 2>&1 | ForEach-Object { "$_" }
       $script:AppApk = Find-LatestFile $dl '*.apk'
       if (-not $script:AppApk) { Stop-AtGate 'S3' 'Get APK' "download failed: $($o -join ' ')" }
-      $script:Facts.ci_run = "$($run.databaseId) @ $($run.headSha.Substring(0, 7)) ($($run.createdAt))"
+      $script:Facts.ci_run = "$Branch run $($run.databaseId) @ $($run.headSha.Substring(0, 7)) ($($run.createdAt))"
       Add-Result 'S3' 'Get APK' 'PASS' "CI run $($script:Facts.ci_run)"
       Resolve-TestApk
     }
