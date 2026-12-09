@@ -161,7 +161,9 @@ class OwuiEngine(
         if (cfg == null || !cfg.complete || cfg.model.isBlank()) {
             emit(ChatEvent.Error("Open WebUI is not configured")); return@flow
         }
-        val messages = history.filter { it.role != Role.TOOL }.map { it.toWire() }.toMutableList()
+        // A memory block joins the system text after Chi's prompt (or the default identity), never alone.
+        val messages = LocalPrompt.mergeSystem(history, NanoPolicy.DEFAULT_SYSTEM)
+            .filter { it.role != Role.TOOL }.map { it.toWire() }.toMutableList()
 
         // Server-side tools path: only when phone tools are not sent and the model has attached tools.
         // Ephemeral (keyboard) requests never create an OWUI chat record.

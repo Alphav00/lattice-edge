@@ -219,6 +219,19 @@ class OwuiEngineTest {
         assertFalse(body.contains("set_timer"))
     }
 
+    @Test fun memory_block_joins_one_system_message_after_the_identity() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        val history = listOf(ChatMsg(Role.SYSTEM, "MEM-BLOCK", memory = true), ChatMsg(Role.USER, "what's my name?"))
+        engine().stream(history, emptyList()).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body, body.contains("\"role\":\"system\""))
+        assertEquals(body, 1, Regex("\"role\":\"system\"").findAll(body).count())
+        assertTrue(body, body.contains("MEM-BLOCK"))
+        assertTrue(body, body.contains("Lattice Edge") && body.indexOf("Lattice Edge") < body.indexOf("MEM-BLOCK"))
+    }
+
     private fun enqueueServerTurn(chatId: String, newChat: Boolean, reply: String, asstIdHolder: () -> String) {
         server.enqueue(jsonResp("""{"id":"rex","meta":{"toolIds":["terminal","server:mcp:lattice"]}}"""))
         if (newChat) server.enqueue(jsonResp("""{"id":"$chatId"}""")) else server.enqueue(jsonResp("""{"id":"$chatId"}"""))

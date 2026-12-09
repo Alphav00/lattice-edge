@@ -94,6 +94,8 @@ class ChatRepository(
     private val debugLog: DebugLog? = null,
     /** True while Gemma runs on its internal CPU fallback (#68); read without blocking. */
     private val gemmaOnCpuFallback: () -> Boolean = { false },
+    /** Memory Store context for each turn, when Settings > "Use memories in chat" is on; null = never. */
+    private val memory: ChatMemory? = null,
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -178,8 +180,12 @@ class ChatRepository(
         var cancelled = false
         lateinit var stored: StoredReply
         _streaming.value = reply
+        var request: RouteRequest? = null
         try {
-            router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()))).collect { ev ->
+            val base = RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()))
+            val req = memory?.attach(base, s.memoryInChat) ?: base
+            request = req
+            router.run(req).collect { ev ->
                 tracker.on(ev)
                 turnRecorder?.on(ev)
                 reply = when (ev) {
@@ -222,6 +228,9 @@ class ChatRepository(
         } finally {
             withContext(NonCancellable) {
                 stored = tracker.finish(thrown, cancelled)
+                // Records the engine that answered was given (its own block: Open WebUI never gets local-only ones).
+                // Not on an error row: there the engine is only the last one tried.
+                val memoryUsed = reply.engine?.let { request?.memory?.forEngine(it)?.used }?.takeIf { it > 0 && !stored.isError }
                 dao.insert(
                     MessageEntity(
                         role = Role.ASSISTANT.name,
@@ -230,6 +239,7 @@ class ChatRepository(
                         fallbackFrom = reply.fallbackFrom?.name,
                         routeReason = listOfNotNull(
                             reply.reason, reply.switchReason?.let { SWITCH_PREFIX + it }, reply.toolNote?.let { "tools: $it" },
+                            memoryUsed?.let { MEMORY_PREFIX + it },
                         ).joinToString("; "),
                         isError = stored.isError,
                         sessionId = session,

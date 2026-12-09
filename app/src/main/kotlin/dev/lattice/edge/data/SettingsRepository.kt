@@ -83,6 +83,8 @@ data class AppSettings(
     val systemPrompt: String = "",
     val agentsMd: String = "",
     val sendPhoneToolsToOwui: Boolean = false,
+    /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
+    val memoryInChat: Boolean = true,
     /** App-wide sampling defaults (#52); empty = each engine's own defaults. */
     val genDefaults: GenerationOptions = GenerationOptions(),
     /** Per-chat sampling overrides by session id; a set field wins over [genDefaults]. */
@@ -149,6 +151,7 @@ class SettingsRepository(private val ctx: Context) {
         val systemPrompt = stringPreferencesKey("system_prompt")
         val agentsMd = stringPreferencesKey("agents_md")
         val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
+        val memoryInChat = booleanPreferencesKey("memory_in_chat")
         val genDefaults = stringPreferencesKey("gen_options_default")
         val chatGen = stringPreferencesKey("gen_options_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
@@ -196,6 +199,7 @@ class SettingsRepository(private val ctx: Context) {
             systemPrompt = this[K.systemPrompt] ?: d.systemPrompt,
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
+            memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
             genDefaults = GenerationOptions.decode(this[K.genDefaults]),
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
@@ -240,6 +244,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setSystemPrompt(v: String) = ctx.settingsStore.edit { it[K.systemPrompt] = v }
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
     suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
+    suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"

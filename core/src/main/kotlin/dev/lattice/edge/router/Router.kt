@@ -1,6 +1,7 @@
 package dev.lattice.edge.router
 
 import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -66,6 +67,11 @@ data class RouteRequest(
     val fallback: FallbackPolicy = FallbackPolicy(),
     /** Never stored server-side (keyboard). OWUI uses plain streaming, no chat record. */
     val ephemeral: Boolean = false,
+    /**
+     * Memory Store context for this turn, or null. Not part of [history]: [Router.run] attaches the
+     * block for each engine it streams to (see [MemoryContextBlocks.forEngine]), fallbacks included.
+     */
+    val memory: MemoryContextBlocks? = null,
 )
 
 data class RouteDecision(
@@ -112,11 +118,16 @@ class Router(
         val lastUser = req.history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
         val needsTools = req.toolsEnabled && ToolIntent.matches(lastUser)
         val tokens = estimateTokens(req.history)
+        // The memory block counts only toward the Nano-or-Gemma choice, never toward localTokenLimit:
+        // memory alone must not send a chat to Open WebUI. That choice is whether Nano can take the
+        // turn, so it counts the block Nano would get. TODO(#143): ContextBudget.fit should keep the
+        // memory block whole and trim history first, so Gemma's window is not squeezed near the limit.
+        val memoryTokens = req.memory?.let { it.nano.text.length / 4 } ?: 0
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
         // otherwise the request follows the normal on-device order.
         val gemmaForTools = needsTools && gemmaSupportsTools()
-        val local = localChain(gemmaForTools, tokens, preferredLocal)
+        val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal)
         val online = network.isOnline()
 
         suspend fun owuiHealthy() = online && engines[EngineId.OWUI]?.available() == true
@@ -208,7 +219,7 @@ class Router(
                 val ch = Channel<ChatEvent>(Channel.UNLIMITED)
                 val producer = streams.launch {
                     try {
-                        engine.stream(req.history, engineTools)
+                        engine.stream(historyFor(id, req), engineTools)
                             .let { if (req.ephemeral) it.flowOn(dev.lattice.edge.engine.OwuiEphemeral) else it }
                             .collect { ch.trySend(it) }
                         ch.close()
@@ -280,6 +291,22 @@ class Router(
     /** True when [e] is only the echo of our own cancel (a cancellation in the cause chain, or an I/O "Canceled"). */
     private fun isCancelInduced(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any {
         it is CancellationException || (it is java.io.IOException && it.message?.contains("cancel", ignoreCase = true) == true)
+    }
+
+    /**
+     * [req]'s history with the memory block for [id] as a SYSTEM message after the leading ones;
+     * unchanged without memory. For Open WebUI every message first has the turn's local-only values
+     * masked ([MemoryContextBlocks.redact]), so an earlier on-device reply that quoted one does not
+     * carry it there. Only this per-engine copy changes; the stored rows and [RouteRequest.history] do not.
+     */
+    private fun historyFor(id: EngineId, req: RouteRequest): List<ChatMsg> {
+        val mem = req.memory ?: return req.history
+        val history = if (id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
+            req.history.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }
+        } else req.history
+        val block = mem.forEngine(id).takeIf { !it.isEmpty } ?: return history
+        val at = history.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) history.size else it }
+        return history.take(at) + ChatMsg(Role.SYSTEM, block.text, memory = true) + history.drop(at)
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"

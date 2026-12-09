@@ -2,6 +2,7 @@ package dev.lattice.edge
 
 import android.app.Application
 import android.os.Build
+import dev.lattice.edge.chat.ChatMemory
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.memory.MemoryStoreRepository
@@ -155,7 +156,11 @@ class AppGraph(app: Application) {
         gguf.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GGUF.name, detail = it) }.launchIn(appScope)
     }
 
-    val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, debugLog, gemmaOnCpuFallback = { gemma.onCpuFallback })
+    val chat = ChatRepository(
+        db.messageDao(), db.sessionDao(), router, settings, debugLog,
+        gemmaOnCpuFallback = { gemma.onCpuFallback },
+        memory = ChatMemory(records = { memoryStore.list() }, debugLog = debugLog),
+    )
     val importer = ModelImporter(app, gemma, gguf, settings, appScope)
 
     /** Chatterbox TTS server (#114) behind Cloudflare Access; fails closed in private mode. */

@@ -71,6 +71,28 @@ class LocalPromptTest {
         assertTrue("GemmaEngine.systemText must call LocalPrompt.system", "LocalPrompt.system(" in systemText)
     }
 
+    @Test fun memory_block_never_replaces_the_identity_line() {
+        val mem = ChatMsg(Role.SYSTEM, "MEMORY BLOCK", memory = true)
+        val chat = listOf(mem, ChatMsg(Role.USER, "what's my name?"))
+        assertEquals("$default\n\nMEMORY BLOCK", LocalPrompt.system(chat, default))
+        assertTrue(LocalPrompt.nano(chat, default, 4_000).startsWith("$default\n\nMEMORY BLOCK\n\nUser: what's my name?"))
+        // With Chi's own system prompt, the block goes after it (and the prompt still replaces the default).
+        val withPrompt = listOf(ChatMsg(Role.SYSTEM, "Chi's prompt"), mem, ChatMsg(Role.USER, "hi"))
+        assertEquals("Chi's prompt\n\nMEMORY BLOCK", LocalPrompt.system(withPrompt, default))
+    }
+
+    @Test fun merge_system_keeps_history_without_memory_and_orders_it_with_memory() {
+        val plain = listOf(ChatMsg(Role.SYSTEM, "P"), ChatMsg(Role.USER, "u"))
+        assertTrue(LocalPrompt.mergeSystem(plain, default) === plain)
+        val noPrompt = listOf(ChatMsg(Role.SYSTEM, "M", memory = true), ChatMsg(Role.USER, "u"), ChatMsg(Role.ASSISTANT, "a"))
+        assertEquals(
+            listOf(ChatMsg(Role.SYSTEM, "$default\n\nM"), ChatMsg(Role.USER, "u"), ChatMsg(Role.ASSISTANT, "a")),
+            LocalPrompt.mergeSystem(noPrompt, default),
+        )
+        val withPrompt = listOf(ChatMsg(Role.SYSTEM, "P"), ChatMsg(Role.SYSTEM, "M", memory = true), ChatMsg(Role.USER, "u"))
+        assertEquals(listOf(ChatMsg(Role.SYSTEM, "P\n\nM"), ChatMsg(Role.USER, "u")), LocalPrompt.mergeSystem(withPrompt, default))
+    }
+
     @Test fun huge_instructions_still_leave_room_for_the_text() {
         val p = LocalPrompt.nano(listOf(ChatMsg(Role.SYSTEM, "S".repeat(5_000)), ChatMsg(Role.USER, "keep me")), default, 4_000)
         assertTrue(p, p.endsWith("User: keep me\nAssistant:"))
