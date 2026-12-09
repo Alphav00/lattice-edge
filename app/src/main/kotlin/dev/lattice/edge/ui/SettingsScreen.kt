@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -53,8 +58,13 @@ import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
+import dev.lattice.edge.ime.ScopeReader
+import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.LlamaCppJniBackend
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.LocalPrompt
+import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.ui.components.short
@@ -71,7 +81,9 @@ import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
+import dev.lattice.edge.ui.memory.MemoryKeptCopy
 import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.tts.ActiveTtsEngine
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
 import dev.lattice.edge.tts.ChatterboxStatus
@@ -81,6 +93,9 @@ import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -120,6 +135,8 @@ data class SettingsUi(
     val chatterboxStatus: ChatterboxCheck? = null,
     /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
     val chatterboxVoices: List<String>? = null,
+    /** The Android TTS engine in use and the installed ones (#127); null = not bound yet. */
+    val ttsEngine: ActiveTtsEngine? = null,
 )
 
 /** A Chatterbox Save & Initialize / Test connection check (#114) in progress or done. */
@@ -148,6 +165,7 @@ class SettingsActions(
     val onFallbackPin: (EngineId?) -> Unit = {},
     val onFallbackWait: (Int) -> Unit = {},
     val onSystemPrompt: (String) -> Unit = {},
+    val onIdentityLine: (String) -> Unit = {},
     val onAgentsMd: (String) -> Unit = {},
     val onSendPhoneToolsToOwui: (Boolean) -> Unit = {},
     val onSelectChoice: (ModelChoice) -> Unit = {},
@@ -159,16 +177,26 @@ class SettingsActions(
     val onTtsAutoSpeak: (Boolean) -> Unit = {},
     val onTtsRate: (Float) -> Unit = {},
     val onTtsVoice: (String) -> Unit = {},
+    /** Android TTS engine package (#127); "" = the system default. */
+    val onTtsEngine: (String) -> Unit = {},
     val onTtsTest: () -> Unit = {},
     /** Saves the Chatterbox server settings and (when typed) its API key, then checks the server. */
     val onSaveChatterbox: (settings: ChatterboxSettings, apiKey: String) -> Unit = { _, _ -> },
     val onTestChatterbox: () -> Unit = {},
     /** Removes the saved Chatterbox API key (a blank field keeps it). */
     val onClearChatterboxKey: () -> Unit = {},
+    /** Opens the full-screen Memory Store (issue #124 item 4). */
+    val onOpenMemory: () -> Unit = {},
+    /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
+    val onMemoryInChat: (Boolean) -> Unit = {},
+    /** "Tell the model about reactions": Off, lexicon only, or lexicon plus the reaction on the last reply. */
+    val onReactionContext: (ReactionContextMode) -> Unit = {},
+    /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
+    val onPrivate: (Boolean) -> Unit = {},
 )
 
 @Composable
-fun SettingsScreen(graph: AppGraph) {
+fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
@@ -214,7 +242,14 @@ fun SettingsScreen(graph: AppGraph) {
         nanoStatus = graph.nano.status().name
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
-    LaunchedEffect(Unit) { voices = graph.speech.system.voices() }
+    val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    // The voice list belongs to the chosen engine (#127): reload it whenever the saved engine changes.
+    LaunchedEffect(Unit) {
+        graph.settings.flow.map { it.ttsEngine }.distinctUntilChanged().collectLatest { engine ->
+            graph.speech.system.setEngine(engine)
+            voices = graph.speech.system.voices()
+        }
+    }
 
     /** Fresh health probe and voice list (#114); the cached result is dropped first. */
     suspend fun checkChatterbox() {
@@ -236,7 +271,7 @@ fun SettingsScreen(graph: AppGraph) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -297,6 +332,7 @@ fun SettingsScreen(graph: AppGraph) {
             onTtsAutoSpeak = { v -> scope.launch { graph.settings.setTtsAutoSpeak(v) } },
             onTtsRate = { v -> scope.launch { graph.settings.setTtsRate(v) } },
             onTtsVoice = { v -> scope.launch { graph.settings.setTtsVoice(v) } },
+            onTtsEngine = { v -> scope.launch { graph.settings.setTtsEngine(v, ttsEngine?.defaultName.orEmpty()) } },
             // Save first is not needed: the controller follows the settings flow as soon as it changes.
             onTtsTest = { graph.speech.test() },
             onSaveChatterbox = { cb, key ->
@@ -316,7 +352,12 @@ fun SettingsScreen(graph: AppGraph) {
                     checkChatterbox()
                 }
             },
+            onOpenMemory = onOpenMemory,
+            onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
+            onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
+            onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
+            onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
             onSelectChoice = { c -> scope.launch { graph.settings.setChoice(c) } },
@@ -339,13 +380,59 @@ fun SettingsScreen(graph: AppGraph) {
     )
 }
 
-/** Stateless settings screen. Models come first: they are what a new install needs. */
+/** Rows of the "Limits" panel: fixed caps from the code, plus the saved fallback wait. GGUF only when it is on. */
+internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pair<String, String>> = buildList {
+    add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
+    add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out")
+    if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
+    add("Fallback wait" to "$fallbackWaitSeconds s")
+}
+
+/** Numbered section label: a mono index, then the [GroupLabel] style title. */
+@Composable
+private fun SectionLabel(index: Int, title: String) {
+    Row(
+        Modifier.semantics(mergeDescendants = true) { heading() }.padding(start = 22.dp, top = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("$index", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Stateless settings screen: consent first, then models and voice, then the limits that apply. */
 @Composable
 fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollState = rememberScrollState()) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
-        ScreenHeader("Settings", "Models, connection and how the app behaves")
+        ScreenHeader("Settings", "Consent, models and limits")
 
-        GroupLabel("On-device models")
+        SectionLabel(1, "Consent & data")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Panel {
+                // Same setting as the Chat screen's Private pill.
+                ToggleRow(
+                    "Private mode", "Chat, keyboard and read-aloud stay on this phone.",
+                    ui.settings.privateMode, actions.onPrivate,
+                )
+            }
+            MemoryEntryCard(
+                actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
+                ui.settings.reactionContext, actions.onReactionContext,
+            )
+            Panel {
+                ToggleRow(
+                    "On-device tools", "Timers, links and notes. Each action asks first.",
+                    ui.settings.toolsEnabled, actions.onTools,
+                )
+                Spacer(Modifier.height(10.dp))
+                ToggleRow(
+                    "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
+                    ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
+                )
+            }
+        }
+
+        SectionLabel(2, "Models & voice")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ui.gguf != null) {
                 ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
@@ -382,45 +469,39 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
 
-        GroupLabel("Prompt & Agents Alignment")
-        Column(Modifier.padding(horizontal = 16.dp)) { PromptAlignmentCard(ui, actions) }
-
-        GroupLabel("Behavior")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionLabel(3, "Limits")
+        Column(Modifier.padding(horizontal = 16.dp)) {
             Panel {
-                ToggleRow(
-                    "On-device tools", "Timers, links and notes. Each action asks first.",
-                    ui.settings.toolsEnabled, actions.onTools,
-                )
-                Spacer(Modifier.height(10.dp))
-                ToggleRow(
-                    "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
-                    ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
-                )
+                settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
+                    Readout(label, value)
+                }
             }
+        }
+
+        GroupLabel("Appearance & device")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PromptAlignmentCard(ui, actions)
             Panel {
                 Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(10.dp))
-                // Five segments do not fit one row at 412 dp, so two rows of the same control.
                 val themeLabel: (ThemeMode) -> String = {
-                    when (it) {
-                        ThemeMode.SYSTEM -> "System"; ThemeMode.OBSIDIAN -> "Obsidian"; ThemeMode.PLAZA -> "Plaza"
-                        ThemeMode.HORUS -> "Horus Light"; ThemeMode.HORUS_DARK -> "Horus Dark"
+                    when (it.canonical()) {
+                        ThemeMode.INSTRUMENT_DARK -> "Dark"
+                        ThemeMode.INSTRUMENT_LIGHT -> "Light"
+                        ThemeMode.AERO_2000 -> "Aero"
+                        else -> "System"
                     }
                 }
                 PillSegments(
-                    listOf(ThemeMode.SYSTEM, ThemeMode.OBSIDIAN, ThemeMode.PLAZA), ui.settings.themeMode,
-                    themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(6.dp))
-                PillSegments(
-                    listOf(ThemeMode.HORUS, ThemeMode.HORUS_DARK), ui.settings.themeMode,
+                    listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT, ThemeMode.AERO_2000),
+                    ui.settings.themeMode.canonical(),
                     themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
                 )
             }
             Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Led(if (ui.batteryExempt) Halo.EMERALD else Halo.AMBER, size = 8.dp)
+                    // No route: battery optimization is a device setting. Only the caution mark shows.
+                    Led(if (ui.batteryExempt) null else dev.lattice.edge.ui.theme.SignalKind.CAUTION, route = null, size = 8.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         if (ui.batteryExempt) "Battery optimization is off for this app" else "Android may stop the assistant to save battery",
@@ -434,13 +515,86 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
     }
 }
 
+/** The "Memory" row: opens the Memory Store full screen, with no fifth dock tab. */
+@Composable
+private fun MemoryEntryCard(
+    onOpen: () -> Unit,
+    inChat: Boolean,
+    onInChat: (Boolean) -> Unit,
+    reactionContext: ReactionContextMode = ReactionContextMode.DEFAULT,
+    onReactionContext: (ReactionContextMode) -> Unit = {},
+) {
+    val cs = MaterialTheme.colorScheme
+    Panel {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Open Memory", onClick = onOpen),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Memory", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text("$MemoryKeptCopy Back up, restore and purge in Memory.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+        }
+        Spacer(Modifier.height(10.dp))
+        ToggleRow(
+            "Use memories in chat",
+            "Memories in user and user.* go with each chat turn; no-ai keeps one out. Ones tagged local-only are not sent to Open WebUI, and while this is on, exact quotes of them in earlier replies are masked before Open WebUI sees the chat. A reworded mention is not caught.",
+            inChat, onInChat,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("Tell the model about reactions", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Text(
+            if (inChat) {
+                "What your emoji mean (Memory > Reactions), and the emoji you put on its last reply. Local-only meanings are not sent to Open WebUI."
+            } else {
+                "Needs \"Use memories in chat\". What your emoji mean, and the emoji you put on the last reply."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        PillSegments(
+            options = ReactionContextMode.entries,
+            selected = reactionContext,
+            label = { it.label },
+            onSelect = onReactionContext,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
 @Composable
 private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
     var sysPrompt by remember(ui.settings.systemPrompt) { mutableStateOf(ui.settings.systemPrompt) }
+    var identity by remember(ui.settings.identityLine) { mutableStateOf(ui.settings.identityLine) }
     var agents by remember(ui.settings.agentsMd) { mutableStateOf(ui.settings.agentsMd) }
     Panel {
         Text("System Prompt & AGENTS.md", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            identity, { identity = it }, Modifier.fillMaxWidth(),
+            label = { Text("Identity line") },
+            minLines = 1, maxLines = 3,
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Used by on-device models unless the System prompt, AGENTS.md, a macro or the keyboard sends its own instructions. Never sent to Open WebUI. Leave blank for none; Reset saves the default.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                identity = LocalPrompt.DEFAULT_IDENTITY
+                actions.onIdentityLine(LocalPrompt.DEFAULT_IDENTITY)
+            }) { Text("Reset") }
+        }
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             sysPrompt, { sysPrompt = it }, Modifier.fillMaxWidth(),
             label = { Text("System prompt") },
@@ -459,6 +613,7 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
         Spacer(Modifier.height(12.dp))
         PillButton("Save prompt alignment", {
             actions.onSystemPrompt(sysPrompt)
+            actions.onIdentityLine(identity)
             actions.onAgentsMd(agents)
         }, filled = true)
     }
@@ -639,7 +794,12 @@ private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
         ui.testResult?.let {
             val ok = it == "Saved" || it.startsWith("HTTP 200")
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Led(if (ok) Halo.EMERALD else if (it == "Testing...") Halo.AMBER else Halo.CORAL, busy = it == "Testing...", size = 8.dp)
+                // Open WebUI is remote: ring when OK, ring + square on fault, idle ring while testing.
+                Led(
+                    signal = if (ok || it == "Testing...") null else dev.lattice.edge.ui.theme.SignalKind.FAULT,
+                    route = if (!ok && it == "Testing...") dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
+                    busy = it == "Testing...", size = 8.dp,
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
             }
@@ -798,6 +958,8 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         Spacer(Modifier.height(8.dp))
         Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(6.dp))
+        TtsEngineRow(ui.ttsEngine, s.ttsEngine, actions.onTtsEngine)
+        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             var open by remember { mutableStateOf(false) }
             val current = ui.voices.firstOrNull { it.name == s.ttsVoice }?.label
@@ -821,6 +983,37 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
         }
+    }
+}
+
+/**
+ * Android TTS engine picker (#127): the system default, then each installed engine. Changing it
+ * goes back to that engine's default voice and reloads the voice list.
+ */
+@Composable
+private fun TtsEngineRow(active: ActiveTtsEngine?, saved: String, onEngine: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    val defaultText = active?.defaultLabel?.takeIf { it.isNotBlank() }?.let { "System default ($it)" } ?: "System default"
+    val current = when {
+        saved.isBlank() || active?.fellBack == true -> defaultText
+        else -> active?.engines?.firstOrNull { it.name == saved }?.label ?: saved
+    }
+    Box(Modifier.fillMaxWidth()) {
+        PillButton("Engine: $current", { open = true }, Modifier.fillMaxWidth())
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text(defaultText) }, { open = false; onEngine("") })
+            active?.engines.orEmpty().forEach { e ->
+                DropdownMenuItem({ Text(e.label) }, { open = false; onEngine(e.name) })
+            }
+        }
+    }
+    if (active?.fellBack == true) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "The saved engine is not installed; using the system default.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
     }
 }
 
@@ -935,7 +1128,12 @@ private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
                 is ChatterboxCheck.Done -> it.status.label
             }
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Led(if (statusOk) Halo.EMERALD else if (checking) Halo.AMBER else Halo.CORAL, busy = checking, size = 8.dp)
+                // Chatterbox is remote: ring when OK, ring + square on fault, idle ring while checking.
+                Led(
+                    signal = if (statusOk || checking) null else dev.lattice.edge.ui.theme.SignalKind.FAULT,
+                    route = if (!statusOk && checking) dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
+                    busy = checking, size = 8.dp,
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
             }

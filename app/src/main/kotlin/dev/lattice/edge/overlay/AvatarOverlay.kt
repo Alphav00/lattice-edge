@@ -42,7 +42,7 @@ import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.ui.MainActivity
-import dev.lattice.edge.ui.theme.LatticeTheme
+import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -178,7 +178,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             owner.attachTo(this)
             // The frame around it is the one accessible node (a button); the drawing is decoration.
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            setContent { LatticeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp) } }
+            setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp) } }
         }
         val frameView = BubbleFrame(ctx).apply {
             owner.attachTo(this)
@@ -319,7 +319,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         val compose = ComposeView(ctx).apply {
             owner.attachTo(this)
             setContent {
-                LatticeTheme(themeMode) {
+                LatticeEdgeTheme(themeMode) {
                     Box {
                         AvatarPanel(
                             companionName, pose, frame, atlas, panel, maxHeight = maxDp,

@@ -26,7 +26,7 @@ import dev.lattice.edge.ime.views.DrawerActions
 import dev.lattice.edge.ime.views.KeyboardActions
 import dev.lattice.edge.ime.views.KeyboardRoot
 import dev.lattice.edge.ui.MainActivity
-import dev.lattice.edge.ui.theme.LatticeTheme
+import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,7 +71,7 @@ class LatticeImeService : InputMethodService() {
                     syncWindowTheme(s.themeMode, currentConfig)
                 }
                 CompositionLocalProvider(LocalConfiguration provides currentConfig) {
-                    LatticeTheme(s.themeMode) { KeyboardRoot(controller.state, actions) }
+                    LatticeEdgeTheme(s.themeMode) { KeyboardRoot(controller.state, actions) }
                 }
             }
         }
@@ -120,13 +120,13 @@ class LatticeImeService : InputMethodService() {
     override fun onDestroy() { owner.onDestroy(); scope.cancel(); super.onDestroy() }
 
     private fun syncWindowTheme(mode: ThemeMode, config: Configuration) {
-        val isDark = when (mode) {
-            ThemeMode.OBSIDIAN, ThemeMode.HORUS_DARK -> true
-            ThemeMode.PLAZA, ThemeMode.HORUS -> false
-            ThemeMode.SYSTEM -> (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val isDark = when (mode.canonical()) {
+            ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000 -> true
+            ThemeMode.INSTRUMENT_LIGHT -> false
+            else -> (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
         val w = window?.window ?: return
-        val bg = if (isDark) 0xFF0B0E15.toInt() else 0xFFFFFFFF.toInt()
+        val bg = if (isDark) 0xFF0F1115.toInt() else 0xFFF7F8FA.toInt()
         w.setBackgroundDrawable(ColorDrawable(bg))
         WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = !isDark
     }
@@ -146,7 +146,7 @@ class LatticeImeService : InputMethodService() {
         override fun runSaved(p: SavedPromptEntity) { touchIdle(); controller.runSaved(p) }
         override fun newCustomPrompt(title: String, body: String) {
             val now = System.currentTimeMillis()
-            scope.launch { db.upsertPrompt(SavedPromptEntity(UUID.randomUUID().toString(), title.take(80), body.take(8000), "custom", null, false, false, 0, 0, now, now, 0, sha256(body))) }
+            scope.launch { db.upsertPrompt(SavedPromptEntity(id = UUID.randomUUID().toString(), title = title.take(80), body = body.take(8000), tags = "custom", createdAt = now, updatedAt = now, sourceHash = sha256(body))) }
         }
         override fun editPrompt(p: SavedPromptEntity) {
             requestHideSelf(0)

@@ -1,37 +1,85 @@
 package dev.lattice.edge.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import dev.lattice.edge.data.ThemeMode
 
 @Composable
-fun LatticeTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
+fun LatticeEdgeTheme(
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    dynamicColor: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val mode = themeMode.canonical()
+    val aero = mode == ThemeMode.AERO_2000
     val dark = when (mode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.OBSIDIAN, ThemeMode.HORUS_DARK -> true
-        ThemeMode.PLAZA, ThemeMode.HORUS -> false
+        ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000 -> true
+        ThemeMode.INSTRUMENT_LIGHT -> false
+        else -> isSystemInDarkTheme()
     }
+    val context = LocalContext.current
     val colors = when {
-        mode == ThemeMode.HORUS_DARK -> HorusDarkColors
-        mode == ThemeMode.HORUS -> HorusColors
-        dark -> ObsidianColors
-        else -> PlazaColors
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        aero -> AeroColors
+        dark -> InstrumentDarkColors
+        else -> InstrumentLightColors
     }
     val extended = when {
-        mode == ThemeMode.HORUS_DARK -> HorusDarkExtended
-        mode == ThemeMode.HORUS -> HorusExtended
-        dark -> ObsidianExtended
-        else -> PlazaExtended
+        aero -> AeroExtended
+        dark -> InstrumentDarkExtended
+        else -> InstrumentLightExtended
     }
-    val controls = if (mode == ThemeMode.HORUS || mode == ThemeMode.HORUS_DARK) SquareOutlinedControls else RoundControls
-    CompositionLocalProvider(LocalExtendedColors provides extended, LocalControlStyle provides controls) {
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    CompositionLocalProvider(
+        LocalInstrumentColors provides extended,
+        LocalExtendedColors provides extended.toLegacyExtended(),
+        LocalControlStyle provides RoundControls,
+    ) {
         MaterialTheme(
             colorScheme = colors,
-            typography = LatticeTypography,
-            shapes = LatticeShapes,
+            typography = InstrumentTypography,
+            shapes = InstrumentShapes,
             content = content,
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Deprecated(
+    message = "Use LatticeEdgeTheme",
+    replaceWith = ReplaceWith("LatticeEdgeTheme(themeMode = mode, content = content)"),
+)
+@Composable
+fun LatticeTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
+    LatticeEdgeTheme(themeMode = mode, content = content)
 }

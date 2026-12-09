@@ -16,6 +16,11 @@ data class ChatMsg(
     val role: Role,
     val content: String,
     val engine: EngineId? = null,
+    /**
+     * A SYSTEM message carrying Memory Store context, added by the Router for one engine only (never
+     * stored). Engines put it after the system text, never instead of it (see LocalPrompt.system).
+     */
+    val memory: Boolean = false,
 )
 
 /** Streaming output of an engine. */

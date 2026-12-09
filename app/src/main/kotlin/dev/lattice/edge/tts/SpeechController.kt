@@ -128,6 +128,8 @@ class SpeechController(
     init {
         settings.flow.onEach {
             prefs = it.tts
+            // The chosen Android TTS engine (#127); the on-device voice rebinds on its next use.
+            system.setEngine(it.tts.engine)
             chatterboxVoice = it.chatterboxVoiceName
             privateMode = it.privateMode
         }.launchIn(scope)
@@ -142,6 +144,7 @@ class SpeechController(
     fun speak(id: String, markdown: String): Boolean {
         if (inCall()) { stopAll(); return false }
         val p = prefs
+        system.setEngine(p.engine)
         player.speak(
             SpeechRequest(
                 id = id, markdown = markdown, preferred = p.provider, options = p.options,

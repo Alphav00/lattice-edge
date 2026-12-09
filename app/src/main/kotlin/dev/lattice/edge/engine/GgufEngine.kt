@@ -175,6 +175,8 @@ class GgufEngine(
      * the LiteRT-LM engine first (also under Auto and fallback).
      */
     private val beforeLoad: suspend () -> Unit = {},
+    /** The identity line from Settings, read for each reply; blank means none. */
+    private val identityProvider: () -> String = { LocalPrompt.DEFAULT_IDENTITY },
 ) : ChatEngine {
     constructor(
         ctx: Context,
@@ -183,6 +185,7 @@ class GgufEngine(
         minModelBytes: Long = MIN_MODEL_BYTES,
         optionsProvider: () -> GenerationOptions = { GenerationOptions() },
         beforeLoad: suspend () -> Unit = {},
+        identityProvider: () -> String = { LocalPrompt.DEFAULT_IDENTITY },
     ) : this(
         filesDir = ctx.filesDir,
         modelPathProvider = { runCatching { settings.snapshot().ggufModelPath }.getOrDefault("") },
@@ -190,9 +193,15 @@ class GgufEngine(
         minModelBytes = minModelBytes,
         optionsProvider = optionsProvider,
         beforeLoad = beforeLoad,
+        identityProvider = identityProvider,
     )
 
     override val id: EngineId = EngineId.GGUF
+
+    /** n_ctx of the native context (lattice_gguf.cpp kContextTokens); the Router fits history to it (#143). */
+    override val contextTokens: Int get() = CONTEXT_TOKENS
+
+    override val replyTokens: Int? get() = optionsProvider().clamped().maxTokens ?: LlamaCppJniBackend.MAX_NEW_TOKENS
 
     val defaultModelFile: File = File(filesDir, "models/model.gguf")
 
@@ -287,7 +296,8 @@ class GgufEngine(
         lock.withLock {
             val file = activeModelFile()
             ensureLoaded(file)
-            val prompt = backend.formatChat(chatTurns(history)) ?: buildPrompt(history)
+            val sys = LocalPrompt.system(history, identityProvider())
+            val prompt = backend.formatChat(chatTurns(sys, history)) ?: buildPrompt(sys, history)
             val options = optionsProvider()
             val filter = TurnMarkerFilter(TurnMarkerFilter.DEFAULT_MARKERS + options.clamped().stop)
             val thinkStripper = if (options.thinking == false) ThinkBlockStripper() else null
@@ -315,16 +325,18 @@ class GgufEngine(
         emit(ChatEvent.Error("GGUF: ${friendlyError(e)}", e))
     }.flowOn(Dispatchers.Default)
 
-    /** System turn first, then user/assistant turns in order, as (role, content) for the model's chat template. */
-    private fun chatTurns(history: List<ChatMsg>): List<Pair<String, String>> =
-        listOf("system" to LocalPrompt.system(history, IDENTITY)) +
+    /**
+     * System turn first, then user/assistant turns in order, as (role, content) for the model's chat template.
+     * An empty [sys] (blank identity line, no SYSTEM messages or memory) sends no system turn.
+     */
+    private fun chatTurns(sys: String, history: List<ChatMsg>): List<Pair<String, String>> =
+        (if (sys.isEmpty()) emptyList() else listOf("system" to sys)) +
             history.filter { it.role == Role.USER || it.role == Role.ASSISTANT }.map { msg ->
                 (if (msg.role == Role.USER) "user" else "assistant") to msg.content
             }
 
-    private fun buildPrompt(history: List<ChatMsg>): String = buildString {
-        val sys = LocalPrompt.system(history, IDENTITY)
-        append("<|system|>\n").append(sys).append("\n")
+    private fun buildPrompt(sys: String, history: List<ChatMsg>): String = buildString {
+        if (sys.isNotEmpty()) append("<|system|>\n").append(sys).append("\n")
         history.filter { it.role == Role.USER || it.role == Role.ASSISTANT }.forEach { msg ->
             val tag = if (msg.role == Role.USER) "user" else "assistant"
             append("<|$tag|>\n").append(msg.content).append("\n")
@@ -336,9 +348,10 @@ class GgufEngine(
     private class TurnMarkerReached : RuntimeException()
 
     companion object {
-        const val IDENTITY = "You are Lattice Edge, running locally via GGUF. Be concise."
         const val NATIVE_UNAVAILABLE_MSG = "GGUF native runtime (liblattice_gguf.so) is not available on this device"
         const val MIN_MODEL_BYTES = 1_000_000L
+        /** Must match kContextTokens in lattice_gguf.cpp. */
+        const val CONTEXT_TOKENS = 4096
         /** ASCII "GGUF": 0x47 0x47 0x55 0x46 */
         val GGUF_MAGIC = byteArrayOf(0x47, 0x47, 0x55, 0x46)
         private const val HEADER_BYTES = 24

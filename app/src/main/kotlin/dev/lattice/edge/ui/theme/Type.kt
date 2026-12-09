@@ -6,6 +6,8 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.R
 
@@ -22,27 +24,64 @@ private fun family(res: Int) = FontFamily(
     },
 )
 
-val PlusJakartaSans = family(R.font.plus_jakarta_sans)
-val JetBrainsMono = family(R.font.jetbrains_mono)
+val InstrumentSans = family(R.font.plus_jakarta_sans)
+val InstrumentMono = family(R.font.jetbrains_mono)
 
-object TokenSize { val xs = 11.sp; val sm = 13.sp; val base = 15.sp; val lg = 18.sp; val xl = 22.sp; val xxl = 28.sp }
-
-private fun s(size: androidx.compose.ui.unit.TextUnit, w: FontWeight, f: FontFamily = PlusJakartaSans) =
-    TextStyle(fontFamily = f, fontSize = size, fontWeight = w)
-
-val LatticeTypography = Typography(
-    displaySmall = s(TokenSize.xxl, FontWeight.Black),
-    headlineSmall = s(TokenSize.xxl, FontWeight.Bold),
-    titleLarge = s(TokenSize.xl, FontWeight.Bold),
-    titleMedium = s(TokenSize.lg, FontWeight.SemiBold),
-    titleSmall = s(TokenSize.base, FontWeight.SemiBold),
-    bodyLarge = s(TokenSize.base, FontWeight.Normal),
-    bodyMedium = s(TokenSize.base, FontWeight.Normal),
-    bodySmall = s(TokenSize.sm, FontWeight.Normal),
-    labelLarge = s(TokenSize.sm, FontWeight.SemiBold),
-    labelMedium = s(TokenSize.xs, FontWeight.Medium),
-    labelSmall = s(TokenSize.xs, FontWeight.Medium, JetBrainsMono),
+private val CenteredLineHeight = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.None,
 )
 
-/** Code / badge text. */
-val CodeStyle = TextStyle(fontFamily = JetBrainsMono, fontSize = TokenSize.xs, fontWeight = FontWeight.Medium)
+private fun style(
+    size: TextUnit,
+    lineHeight: TextUnit,
+    weight: FontWeight,
+    family: FontFamily = InstrumentSans,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    tabular: Boolean = false,
+) = TextStyle(
+    fontFamily = family,
+    fontSize = size,
+    lineHeight = lineHeight,
+    fontWeight = weight,
+    letterSpacing = letterSpacing,
+    lineHeightStyle = CenteredLineHeight,
+    fontFeatureSettings = if (tabular) "tnum" else null,
+)
+
+/**
+ * Full 15-slot Material 3 type scale bound to [InstrumentSans] and [InstrumentMono]
+ * so no Material 3 component falls back to system SansSerif.
+ */
+val InstrumentTypography = Typography(
+    displayLarge = style(44.sp, 52.sp, FontWeight.Black, letterSpacing = (-1.2).sp),
+    displayMedium = style(36.sp, 44.sp, FontWeight.Black, letterSpacing = (-0.9).sp),
+    displaySmall = style(28.sp, 36.sp, FontWeight.Black, letterSpacing = (-0.6).sp),
+    headlineLarge = style(28.sp, 36.sp, FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineMedium = style(24.sp, 32.sp, FontWeight.Bold, letterSpacing = (-0.2).sp),
+    headlineSmall = style(20.sp, 28.sp, FontWeight.Bold),
+    titleLarge = style(20.sp, 28.sp, FontWeight.SemiBold),
+    titleMedium = style(16.sp, 24.sp, FontWeight.SemiBold),
+    titleSmall = style(14.sp, 20.sp, FontWeight.SemiBold),
+    bodyLarge = style(16.sp, 24.sp, FontWeight.Normal),
+    bodyMedium = style(14.sp, 20.sp, FontWeight.Normal),
+    bodySmall = style(12.sp, 16.sp, FontWeight.Normal),
+    labelLarge = style(14.sp, 20.sp, FontWeight.SemiBold),
+    labelMedium = style(12.sp, 16.sp, FontWeight.Medium, tabular = true),
+    labelSmall = style(11.sp, 16.sp, FontWeight.Medium, InstrumentMono, tabular = true),
+)
+
+/** Monospace code and telemetry readout style with tabular numerals. */
+val CodeStyle = style(12.sp, 16.sp, FontWeight.Medium, InstrumentMono, tabular = true)
+
+/**
+ * High-impact cel-shaded comic display base style inspired by Viewtiful Joe:
+ * heavy weight, tight negative tracking, and uppercase kinetic cadence.
+ */
+val CelImpactStyle = style(
+    size = 30.sp,
+    lineHeight = 34.sp,
+    weight = FontWeight.Black,
+    family = InstrumentSans,
+    letterSpacing = (-1.2).sp,
+)

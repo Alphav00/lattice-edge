@@ -6,184 +6,195 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// "Olympus Foundry & Peak" (design-tokens.json v2.0.0)
+// Tactile Instrument (lattice-instrument v1.0.0) — docs/design-tokens.json
 
-/** Mode "Dark (Obsidian)" — Olympus Foundry basalt & molten gold. */
-val ObsidianColors = darkColorScheme(
-    surface = Color(0xFF0D0B0C),
-    surfaceDim = Color(0xFF0D0B0C),
-    surfaceBright = Color(0xFF382D2A),
-    surfaceContainerLowest = Color(0xFF0D0B0C),
-    surfaceContainerLow = Color(0xFF1C181A),
-    surfaceContainer = Color(0xFF1C181A),
-    surfaceContainerHigh = Color(0xFF382D2A),
-    surfaceContainerHighest = Color(0xFF382D2A),
-    onSurface = Color(0xFFFDFBF5),
-    onSurfaceVariant = Color(0xFFB3A9A2),
-    outline = Color(0xFF9C7D49),
-    outlineVariant = Color(0xFF382D2A),
-    primary = Color(0xFFF6B73C),
-    onPrimary = Color(0xFF0D0B0C),
-    primaryContainer = Color(0xFF382D2A),
-    onPrimaryContainer = Color(0xFFFAD058),
-    secondary = Color(0xFF98A5B8),
-    onSecondary = Color(0xFF0D0B0C),
-    tertiary = Color(0xFFFAD058),
-    onTertiary = Color(0xFF0D0B0C),
-    error = Color(0xFFFF8F82),
-    onError = Color(0xFF0D0B0C),
-    background = Color(0xFF0D0B0C),
-    onBackground = Color(0xFFFDFBF5),
-    surfaceVariant = Color(0xFF382D2A),
+/** Tactile Instrument Dark — precision slate surfaces, cobalt primary, WCAG 2.2 AA verified. */
+val InstrumentDarkColors = darkColorScheme(
+    surface = Color(0xFF0F1115),
+    surfaceDim = Color(0xFF090B0E),
+    surfaceBright = Color(0xFF232833),
+    surfaceContainerLowest = Color(0xFF090B0E),
+    surfaceContainerLow = Color(0xFF15181E),
+    surfaceContainer = Color(0xFF1B1F27),
+    surfaceContainerHigh = Color(0xFF232833),
+    surfaceContainerHighest = Color(0xFF2C3240),
+    onSurface = Color(0xFFEEF1F6),
+    onSurfaceVariant = Color(0xFFA7B0C0),
+    outline = Color(0xFF626F86),
+    outlineVariant = Color(0xFF2B313D),
+    primary = Color(0xFF5EA2FF),
+    onPrimary = Color(0xFF07162E),
+    primaryContainer = Color(0xFF17325C),
+    onPrimaryContainer = Color(0xFFD6E4FF),
+    secondary = Color(0xFF34D399),
+    onSecondary = Color(0xFF07162E),
+    tertiary = Color(0xFF38BDF8),
+    onTertiary = Color(0xFF07162E),
+    error = Color(0xFFFB7185),
+    onError = Color(0xFF07162E),
+    background = Color(0xFF0F1115),
+    onBackground = Color(0xFFEEF1F6),
+    surfaceVariant = Color(0xFF232833),
 )
 
-/** Mode "Light (Plaza Hub)" — Olympus Peak sunlit marble & gilt. */
-val PlazaColors = lightColorScheme(
-    surface = Color(0xFFFDFBF5),
-    surfaceDim = Color(0xFFE3DCD6),
-    surfaceBright = Color(0xFFFDFBF5),
-    surfaceContainerLowest = Color(0xFFFDFBF5),
-    surfaceContainerLow = Color(0xFFF3EADF),
-    surfaceContainer = Color(0xFFF3EADF),
-    surfaceContainerHigh = Color(0xFFE3DCD6),
-    surfaceContainerHighest = Color(0xFFE3DCD6),
-    onSurface = Color(0xFF1C181A),
-    onSurfaceVariant = Color(0xFF6B5F57),
-    outline = Color(0xFF9C7D49),
-    outlineVariant = Color(0xFFE3DCD6),
-    primary = Color(0xFFFAD058),
-    onPrimary = Color(0xFF0D0B0C),
-    primaryContainer = Color(0xFFF3EADF),
-    onPrimaryContainer = Color(0xFF805900),
-    secondary = Color(0xFF496185),
-    onSecondary = Color(0xFFFDFBF5),
-    tertiary = Color(0xFF805900),
-    onTertiary = Color(0xFFFDFBF5),
-    error = Color(0xFFA52E1C),
-    onError = Color(0xFFFDFBF5),
-    background = Color(0xFFFDFBF5),
-    onBackground = Color(0xFF1C181A),
-    surfaceVariant = Color(0xFFE3DCD6),
-)
-
-/** Mode "Light (Horus Lighthouse)" — white, ink outlines, signal blue (#0052ff). */
-val HorusColors = lightColorScheme(
-    surface = Color(0xFFFFFFFF),
-    surfaceDim = Color(0xFFF4F4F5),
+/** Tactile Instrument Light — cool paper surfaces, deep cobalt primary, WCAG 2.2 AA verified. */
+val InstrumentLightColors = lightColorScheme(
+    surface = Color(0xFFF7F8FA),
+    surfaceDim = Color(0xFFE8ECF2),
     surfaceBright = Color(0xFFFFFFFF),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFAFA),
-    surfaceContainer = Color(0xFFF4F4F5),
-    surfaceContainerHigh = Color(0xFFE4E4E7),
-    surfaceContainerHighest = Color(0xFFE4E4E7),
-    onSurface = Color(0xFF09090B),
-    onSurfaceVariant = Color(0xFF52525B),
-    outline = Color(0xFF18181B),
-    outlineVariant = Color(0xFFD4D4D8),
-    primary = Color(0xFF0052FF),
+    surfaceContainerLow = Color(0xFFF0F2F6),
+    surfaceContainer = Color(0xFFE8ECF2),
+    surfaceContainerHigh = Color(0xFFDFE4EC),
+    surfaceContainerHighest = Color(0xFFD3DAE5),
+    onSurface = Color(0xFF11141A),
+    onSurfaceVariant = Color(0xFF4A5363),
+    outline = Color(0xFF737D8F),
+    outlineVariant = Color(0xFFC5CCD8),
+    primary = Color(0xFF0B57D0),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF0052FF),
-    onPrimaryContainer = Color(0xFFFFFFFF),
-    secondary = Color(0xFF0F766E),
+    primaryContainer = Color(0xFFD6E4FF),
+    onPrimaryContainer = Color(0xFF07162E),
+    secondary = Color(0xFF065F46),
     onSecondary = Color(0xFFFFFFFF),
-    tertiary = Color(0xFF0F766E),
+    tertiary = Color(0xFF0369A1),
     onTertiary = Color(0xFFFFFFFF),
-    error = Color(0xFFB91C1C),
+    error = Color(0xFFBE123C),
     onError = Color(0xFFFFFFFF),
-    background = Color(0xFFFFFFFF),
-    onBackground = Color(0xFF09090B),
-    surfaceVariant = Color(0xFFE4E4E7),
+    background = Color(0xFFF7F8FA),
+    onBackground = Color(0xFF11141A),
+    surfaceVariant = Color(0xFFDFE4EC),
 )
 
-/** Token colors Material 3 has no slot for, plus the per-engine border/accent colors. */
+/** Semantic signal and well slots outside Material 3 [ColorScheme]. */
+@Immutable
+data class InstrumentExtendedColors(
+    val dark: Boolean,
+    val signalLocal: Color,
+    val signalRemote: Color,
+    val signalCaution: Color,
+    val signalFault: Color,
+    val codeBackground: Color,
+    /** Aero 2000 is on: panels take the gunmetal gradient, bevelled corners and the holographic strip. */
+    val aero: Boolean = false,
+)
+
+val InstrumentDarkExtended = InstrumentExtendedColors(
+    dark = true,
+    signalLocal = Color(0xFF34D399),
+    signalRemote = Color(0xFF38BDF8),
+    signalCaution = Color(0xFFFBBF24),
+    signalFault = Color(0xFFFB7185),
+    codeBackground = Color(0xFF090B0E),
+)
+
+val InstrumentLightExtended = InstrumentExtendedColors(
+    dark = false,
+    signalLocal = Color(0xFF065F46),
+    signalRemote = Color(0xFF0369A1),
+    signalCaution = Color(0xFF92400E),
+    signalFault = Color(0xFFBE123C),
+    codeBackground = Color(0xFFFFFFFF),
+)
+
+val LocalInstrumentColors = staticCompositionLocalOf { InstrumentDarkExtended }
+
+/** Legacy extended colors wrapper retained for Wave 2-3 incremental migration. */
+@Deprecated("Use InstrumentExtendedColors and LocalInstrumentColors")
 @Immutable
 data class ExtendedColors(
     val warning: Color,
     val onWarning: Color,
-    /** halo-emerald: on-device engines (Nano, Gemma). */
     val haloEmerald: Color,
-    /** halo-cyan: Open WebUI / tarnished gilt border. */
     val haloCyan: Color,
-    /** halo-amber: fallback / molten gold border. */
     val haloAmber: Color,
-    /** Coral: critical hard-stop fault. */
     val haloCoral: Color,
-    /** primary-tint: pressed fill of an inactive macro tile. */
     val primaryTint: Color,
-    /** Fill, text, badge fill and badge text of an active macro tile. */
     val tileOn: Color,
     val onTileOn: Color,
     val tileBadge: Color,
     val onTileBadge: Color,
-    /** Code line of an inactive macro tile (contrast-checked against surfaceContainerHigh). */
     val tileCode: Color,
     val dark: Boolean,
 )
 
-val ObsidianExtended = ExtendedColors(
-    warning = Color(0xFFDE7628), onWarning = Color(0xFF0D0B0C),
-    haloEmerald = Color(0xFF98A5B8), haloCyan = Color(0xFF9C7D49),
-    haloAmber = Color(0xFFF6B73C), haloCoral = Color(0xFFFF8F82),
-    primaryTint = Color(0xFF382D2A),
-    tileOn = Color(0xFFF6B73C), onTileOn = Color(0xFF0D0B0C), tileBadge = Color(0xFF0D0B0C), onTileBadge = Color(0xFFF6B73C),
-    tileCode = Color(0xFFB3A9A2), dark = true,
-)
+@Suppress("DEPRECATION")
+internal fun InstrumentExtendedColors.toLegacyExtended(): ExtendedColors = if (dark) {
+    ExtendedColors(
+        warning = signalCaution,
+        onWarning = Color(0xFF07162E),
+        haloEmerald = signalLocal,
+        haloCyan = signalRemote,
+        haloAmber = signalCaution,
+        haloCoral = signalFault,
+        primaryTint = Color(0xFF2C3240),
+        tileOn = Color(0xFF17325C),
+        onTileOn = Color(0xFFD6E4FF),
+        tileBadge = Color(0xFF5EA2FF),
+        onTileBadge = Color(0xFF07162E),
+        tileCode = Color(0xFFA7B0C0),
+        dark = true,
+    )
+} else {
+    ExtendedColors(
+        warning = signalCaution,
+        onWarning = Color(0xFFFFFFFF),
+        haloEmerald = signalLocal,
+        haloCyan = signalRemote,
+        haloAmber = signalCaution,
+        haloCoral = signalFault,
+        primaryTint = Color(0xFFD3DAE5),
+        tileOn = Color(0xFFD6E4FF),
+        onTileOn = Color(0xFF07162E),
+        tileBadge = Color(0xFF0B57D0),
+        onTileBadge = Color(0xFFFFFFFF),
+        tileCode = Color(0xFF4A5363),
+        dark = false,
+    )
+}
 
-val PlazaExtended = ExtendedColors(
-    warning = Color(0xFF9C4810), onWarning = Color(0xFFFDFBF5),
-    haloEmerald = Color(0xFF496185), haloCyan = Color(0xFF9C7D49),
-    haloAmber = Color(0xFF805900), haloCoral = Color(0xFFA52E1C),
-    primaryTint = Color(0xFFF3EADF),
-    tileOn = Color(0xFFFAD058), onTileOn = Color(0xFF0D0B0C), tileBadge = Color(0xFF0D0B0C), onTileBadge = Color(0xFFFAD058),
-    tileCode = Color(0xFF6B5F57), dark = false,
-)
+@Suppress("DEPRECATION")
+@Deprecated("Use LocalInstrumentColors")
+val LocalExtendedColors = staticCompositionLocalOf { InstrumentDarkExtended.toLegacyExtended() }
 
-val HorusExtended = ExtendedColors(
-    warning = Color(0xFFB45309), onWarning = Color(0xFFFFFFFF),
-    haloEmerald = Color(0xFF0F766E), haloCyan = Color(0xFF0052FF),
-    haloAmber = Color(0xFFB45309), haloCoral = Color(0xFFB91C1C),
-    primaryTint = Color(0xFFEFF6FF),
-    tileOn = Color(0xFF0052FF), onTileOn = Color(0xFFFFFFFF), tileBadge = Color(0xFFFFFFFF), onTileBadge = Color(0xFF0052FF),
-    tileCode = Color(0xFF52525B), dark = false,
-)
+// Aero 2000 (Y2K scene culture, dark): from the Stitch "Dark Aero" mock-ups, 2026-12-09. Gunmetal surfaces,
+// aqua primary, emerald local signal, violet reserved for the prismatic edge. Dark only.
 
-/** Mode "Dark (Horus Lighthouse)": on-primary is dark ink, because white on #7aa7ff is only 2.4:1. */
-val HorusDarkColors = darkColorScheme(
-    surface = Color(0xFF111827),
-    surfaceDim = Color(0xFF0B101B),
-    surfaceBright = Color(0xFF1C222B),
-    surfaceContainerLowest = Color(0xFF111827),
-    surfaceContainerLow = Color(0xFF1C222B),
-    surfaceContainer = Color(0xFF1C222B),
-    surfaceContainerHigh = Color(0xFF0F2A4D),
-    surfaceContainerHighest = Color(0xFF0F2A4D),
-    onSurface = Color(0xFFFFFFFF),
-    onSurfaceVariant = Color(0xFFE5E7EB),
-    outline = Color(0xFF374151),
-    outlineVariant = Color(0xFF1F2937),
-    primary = Color(0xFF7AA7FF),
-    onPrimary = Color(0xFF0B101B),
-    primaryContainer = Color(0xFF0047BB),
+/** Aero 2000 colour scheme. Surfaces are the gunmetal ladder; `primaryContainer` is the deep-aqua fill of the mock-up's buttons and active tabs. */
+val AeroColors = darkColorScheme(
+    surface = Color(0xFF0B111A),
+    surfaceDim = Color(0xFF070B12),
+    surfaceBright = Color(0xFF25344D),
+    surfaceContainerLowest = Color(0xFF0B111A),
+    surfaceContainerLow = Color(0xFF111927),
+    surfaceContainer = Color(0xFF162032),
+    surfaceContainerHigh = Color(0xFF1E2B40),
+    surfaceContainerHighest = Color(0xFF25344D),
+    onSurface = Color(0xFFF1F5F9),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    outline = Color(0xFF5C7090),
+    outlineVariant = Color(0xFF2D3F59),
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF07162E),
+    primaryContainer = Color(0xFF0369A1),
     onPrimaryContainer = Color(0xFFFFFFFF),
-    secondary = Color(0xFF00D8D8),
-    onSecondary = Color(0xFF0B101B),
-    tertiary = Color(0xFF00D8D8),
-    onTertiary = Color(0xFF0B101B),
-    error = Color(0xFFF87171),
-    onError = Color(0xFF0B101B),
-    background = Color(0xFF111827),
-    onBackground = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFF1C222B),
+    secondary = Color(0xFF34D399),
+    onSecondary = Color(0xFF07162E),
+    tertiary = Color(0xFF38BDF8),
+    onTertiary = Color(0xFF07162E),
+    error = Color(0xFFFB7185),
+    onError = Color(0xFF07162E),
+    background = Color(0xFF0B111A),
+    onBackground = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF1E2B40),
 )
 
-/** The reference's gold (#ffc72c) fills the amber halo and warning slots. */
-val HorusDarkExtended = ExtendedColors(
-    warning = Color(0xFFFFC72C), onWarning = Color(0xFF0B101B),
-    haloEmerald = Color(0xFF00D8D8), haloCyan = Color(0xFF7AA7FF),
-    haloAmber = Color(0xFFFFC72C), haloCoral = Color(0xFFF87171),
-    primaryTint = Color(0xFF0F2A4D),
-    tileOn = Color(0xFF0047BB), onTileOn = Color(0xFFFFFFFF), tileBadge = Color(0xFFFFFFFF), onTileBadge = Color(0xFF0047BB),
-    tileCode = Color(0xFF7AA7FF), dark = true,
+val AeroExtended = InstrumentExtendedColors(
+    dark = true,
+    signalLocal = Color(0xFF34D399),
+    signalRemote = Color(0xFF38BDF8),
+    signalCaution = Color(0xFFFBBF24),
+    signalFault = Color(0xFFFB7185),
+    codeBackground = Color(0xFF090F17),
+    aero = true,
 )
-
-val LocalExtendedColors = staticCompositionLocalOf { ObsidianExtended }

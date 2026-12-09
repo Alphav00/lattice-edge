@@ -4,16 +4,56 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 
 /**
- * Prompt pieces for the on-device engines (Nano, Gemma).
+ * Prompt pieces for the on-device engines (Nano, Gemma, GGUF), and the system order Open WebUI shares.
  * SYSTEM messages in the history carry the keyboard's instructions (KEYBOARD_SPEC 2.2:
  * `[SYSTEM(prompt), USER(field text)]`), so they replace the engine's default system prompt.
  * The chat app sends no SYSTEM messages and keeps the default. LocalPromptTest pins that both
  * engines build their prompt here.
+ *
+ * A memory block ([ChatMsg.memory], attached by the Router) never replaces anything: it goes after
+ * the system text, which is the SYSTEM messages or, when there are none, [default].
+ *
+ * The on-device engines pass the identity line from Settings as [default]; a blank one means no
+ * identity line, so the system text is then only the SYSTEM messages and the memory block, or empty.
  */
 object LocalPrompt {
-    fun system(history: List<ChatMsg>, default: String): String =
-        history.filter { it.role == Role.SYSTEM && it.content.isNotBlank() }
-            .joinToString("\n\n") { it.content }.ifBlank { default }
+    /** The identity line on-device engines use when Settings has none stored (AppSettings.identityLine). */
+    const val DEFAULT_IDENTITY = "You are Lattice Edge, Chi's concise personal assistant."
+
+    fun system(history: List<ChatMsg>, default: String): String {
+        val base = history.filter { it.role == Role.SYSTEM && !it.memory && it.content.isNotBlank() }
+            .joinToString("\n\n") { it.content }.ifBlank { default.trim() }
+        val memory = history.filter { it.role == Role.SYSTEM && it.memory && it.content.isNotBlank() }
+            .joinToString("\n\n") { it.content }
+        return when {
+            memory.isEmpty() -> base
+            base.isEmpty() -> memory
+            else -> "$base\n\n$memory"
+        }
+    }
+
+    /**
+     * Gemma's system instruction: [base] (from [system]) with [rule] after it when tools are offered.
+     * With no tools it is [base] unchanged, which may be empty; with an empty [base] it is [rule] alone.
+     */
+    fun withToolRule(base: String, rule: String, toolsOffered: Boolean): String = when {
+        !toolsOffered -> base
+        base.isEmpty() -> rule
+        else -> "$base\n\n$rule"
+    }
+
+    /**
+     * History for an engine that takes chat messages (Open WebUI). Without a memory block it is
+     * returned as is; with one, all system text becomes one leading SYSTEM message in [system]'s
+     * order (system messages or [default], then the block), followed by the other turns.
+     * Open WebUI passes an empty [default], so it never receives the on-device identity line.
+     */
+    fun mergeSystem(history: List<ChatMsg>, default: String): List<ChatMsg> {
+        if (history.none { it.role == Role.SYSTEM && it.memory }) return history
+        val sys = system(history, default)
+        val turns = history.filter { it.role != Role.SYSTEM }
+        return if (sys.isEmpty()) turns else listOf(ChatMsg(Role.SYSTEM, sys)) + turns
+    }
 
     /**
      * Nano's single text prompt: system text, then the newest turns that fit in what is left of [maxChars].
@@ -40,6 +80,7 @@ object LocalPrompt {
             )
             size += line.length + 1
         }
-        return sys + "\n\n" + turns.joinToString("\n") + "\nAssistant:"
+        val body = turns.joinToString("\n") + "\nAssistant:"
+        return if (sys.isEmpty()) body else sys + "\n\n" + body
     }
 }

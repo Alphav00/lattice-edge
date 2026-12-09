@@ -22,7 +22,10 @@ class MarkdownTest {
         for (b in blocks) when (b) {
             is Block.Paragraph -> append(vs(b.spans))
             is Block.Heading -> append(vs(b.spans))
-            is Block.ListItem -> { if (b.number != null) append("${b.number}."); append(vs(b.spans)) }
+            is Block.ListItem -> {
+                if (b.number != null) append("${b.number}.")
+                append(vs(b.spans))
+            }
             is Block.Quote -> append(visible(b.blocks))
             is Block.CodeBlock -> { append(b.language ?: ""); append(b.text) }
             Block.Rule -> {}

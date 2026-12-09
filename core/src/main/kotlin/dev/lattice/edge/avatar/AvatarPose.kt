@@ -24,7 +24,7 @@ enum class AvatarPose(val frames: Int, val fps: Int, val dot: Long, val label: S
      */
     fun frameAt(elapsedMs: Long, reducedMotion: Boolean = false): Int {
         if (reducedMotion || elapsedMs <= 0) return 0
-        return ((elapsedMs * fps / 1_000L) % frames).toInt()
+        return (elapsedMs * fps / 1_000L % frames).toInt()
     }
 }
 

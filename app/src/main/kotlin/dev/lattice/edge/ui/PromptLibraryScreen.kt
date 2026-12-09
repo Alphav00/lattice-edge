@@ -23,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -131,7 +132,8 @@ fun PromptLibraryScreen(
                                     title = p.title,
                                     body = p.body,
                                     tags = p.tags.joinToString(","),
-                                    allowCloud = false,
+                                    // Imported files stay default-deny (ImportValidator); the Edit dialog can open them.
+                                    allowCloud = p.allowCloud,
                                     pinned = p.pinned,
                                     createdAt = now,
                                     updatedAt = now,
@@ -307,7 +309,7 @@ fun PromptLibraryScreen(
         SavePromptDialog(
             initialBody = "",
             onDismiss = { showNewPrompt = false },
-            onSave = { title, body, tags ->
+            onSave = { title, body, tags, allowCloud ->
                 val now = System.currentTimeMillis()
                 scope.launch {
                     dao.upsertPrompt(
@@ -316,7 +318,7 @@ fun PromptLibraryScreen(
                             title = title,
                             body = body,
                             tags = tags,
-                            allowCloud = false,
+                            allowCloud = allowCloud,
                             createdAt = now,
                             updatedAt = now,
                             sourceHash = sha256(body),
@@ -333,11 +335,12 @@ fun PromptLibraryScreen(
             initialBody = p.body,
             initialTitle = p.title,
             initialTags = p.tags,
+            initialAllowCloud = p.allowCloud,
             dialogTitle = "Edit prompt",
             onDismiss = { editingPrompt = null },
-            onSave = { title, body, tags ->
+            onSave = { title, body, tags, allowCloud ->
                 scope.launch {
-                    dao.upsertPrompt(p.edited(title, body, tags, System.currentTimeMillis()))
+                    dao.upsertPrompt(p.edited(title, body, tags, System.currentTimeMillis(), allowCloud))
                     editingPrompt = null
                 }
             },
@@ -428,9 +431,11 @@ private fun MacroDialog(
 fun SavePromptDialog(
     initialBody: String,
     onDismiss: () -> Unit,
-    onSave: (title: String, body: String, tags: String) -> Unit,
+    onSave: (title: String, body: String, tags: String, allowCloud: Boolean) -> Unit,
     initialTitle: String? = null,
     initialTags: String = "",
+    /** The prompt's Open WebUI permission; new prompts allow it (the keyboard's engine pick and cloud rules still decide). */
+    initialAllowCloud: Boolean = true,
     dialogTitle: String = "Save to Prompt Library",
 ) {
     var title by remember(initialBody, initialTitle) {
@@ -441,6 +446,7 @@ fun SavePromptDialog(
     }
     var body by remember(initialBody) { mutableStateOf(initialBody.take(ImportValidator.MAX_BODY)) }
     var tags by remember(initialTags) { mutableStateOf(initialTags) }
+    var keepOnPhone by remember(initialAllowCloud) { mutableStateOf(!initialAllowCloud) }
 
     AlertDialog(
         shape = RectangleShape,
@@ -460,12 +466,23 @@ fun SavePromptDialog(
                     tags, { tags = it },
                     label = { Text("Tags (comma-separated)") }, singleLine = true, shape = RectangleShape,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Keep on phone", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Keyboard runs of this prompt never go to Open WebUI, even when it is chosen.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = keepOnPhone, onCheckedChange = { keepOnPhone = it })
+                }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = title.isNotBlank() && body.isNotBlank(),
-                onClick = { onSave(title.trim(), body.trim(), tags.trim()) },
+                onClick = { onSave(title.trim(), body.trim(), tags.trim(), !keepOnPhone) },
             ) { Text("Save") }
         },
         dismissButton = {

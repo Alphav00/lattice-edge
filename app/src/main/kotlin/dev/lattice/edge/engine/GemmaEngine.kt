@@ -1,6 +1,7 @@
 package dev.lattice.edge.engine
 
 import android.os.SystemClock
+import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,6 +52,8 @@ class GemmaEngine(
     private val toolRunner: ToolRunner,
     /** Sampling settings for the current chat (#52). */
     private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
+    /** The identity line from Settings, read for each reply; blank means none. */
+    private val identityProvider: () -> String = { LocalPrompt.DEFAULT_IDENTITY },
 ) : ChatEngine {
     /** Paths and settings from the platform, so the engine holds no Context or SettingsRepository. */
     class Runtime(
@@ -64,6 +68,12 @@ class GemmaEngine(
          * release the other heavy local engine first (also under Auto and fallback).
          */
         val beforeLoad: suspend () -> Unit = {},
+        /** The stored NPU failure key (#146), or null; see [GemmaNpu.failureKey]. */
+        val npuFailedKey: suspend () -> String? = { null },
+        /** Stores (or with null clears) the NPU failure key. */
+        val setNpuFailedKey: suspend (String?) -> Unit = {},
+        /** Build.FINGERPRINT, part of the NPU failure key, so an OS update tries NPU again. */
+        val buildFingerprint: String = "",
     )
 
     override val id: EngineId = EngineId.GEMMA
@@ -91,6 +101,10 @@ class GemmaEngine(
     /** Absolute path of the file [engine] was loaded from; a different active file forces a reload. */
     private var loadedPath: String? = null
     @Volatile private var fallbackReason: String? = null
+    /** The chat conversation kept between turns (#142); guarded by [convLock]. */
+    private var live: Live? = null
+    private var reuseCount = 0
+    private var rebuildCount = 0
 
     /**
      * True while the loaded engine runs on the internal CPU safety fallback (GPU or NPU failed to
@@ -101,6 +115,11 @@ class GemmaEngine(
 
     private val _state = MutableStateFlow("Not loaded")
     val state: StateFlow<String> = _state.asStateFlow()
+
+    /** The window the Router fits history to (#143). */
+    override val contextTokens: Int get() = MAX_NUM_TOKENS
+
+    override val replyTokens: Int? get() = optionsProvider().clamped().maxTokens
 
     override suspend fun available(): Boolean = isValidModelFile(activeModelFile())
 
@@ -143,6 +162,8 @@ class GemmaEngine(
 
     /** Closes the loaded engine, if any. Callers hold [convLock] and [lock]. */
     private fun closeEngine() {
+        // Never close the Engine under a live conversation.
+        closeLive()
         engine?.let { runCatching { it.close() } }
         engine = null
         engineBackend = null
@@ -161,40 +182,81 @@ class GemmaEngine(
             if (requestedBackend == wanted && loadedPath == path) return it
             closeEngine()
         }
-        _state.value = "Loading ${file.name} on $wanted..."
-        val result = withContext(Dispatchers.Default) {
-            try {
-                Triple(initEngine(file, backendFor(wanted)), wanted, null as String?)
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                // CPU is no longer a user choice (#68), but a GPU/NPU init failure is still recoverable:
-                // load on CPU rather than turn it into a hard error, so the Router's fallback is not needed.
-                val reason = friendlyError(t, wanted)
-                _state.value = "Loading on CPU ($wanted failed: $reason)..."
+        // NPU init failures are remembered per file and system build (#146): skip straight to GPU.
+        val npuKey = if (wanted == GemmaBackend.NPU) GemmaNpu.failureKey(file.name, file.length(), runtime.buildFingerprint) else null
+        val storedNpuKey = if (npuKey != null) settingsCall { runtime.npuFailedKey() } else null
+        val skipNpu = npuKey != null && GemmaNpu.skipNpu(wanted, storedNpuKey, npuKey)
+        val first = if (skipNpu) GemmaBackend.GPU else wanted
+        _state.value = "Loading ${file.name} on $first..."
+        var npuFailed = false
+        val result = try {
+            withContext(Dispatchers.Default) {
                 try {
-                    Triple(initEngine(file, Backend.CPU()), null, reason)
-                } catch (cpuErr: Throwable) {
-                    if (cpuErr is CancellationException) throw cpuErr
-                    throw IllegalStateException(
-                        "Gemma failed on $wanted ($reason) and CPU fallback (${friendlyError(cpuErr, null)})",
-                        cpuErr,
-                    )
+                    Loaded(initEngine(file, backendFor(first)), first, null, if (skipNpu) GemmaNpu.SKIPPED_NOTE else null)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    var reason = friendlyError(t, first)
+                    var gpuLoaded: Loaded? = null
+                    if (first == GemmaBackend.NPU) {
+                        // An NPU failure tries GPU first; that is not the slow CPU path [onCpuFallback] reports.
+                        // Only a lasting failure (firmware, plugin, driver, unsupported) is remembered;
+                        // out of memory and other errors may pass, so NPU is tried again next load.
+                        npuFailed = GemmaFailure.classify(t, first).rememberForNpu
+                        _state.value = "Loading on GPU (NPU failed: $reason)"
+                        try {
+                            gpuLoaded = Loaded(initEngine(file, backendFor(GemmaBackend.GPU)), GemmaBackend.GPU, null, "fallback from NPU: $reason")
+                        } catch (gpuErr: Throwable) {
+                            if (gpuErr is CancellationException) throw gpuErr
+                            reason = "$reason; GPU: ${friendlyError(gpuErr, GemmaBackend.GPU)}"
+                        }
+                    }
+                    // CPU is no longer a user choice (#68), but a GPU/NPU init failure is still recoverable:
+                    // load on CPU rather than turn it into a hard error, so the Router's fallback is not needed.
+                    gpuLoaded ?: run {
+                        _state.value = "Loading on CPU ($first failed: $reason)..."
+                        // Keep the "NPU skipped" note when GPU was only tried because of it.
+                        val cpuReason = if (skipNpu) "${GemmaNpu.SKIPPED_NOTE}; GPU: $reason" else reason
+                        try {
+                            Loaded(initEngine(file, Backend.CPU()), null, cpuReason, null)
+                        } catch (cpuErr: Throwable) {
+                            if (cpuErr is CancellationException) throw cpuErr
+                            throw IllegalStateException(
+                                "Gemma failed on $first ($reason) and CPU fallback (${friendlyError(cpuErr, null)})",
+                                cpuErr,
+                            )
+                        }
+                    }
                 }
             }
+        } finally {
+            // NonCancellable: a load cancelled after NPU failed still records the failure.
+            if (npuFailed && npuKey != null) withContext(NonCancellable) { settingsCall { runtime.setNpuFailedKey(npuKey) } }
         }
-        val (loaded, actual, fbReason) = result
-        engine = loaded
-        engineBackend = actual
+        // NPU worked: a key left from another file or system build is stale.
+        if (result.backend == GemmaBackend.NPU && storedNpuKey != null) settingsCall { runtime.setNpuFailedKey(null) }
+        engine = result.engine
+        engineBackend = result.backend
         requestedBackend = wanted
         loadedPath = path
-        fallbackReason = fbReason
-        _state.value = if (fbReason != null) {
-            "Ready on CPU (fallback from $wanted: $fbReason)"
-        } else {
-            "Ready on $actual"
-        }
-        return loaded
+        fallbackReason = result.cpuReason
+        _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note)
+        return result.engine
     }
+
+    /** Runs a settings read or write; a failure gives null, a cancellation is rethrown. */
+    private suspend fun <T> settingsCall(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * One load's outcome. [backend] null = the CPU safety fallback, with [cpuReason]; [note] says why
+     * a GPU engine runs instead of the NPU one asked for (skipped or failed).
+     */
+    private class Loaded(val engine: Engine, val backend: GemmaBackend?, val cpuReason: String?, val note: String?)
 
     private fun initEngine(file: File, backend: Backend): Engine {
         val candidate = Engine(
@@ -220,46 +282,80 @@ class GemmaEngine(
         GemmaBackend.NPU -> Backend.NPU(nativeLibraryDir = runtime.nativeLibraryDir)
     }
 
-    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = channelFlow {
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = stream(history, tools, TurnContext())
+
+    /**
+     * Streams one reply. With a [TurnContext.conversationId] the conversation is kept after a clean
+     * finish and the next turn of that chat sends only its new USER message when
+     * [ConversationReuse.decide] allows it (#142); otherwise a new conversation is built from the whole
+     * history, as before. Any other turn (keyboard, another chat, changed settings) closes the kept one
+     * first: one conversation per native Engine.
+     */
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = channelFlow {
         val lastUserIdx = history.indexOfLast { it.role == Role.USER }
         if (lastUserIdx < 0) { send(ChatEvent.Error("Gemma: no user message")); return@channelFlow }
-        val prior = history.subList(0, lastUserIdx).mapNotNull {
-            when (it.role) {
-                Role.USER -> Message.user(it.content)
-                Role.ASSISTANT -> Message.model(it.content)
-                else -> null
-            }
-        }
         val binding = ToolBinding.forGemma(tools)
-        // LiteRT-LM runs tool calls itself (automatic tool calling) and does not stream them back,
-        // so the dispatch reports each call and its result as ChatEvent.ToolCall / ToolResult.
         // The tool thread checks the stream job, so no tool starts after Stop.
         val streamJob = coroutineContext.job
-        val dispatch = ToolDispatch(binding, toolRunner, onEvent = { send(it) }, idPrefix = "gemma", isActive = { streamJob.isActive })
         // Mutual exclusion with GGUF before any load, outside this engine's locks (see [Runtime.beforeLoad]).
         runtime.beforeLoad()
         // One conversation per native Engine, held through the cleanup below (see [convLock]). A user
-        // cancel while waiting here exits before any conversation exists, so nothing is cancelled twice.
+        // cancel while waiting here exits before any conversation is touched, so nothing is cancelled twice.
         convLock.withLock {
-            val eng = lock.withLock { ensureEngine() }
+            val (eng, loadedOn, modelPath) = lock.withLock { Triple(ensureEngine(), engineBackend, loadedPath) }
             val options = optionsProvider().clamped()
-            val config = ConversationConfig(
-                systemInstruction = Contents.of(systemText(history, binding.bound)),
-                initialMessages = prior,
-                tools = GemmaToolSet.providers(binding, dispatch),
-                samplerConfig = samplerConfigFor(options),
-                maxOutputToken = options.maxTokens,
-                thinkingConfig = options.thinking?.let { ThinkingConfig(enableThinking = it) },
+            val window = ContextBudget.windowFor(MAX_NUM_TOKENS, options.maxTokens)
+            val sysText = systemText(history, binding.bound)
+            val key = turn.conversationId?.let {
+                ConversationReuse.Key(it, modelPath.orEmpty(), loadedOn?.name ?: "CPU", sysText, binding.bound.map { t -> t.name }, options.toString())
+            }
+            // NPU rebuilds every turn until a device check shows reuse is safe there.
+            val backendAllowsReuse = loadedOn != GemmaBackend.NPU
+            val kept = live
+            val decision = ConversationReuse.decide(
+                liveKey = kept?.key,
+                liveSeen = kept?.seen.orEmpty(),
+                liveTokens = kept?.tokens ?: 0,
+                key = key,
+                history = history,
+                trimmed = turn.trimmed,
+                backendAllowsReuse = backendAllowsReuse,
+                inputBudget = window.inputBudget,
             )
-            val conversation = eng.createConversation(config)
+            val conv: Live
+            if (decision is ConversationReuse.Decision.Continue && kept != null) {
+                conv = kept
+                reuseCount++
+            } else {
+                closeLive()
+                rebuildCount++
+                conv = openConversation(eng, history, lastUserIdx, sysText, binding, options, window, loadedOn, key)
+            }
+            Log.d(TAG, "conversation ${if (conv === kept) "reused" else "rebuilt"} (reused $reuseCount, rebuilt $rebuildCount)")
+            // Tool calls in this turn report to this stream (the conversation's tools outlive it).
+            conv.relay.onEvent = { ev ->
+                if (ev is ChatEvent.ToolResult) conv.tokens += ContextBudget.estimate(ContextBudget.capToolResult(ev.output))
+                send(ev)
+            }
+            conv.relay.active = { streamJob.isActive }
+            val userText = history[lastUserIdx].content
+            val reply = StringBuilder()
+            // Thinking text is decoded into the conversation too, so it counts toward what a kept one holds.
+            val thinking = StringBuilder()
             var finished = false
             try {
-                conversation.sendMessageAsync(history[lastUserIdx].content)
+                conv.send(userText)
                     .stallGuard(FIRST_TEXT_TIMEOUT_MS, IDLE_TIMEOUT_MS, TOTAL_TIMEOUT_MS, SystemClock::elapsedRealtime)
-                    .collect { msg ->
+                    .collect { events ->
                         currentCoroutineContext().ensureActive()
-                        val text = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
-                        for (event in LocalStream.events(text, msg.channels)) send(event)
+                        for (event in events) {
+                            when (event) {
+                                is ChatEvent.Token -> reply.append(event.text)
+                                is ChatEvent.Thinking -> thinking.append(event.text)
+                                else -> {}
+                            }
+                            send(event)
+                        }
                     }
                 finished = true
             } catch (t: StreamStalledException) {
@@ -267,11 +363,33 @@ class GemmaEngine(
                 send(ChatEvent.Error(stallMessage(t), t))
                 return@channelFlow
             } finally {
+                conv.relay.active = { false }
+                conv.relay.onEvent = {}
                 withContext(NonCancellable + Dispatchers.IO) {
-                    // The Flow form of sendMessageAsync ends with awaitClose {}, which does not stop native
-                    // decoding. Stop it before close() on timeout, cancel or error (#33).
-                    if (!finished) runCatching { conversation.cancelProcess() }
-                    runCatching { conversation.close() }
+                    val replyText = reply.toString()
+                    val thinkingText = thinking.toString()
+                    val keep = ConversationReuse.keepAfterTurn(
+                        hasConversationId = key != null,
+                        backendAllowsReuse = backendAllowsReuse,
+                        trimmed = turn.trimmed,
+                        finished = finished,
+                        reply = replyText,
+                        outputTokens = ContextBudget.estimate(replyText) + ContextBudget.estimate(thinkingText),
+                        outputCap = ContextBudget.outputCap(options.maxTokens, window.totalTokens),
+                    )
+                    if (keep) {
+                        // Kept for the chat's next turn: what it has seen is the stored history plus this reply.
+                        conv.seen = conv.seen + ConversationReuse.fingerprint(history[lastUserIdx]) +
+                            ConversationReuse.fingerprint(ChatMsg(Role.ASSISTANT, replyText))
+                        conv.tokens += ConversationReuse.turnTokens(history[lastUserIdx], replyText, thinkingText)
+                        live = conv
+                    } else {
+                        // The Flow form of sendMessageAsync ends with awaitClose {}, which does not stop native
+                        // decoding. Stop it before close() on timeout, cancel or error (#33).
+                        if (!finished) runCatching { conv.cancel() }
+                        runCatching { conv.close() }
+                        if (live === conv) live = null
+                    }
                 }
             }
         }
@@ -281,10 +399,101 @@ class GemmaEngine(
         emit(ChatEvent.Error("Gemma: ${friendlyError(e, requestedBackend ?: runCatching { runtime.backend() }.getOrNull())}", e))
     }.flowOn(Dispatchers.Default)
 
-    /** A SYSTEM message replaces the identity line; the tool rule stays whenever tools are offered. */
+    /** A new conversation from the whole (already fitted) history; the caller holds [convLock] and closed the kept one. */
+    private fun openConversation(
+        eng: Engine,
+        history: List<ChatMsg>,
+        lastUserIdx: Int,
+        sysText: String,
+        binding: ToolBinding,
+        options: GenerationOptions,
+        window: ContextBudget.Window,
+        loadedOn: GemmaBackend?,
+        key: ConversationReuse.Key?,
+    ): Live {
+        val priorTurns = ConversationReuse.turns(history.subList(0, lastUserIdx))
+        val prior = priorTurns.map { if (it.role == Role.USER) Message.user(it.content) else Message.model(it.content) }
+        // LiteRT-LM runs tool calls itself (automatic tool calling) and does not stream them back,
+        // so the dispatch reports each call and its result as ChatEvent.ToolCall / ToolResult, through
+        // the relay to whichever stream is using the conversation at the time.
+        val relay = ToolRelay()
+        val dispatch = ToolDispatch(binding, toolRunner, onEvent = { relay.onEvent(it) }, idPrefix = "gemma", isActive = { relay.active() })
+        val toolProviders = GemmaToolSet.providers(binding, dispatch)
+        // NPU-compiled models use their built-in sampler (#146); GPU and CPU take the chat's settings.
+        val sampler = if (GemmaNpu.samplerAllowed(loadedOn)) samplerConfigFor(options) else null
+        val thinking = options.thinking?.let { ThinkingConfig(enableThinking = it) }
+        // A set Max tokens is held to at most half the window, and never raised above the user's value.
+        val maxOut = ContextBudget.outputCap(options.maxTokens, window.totalTokens)
+        // A blank identity line with no SYSTEM text, memory or tools means no system instruction, so
+        // the argument is left out (it has a default) instead of sending an empty Contents.
+        val config = if (sysText.isEmpty()) {
+            ConversationConfig(
+                initialMessages = prior,
+                tools = toolProviders,
+                samplerConfig = sampler,
+                maxOutputToken = maxOut,
+                thinkingConfig = thinking,
+            )
+        } else {
+            ConversationConfig(
+                systemInstruction = Contents.of(sysText),
+                initialMessages = prior,
+                tools = toolProviders,
+                samplerConfig = sampler,
+                maxOutputToken = maxOut,
+                thinkingConfig = thinking,
+            )
+        }
+        val conversation = eng.createConversation(config)
+        return Live(
+            key = key,
+            relay = relay,
+            send = { text ->
+                conversation.sendMessageAsync(text).map { msg ->
+                    val t = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
+                    LocalStream.events(t, msg.channels)
+                }
+            },
+            cancel = { conversation.cancelProcess() },
+            close = { conversation.close() },
+        ).also {
+            it.seen = priorTurns.map(ConversationReuse::fingerprint)
+            it.tokens = ContextBudget.estimate(sysText) + ContextBudget.MESSAGE_OVERHEAD + ContextBudget.estimate(priorTurns)
+        }
+    }
+
+    /** Closes the kept conversation, if any. Callers hold [convLock]. */
+    private fun closeLive() {
+        live?.let { runCatching { it.close() } }
+        live = null
+    }
+
+    /** Where a kept conversation's tool calls report; swapped for each turn's stream. */
+    private class ToolRelay {
+        @Volatile var onEvent: suspend (ChatEvent) -> Unit = {}
+        @Volatile var active: () -> Boolean = { false }
+    }
+
+    /** One LiteRT-LM conversation and what it has seen; guarded by [convLock]. */
+    private class Live(
+        val key: ConversationReuse.Key?,
+        val relay: ToolRelay,
+        val send: (String) -> Flow<List<ChatEvent>>,
+        val cancel: () -> Unit,
+        val close: () -> Unit,
+    ) {
+        var seen: List<Long> = emptyList()
+        /** Written on the LiteRT tool thread for tool results, read on the stream coroutine. */
+        @Volatile var tokens: Int = 0
+    }
+
+    /**
+     * A SYSTEM message replaces the identity line; the tool rule stays whenever tools are offered.
+     * With a blank identity line and no SYSTEM messages or memory, the text is empty (or the tool rule alone).
+     */
     private fun systemText(history: List<ChatMsg>, tools: List<ToolSpec>): String {
-        val base = LocalPrompt.system(history, IDENTITY)
-        return if (tools.isEmpty()) base else "$base\n\n$TOOL_RULE"
+        val base = LocalPrompt.system(history, identityProvider())
+        return LocalPrompt.withToolRule(base, TOOL_RULE, toolsOffered = tools.isNotEmpty())
     }
 
     /**
@@ -305,15 +514,15 @@ class GemmaEngine(
         const val GEMMA_TOP_K = 64
         const val GEMMA_TOP_P = 0.95
         const val GEMMA_TEMPERATURE = 1.0
-        const val IDENTITY = "You are Lattice Edge, Chi's personal assistant running on her phone. Be concise."
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined."
         const val MIN_MODEL_BYTES = 1_000_000L
+        private const val TAG = "GemmaEngine"
         /** A reply may run as long as it keeps producing text (#68, #83); these only catch a stall. */
         const val FIRST_TEXT_TIMEOUT_MS = 90_000L
         /** Longer than the 60 s a tool call may wait for the user's Allow, when the stream is silent. */
         const val IDLE_TIMEOUT_MS = 75_000L
         const val TOTAL_TIMEOUT_MS = 300_000L
-        /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.0). */
+        /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.1). */
         const val MAX_NUM_TOKENS = 4096
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
 
@@ -349,30 +558,7 @@ class GemmaEngine(
             return null
         }
 
-        fun friendlyError(t: Throwable, backend: GemmaBackend?): String {
-            val raw = generateSequence(t) { it.cause }
-                .mapNotNull { it.message?.takeIf(String::isNotBlank) ?: it.javaClass.simpleName }
-                .joinToString(" | ")
-            val lower = raw.lowercase()
-            return when {
-                t is OutOfMemoryError || "bad_alloc" in lower || "cannot allocate memory" in lower || "out of memory" in lower || "enomem" in lower ->
-                    "Not enough memory to load model"
-                "opencl" in lower || "cl_device" in lower || "cl_out_of" in lower || "libopencl" in lower ||
-                    (backend == GemmaBackend.GPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "gpu" in lower)) ->
-                    "GPU/OpenCL is unavailable or unsupported on this device"
-                "npu" in lower || "htp" in lower || "qnn" in lower || "hexagon" in lower || "neuron" in lower ||
-                    "literttops" in lower || "plugin" in lower ||
-                    (backend == GemmaBackend.NPU && (t is UnsatisfiedLinkError || "dlopen" in lower || "jni" in lower || "delegate" in lower)) ->
-                    "NPU plugin or driver is unavailable on this device"
-                t is UnsatisfiedLinkError || "dlopen failed" in lower || "unsatisfiedlinkerror" in lower ->
-                    "Native runtime library failed to load on this device"
-                "unsupported or unknown file format" in lower || "invalid_argument" in lower || "flatbuffer" in lower ||
-                    "magic" in lower || "corrupt" in lower || "truncated" in lower ->
-                    "Model file is corrupt or unsupported; re-download or import a valid .litertlm file"
-                "no such file" in lower || "enoent" in lower ->
-                    "Model file not found"
-                else -> t.message?.takeIf(String::isNotBlank) ?: t.javaClass.simpleName
-            }
-        }
+        /** The user-facing message for [t]; the classification and its order live in [GemmaFailure] (#146). */
+        fun friendlyError(t: Throwable, backend: GemmaBackend?): String = GemmaFailure.message(t, backend)
     }
 }

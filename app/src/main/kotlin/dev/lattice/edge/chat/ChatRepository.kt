@@ -94,6 +94,8 @@ class ChatRepository(
     private val debugLog: DebugLog? = null,
     /** True while Gemma runs on its internal CPU fallback (#68); read without blocking. */
     private val gemmaOnCpuFallback: () -> Boolean = { false },
+    /** Memory Store context for each turn, when Settings > "Use memories in chat" is on; null = never. */
+    private val memory: ChatMemory? = null,
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -178,17 +180,25 @@ class ChatRepository(
         var cancelled = false
         lateinit var stored: StoredReply
         _streaming.value = reply
+        var request: RouteRequest? = null
+        // Messages the answering engine's window left out (#143), shown as "trimmed: N" in the route reason.
+        var trimmed: Int? = null
         try {
-            router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()))).collect { ev ->
+            val base = RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
+                conversationId = "chat:$session")
+            val req = memory?.attach(base, s.memoryInChat) ?: base
+            request = req
+            router.run(req).collect { ev ->
                 tracker.on(ev)
                 turnRecorder?.on(ev)
                 reply = when (ev) {
                     is RouterEvent.Started -> reply.copy(engine = ev.engine, reason = ev.decision.reason)
-                    is RouterEvent.FellBack -> reply.copy(
+                    is RouterEvent.ContextTrimmed -> { trimmed = ev.turns; reply }
+                    is RouterEvent.FellBack -> { trimmed = null; reply.copy(
                         text = tracker.text, reasoning = "", toolCalls = emptyList(),
                         engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
                         switchReason = listOfNotNull(reply.switchReason, ev.reason).joinToString(", then "),
-                    )
+                    ) }
                     is RouterEvent.Event -> when (val e = ev.event) {
                         is ChatEvent.Token -> reply.copy(text = tracker.text)
                         // Thinking off (#51): no reasoning block is shown or stored.
@@ -222,6 +232,9 @@ class ChatRepository(
         } finally {
             withContext(NonCancellable) {
                 stored = tracker.finish(thrown, cancelled)
+                // Records and lexicon entries the engine that answered was given (its own block: Open WebUI never
+                // gets local-only ones). Not on an error row: there the engine is only the last one tried.
+                val memoryUsed = reply.engine?.let { request?.memory?.forEngine(it) }?.let { it.used + it.lexiconUsed }?.takeIf { it > 0 && !stored.isError }
                 dao.insert(
                     MessageEntity(
                         role = Role.ASSISTANT.name,
@@ -230,6 +243,7 @@ class ChatRepository(
                         fallbackFrom = reply.fallbackFrom?.name,
                         routeReason = listOfNotNull(
                             reply.reason, reply.switchReason?.let { SWITCH_PREFIX + it }, reply.toolNote?.let { "tools: $it" },
+                            memoryUsed?.let { MEMORY_PREFIX + it }, trimmed?.let { "trimmed: $it" },
                         ).joinToString("; "),
                         isError = stored.isError,
                         sessionId = session,

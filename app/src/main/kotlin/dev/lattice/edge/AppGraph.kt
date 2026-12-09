@@ -1,8 +1,12 @@
 package dev.lattice.edge
 
 import android.app.Application
+import android.os.Build
+import dev.lattice.edge.chat.ChatMemory
+import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
@@ -16,7 +20,9 @@ import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.engine.NanoEngine
+import dev.lattice.edge.engine.NanoPolicy
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.ime.data.ImeDatabase
@@ -58,6 +64,8 @@ class AppGraph(app: Application) {
     @Volatile private var currentSessionIdCached = 0L
     /** Settings default overridden by the current chat's values (#52); read by every engine. */
     @Volatile private var genOptionsCached = GenerationOptions()
+    /** Settings' identity line, read by the on-device engines for each reply; blank means none. */
+    @Volatile private var identityLineCached = LocalPrompt.DEFAULT_IDENTITY
 
     /** The sampling options every engine currently uses (the keyboard's own Open WebUI engine reads this). */
     fun currentGenOptions(): GenerationOptions = genOptionsCached
@@ -66,6 +74,7 @@ class AppGraph(app: Application) {
         currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default"
 
     val broker = ConfirmationBroker()
+    val memoryStore = MemoryStoreRepository(db, broker)
     val toolRunner = AndroidToolRunner(
         ctx = app,
         notes = db.noteDao(),
@@ -80,7 +89,10 @@ class AppGraph(app: Application) {
     suspend fun activeLitertlmFile(): File =
         LiteRtModels.resolveOrLegacy(runCatching { settings.snapshot().litertlmModelPath }.getOrDefault(""), modelsDir)
 
-    val nano = NanoEngine(optionsProvider = { genOptionsCached })
+    val nano = NanoEngine(
+        policyProvider = { NanoPolicy(defaultSystem = identityLineCached) },
+        optionsProvider = { genOptionsCached },
+    )
     // Explicit types: the beforeLoad lambdas read [coordinator], which is built from gemma and gguf.
     val gemma: GemmaEngine = GemmaEngine(
         GemmaEngine.Runtime(
@@ -89,14 +101,20 @@ class AppGraph(app: Application) {
             nativeLibraryDir = app.applicationInfo.nativeLibraryDir,
             backend = { settings.snapshot().backend },
             beforeLoad = { coordinator.prepareFor(EngineId.GEMMA) },
+            // NPU init failures are remembered per model file and system build (#146).
+            npuFailedKey = { settings.gemmaNpuFailedKey() },
+            setNpuFailedKey = { settings.setGemmaNpuFailedKey(it) },
+            buildFingerprint = Build.FINGERPRINT.orEmpty(),
         ),
         toolRunner,
         optionsProvider = { genOptionsCached },
+        identityProvider = { identityLineCached },
     )
     val gguf: GgufEngine = GgufEngine(
         app, settings,
         optionsProvider = { genOptionsCached },
         beforeLoad = { coordinator.prepareFor(EngineId.GGUF) },
+        identityProvider = { identityLineCached },
     )
     val coordinator: EngineCoordinator = EngineCoordinator(gemma, gguf)
     val owui = OwuiEngine(
@@ -113,6 +131,7 @@ class AppGraph(app: Application) {
             sendPhoneToolsCached = it.sendPhoneToolsToOwui
             currentSessionIdCached = it.currentSessionId
             genOptionsCached = it.genDefaults.overriddenBy(it.chatGenOptions[it.currentSessionId])
+            identityLineCached = it.identityLine
         }.launchIn(appScope)
 
         settings.flow
@@ -148,7 +167,14 @@ class AppGraph(app: Application) {
         gguf.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GGUF.name, detail = it) }.launchIn(appScope)
     }
 
-    val chat = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, debugLog, gemmaOnCpuFallback = { gemma.onCpuFallback })
+    /** Emoji reactions on replies and the emoji lexicon (Memory > Reactions). */
+    val reactions = ChatReactions(db.messageReactionDao(), memoryStore, settings, debugLog)
+
+    val chat = ChatRepository(
+        db.messageDao(), db.sessionDao(), router, settings, debugLog,
+        gemmaOnCpuFallback = { gemma.onCpuFallback },
+        memory = ChatMemory(records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() }),
+    )
     val importer = ModelImporter(app, gemma, gguf, settings, appScope)
 
     /** Chatterbox TTS server (#114) behind Cloudflare Access; fails closed in private mode. */

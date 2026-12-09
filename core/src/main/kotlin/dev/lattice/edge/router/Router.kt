@@ -1,6 +1,10 @@
 package dev.lattice.edge.router
 
 import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.engine.ContextBudget
+import dev.lattice.edge.engine.OwuiEphemeral
+import dev.lattice.edge.engine.TurnContext
+import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -66,6 +70,13 @@ data class RouteRequest(
     val fallback: FallbackPolicy = FallbackPolicy(),
     /** Never stored server-side (keyboard). OWUI uses plain streaming, no chat record. */
     val ephemeral: Boolean = false,
+    /**
+     * Memory Store context for this turn, or null. Not part of [history]: [Router.run] attaches the
+     * block for each engine it streams to (see [MemoryContextBlocks.forEngine]), fallbacks included.
+     */
+    val memory: MemoryContextBlocks? = null,
+    /** The chat this turn belongs to, so an engine may keep its conversation (#142); null never reuses. */
+    val conversationId: String? = null,
 )
 
 data class RouteDecision(
@@ -79,6 +90,8 @@ sealed interface RouterEvent {
     data class Started(val engine: EngineId, val decision: RouteDecision) : RouterEvent
     data class FellBack(val from: EngineId, val to: EngineId, val reason: String) : RouterEvent
     data class Event(val engine: EngineId?, val event: ChatEvent) : RouterEvent
+    /** [engine]'s context window could not take the whole history: [turns] messages were left out or cut (#143). */
+    data class ContextTrimmed(val engine: EngineId, val turns: Int) : RouterEvent
 }
 
 /**
@@ -112,14 +125,18 @@ class Router(
         val lastUser = req.history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
         val needsTools = req.toolsEnabled && ToolIntent.matches(lastUser)
         val tokens = estimateTokens(req.history)
+        // The memory block counts only toward the Nano-or-Gemma choice, never toward localTokenLimit:
+        // memory alone must not send a chat to Open WebUI. That choice is whether Nano can take the
+        // turn, so it counts the block Nano would get. Each engine's window is fitted later, in [fitFor].
+        val memoryTokens = req.memory?.let { it.nano.text.length / 4 } ?: 0
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
         // otherwise the request follows the normal on-device order.
         val gemmaForTools = needsTools && gemmaSupportsTools()
-        val local = localChain(gemmaForTools, tokens, preferredLocal)
+        val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal)
         val online = network.isOnline()
 
-        suspend fun owuiHealthy() = online && (engines[EngineId.OWUI]?.available() == true)
+        suspend fun owuiHealthy() = online && engines[EngineId.OWUI]?.available() == true
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
         fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
 
@@ -198,6 +215,9 @@ class Router(
                     req.toolsEnabled && tools.isNotEmpty() -> tools
                     else -> emptyList()
                 }
+                val fit = fitFor(engine, historyFor(id, req))
+                if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
+                val turn = TurnContext(req.conversationId, fit.trimmed)
                 var failure: String? = null
                 // The wait only matters when there is somewhere to fall back to.
                 val watch = req.fallback.enabled && id != d.order.last()
@@ -208,8 +228,8 @@ class Router(
                 val ch = Channel<ChatEvent>(Channel.UNLIMITED)
                 val producer = streams.launch {
                     try {
-                        engine.stream(req.history, engineTools)
-                            .let { if (req.ephemeral) it.flowOn(dev.lattice.edge.engine.OwuiEphemeral) else it }
+                        engine.stream(fit.history, engineTools, turn)
+                            .let { if (req.ephemeral) it.flowOn(OwuiEphemeral) else it }
                             .collect { ch.trySend(it) }
                         ch.close()
                     } catch (e: CancellationException) {
@@ -225,7 +245,9 @@ class Router(
                         if (abandoned.get() && !isCancelInduced(e)) {
                             runCatching { onLateFailure(id, e.message ?: e.javaClass.simpleName) }
                         }
-                        ch.close(e)
+                        // Wrap a java.lang.Error (e.g. UnsatisfiedLinkError) so the fallback below catches it.
+                        // Deliberate for VirtualMachineError too (OOM, StackOverflow): ChatRepository only catches Exception, so the app would crash.
+                        ch.close(if (e is Exception) e else IllegalStateException(e.message ?: e.javaClass.simpleName, e))
                     }
                 }
                 try {
@@ -278,6 +300,32 @@ class Router(
     /** True when [e] is only the echo of our own cancel (a cancellation in the cause chain, or an I/O "Canceled"). */
     private fun isCancelInduced(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any {
         it is CancellationException || (it is java.io.IOException && it.message?.contains("cancel", ignoreCase = true) == true)
+    }
+
+    /**
+     * [req]'s history with the memory block for [id] as a SYSTEM message after the leading ones;
+     * unchanged without memory. For Open WebUI every message first has the turn's local-only values
+     * masked ([MemoryContextBlocks.redact]), so an earlier on-device reply that quoted one does not
+     * carry it there. Only this per-engine copy changes; the stored rows and [RouteRequest.history] do not.
+     */
+    private fun historyFor(id: EngineId, req: RouteRequest): List<ChatMsg> {
+        val mem = req.memory ?: return req.history
+        val history = if (id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
+            req.history.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }
+        } else req.history
+        val block = mem.forEngine(id).takeIf { !it.isEmpty } ?: return history
+        val at = history.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) history.size else it }
+        return history.take(at) + ChatMsg(Role.SYSTEM, block.text, memory = true) + history.drop(at)
+    }
+
+    /**
+     * [history] fitted to [engine]'s context window (#143), after the memory block was added, so the
+     * block and the SYSTEM messages stay whole and old turns go first. Engines without a window
+     * (Open WebUI, Nano with its own character budget) get it unchanged.
+     */
+    private fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
+        val window = engine.contextTokens ?: return ContextBudget.Fit(history, 0, 0, 0, ContextBudget.estimate(history))
+        return ContextBudget.fit(history, ContextBudget.windowFor(window, engine.replyTokens))
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"

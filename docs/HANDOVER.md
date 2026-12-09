@@ -9,7 +9,7 @@ You are an Expert Project Architect and Autonomous Execution Engine. Hold this w
 ## 1. Core schema
 
 **Project:** lattice-edge — always-on hybrid AI app plus a system keyboard for Chi's Pixel 10.
-**Repo:** https://github.com/Alphav00/lattice-edge (private, branch `main`, head `fc72313` at handover).
+**Repo:** https://github.com/Alphav00/lattice-edge (public, branch `main`, head `fc72313` at handover).
 **Owner:** Chi (she/her). Minimal coding; she judges by what she sees on the phone.
 
 **Primary objective:** a personal AI on the Pixel 10 that runs on-device first (Gemini Nano, Gemma 4 E2B), reaches Chi's Open WebUI over Cloudflare Access when allowed, and is reachable from every app through a custom keyboard. The app must look designed, not default.
@@ -42,7 +42,7 @@ You are an Expert Project Architect and Autonomous Execution Engine. Hold this w
 |---|---|---|
 | CI | green through `4a4f099`; `fc72313` (JDK 21) not yet seen green | GitHub Actions |
 | Tests | `:core` 62/0, app unit 17/0 | gradle, cloud workspace |
-| PC build | `BUILD SUCCESSFUL`; APK 77.8 MB at 11:28 | `C:\Users\alpha\lattice-edge\build.log` |
+| PC build | `BUILD SUCCESSFUL`; APK 77.8 MB at 11:28 | `<local-workspace>\build.log` |
 | Snapshots | 30 PNGs (15 states × dark/light), eyeballed | `app/src/test/snapshots/images/` |
 | Keyboard spec | 3 review passes, approved | `docs/KEYBOARD_SPEC.md` |
 | Live OWUI probe | Rex = model id `rex-casino`; tool ids at `GET /api/v1/models/model?id=` → `meta.toolIds` | bld-golden probe |
@@ -120,7 +120,7 @@ You are an Expert Project Architect and Autonomous Execution Engine. Hold this w
   - keyboard OWUI calls are ephemeral;
   - no typed text is stored anywhere.
 - **Build env:**
-  - PC: `JAVA_HOME=C:\Program Files\Microsoft\jdk-21.0.13.103-hotspot`, SDK `C:\Users\alpha\Android\Sdk` (platform 37.2);
+  - PC: `JAVA_HOME` (JDK 21), `ANDROID_HOME` (Android SDK platform 37.2);
   - cloud workspace: `ANDROID_HOME=/home/claude/android-sdk`;
   - CI: JDK 21.
 - **Desktop Commander:** calls time out at 140 s. Run long jobs detached (`Start-Process ... > build.log`) and poll.

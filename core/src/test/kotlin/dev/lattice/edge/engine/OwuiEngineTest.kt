@@ -219,6 +219,52 @@ class OwuiEngineTest {
         assertFalse(body.contains("set_timer"))
     }
 
+    @Test fun memory_block_goes_alone_in_one_system_message_without_the_identity_line() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        val history = listOf(ChatMsg(Role.SYSTEM, "MEM-BLOCK", memory = true), ChatMsg(Role.USER, "what's my name?"))
+        engine().stream(history, emptyList()).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertEquals(body, 1, Regex("\"role\":\"system\"").findAll(body).count())
+        assertTrue(body, body.contains("\"role\":\"system\",\"content\":\"MEM-BLOCK\""))
+        assertFalse(body, body.contains("Lattice Edge"))
+    }
+
+    @Test fun memory_block_follows_chis_prompt_in_one_system_message() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        val history = listOf(
+            ChatMsg(Role.SYSTEM, "CHI-PROMPT"),
+            ChatMsg(Role.SYSTEM, "MEM-BLOCK", memory = true),
+            ChatMsg(Role.USER, "hi"),
+        )
+        engine().stream(history, emptyList()).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertEquals(body, 1, Regex("\"role\":\"system\"").findAll(body).count())
+        assertTrue(body, body.contains("CHI-PROMPT\\n\\nMEM-BLOCK"))
+        assertFalse(body, body.contains("Lattice Edge"))
+    }
+
+    @Test fun without_memory_the_history_goes_as_is_with_no_identity_line() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertFalse(body, body.contains("\"role\":\"system\""))
+        assertFalse(body, body.contains("Lattice Edge"))
+
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.SYSTEM, "P"), ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        val body2 = server.takeRequest().body!!.utf8()
+        assertEquals(body2, 1, Regex("\"role\":\"system\"").findAll(body2).count())
+        assertTrue(body2, body2.contains("\"role\":\"system\",\"content\":\"P\""))
+    }
+
     private fun enqueueServerTurn(chatId: String, newChat: Boolean, reply: String, asstIdHolder: () -> String) {
         server.enqueue(jsonResp("""{"id":"rex","meta":{"toolIds":["terminal","server:mcp:lattice"]}}"""))
         if (newChat) server.enqueue(jsonResp("""{"id":"$chatId"}""")) else server.enqueue(jsonResp("""{"id":"$chatId"}"""))
@@ -439,7 +485,10 @@ class OwuiEngineTest {
             sessionIdProvider = { "s_q" },
             chatStore = store,
             pollIntervalMs = 10,
-            pollTimeoutMs = 5,
+            // Deadline already past at the first task check, so the turn always ends queued. A small
+            // positive value raced the wall clock: a fast local GET polled again and hung on the
+            // empty MockWebServer queue until runTest's 1-minute timeout.
+            pollTimeoutMs = -1,
             client = OwuiEngine.defaultClient().newBuilder()
                 .addInterceptor { chain ->
                     val req = chain.request()

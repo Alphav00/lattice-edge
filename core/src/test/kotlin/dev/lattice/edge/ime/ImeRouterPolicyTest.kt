@@ -140,6 +140,19 @@ class ImeRouterPolicyTest {
         assertTrue(ImeRouterPolicy.cloudAllowed(emptyList(), "com.app", saved, savedAllowsCloud = true, allowEverywhere = true))
     }
 
+    @Test fun the_saved_rule_opens_every_library_prompt_for_that_app_only() {
+        val rules = listOf(CloudRule("com.app", SAVED_RULE_ACTION, true))
+        assertTrue(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Saved("a"), savedAllowsCloud = true))
+        assertTrue(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Saved("b"), savedAllowsCloud = true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.other", ImeAction.Saved("a"), savedAllowsCloud = true))
+        // It covers saved prompts only, never a built-in action.
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", polish))
+        // A prompt kept on the phone still beats the rule.
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Saved("a"), savedAllowsCloud = false))
+        // Switched off, it opens nothing.
+        assertFalse(ImeRouterPolicy.cloudAllowed(listOf(CloudRule("com.app", SAVED_RULE_ACTION, false)), "com.app", ImeAction.Saved("a"), savedAllowsCloud = true))
+    }
+
     @Test fun the_flag_covers_every_action_but_is_off_by_default() {
         val actions = listOf(
             ImeAction.Refine(RefineAction.TIGHTEN), polish, ImeAction.Refine(RefineAction.DECONSTRUCT),
@@ -157,6 +170,27 @@ class ImeRouterPolicyTest {
         assertFalse(ImeRouterPolicy.cloudOpenFor(rules, "com.off", false))
         assertFalse(ImeRouterPolicy.cloudOpenFor(rules, "com.other", false))
         assertTrue(ImeRouterPolicy.cloudOpenFor(emptyList(), "com.other", true))
+    }
+
+    @Test fun private_mode_beats_allow_everywhere_and_a_matching_rule() {
+        val polish = ImeAction.Refine(RefineAction.POLISH)
+        val rules = listOf(CloudRule("com.app", "POLISH", true), CloudRule("*", SAVED_RULE_ACTION, true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(emptyList(), "com.app", polish, allowEverywhere = true, privateMode = true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", polish, privateMode = true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Saved("a"), savedAllowsCloud = true, allowEverywhere = true, privateMode = true))
+        assertTrue(ImeRouterPolicy.cloudAllowed(rules, "com.app", polish, privateMode = false))
+    }
+
+    @Test fun cloud_open_for_is_false_when_private() {
+        val rules = listOf(CloudRule("com.app", "POLISH", true))
+        assertFalse(ImeRouterPolicy.cloudOpenFor(rules, "com.app", false, privateMode = true))
+        assertFalse(ImeRouterPolicy.cloudOpenFor(emptyList(), "com.other", true, privateMode = true))
+        assertTrue(ImeRouterPolicy.cloudOpenFor(rules, "com.app", false, privateMode = false))
+    }
+
+    @Test fun log_words_say_private_only_when_it_applied() {
+        assertEquals("cloud=denied; choice=owui; private=on", ImeRouterPolicy.logWords(false, KeyboardEngine.OWUI, privateMode = true))
+        assertEquals("cloud=denied; choice=owui", ImeRouterPolicy.logWords(false, KeyboardEngine.OWUI))
     }
 
     @Test fun log_words_carry_no_text_or_app() {

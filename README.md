@@ -7,6 +7,11 @@ Always-on personal AI for one person on a Google Pixel 10. It answers from on-de
 - **Tools:** `get_time`, `battery_status`, `set_timer`, `open_url`, `remember`, `recall`. They run on the phone for both Gemma and OWUI models. Tools with side effects (`set_timer`, `open_url`, `remember`) need an in-app confirmation first.
 - **Home-screen widget:** a Glance widget that shows whether the assistant is on, with an **Ask** button that opens Chat.
 - **Always-on:** a `specialUse` foreground service keeps Gemma loaded. Its notification has an inline reply box, there is a Quick Settings tile, and the service restarts after reboot.
+- **On-device GGUF:** a llama.cpp engine (`app/src/main/cpp/lattice_gguf.cpp`) runs GGUF models on the CPU as another local engine behind the same router.
+- **Keyboard:** an input method with refine pills (Tighten, Polish, Deconstruct), Tone and Translate views, a 12-key macro pad, a Prompt Library drawer and a diff view before any text is replaced. On-device by default; Open WebUI only when you pick it and cloud is allowed (a per-app rule or Allow cloud everywhere). See [docs/KEYBOARD_SPEC.md](docs/KEYBOARD_SPEC.md).
+- **Val:** an opt-in avatar that floats over every app and answers through the same chat path (off by default). See [docs/VAL_OVERLAY.md](docs/VAL_OVERLAY.md).
+- **Voice:** replies can be spoken in Chat and Val with the system text-to-speech engine or a Chatterbox server, falling back to the system voice when Chatterbox is slow or down.
+- **Memory Store:** Settings > Memory lists, adds, edits, deletes and restores saved memories behind a validation gate, with backup and import.
 
 Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks).
 
@@ -61,7 +66,7 @@ In Settings, under Gemini Nano, tap **Download / update Gemini Nano** if the sta
 
 ## Build and install
 
-You need JDK 17+ and the Android SDK (platform 37). CI builds without any local SDK.
+You need JDK 21 to run Gradle (the Paparazzi plugin requires it; the code still compiles to Java 17) and the Android SDK (platform 37). CI builds without any local SDK.
 
 ```sh
 ./gradlew :core:test testDebugUnitTest assembleDebug
@@ -81,6 +86,10 @@ Without an Android SDK you can still run the router and OWUI tests:
 
 CI (`.github/workflows/android.yml`) runs tests and `assembleDebug` on every push and PR, then uploads the debug APK as the `lattice-edge-debug-apk` artifact.
 
+### Room schemas and migration tests
+
+Both Room databases (`AppDatabase`, `ImeDatabase`) export their schema to `app/schemas/<database class>/<version>.json`, and those files are committed. KSP rewrites them on every build, and CI uploads them as the `room-schemas` artifact. The "Room schema guard" step fails when the build output differs from git (a version bump without its new JSON, or an entity change without a version bump), and `scripts/check-room-schemas.py` fails when a database does not export its schema, has no JSON for its current version, has a version step without a registered `Migration`, or uses `fallbackToDestructiveMigration`. To add a schema version: bump `version`, add the `Migration` to `ALL_MIGRATIONS` (or `IME_MIGRATIONS`), push, download `room-schemas` from the failed run's artifacts and commit only the new `N.json` exactly as generated (never edit an older one). The migration tests live in `app/src/sharedTest/kotlin/dev/lattice/edge/data/schema/` and run in CI on Robolectric with `./gradlew :app:testDebugUnitTest -ProomMigrationTests` (a plain `testDebugUnitTest` skips them, so they never share a JVM with the Paparazzi tests); the same classes are compiled into `androidTest` and run on the Pixel through `am instrument`. There they run inside the app's own process and `MigrationTestHelper` deletes any database file with the test's name, so a test database must never be named `lattice-edge.db` or `lattice_ime.db`: that would wipe the chat history or the saved prompts and macros. Each test class refuses those names before touching any file.
+
 ## Pinned versions (checked 2026-11-30)
 
 | Component | Version | How it was checked |
@@ -89,9 +98,9 @@ CI (`.github/workflows/android.yml`) runs tests and `assembleDebug` on every pus
 | ML Kit `com.google.mlkit:genai-prompt` | 1.0.0-beta5 | Google Maven metadata; API checked with `javap` (also `genai-common` 1.0.0-beta5) |
 | Android Gradle Plugin | 9.5.3 | Google Maven, newest non-alpha/beta/rc |
 | Kotlin (compose and serialization plugins, KGP aligned) | 2.4.21 | Maven Central, newest stable. LiteRT-LM needs a Kotlin 2.4 stdlib. |
-| KSP | 2.3.14 | Maven Central `<release>` |
+| KSP | 2.3.15 | Maven Central `<release>` (Dependabot bump, 2026-12-09) |
 | Gradle wrapper | 9.9.3 (+ SHA-256) | services.gradle.org `versions/current` and `.sha256` |
-| Compose BOM | 2026.11.01 | Google Maven |
+| Compose BOM | 2026.12.00 | Google Maven (Dependabot bump, 2026-12-09) |
 | activity-compose 1.13.0 · core-ktx 1.19.1 · lifecycle 2.11.1 · room 2.8.5 · datastore 1.3.0 · work 2.12.0 | | Google Maven, newest stable |
 | Tink Android | 1.24.0 | Maven Central; `AndroidKeysetManager` API checked with `javap` |
 | OkHttp / mockwebserver3 | 5.5.1 | Maven Central |

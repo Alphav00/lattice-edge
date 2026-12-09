@@ -54,7 +54,7 @@ data class AtlasLayout(
     /** Frame index [elapsedMs] after the pose started. Reduced motion pins the first frame. */
     fun frameAt(pose: AvatarPose, elapsedMs: Long, reducedMotion: Boolean = false): Int {
         if (reducedMotion || elapsedMs <= 0) return 0
-        return ((elapsedMs * fps(pose) / 1_000L) % frameCount(pose)).toInt()
+        return (elapsedMs * fps(pose) / 1_000L % frameCount(pose)).toInt()
     }
 
     /** Source square (left, top, size) of the portrait for [pose] at [frame], in sheet pixels. */
