@@ -252,7 +252,7 @@ class GemmaEngine(
         loadedSpeculative = lastInitSpeculative
         loadedPath = path
         fallbackReason = result.cpuReason
-        _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note)
+        _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note, loadedSpeculative)
         return result.engine
     }
 

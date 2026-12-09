@@ -40,10 +40,19 @@ object GemmaNpu {
      * The engine state once a model is loaded. [loaded] null = the CPU safety fallback, with
      * [cpuReason] saying why; [note] is a GPU-instead-of-NPU note (skipped or failed).
      */
-    fun readyState(wanted: GemmaBackend, loaded: GemmaBackend?, cpuReason: String?, note: String?): String = when {
-        loaded == null -> "Ready on CPU (fallback from $wanted: ${cpuReason ?: "unknown error"})"
-        loaded == GemmaBackend.NPU -> "Ready on NPU ($SAMPLING_NOTE)"
-        note != null -> "Ready on $loaded ($note)"
-        else -> "Ready on $loaded"
+    fun readyState(
+        wanted: GemmaBackend,
+        loaded: GemmaBackend?,
+        cpuReason: String?,
+        note: String?,
+        speculative: Boolean = false,
+    ): String {
+        val label = if (speculative && loaded == GemmaBackend.GPU) "GPU + MTP" else loaded?.toString()
+        return when {
+            loaded == null -> "Ready on CPU (fallback from $wanted: ${cpuReason ?: "unknown error"})"
+            loaded == GemmaBackend.NPU -> "Ready on NPU ($SAMPLING_NOTE)"
+            note != null -> "Ready on $label ($note)"
+            else -> "Ready on $label"
+        }
     }
 }
