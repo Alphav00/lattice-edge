@@ -158,7 +158,14 @@ def main():
     tap("Check for updates")
     time.sleep(6)
     shot("06-skills")
+    if tap("Install"):  # local only: download, check sha256 against the URL, store
+        time.sleep(8)
+        shot("06b-skills-installed")
 
+    row = find("Skills")
+    if row:  # the tab row scrolls; bring "Key" into view
+        adb("shell", "input", "swipe", "900", str(row["y"]), "150", str(row["y"]), "300")
+        time.sleep(1)
     tap("Key")
     time.sleep(2)
     shot("07-key")
