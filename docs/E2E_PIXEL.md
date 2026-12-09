@@ -34,7 +34,7 @@ powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
 | Option | Default | What it does |
 |---|---|---|
 | `-Source Ci` | yes | Downloads `lattice-edge-debug-apk` from the latest green `android` run on `main`. |
-| `-Branch <name>` | `main` | With `-Source Ci`: use the latest green CI build of that branch instead. This is how to test an unmerged change on the phone: CI builds a branch while it has an open pull request, and its run number always installs over main's earlier builds (decision 2026-12-09). |
+| `-Branch <name>` | `main` | With `-Source Ci`: use the latest green CI build of that branch instead. This is how to test an unmerged change on the phone: CI builds a branch while it has an open pull request, and its run number always installs over main's earlier builds (decision 2026-12-09). A PR build that changes the database version moves the phone's chat database forward. Main's builds cannot open it until that change is merged; the stage 2 backup in the run folder is the way back. Until main builds again, `-Source Ci` stops at stage 4 because the phone's build is newer. |
 | `-Source Build` | | Runs host unit tests (a failure stops the run), builds the app and the androidTest APK from this checkout. For a fresh or spare test phone only: see "Instrumented tests on the main phone" below. |
 | `-Source Apk -Apk <file> [-TestApk <file>]` | | Installs an APK you already have. |
 | `-Source Installed` | | Tests what is on the phone now; installs nothing. |
