@@ -271,6 +271,7 @@ class ImeController(
                     is RouterEvent.Started -> { state.badge = "via ${ev.engine.label}"; state.cloudUsed = !ev.engine.local }
                     is RouterEvent.FellBack -> { state.badge = "via ${ev.to.label} (fallback from ${ev.from.label})"; state.cloudUsed = !ev.to.local }
                     is RouterEvent.Event -> (ev.event as? ChatEvent.Error)?.let { state.message = it.message }
+                    is RouterEvent.ContextTrimmed -> Unit
                 }
             }
         } finally {

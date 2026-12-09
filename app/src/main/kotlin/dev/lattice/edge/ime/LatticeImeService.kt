@@ -121,7 +121,7 @@ class LatticeImeService : InputMethodService() {
 
     private fun syncWindowTheme(mode: ThemeMode, config: Configuration) {
         val isDark = when (mode.canonical()) {
-            ThemeMode.INSTRUMENT_DARK -> true
+            ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000 -> true
             ThemeMode.INSTRUMENT_LIGHT -> false
             else -> (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }

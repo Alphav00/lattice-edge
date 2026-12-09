@@ -37,6 +37,8 @@ enum class ThemeMode {
     SYSTEM,
     INSTRUMENT_DARK,
     INSTRUMENT_LIGHT,
+    /** Aero 2000: the Y2K scene-culture dark theme (gunmetal, aqua, bevelled panels, prismatic edges). */
+    AERO_2000,
     @Deprecated("Migrated to INSTRUMENT_DARK", ReplaceWith("INSTRUMENT_DARK"))
     OBSIDIAN,
     @Deprecated("Migrated to INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
@@ -50,12 +52,14 @@ enum class ThemeMode {
         SYSTEM -> SYSTEM
         INSTRUMENT_DARK, OBSIDIAN, HORUS_DARK -> INSTRUMENT_DARK
         INSTRUMENT_LIGHT, PLAZA, HORUS -> INSTRUMENT_LIGHT
+        AERO_2000 -> AERO_2000
     }
 
     companion object {
         fun fromStored(raw: String?): ThemeMode = when (raw) {
             "INSTRUMENT_DARK", "OBSIDIAN", "HORUS_DARK" -> INSTRUMENT_DARK
             "INSTRUMENT_LIGHT", "PLAZA", "HORUS" -> INSTRUMENT_LIGHT
+            "AERO_2000" -> AERO_2000
             else -> SYSTEM
         }
     }

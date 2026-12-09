@@ -181,8 +181,11 @@ class ChatRepository(
         lateinit var stored: StoredReply
         _streaming.value = reply
         var request: RouteRequest? = null
+        // Messages the answering engine's window left out (#143), shown as "trimmed: N" in the route reason.
+        var trimmed: Int? = null
         try {
-            val base = RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()))
+            val base = RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
+                conversationId = "chat:$session")
             val req = memory?.attach(base, s.memoryInChat) ?: base
             request = req
             router.run(req).collect { ev ->
@@ -190,11 +193,12 @@ class ChatRepository(
                 turnRecorder?.on(ev)
                 reply = when (ev) {
                     is RouterEvent.Started -> reply.copy(engine = ev.engine, reason = ev.decision.reason)
-                    is RouterEvent.FellBack -> reply.copy(
+                    is RouterEvent.ContextTrimmed -> { trimmed = ev.turns; reply }
+                    is RouterEvent.FellBack -> { trimmed = null; reply.copy(
                         text = tracker.text, reasoning = "", toolCalls = emptyList(),
                         engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
                         switchReason = listOfNotNull(reply.switchReason, ev.reason).joinToString(", then "),
-                    )
+                    ) }
                     is RouterEvent.Event -> when (val e = ev.event) {
                         is ChatEvent.Token -> reply.copy(text = tracker.text)
                         // Thinking off (#51): no reasoning block is shown or stored.
@@ -239,7 +243,7 @@ class ChatRepository(
                         fallbackFrom = reply.fallbackFrom?.name,
                         routeReason = listOfNotNull(
                             reply.reason, reply.switchReason?.let { SWITCH_PREFIX + it }, reply.toolNote?.let { "tools: $it" },
-                            memoryUsed?.let { MEMORY_PREFIX + it },
+                            memoryUsed?.let { MEMORY_PREFIX + it }, trimmed?.let { "trimmed: $it" },
                         ).joinToString("; "),
                         isError = stored.isError,
                         sessionId = session,
