@@ -6,21 +6,24 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.model.EngineId
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** Tactile Instrument spring physics presets (lattice-instrument v1.0.0). */
 object InstrumentMotion {
@@ -75,13 +78,53 @@ fun Modifier.focusRing(shape: Shape): Modifier =
 /**
  * Press feedback: triggers 12ms ERM SegmentTick haptic click on press.
  * Pass the same [interaction] to the clickable/Button.
+ *
+ * A [Modifier.Node], not a composable factory: the node collects the interaction stream while it is
+ * attached and fires the haptic from the press itself, with no per-call LaunchedEffect or state.
  */
-@Composable
-fun Modifier.pressFeedback(interaction: MutableInteractionSource): Modifier {
-    val pressed by interaction.collectIsPressedAsState()
-    val haptics = LocalHapticFeedback.current
-    LaunchedEffect(pressed) { if (pressed) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
-    return this
+fun Modifier.pressFeedback(interaction: MutableInteractionSource): Modifier =
+    this then PressFeedbackElement(interaction)
+
+private data class PressFeedbackElement(
+    val interaction: MutableInteractionSource,
+) : ModifierNodeElement<PressFeedbackNode>() {
+    override fun create() = PressFeedbackNode(interaction)
+
+    override fun update(node: PressFeedbackNode) {
+        node.update(interaction)
+    }
+}
+
+private class PressFeedbackNode(
+    private var interaction: MutableInteractionSource,
+) : Modifier.Node(), CompositionLocalConsumerModifierNode {
+    private var job: Job? = null
+
+    override fun onAttach() {
+        listen()
+    }
+
+    override fun onDetach() {
+        // The node's coroutineScope is cancelled on detach; drop the stale handle.
+        job = null
+    }
+
+    fun update(next: MutableInteractionSource) {
+        if (next == interaction) return
+        job?.cancel()
+        interaction = next
+        if (isAttached) listen()
+    }
+
+    private fun listen() {
+        job = coroutineScope.launch {
+            interaction.interactions.collect { event ->
+                if (event is PressInteraction.Press) {
+                    currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+            }
+        }
+    }
 }
 
 // Legacy Effects.kt compatibility wrappers retained for Wave 2-3 incremental migration.

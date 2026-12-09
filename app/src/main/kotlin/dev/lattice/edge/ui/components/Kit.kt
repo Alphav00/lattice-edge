@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -33,16 +34,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -65,6 +68,7 @@ import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.color
 import dev.lattice.edge.ui.theme.halo
 import dev.lattice.edge.ui.theme.pressFeedback
+import kotlin.math.PI
 
 // Shared building blocks for the Obsidian / Plaza screens. Colors come only from the theme tokens.
 
@@ -110,38 +114,118 @@ fun Halo.ink(): Color {
 }
 
 /**
- * Engine sigil: each engine has its own shape so the route reads without color.
- * Nano = filled dot, Gemma = diamond, OWUI = ring, unknown/routing = dash.
+ * Where work runs: the shape half of the signal language. Local = filled dot, remote = ring,
+ * idle = dashed outline ring. The shape is the route; a caution or fault mark goes after it.
  */
+enum class SignalRoute { LOCAL, REMOTE, IDLE }
+
+/** Route for an engine: on-device engines run local, Open WebUI is remote, no engine yet is idle. */
+fun routeOf(engine: EngineId?): SignalRoute = when (engine) {
+    null -> SignalRoute.IDLE
+    EngineId.OWUI -> SignalRoute.REMOTE
+    EngineId.NANO, EngineId.GEMMA, EngineId.GGUF -> SignalRoute.LOCAL
+}
+
+/** Token colour of a route shape: `signal-local`, `signal-remote`, or `outline` for idle. */
 @Composable
-fun EngineSigil(engine: EngineId?, tint: Color, size: Dp = 10.dp, pulse: Boolean = false) {
-    val reduced = rememberReducedMotion()
-    val alpha = if (pulse && !reduced) {
-        val t = rememberInfiniteTransition(label = "sigil")
-        t.animateFloat(1f, 0.35f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a").value
-    } else 1f
-    Canvas(Modifier.size(size)) {
-        val c = tint.copy(alpha = tint.alpha * alpha)
-        val r = this.size.minDimension / 2
-        when (engine) {
-            EngineId.NANO -> drawCircle(c, r * 0.85f)
-            EngineId.GEMMA -> drawPath(
-                Path().apply {
-                    moveTo(center.x, 0f); lineTo(this@Canvas.size.width, center.y)
-                    lineTo(center.x, this@Canvas.size.height); lineTo(0f, center.y); close()
-                },
-                c,
-            )
-            EngineId.GGUF -> drawRect(c, topLeft = Offset(r * 0.28f, r * 0.28f), size = Size(this.size.width - r * 0.56f, this.size.height - r * 0.56f))
-            EngineId.OWUI -> drawCircle(c, r * 0.72f, style = Stroke(width = r * 0.42f))
-            null -> drawLine(c, Offset(0f, center.y), Offset(this.size.width, center.y), strokeWidth = r * 0.5f)
-        }
-    }
+private fun SignalRoute.color(): Color = when (this) {
+    SignalRoute.LOCAL -> SignalKind.LOCAL.color()
+    SignalRoute.REMOTE -> SignalKind.REMOTE.color()
+    SignalRoute.IDLE -> MaterialTheme.colorScheme.outline
 }
 
 /**
- * Route badge under an assistant reply: sigil + engine name, plus the engine that failed first.
- * `surfaceContainerHigh` fill with a 1dp border in the signal colour, `radius-sm` corners.
+ * Infinite alpha pulse, or null when off or under reduced motion. Callers read the returned state
+ * only inside `graphicsLayer`, so a pulse never recomposes.
+ */
+@Composable
+private fun rememberPulse(enabled: Boolean, durationMs: Int, minAlpha: Float, label: String): State<Float>? {
+    val reduced = rememberReducedMotion()
+    if (!enabled || reduced) return null
+    return rememberInfiniteTransition(label = label)
+        .animateFloat(1f, minAlpha, infiniteRepeatable(tween(durationMs), RepeatMode.Reverse), label = "a")
+}
+
+/**
+ * Draws a route shape and, after it, a state mark (caution diamond, fault square). Either may be
+ * absent: a route alone, or a mark alone for things with no route. The box is [size] square for one
+ * part and grows to fit the mark after the shape for both. Geometry is built once per size in
+ * drawWithCache, and [pulse] is read in the draw phase only. Decorative: the word beside it speaks.
+ */
+@Composable
+private fun SignalGlyph(
+    route: SignalRoute?,
+    routeColor: Color,
+    mark: SignalKind?,
+    markColor: Color,
+    size: Dp,
+    pulse: State<Float>? = null,
+) {
+    val markKind = mark?.takeIf { it == SignalKind.CAUTION || it == SignalKind.FAULT }
+    val width = if (route != null && markKind != null) size * 2.1f else size
+    Spacer(
+        Modifier
+            .size(width, size)
+            .graphicsLayer { alpha = pulse?.value ?: 1f }
+            .drawWithCache {
+                val h = this.size.height
+                val r = h / 2
+                val routeCenter = Offset(r, r)
+                // Mark: 80% of the shape, at the end of the box (centred when alone).
+                val m = h * 0.8f
+                val markLeft = if (route != null) this.size.width - m else (this.size.width - m) / 2
+                val markTop = (h - m) / 2
+                val diamond = if (markKind == SignalKind.CAUTION) Path().apply {
+                    moveTo(markLeft + m / 2, markTop); lineTo(markLeft + m, markTop + m / 2)
+                    lineTo(markLeft + m / 2, markTop + m); lineTo(markLeft, markTop + m / 2); close()
+                } else null
+                val ringWidth = r * 0.36f
+                val ringRadius = r - ringWidth / 2
+                val ring = Stroke(width = ringWidth)
+                val dashWidth = r * 0.3f
+                val dashRadius = r - dashWidth / 2
+                val dashLen = (2 * PI * dashRadius).toFloat() / 12f
+                val dashed = Stroke(width = dashWidth, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashLen, dashLen)))
+                val squareInset = m * 0.1f
+                onDrawBehind {
+                    when (route) {
+                        SignalRoute.LOCAL -> drawCircle(routeColor, r * 0.9f, routeCenter)
+                        SignalRoute.REMOTE -> drawCircle(routeColor, ringRadius, routeCenter, style = ring)
+                        SignalRoute.IDLE -> drawCircle(routeColor, dashRadius, routeCenter, style = dashed)
+                        null -> Unit
+                    }
+                    when {
+                        diamond != null -> drawPath(diamond, markColor)
+                        markKind == SignalKind.FAULT -> drawRect(
+                            markColor,
+                            topLeft = Offset(markLeft + squareInset, markTop + squareInset),
+                            size = Size(m - squareInset * 2, m - squareInset * 2),
+                        )
+                    }
+                }
+            },
+    )
+}
+
+/**
+ * Engine sigil: the route shape for [engine] (filled dot for the on-device engines Nano, Gemma and
+ * GGUF; ring for Open WebUI; dashed outline ring while routing), never a shape of the engine's own.
+ * Pair it with the engine word. The idle ring always uses `outline`; other routes use [tint].
+ * [pulse] fades it (700ms) while streaming or routing, read in the draw phase, never under reduced
+ * motion.
+ */
+@Composable
+fun EngineSigil(engine: EngineId?, tint: Color, size: Dp = 10.dp, pulse: Boolean = false) {
+    val route = routeOf(engine)
+    val color = if (route == SignalRoute.IDLE) route.color() else tint
+    SignalGlyph(route, color, null, Color.Unspecified, size, rememberPulse(pulse, 700, 0.35f, "sigil"))
+}
+
+/**
+ * Route badge under an assistant reply. Order: route shape, state mark (diamond after a fallback,
+ * square when it failed), engine word, reason. "Gemma after OWUI failed" is a dot, a diamond, then
+ * the words. `surfaceContainerHigh` fill with a 1dp border in the state colour, `radius-sm` corners;
+ * while routing it is the idle ring with `onSurfaceVariant` ink and an `outline` border.
  */
 @Composable
 fun RouteBadge(
@@ -152,8 +236,19 @@ fun RouteBadge(
     live: Boolean = false,
     reason: String? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
+    val routing = engine == null && !failed
     val halo = dev.lattice.edge.ui.theme.haloFor(engine, fallbackFrom != null, failed)
-    val ink = halo.ink()
+    val ink = if (routing) cs.onSurfaceVariant else halo.ink()
+    val edge = if (routing) cs.outline else halo.color()
+    // No engine answered: no route to show, only the fault mark.
+    val route = if (failed && engine == null) null else routeOf(engine)
+    val mark = when {
+        failed -> SignalKind.FAULT
+        fallbackFrom != null -> SignalKind.CAUTION
+        else -> null
+    }
     val label = buildString {
         append(engine?.short ?: if (failed) "No engine answered" else "Routing")
         if (fallbackFrom != null) append("  after ${fallbackFrom.short} failed")
@@ -161,17 +256,24 @@ fun RouteBadge(
     Row(
         modifier
             .semantics(mergeDescendants = true) {}
-            .halo(halo, MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.small)
-            .padding(start = 9.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
+            .border(1.dp, edge, shape)
+            .background(cs.surfaceContainerHigh, shape)
+            .padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EngineSigil(engine, ink, 9.dp, pulse = live)
-        Spacer(Modifier.width(7.dp))
+        SignalGlyph(
+            route = route,
+            routeColor = route?.color() ?: Color.Unspecified,
+            mark = mark,
+            markColor = mark?.color() ?: Color.Unspecified,
+            size = 9.dp,
+            pulse = rememberPulse(live, 700, 0.35f, "sigil"),
+        )
+        Spacer(Modifier.width(8.dp))
         Text(label, style = CodeStyle, color = ink, maxLines = 1)
         reason?.let {
             Spacer(Modifier.width(8.dp))
-            Text(it, style = CodeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it, style = CodeStyle, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -185,41 +287,29 @@ private val Halo.signal: SignalKind get() = when (this) {
 }
 
 /**
- * Draws the signal shape so the state reads without colour: local = filled dot, remote = ring,
- * caution = diamond, fault = square.
- */
-private fun DrawScope.drawSignalShape(kind: SignalKind, color: Color) {
-    val w = size.width
-    val h = size.height
-    val r = size.minDimension / 2
-    when (kind) {
-        SignalKind.LOCAL -> drawCircle(color, r)
-        SignalKind.REMOTE -> drawCircle(color, r * 0.8f, style = Stroke(width = r * 0.4f))
-        SignalKind.CAUTION -> drawPath(
-            Path().apply {
-                moveTo(w / 2, 0f); lineTo(w, h / 2)
-                lineTo(w / 2, h); lineTo(0f, h / 2); close()
-            },
-            color,
-        )
-        SignalKind.FAULT -> drawRect(color, topLeft = Offset(r * 0.15f, r * 0.15f), size = Size(w - r * 0.3f, h - r * 0.3f))
-    }
-}
-
-/**
- * Status light: the signal shape for [halo] (dot, ring, diamond or square), so it never relies on
- * colour alone. Pair it with a word. Pulses while [busy] unless reduced motion is on; the pulse is
- * read in the draw phase through graphicsLayer, so it does not recompose.
+ * Status light: route shape plus state mark, so it never relies on colour alone. A local or remote
+ * [halo] draws the dot or ring; a caution or fault [halo] draws its mark (diamond, square) after the
+ * [route] shape when one is given ("Chatterbox offline": ring, then square), or the mark alone.
+ * Pair it with a word. Pulses (800ms) while [busy] unless reduced motion is on; the pulse is read in
+ * the draw phase through graphicsLayer, so it does not recompose.
  */
 @Composable
-fun Led(halo: Halo, busy: Boolean = false, size: Dp = 10.dp) {
-    val reduced = rememberReducedMotion()
-    val pulse = if (busy && !reduced) {
-        rememberInfiniteTransition(label = "led").animateFloat(1f, 0.3f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "a")
-    } else null
-    val c = halo.color()
+fun Led(halo: Halo, busy: Boolean = false, size: Dp = 10.dp, route: SignalRoute? = null) {
     val kind = halo.signal
-    Canvas(Modifier.size(size).graphicsLayer { alpha = pulse?.value ?: 1f }) { drawSignalShape(kind, c) }
+    val shape = when (kind) {
+        SignalKind.LOCAL -> SignalRoute.LOCAL
+        SignalKind.REMOTE -> SignalRoute.REMOTE
+        SignalKind.CAUTION, SignalKind.FAULT -> route
+    }
+    val mark = kind.takeIf { it == SignalKind.CAUTION || it == SignalKind.FAULT }
+    SignalGlyph(
+        route = shape,
+        routeColor = shape?.color() ?: Color.Unspecified,
+        mark = mark,
+        markColor = kind.color(),
+        size = size,
+        pulse = rememberPulse(busy, 800, 0.3f, "led"),
+    )
 }
 
 /** Screen title block: one big Jakarta Black line and a quiet sentence under it. */
@@ -267,25 +357,22 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Inset between the segmented track and its segments. */
-private val SegmentInset = 3.dp
-
 /**
- * Segmented control (Auto / Local / Remote, backends, themes). `radius-sm` track with a 3dp inset;
- * each segment is at least 42dp tall, so the track and each segment's touch area reach 48dp.
+ * Segmented control (Auto / Local / Remote, backends, themes). `radius-sm` track with no inset:
+ * each segment fills the track's height and is at least 48dp tall (`touch-min`), measured on the
+ * segment, which is the touch area. The selected segment adds a 2dp `primary` border and bold ink so
+ * the choice never relies on the fill alone. Labels wrap to two lines before they ellipsize.
  */
 @Composable
 fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val trackShape = MaterialTheme.shapes.small
-    val segmentShape = MaterialTheme.shapes.extraSmall
+    val shape = MaterialTheme.shapes.small
     Row(
         modifier
-            .clip(trackShape)
+            .height(IntrinsicSize.Min)
+            .clip(shape)
             .background(wellColor())
-            .border(1.dp, cs.outlineVariant, trackShape)
-            .padding(SegmentInset),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .border(1.dp, cs.outlineVariant, shape),
     ) {
         options.forEach { o ->
             val on = o == selected
@@ -294,11 +381,14 @@ fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSele
             Box(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = InstrumentSpacing.minTouchTarget - SegmentInset * 2)
+                    .fillMaxHeight()
+                    .heightIn(min = InstrumentSpacing.minTouchTarget)
                     .pressFeedback(interaction)
-                    .clip(segmentShape)
+                    .clip(shape)
                     .background(bg)
-                    .selectable(on, interaction, null, role = Role.Tab) { onSelect(o) },
+                    .then(if (on) Modifier.border(2.dp, cs.primary, shape) else Modifier)
+                    .selectable(on, interaction, null, role = Role.Tab) { onSelect(o) }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -306,7 +396,9 @@ fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSele
                     style = MaterialTheme.typography.labelLarge,
                     color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
                     fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -315,7 +407,7 @@ fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSele
 
 /**
  * Button. Filled = primary action; tonal = secondary. `radius-sm` corners and a 48dp minimum
- * touch target (`touch-min`).
+ * touch target (`touch-min`). The label wraps to two lines before it ellipsizes; the height grows.
  */
 @Composable
 fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false, enabled: Boolean = true) {
@@ -331,9 +423,18 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
             .clip(MaterialTheme.shapes.small)
             .background(bg)
             .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1) }
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = fg,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** A labelled switch row drawn as a pill track with an LED thumb. */
@@ -355,7 +456,8 @@ fun ToggleRow(title: String, detail: String?, checked: Boolean, onChange: (Boole
 
 /**
  * Switch drawing: 52x32 full-radius track. Off = `surfaceContainerHighest` with a 2dp `outline`
- * ring and a 16dp `outline` thumb; on = `primary` with a 24dp `onPrimary` thumb.
+ * ring and a 16dp `onSurfaceVariant` thumb (3:1 or better on the track); on = `primary` with a
+ * 24dp `onPrimary` thumb.
  */
 @Composable
 fun PillSwitch(checked: Boolean) {
@@ -370,7 +472,7 @@ fun PillSwitch(checked: Boolean) {
             .padding(horizontal = if (checked) 4.dp else 8.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.size(if (checked) 24.dp else 16.dp).clip(CircleShape).background(if (checked) cs.onPrimary else cs.outline))
+        Box(Modifier.size(if (checked) 24.dp else 16.dp).clip(CircleShape).background(if (checked) cs.onPrimary else cs.onSurfaceVariant))
     }
 }
 
@@ -387,9 +489,11 @@ fun ProgressPill(fraction: Float?, halo: Halo, modifier: Modifier = Modifier) {
         if (fraction != null) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0.02f, 1f)).clip(CircleShape).background(c))
         } else {
-            val x = if (reduced) 0.3f else rememberInfiniteTransition(label = "ind")
-                .animateFloat(-0.3f, 1f, infiniteRepeatable(tween(1300)), label = "x").value
+            // The sliding position is read in the draw lambda only, so the bar does not recompose per frame.
+            val slide = if (reduced) null else rememberInfiniteTransition(label = "ind")
+                .animateFloat(-0.3f, 1f, infiniteRepeatable(tween(1300)), label = "x")
             Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
+                val x = slide?.value ?: 0.3f
                 val w = size.width * 0.35f
                 drawRoundRect(c, topLeft = Offset(size.width * x, 0f), size = androidx.compose.ui.geometry.Size(w, size.height),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
