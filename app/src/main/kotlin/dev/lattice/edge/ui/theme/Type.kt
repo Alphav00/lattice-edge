@@ -37,23 +37,30 @@ private fun style(
     lineHeight: TextUnit,
     weight: FontWeight,
     family: FontFamily = InstrumentSans,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
     tabular: Boolean = false,
 ) = TextStyle(
     fontFamily = family,
     fontSize = size,
     lineHeight = lineHeight,
     fontWeight = weight,
+    letterSpacing = letterSpacing,
     lineHeightStyle = CenteredLineHeight,
     fontFeatureSettings = if (tabular) "tnum" else null,
 )
 
-// displaySmall, headlineSmall and titleLarge have no size token yet; they keep main's sizes (screen
-// titles, empty-chat title, panel and markdown H1 headings) so those do not fall back to Material defaults.
+/**
+ * Full 15-slot Material 3 type scale bound to [InstrumentSans] and [InstrumentMono]
+ * so no Material 3 component falls back to system SansSerif.
+ */
 val InstrumentTypography = Typography(
-    displaySmall = style(28.sp, 36.sp, FontWeight.Black),
-    headlineSmall = style(28.sp, 36.sp, FontWeight.Bold),
-    titleLarge = style(22.sp, 28.sp, FontWeight.Bold),
-    headlineMedium = style(24.sp, 32.sp, FontWeight.Bold),
+    displayLarge = style(44.sp, 52.sp, FontWeight.Black, letterSpacing = (-1.2).sp),
+    displayMedium = style(36.sp, 44.sp, FontWeight.Black, letterSpacing = (-0.9).sp),
+    displaySmall = style(28.sp, 36.sp, FontWeight.Black, letterSpacing = (-0.6).sp),
+    headlineLarge = style(28.sp, 36.sp, FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineMedium = style(24.sp, 32.sp, FontWeight.Bold, letterSpacing = (-0.2).sp),
+    headlineSmall = style(20.sp, 28.sp, FontWeight.Bold),
+    titleLarge = style(20.sp, 28.sp, FontWeight.SemiBold),
     titleMedium = style(16.sp, 24.sp, FontWeight.SemiBold),
     titleSmall = style(14.sp, 20.sp, FontWeight.SemiBold),
     bodyLarge = style(16.sp, 24.sp, FontWeight.Normal),
@@ -66,3 +73,15 @@ val InstrumentTypography = Typography(
 
 /** Monospace code and telemetry readout style with tabular numerals. */
 val CodeStyle = style(12.sp, 16.sp, FontWeight.Medium, InstrumentMono, tabular = true)
+
+/**
+ * High-impact cel-shaded comic display base style inspired by Viewtiful Joe:
+ * heavy weight, tight negative tracking, and uppercase kinetic cadence.
+ */
+val CelImpactStyle = style(
+    size = 30.sp,
+    lineHeight = 34.sp,
+    weight = FontWeight.Black,
+    family = InstrumentSans,
+    letterSpacing = (-1.2).sp,
+)
