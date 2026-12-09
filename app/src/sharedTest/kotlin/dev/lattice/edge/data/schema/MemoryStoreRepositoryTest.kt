@@ -5,6 +5,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.lattice.edge.data.ALL_MIGRATIONS
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.memory.MemoryCheck
+import dev.lattice.edge.data.memory.MemoryCheckState
+import dev.lattice.edge.data.memory.MemoryExpiry
+import dev.lattice.edge.data.memory.MemoryRemovedState
 import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.memory.MemoryAuditStatus
 import dev.lattice.edge.memory.MemoryCanonicalizer
@@ -20,6 +24,7 @@ import dev.lattice.edge.memory.MemoryStagingOperation
 import dev.lattice.edge.memory.MemoryUpdateRequest
 import dev.lattice.edge.memory.MemoryVerificationStatus
 import dev.lattice.edge.tools.ConfirmationBroker
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -438,6 +443,148 @@ class MemoryStoreRepositoryTest {
         val rollbackAudit = db.memoryAuditLogDao().listAll().filter { it.operation == MemoryStagingOperation.ROLLBACK.name }
         assertEquals(setOf(a.recordId, b.recordId), rollbackAudit.map { it.recordId }.toSet())
         assertTrue(rollbackAudit.all { it.status == MemoryAuditStatus.ROLLED_BACK.name })
+    }
+
+    @Test fun restore_reactivates_a_tombstone_through_the_gate() = runBlocking<Unit> {
+        val rec = repo.create(createRequest()).ok()
+        val tomb = repo.softDelete(rec.recordId, 1, "user").ok()
+        assertEquals(MemoryErrorCode.ERR_VERSION_CONFLICT, repo.restore(rec.recordId, 1, "user").failureCode())
+
+        val restored = repo.restore(rec.recordId, tomb.version, "user").ok()
+        assertTrue(restored.active)
+        assertEquals(3, restored.version)
+        assertEquals(JsonPrimitive("dark"), restored.value)
+        assertNotEquals(tomb.provenance.stateHash, restored.provenance.stateHash)
+        assertEquals(restored, repo.get(rec.recordId).ok())
+
+        val audit = db.memoryAuditLogDao().listAll().last()
+        assertEquals(MemoryStagingOperation.RESTORE.name, audit.operation)
+        assertEquals(2, audit.fromVersion)
+        assertEquals(3, audit.toVersion)
+        assertEquals(MemoryAuditStatus.VERIFIED.name, audit.status)
+        val stageId = restored.verification.artifactRef.substringAfterLast('/')
+        assertEquals(MemoryGateStatus.PASSED.name, db.memoryStagingDao().getById(stageId)!!.gateStatus)
+    }
+
+    @Test fun restore_refuses_a_live_record_and_a_taken_key() = runBlocking<Unit> {
+        val rec = repo.create(createRequest()).ok()
+        assertEquals(MemoryErrorCode.ERR_RECORD_NOT_FOUND, repo.restore(rec.recordId, 1, "user").failureCode())
+        assertEquals(MemoryErrorCode.ERR_RECORD_NOT_FOUND, repo.restore("mem_doesnotexist", 1, "user").failureCode())
+
+        repo.softDelete(rec.recordId, 1, "user").ok()
+        val replacement = repo.create(createRequest(value = "blue")).ok()
+        assertEquals(MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY, repo.restore(rec.recordId, 2, "user").failureCode())
+        assertFalse(repo.get(rec.recordId, includeTombstones = true).ok().active)
+        assertEquals(listOf(replacement.recordId), repo.list().map { it.recordId })
+    }
+
+    @Test fun restore_gives_an_expired_record_a_fresh_time_to_live() = runBlocking<Unit> {
+        val rec = repo.create(createRequest(ttlSeconds = 60)).ok()
+        now = T0.plusSeconds(120)
+        assertEquals(MemoryErrorCode.ERR_RECORD_NOT_FOUND, repo.get(rec.recordId).failureCode())
+        assertTrue(repo.expiryOf(rec) is MemoryExpiry.Expired)
+
+        val restored = repo.restore(rec.recordId, 1, "user").ok()
+        assertEquals(2, restored.version)
+        assertEquals(60, restored.ttlSeconds)
+        assertEquals(restored, repo.get(rec.recordId).ok())
+        assertEquals(MemoryExpiry.Expires(T0.plusSeconds(180)), repo.expiryOf(restored))
+    }
+
+    @Test fun history_lists_audit_rows_for_one_record_newest_first() = runBlocking<Unit> {
+        val rec = repo.create(createRequest()).ok()
+        repo.create(createRequest(key = "font")).ok()
+        repo.update(updateRequest(rec.recordId, 1, "light")).ok()
+        assertEquals(MemoryErrorCode.ERR_ZERO_PLACEHOLDER_VIOLATION, repo.update(updateRequest(rec.recordId, 2, "TODO")).failureCode())
+        repo.softDelete(rec.recordId, 2, "user").ok()
+
+        val history = repo.history(rec.recordId)
+        assertEquals(
+            listOf("DELETE", "UPDATE", "UPDATE", "CREATE"),
+            history.map { it.operation },
+        )
+        assertEquals(
+            listOf(MemoryAuditStatus.VERIFIED.name, MemoryAuditStatus.REJECTED.name, MemoryAuditStatus.VERIFIED.name, MemoryAuditStatus.VERIFIED.name),
+            history.map { it.status },
+        )
+        assertEquals(MemoryErrorCode.ERR_ZERO_PLACEHOLDER_VIOLATION.name, history[1].errorCode)
+        assertTrue(history.zipWithNext().all { (a, b) -> a.seq > b.seq })
+        assertTrue(repo.history("mem_doesnotexist").isEmpty())
+    }
+
+    @Test fun preflight_runs_each_check_on_its_own_and_writes_nothing() = runBlocking<Unit> {
+        val ok = repo.preflight("user.prefs", "theme", "\"dark\"")
+        assertEquals(listOf(MemoryCheck.G1_SHAPE, MemoryCheck.G2_PLACEHOLDERS, MemoryCheck.G3_REPEAT), ok.map { it.check })
+        assertTrue(ok.all { it.state == MemoryCheckState.PASSED })
+
+        // Not JSON, and a placeholder marker in the raw text: G1 and G2 both report, G3 waits.
+        val broken = repo.preflight("user.prefs", "theme", "TODO dark")
+        assertEquals(
+            listOf(MemoryCheckState.FAILED, MemoryCheckState.FAILED, MemoryCheckState.NOT_RUN),
+            broken.map { it.state },
+        )
+
+        // Valid JSON in a bad namespace: only G1 fails.
+        val badNamespace = repo.preflight("User Prefs", "theme", "{\"size\": 14}")
+        assertEquals(
+            listOf(MemoryCheckState.FAILED, MemoryCheckState.PASSED, MemoryCheckState.PASSED),
+            badNamespace.map { it.state },
+        )
+        assertEquals(MemoryCheckState.FAILED, repo.preflight("user.prefs", "theme", "\"x\"", ttlSeconds = 5).first().state)
+        assertEquals(MemoryCheckState.FAILED, repo.preflight("user.prefs", "theme", "  ").first().state)
+
+        assertTrue(repo.list(includeTombstones = true).isEmpty())
+        assertTrue(db.memoryAuditLogDao().listAll().isEmpty())
+        assertTrue(db.memoryStagingDao().listQuarantined().isEmpty())
+    }
+
+    @Test fun preflight_g3_flags_a_repeat_of_the_last_failed_attempt() = runBlocking<Unit> {
+        val rec = repo.create(createRequest()).ok()
+        assertEquals(MemoryCheckState.PASSED, repo.preflight("user.prefs", "theme", "\"TODO\"", recordId = rec.recordId)[2].state)
+
+        assertEquals(MemoryErrorCode.ERR_ZERO_PLACEHOLDER_VIOLATION, repo.update(updateRequest(rec.recordId, 1, "TODO")).failureCode())
+        val repeat = repo.preflight("user.prefs", "theme", "\"TODO\"", recordId = rec.recordId)
+        assertEquals(MemoryCheckState.FAILED, repeat[1].state)
+        assertEquals(MemoryCheckState.FAILED, repeat[2].state)
+        assertEquals(MemoryCheckState.PASSED, repo.preflight("user.prefs", "theme", "\"light\"", recordId = rec.recordId)[2].state)
+    }
+
+    @Test fun removed_list_shows_tombstones_and_expired_records() = runBlocking<Unit> {
+        val deleted = repo.create(createRequest()).ok()
+        repo.softDelete(deleted.recordId, 1, "user").ok()
+        val expiring = repo.create(createRequest(key = "font", ttlSeconds = 60)).ok()
+        val live = repo.create(createRequest(key = "layout")).ok()
+        assertEquals(listOf(deleted.recordId), repo.listRemoved().map { it.record.recordId })
+        assertEquals(MemoryExpiry.Never, repo.expiryOf(live))
+        assertEquals(MemoryExpiry.Expires(T0.plusSeconds(60)), repo.expiryOf(expiring))
+
+        now = T0.plusSeconds(120)
+        val removed = repo.listRemoved()
+        assertEquals(setOf(deleted.recordId, expiring.recordId), removed.map { it.record.recordId }.toSet())
+        assertEquals(MemoryRemovedState.EXPIRED, removed.single { it.record.recordId == expiring.recordId }.state)
+        assertEquals(MemoryRemovedState.DELETED, removed.single { it.record.recordId == deleted.recordId }.state)
+        assertEquals(removed, repo.observeRemoved().first())
+    }
+
+    @Test fun purge_deletes_only_tombstones_and_expired_records() = runBlocking<Unit> {
+        val deleted = repo.create(createRequest()).ok()
+        repo.softDelete(deleted.recordId, 1, "user").ok()
+        val expiring = repo.create(createRequest(key = "font", ttlSeconds = 60)).ok()
+        val live = repo.create(createRequest(key = "layout")).ok()
+        now = T0.plusSeconds(120)
+
+        assertEquals(
+            MemoryErrorCode.ERR_CONFIRMATION_REQUIRED,
+            unconfirmedRepo.purge(listOf(deleted.recordId), "user").failureCode(),
+        )
+        assertEquals(3, repo.list(includeTombstones = true).size)
+
+        val count = unconfirmedRepo.purge(listOf(deleted.recordId, expiring.recordId, live.recordId), "user", confirmedInApp = true).ok()
+        assertEquals(2, count)
+        assertEquals(listOf(live.recordId), repo.list(includeTombstones = true).map { it.recordId })
+        val purgeAudit = db.memoryAuditLogDao().listAll().filter { it.operation == MemoryStagingOperation.PURGE.name }
+        assertEquals(setOf(deleted.recordId, expiring.recordId), purgeAudit.map { it.recordId }.toSet())
+        assertEquals(0, repo.purge(emptyList(), "user").ok())
     }
 
     private fun openDb(name: String): AppDatabase =

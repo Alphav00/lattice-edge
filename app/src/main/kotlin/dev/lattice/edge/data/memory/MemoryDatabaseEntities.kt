@@ -123,6 +123,10 @@ interface MemoryRecordDao {
     @Query("SELECT * FROM memory_records WHERE active = 1 ORDER BY namespace ASC, key ASC, record_id ASC")
     fun observeActive(): Flow<List<MemoryRecordEntity>>
 
+    /** Every row, tombstones included; the Deleted list filters it (no schema change, a read query only). */
+    @Query("SELECT * FROM memory_records ORDER BY namespace ASC, key ASC, record_id ASC")
+    fun observeAll(): Flow<List<MemoryRecordEntity>>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: MemoryRecordEntity)
 
@@ -166,6 +170,13 @@ interface MemoryRecordDao {
     /** Deletes the listed rows if they are still tombstones. Callers pass at most 500 ids per call. */
     @Query("DELETE FROM memory_records WHERE active = 0 AND record_id IN (:recordIds)")
     suspend fun deleteTombstonesByIds(recordIds: List<String>): Int
+
+    /**
+     * Deletes the listed rows whatever their state. Only the repository's purge calls it, inside a
+     * transaction, after it has checked that each row is a tombstone or has expired. At most 500 ids.
+     */
+    @Query("DELETE FROM memory_records WHERE record_id IN (:recordIds)")
+    suspend fun deleteByIds(recordIds: List<String>): Int
 }
 
 @Dao
@@ -193,6 +204,10 @@ interface MemoryAuditLogDao {
 
     @Query("SELECT * FROM memory_audit_log WHERE record_id = :recordId ORDER BY seq DESC LIMIT 1")
     suspend fun latestForRecord(recordId: String): MemoryAuditLogEntity?
+
+    /** Every audit row for one record, newest first (the History list on the Record screen). */
+    @Query("SELECT * FROM memory_audit_log WHERE record_id = :recordId ORDER BY seq DESC")
+    suspend fun listForRecord(recordId: String): List<MemoryAuditLogEntity>
 }
 
 @Dao

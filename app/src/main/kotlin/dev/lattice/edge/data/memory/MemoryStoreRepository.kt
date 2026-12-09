@@ -28,7 +28,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -325,6 +328,222 @@ class MemoryStoreRepository(
             isNewRecord = false,
             nowIso = nowIso,
         )
+    }
+
+    /**
+     * Brings a record back from the Deleted list (board 2c). A tombstone becomes active again; an
+     * active record whose time to live has run out gets a fresh updated_at, so its TTL starts over.
+     * Either way the version goes up by one and the candidate goes through G1 to G4 and the
+     * version-checked commit like any other write, with a RESTORE audit row. A tombstone whose
+     * (namespace, key) another active record now holds fails with ERR_DUPLICATE_RECORD_KEY; a record
+     * that is neither deleted nor expired fails with ERR_RECORD_NOT_FOUND.
+     */
+    suspend fun restore(recordId: String, expectedVersion: Int, actorRole: String): MemoryResult<MemoryRecord> {
+        val existingEntity = recordDao.getById(recordId)
+            ?: return MemoryResult.Failure(notFoundFailure("RESTORE", recordId))
+        val current = entityToRecord(existingEntity)
+        if (current.version != expectedVersion) {
+            return MemoryResult.Failure(versionConflictFailure("RESTORE", recordId, expectedVersion, current.version))
+        }
+        val now = clock()
+        if (current.active && !isExpired(current, now)) {
+            return MemoryResult.Failure(
+                MemoryFailure(MemoryErrorCode.ERR_RECORD_NOT_FOUND, "RESTORE", "Record is neither deleted nor expired: $recordId", recordId = recordId),
+            )
+        }
+        // Fast path only; the update trigger rejects it at commit if another writer took the key.
+        if (!current.active) {
+            val holder = recordDao.getActiveByNamespaceKey(current.namespace, current.key)
+            if (holder != null && holder.recordId != recordId) {
+                return MemoryResult.Failure(duplicateKeyFailure("RESTORE", current.namespace, current.key, recordId))
+            }
+        }
+
+        val nowIso = formatUtc(now)
+        val stageId = newStageId()
+        val nextVersion = current.version + 1
+        val stateHash = MemoryCanonicalizer.computeRecordStateHash(
+            namespace = current.namespace,
+            key = current.key,
+            canonicalValue = current.value,
+            version = nextVersion,
+            active = true,
+            tags = current.tags,
+            ttlSeconds = current.ttlSeconds,
+        )
+        val candidate = current.copy(
+            version = nextVersion,
+            active = true,
+            provenance = current.provenance.copy(actorRole = actorRole, stateHash = stateHash),
+            verification = localReceipt(stagingArtifactRef(stageId), nowIso),
+            updatedAt = nowIso,
+        )
+        return runGatesAndCommit(
+            candidateWithoutDigest = candidate,
+            stageId = stageId,
+            operation = MemoryStagingOperation.RESTORE,
+            fromVersion = current.version,
+            isNewRecord = false,
+            nowIso = nowIso,
+        )
+    }
+
+    /** Audit rows for [recordId], newest first: the History list on the Record screen (board 2). */
+    suspend fun history(recordId: String): List<MemoryHistoryEntry> =
+        auditDao.listForRecord(recordId).map { row ->
+            MemoryHistoryEntry(
+                seq = row.seq,
+                operation = row.operation,
+                fromVersion = row.fromVersion,
+                toVersion = row.toVersion,
+                stateSha12 = row.stateSha25612,
+                actorRole = row.actorRole,
+                status = row.status,
+                errorCode = row.errorCode,
+                timestamp = row.timestamp,
+            )
+        }
+
+    /**
+     * Live checks 1 to 3 for a draft in the editor (boards 4, 4b, 5), without staging or writing
+     * anything. Each check runs on its own, so one failure does not hide another (re-review N8):
+     * - G1 parses [valueText] as JSON and validates the record shape (namespace, key, tags, TTL).
+     * - G2 scans namespace, key, tags and the value (the raw text when it is not valid JSON).
+     * - G3 compares the draft with the last failed attempt on [recordId]; it does not run until the
+     *   value is valid JSON, and always passes for a new record.
+     * G4 (read-back) and G5 (commit) run only inside a save. Pure apart from reading the clock and
+     * the in-memory G3 fingerprints, so the caller can run it off the main thread on every keystroke.
+     */
+    fun preflight(
+        namespace: String,
+        key: String,
+        valueText: String,
+        tags: List<String> = emptyList(),
+        ttlSeconds: Int? = null,
+        recordId: String? = null,
+    ): List<MemoryCheckResult> {
+        val probeId = recordId ?: PREFLIGHT_RECORD_ID
+        val nowIso = formatUtc(clock())
+        val parsed: JsonElement? = parseDraftValue(valueText)
+        val parseError: String? = when {
+            valueText.isBlank() -> "Value is empty. Type a JSON value, such as \"dark\" or {\"size\": 14}."
+            parsed == null && MemoryCanonicalizer.jsonTextNestingExceeds(valueText, MemoryValidationGate.MAX_VALUE_DEPTH) ->
+                "Value nests deeper than ${MemoryValidationGate.MAX_VALUE_DEPTH} levels."
+            parsed == null -> "Value is not valid JSON. Put text in double quotes."
+            else -> null
+        }
+
+        val g1 = if (parseError != null) {
+            MemoryCheckResult(MemoryCheck.G1_SHAPE, MemoryCheckState.FAILED, parseError)
+        } else {
+            val probe = preflightRecord(probeId, namespace, key, requireNotNull(parsed), tags, ttlSeconds, nowIso)
+            val obj = MemoryCanonicalizer.strictJson.encodeToJsonElement(MemoryRecord.serializer(), probe) as JsonObject
+            when (val res = MemoryValidationGate.validateJsonObjectG1(obj)) {
+                is MemoryResult.Success -> MemoryCheckResult(MemoryCheck.G1_SHAPE, MemoryCheckState.PASSED)
+                is MemoryResult.Failure -> MemoryCheckResult(MemoryCheck.G1_SHAPE, MemoryCheckState.FAILED, res.failure.message)
+            }
+        }
+
+        val g2Record = preflightRecord(probeId, namespace, key, parsed ?: JsonPrimitive(valueText), tags, ttlSeconds, nowIso)
+        val g2 = when (val res = MemoryValidationGate.validateZeroPlaceholderG2(g2Record)) {
+            is MemoryResult.Success -> MemoryCheckResult(MemoryCheck.G2_PLACEHOLDERS, MemoryCheckState.PASSED)
+            is MemoryResult.Failure ->
+                MemoryCheckResult(MemoryCheck.G2_PLACEHOLDERS, MemoryCheckState.FAILED, res.failure.message.replace("$probeId.", ""))
+        }
+
+        val g3 = when {
+            parsed == null -> MemoryCheckResult(MemoryCheck.G3_REPEAT, MemoryCheckState.NOT_RUN, "Runs once the value is valid JSON.")
+            recordId == null -> MemoryCheckResult(MemoryCheck.G3_REPEAT, MemoryCheckState.PASSED)
+            else -> {
+                val previous = lastFailedFingerprintByRecord[recordId]
+                val res = MemoryValidationGate.validateOscillationG3(
+                    recordId = recordId,
+                    canonicalValue = MemoryCanonicalizer.canonicalizeElement(parsed),
+                    status = MemoryVerificationStatus.VERIFIED,
+                    previousFailedFingerprint = previous,
+                )
+                when (res) {
+                    is MemoryResult.Success -> MemoryCheckResult(MemoryCheck.G3_REPEAT, MemoryCheckState.PASSED)
+                    is MemoryResult.Failure -> MemoryCheckResult(
+                        MemoryCheck.G3_REPEAT,
+                        MemoryCheckState.FAILED,
+                        "This is the same change that failed last time. Change the value first.",
+                    )
+                }
+            }
+        }
+        return listOf(g1, g2, g3)
+    }
+
+    /** Tombstones and expired records, most recently removed first (board 2c). Recomputed on each change. */
+    fun observeRemoved(): Flow<List<MemoryRemovedEntry>> =
+        recordDao.observeAll().map { entities -> memoryRemovedEntries(entities.map(::entityToRecord), clock()) }
+
+    /** One-shot form of [observeRemoved]. */
+    suspend fun listRemoved(): List<MemoryRemovedEntry> =
+        memoryRemovedEntries(recordDao.listAll().map(::entityToRecord), clock())
+
+    /** When [record] expires, or that it has, at the repository clock's now. */
+    fun expiryOf(record: MemoryRecord): MemoryExpiry = memoryExpiryOf(record, clock())
+
+    /**
+     * Deletes the listed records for good: per-row Purge and "Purge all" on the Deleted list. Only a
+     * tombstone or an expired record is deleted; any other id is skipped. Needs confirmation through
+     * [ConfirmationBroker], as [hardPurgeTombstones] does. Pass [confirmedInApp] = true only after the
+     * user confirmed in the app's own dialog: the broker then logs a pre-approved receipt instead of
+     * showing a second prompt. Writes one PURGE audit row per deleted record. Returns how many went.
+     */
+    suspend fun purge(
+        recordIds: Collection<String>,
+        actorRole: String,
+        confirmedInApp: Boolean = false,
+        sessionId: String = "default",
+    ): MemoryResult<Int> {
+        val ids = recordIds.distinct()
+        if (ids.isEmpty()) return MemoryResult.Success(0)
+        val outcome = broker.confirmWithOutcome(
+            tool = "memory_purge",
+            summary = "Permanently delete ${ids.size} deleted or expired memories",
+            sessionId = sessionId,
+            preApproved = confirmedInApp,
+        )
+        if (!outcome.allowed) {
+            return MemoryResult.Failure(
+                MemoryFailure(
+                    MemoryErrorCode.ERR_CONFIRMATION_REQUIRED,
+                    "PURGE",
+                    "User confirmation required for purge (${outcome.status})",
+                ),
+            )
+        }
+        val now = clock()
+        val nowIso = formatUtc(now)
+        val purged = db.withTransaction {
+            val eligible = ids.mapNotNull { id ->
+                recordDao.getById(id)?.let(::entityToRecord)?.takeIf { !it.active || isExpired(it, now) }
+            }
+            var count = 0
+            for (chunk in eligible.chunked(PURGE_CHUNK)) {
+                count += recordDao.deleteByIds(chunk.map { it.recordId })
+            }
+            for (rec in eligible) {
+                auditDao.append(
+                    MemoryAuditLogEntity(
+                        recordId = rec.recordId,
+                        operation = MemoryStagingOperation.PURGE.name,
+                        fromVersion = rec.version,
+                        toVersion = rec.version,
+                        stateSha25612 = rec.provenance.stateHash.take(12),
+                        actorRole = actorRole,
+                        status = MemoryAuditStatus.VERIFIED.name,
+                        errorCode = null,
+                        timestamp = nowIso,
+                    ),
+                )
+            }
+            count
+        }
+        return MemoryResult.Success(purged)
     }
 
     /**
@@ -917,6 +1136,52 @@ class MemoryStoreRepository(
         )
     }
 
+    /** The draft as a record with valid placeholder system fields, so G1 and G2 judge only what the user typed. */
+    private fun preflightRecord(
+        recordId: String,
+        namespace: String,
+        key: String,
+        value: JsonElement,
+        tags: List<String>,
+        ttlSeconds: Int?,
+        nowIso: String,
+    ) = MemoryRecord(
+        recordId = recordId,
+        namespace = namespace,
+        key = key,
+        value = value,
+        version = 1,
+        active = true,
+        tags = tags,
+        ttlSeconds = ttlSeconds,
+        provenance = MemoryProvenance(
+            sourceType = MemorySourceType.EXPLICIT_USER_INPUT,
+            sourceRef = "memory_editor",
+            actorRole = "user",
+            stateHash = ZERO_SHA256,
+        ),
+        verification = MemoryVerificationReceipt(
+            status = MemoryVerificationStatus.VERIFIED,
+            artifactRef = "sqlite://lattice-edge.db/memory_staging_buffer/preflight",
+            sha256 = ZERO_SHA256,
+            verifiedAt = nowIso,
+        ),
+        createdAt = nowIso,
+        updatedAt = nowIso,
+    )
+
+    /** Parses the editor text as one JSON value, or null when it is blank, malformed or nested too deep. */
+    private fun parseDraftValue(text: String): JsonElement? {
+        if (text.isBlank()) return null
+        if (MemoryCanonicalizer.jsonTextNestingExceeds(text, MemoryValidationGate.MAX_VALUE_DEPTH)) return null
+        val el = try {
+            MemoryCanonicalizer.strictJson.parseToJsonElement(text)
+        } catch (_: Exception) {
+            return null
+        }
+        return if (el is JsonNull) null else el
+    }
+
     /** [current] as a tombstone: version + 1, inactive, recomputed state hash and a sealed local receipt. */
     private fun tombstoneOf(current: MemoryRecord, actorRole: String, artifactRef: String, nowIso: String): MemoryRecord {
         val nextVersion = current.version + 1
@@ -1070,5 +1335,8 @@ class MemoryStoreRepository(
 
         /** Ids per DELETE, well under SQLite's bound-parameter limit. */
         const val PURGE_CHUNK = 500
+
+        /** Record id used for a new record's draft in [preflight]; matches the record_id pattern. */
+        const val PREFLIGHT_RECORD_ID = "mem_preflight_draft"
     }
 }

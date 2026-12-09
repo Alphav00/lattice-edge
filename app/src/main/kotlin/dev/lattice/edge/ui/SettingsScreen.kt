@@ -6,6 +6,10 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
+import dev.lattice.edge.ui.memory.MemoryKeptCopy
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -165,10 +169,12 @@ class SettingsActions(
     val onTestChatterbox: () -> Unit = {},
     /** Removes the saved Chatterbox API key (a blank field keeps it). */
     val onClearChatterboxKey: () -> Unit = {},
+    /** Opens the full-screen Memory Store (issue #124 item 4). */
+    val onOpenMemory: () -> Unit = {},
 )
 
 @Composable
-fun SettingsScreen(graph: AppGraph) {
+fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
@@ -316,6 +322,7 @@ fun SettingsScreen(graph: AppGraph) {
                     checkChatterbox()
                 }
             },
+            onOpenMemory = onOpenMemory,
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
@@ -385,6 +392,9 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
         GroupLabel("Prompt & Agents Alignment")
         Column(Modifier.padding(horizontal = 16.dp)) { PromptAlignmentCard(ui, actions) }
 
+        GroupLabel("Memory")
+        Column(Modifier.padding(horizontal = 16.dp)) { MemoryEntryCard(actions.onOpenMemory) }
+
         GroupLabel("Behavior")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Panel {
@@ -426,6 +436,28 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                 Spacer(Modifier.height(12.dp))
                 PillButton("Open battery settings", actions.onBattery)
             }
+        }
+    }
+}
+
+/** The "Memory" row: opens the Memory Store full screen, with no fifth dock tab. */
+@Composable
+private fun MemoryEntryCard(onOpen: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Panel {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Open Memory", onClick = onOpen),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Memory", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(MemoryKeptCopy, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
     }
 }

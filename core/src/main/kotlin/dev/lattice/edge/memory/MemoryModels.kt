@@ -62,6 +62,12 @@ enum class MemoryStagingOperation {
     IMPORT,
     MANUAL_EDIT,
     ROLLBACK,
+
+    /** A tombstone made active again, or an expired record given a fresh time to live. */
+    RESTORE,
+
+    /** A tombstone or expired record deleted for good (one audit row per record). */
+    PURGE,
 }
 
 enum class MemoryGateStatus {
