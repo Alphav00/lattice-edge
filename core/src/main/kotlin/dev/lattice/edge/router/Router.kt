@@ -225,7 +225,8 @@ class Router(
                         if (abandoned.get() && !isCancelInduced(e)) {
                             runCatching { onLateFailure(id, e.message ?: e.javaClass.simpleName) }
                         }
-                        ch.close(e)
+                        // Wrap a java.lang.Error (e.g. UnsatisfiedLinkError) so the fallback below catches it.
+                        ch.close(if (e is Exception) e else IllegalStateException(e.toString(), e))
                     }
                 }
                 try {
