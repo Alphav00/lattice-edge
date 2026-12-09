@@ -93,9 +93,9 @@ Both Room databases (`AppDatabase`, `ImeDatabase`) export their schema to `app/s
 | ML Kit `com.google.mlkit:genai-prompt` | 1.0.0-beta5 | Google Maven metadata; API checked with `javap` (also `genai-common` 1.0.0-beta5) |
 | Android Gradle Plugin | 9.5.3 | Google Maven, newest non-alpha/beta/rc |
 | Kotlin (compose and serialization plugins, KGP aligned) | 2.4.21 | Maven Central, newest stable. LiteRT-LM needs a Kotlin 2.4 stdlib. |
-| KSP | 2.3.14 | Maven Central `<release>` |
+| KSP | 2.3.15 | Maven Central `<release>` (Dependabot bump, 2026-12-09) |
 | Gradle wrapper | 9.9.3 (+ SHA-256) | services.gradle.org `versions/current` and `.sha256` |
-| Compose BOM | 2026.11.01 | Google Maven |
+| Compose BOM | 2026.12.00 | Google Maven (Dependabot bump, 2026-12-09) |
 | activity-compose 1.13.0 · core-ktx 1.19.1 · lifecycle 2.11.1 · room 2.8.5 · datastore 1.3.0 · work 2.12.0 | | Google Maven, newest stable |
 | Tink Android | 1.24.0 | Maven Central; `AndroidKeysetManager` API checked with `javap` |
 | OkHttp / mockwebserver3 | 5.5.1 | Maven Central |
