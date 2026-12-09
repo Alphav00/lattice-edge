@@ -120,7 +120,12 @@ object PinnedEd25519Keys {
 }
 
 object ZeroPlaceholderGate {
-    private val ZP_01_MARKER = Regex("""\b(TODO|FIXME|XXX|TBD|CHANGEME)\b""")
+    // ZP-01 must agree with Python's str-pattern \b in scripts/verify_macro_gate.py. A regex \b differs
+    // per engine (ASCII-only on the JVM, ICU rules on Android) and the JVM-only (?U) flag is a syntax
+    // error in ICU, so the regex has no \b and no inline flags. findZp01 checks the neighbouring code
+    // points against Python's \w instead. On JDK 21 this matches Python 3.13 for every code point
+    // except characters added in Unicode 15.1 that the JDK tables do not know yet.
+    private val ZP_01_WORDS = Regex("""TODO|FIXME|XXX|TBD|CHANGEME""")
     private val ZP_02_ELLIPSIS = Regex("""(?<!\.)\.\.\.(?!\.)""")
     private val ZP_03_TEMPLATE = Regex("""<placeholder[^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}""")
     private val ZP_05_STUB = Regex("""\b(NotImplementedError|DUMMY_SECRET|lorem\s+ipsum)\b|UnsupportedOperationException\("stub"\)""", RegexOption.IGNORE_CASE)
@@ -130,7 +135,7 @@ object ZeroPlaceholderGate {
         ZP_06_BRACKET.find(text)?.let {
             return GateFailure("ZP-06", "ERR_UNFILLED_BRACKET_TOKEN", "Unfilled bracket token '${it.value}' in $targetId", listOf(targetId))
         }
-        ZP_01_MARKER.find(text)?.let {
+        findZp01(text)?.let {
             return GateFailure("ZP-01", "ERR_PLACEHOLDER_MARKER", "Forbidden marker '${it.value}' in $targetId", listOf(targetId))
         }
         ZP_02_ELLIPSIS.find(text)?.let {
@@ -143,6 +148,31 @@ object ZeroPlaceholderGate {
             return GateFailure("ZP-05", "ERR_STUB_IMPLEMENTATION", "Forbidden stub token '${it.value}' in $targetId", listOf(targetId))
         }
         return null
+    }
+
+    /**
+     * Python's `re` treats a code point as a word character (\w) when `str.isalnum()` is true or it is
+     * '_': letters (L*) and numbers (Nd, Nl, No). Combining marks (Mn, Mc, Me), ZWJ, ZWNJ, symbols and
+     * connector punctuation other than '_' are not word characters.
+     */
+    private fun isPythonWordChar(cp: Int): Boolean {
+        if (cp == '_'.code || Character.isLetter(cp)) return true
+        return when (Character.getType(cp).toByte()) {
+            Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER -> true
+            else -> false
+        }
+    }
+
+    /**
+     * First ZP-01 marker with a word boundary on both sides, as Python's ZP-01 check finds it.
+     * Neighbours are whole code points, so supplementary-plane letters count. A marker glued to a word
+     * character is skipped and the search goes on, so it cannot hide a later real marker.
+     */
+    private fun findZp01(text: String): MatchResult? = ZP_01_WORDS.findAll(text).firstOrNull { m ->
+        val start = m.range.first
+        val end = m.range.last + 1
+        (start == 0 || !isPythonWordChar(text.codePointBefore(start))) &&
+            (end == text.length || !isPythonWordChar(text.codePointAt(end)))
     }
 
     fun validatePreDispatch(expandedPrompt: String, macroId: String): GateResult<String> {
