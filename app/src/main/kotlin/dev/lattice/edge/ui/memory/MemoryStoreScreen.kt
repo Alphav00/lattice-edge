@@ -12,10 +12,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.data.memory.MemoryExpiry
 import dev.lattice.edge.data.memory.MemoryStoreRepository
 
@@ -25,7 +29,7 @@ import dev.lattice.edge.data.memory.MemoryStoreRepository
  * level, and from the list it calls [onClose].
  */
 @Composable
-fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit) {
+fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit, reactions: ChatReactions? = null) {
     val scope = rememberCoroutineScope()
     // Saveable so the route stack and an unsaved draft survive rotation, theme and font-scale changes.
     val state = rememberSaveable(saver = MemoryStoreState.saver(repo, scope)) { MemoryStoreState(repo, scope) }
@@ -44,6 +48,14 @@ fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit) {
             )
             if (result == SnackbarResult.ActionPerformed) s.undo?.invoke()
         }
+    }
+
+    // Memory > Reactions (emoji lexicon): its own screen over the list; back returns to the list.
+    var reactionsOpen by rememberSaveable { mutableStateOf(false) }
+    if (reactions != null && reactionsOpen) {
+        BackHandler { reactionsOpen = false }
+        ReactionLexiconScreen(reactions, onBack = { reactionsOpen = false })
+        return
     }
 
     BackHandler {
@@ -75,6 +87,7 @@ fun MemoryStoreScreen(repo: MemoryStoreRepository, onClose: () -> Unit) {
             onDeleted = state::openDeleted,
             onBackup = state::openBackup,
             snackbarHost = host,
+            onReactions = if (reactions != null) ({ reactionsOpen = true }) else null,
         )
         is MemoryRoute.Record -> {
             val rec = state.record?.takeIf { it.recordId == route.recordId }
