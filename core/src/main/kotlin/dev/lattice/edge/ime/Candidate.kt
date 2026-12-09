@@ -16,6 +16,8 @@ data class Candidate(val text: String = "", val done: Boolean = false, val error
     fun on(ev: RouterEvent): Candidate = when (ev) {
         is RouterEvent.Started -> this
         is RouterEvent.FellBack -> Candidate()
+        // ContextTrimmed can also fire when only the system prompt was cut and the source arrived whole.
+        // The event does not say which, so blocking Apply is the safe choice either way.
         is RouterEvent.ContextTrimmed -> copy(error = TOO_LONG)
         is RouterEvent.Event -> when (val e = ev.event) {
             is ChatEvent.Token -> copy(text = stripLeadingBlankLines(text + e.text))
