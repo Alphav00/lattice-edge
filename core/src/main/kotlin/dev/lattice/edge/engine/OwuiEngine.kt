@@ -37,6 +37,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 
 /** Everything needed to reach Open WebUI through Cloudflare Access. Never log instances. */
 class OwuiConfig(
@@ -90,6 +91,8 @@ class OwuiEngine(
     private val pollTimeoutMs: Long = 300_000,
     /** Sampling settings for the current chat (#52); sent as Open WebUI `params`. */
     private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
+    /** Whole-call limit for the /api/models read in [isOllamaModel]; a timeout counts as a failed lookup. */
+    private val ollamaLookupTimeoutMs: Long = OLLAMA_LOOKUP_TIMEOUT_MS,
 ) : ChatEngine {
 
     override val id: EngineId = EngineId.OWUI
@@ -100,8 +103,18 @@ class OwuiEngine(
     @Volatile private var healthOk: Boolean = false
     /** model id -> owned_by, from the last /api/models read. */
     @Volatile private var ownedByCache: Map<String, String?> = emptyMap()
-    /** [clock] time of the last failed /api/models lookup in [isOllamaModel]; null after a success. */
+    /**
+     * Time of the last failed /api/models lookup in [isOllamaModel], read from this engine's
+     * [clock] (wall-clock time by default, so a clock set backwards ends the wait at once).
+     * One window is shared by every model: a failure for one model also holds back lookups for
+     * the others. Any successful [listModels] call clears it.
+     */
     @Volatile private var lookupFailedAt: Long? = null
+
+    /** [client] with a whole-call timeout, so a hanging /api/models stalls a chat for at most [ollamaLookupTimeoutMs]. */
+    private val lookupClient: OkHttpClient by lazy {
+        client.newBuilder().callTimeout(ollamaLookupTimeoutMs, TimeUnit.MILLISECONDS).build()
+    }
 
     override suspend fun available(): Boolean {
         val cfg = configProvider() ?: return false
@@ -135,9 +148,11 @@ class OwuiEngine(
         }
     }
 
-    suspend fun listModels(): List<OwuiModel> = withContext(Dispatchers.IO) {
+    suspend fun listModels(): List<OwuiModel> = fetchModels(client)
+
+    private suspend fun fetchModels(http: OkHttpClient): List<OwuiModel> = withContext(Dispatchers.IO) {
         val cfg = configProvider()?.takeIf { it.complete } ?: return@withContext emptyList()
-        client.newCall(request(cfg, "/api/models").get().build()).execute().use { r ->
+        http.newCall(request(cfg, "/api/models").get().build()).execute().use { r ->
             if (isAccessRejection(r)) error(ACCESS_REJECTED)
             if (!r.isSuccessful) error("OWUI /api/models HTTP ${r.code}")
             val root = json.parseToJsonElement(r.body.string())
@@ -147,7 +162,10 @@ class OwuiEngine(
                 val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 OwuiModel(id, o["name"]?.jsonPrimitive?.contentOrNull ?: id, o["owned_by"]?.jsonPrimitive?.contentOrNull)
             }
-        }.also { models -> ownedByCache = models.associate { it.id to it.ownedBy } }
+        }.also { models ->
+            ownedByCache = models.associate { it.id to it.ownedBy }
+            lookupFailedAt = null
+        }
     }
 
     /** True when Open WebUI serves [model] from Ollama; unknown counts as not Ollama (OpenAI-safe params). */
@@ -155,12 +173,12 @@ class OwuiEngine(
         val failedAt = lookupFailedAt
         val waiting = failedAt != null && clock() - failedAt in 0 until OLLAMA_LOOKUP_RETRY_MS
         if (model !in ownedByCache && !waiting) {
-            // Cache "not Ollama" only when the list loaded. After a failure, skip the lookup for
-            // OLLAMA_LOOKUP_RETRY_MS so a hanging /api/models does not stall every chat.
-            val result = runCatching { listModels() }
+            // Cache "not Ollama" only when the list loaded. After a failure (a timeout included),
+            // skip the lookup for OLLAMA_LOOKUP_RETRY_MS so a hanging /api/models does not stall
+            // every chat; each lookup is capped at ollamaLookupTimeoutMs.
+            val result = runCatching { fetchModels(lookupClient) }
             result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
             if (result.isSuccess) {
-                lookupFailedAt = null
                 if (model !in ownedByCache) ownedByCache = ownedByCache + (model to null)
             } else {
                 lookupFailedAt = clock()
@@ -391,6 +409,7 @@ class OwuiEngine(
         const val MAX_TOOL_ROUNDS = 4
         /** How long a failed Ollama model lookup is trusted before /api/models is read again. */
         const val OLLAMA_LOOKUP_RETRY_MS = 60_000L
+        const val OLLAMA_LOOKUP_TIMEOUT_MS = 10_000L
         const val ACCESS_REJECTED = "Access rejected: check service token"
         private val JSON_TYPE = "application/json".toMediaType()
 
