@@ -18,7 +18,7 @@ buildscript {
             classpath("com.google.guava:guava:33.7.2-jre") {
                 because("Alert 11 (high): fixed in guava 33.7.2")
             }
-            classpath("org.bitbucket.b_c:jose4j:0.9.6") {
+            classpath("org.bitbucket.b_c:jose4j:0.9.7") {
                 because("Alert 4 (high): fixed in jose4j 0.9.6")
             }
             classpath("org.jdom:jdom2:2.0.6.1") {
@@ -53,7 +53,7 @@ val securityFloors = mapOf(
     "org.bouncycastle:bcpkix-jdk18on" to "1.85", // alert 5 (fixed in 1.84)
     "org.bouncycastle:bcutil-jdk18on" to "1.85", // aligned with bcprov/bcpkix
     "com.google.guava:guava" to "33.7.2", // alert 11; -jre or -android, see below
-    "org.bitbucket.b_c:jose4j" to "0.9.6", // alert 4
+    "org.bitbucket.b_c:jose4j" to "0.9.7", // alert 4
     "org.jdom:jdom2" to "2.0.6.1", // alert 3
     "org.apache.commons:commons-lang3" to "3.18.0", // alert 2
     "org.apache.httpcomponents:httpclient" to "4.5.14", // alert 1 (fixed in 4.5.13)
