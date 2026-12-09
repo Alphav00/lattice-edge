@@ -1,102 +1,476 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://horus.pathofphi.com/schemas/figma-design-system/v1/tokens.json",
-  "title": "FigmaDesignSystemSchema",
-  "description": "Machine-enforceable JSON Schema for Figma Variables & Design Tokens (Obsidian GamePad & Plaza Hub) supporting single-mode values and multi-mode mode-mapped objects.",
+  "$id": "https://schemas.pathofphi.com/design-tokens.v1.schema.json",
+  "title": "ConstrainedFigmaDesignTokens",
+  "description": "Closed-world JSON Schema Draft 2020-12 contract (standards.md G-01) for W3C DTCG + Figma-compliant design tokens anchored to Drive brand baselines (Cheese Studio, TTDS, Aegis), Pantone PMS metadata, and Pixel 10 screen primitives.",
   "type": "object",
-  "required": ["name", "version", "collections", "modes"],
-  "additionalProperties": false,
+  "unevaluatedProperties": false,
+  "required": [
+    "$schema",
+    "$metadata",
+    "primitives",
+    "semantic",
+    "components"
+  ],
   "properties": {
-    "name": {"type": "string", "const": "Obsidian GamePad & Plaza Hub"},
-    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
-    "modes": {"type": "array", "items": {"type": "string", "enum": ["Dark (Obsidian)", "Light (Plaza Hub)", "Light (Horus Lighthouse)", "Dark (Horus Lighthouse)"]}, "minItems": 1},
-    "collections": {
+    "$schema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "$metadata": {
       "type": "object",
-      "required": ["colors", "typography", "shape", "elevation", "motion"],
-      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "required": [
+        "name",
+        "version",
+        "figmaCollectionOrder",
+        "dtcgVersion"
+      ],
       "properties": {
-        "colors": {
-          "type": "object",
-          "description": "Figma Color Variables mapped to Material/Obsidian surface & semantic tokens.",
-          "required": ["surface", "surface-dim", "surface-bright", "surface-container-lowest", "surface-container-low", "surface-container", "surface-container-high", "surface-container-highest", "on-surface", "on-surface-variant", "outline", "outline-variant", "primary", "on-primary", "primary-container", "on-primary-container", "secondary", "on-secondary", "tertiary", "on-tertiary", "error", "on-error", "warning", "on-warning"],
-          "additionalProperties": {"$ref": "#/$defs/figmaColorToken"}
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 96
         },
-        "typography": {
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+        },
+        "dtcgVersion": {
+          "type": "string",
+          "const": "2025.10"
+        },
+        "figmaCollectionOrder": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "prefixItems": [
+            {
+              "const": "primitives"
+            },
+            {
+              "const": "semantic"
+            },
+            {
+              "const": "components"
+            }
+          ],
+          "items": false
+        }
+      }
+    },
+    "primitives": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "color",
+        "dimension",
+        "fontFamily",
+        "fontWeight",
+        "duration",
+        "cubicBezier"
+      ],
+      "properties": {
+        "color": {
           "type": "object",
-          "required": ["fontFamily", "fontSize", "fontWeight"],
-          "additionalProperties": false,
-          "properties": {
-            "fontFamily": {"type": "object", "required": ["display", "body", "code"], "additionalProperties": {"$ref": "#/$defs/figmaStringToken"}},
-            "fontSize": {"type": "object", "additionalProperties": {"$ref": "#/$defs/figmaNumberToken"}},
-            "fontWeight": {"type": "object", "additionalProperties": {"$ref": "#/$defs/figmaNumberToken"}}
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/PantoneColorToken"
           }
         },
-        "shape": {
+        "dimension": {
           "type": "object",
-          "description": "Figma Number Variables for corner radii and squircle geometry.",
-          "required": ["corner-none", "corner-xs", "corner-sm", "corner-md", "corner-squircle-sm", "corner-squircle", "corner-squircle-lg", "corner-full"],
-          "additionalProperties": {"$ref": "#/$defs/figmaNumberToken"}
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/DimensionToken"
+          }
         },
-        "elevation": {
+        "fontFamily": {
           "type": "object",
-          "description": "Figma Effect Styles for tactile bevels and ambient LED halos.",
-          "required": ["bevel-subtle", "bevel-glossy", "halo-cyan", "halo-emerald", "halo-amber"],
-          "additionalProperties": {"$ref": "#/$defs/figmaEffectToken"}
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/FontFamilyToken"
+          }
         },
-        "motion": {
+        "fontWeight": {
           "type": "object",
-          "description": "Prototyping transition curves and haptic timing.",
-          "required": ["spring-bounce", "press-duration", "haptic-feedback"],
-          "additionalProperties": {"$ref": "#/$defs/figmaStringToken"}
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/FontWeightToken"
+          }
+        },
+        "duration": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/DurationToken"
+          }
+        },
+        "cubicBezier": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/CubicBezierToken"
+          }
+        }
+      }
+    },
+    "semantic": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "light",
+        "dark"
+      ],
+      "properties": {
+        "light": {
+          "$ref": "#/$defs/SemanticModeMap"
+        },
+        "dark": {
+          "$ref": "#/$defs/SemanticModeMap"
+        }
+      }
+    },
+    "components": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "$ref": "#/$defs/AliasOnlyToken"
         }
       }
     }
   },
   "$defs": {
-    "modeKey": {"type": "string", "enum": ["Dark (Obsidian)", "Light (Plaza Hub)", "Light (Horus Lighthouse)", "Dark (Horus Lighthouse)"]},
-    "hexOrRgbaColor": {"type": "string", "pattern": "^(#[0-9a-fA-F]{6,8}|rgba?\\([^)]+\\))$"},
-    "shadowString": {"type": "string", "minLength": 1},
-    "figmaColorToken": {
-      "type": "object", "required": ["$type", "$value"],
+    "HexColor": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+    },
+    "TokenAlias": {
+      "type": "string",
+      "pattern": "^\\{[a-z][a-z0-9_.-]{2,95}\\}$"
+    },
+    "PantoneCode": {
+      "type": "string",
+      "pattern": "^PMS\\s+(?:[0-9]{3,4}|Cool Gray\\s+[0-9]{1,2}|Warm Gray\\s+[0-9]{1,2}|Black(?:\\s+[0-9]{1,2})?|White)\\s+[CU]$"
+    },
+    "FigmaScope": {
+      "type": "string",
+      "enum": [
+        "ALL_SCOPES",
+        "TEXT_FILL",
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "STROKE_COLOR",
+        "CORNER_RADIUS",
+        "GAP",
+        "WIDTH_HEIGHT",
+        "FONT_FAMILY",
+        "FONT_SIZE",
+        "FONT_WEIGHT",
+        "LINE_HEIGHT",
+        "OPACITY",
+        "EFFECT_COLOR"
+      ]
+    },
+    "FigmaExtension": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "hiddenFromPublishing",
+        "scopes",
+        "codeSyntax"
+      ],
       "properties": {
-        "$type": {"const": "color"},
-        "$value": {"oneOf": [
-          {"$ref": "#/$defs/hexOrRgbaColor", "description": "Single-mode flat color string"},
-          {"type": "object", "description": "Multi-mode color value mapped by mode name (W3C DTCG / Figma Variables mode mapping)", "propertyNames": {"$ref": "#/$defs/modeKey"}, "additionalProperties": {"$ref": "#/$defs/hexOrRgbaColor"}, "minProperties": 1}
-        ]},
-        "$description": {"type": "string"}
+        "hiddenFromPublishing": {
+          "type": "boolean"
+        },
+        "scopes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/FigmaScope"
+          }
+        },
+        "codeSyntax": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": [
+            "WEB"
+          ],
+          "properties": {
+            "WEB": {
+              "type": "string",
+              "pattern": "^var\\(--ds-[a-z0-9-]+\\)$"
+            },
+            "ANDROID": {
+              "type": "string",
+              "minLength": 2
+            },
+            "iOS": {
+              "type": "string",
+              "minLength": 2
+            }
+          }
+        }
       }
     },
-    "figmaNumberToken": {
-      "type": "object", "required": ["$type", "$value"],
+    "PantoneColorToken": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "$type",
+        "$value",
+        "$description",
+        "$extensions"
+      ],
       "properties": {
-        "$type": {"const": "number"},
-        "$value": {"oneOf": [
-          {"type": "number", "minimum": 0, "description": "Single-mode flat numeric value"},
-          {"type": "object", "description": "Multi-mode numeric value mapped by mode name", "propertyNames": {"$ref": "#/$defs/modeKey"}, "additionalProperties": {"type": "number", "minimum": 0}, "minProperties": 1}
-        ]},
-        "$unit": {"type": "string", "enum": ["px", "rem", "unitless"]}
+        "$type": {
+          "const": "color"
+        },
+        "$value": {
+          "$ref": "#/$defs/HexColor"
+        },
+        "$description": {
+          "type": "string",
+          "minLength": 8
+        },
+        "$extensions": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": [
+            "com.pantone",
+            "com.figma"
+          ],
+          "properties": {
+            "com.pantone": {
+              "type": "object",
+              "unevaluatedProperties": false,
+              "required": [
+                "coated",
+                "uncoated",
+                "oklch"
+              ],
+              "properties": {
+                "coated": {
+                  "$ref": "#/$defs/PantoneCode"
+                },
+                "uncoated": {
+                  "$ref": "#/$defs/PantoneCode"
+                },
+                "oklch": {
+                  "type": "string",
+                  "pattern": "^oklch\\([0-9.]+%\\s+[0-9.]+\\s+[0-9.]+\\)$"
+                }
+              }
+            },
+            "com.figma": {
+              "$ref": "#/$defs/FigmaExtension"
+            }
+          }
+        }
       }
     },
-    "figmaStringToken": {
-      "type": "object", "required": ["$type", "$value"],
+    "DimensionToken": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "$type",
+        "$value",
+        "$extensions"
+      ],
       "properties": {
-        "$type": {"const": "string"},
-        "$value": {"oneOf": [
-          {"type": "string", "minLength": 1, "description": "Single-mode string value"},
-          {"type": "object", "description": "Multi-mode string value mapped by mode name", "propertyNames": {"$ref": "#/$defs/modeKey"}, "additionalProperties": {"type": "string", "minLength": 1}, "minProperties": 1}
-        ]}
+        "$type": {
+          "const": "dimension"
+        },
+        "$value": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*(\\.[0-9]+)?)(px|rem)$"
+        },
+        "$description": {
+          "type": "string"
+        },
+        "$extensions": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": [
+            "com.figma"
+          ],
+          "properties": {
+            "com.figma": {
+              "$ref": "#/$defs/FigmaExtension"
+            }
+          }
+        }
       }
     },
-    "figmaEffectToken": {
-      "type": "object", "required": ["$type", "$value"],
+    "FontFamilyToken": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "$type",
+        "$value",
+        "$extensions"
+      ],
       "properties": {
-        "$type": {"const": "shadow"},
-        "$value": {"oneOf": [
-          {"$ref": "#/$defs/shadowString", "description": "Single-mode flat shadow effect string"},
-          {"type": "object", "description": "Multi-mode shadow effect value mapped by mode name", "propertyNames": {"$ref": "#/$defs/modeKey"}, "additionalProperties": {"$ref": "#/$defs/shadowString"}, "minProperties": 1}
-        ]},
-        "$description": {"type": "string"}
+        "$type": {
+          "const": "fontFamily"
+        },
+        "$value": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "$description": {
+          "type": "string"
+        },
+        "$extensions": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": [
+            "com.figma"
+          ],
+          "properties": {
+            "com.figma": {
+              "$ref": "#/$defs/FigmaExtension"
+            }
+          }
+        }
+      }
+    },
+    "FontWeightToken": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "$type",
+        "$value",
+        "$extensions"
+      ],
+      "properties": {
+        "$type": {
+          "const": "fontWeight"
+        },
+        "$value": {
+          "type": "integer",
+          "enum": [
+            400,
+            500,
+            600,
+            700
+          ]
+        },
+        "$description": {
+          "type": "string"
+        },
+        "$extensions": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": [
+            "com.figma"
+          ],
+          "properties": {
+            "com.figma": {
+              "$ref": "#/$defs/FigmaExtension"
+            }
+          }
+        }
+      }
+    },
+    "DurationToken": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "$type",
+        "$value"
+      ],
+      "properties": {
+        "$type": {
+          "const": "duration"
+        },
+        "$value": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)ms$"
+        },
+        "$description": {
+          "type": "string"
+        }
+      }
+    },
+    "CubicBezierToken": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "$type",
+        "$value"
+      ],
+      "properties": {
+        "$type": {
+          "const": "cubicBezier"
+        },
+        "$value": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0
+          }
+        },
+        "$description": {
+          "type": "string"
+        }
+      }
+    },
+    "AliasOnlyToken": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "$type",
+        "$value",
+        "$extensions"
+      ],
+      "properties": {
+        "$type": {
+          "type": "string",
+          "enum": [
+            "color",
+            "dimension",
+            "fontFamily",
+            "fontWeight"
+          ]
+        },
+        "$value": {
+          "$ref": "#/$defs/TokenAlias"
+        },
+        "$description": {
+          "type": "string"
+        },
+        "$extensions": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": [
+            "com.figma"
+          ],
+          "properties": {
+            "com.figma": {
+              "$ref": "#/$defs/FigmaExtension"
+            }
+          }
+        }
+      }
+    },
+    "SemanticModeMap": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/AliasOnlyToken"
       }
     }
   }

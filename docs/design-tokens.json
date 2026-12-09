@@ -1,316 +1,175 @@
 {
-  "name": "Obsidian GamePad & Plaza Hub",
-  "version": "2.2.0",
-  "modes": [
-    "Dark (Obsidian)",
-    "Light (Plaza Hub)",
-    "Light (Horus Lighthouse)",
-    "Dark (Horus Lighthouse)"
-  ],
-  "collections": {
-    "colors": {
-      "surface": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5",
-          "Light (Horus Lighthouse)": "#ffffff",
-          "Dark (Horus Lighthouse)": "#111827"
-        },
-        "$description": "Olympus Foundry basalt / Peak sunlit marble"
-      },
-      "surface-dim": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#e3dcd6",
-          "Light (Horus Lighthouse)": "#f4f4f5",
-          "Dark (Horus Lighthouse)": "#0b101b"
-        },
-        "$description": "Recessed frame border surface"
-      },
-      "surface-bright": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#fdfbf5",
-          "Light (Horus Lighthouse)": "#ffffff",
-          "Dark (Horus Lighthouse)": "#1c222b"
-        },
-        "$description": "Elevated ash rock / marble"
-      },
-      "surface-container-lowest": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5",
-          "Light (Horus Lighthouse)": "#ffffff",
-          "Dark (Horus Lighthouse)": "#111827"
-        },
-        "$description": "Lowest input bed surface"
-      },
-      "surface-container-low": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#1c181a",
-          "Light (Plaza Hub)": "#f3eadf",
-          "Light (Horus Lighthouse)": "#fafafa",
-          "Dark (Horus Lighthouse)": "#1c222b"
-        },
-        "$description": "Scaffold iron / warm alabaster"
-      },
-      "surface-container": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#1c181a",
-          "Light (Plaza Hub)": "#f3eadf",
-          "Light (Horus Lighthouse)": "#f4f4f5",
-          "Dark (Horus Lighthouse)": "#1c222b"
-        },
-        "$description": "Standard card/row surface"
-      },
-      "surface-container-high": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#e3dcd6",
-          "Light (Horus Lighthouse)": "#e4e4e7",
-          "Dark (Horus Lighthouse)": "#0f2a4d"
-        },
-        "$description": "Interactive key/toggle surface"
-      },
-      "surface-container-highest": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#e3dcd6",
-          "Light (Horus Lighthouse)": "#e4e4e7",
-          "Dark (Horus Lighthouse)": "#0f2a4d"
-        },
-        "$description": "Modal / overlay surface"
-      },
-      "on-surface": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#fdfbf5",
-          "Light (Plaza Hub)": "#1c181a",
-          "Light (Horus Lighthouse)": "#09090b",
-          "Dark (Horus Lighthouse)": "#ffffff"
-        },
-        "$description": "Primary high-contrast ink"
-      },
-      "on-surface-variant": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#b3a9a2",
-          "Light (Plaza Hub)": "#6b5f57",
-          "Light (Horus Lighthouse)": "#52525b",
-          "Dark (Horus Lighthouse)": "#e5e7eb"
-        },
-        "$description": "Secondary muted ink"
-      },
-      "outline": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#9c7d49",
-          "Light (Plaza Hub)": "#9c7d49",
-          "Light (Horus Lighthouse)": "#18181b",
-          "Dark (Horus Lighthouse)": "#374151"
-        },
-        "$description": "Tarnished gilt 1px structural border"
-      },
-      "outline-variant": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#e3dcd6",
-          "Light (Horus Lighthouse)": "#d4d4d8",
-          "Dark (Horus Lighthouse)": "#1f2937"
-        },
-        "$description": "Hairline divider stroke"
-      },
-      "primary": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#f6b73c",
-          "Light (Plaza Hub)": "#fad058",
-          "Light (Horus Lighthouse)": "#0052ff",
-          "Dark (Horus Lighthouse)": "#7aa7ff"
-        },
-        "$description": "Molten gold / gilt primary action"
-      },
-      "on-primary": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#0d0b0c",
-          "Light (Horus Lighthouse)": "#ffffff",
-          "Dark (Horus Lighthouse)": "#0b101b"
-        },
-        "$description": "High-contrast basalt ink on primary action"
-      },
-      "primary-container": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#f3eadf",
-          "Light (Horus Lighthouse)": "#0052ff",
-          "Dark (Horus Lighthouse)": "#0047bb"
-        },
-        "$description": "Muted gold container backdrop"
-      },
-      "on-primary-container": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#fad058",
-          "Light (Plaza Hub)": "#805900",
-          "Light (Horus Lighthouse)": "#ffffff",
-          "Dark (Horus Lighthouse)": "#ffffff"
-        },
-        "$description": "Gold ink on container"
-      },
-      "primary-tint": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#382d2a",
-          "Light (Plaza Hub)": "#f3eadf",
-          "Light (Horus Lighthouse)": "#eff6ff",
-          "Dark (Horus Lighthouse)": "#0f2a4d"
-        },
-        "$description": "Pressed-tile tint"
-      },
-      "secondary": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#98a5b8",
-          "Light (Plaza Hub)": "#496185",
-          "Light (Horus Lighthouse)": "#0f766e",
-          "Dark (Horus Lighthouse)": "#00d8d8"
-        },
-        "$description": "Sky-ink ok status accent"
-      },
-      "on-secondary": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5",
-          "Light (Horus Lighthouse)": "#ffffff",
-          "Dark (Horus Lighthouse)": "#0b101b"
-        },
-        "$description": "Contrast ink on ok status"
-      },
-      "tertiary": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#fad058",
-          "Light (Plaza Hub)": "#805900",
-          "Light (Horus Lighthouse)": "#0f766e",
-          "Dark (Horus Lighthouse)": "#00d8d8"
-        },
-        "$description": "Gilt highlight accent"
-      },
-      "on-tertiary": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5",
-          "Light (Horus Lighthouse)": "#ffffff",
-          "Dark (Horus Lighthouse)": "#0b101b"
-        },
-        "$description": "Contrast ink on gilt highlight"
-      },
-      "error": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#ff8f82",
-          "Light (Plaza Hub)": "#a52e1c",
-          "Light (Horus Lighthouse)": "#b91c1c",
-          "Dark (Horus Lighthouse)": "#f87171"
-        },
-        "$description": "Critical hard-stop fault color"
-      },
-      "on-error": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5",
-          "Light (Horus Lighthouse)": "#ffffff",
-          "Dark (Horus Lighthouse)": "#0b101b"
-        },
-        "$description": "Contrast ink on critical badge"
-      },
-      "warning": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#de7628",
-          "Light (Plaza Hub)": "#9c4810",
-          "Light (Horus Lighthouse)": "#b45309",
-          "Dark (Horus Lighthouse)": "#ffc72c"
-        },
-        "$description": "Warning / blocked gate amber"
-      },
-      "on-warning": {
-        "$type": "color",
-        "$value": {
-          "Dark (Obsidian)": "#0d0b0c",
-          "Light (Plaza Hub)": "#fdfbf5",
-          "Light (Horus Lighthouse)": "#ffffff",
-          "Dark (Horus Lighthouse)": "#0b101b"
-        },
-        "$description": "Contrast ink on warning badge"
-      }
+  "$schema": "https://schemas.pathofphi.com/design-tokens.v1.schema.json",
+  "$metadata": {"name": "lattice-instrument", "version": "1.0.0", "dtcgVersion": "2025.10", "figmaCollectionOrder": ["primitives", "semantic", "components"]},
+  "primitives": {
+    "color": {
+      "slate-980": {"$type":"color","$value":"#090B0E","$description":"Recessed instrument code well and input bed","$extensions":{"com.pantone":{"coated":"PMS Black 6 C","uncoated":"PMS Black 6 U","oklch":"oklch(14.0% 0.007 260)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-slate-980)","ANDROID":"InstrumentDarkLowest"}}}},
+      "slate-950": {"$type":"color","$value":"#0F1115","$description":"Dark base instrument canvas","$extensions":{"com.pantone":{"coated":"PMS 433 C","uncoated":"PMS 433 U","oklch":"oklch(17.5% 0.008 260)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-slate-950)","ANDROID":"InstrumentDarkSurface"}}}},
+      "slate-900": {"$type":"color","$value":"#15181E","$description":"Dark secondary panel and IME dock","$extensions":{"com.pantone":{"coated":"PMS 432 C","uncoated":"PMS 432 U","oklch":"oklch(20.5% 0.010 260)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-slate-900)","ANDROID":"InstrumentDarkLow"}}}},
+      "slate-850": {"$type":"color","$value":"#1B1F27","$description":"Dark default card surface","$extensions":{"com.pantone":{"coated":"PMS 432 C","uncoated":"PMS 432 U","oklch":"oklch(23.8% 0.012 260)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-slate-850)","ANDROID":"InstrumentDarkContainer"}}}},
+      "slate-800": {"$type":"color","$value":"#232833","$description":"Dark elevated sheet and macro key","$extensions":{"com.pantone":{"coated":"PMS 431 C","uncoated":"PMS 431 U","oklch":"oklch(27.8% 0.015 260)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-slate-800)","ANDROID":"InstrumentDarkHigh"}}}},
+      "slate-750": {"$type":"color","$value":"#2C3240","$description":"Dark pressed state and active track","$extensions":{"com.pantone":{"coated":"PMS 431 C","uncoated":"PMS 431 U","oklch":"oklch(32.0% 0.018 260)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-slate-750)","ANDROID":"InstrumentDarkHighest"}}}},
+      "slate-700": {"$type":"color","$value":"#2B313D","$description":"Dark 1dp hairline structural divider","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 11 C","uncoated":"PMS Cool Gray 11 U","oklch":"oklch(31.2% 0.016 258)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-slate-700)","ANDROID":"InstrumentDarkOutlineVariant"}}}},
+      "slate-500": {"$type":"color","$value":"#626F86","$description":"Dark 3:1+ UI border outline","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 9 C","uncoated":"PMS Cool Gray 9 U","oklch":"oklch(54.2% 0.032 258)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-slate-500)","ANDROID":"InstrumentDarkOutline"}}}},
+      "slate-300": {"$type":"color","$value":"#A7B0C0","$description":"Dark secondary muted ink","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 5 C","uncoated":"PMS Cool Gray 5 U","oklch":"oklch(75.5% 0.018 258)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-slate-300)","ANDROID":"InstrumentDarkOnSurfaceVariant"}}}},
+      "slate-50": {"$type":"color","$value":"#EEF1F6","$description":"Dark primary high-contrast ink","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 1 C","uncoated":"PMS Cool Gray 1 U","oklch":"oklch(95.5% 0.006 255)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-slate-50)","ANDROID":"InstrumentDarkOnSurface"}}}},
+      "paper-0": {"$type":"color","$value":"#FFFFFF","$description":"Light lowest recessed well and bright card","$extensions":{"com.pantone":{"coated":"PMS White C","uncoated":"PMS White U","oklch":"oklch(100.0% 0.000 0)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-paper-0)","ANDROID":"InstrumentLightLowest"}}}},
+      "paper-50": {"$type":"color","$value":"#F7F8FA","$description":"Light base instrument canvas","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 1 C","uncoated":"PMS Cool Gray 1 U","oklch":"oklch(97.6% 0.003 250)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-paper-50)","ANDROID":"InstrumentLightSurface"}}}},
+      "paper-100": {"$type":"color","$value":"#F0F2F6","$description":"Light secondary panel and IME dock","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 1 C","uncoated":"PMS Cool Gray 1 U","oklch":"oklch(95.8% 0.005 255)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-paper-100)","ANDROID":"InstrumentLightLow"}}}},
+      "paper-150": {"$type":"color","$value":"#E8ECF2","$description":"Light default card surface","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 2 C","uncoated":"PMS Cool Gray 2 U","oklch":"oklch(93.8% 0.007 255)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-paper-150)","ANDROID":"InstrumentLightContainer"}}}},
+      "paper-200": {"$type":"color","$value":"#DFE4EC","$description":"Light elevated sheet and macro key","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 2 C","uncoated":"PMS Cool Gray 2 U","oklch":"oklch(91.5% 0.009 255)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-paper-200)","ANDROID":"InstrumentLightHigh"}}}},
+      "paper-250": {"$type":"color","$value":"#D3DAE5","$description":"Light pressed state and active track","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 3 C","uncoated":"PMS Cool Gray 3 U","oklch":"oklch(88.5% 0.012 255)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-paper-250)","ANDROID":"InstrumentLightHighest"}}}},
+      "paper-350": {"$type":"color","$value":"#C5CCD8","$description":"Light 1dp hairline structural divider","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 4 C","uncoated":"PMS Cool Gray 4 U","oklch":"oklch(84.2% 0.012 255)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-paper-350)","ANDROID":"InstrumentLightOutlineVariant"}}}},
+      "ink-500": {"$type":"color","$value":"#737D8F","$description":"Light 3:1+ UI border outline","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 8 C","uncoated":"PMS Cool Gray 8 U","oklch":"oklch(58.5% 0.020 258)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-ink-500)","ANDROID":"InstrumentLightOutline"}}}},
+      "ink-700": {"$type":"color","$value":"#4A5363","$description":"Light secondary muted ink","$extensions":{"com.pantone":{"coated":"PMS Cool Gray 10 C","uncoated":"PMS Cool Gray 10 U","oklch":"oklch(43.5% 0.022 258)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-ink-700)","ANDROID":"InstrumentLightOnSurfaceVariant"}}}},
+      "ink-950": {"$type":"color","$value":"#11141A","$description":"Light primary high-contrast ink","$extensions":{"com.pantone":{"coated":"PMS Black 6 C","uncoated":"PMS Black 6 U","oklch":"oklch(19.0% 0.012 260)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-ink-950)","ANDROID":"InstrumentLightOnSurface"}}}},
+      "cobalt-400": {"$type":"color","$value":"#5EA2FF","$description":"Dark primary action and focus ring","$extensions":{"com.pantone":{"coated":"PMS 279 C","uncoated":"PMS 279 U","oklch":"oklch(70.5% 0.145 255)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-cobalt-400)","ANDROID":"InstrumentDarkPrimary"}}}},
+      "cobalt-700": {"$type":"color","$value":"#0B57D0","$description":"Light primary action and focus ring","$extensions":{"com.pantone":{"coated":"PMS 286 C","uncoated":"PMS 286 U","oklch":"oklch(47.5% 0.175 260)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-cobalt-700)","ANDROID":"InstrumentLightPrimary"}}}},
+      "cobalt-900": {"$type":"color","$value":"#17325C","$description":"Dark active dock and tile container","$extensions":{"com.pantone":{"coated":"PMS 289 C","uncoated":"PMS 289 U","oklch":"oklch(31.5% 0.085 258)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-cobalt-900)","ANDROID":"InstrumentDarkPrimaryContainer"}}}},
+      "cobalt-100": {"$type":"color","$value":"#D6E4FF","$description":"Light active dock and dark on-primary-container","$extensions":{"com.pantone":{"coated":"PMS 2707 C","uncoated":"PMS 2707 U","oklch":"oklch(91.0% 0.045 258)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-cobalt-100)","ANDROID":"InstrumentLightPrimaryContainer"}}}},
+      "cobalt-950": {"$type":"color","$value":"#07162E","$description":"High-contrast navy ink on primary containers","$extensions":{"com.pantone":{"coated":"PMS 282 C","uncoated":"PMS 282 U","oklch":"oklch(19.5% 0.055 258)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-cobalt-950)","ANDROID":"InstrumentOnPrimaryNavy"}}}},
+      "emerald-400": {"$type":"color","$value":"#34D399","$description":"Dark local on-device signal accent","$extensions":{"com.pantone":{"coated":"PMS 339 C","uncoated":"PMS 339 U","oklch":"oklch(78.0% 0.140 162)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-emerald-400)","ANDROID":"InstrumentDarkSignalLocal"}}}},
+      "emerald-800": {"$type":"color","$value":"#065F46","$description":"Light local on-device signal accent","$extensions":{"com.pantone":{"coated":"PMS 342 C","uncoated":"PMS 342 U","oklch":"oklch(42.5% 0.095 164)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-emerald-800)","ANDROID":"InstrumentLightSignalLocal"}}}},
+      "sky-400": {"$type":"color","$value":"#38BDF8","$description":"Dark remote cloud signal accent","$extensions":{"com.pantone":{"coated":"PMS 298 C","uncoated":"PMS 298 U","oklch":"oklch(76.5% 0.125 225)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-sky-400)","ANDROID":"InstrumentDarkSignalRemote"}}}},
+      "sky-700": {"$type":"color","$value":"#0369A1","$description":"Light remote cloud signal accent","$extensions":{"com.pantone":{"coated":"PMS 301 C","uncoated":"PMS 301 U","oklch":"oklch(49.0% 0.115 235)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-sky-700)","ANDROID":"InstrumentLightSignalRemote"}}}},
+      "amber-400": {"$type":"color","$value":"#FBBF24","$description":"Dark caution and fallback signal accent","$extensions":{"com.pantone":{"coated":"PMS 1235 C","uncoated":"PMS 1235 U","oklch":"oklch(82.5% 0.155 82)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-amber-400)","ANDROID":"InstrumentDarkSignalCaution"}}}},
+      "amber-800": {"$type":"color","$value":"#92400E","$description":"Light caution and fallback signal accent","$extensions":{"com.pantone":{"coated":"PMS 160 C","uncoated":"PMS 160 U","oklch":"oklch(44.5% 0.115 55)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-amber-800)","ANDROID":"InstrumentLightSignalCaution"}}}},
+      "rose-400": {"$type":"color","$value":"#FB7185","$description":"Dark fault and error signal accent","$extensions":{"com.pantone":{"coated":"PMS 191 C","uncoated":"PMS 191 U","oklch":"oklch(70.5% 0.175 12)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-rose-400)","ANDROID":"InstrumentDarkSignalFault"}}}},
+      "rose-700": {"$type":"color","$value":"#BE123C","$description":"Light fault and error signal accent","$extensions":{"com.pantone":{"coated":"PMS 193 C","uncoated":"PMS 193 U","oklch":"oklch(47.0% 0.185 18)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-rose-700)","ANDROID":"InstrumentLightSignalFault"}}}}
     },
-    "typography": {
-      "fontFamily": {
-        "display": {
-          "$type": "string",
-          "$value": "Marcellus SC, serif"
-        },
-        "body": {
-          "$type": "string",
-          "$value": "Archivo, system-ui, sans-serif"
-        },
-        "code": {
-          "$type": "string",
-          "$value": "Red Hat Mono, ui-monospace, monospace"
-        }
-      },
-      "fontSize": {
-        "xs": { "$type": "number", "$value": 11, "$unit": "px" },
-        "sm": { "$type": "number", "$value": 13, "$unit": "px" },
-        "base": { "$type": "number", "$value": 15, "$unit": "px" },
-        "lg": { "$type": "number", "$value": 18, "$unit": "px" },
-        "xl": { "$type": "number", "$value": 22, "$unit": "px" },
-        "2xl": { "$type": "number", "$value": 28, "$unit": "px" }
-      },
-      "fontWeight": {
-        "regular": { "$type": "number", "$value": 400, "$unit": "unitless" },
-        "medium": { "$type": "number", "$value": 500, "$unit": "unitless" },
-        "semibold": { "$type": "number", "$value": 600, "$unit": "unitless" },
-        "bold": { "$type": "number", "$value": 700, "$unit": "unitless" }
-      }
+    "dimension": {
+      "space-xs": {"$type":"dimension","$value":"4px","$description":"4dp base spacing unit","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["GAP"],"codeSyntax":{"WEB":"var(--ds-space-xs)","ANDROID":"InstrumentSpacing.xs"}}}},
+      "space-sm": {"$type":"dimension","$value":"8px","$description":"8dp compact spacing unit","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["GAP"],"codeSyntax":{"WEB":"var(--ds-space-sm)","ANDROID":"InstrumentSpacing.sm"}}}},
+      "space-md": {"$type":"dimension","$value":"12px","$description":"12dp default padding unit","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["GAP"],"codeSyntax":{"WEB":"var(--ds-space-md)","ANDROID":"InstrumentSpacing.md"}}}},
+      "space-lg": {"$type":"dimension","$value":"16px","$description":"16dp card and section padding","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["GAP"],"codeSyntax":{"WEB":"var(--ds-space-lg)","ANDROID":"InstrumentSpacing.lg"}}}},
+      "space-xl": {"$type":"dimension","$value":"24px","$description":"24dp major section gap","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["GAP"],"codeSyntax":{"WEB":"var(--ds-space-xl)","ANDROID":"InstrumentSpacing.xl"}}}},
+      "space-xxl": {"$type":"dimension","$value":"32px","$description":"32dp screen margin unit","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["GAP"],"codeSyntax":{"WEB":"var(--ds-space-xxl)","ANDROID":"InstrumentSpacing.xxl"}}}},
+      "ime-grid-gap": {"$type":"dimension","$value":"6px","$description":"6dp 12-key macro pad grid gap","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["GAP"],"codeSyntax":{"WEB":"var(--ds-ime-grid-gap)","ANDROID":"InstrumentSpacing.imeGridGap"}}}},
+      "touch-min": {"$type":"dimension","$value":"48px","$description":"48dp WCAG 2.2 AA minimum touch target","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["WIDTH_HEIGHT"],"codeSyntax":{"WEB":"var(--ds-touch-min)","ANDROID":"InstrumentSpacing.minTouchTarget"}}}},
+      "radius-xs": {"$type":"dimension","$value":"6px","$description":"6dp extraSmall corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-radius-xs)","ANDROID":"InstrumentShapes.extraSmall"}}}},
+      "radius-sm": {"$type":"dimension","$value":"10px","$description":"10dp small corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-radius-sm)","ANDROID":"InstrumentShapes.small"}}}},
+      "radius-md": {"$type":"dimension","$value":"14px","$description":"14dp medium corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-radius-md)","ANDROID":"InstrumentShapes.medium"}}}},
+      "radius-lg": {"$type":"dimension","$value":"20px","$description":"20dp large corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-radius-lg)","ANDROID":"InstrumentShapes.large"}}}},
+      "radius-full": {"$type":"dimension","$value":"9999px","$description":"Pill / circular radius","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-radius-full)","ANDROID":"CircleShape"}}}},
+      "font-size-headline": {"$type":"dimension","$value":"24px","$description":"Headline medium size","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_SIZE"],"codeSyntax":{"WEB":"var(--ds-font-size-headline)","ANDROID":"InstrumentTypography.headlineMedium"}}}},
+      "font-size-title": {"$type":"dimension","$value":"16px","$description":"Title medium size","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_SIZE"],"codeSyntax":{"WEB":"var(--ds-font-size-title)","ANDROID":"InstrumentTypography.titleMedium"}}}},
+      "font-size-body": {"$type":"dimension","$value":"14px","$description":"Body medium size","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_SIZE"],"codeSyntax":{"WEB":"var(--ds-font-size-body)","ANDROID":"InstrumentTypography.bodyMedium"}}}},
+      "font-size-code": {"$type":"dimension","$value":"12px","$description":"Monospace code and readout size","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_SIZE"],"codeSyntax":{"WEB":"var(--ds-font-size-code)","ANDROID":"CodeStyle"}}}},
+      "font-size-label-sm": {"$type":"dimension","$value":"11px","$description":"Label small size","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_SIZE"],"codeSyntax":{"WEB":"var(--ds-font-size-label-sm)","ANDROID":"InstrumentTypography.labelSmall"}}}}
     },
-    "shape": {
-      "corner-none": { "$type": "number", "$value": 0, "$unit": "px" },
-      "corner-xs": { "$type": "number", "$value": 0, "$unit": "px" },
-      "corner-sm": { "$type": "number", "$value": 0, "$unit": "px" },
-      "corner-md": { "$type": "number", "$value": 0, "$unit": "px" },
-      "corner-squircle-sm": { "$type": "number", "$value": 0, "$unit": "px" },
-      "corner-squircle": { "$type": "number", "$value": 0, "$unit": "px" },
-      "corner-squircle-lg": { "$type": "number", "$value": 0, "$unit": "px" },
-      "corner-full": { "$type": "number", "$value": 0, "$unit": "px" }
+    "fontFamily": {
+      "sans": {"$type":"fontFamily","$value":["Plus Jakarta Sans","sans-serif"],"$description":"Bundled variable sans-serif typeface (R.font.plus_jakarta_sans)","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_FAMILY"],"codeSyntax":{"WEB":"var(--ds-font-sans)","ANDROID":"InstrumentSans"}}}},
+      "mono": {"$type":"fontFamily","$value":["JetBrains Mono","monospace"],"$description":"Bundled variable monospace typeface (R.font.jetbrains_mono)","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_FAMILY"],"codeSyntax":{"WEB":"var(--ds-font-mono)","ANDROID":"InstrumentMono"}}}}
     },
-    "elevation": {
-      "bevel-subtle": { "$type": "shadow", "$value": "none", "$description": "Flat Olympus Foundry surface" },
-      "bevel-glossy": { "$type": "shadow", "$value": "none", "$description": "Flat Olympus Foundry surface" },
-      "halo-cyan": { "$type": "shadow", "$value": "none", "$description": "Replaced by 1px #9c7d49 gilt border" },
-      "halo-emerald": { "$type": "shadow", "$value": "none", "$description": "Replaced by 1px #98a5b8 ok border" },
-      "halo-amber": { "$type": "shadow", "$value": "none", "$description": "Replaced by 1px #f6b73c molten border" }
+    "fontWeight": {
+      "regular": {"$type":"fontWeight","$value":400,"$description":"Regular body weight","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_WEIGHT"],"codeSyntax":{"WEB":"var(--ds-weight-regular)","ANDROID":"FontWeight.Normal"}}}},
+      "medium": {"$type":"fontWeight","$value":500,"$description":"Medium label weight","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_WEIGHT"],"codeSyntax":{"WEB":"var(--ds-weight-medium)","ANDROID":"FontWeight.Medium"}}}},
+      "semibold": {"$type":"fontWeight","$value":600,"$description":"Semibold title weight","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_WEIGHT"],"codeSyntax":{"WEB":"var(--ds-weight-semibold)","ANDROID":"FontWeight.SemiBold"}}}},
+      "bold": {"$type":"fontWeight","$value":700,"$description":"Bold headline weight","$extensions":{"com.figma":{"hiddenFromPublishing":true,"scopes":["FONT_WEIGHT"],"codeSyntax":{"WEB":"var(--ds-weight-bold)","ANDROID":"FontWeight.Bold"}}}}
     },
-    "motion": {
-      "spring-bounce": { "$type": "string", "$value": "linear" },
-      "press-duration": { "$type": "string", "$value": "0ms" },
-      "haptic-feedback": { "$type": "string", "$value": "12ms ERM click" }
+    "duration": {
+      "spatial-fast": {"$type":"duration","$value":"150ms","$description":"Fast spatial state transition"},
+      "spatial-default": {"$type":"duration","$value":"250ms","$description":"Default spatial state transition"},
+      "effect-fast": {"$type":"duration","$value":"100ms","$description":"Fast color/opacity effect"},
+      "effect-default": {"$type":"duration","$value":"180ms","$description":"Default color/opacity effect"},
+      "haptic-tick": {"$type":"duration","$value":"12ms","$description":"ERM SegmentTick haptic pulse"}
+    },
+    "cubicBezier": {
+      "standard": {"$type":"cubicBezier","$value":[0.2,0.0,0.0,1.0],"$description":"M3 expressive standard curve"},
+      "decelerate": {"$type":"cubicBezier","$value":[0.0,0.0,0.0,1.0],"$description":"Entering surface curve"}
+    }
+  },
+  "semantic": {
+    "dark": {
+      "surface": {"$type":"color","$value":"{primitives.color.slate-950}","$description":"Base canvas","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-surface)","ANDROID":"surface"}}}},
+      "surface-dim": {"$type":"color","$value":"{primitives.color.slate-980}","$description":"Dimmed surface","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-dim)","ANDROID":"surfaceDim"}}}},
+      "surface-bright": {"$type":"color","$value":"{primitives.color.slate-800}","$description":"Bright surface","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-bright)","ANDROID":"surfaceBright"}}}},
+      "surface-container-lowest": {"$type":"color","$value":"{primitives.color.slate-980}","$description":"Recessed code wells and input beds","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container-lowest)","ANDROID":"surfaceContainerLowest"}}}},
+      "surface-container-low": {"$type":"color","$value":"{primitives.color.slate-900}","$description":"Secondary panels and IME dock","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container-low)","ANDROID":"surfaceContainerLow"}}}},
+      "surface-container": {"$type":"color","$value":"{primitives.color.slate-850}","$description":"Default cards (PanelCard)","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container)","ANDROID":"surfaceContainer"}}}},
+      "surface-container-high": {"$type":"color","$value":"{primitives.color.slate-800}","$description":"Elevated sheets and macro keys","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container-high)","ANDROID":"surfaceContainerHigh"}}}},
+      "surface-container-highest": {"$type":"color","$value":"{primitives.color.slate-750}","$description":"Pressed states and active tracks","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container-highest)","ANDROID":"surfaceContainerHighest"}}}},
+      "on-surface": {"$type":"color","$value":"{primitives.color.slate-50}","$description":"Primary ink","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-surface)","ANDROID":"onSurface"}}}},
+      "on-surface-variant": {"$type":"color","$value":"{primitives.color.slate-300}","$description":"Secondary muted ink","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-surface-variant)","ANDROID":"onSurfaceVariant"}}}},
+      "outline": {"$type":"color","$value":"{primitives.color.slate-500}","$description":"3:1+ UI border outline","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-outline)","ANDROID":"outline"}}}},
+      "outline-variant": {"$type":"color","$value":"{primitives.color.slate-700}","$description":"1dp hairline structural divider","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-outline-variant)","ANDROID":"outlineVariant"}}}},
+      "primary": {"$type":"color","$value":"{primitives.color.cobalt-400}","$description":"Primary action and focus ring","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-primary)","ANDROID":"primary"}}}},
+      "on-primary": {"$type":"color","$value":"{primitives.color.cobalt-950}","$description":"Ink on primary","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-primary)","ANDROID":"onPrimary"}}}},
+      "primary-container": {"$type":"color","$value":"{primitives.color.cobalt-900}","$description":"Active dock indicator and active tile fill","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-primary-container)","ANDROID":"primaryContainer"}}}},
+      "on-primary-container": {"$type":"color","$value":"{primitives.color.cobalt-100}","$description":"Ink on primary container","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-primary-container)","ANDROID":"onPrimaryContainer"}}}},
+      "secondary": {"$type":"color","$value":"{primitives.color.emerald-400}","$description":"Secondary bound to signalLocal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-secondary)","ANDROID":"secondary"}}}},
+      "on-secondary": {"$type":"color","$value":"{primitives.color.cobalt-950}","$description":"Ink on secondary","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-secondary)","ANDROID":"onSecondary"}}}},
+      "tertiary": {"$type":"color","$value":"{primitives.color.sky-400}","$description":"Tertiary bound to signalRemote","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-tertiary)","ANDROID":"tertiary"}}}},
+      "on-tertiary": {"$type":"color","$value":"{primitives.color.cobalt-950}","$description":"Ink on tertiary","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-tertiary)","ANDROID":"onTertiary"}}}},
+      "error": {"$type":"color","$value":"{primitives.color.rose-400}","$description":"Error bound to signalFault","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-error)","ANDROID":"error"}}}},
+      "on-error": {"$type":"color","$value":"{primitives.color.cobalt-950}","$description":"Ink on error","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-error)","ANDROID":"onError"}}}},
+      "signal-local": {"$type":"color","$value":"{primitives.color.emerald-400}","$description":"On-device local engine signal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-signal-local)","ANDROID":"signalLocal"}}}},
+      "signal-remote": {"$type":"color","$value":"{primitives.color.sky-400}","$description":"Remote cloud engine signal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-signal-remote)","ANDROID":"signalRemote"}}}},
+      "signal-caution": {"$type":"color","$value":"{primitives.color.amber-400}","$description":"Fallback or warning signal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-signal-caution)","ANDROID":"signalCaution"}}}},
+      "signal-fault": {"$type":"color","$value":"{primitives.color.rose-400}","$description":"Critical hard-stop fault signal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-signal-fault)","ANDROID":"signalFault"}}}},
+      "code-background": {"$type":"color","$value":"{primitives.color.slate-980}","$description":"Code block well background","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-code-background)","ANDROID":"codeBackground"}}}}
+    },
+    "light": {
+      "surface": {"$type":"color","$value":"{primitives.color.paper-50}","$description":"Base canvas","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-surface)","ANDROID":"surface"}}}},
+      "surface-dim": {"$type":"color","$value":"{primitives.color.paper-150}","$description":"Dimmed surface","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-dim)","ANDROID":"surfaceDim"}}}},
+      "surface-bright": {"$type":"color","$value":"{primitives.color.paper-0}","$description":"Bright surface","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-bright)","ANDROID":"surfaceBright"}}}},
+      "surface-container-lowest": {"$type":"color","$value":"{primitives.color.paper-0}","$description":"Recessed code wells and input beds","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container-lowest)","ANDROID":"surfaceContainerLowest"}}}},
+      "surface-container-low": {"$type":"color","$value":"{primitives.color.paper-100}","$description":"Secondary panels and IME dock","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container-low)","ANDROID":"surfaceContainerLow"}}}},
+      "surface-container": {"$type":"color","$value":"{primitives.color.paper-150}","$description":"Default cards (PanelCard)","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container)","ANDROID":"surfaceContainer"}}}},
+      "surface-container-high": {"$type":"color","$value":"{primitives.color.paper-200}","$description":"Elevated sheets and macro keys","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container-high)","ANDROID":"surfaceContainerHigh"}}}},
+      "surface-container-highest": {"$type":"color","$value":"{primitives.color.paper-250}","$description":"Pressed states and active tracks","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-surface-container-highest)","ANDROID":"surfaceContainerHighest"}}}},
+      "on-surface": {"$type":"color","$value":"{primitives.color.ink-950}","$description":"Primary ink","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-surface)","ANDROID":"onSurface"}}}},
+      "on-surface-variant": {"$type":"color","$value":"{primitives.color.ink-700}","$description":"Secondary muted ink","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-surface-variant)","ANDROID":"onSurfaceVariant"}}}},
+      "outline": {"$type":"color","$value":"{primitives.color.ink-500}","$description":"3:1+ UI border outline","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-outline)","ANDROID":"outline"}}}},
+      "outline-variant": {"$type":"color","$value":"{primitives.color.paper-350}","$description":"1dp hairline structural divider","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-outline-variant)","ANDROID":"outlineVariant"}}}},
+      "primary": {"$type":"color","$value":"{primitives.color.cobalt-700}","$description":"Primary action and focus ring","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-primary)","ANDROID":"primary"}}}},
+      "on-primary": {"$type":"color","$value":"{primitives.color.paper-0}","$description":"Ink on primary","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-primary)","ANDROID":"onPrimary"}}}},
+      "primary-container": {"$type":"color","$value":"{primitives.color.cobalt-100}","$description":"Active dock indicator and active tile fill","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-primary-container)","ANDROID":"primaryContainer"}}}},
+      "on-primary-container": {"$type":"color","$value":"{primitives.color.cobalt-950}","$description":"Ink on primary container","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-primary-container)","ANDROID":"onPrimaryContainer"}}}},
+      "secondary": {"$type":"color","$value":"{primitives.color.emerald-800}","$description":"Secondary bound to signalLocal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-secondary)","ANDROID":"secondary"}}}},
+      "on-secondary": {"$type":"color","$value":"{primitives.color.paper-0}","$description":"Ink on secondary","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-secondary)","ANDROID":"onSecondary"}}}},
+      "tertiary": {"$type":"color","$value":"{primitives.color.sky-700}","$description":"Tertiary bound to signalRemote","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-tertiary)","ANDROID":"tertiary"}}}},
+      "on-tertiary": {"$type":"color","$value":"{primitives.color.paper-0}","$description":"Ink on tertiary","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-tertiary)","ANDROID":"onTertiary"}}}},
+      "error": {"$type":"color","$value":"{primitives.color.rose-700}","$description":"Error bound to signalFault","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-error)","ANDROID":"error"}}}},
+      "on-error": {"$type":"color","$value":"{primitives.color.paper-0}","$description":"Ink on error","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-on-error)","ANDROID":"onError"}}}},
+      "signal-local": {"$type":"color","$value":"{primitives.color.emerald-800}","$description":"On-device local engine signal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-signal-local)","ANDROID":"signalLocal"}}}},
+      "signal-remote": {"$type":"color","$value":"{primitives.color.sky-700}","$description":"Remote cloud engine signal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-signal-remote)","ANDROID":"signalRemote"}}}},
+      "signal-caution": {"$type":"color","$value":"{primitives.color.amber-800}","$description":"Fallback or warning signal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-signal-caution)","ANDROID":"signalCaution"}}}},
+      "signal-fault": {"$type":"color","$value":"{primitives.color.rose-700}","$description":"Critical hard-stop fault signal","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-signal-fault)","ANDROID":"signalFault"}}}},
+      "code-background": {"$type":"color","$value":"{primitives.color.paper-0}","$description":"Code block well background","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-code-background)","ANDROID":"codeBackground"}}}}
+    }
+  },
+  "components": {
+    "MacroKey": {
+      "surface": {"$type":"color","$value":"{semantic.dark.surface-container-high}","$description":"Inactive macro tile fill","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-macro-key-surface)"}}}},
+      "surface-active": {"$type":"color","$value":"{semantic.dark.primary-container}","$description":"Active macro tile fill","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-macro-key-surface-active)"}}}},
+      "ink-active": {"$type":"color","$value":"{semantic.dark.on-primary-container}","$description":"Active macro tile text","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-macro-key-ink-active)"}}}},
+      "badge-fill": {"$type":"color","$value":"{semantic.dark.primary}","$description":"Macro tile index badge fill","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-macro-key-badge-fill)"}}}},
+      "badge-ink": {"$type":"color","$value":"{semantic.dark.on-primary}","$description":"Macro tile index badge text","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-macro-key-badge-ink)"}}}},
+      "code-ink": {"$type":"color","$value":"{semantic.dark.on-surface-variant}","$description":"Macro tile code label","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL"],"codeSyntax":{"WEB":"var(--ds-macro-key-code-ink)"}}}},
+      "radius": {"$type":"dimension","$value":"{primitives.dimension.radius-sm}","$description":"Macro tile corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-macro-key-radius)"}}}},
+      "badge-radius": {"$type":"dimension","$value":"{primitives.dimension.radius-xs}","$description":"Macro tile badge corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-macro-key-badge-radius)"}}}},
+      "grid-gap": {"$type":"dimension","$value":"{primitives.dimension.ime-grid-gap}","$description":"12-key grid spacing","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["GAP"],"codeSyntax":{"WEB":"var(--ds-macro-key-grid-gap)"}}}},
+      "min-touch": {"$type":"dimension","$value":"{primitives.dimension.touch-min}","$description":"Minimum touch target","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["WIDTH_HEIGHT"],"codeSyntax":{"WEB":"var(--ds-macro-key-min-touch)"}}}}
+    },
+    "PanelCard": {
+      "surface": {"$type":"color","$value":"{semantic.dark.surface-container}","$description":"Default panel card fill","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-panel-card-surface)"}}}},
+      "border": {"$type":"color","$value":"{semantic.dark.outline-variant}","$description":"1dp hairline border","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-panel-card-border)"}}}},
+      "radius": {"$type":"dimension","$value":"{primitives.dimension.radius-lg}","$description":"Panel card corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-panel-card-radius)"}}}},
+      "padding": {"$type":"dimension","$value":"{primitives.dimension.space-lg}","$description":"Panel card internal padding","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["GAP"],"codeSyntax":{"WEB":"var(--ds-panel-card-padding)"}}}}
+    },
+    "SegmentControl": {
+      "track": {"$type":"color","$value":"{semantic.dark.surface-container-low}","$description":"Segment track fill","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-segment-track)"}}}},
+      "indicator": {"$type":"color","$value":"{semantic.dark.primary-container}","$description":"Active segment indicator","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-segment-indicator)"}}}},
+      "radius": {"$type":"dimension","$value":"{primitives.dimension.radius-sm}","$description":"Segment corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-segment-radius)"}}}},
+      "min-touch": {"$type":"dimension","$value":"{primitives.dimension.touch-min}","$description":"Minimum touch target","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["WIDTH_HEIGHT"],"codeSyntax":{"WEB":"var(--ds-segment-min-touch)"}}}}
+    },
+    "StatusBanner": {
+      "local": {"$type":"color","$value":"{semantic.dark.signal-local}","$description":"Local signal accent","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-status-local)"}}}},
+      "remote": {"$type":"color","$value":"{semantic.dark.signal-remote}","$description":"Remote signal accent","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-status-remote)"}}}},
+      "caution": {"$type":"color","$value":"{semantic.dark.signal-caution}","$description":"Caution signal accent","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-status-caution)"}}}},
+      "fault": {"$type":"color","$value":"{semantic.dark.signal-fault}","$description":"Fault signal accent","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-status-fault)"}}}},
+      "radius": {"$type":"dimension","$value":"{primitives.dimension.radius-xs}","$description":"Badge corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-status-radius)"}}}}
     }
   }
 }
