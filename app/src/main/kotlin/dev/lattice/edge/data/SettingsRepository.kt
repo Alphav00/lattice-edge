@@ -14,6 +14,7 @@ import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LocalPrompt
+import dev.lattice.edge.engine.SpeculativeMode
 import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
@@ -74,6 +75,8 @@ data class AppSettings(
     val privateMode: Boolean = false,
     val toolsEnabled: Boolean = true,
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
+    /** Gemma speculative decoding (#148); OFF until the phone gate passes. No UI row yet. */
+    val gemmaSpeculative: SpeculativeMode = SpeculativeMode.DEFAULT,
     val modelUrl: String = "",
     val ggufModelPath: String = "",
     /** Active .litertlm file for the LiteRT-LM engine (#113); "" = legacy models/gemma.litertlm if present. */
@@ -193,6 +196,7 @@ class SettingsRepository(private val ctx: Context) {
         val ttsRate = floatPreferencesKey("tts_rate")
         val ttsVoice = stringPreferencesKey("tts_voice")
         val ttsEngine = stringPreferencesKey("tts_engine")
+        val gemmaSpeculative = stringPreferencesKey("gemma_speculative")
         val gemmaNpuFailed = stringPreferencesKey("gemma_npu_failed_key")
         val cbBaseUrl = stringPreferencesKey("chatterbox_base_url")
         val cbSpeechPath = stringPreferencesKey("chatterbox_speech_path")
@@ -215,6 +219,7 @@ class SettingsRepository(private val ctx: Context) {
             privateMode = this[K.private] ?: d.privateMode,
             toolsEnabled = this[K.tools] ?: d.toolsEnabled,
             backend = GemmaBackend.fromStored(this[K.backend]),
+            gemmaSpeculative = SpeculativeMode.fromStored(this[K.gemmaSpeculative]),
             modelUrl = this[K.modelUrl] ?: d.modelUrl,
             ggufModelPath = this[K.ggufModelPath] ?: d.ggufModelPath,
             litertlmModelPath = this[K.litertlmModelPath] ?: d.litertlmModelPath,
@@ -262,6 +267,7 @@ class SettingsRepository(private val ctx: Context) {
         it[K.backend] = v.name
         if (v == GemmaBackend.NPU) it.remove(K.gemmaNpuFailed)
     }
+    suspend fun setGemmaSpeculative(v: SpeculativeMode) = ctx.settingsStore.edit { it[K.gemmaSpeculative] = v.name }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
     suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
     suspend fun setLitertlmModelPath(v: String) = ctx.settingsStore.edit { it[K.litertlmModelPath] = v.trim() }

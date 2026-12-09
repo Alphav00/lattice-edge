@@ -100,6 +100,7 @@ class AppGraph(app: Application) {
             cacheDir = app.cacheDir.absolutePath,
             nativeLibraryDir = app.applicationInfo.nativeLibraryDir,
             backend = { settings.snapshot().backend },
+            speculative = { settings.snapshot().gemmaSpeculative },
             beforeLoad = { coordinator.prepareFor(EngineId.GEMMA) },
             // NPU init failures are remembered per model file and system build (#146).
             npuFailedKey = { settings.gemmaNpuFailedKey() },
