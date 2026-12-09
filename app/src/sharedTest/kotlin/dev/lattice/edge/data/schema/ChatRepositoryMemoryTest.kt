@@ -136,6 +136,23 @@ class ChatRepositoryMemoryTest {
         assertFalse(reply.routeReason.orEmpty(), reply.routeReason.orEmpty().contains("memory: "))
     }
 
+    /** v7: both rows of a turn carry the Private mode the turn ran under (dreaming leaves them out). */
+    @Test fun both_rows_of_a_turn_carry_private_mode() = runBlocking<Unit> {
+        settings.setPrivate(true)
+        val privateSession = repo.ensureSession()
+        repo.send("a private question")
+        val privateRows = db.messageDao().observeSession(privateSession).first()
+        assertEquals(2, privateRows.size)
+        assertTrue(privateRows.all { it.isPrivate })
+
+        settings.setPrivate(false)
+        val openSession = repo.newSession()
+        repo.send("an ordinary question")
+        val openRows = db.messageDao().observeSession(openSession).first()
+        assertEquals(2, openRows.size)
+        assertTrue(openRows.none { it.isPrivate })
+    }
+
     private suspend fun save(key: String, value: String, tags: List<String> = emptyList()) {
         val r = store.create(
             MemoryCreateRequest(

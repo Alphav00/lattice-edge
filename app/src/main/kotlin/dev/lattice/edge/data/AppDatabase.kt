@@ -41,6 +41,8 @@ data class SessionEntity(
     /** EngineId name, or null = no pin override. "AUTO" = explicitly no pin. */
     val pin: String? = null,
     val waitSeconds: Int? = null,
+    /** Dreaming (phase 3) never reads this chat when set. */
+    @ColumnInfo(defaultValue = "0") val noDream: Boolean = false,
 )
 
 /** Session row plus its message count, for the switcher. */
@@ -68,6 +70,11 @@ data class MessageEntity(
     @ColumnInfo(defaultValue = "1") val sessionId: Long = 1,
     val reasoning: String? = null,
     val toolCallsJson: String? = null,
+    /**
+     * Written while Private mode was on (v7). Dreaming leaves such rows and their reactions out. Rows from
+     * before v7 are 0 here whatever they were, so dreaming also ignores every row older than the v7 cutoff.
+     */
+    @ColumnInfo(name = "private", defaultValue = "0") val isPrivate: Boolean = false,
 )
 
 /**
@@ -231,7 +238,7 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
  * here is tested by `all_migrations_reach_latest` without a new test. scripts/check-room-schemas.py
  * fails CI if a version step has no Migration in this list.
  */
-val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 
 @Database(
     entities = [
@@ -243,8 +250,10 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIG
         MemoryAuditLogEntity::class,
         MemoryBundleVersionEntity::class,
         MessageReactionEntity::class,
+        MemoryProposalEntity::class,
+        DreamRunEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -256,6 +265,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun memoryAuditLogDao(): MemoryAuditLogDao
     abstract fun memoryBundleVersionDao(): MemoryBundleVersionDao
     abstract fun messageReactionDao(): MessageReactionDao
+    abstract fun memoryProposalDao(): MemoryProposalDao
+    abstract fun dreamRunDao(): DreamRunDao
 
     companion object {
         /**

@@ -1,0 +1,54 @@
+package dev.lattice.edge.dream
+
+import dev.lattice.edge.engine.ContextBudget
+
+/** One line a pass may show the model. [id] is only for the caller's bookkeeping; [text] is one line. */
+data class PromptItem(val id: String, val text: String)
+
+data class PackedPrompt(
+    val text: String,
+    val includedIds: List<String>,
+    val droppedIds: List<String>,
+    val estTokens: Int,
+    /** The fixed [header] alone did not fit, so nothing was packed. */
+    val headerOverBudget: Boolean,
+)
+
+/**
+ * Packs a dream prompt into the input cap of [INPUT_TOKEN_CAP] tokens, estimated with the same
+ * estimator as [ContextBudget]. The header (instructions and format) is always first and never cut.
+ * Items are added in the order given while they fit; an item that does not fit is dropped whole and
+ * the next one is tried. Every item is cut to [ITEM_MAX_CHARS] on one line first.
+ */
+object PromptBudget {
+    const val INPUT_TOKEN_CAP = 2_000
+    const val ITEM_MAX_CHARS = 400
+
+    fun oneLine(text: String, maxChars: Int = ITEM_MAX_CHARS): String {
+        val flat = text.replace('\r', ' ').replace('\n', ' ').trim()
+        if (flat.length <= maxChars) return flat
+        var end = maxChars
+        if (end > 0 && flat[end - 1].isHighSurrogate()) end--
+        return flat.substring(0, end)
+    }
+
+    fun pack(header: String, items: List<PromptItem>, capTokens: Int = INPUT_TOKEN_CAP): PackedPrompt {
+        val headerTokens = ContextBudget.estimate(header)
+        if (headerTokens > capTokens) return PackedPrompt("", emptyList(), items.map { it.id }, 0, true)
+        val sb = StringBuilder(header)
+        val included = ArrayList<String>()
+        val dropped = ArrayList<String>()
+        for (item in items) {
+            val line = "\n" + oneLine(item.text)
+            // Estimating the whole text each time keeps the sum exact for the estimator's rounding.
+            if (ContextBudget.estimate(sb.toString() + line) <= capTokens) {
+                sb.append(line)
+                included.add(item.id)
+            } else {
+                dropped.add(item.id)
+            }
+        }
+        val text = sb.toString()
+        return PackedPrompt(text, included, dropped, ContextBudget.estimate(text), false)
+    }
+}
