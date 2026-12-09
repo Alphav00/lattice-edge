@@ -39,6 +39,5 @@ object ScreenCloud {
     /** The one-time warning shown before the switch turns on for an app. */
     fun warning(appName: String): String =
         "When an answer goes to Open WebUI, $appName's visible text goes with it. Password fields, sensitive views, " +
-            "card and ID numbers, codes, email addresses and phone numbers are removed first, and the turn is not saved " +
-            "as a chat in Open WebUI. Private mode always keeps it on this phone."
+            "card and ID numbers and one-time codes are removed first, and the turn is not saved as a chat in Open WebUI. Private mode always keeps it on this phone."
 }

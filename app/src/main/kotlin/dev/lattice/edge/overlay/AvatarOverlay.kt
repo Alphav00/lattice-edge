@@ -73,6 +73,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private val screenContext = ScreenContextSession(ctx, scope)
     /** The running screen-cloud switch refresh or rule write (#123); cancelled when the panel closes. */
     private var screenCloudJob: Job? = null
+    /** A rule write in flight; refreshes and asks wait for it so they read the stored rule. */
+    private var screenCloudWrite: Job? = null
 
     private var bubbleView: BubbleFrame? = null
     private var bubbleOwner: OverlayLifecycleOwner? = null
@@ -370,6 +372,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         // The latest refresh wins; one still running for an older panel or app is dropped.
         screenCloudJob?.cancel()
         screenCloudJob = scope.launch {
+            screenCloudWrite?.join()
             val row = try { screenContext.cloudRow() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             if (panelView == null) return@launch
             panel = panel.copy(screenCloud = row, screenCloudConfirm = panel.screenCloudConfirm && row != null && !row.allowed && row.hostPackage == panel.screenCloud?.hostPackage)
@@ -379,9 +382,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     /** Stores the per-app SCREEN rule for the app the switch names; Allow on the warning or one tap to turn off. */
     private fun setScreenCloud(allowed: Boolean) {
         val row = panel.screenCloud ?: return
-        screenCloudJob?.cancel()
-        // The rule write itself is not tied to the panel: once Allow or Off is tapped it is stored even if the panel closes.
-        screenCloudJob = scope.launch {
+        // The rule write is not tied to the panel: once Allow or Off is tapped it is stored even if the panel closes.
+        screenCloudWrite = scope.launch {
             val ok = try { withContext(NonCancellable) { screenContext.setCloud(row.hostPackage, allowed) }; true } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
             if (panelView == null) return@launch
             panel = if (ok) panel.copy(screenCloud = row.copy(allowed = allowed), screenCloudConfirm = false)
@@ -425,6 +427,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         signal(AvatarSignal.Busy)
         askJob = scope.launch {
             try {
+                // A switch tapped just before Ask is stored first, so this ask reads the rule as shown.
+                screenCloudWrite?.join()
                 val screen = screenContext.prepare()
                 if (screen.status != null) panel = panel.copy(status = screen.status)
                 // The app behind may have changed since the panel opened: keep the switch naming the right one.

@@ -59,48 +59,16 @@ class ScreenCloudTest {
 
     @Test fun warning_names_the_app_and_private_mode() {
         val w = ScreenCloud.warning("Chrome")
-        assertTrue("Chrome" in w); assertTrue("Private mode" in w); assertTrue("phone numbers" in w)
+        assertTrue("Chrome" in w); assertTrue("Private mode" in w)
     }
 
-    @Test fun cloud_mask_removes_emails_and_phone_numbers() {
-        assertEquals("Mail [email] now", ScreenRedactor.maskForCloud("Mail ana.b+x@mail.example.com now"))
-        assertEquals("Call [phone]", ScreenRedactor.maskForCloud("Call +1 (555) 123-4567"))
-        assertEquals("Call [phone] today", ScreenRedactor.maskForCloud("Call 555-1234 today"))
-        assertEquals("Tel: [phone]", ScreenRedactor.maskForCloud("Tel: 020 7946 0958"))
-    }
-
-    @Test fun cloud_mask_covers_neighbouring_numbers_odd_separators_and_cut_addresses() {
-        assertEquals("[phone]", ScreenRedactor.maskForCloud("555-123-4567 555-987-6543"))
-        assertEquals("[phone]", ScreenRedactor.maskForCloud("+44 20 7946 0958 2026-12-09"))
-        assertEquals("[phone]: mobile", ScreenRedactor.maskForCloud("555-123-4567: mobile"))
-        assertEquals("Tel.[phone]", ScreenRedactor.maskForCloud("Tel.555-123-4567"))
-        assertEquals("[phone]", ScreenRedactor.maskForCloud("555\u00A0123\u00A04567"))
-        assertEquals("[phone]", ScreenRedactor.maskForCloud("555\u2011123\u20114567"))
-        assertEquals("From [email]…", ScreenRedactor.maskForCloud("From ana.longname@examp…"))
-    }
-
-    @Test fun cloud_mask_keeps_dates_times_prices_and_short_numbers() {
-        listOf(
-            "Due 2026-12-09 20:40", "On 12/09/2026", "On 09.12.2026", "Total $1,234.56", "Room 1204",
-            "Version 1.2.3", "Order #12345", "Score 3-1", "10:30 am", "Meet 2026-12-09 at 10:30",
-        ).forEach { assertEquals(it, ScreenRedactor.maskForCloud(it)) }
-    }
-
-    @Test fun cloud_block_is_masked_but_on_device_blocks_are_not() {
+    @Test fun cloud_block_carries_the_same_redacted_text_as_the_on_device_block() {
         val snap = ScreenSnapshot(
-            ScreenSource.ACCESSIBILITY, "com.google.android.gm", "Gmail", "Inbox ana@example.com",
-            listOf(ScreenNode("From ana@example.com"), ScreenNode("Call me on 555-123-4567"), ScreenNode("From bo@example.com")),
+            ScreenSource.ACCESSIBILITY, "com.google.android.gm", "Gmail", null,
+            listOf(ScreenNode("From ana@example.com"), ScreenNode("Call me on 555-123-4567")),
         )
         val b = ScreenContext.blocks(snap, cloudAllowed = true)
-        assertTrue("ana@example.com" in b.local.text)
-        assertTrue("555-123-4567" in b.nano.text)
-        val cloud = b.forEngine(EngineId.OWUI).text
-        assertFalse("@example.com" in cloud)
-        assertFalse("555-123-4567" in cloud)
-        assertTrue("Title: Inbox [email]" in cloud)
-        assertTrue("- Call me on [phone]" in cloud)
-        // Two lines that differ only by the masked address become one.
-        assertEquals(1, Regex("- From \\[email]").findAll(cloud).count())
+        assertEquals(b.local.text, b.forEngine(EngineId.OWUI).text)
     }
 
     @Test fun no_cloud_block_without_the_rule_whatever_the_masking() {
