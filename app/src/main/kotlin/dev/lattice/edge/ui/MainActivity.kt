@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         if (intent.getBooleanExtra(EXTRA_START_SERVICE, false)) {
-            graph.settings.appScope.launch { graph.settings.setServiceEnabled(true) }
+            graph.appScope.launch { graph.settings.setServiceEnabled(true) }
             runCatching { AssistantService.start(this) }
         }
         intent.getStringExtra(EXTRA_EDIT_PROMPT_ID)?.let { editPromptId = it }
