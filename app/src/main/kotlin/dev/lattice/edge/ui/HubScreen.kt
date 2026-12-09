@@ -58,7 +58,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.debug.DebugEvent
-import dev.lattice.edge.engine.LocalEngineContract
+import dev.lattice.edge.ime.ScopeReader
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.RouteDecision
@@ -150,8 +150,8 @@ data class HubUi(
     val companionName: String = "",
 )
 
-/** Whole-message cap for refine runs and the on-device context budget (decision #94): the engine contract's number. */
-internal const val HUB_WINDOW_CHARS = LocalEngineContract.MAX_PROMPT_CHARS
+/** Whole-message cap for refine runs and the on-device context budget (decision #94): the scope reader's whole-message cap. */
+internal const val HUB_WINDOW_CHARS = ScopeReader.WHOLE_MAX
 
 /** The core's second line: where work goes by default. */
 internal fun hubRouteWord(routeMode: RouteMode, privateMode: Boolean): String = when {
@@ -335,7 +335,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             nodes = nodes,
             core = { coreSize ->
                 HubCore(
-                    size = coreSize,
+                    diameter = coreSize,
                     name = "Lattice Edge",
                     routeWord = hubRouteWord(ui.routeMode, ui.privateMode),
                     route = hubRouteShape(ui.routeMode, ui.privateMode),
@@ -591,13 +591,13 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
 
 /** The dark-glass sphere at the centre: name, default route with its shape, and the model file. */
 @Composable
-private fun HubCore(size: Dp, name: String, routeWord: String, route: SignalRoute, model: String) {
+private fun HubCore(diameter: Dp, name: String, routeWord: String, route: SignalRoute, model: String) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
     Column(
         Modifier
             // Never under the stage's share, and it grows with the text at large font scales (a circle that fits).
-            .sizeIn(minWidth = size, minHeight = size)
+            .sizeIn(minWidth = diameter, minHeight = diameter)
             .clip(CircleShape)
             .drawWithCache {
                 val fill = if (aero) {
