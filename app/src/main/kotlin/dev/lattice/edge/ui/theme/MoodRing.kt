@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui.theme
 
+import android.graphics.Matrix
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -10,17 +11,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SweepGradientShader
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.model.EngineId
@@ -139,10 +141,12 @@ fun Modifier.moodRing(
     val mid by animateColorAsState(target.mid, InstrumentMotion.effectDefault(), label = "moodMid")
     val tail by animateColorAsState(target.tail, InstrumentMotion.effectDefault(), label = "moodTail")
     val reduced = rememberReducedMotion()
+    val animate = active && !reduced
 
-    val angle: Float
-    val pulse: Float
-    if (active && !reduced) {
+    // The sweep and pulse are read in the draw phase only: a frame redraws the ring, it never recomposes.
+    val angle: State<Float>?
+    val pulse: State<Float>?
+    if (animate) {
         val transition = rememberInfiniteTransition(label = "moodRing")
         angle = transition.animateFloat(
             initialValue = 0f,
@@ -152,7 +156,7 @@ fun Modifier.moodRing(
                 repeatMode = RepeatMode.Restart,
             ),
             label = "moodSweep",
-        ).value
+        )
         pulse = transition.animateFloat(
             initialValue = 0.72f,
             targetValue = 1.0f,
@@ -161,41 +165,32 @@ fun Modifier.moodRing(
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "moodPulse",
-        ).value
+        )
     } else {
-        angle = 0f
-        pulse = if (active) 0.92f else 0.45f
+        angle = null
+        pulse = null
     }
-
-    val effectiveAlpha = (pulse * intensity).coerceIn(0.15f, 1f)
+    val restAlpha = if (active) 0.92f else 0.45f
 
     this.drawWithCache {
         val strokePx = strokeWidth.toPx()
+        val stroke = Stroke(width = strokePx)
         val outline = shape.createOutline(size, layoutDirection, this)
         val center = Offset(size.width / 2f, size.height / 2f)
-        val stops = listOf(
-            lead.copy(alpha = lead.alpha * effectiveAlpha),
-            mid.copy(alpha = mid.alpha * effectiveAlpha),
-            tail.copy(alpha = tail.alpha * effectiveAlpha),
-            lead.copy(alpha = lead.alpha * effectiveAlpha),
-        )
-        val brush = Brush.sweepGradient(colors = stops, center = center)
+        // The colours turn, not the outline: the shader's matrix rotates, so a rounded box stays put.
+        val shader = SweepGradientShader(center, listOf(lead, mid, tail, lead))
+        val brush = ShaderBrush(shader)
+        val turn = Matrix()
         onDrawWithContent {
             drawContent()
-            if (active && !reduced) {
-                rotate(degrees = angle, pivot = center) {
-                    drawOutline(
-                        outline = outline,
-                        brush = brush,
-                        style = Stroke(width = strokePx),
-                    )
-                }
+            if (angle != null && pulse != null) {
+                val a = (pulse.value * intensity).coerceIn(0.15f, 1f)
+                turn.setRotate(angle.value, center.x, center.y)
+                shader.setLocalMatrix(turn)
+                drawOutline(outline = outline, brush = brush, alpha = a, style = stroke)
             } else {
-                drawOutline(
-                    outline = outline,
-                    color = lead.copy(alpha = lead.alpha * effectiveAlpha),
-                    style = Stroke(width = strokePx),
-                )
+                val a = (restAlpha * intensity).coerceIn(0.15f, 1f)
+                drawOutline(outline = outline, color = lead, alpha = a, style = stroke)
             }
         }
     }
