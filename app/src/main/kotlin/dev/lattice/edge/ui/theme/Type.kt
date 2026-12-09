@@ -47,7 +47,12 @@ private fun style(
     fontFeatureSettings = if (tabular) "tnum" else null,
 )
 
+// displaySmall, headlineSmall and titleLarge have no size token yet; they keep main's sizes (screen
+// titles, empty-chat title, panel and markdown H1 headings) so those do not fall back to Material defaults.
 val InstrumentTypography = Typography(
+    displaySmall = style(28.sp, 36.sp, FontWeight.Black),
+    headlineSmall = style(28.sp, 36.sp, FontWeight.Bold),
+    titleLarge = style(22.sp, 28.sp, FontWeight.Bold),
     headlineMedium = style(24.sp, 32.sp, FontWeight.Bold),
     titleMedium = style(16.sp, 24.sp, FontWeight.SemiBold),
     titleSmall = style(14.sp, 20.sp, FontWeight.SemiBold),
