@@ -3,6 +3,8 @@ package dev.lattice.edge.tts
 import dev.lattice.edge.markdown.Block
 import dev.lattice.edge.markdown.Markdown
 import dev.lattice.edge.markdown.Span
+import java.text.BreakIterator
+import java.util.Locale
 
 /**
  * Turns a markdown reply into plain chunks a speech engine can read. Android's TextToSpeech takes
@@ -65,7 +67,7 @@ object SpeechText {
      * Like [pieces] with one limit, but piece i is at most [sizes] at i (the last size for every
      * piece after that). Whole sentences are packed while they fit. A sentence longer than the limit
      * is cut after the last clause mark (, ; : or a spaced dash) in the second half of the limit, else
-     * at the last space, else hard (never inside a surrogate pair); its rest starts the next piece.
+     * at the last space, else hard (never inside a grapheme cluster); its rest starts the next piece.
      * With [growingSizes] the first piece is the opening sentence (or sentences, or clause) within
      * [FIRST_PIECE] characters. Empty when [text] is blank.
      */
@@ -116,15 +118,19 @@ object SpeechText {
     }
 
     /**
-     * Where to cut [s] (longer than [max]): at the last space before the limit, else hard at [max],
-     * moved back one so a surrogate pair (an emoji, say) is never split. With [max] 1 and a pair at
-     * the start, the pair is kept whole, one character over the limit.
+     * Where to cut [s] (longer than [max]): at the last space before the limit, else hard at the last
+     * grapheme cluster boundary at or before [max], so a surrogate pair, a flag (two regional
+     * indicators) or a ZWJ sequence is never split. Only when the first cluster of [s] is itself
+     * longer than [max] is the cut at that cluster's end, over the limit by the cluster's excess.
+     * Cluster rules are java.text.BreakIterator's: full on Android (ICU) and JDK 20+.
      */
     private fun spaceOrHardCut(s: String, max: Int): Int {
         s.lastIndexOf(' ', max).takeIf { it > 0 }?.let { return it }
         if (max >= s.length) return s.length
-        if (!(s[max - 1].isHighSurrogate() && s[max].isLowSurrogate())) return max
-        return if (max > 1) max - 1 else 2
+        val bi = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(s) }
+        if (bi.isBoundary(max)) return max
+        val before = bi.preceding(max)
+        return if (before > 0) before else bi.following(0)
     }
 
     /** Markdown stripped to readable paragraphs. Code blocks (and raw tables) are not read out. */
@@ -157,7 +163,7 @@ object SpeechText {
 
     /**
      * A "sentence" longer than [max] is cut at the last space before the limit (or hard, without one,
-     * never inside a surrogate pair).
+     * never inside a grapheme cluster).
      */
     private fun hardSplit(s: String, max: Int): List<String> {
         if (s.length <= max) return listOf(s)
