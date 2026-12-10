@@ -81,8 +81,10 @@ import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.tts.ChatterboxStatus
+import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.tts.TtsRouting
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.Led
@@ -191,9 +193,17 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     // binds it only while the on-device voice is the chosen provider, so opening Status does not
     // start a TTS service otherwise; until something binds it the readout says "Not started".
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
-    val systemVoiceChosen = settings?.ttsProvider == TtsProvider.SYSTEM
+    // The neural voice (#125): its state and the providers it allows (no file reads in composition);
+    // re-read from models/tts/ off the main thread on open and on Refresh.
+    val neuralStatus by graph.speech.neuralStatus.collectAsStateWithLifecycle()
+    val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
+    LaunchedEffect(refresh) { graph.speech.refreshNeural() }
+    // The voice that will speak (#125 D3): the system voice also when the neural one is not available.
+    val spokenBy = settings?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, ttsProviders) }
+    val systemVoiceChosen = spokenBy == TtsProvider.SYSTEM
     LaunchedEffect(refresh, systemVoiceChosen) { if (systemVoiceChosen) graph.speech.system.engines() }
-    val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
+    // Routing never returns Chatterbox since #125 D3, so Status no longer probes it or shows its panel.
+    val chatterboxChosen = spokenBy == TtsProvider.CHATTERBOX
     // The network and saved secrets the last probe ran with; a change makes the cached result stale.
     val probedWith = remember { arrayOfNulls<Any>(2) }
     LaunchedEffect(refresh, chatterboxChosen, settings?.privateMode, settings?.chatterboxBaseUrl, settings?.chatterboxHealthPath, online, savedSecrets) {
@@ -262,6 +272,9 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onDeviceEngine = ttsEngine?.let { e ->
                     if (e.fellBack) "${e.label} (saved engine not installed, using default)" else e.label
                 },
+                neural = neuralStatus,
+                neuralSpeaks = spokenBy == TtsProvider.NEURAL,
+                neuralChosen = s.ttsProvider == TtsProvider.NEURAL,
                 onConfigure = onOpenSettings,
             )
         },
@@ -393,13 +406,35 @@ internal fun voiceOverview(voice: VoiceBackendUi?): OverviewTile {
     fun tile(state: String, detail: String, route: SignalRoute?, signal: SignalKind? = null, busy: Boolean = false) =
         OverviewTile(StatusSection.VOICE, "Voice backend", state, detail, route, signal, busy)
     if (voice == null) return tile("Not loaded", "Reading voice settings", SignalRoute.IDLE)
-    if (!voice.chosen) return tile("On-device", voice.onDeviceEngine ?: "Engine not started", SignalRoute.LOCAL)
+    if (!voice.chosen && voice.neuralSpeaks) {
+        // #125: the neural voice is picked; its state is the detail (busy while it loads).
+        val n = voice.neural
+        return tile(TtsProvider.NEURAL.label, n?.let(::neuralReadout) ?: "Not loaded", SignalRoute.LOCAL, busy = n is NeuralStatus.Loading)
+    }
+    if (!voice.chosen) {
+        // A failed neural voice is shown with the caution mark, but only while it is the chosen voice:
+        // the system voice then speaks in its place. With the system voice chosen it is not a fault.
+        val failed = (voice.neural as? NeuralStatus.Failed)?.takeIf { voice.neuralChosen }
+        return tile(
+            "On-device", failed?.let { "Neural voice failed, system voice speaks" } ?: (voice.onDeviceEngine ?: "Engine not started"),
+            SignalRoute.LOCAL, if (failed != null) SignalKind.CAUTION else null,
+        )
+    }
     val health = voice.health
     return when {
         health == null -> tile("Checking", "Chatterbox", SignalRoute.IDLE, busy = true)
         health.ok -> tile(health.label, "Chatterbox", SignalRoute.REMOTE)
         else -> tile(health.label, "Chatterbox", SignalRoute.REMOTE, voiceSignal(health))
     }
+}
+
+/** One line for the neural voice's state (#125), for the Status panel and tile. */
+internal fun neuralReadout(n: NeuralStatus): String = when (n) {
+    NeuralStatus.Missing -> "No model (import one in Settings)"
+    is NeuralStatus.NotLoaded -> "${n.model.label}, loads on first use"
+    is NeuralStatus.Loading -> "Loading ${n.load.label}"
+    is NeuralStatus.Ready -> n.load.label
+    is NeuralStatus.Failed -> "Failed: ${n.reason}"
 }
 
 /**

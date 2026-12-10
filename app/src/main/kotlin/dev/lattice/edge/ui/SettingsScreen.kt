@@ -96,6 +96,7 @@ import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
 import dev.lattice.edge.tts.ChatterboxStatus
 import dev.lattice.edge.tts.ChatterboxVoices
+import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
@@ -139,6 +140,8 @@ data class SettingsUi(
     val voices: List<TtsVoice> = emptyList(),
     /** Voice providers that can speak now; the others are shown as coming. */
     val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
+    /** The neural voice's state (#125): no model, loading, ready, or why it failed. */
+    val neuralStatus: NeuralStatus = NeuralStatus.Missing,
     /** Last Chatterbox Save & Initialize / Test connection result (#114); null = not run yet. */
     val chatterboxStatus: ChatterboxCheck? = null,
     /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
@@ -269,6 +272,10 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    // The neural voice (#125): its state and the providers it allows, kept up to date off the main thread.
+    val neuralStatus by graph.speech.neuralStatus.collectAsStateWithLifecycle()
+    val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
+    LaunchedEffect(importStatus) { graph.speech.refreshNeural() }
     // The voice list belongs to the chosen engine (#127): reload it whenever the saved engine changes.
     LaunchedEffect(Unit) {
         graph.settings.flow.map { it.ttsEngine }.distinctUntilChanged().collectLatest { engine ->
@@ -297,7 +304,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -522,8 +529,8 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
         GroupLabel("Voice")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // #125 D3: Chatterbox is no longer a speech voice, so its server card is not shown.
             VoiceCard(ui, actions)
-            if (TtsProvider.CHATTERBOX in ui.ttsProviders) ChatterboxCard(ui, actions)
         }
 
         GroupLabel("Home server")
@@ -987,9 +994,9 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
 }
 
 /**
- * Read-aloud settings (#112). The provider applies everywhere, the overlay included; Chatterbox
- * (#114) falls back to the on-device voice in private mode, offline, on an error or after ~8 s
- * without audio. Its server settings follow in their own card.
+ * Read-aloud settings (#112). The provider applies everywhere, the overlay included. The neural
+ * voice (#125) falls back to the system voice while it is not available or when it fails; Chatterbox
+ * is not offered (#125 D3).
  */
 @Composable
 private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
@@ -999,29 +1006,45 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         Text("Provider", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(8.dp))
         PillSegments(
-            TtsProvider.entries, s.ttsProvider,
+            TtsProvider.choices, s.ttsProvider,
             { if (it in ui.ttsProviders) it.label else "${it.label} (unavailable)" },
             { if (it in ui.ttsProviders) actions.onTtsProvider(it) },
             Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "The on-device voice keeps text on the phone. Remote voices are never used in private mode or offline, " +
-                "and the on-device voice takes over when one fails or stays silent for 8 s.",
+            "Both voices run on the phone, so text never leaves it. The system voice speaks while the neural " +
+                "voice is unavailable, and takes over when it fails.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
+        when (val n = ui.neuralStatus) {
+            NeuralStatus.Missing -> {
+                // #125: the neural voice needs a model file; the LiteRT-LM card's Import file puts it in models/tts/.
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "To use the neural voice, import kokoro_int8_gpu_fp16.litertlm (or the lighter phonon_int8.litertlm) " +
+                        "with Import file on the LiteRT-LM model card. It does not replace the chat model.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+            is NeuralStatus.Failed -> {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Neural voice failed (${n.reason}). The system voice speaks until the model file is imported again.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.error,
+                )
+            }
+            is NeuralStatus.NotLoaded, is NeuralStatus.Loading, is NeuralStatus.Ready -> {
+                Spacer(Modifier.height(4.dp))
+                Text("Neural voice: ${n.label}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        }
         Spacer(Modifier.height(12.dp))
         ToggleRow(
             "Read replies aloud", "Speak each finished reply in Chat and the overlay. Off by default.",
             s.ttsAutoSpeak, actions.onTtsAutoSpeak,
         )
         SpeechRateRow(s.ttsRate, actions.onTtsRate)
-        if (s.ttsProvider == TtsProvider.CHATTERBOX) {
-            Text(
-                "Chatterbox ignores the speech rate; it applies when the on-device voice speaks.",
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            )
-        }
         Spacer(Modifier.height(8.dp))
         Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(6.dp))
@@ -1088,7 +1111,9 @@ private fun TtsEngineRow(active: ActiveTtsEngine?, saved: String, onEngine: (Str
  * Chatterbox server (#114): URL, speech and health paths (D1), voice by name with the server's list
  * when it loads and free text otherwise (D3), and the write-only API key. The Cloudflare service
  * token is the one shared with Open WebUI (D2), so it is only shown here as Saved / Missing.
+ * Not shown since #125 D3 retired Chatterbox as a speech voice; the client and its settings remain.
  */
+@Suppress("unused")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {

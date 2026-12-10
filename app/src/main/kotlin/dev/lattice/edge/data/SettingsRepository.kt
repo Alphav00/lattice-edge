@@ -129,8 +129,11 @@ data class AppSettings(
     val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
     /** Read each finished reply aloud (#112). Off by default everywhere (D1). */
     val ttsAutoSpeak: Boolean = false,
-    /** Voice provider; remote ones fall back to SYSTEM in private mode or offline (D3). */
-    val ttsProvider: TtsProvider = TtsProvider.SYSTEM,
+    /**
+     * Voice provider. Nothing saved is the neural voice (#125 D2/D3), which routing replaces with
+     * SYSTEM while no neural model is present or it failed; a saved SYSTEM stays SYSTEM.
+     */
+    val ttsProvider: TtsProvider = TtsProvider.DEFAULT,
     /** Speech rate, TtsPrefs.MIN_RATE..MAX_RATE; 1 = normal. */
     val ttsRate: Float = 1f,
     /** Engine voice name; "" = the engine's default voice. */
