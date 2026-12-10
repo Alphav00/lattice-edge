@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -227,6 +228,91 @@ class McpPortalClientTest {
                 }.awaitAll()
             }
             assertEquals(1, results.count { it is McpDispatchResult.Delivered })
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `refuses payload whose fields no longer match its stored hash with zero HTTP requests`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(okResponse())
+            server.start()
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
+            val receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint)
+            val swapped = payload.copy(redactedText = "other")
+            assertEquals(receipt.sha256_12, swapped.sha256_12)
+            val result = client.dispatchScreenContext(endpointUrl = endpoint, payload = swapped, receipt = receipt)
+            assertTrue(result is McpDispatchResult.NotVerified)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `refuses endpoint carrying userinfo with zero HTTP requests`() = runTest {
+        MockWebServer().use { server ->
+            repeat(2) { server.enqueue(okResponse()) }
+            server.start()
+            val plain = server.url("/mcp")
+            val endpoints = listOf(
+                plain.newBuilder().username("lattice.pathofphi.com").build().toString(),
+                plain.newBuilder().password("pw").build().toString(),
+            )
+            val client = McpPortalClient(allowLoopbackHttp = true)
+            endpoints.forEachIndexed { i, endpoint ->
+                val result = client.dispatchScreenContext(
+                    endpointUrl = endpoint,
+                    payload = payload,
+                    receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint).copy(receiptId = "rec-ui-$i"),
+                )
+                assertTrue(endpoint, result is McpDispatchResult.NotVerified)
+            }
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `does not follow a redirect even when the injected client would`() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse.Builder()
+                    .code(307)
+                    .addHeader("Location", server.url("/elsewhere").toString())
+                    .build(),
+            )
+            server.enqueue(okResponse())
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true, client = OkHttpClient())
+            val result = client.dispatchScreenContext(
+                endpointUrl = endpoint,
+                payload = payload,
+                receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint),
+            )
+            assertTrue(result !is McpDispatchResult.Delivered)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `refusal for missing Cloudflare Access credentials does not consume the receipt`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(okResponse())
+            server.start()
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
+            val receipt = confirmedReceipt(McpConnectorTarget.CLOUDFLARE_PORTAL, endpoint)
+            val missing = client.dispatchScreenContext(endpointUrl = endpoint, payload = payload, receipt = receipt)
+            assertTrue(missing is McpDispatchResult.NotVerified)
+            assertEquals(0, server.requestCount)
+            val withCreds = client.dispatchScreenContext(
+                endpointUrl = endpoint,
+                payload = payload,
+                receipt = receipt,
+                cfAccessClientId = "test-cf-id",
+                cfAccessClientSecret = "test-cf-secret",
+            )
+            assertTrue(withCreds is McpDispatchResult.Delivered)
             assertEquals(1, server.requestCount)
         }
     }

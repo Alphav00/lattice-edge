@@ -50,20 +50,39 @@ sealed interface McpDispatchResult {
  *
  * Fail-closed invariants (`S7_FAIL_HANDLE`):
  * - Rejects any dispatch unless [AuditReceipt.approved] == true and [AuditReceipt.status] == [AuditReceiptStatus.CONFIRMED]
- * - Rejects any mismatch between [AuditReceipt.sha256_12] and [ScreenContextPayload.sha256_12]
+ * - Rejects any mismatch between [AuditReceipt.sha256_12] and [ScreenContextPayload.sha256_12], and
+ *   recomputes the digest from the payload's own fields so a payload copied with changed fields
+ *   but a stale stored digest is refused
  * - Rejects any endpoint that is not exactly [AuditReceipt.destination] (the URL the user approved)
+ * - Rejects any endpoint carrying userinfo (`user@host` or `user:password@host`)
  * - Rejects any non-https endpoint; plain http is allowed only for loopback hosts and only when
- *   [allowLoopbackHttp] is set (local test servers), never by default
- * - Consumes each [AuditReceipt.receiptId] atomically before the network call: a receipt is
- *   single-use per client instance, so a replayed receipt is refused even if the first send failed
+ *   the internal `allowLoopbackHttp` flag is set (local test servers), never by default
+ * - Consumes each [AuditReceipt.receiptId] atomically just before the network call, so a replayed
+ *   receipt is refused even if the first send failed. Refusals before that point (including missing
+ *   Cloudflare Access credentials) leave the receipt unused.
+ * - Never follows redirects: the dispatch client is derived from the given one with
+ *   `followRedirects(false)` and `followSslRedirects(false)`, whatever client is injected
  * - Uses [CfAccess.noRedirectClientBuilder] with bounded timeouts (`1500ms` RPC wait / `10s` HTTP timeout)
  * - Returns [McpDispatchResult.NotVerified] (`not_verified`) on 401/403/redirect/timeout/network failure
+ *
+ * Single use is tracked per client instance only: a receipt refused as used by one instance can
+ * still be sent by another. Callers must share one [McpPortalClient] instance for every dispatch.
  */
-class McpPortalClient(
-    private val client: OkHttpClient = defaultClient(),
-    private val json: Json = Json { encodeDefaults = true; ignoreUnknownKeys = true },
-    private val allowLoopbackHttp: Boolean = false,
+class McpPortalClient internal constructor(
+    private val allowLoopbackHttp: Boolean,
+    client: OkHttpClient = defaultClient(),
+    private val json: Json = defaultJson(),
 ) {
+    constructor(
+        client: OkHttpClient = defaultClient(),
+        json: Json = defaultJson(),
+    ) : this(allowLoopbackHttp = false, client = client, json = json)
+
+    private val client: OkHttpClient = client.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
     private val consumedReceiptIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     suspend fun dispatchScreenContext(
@@ -83,6 +102,18 @@ class McpPortalClient(
                 reason = "AuditReceipt sha256_12 mismatch against ScreenContextPayload",
             )
         }
+        val recomputed = ScreenContextPayload.computeSha256_12(
+            schemaVersion = payload.schemaVersion,
+            packageName = payload.packageName,
+            redactedText = payload.redactedText,
+            nodeCount = payload.nodeCount,
+            capturedAtEpochMs = payload.capturedAtEpochMs,
+        )
+        if (recomputed != receipt.sha256_12) {
+            return McpDispatchResult.NotVerified(
+                reason = "ScreenContextPayload fields do not match AuditReceipt sha256_12",
+            )
+        }
         if (receipt.destination != endpointUrl) {
             return McpDispatchResult.NotVerified(
                 reason = "AuditReceipt destination does not match endpoint",
@@ -90,6 +121,9 @@ class McpPortalClient(
         }
         val target = endpointUrl.toHttpUrlOrNull()
             ?: return McpDispatchResult.NotVerified(reason = "Endpoint URL is not a valid http(s) URL")
+        if (target.username.isNotEmpty() || target.password.isNotEmpty()) {
+            return McpDispatchResult.NotVerified(reason = "Endpoint URL must not carry userinfo")
+        }
         if (!isTransportAllowed(target)) {
             return McpDispatchResult.NotVerified(reason = "Endpoint must use https")
         }
@@ -163,6 +197,8 @@ class McpPortalClient(
         const val RPC_WAIT_TIMEOUT_MS = 1_500L
         const val HTTP_TIMEOUT_MS = 10_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        private fun defaultJson(): Json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
         fun defaultClient(
             rpcWaitTimeoutMs: Long = RPC_WAIT_TIMEOUT_MS,
