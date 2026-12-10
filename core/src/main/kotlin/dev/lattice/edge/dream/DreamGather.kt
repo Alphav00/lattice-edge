@@ -167,7 +167,7 @@ object DreamGather {
      * The masking set of a cloud pass, built from what the input holds: [DreamGatherInput.localOnlyValues];
      * the key and value of every record tagged local-only (any namespace, active or not); the title,
      * body and excerpt of every local-only wiki page; [MemoryContext.privateNoteValues] of every private
-     * note, deleted ones included. Values are normalised; empty ones are left out.
+     * note, deleted ones included; the same values of every Private-mode message in the input. Values are normalised; empty ones are left out.
      */
     fun cloudMaskValues(input: DreamGatherInput): Set<String> {
         val raw = ArrayList<String>(input.localOnlyValues)
@@ -176,6 +176,8 @@ object DreamGather {
             raw.add(p.title); raw.add(p.body); raw.add(MemoryWiki.excerpt(p.body).removeSuffix("…"))
         }
         raw.addAll(MemoryContext.privateNoteValues(input.notes.filter { it.isPrivate }.map { it.text }))
+        // Private-mode replies and prompts: public text that quotes one is dropped too (audit MINOR 4 of PR 236).
+        raw.addAll(MemoryContext.privateNoteValues(input.messages.filter { it.isPrivate }.map { it.text }))
         return raw.map { norm(it) }.filter { it.isNotEmpty() }.toSet()
     }
 

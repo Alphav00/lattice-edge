@@ -420,6 +420,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                 }
             },
         ),
+        learning = { LearningSection(graph) },
     )
 }
 
@@ -461,7 +462,13 @@ private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Un
 
 /** Stateless settings screen: consent first, then models and voice, then the limits that apply. */
 @Composable
-fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollState = rememberScrollState()) {
+fun SettingsContent(
+    ui: SettingsUi,
+    actions: SettingsActions,
+    scroll: ScrollState = rememberScrollState(),
+    /** Settings > Learning (dreaming); empty in previews and screenshot tests. */
+    learning: @Composable () -> Unit = {},
+) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
         ScreenHeader("Settings", "Consent, models and limits")
 
@@ -535,6 +542,8 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
+
+        learning()
 
         SectionLabel(3, "Limits")
         Column(Modifier.padding(horizontal = 16.dp)) {

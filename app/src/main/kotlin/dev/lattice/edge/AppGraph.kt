@@ -17,6 +17,10 @@ import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.debug.DebugStore
 import dev.lattice.edge.debug.ExitReasons
 import dev.lattice.edge.download.ModelImporter
+import dev.lattice.edge.dream.DreamLease
+import dev.lattice.edge.dream.DreamRunner
+import dev.lattice.edge.dream.DreamWorker
+import dev.lattice.edge.dream.RoomDreamStore
 import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
@@ -55,7 +59,7 @@ import kotlin.coroutines.CoroutineContext
 import java.io.File
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
-class AppGraph(app: Application) {
+class AppGraph(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val db = AppDatabase.build(app)
@@ -76,6 +80,9 @@ class AppGraph(app: Application) {
 
     private fun activeSessionId(): String =
         currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default"
+
+    /** Chat always wins the model over a dream (brief F2): every chat path calls it before routing. */
+    val dreamLease = DreamLease()
 
     val broker = ConfirmationBroker()
     val memoryStore = MemoryStoreRepository(db, broker)
@@ -194,11 +201,26 @@ class AppGraph(app: Application) {
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },
+        dreamLease = dreamLease,
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },
         ),
     )
+    /** Open WebUI for dreams only: no phone tools, no Open WebUI chat record (runs under OwuiEphemeral). */
+    val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached })
+    val dreamStore = RoomDreamStore(db, records = { memoryStore.list() }, cutoff = { settings.dreamCutoffMessageId() })
+    val dreamRunner = DreamRunner(dreamStore)
+
+    init {
+        // Nightly dreaming follows Settings > Learning (scheduled, updated or cancelled on each change).
+        settings.dreamFlow
+            .map { it.copy(prompt = "", maxProposals = 0, maxPasses = 0, maxMinutes = 0, journalDays = 0, nightlySince = 0) }
+            .distinctUntilChanged()
+            .onEach { runCatching { DreamWorker.schedule(app, it) } }
+            .launchIn(appScope)
+    }
+
     // Explicit type: the lambda reads [speech], which is built below.
     val importer: ModelImporter = ModelImporter(app, gemma, gguf, settings, appScope, onNeuralVoiceImported = { speech.refreshNeural() })
 
