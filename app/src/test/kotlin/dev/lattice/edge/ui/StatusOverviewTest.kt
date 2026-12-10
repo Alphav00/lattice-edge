@@ -4,8 +4,13 @@ import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.tts.ChatterboxStatus
+import dev.lattice.edge.tts.NeuralDelegate
+import dev.lattice.edge.tts.NeuralLoad
+import dev.lattice.edge.tts.NeuralStatus
+import dev.lattice.edge.tts.NeuralTtsModel
 import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.theme.SignalKind
+import java.io.File
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,6 +135,30 @@ class StatusOverviewTest {
         assertEquals(SignalRoute.LOCAL, t.route)
         assertEquals("Speech Services by Google", t.detail)
         assertEquals("Engine not started", voiceOverview(voice(chosen = false)).detail)
+    }
+
+    /** #125: the neural voice's state is the tile's detail when it speaks; a failed one is a caution. */
+    @Test fun voice_tile_shows_the_neural_voice() {
+        val load = NeuralLoad(NeuralTtsModel.KOKORO_GPU, File("kokoro_int8_gpu_fp16.litertlm"), NeuralDelegate.GPU)
+        val ready = voiceOverview(voice(chosen = false).copy(neural = NeuralStatus.Ready(load), neuralSpeaks = true))
+        assertEquals("Neural", ready.state)
+        assertEquals("Kokoro on GPU", ready.detail)
+        assertEquals(SignalRoute.LOCAL, ready.route)
+        assertFalse(ready.busy)
+        assertTrue(voiceOverview(voice(chosen = false).copy(neural = NeuralStatus.Loading(load), neuralSpeaks = true)).busy)
+
+        val failedNeural = NeuralStatus.Failed("load failed: UnsatisfiedLinkError")
+        val failed = voiceOverview(voice(chosen = false).copy(neural = failedNeural, neuralChosen = true))
+        assertEquals("On-device", failed.state)
+        assertEquals(SignalKind.CAUTION, failed.signal)
+        // After switching to the system voice, the earlier neural failure is no longer a caution.
+        val system = voiceOverview(voice(chosen = false, onDevice = "Speech Services by Google").copy(neural = failedNeural))
+        assertEquals("On-device", system.state)
+        assertNull(system.signal)
+        assertEquals("Speech Services by Google", system.detail)
+
+        assertEquals("No model (import one in Settings)", neuralReadout(NeuralStatus.Missing))
+        assertEquals("Failed: speech failed: IllegalStateException", neuralReadout(NeuralStatus.Failed("speech failed: IllegalStateException")))
     }
 
     @Test fun voice_null_is_safe() {
