@@ -209,7 +209,7 @@ class AppGraph(val app: Application) {
     )
     /** Open WebUI for dreams only: no phone tools, no Open WebUI chat record (runs under OwuiEphemeral). */
     val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached })
-    val dreamStore = RoomDreamStore(db, records = { memoryStore.list() }, cutoff = { settings.dreamCutoffMessageId() })
+    val dreamStore = RoomDreamStore(db, records = { memoryStore.list(includeTombstones = true) }, cutoff = { settings.dreamCutoffMessageId() })
     val dreamRunner = DreamRunner(dreamStore)
 
     init {

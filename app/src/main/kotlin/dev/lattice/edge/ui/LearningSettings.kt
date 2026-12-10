@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.dream.DreamEngineChoice
 import dev.lattice.edge.dream.DreamMode
+import dev.lattice.edge.dream.DreamRunLabel
 import dev.lattice.edge.dream.DreamSchedule
 import dev.lattice.edge.dream.DreamSettings
 import dev.lattice.edge.dream.DreamWorker
@@ -80,7 +81,7 @@ fun LearningSection(graph: AppGraph) {
             ToggleRow("Only while charging", "Nightly runs wait for the charger.", s.requireCharging, { save(s.copy(requireCharging = it)) })
             ToggleRow("Only while idle", "Nightly runs wait until the phone is not in use.", s.requireIdle, { save(s.copy(requireIdle = it)) })
             Spacer(Modifier.height(10.dp))
-            Readout("Last run", recent.firstOrNull()?.let { r -> fmt(r.startedAt) + " · " + if (r.endedAt == null) "running" else r.outcome.lowercase().replace('_', ' ') } ?: "never")
+            Readout("Last run", recent.firstOrNull()?.let { r -> fmt(r.startedAt) + " · " + DreamRunLabel.describe(r.outcome, r.errorText, ended = r.endedAt != null) } ?: "never")
             Readout("Last completed", lastCompleted?.let(::fmt) ?: "never")
             Spacer(Modifier.height(8.dp))
             PillButton("Dream now", { DreamWorker.dreamNow(ctx, s) }, enabled = s.mode != DreamMode.OFF)

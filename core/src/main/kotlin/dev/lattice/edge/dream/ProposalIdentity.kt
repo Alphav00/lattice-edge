@@ -38,6 +38,10 @@ object DreamOutcome {
     const val CANCELLED_BY_CHAT = "CANCELLED_BY_CHAT"
     const val TIMED_OUT = "TIMED_OUT"
     const val FAILED = "FAILED"
+    /** Cancelled by the user, a lost constraint or the system (errorText says which), not by a chat. */
+    const val CANCELLED = "CANCELLED"
+    /** The gate or the lease refused before any text was read; errorText holds the refusal. */
+    const val REFUSED = "REFUSED"
 }
 
 /**

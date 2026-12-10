@@ -10,8 +10,11 @@ import dev.lattice.edge.data.MemoryProposalEntity
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.MessageReactionEntity
 import dev.lattice.edge.data.NoteEntity
+import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.dream.DREAM_NOTE_SOURCE
+import dev.lattice.edge.dream.DreamGather
 import dev.lattice.edge.dream.DreamOutcome
+import dev.lattice.edge.dream.DreamRunner
 import dev.lattice.edge.dream.ProposalKind
 import dev.lattice.edge.dream.ProposalRow
 import dev.lattice.edge.dream.ProposalStatus
@@ -152,6 +155,80 @@ class RoomDreamStoreTest {
         assertTrue(input.messages.first { it.id == user }.isPrivate)
         assertEquals("thought", input.messages.first { it.id == reply }.reasoning)
         assertEquals(0L, input.cutoffMessageId)
+    }
+
+    private suspend fun chat(noDream: Boolean = false): Pair<Long, Long> {
+        val s = db.sessionDao().insert(SessionEntity(title = "chat", noDream = noDream))
+        return s to db.messageDao().insert(MessageEntity(role = "ASSISTANT", content = "reply", sessionId = s))
+    }
+
+    private suspend fun markNoDream(session: Long) {
+        val dao = db.sessionDao()
+        dao.update(dao.get(session)!!.copy(noDream = true))
+    }
+
+    private suspend fun merge(a: Long, b: Long): Pair<TidyUpResult, Long?> {
+        val pid = pendingTidy(ProposalKind.NOTE_MERGE, listOf(a, b))
+        val r = store.applyTidyUp(pid, ProposalKind.NOTE_MERGE, listOf(a, b), "merged pin", 50)
+        return r to db.memoryProposalDao().get(pid)!!.appliedRecordId?.removePrefix("note:")?.toLong()
+    }
+
+    @Test fun a_merge_keeps_the_shared_source_and_a_later_no_dream_drops_the_merged_note() = runBlocking<Unit> {
+        val (session, msg) = chat()
+        val notes = db.noteDao()
+        val a = notes.insert(NoteEntity(text = "pinned fact", createdAt = 1, source = "pin", sourceMessageId = msg))
+        val b = notes.insert(NoteEntity(text = "pinned fact!", createdAt = 2, source = "pin", sourceMessageId = msg))
+        val (r, merged) = merge(a, b)
+        assertEquals(TidyUpResult.APPLIED, r)
+        assertEquals(msg, notes.get(merged!!)!!.sourceMessageId)
+        assertTrue(DreamGather.gather(store.gatherInput(0L, cloud = true)).notes.any { it.id == merged })
+        markNoDream(session)
+        val g = DreamGather.gather(store.gatherInput(0L, cloud = true))
+        assertFalse(g.notes.any { it.id == merged })
+    }
+
+    @Test fun a_merge_of_two_sources_inherits_both_through_derived_from() = runBlocking<Unit> {
+        val (_, m1) = chat()
+        val (s2, m2) = chat()
+        val notes = db.noteDao()
+        val a = notes.insert(NoteEntity(text = "fact", createdAt = 1, source = "pin", sourceMessageId = m1))
+        val b = notes.insert(NoteEntity(text = "fact!", createdAt = 2, source = "pin", sourceMessageId = m2))
+        val (r, merged) = merge(a, b)
+        assertEquals(TidyUpResult.APPLIED, r)
+        assertNull(notes.get(merged!!)!!.sourceMessageId)
+        val note = store.gatherInput(0L, cloud = true).notes.single { it.id == merged }
+        assertEquals(setOf(m1, m2), note.lineageSourceIds.toSet())
+        markNoDream(s2)
+        for (cloud in listOf(true, false)) {
+            assertFalse(DreamGather.gather(store.gatherInput(0L, cloud)).notes.any { it.id == merged })
+        }
+    }
+
+    @Test fun notes_whose_sources_differ_in_exclusion_are_never_merged() = runBlocking<Unit> {
+        val (_, excludedMsg) = chat(noDream = true)
+        val notes = db.noteDao()
+        val a = notes.insert(NoteEntity(text = "same", createdAt = 1, source = "pin", sourceMessageId = excludedMsg))
+        val b = notes.insert(NoteEntity(text = "same", createdAt = 2))
+        val (r, _) = merge(a, b)
+        assertEquals(TidyUpResult.PRIVACY_MISMATCH, r)
+        assertNull(notes.get(a)!!.deletedAt)
+        assertNull(notes.get(b)!!.deletedAt)
+    }
+
+    @Test fun close_interrupted_fails_open_runs_and_discards_their_tidy_ups() = runBlocking<Unit> {
+        val runs = db.dreamRunDao()
+        val open = store.startRun(10, "NIGHTLY", "GEMMA", true)
+        val done = runs.insert(run(5).copy(endedAt = 6))
+        val orphan = db.memoryProposalDao().insert(proposal(open, ProposalStatus.PENDING).copy(kind = ProposalKind.NOTE_MERGE))
+        val emoji = db.memoryProposalDao().insert(proposal(open, ProposalStatus.PENDING))
+        store.closeInterrupted(99)
+        val r = runs.get(open)!!
+        assertEquals(DreamOutcome.FAILED, r.outcome)
+        assertEquals(DreamRunner.PROCESS_DIED, r.errorText)
+        assertEquals(99L, r.endedAt)
+        assertEquals(DreamOutcome.COMPLETED, runs.get(done)!!.outcome)
+        assertEquals(ProposalStatus.DISCARDED, db.memoryProposalDao().get(orphan)!!.status)
+        assertEquals(ProposalStatus.PENDING, db.memoryProposalDao().get(emoji)!!.status)
     }
 
     private companion object {

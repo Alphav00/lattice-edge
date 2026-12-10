@@ -2,7 +2,9 @@ package dev.lattice.edge.dream
 
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.net.ConnectivityManager
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -11,6 +13,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -20,6 +23,7 @@ import dev.lattice.edge.graph
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.service.Notifications
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
@@ -50,8 +54,11 @@ class DreamWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val s = graph.settings.dreamSettings()
         if (s.mode == DreamMode.OFF || (trigger == DreamTrigger.NIGHTLY && s.mode != DreamMode.NIGHTLY)) return Result.success()
 
+        val engineName = if (s.engine == DreamEngineChoice.OPEN_WEBUI) EngineId.OWUI.name else EngineId.GEMMA.name
         val decision = DreamEngineGate.decide(engineFacts(graph, s))
         if (decision is DreamEngineDecision.Refuse) {
+            // Every refusal leaves a journal row, so Settings shows why nothing happened (review MAJOR 4).
+            graph.dreamRunner.refuse(trigger, engineName, decision.reason.name)
             graph.debugLog.add("dream", detail = "refused: " + decision.reason.name.lowercase())
             return Result.success()
         }
@@ -59,26 +66,39 @@ class DreamWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val job = currentCoroutineContext().job
         graph.dreamLease.tryAcquire(job, run.engine)?.let { refusal ->
             graph.debugLog.add("dream", detail = "waiting: " + refusal.name.lowercase())
-            // A nightly run tries again later; a manual one just says why it did not start.
+            // A nightly run tries again later (backoff of at least 10 minutes); a manual one is journalled
+            // as REFUSED with the reason, and Settings shows it.
             val busy = refusal == DreamRefusal.CHAT_STREAMING || refusal == DreamRefusal.RECENT_CHAT
-            return if (busy && trigger == DreamTrigger.NIGHTLY) Result.retry() else Result.success()
+            if (busy && trigger == DreamTrigger.NIGHTLY) return Result.retry()
+            graph.dreamRunner.refuse(trigger, run.engine.name, refusal.name)
+            return Result.success()
         }
+        val gemmaWasLoaded = graph.gemma.isLoaded
         try {
             Notifications.ensureChannels(applicationContext)
-            setForeground(info(if (run.cloud) "Tidying memory on Open WebUI" else "Tidying memory on this phone"))
+            // Android 12+ can refuse a foreground start from the background; the run then goes on
+            // without the notification, inside the normal worker window (review MINOR 2).
+            runCatching { setForeground(info(if (run.cloud) "Tidying memory on Open WebUI" else "Tidying memory on this phone")) }
+                .onFailure { graph.debugLog.add("dream", detail = "no foreground: " + it.javaClass.simpleName) }
             val engine = if (run.engine == EngineId.GEMMA) graph.gemma else graph.dreamOwui
+            val reason = { if (Build.VERSION.SDK_INT >= 31) cancelReason(stopReason) else "cancelled" }
             val report = if (run.cloud) {
                 // Ephemeral: no Open WebUI chat record is created for a dream.
                 withContext(OwuiEphemeral) {
-                    graph.dreamRunner.run(engine, true, s, trigger, constraintsMet = true) { graph.dreamLease.wasPreempted(job) }
+                    graph.dreamRunner.run(engine, true, s, trigger, constraintsMet = true, cancelReason = reason) { graph.dreamLease.wasPreempted(job) }
                 }
             } else {
-                graph.dreamRunner.run(engine, false, s, trigger, constraintsMet = true) { graph.dreamLease.wasPreempted(job) }
+                graph.dreamRunner.run(engine, false, s, trigger, constraintsMet = true, cancelReason = reason) { graph.dreamLease.wasPreempted(job) }
             }
             // Counts only, never text.
             graph.debugLog.add("dream", detail = "${report.outcome.lowercase()}: ${report.proposals} proposals")
         } finally {
+            val preempted = graph.dreamLease.wasPreempted(job)
             graph.dreamLease.release(job)
+            // Release Gemma only when this dream loaded it and no chat took it over (brief section 8).
+            if (run.engine == EngineId.GEMMA && !gemmaWasLoaded && !preempted && graph.gemma.isLoaded) {
+                withContext(NonCancellable) { runCatching { graph.gemma.release() } }
+            }
         }
         return Result.success()
     }
@@ -87,6 +107,14 @@ class DreamWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         const val KEY_TRIGGER = "trigger"
         const val UNIQUE_NIGHTLY = "dream-nightly"
         const val UNIQUE_NOW = "dream-now"
+        /** Nightly retries wait at least this long, doubling, so they never spin against the 10-minute quiet rule. */
+        const val RETRY_BACKOFF_MINUTES = 10L
+
+        /** The journal reason of a cancel that was not a chat preemption. */
+        fun cancelReason(stopReason: Int): String = when (stopReason) {
+            WorkInfo.STOP_REASON_CANCELLED_BY_APP -> "cancelled_by_user"
+            else -> "system_stop_$stopReason"
+        }
 
         suspend fun engineFacts(graph: AppGraph, s: DreamSettings): DreamEngineFacts {
             val choice = graph.settings.snapshot().choice
@@ -123,6 +151,7 @@ class DreamWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val req = PeriodicWorkRequestBuilder<DreamWorker>(24, TimeUnit.HOURS)
                 .setInitialDelay(DreamSchedule.delayToNight(now, TimeZone.getDefault().getOffset(now).toLong()), TimeUnit.MILLISECONDS)
                 .setConstraints(constraints(s, manual = false))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
                 .setInputData(workDataOf(KEY_TRIGGER to DreamTrigger.NIGHTLY))
                 .build()
             wm.enqueueUniquePeriodicWork(UNIQUE_NIGHTLY, ExistingPeriodicWorkPolicy.UPDATE, req)

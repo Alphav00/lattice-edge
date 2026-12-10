@@ -226,4 +226,52 @@ class DreamRunnerTest {
         assertEquals(ProposalStatus.PENDING, promote.status)
         assertNull(engine.prompts.firstOrNull { it.contains("Sourdough") })
     }
+
+    @Test fun the_journal_is_masked_on_an_on_device_pass_too() = runBlocking {
+        // Review MAJOR 2: a containment pair, a short PIN, full-width digits and a zero-width space.
+        val long = DreamRecord("r1", "user", "code", "locker code 7731 north wing", tags = listOf("local-only"), verified = true)
+        val short = DreamRecord("r2", "user", "pin", "418", tags = listOf("local-only"), verified = true)
+        val a = DreamNote(50, "the locker code \uFF17\uFF17\uFF13\uFF11 north wing, pin 418", "user", false, now - 2 * day)
+        val b = DreamNote(51, "The locker code \uFF17\uFF17\uFF13\uFF11 north wing, pin 418!", "user", false, now - day)
+        val store = FakeStore(fixture(extraNotes = listOf(a, b)).copy(records = listOf(long, short)))
+        val engine = FakeEngine(reply = { "NONE Locker\u200B code 7731 North  wing and 418" })
+        runner(store).run(engine, false, DreamSettings(), DreamTrigger.MANUAL, true)
+        assertTrue(engine.prompts.joinToString().contains("north wing"))
+        val run = store.run!!
+        for (t in listOf(run.promptTextSent, run.rawOutputMasked)) {
+            for (secret in listOf("7731", "\uFF17\uFF17\uFF13\uFF11", "418", "north wing")) assertFalse("$secret in $t", t.contains(secret, ignoreCase = true))
+            assertTrue(t.contains(DreamGather.MASK))
+        }
+        assertTrue(run.promptTextSent.contains("oat milk"))
+    }
+
+    @Test fun a_refusal_is_journalled_with_its_reason() = runBlocking {
+        val store = FakeStore(fixture())
+        val report = runner(store).refuse(DreamTrigger.MANUAL, "GEMMA", DreamRefusal.RECENT_CHAT.name)
+        assertEquals(DreamOutcome.REFUSED, report.outcome)
+        assertEquals(DreamOutcome.REFUSED, store.run!!.outcome)
+        assertEquals("RECENT_CHAT", store.run!!.errorText)
+        assertFalse(store.run!!.constraintsMet)
+    }
+
+    @Test fun a_system_cancel_is_cancelled_not_failed() = runBlocking {
+        val store = FakeStore(fixture())
+        val engine = FakeEngine(hang = true)
+        val job = async { runner(store).run(engine, false, DreamSettings(), DreamTrigger.NIGHTLY, true, cancelReason = { "constraint_lost" }) }
+        while (engine.prompts.isEmpty()) yield()
+        job.cancel()
+        runCatching { job.await() }
+        assertEquals(DreamOutcome.CANCELLED, store.run!!.outcome)
+        assertEquals("constraint_lost", store.run!!.errorText)
+    }
+
+    @Test fun a_run_closes_interrupted_runs_first() = runBlocking {
+        var closed: Long? = null
+        val base = FakeStore(fixture())
+        val store = object : DreamStore by base {
+            override suspend fun closeInterrupted(now: Long) { closed = now }
+        }
+        runner(store).run(FakeEngine(), false, DreamSettings(), DreamTrigger.NIGHTLY, true)
+        assertEquals(now, closed)
+    }
 }

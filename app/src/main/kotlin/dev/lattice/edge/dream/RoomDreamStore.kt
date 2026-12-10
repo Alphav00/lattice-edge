@@ -10,6 +10,7 @@ import dev.lattice.edge.data.NoteEntity
 import dev.lattice.edge.memory.EmojiLexicon
 import dev.lattice.edge.memory.MemoryRecord
 import dev.lattice.edge.model.Role
+import dev.lattice.edge.screen.LocalOnlyRows
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -27,10 +28,34 @@ object DreamRowMapper {
         reasoning = m.reasoning, toolCallsJson = m.toolCallsJson,
     )
 
-    fun note(n: NoteEntity): DreamNote = DreamNote(
+    fun note(n: NoteEntity, lineage: List<Long> = emptyList()): DreamNote = DreamNote(
         id = n.id, text = n.text, source = n.source, isPrivate = n.isPrivate, createdAt = n.createdAt,
         updatedAt = n.updatedAt, deletedAt = n.deletedAt, sourceMessageId = n.sourceMessageId,
+        lineageSourceIds = lineage,
     )
+
+    /** Parent note ids of a dream merge (notes.derivedFrom, a JSON array of ids); empty when none or unreadable. */
+    fun parents(n: NoteEntity): List<Long> =
+        n.derivedFrom?.trim()?.removePrefix("[")?.removeSuffix("]")?.split(',')?.mapNotNull { it.trim().toLongOrNull() }.orEmpty()
+
+    /**
+     * Every source message id a merged note inherits: the sources of its parents, and of their parents,
+     * tombstoned notes included (review MAJOR 3). [byId] holds every note.
+     */
+    fun lineage(n: NoteEntity, byId: Map<Long, NoteEntity>): List<Long> {
+        val out = LinkedHashSet<Long>()
+        val seen = HashSet<Long>().apply { add(n.id) }
+        val queue = ArrayDeque(parents(n))
+        while (queue.isNotEmpty()) {
+            val id = queue.removeFirst()
+            if (!seen.add(id)) continue
+            val p = byId[id] ?: continue
+            p.sourceMessageId?.let { out.add(it) }
+            queue.addAll(parents(p))
+        }
+        n.sourceMessageId?.let { out.remove(it) }
+        return out.toList()
+    }
 
     fun source(m: MessageEntity): SourceFlags = SourceFlags(m.isPrivate, m.routeReason, m.sessionId, m.createdAt)
 
@@ -41,7 +66,11 @@ object DreamRowMapper {
     }
 }
 
-/** [DreamStore] over Room. [records] lists the active Memory Store records (MemoryStoreRepository.list). */
+/**
+ * [DreamStore] over Room. [records] lists every Memory Store record, tombstoned and expired ones
+ * included (MemoryStoreRepository.list(includeTombstones = true)): their local-only values must still
+ * mask a cloud pass, and the gather drops them from the pass itself (review MAJOR 1).
+ */
 class RoomDreamStore(
     private val db: AppDatabase,
     private val records: suspend () -> List<MemoryRecord>,
@@ -60,13 +89,15 @@ class RoomDreamStore(
         val msgs = db.messageDao().afterId(cutoff, messageLimit)
         val reactions = DreamRowMapper.reactions(db.messageReactionDao().onAssistantAfter(cutoff), msgs)
         val allNotes = notes.all()
-        val sourceIds = allNotes.mapNotNull { it.sourceMessageId }.distinct()
+        val byId = allNotes.associateBy { it.id }
+        val lineage = allNotes.associate { it.id to DreamRowMapper.lineage(it, byId) }
+        val sourceIds = (allNotes.mapNotNull { it.sourceMessageId } + lineage.values.flatten()).distinct()
         val sources = sourceIds.chunked(500).flatMap { db.messageDao().byIds(it) }.associate { it.id to DreamRowMapper.source(it) }
         val (recs, pages) = DreamRecordMapper.split(records(), Instant.now())
         return DreamGatherInput(
             messages = msgs.map(DreamRowMapper::message),
             reactions = reactions,
-            notes = allNotes.map(DreamRowMapper::note),
+            notes = allNotes.map { DreamRowMapper.note(it, lineage[it.id].orEmpty()) },
             records = recs,
             wikiPages = pages,
             noDreamSessionIds = db.sessionDao().noDreamIds().toSet(),
@@ -77,7 +108,7 @@ class RoomDreamStore(
     }
 
     override suspend fun knownEmoji(): Set<String> =
-        records().filter { it.namespace == EmojiLexicon.NAMESPACE }.mapTo(HashSet()) { it.key }
+        records().filter { it.namespace == EmojiLexicon.NAMESPACE && it.active && !DreamRecordMapper.isExpired(it, Instant.now()) }.mapTo(HashSet()) { it.key }
 
     override suspend fun alreadyPromoted(): Set<Long> =
         proposals.promotedTargets().mapNotNullTo(HashSet()) { it.trim().toLongOrNull() }
@@ -110,7 +141,7 @@ class RoomDreamStore(
                 return@withTransaction TidyUpResult.NOTE_GONE
             }
             val live = rows.filterNotNull()
-            if (live.map { it.isPrivate }.distinct().size > 1) {
+            if (live.map { it.isPrivate }.distinct().size > 1 || live.map { exclusionOf(it) }.distinct().size > 1) {
                 proposals.decide(proposalId, ProposalStatus.DISCARDED, now, null)
                 return@withTransaction TidyUpResult.PRIVACY_MISMATCH
             }
@@ -124,6 +155,9 @@ class RoomDreamStore(
                 val merged = notes.insert(
                     NoteEntity(
                         text = text, createdAt = now, source = DREAM_NOTE_SOURCE, isPrivate = live.first().isPrivate,
+                        // The shared source, when there is one; otherwise the gather inherits every parent's
+                        // source through derivedFrom (DreamRowMapper.lineage).
+                        sourceMessageId = live.map { it.sourceMessageId }.distinct().singleOrNull(),
                         derivedFrom = JsonArray(live.map { JsonPrimitive(it.id) }).toString(),
                     ),
                 )
@@ -136,6 +170,28 @@ class RoomDreamStore(
             proposals.decide(proposalId, ProposalStatus.APPLIED, now, applied)
             TidyUpResult.APPLIED
         }
+
+    /**
+     * How the gather would treat a note's sources (own and inherited): private, on-device only, no-dream
+     * session, missing. Notes whose sources differ here are never merged (review MAJOR 3).
+     */
+    private suspend fun exclusionOf(n: NoteEntity): Set<String> {
+        val byId = notes.all().associateBy { it.id }
+        val ids = listOfNotNull(n.sourceMessageId) + DreamRowMapper.lineage(n, byId)
+        if (ids.isEmpty()) return emptySet()
+        val noDream = db.sessionDao().noDreamIds().toSet()
+        val out = HashSet<String>()
+        for (id in ids) {
+            val m = db.messageDao().get(id)
+            if (m == null) { out.add("missing"); continue }
+            if (m.isPrivate) out.add("private")
+            if (LocalOnlyRows.isMarked(m.routeReason)) out.add("on_device_only")
+            if (m.sessionId in noDream) out.add("no_dream")
+        }
+        return out
+    }
+
+    override suspend fun closeInterrupted(now: Long) = runs.closeInterrupted(now, DreamRunner.PROCESS_DIED)
 
     /**
      * Undoes an applied tidy-up (the one-tap undo of slice 3c): restores the tombstoned notes, tombstones

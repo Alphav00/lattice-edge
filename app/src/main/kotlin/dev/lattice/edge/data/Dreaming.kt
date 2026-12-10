@@ -138,6 +138,23 @@ interface DreamRunDao {
         deleteDecidedProposalsBefore(cutoff)
         deleteRunsWithoutProposalsBefore(cutoff)
     }
+
+    /** Tidy-ups of a run that never ended were never applied: they are discarded, not shown for review. */
+    @Query(
+        "UPDATE memory_proposals SET status = 'DISCARDED', decidedAt = :now WHERE status = 'PENDING' " +
+            "AND kind IN ('NOTE_MERGE', 'NOTE_DROP') AND runId IN (SELECT id FROM dream_runs WHERE endedAt IS NULL)",
+    )
+    suspend fun discardOrphanTidyUps(now: Long): Int
+
+    @Query("UPDATE dream_runs SET outcome = 'FAILED', errorText = :reason, endedAt = :now WHERE endedAt IS NULL")
+    suspend fun failOpenRuns(now: Long, reason: String): Int
+
+    /** A run row without an end belongs to a process that died; only one run is ever live (the lease). */
+    @Transaction
+    suspend fun closeInterrupted(now: Long, reason: String) {
+        discardOrphanTidyUps(now)
+        failOpenRuns(now, reason)
+    }
 }
 
 /**

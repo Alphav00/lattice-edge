@@ -79,6 +79,12 @@ interface DreamStore {
     suspend fun applyTidyUp(proposalId: Long, kind: String, noteIds: List<Long>, text: String, now: Long): TidyUpResult
 
     suspend fun finishRun(runId: Long, run: DreamRunRecord)
+
+    /**
+     * Marks runs left without an end (the process died) FAILED with [DreamRunner.PROCESS_DIED], and
+     * discards PENDING tidy-up proposals of those runs, which were never applied.
+     */
+    suspend fun closeInterrupted(now: Long) {}
 }
 
 data class DreamRunReport(val runId: Long, val outcome: String, val proposals: Int, val refusal: String? = null)
@@ -102,11 +108,15 @@ class DreamRunner(
         constraintsMet: Boolean,
         /** The wall-clock cap; null means [DreamSettings.maxMinutes]. */
         timeoutMillis: Long? = null,
+        /** Why a cancel that was not a chat preemption happened (user, constraint lost, system); null if unknown. */
+        cancelReason: () -> String? = { null },
         preempted: () -> Boolean = { false },
     ): DreamRunReport {
         val s = settings.clamped()
         val startedAt = clock()
         store.purgeBefore(startedAt - s.journalDays * DreamSchedule.DAY_MILLIS)
+        // A run row left open by a process that died, and tidy-ups it never applied (review MINOR 1).
+        store.closeInterrupted(startedAt)
         val runId = store.startRun(startedAt, trigger, engine.id.name, constraintsMet)
 
         val prompts = StringBuilder()
@@ -127,8 +137,9 @@ class DreamRunner(
                     return@withTimeout
                 }
                 val input = store.gatherInput(cutoff, cloud)
-                val masks = DreamGather.cloudMaskValues(input).filter { it.length >= 4 }
-                mask = { t -> masks.fold(t) { acc, v -> acc.replace(v, "[masked]", ignoreCase = true) } }
+                // One masker on every pass: on-device passes keep text that quotes a local-only value, so the
+                // journal is masked whatever the engine (review MAJOR 2).
+                mask = DreamGather.masker(DreamGather.cloudMaskValues(input))
                 val g = DreamGather.gather(input)
                 if (g.refusedReason != null) {
                     error = g.refusedReason
@@ -174,12 +185,12 @@ class DreamRunner(
                         if (made >= s.maxProposals) { discard("over_proposal_cap"); continue }
                         val ok = when (p.kind) {
                             ProposalKind.EMOJI_MEANING -> {
-                                val c = emoji.first { it.emoji == p.targetKey }
-                                record(runId, p, evidence(c.messageIds, c.reactionIds), c.latestEvidenceAt, now, ::discard)
+                                val c = emoji.firstOrNull { it.emoji == p.targetKey }
+                                if (c == null) { discard("unknown_target"); false } else record(runId, p, evidence(c.messageIds, c.reactionIds), c.latestEvidenceAt, now, ::discard)
                             }
                             else -> {
-                                val pair = pairs.first { p.noteIds.all { id -> id == it.older.id || id == it.newer.id } }
-                                tidyUp(runId, p, pair, now, ::discard)
+                                val pair = pairs.firstOrNull { p.noteIds.all { id -> id == it.older.id || id == it.newer.id } }
+                                if (pair == null) { discard("unknown_target"); false } else tidyUp(runId, p, pair, now, ::discard)
                             }
                         }
                         if (ok) made++
@@ -191,8 +202,8 @@ class DreamRunner(
         } catch (e: TimeoutCancellationException) {
             outcome = DreamOutcome.TIMED_OUT
         } catch (e: CancellationException) {
-            outcome = if (preempted()) DreamOutcome.CANCELLED_BY_CHAT else DreamOutcome.FAILED
-            if (outcome == DreamOutcome.FAILED) error = "cancelled"
+            outcome = if (preempted()) DreamOutcome.CANCELLED_BY_CHAT else DreamOutcome.CANCELLED
+            error = cancelReason()
             throw e
         } catch (e: Exception) {
             outcome = DreamOutcome.FAILED
@@ -219,6 +230,20 @@ class DreamRunner(
             }
         }
         return DreamRunReport(runId, outcome, made, error)
+    }
+
+    /**
+     * Journals a run that never started (the gate or the lease refused), so Settings shows why. Outcome
+     * REFUSED, [reason] the refusal name, no text.
+     */
+    suspend fun refuse(trigger: String, engine: String, reason: String): DreamRunReport {
+        val at = clock()
+        val runId = store.startRun(at, trigger, engine, constraintsMet = false)
+        store.finishRun(
+            runId,
+            DreamRunRecord(at, clock(), trigger, engine, false, "", "", "{}", 0, "{}", DreamOutcome.REFUSED, reason),
+        )
+        return DreamRunReport(runId, DreamOutcome.REFUSED, 0, reason)
     }
 
     private sealed class PassItem(val line: String) {
@@ -275,6 +300,7 @@ class DreamRunner(
         /** Reserved: a chat conversation id is "chat:<id>", so a dream never reuses a chat's conversation. */
         const val CONVERSATION_ID = "dream"
         const val REPLY_TOKENS = 512
+        const val PROCESS_DIED = "process_died"
         private const val SNIPPET_CHARS = 120
 
         fun emojiLine(e: EmojiCandidate, g: DreamGatherResult): String {

@@ -35,6 +35,12 @@ data class DreamNote(
     val updatedAt: Long? = null,
     val deletedAt: Long? = null,
     val sourceMessageId: Long? = null,
+    /**
+     * Source message ids inherited through a dream merge (notes.derivedFrom, resolved recursively by the
+     * caller). Every rule that checks [sourceMessageId] checks each of these too, so a merged note is
+     * excluded when any parent's source would be.
+     */
+    val lineageSourceIds: List<Long> = emptyList(),
 )
 
 /**
@@ -159,6 +165,28 @@ object DreamGather {
     private val SPACES = Regex("[\\p{Z}\\s\\u0085]+")
     private const val WORD = "[\\p{L}\\p{N}]"
 
+    /** NFKC with bidi and zero-width marks removed; case and line breaks are kept (the journal form). */
+    fun normKeepCase(text: String): String = INVISIBLE.replace(Normalizer.normalize(text, Normalizer.Form.NFKC), "")
+
+    /**
+     * The one masker for journal text, on cloud and on-device passes: [values] are [norm]ed and applied
+     * longest first, case-insensitive, to [normKeepCase] of the text; a space in a value matches any run of
+     * whitespace. A value shorter than [MemoryContext.REDACT_MIN_CHARS] is masked only as a whole word.
+     */
+    fun masker(values: Collection<String>): (String) -> String {
+        val patterns = values.map { norm(it) }.filter { it.isNotEmpty() }.distinct()
+            .sortedWith(compareByDescending<String> { it.length }.thenBy { it })
+            .map { v ->
+                val body = v.split(' ').joinToString("[\\p{Z}\\s\\u0085]+") { java.util.regex.Pattern.quote(it) }
+                val re = if (v.length < MemoryContext.REDACT_MIN_CHARS) "(?<!$WORD)$body(?!$WORD)" else body
+                java.util.regex.Pattern.compile(re, java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE)
+            }
+        if (patterns.isEmpty()) return { it }
+        return { text -> patterns.fold(normKeepCase(text)) { acc, p -> p.matcher(acc).replaceAll(MASK) } }
+    }
+
+    const val MASK = "[masked]"
+
     /** Text as masking compares it: NFKC, bidi and zero-width marks removed, lower case, spaces collapsed, trimmed. */
     fun norm(text: String): String =
         SPACES.replace(INVISIBLE.replace(Normalizer.normalize(text, Normalizer.Form.NFKC), "").lowercase(Locale.ROOT), " ").trim()
@@ -228,8 +256,8 @@ object DreamGather {
             val reason = when {
                 n.deletedAt != null -> EX_DELETED
                 n.isPrivate && !privateNotesOk -> EX_PRIVATE
-                n.sourceMessageId != null && sourceExcluded(n.sourceMessageId, cutoff, input, onDeviceRowsOk) -> EX_SOURCE_EXCLUDED
-                n.sourceMessageId != null && input.cloud && n.sourceMessageId !in input.sourceMessages -> EX_SOURCE_MISSING
+                sourcesOf(n).any { sourceExcluded(it, cutoff, input, onDeviceRowsOk) } -> EX_SOURCE_EXCLUDED
+                input.cloud && sourcesOf(n).any { it !in input.sourceMessages } -> EX_SOURCE_MISSING
                 leaks(n.text) -> EX_LOCAL_ONLY_VALUE
                 else -> null
             }
@@ -250,6 +278,8 @@ object DreamGather {
 
         return DreamGatherResult(messages, reactions, notes, records, pages, excluded)
     }
+
+    private fun sourcesOf(n: DreamNote): List<Long> = listOfNotNull(n.sourceMessageId) + n.lineageSourceIds
 
     private fun sourceExcluded(id: Long, cutoff: Long, input: DreamGatherInput, onDeviceRowsOk: Boolean): Boolean {
         if (id <= cutoff) return true
