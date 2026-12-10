@@ -3,6 +3,7 @@ package dev.lattice.edge.screen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,6 +28,25 @@ class ScreenContextPayloadTest {
         val a = ScreenContextPayload.bounded("pkg.a", "hello world", 3, 42L)
         val b = ScreenContextPayload.bounded("pkg.a", "hello world", 3, 42L)
         assertEquals(a.sha256_12, b.sha256_12)
+    }
+
+    @Test
+    fun `copy that swaps approved text without rehash is rejected`() {
+        val approved = ScreenContextPayload.bounded("pkg.a", "approved text", 3, 42L)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            approved.copy(redactedText = "swapped text")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ScreenContextPayload(
+                packageName = "pkg.a",
+                redactedText = "swapped text",
+                nodeCount = 3,
+                capturedAtEpochMs = 42L,
+                sha256_12 = approved.sha256_12,
+            )
+        }
+        assertEquals(approved, approved.copy())
     }
 
     @Test

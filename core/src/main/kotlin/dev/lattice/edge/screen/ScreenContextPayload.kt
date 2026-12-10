@@ -10,7 +10,8 @@ import java.util.concurrent.atomic.AtomicReference
  * Enforces:
  * - [ephemeral] == true (never persisted to Room or disk)
  * - UTF-8 size of [redactedText] <= [MAX_TEXT_BYTES] (32 KiB)
- * - Deterministic [sha256_12] digest computed over the canonical UTF-8 payload fields
+ * - Deterministic [sha256_12] digest computed over the canonical UTF-8 payload fields, and
+ *   verified on every construction (including `copy` and deserialization)
  */
 @Serializable
 data class ScreenContextPayload(
@@ -39,6 +40,17 @@ data class ScreenContextPayload(
         require(sha256_12.length == 12 && sha256_12.all { it in '0'..'9' || it in 'a'..'f' }) {
             "Invalid sha256_12 digest: $sha256_12"
         }
+        // The digest is what the user approves; it must always match the content it describes,
+        // so copy(), direct construction or deserialization cannot swap text under an old digest.
+        require(
+            sha256_12 == computeSha256_12(
+                schemaVersion = schemaVersion,
+                packageName = packageName,
+                redactedText = redactedText,
+                nodeCount = nodeCount,
+                capturedAtEpochMs = capturedAtEpochMs,
+            ),
+        ) { "sha256_12 does not match payload content" }
     }
 
     fun utf8ByteSize(): Int = redactedText.toByteArray(Charsets.UTF_8).size
