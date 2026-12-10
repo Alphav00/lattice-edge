@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -177,7 +178,15 @@ class AppGraph(app: Application) {
     val reactions = ChatReactions(db.messageReactionDao(), memoryStore, settings, debugLog)
 
     /** Memory > Scratch pad (the notes table) and the Pin effect. */
-    val scratchPad = ScratchPad(db.noteDao(), privateMode = { settings.snapshot().privateMode }, debugLog = debugLog)
+    val scratchPad = ScratchPad(
+        db.noteDao(), privateMode = { settings.snapshot().privateMode }, debugLog = debugLog,
+        sourceMessage = { db.messageDao().get(it) },
+    )
+
+    init {
+        // The dream cutoff watermark, written once at the first start after the v7 upgrade.
+        appScope.launch { runCatching { settings.ensureDreamCutoff { db.messageDao().maxId() } } }
+    }
 
     /** Memory > Wiki: pages in the Memory Store's `wiki` namespace, written only by Chi. */
     val wiki = WikiPages(memoryStore)

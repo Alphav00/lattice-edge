@@ -1,6 +1,7 @@
 package dev.lattice.edge.dream
 
 import dev.lattice.edge.memory.EmojiKey
+import dev.lattice.edge.memory.MemoryWiki
 import java.text.Normalizer
 import java.util.Locale
 
@@ -28,8 +29,13 @@ data class NotePairCandidate(
     val latestEvidenceAt: Long get() = maxOf(older.updatedAt ?: older.createdAt, newer.updatedAt ?: newer.createdAt)
 }
 
-/** A pinned note old enough to offer as a wiki page. The page text is the note, no model prose. */
-data class PromoteCandidate(val note: DreamNote, val ageDays: Long)
+/**
+ * A pinned note old enough to offer as a wiki page. The page text is the note and the title is
+ * [CandidateFinders.promoteTitle] of it: no model prose, so a PROMOTE never goes into a model prompt.
+ */
+data class PromoteCandidate(val note: DreamNote, val ageDays: Long) {
+    val title: String get() = CandidateFinders.promoteTitle(note.text)
+}
 
 /**
  * The deterministic pre-pass of a dream (brief F3): what to ask the model about is decided here, in
@@ -76,6 +82,15 @@ object CandidateFinders {
         return out.sortedWith(compareByDescending<EmojiCandidate> { it.reactionCount }.thenBy { it.emoji }).take(limit)
     }
 
+    /**
+     * The wiki page title for a promoted note, decided in code: the first non-blank line, on one line,
+     * cut to [ProposalLineParser.PROMOTE_TITLE_MAX_CHARS] characters. Empty when the note has no text.
+     */
+    fun promoteTitle(text: String): String {
+        val first = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return ""
+        return PromptBudget.oneLine(first, ProposalLineParser.PROMOTE_TITLE_MAX_CHARS).trim()
+    }
+
     /** [text] in NFC, lower case, every run of non letters and digits one space, trimmed. */
     fun normaliseNoteText(text: String): String =
         NON_WORD.replace(Normalizer.normalize(text, Normalizer.Form.NFC).lowercase(Locale.ROOT), " ").trim()
@@ -98,6 +113,7 @@ object CandidateFinders {
      * Pairs of live notes whose normalised text is equal (EXACT) or whose token sets have a Jaccard
      * similarity of at least [NEAR_DUPLICATE_JACCARD] (NEAR). The newest [MAX_NOTES_COMPARED] notes are
      * compared. A note appears in at most one pair (the best match first), so a merge never overlaps another.
+     * A private note is never paired with a public one, so a merge can never make private text public.
      */
     fun duplicateNotePairs(notes: List<DreamNote>, limit: Int = 10): List<NotePairCandidate> {
         val live = notes.filter { it.deletedAt == null }.sortedByDescending { it.id }.take(MAX_NOTES_COMPARED).sortedBy { it.id }
@@ -107,7 +123,7 @@ object CandidateFinders {
         for (i in live.indices) {
             if (toks[i].isEmpty()) continue
             for (j in i + 1 until live.size) {
-                if (toks[j].isEmpty()) continue
+                if (toks[j].isEmpty() || live[i].isPrivate != live[j].isPrivate) continue
                 if (norm[i] == norm[j]) {
                     all.add(NotePairCandidate(live[i], live[j], NoteMatch.EXACT, 1.0))
                 } else {
@@ -144,6 +160,7 @@ object CandidateFinders {
     ): List<PromoteCandidate> =
         notes
             .filter { it.source == PIN_SOURCE && it.deletedAt == null && !it.isPrivate && it.id !in alreadyPromoted && it.text.isNotBlank() }
+            .filter { MemoryWiki.slugify(promoteTitle(it.text)).isNotEmpty() }
             .filter { now - it.createdAt >= minAgeDays * DAY_MILLIS }
             .sortedWith(compareBy<DreamNote> { it.createdAt }.thenBy { it.id })
             .take(limit)

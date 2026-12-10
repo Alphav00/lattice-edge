@@ -16,7 +16,8 @@ data class PackedPrompt(
 
 /**
  * Packs a dream prompt into the input cap of [INPUT_TOKEN_CAP] tokens, estimated with the same
- * estimator as [ContextBudget]. The header (instructions and format) is always first and never cut.
+ * estimator as [ContextBudget]: 3.5 characters per token, dense characters (such as CJK) at one token
+ * each. That is stricter than characters / 4, so do not change it to /4. The header (instructions and format) is always first and never cut.
  * Items are added in the order given while they fit; an item that does not fit is dropped whole and
  * the next one is tried. Every item is cut to [ITEM_MAX_CHARS] on one line first.
  */
@@ -24,8 +25,12 @@ object PromptBudget {
     const val INPUT_TOKEN_CAP = 2_000
     const val ITEM_MAX_CHARS = 400
 
+    private val LINE_BREAKS = Regex("[\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]")
+    private val BIDI = Regex("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+
+    /** [text] on one line (every line break and line or paragraph separator a space, bidi controls removed), cut to [maxChars]. */
     fun oneLine(text: String, maxChars: Int = ITEM_MAX_CHARS): String {
-        val flat = text.replace('\r', ' ').replace('\n', ' ').trim()
+        val flat = BIDI.replace(LINE_BREAKS.replace(text, " "), "").trim()
         if (flat.length <= maxChars) return flat
         var end = maxChars
         if (end > 0 && flat[end - 1].isHighSurrogate()) end--

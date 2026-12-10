@@ -112,6 +112,13 @@ interface MessageDao {
     @Insert
     suspend fun insert(m: MessageEntity): Long
 
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun get(id: Long): MessageEntity?
+
+    /** The largest message id, 0 when there are none: the dream cutoff watermark (SettingsRepository.ensureDreamCutoff). */
+    @Query("SELECT COALESCE(MAX(id), 0) FROM messages")
+    suspend fun maxId(): Long
+
     @Query("UPDATE messages SET routeReason = :reason WHERE id = :id")
     suspend fun setRouteReason(id: Long, reason: String)
 
