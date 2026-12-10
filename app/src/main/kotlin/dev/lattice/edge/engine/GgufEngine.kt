@@ -286,7 +286,10 @@ class GgufEngine(
         return header
     }
 
-    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
+        stream(history, tools, TurnContext())
+
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = flow {
         val lastUserIdx = history.indexOfLast { it.role == Role.USER }
         if (lastUserIdx < 0) {
             emit(ChatEvent.Error("GGUF: no user message"))
@@ -298,7 +301,7 @@ class GgufEngine(
             ensureLoaded(file)
             val sys = LocalPrompt.system(history, identityProvider())
             val prompt = backend.formatChat(chatTurns(sys, history)) ?: buildPrompt(sys, history)
-            val options = optionsProvider()
+            val options = optionsProvider().cappedAt(turn.maxTokens)
             val filter = TurnMarkerFilter(TurnMarkerFilter.DEFAULT_MARKERS + options.clamped().stop)
             val thinkStripper = if (options.thinking == false) ThinkBlockStripper() else null
             try {

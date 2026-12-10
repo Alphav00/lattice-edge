@@ -116,6 +116,16 @@ class ChatReactionsTest {
         assertEquals(mapOf(reply to listOf(down)), reactions.observeSession(session).first())
     }
 
+    @Test fun a_non_symbol_emoji_toggles_and_its_text_form_is_refused() = runBlocking<Unit> {
+        val reply = message(Role.ASSISTANT, "hi")
+        val added = reactions.toggle(reply, "\u203C\uFE0F") as ChatReactions.Toggle.Added
+        assertEquals("\u203C", added.key)
+        assertTrue(EmojiKey.looksLikeEmoji(EmojiKey.display(added.key)))
+        assertEquals(ChatReactions.Toggle.Refused, reactions.toggle(reply, "\u2139"))
+        assertEquals(ChatReactions.Toggle.Removed, reactions.toggle(reply, "\u203C\uFE0F"))
+        assertEquals(emptyList<String>(), stored(reply))
+    }
+
     @Test fun a_reaction_on_a_deleted_message_is_refused_not_thrown() = runBlocking<Unit> {
         val log = DebugLog()
         val logged = ChatReactions(db.messageReactionDao(), store, settings, log)

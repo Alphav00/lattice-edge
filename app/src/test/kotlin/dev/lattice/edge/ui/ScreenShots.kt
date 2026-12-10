@@ -14,6 +14,12 @@ import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.engine.OwuiModel
+import dev.lattice.edge.ime.ImeState
+import dev.lattice.edge.ime.RefineAction
+import dev.lattice.edge.ime.Tone
+import dev.lattice.edge.ime.views.DrawerActions
+import dev.lattice.edge.ime.views.KeyboardActions
+import dev.lattice.edge.ime.views.KeyboardRoot
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
@@ -22,9 +28,7 @@ import dev.lattice.edge.overlay.AvatarBubble
 import dev.lattice.edge.overlay.AvatarPanel
 import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
-import dev.lattice.edge.tts.ChatterboxStatus
-import dev.lattice.edge.tts.RemoteSpeechOutcome
-import dev.lattice.edge.tts.SpeechPhase
+import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import androidx.compose.foundation.layout.Box
@@ -47,6 +51,23 @@ class ScreenShots {
         for ((suffix, mode) in listOf("dark" to ThemeMode.INSTRUMENT_DARK, "light" to ThemeMode.INSTRUMENT_LIGHT)) {
             paparazzi.snapshot("${name}_$suffix") { LatticeEdgeTheme(mode) { content() } }
         }
+    }
+
+    private fun imeKeyboard(tone: Tone, structuredJson: Boolean, privateMode: Boolean = false): @Composable () -> Unit = {
+        val state = ImeState().apply {
+            sensitive = false
+            drawerOpen = false
+            this.tone = tone
+            this.structuredJson = structuredJson
+            this.privateMode = privateMode
+        }
+        val actions = object : KeyboardActions {
+            override fun onSwitchIme() {}
+            override val showSwitchKey: Boolean = false
+            override fun onRefine(a: RefineAction) {}
+            override fun drawer(): DrawerActions = error("Snapshot preview only")
+        }
+        KeyboardRoot(state, actions)
     }
 
     private val models = listOf(OwuiModel("qwen3:32b", "Qwen3 32B"), OwuiModel("llama4", "Llama 4"))
@@ -185,8 +206,7 @@ class ScreenShots {
     @Test fun statusLive() = both("status_live") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true,
-                engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
                 gemmaState = "Ready on GPU", online = true,
                 decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {},
@@ -195,7 +215,7 @@ class ScreenShots {
         }
     }
 
-    /** #114: Chatterbox chosen and down: header subtitle and the Voice backend panel. */
+    /** The Voice backend panel with the on-device voice (Chatterbox not chosen): the panel and tile. */
     @Test fun statusVoiceBackend() = both("status_voice_backend") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
@@ -203,23 +223,21 @@ class ScreenShots {
                 gemmaState = "Ready on GPU", online = true, decision = null, onService = {}, onRefresh = {},
                 voice = VoiceBackendUi(
                     endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
-                    chosen = true, health = ChatterboxStatus.OFFLINE,
-                    lastReply = RemoteSpeechOutcome.FellBack(TtsProvider.CHATTERBOX, "Timed out", SpeechPhase.FIRST_PIECE, 78, 8_000),
+                    chosen = false, health = null, onDeviceEngine = "Speech Services by Google",
                 ),
             )
         }
     }
 
-    /** #114: the Chatterbox server card under Voice. */
-    @Test fun settingsChatterbox() = both("settings_chatterbox") {
+    /** #125: the Voice card with the neural voice chosen, after its model failed to load (system voice speaks). */
+    @Test fun settingsNeuralFailed() = both("settings_neural_failed") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
-                    settings = AppSettings(ttsProvider = TtsProvider.CHATTERBOX, chatterboxVoiceName = "Emily"),
-                    savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
+                    settings = AppSettings(ttsProvider = TtsProvider.NEURAL),
                     modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
-                    ttsProviders = setOf(TtsProvider.SYSTEM, TtsProvider.CHATTERBOX),
-                    chatterboxStatus = ChatterboxCheck.Done(ChatterboxStatus.OFFLINE),
+                    ttsProviders = setOf(TtsProvider.SYSTEM),
+                    neuralStatus = NeuralStatus.Failed("load failed: UnsatisfiedLinkError"),
                 ),
                 SettingsActions(),
                 scroll = ScrollState(2400),
@@ -320,4 +338,10 @@ class ScreenShots {
             }
         }
     }
+
+    /** #200 (CHI-91): RefineHud Tone Adjustment chip in neutral vs. active Formal tone. */
+    @Test fun imeRefineHudTone() = both("ime_refine_hud_tone", imeKeyboard(tone = Tone.FORMAL, structuredJson = false))
+
+    /** #200 (CHI-91): RefineHud Tone chip + active JSON structured-output toggle. */
+    @Test fun imeRefineHudToneJson() = both("ime_refine_hud_tone_json", imeKeyboard(tone = Tone.DIRECT, structuredJson = true))
 }

@@ -45,6 +45,7 @@ import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
+import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ui.theme.LocalControlStyle
 
 /** Callbacks from views. Views never touch the platform editor connection directly. */
@@ -183,6 +184,22 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }
+        val toneLabel = "Tone: ${state.tone.name.lowercase().replaceFirstChar { it.uppercase() }}"
+        Pill(toneLabel, state.tone != Tone.NEUTRAL) {
+            val entries = Tone.entries
+            state.tone = entries[(state.tone.ordinal + 1) % entries.size]
+            actions.drawer().runSpec(
+                PromptBuilder.Spec(
+                    tone = state.tone,
+                    length = state.length,
+                    structuredJson = state.structuredJson,
+                ),
+                "TONE_LENGTH",
+            )
+        }
+        Pill("JSON", state.structuredJson) {
+            state.structuredJson = !state.structuredJson
+        }
         Pill("Library", state.drawerOpen && state.view == DrawerView.LIBRARY) { actions.drawer().show(DrawerView.LIBRARY) }
         if (actions.showSwitchKey) {
             Pill("🌐", false) { actions.onSwitchIme() }

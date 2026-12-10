@@ -66,4 +66,16 @@ class OverlayMacrosTest {
         assertEquals("Compress", OverlayMacros.label(Macro.COMPRESS))
         assertEquals("Think then lock", OverlayMacros.label(Macro.THINK_THEN_LOCK))
     }
+
+    @Test fun all_12_macros_are_surfaced_and_free_text_is_gated() {
+        assertEquals(12, OverlayMacros.ALL_MACROS.size)
+        assertEquals(MacroBundleValidator.BUILTIN_12_MACRO_IDS, OverlayMacros.ALL_MACROS.map { it.name })
+        assertTrue(OverlayMacros.validateFreeText("Summarize the architecture") is GateResult.Pass<*>)
+        val blocked = OverlayMacros.validateFreeText("Ship [TBD] soon")
+        assertTrue(blocked is GateResult.HardStop)
+        assertEquals("ZP-06", (blocked as GateResult.HardStop).failure.gateId)
+        val blank = OverlayMacros.validateFreeText("   ")
+        assertTrue(blank is GateResult.HardStop)
+        assertEquals("ZP-04", (blank as GateResult.HardStop).failure.gateId)
+    }
 }

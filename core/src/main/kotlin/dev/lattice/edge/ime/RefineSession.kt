@@ -199,7 +199,8 @@ class RefineSession(
         remoteModel: String? = null,
     ): RouteRequest {
         val cloud = cloudAllowed(action, savedAllowsCloud)
-        return ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud, engine, remoteModel)
+        val cap = RewriteCap.forRun(spec, text)
+        return ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud, engine, remoteModel, maxTokens = cap)
     }
 
     /**

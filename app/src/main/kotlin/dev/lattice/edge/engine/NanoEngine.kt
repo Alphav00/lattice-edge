@@ -67,11 +67,14 @@ class NanoEngine(
         }
     }.catch { emit("Download failed: ${it.message}") }
 
-    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
+        stream(history, tools, TurnContext())
+
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = flow {
         // Nano's adapter binds none of [tools] (ToolBinding.NANO_BINDABLE is empty), so the request stays
         // text-only. The check fails loudly if NANO_BINDABLE gains a name this adapter does not wire up.
         check(ToolBinding.forNano(tools).bound.isEmpty()) { "Nano adapter has no tool-calling path" }
-        val o = optionsProvider().clamped()
+        val o = optionsProvider().cappedAt(turn.maxTokens).clamped()
         val request = generateContentRequest(TextPart(buildPrompt(history))) {
             o.temperature?.let { temperature = it.toFloat() }
             o.topK?.let { topK = it }

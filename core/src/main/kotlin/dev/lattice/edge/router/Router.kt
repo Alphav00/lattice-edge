@@ -88,6 +88,8 @@ data class RouteRequest(
     val screen: ScreenContextBlocks? = null,
     /** The chat this turn belongs to, so an engine may keep its conversation (#142); null never reuses. */
     val conversationId: String? = null,
+    /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
+    val maxTokens: Int? = null,
 )
 
 data class RouteDecision(
@@ -166,7 +168,7 @@ class Router(
         val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal)
         val online = network.isOnline()
 
-        suspend fun owuiHealthy() = online && engines[EngineId.OWUI]?.available() == true
+        suspend fun owuiHealthy() = online && isAvailable(EngineId.OWUI)
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
         fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
 
@@ -276,7 +278,7 @@ class Router(
                     return@flow
                 }
                 if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
-                val turn = TurnContext(req.conversationId, fit.trimmed)
+                val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens)
                 var failure: String? = null
                 // The wait only matters when there is somewhere to fall back to.
                 val watch = req.fallback.enabled && id != d.order.last()
@@ -408,10 +410,25 @@ class Router(
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
 
+    /**
+     * Whether [id]'s engine is ready. A probe that throws, even a java.lang.Error such as an
+     * ExceptionInInitializerError from an on-device SDK, counts as not available so that engine is skipped.
+     */
+    private suspend fun isAvailable(id: EngineId): Boolean {
+        val engine = engines[id] ?: return false
+        return try {
+            engine.available()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
     private suspend fun localChain(gemmaForTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
-        val nanoOk = engines[EngineId.NANO]?.available() == true
-        val gemmaOk = engines[EngineId.GEMMA]?.available() == true
-        val ggufOk = engines[EngineId.GGUF]?.available() == true
+        val nanoOk = isAvailable(EngineId.NANO)
+        val gemmaOk = isAvailable(EngineId.GEMMA)
+        val ggufOk = isAvailable(EngineId.GGUF)
         val base = when {
             preferred != null -> listOf(preferred) + listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF).filter { it != preferred }
             gemmaForTools -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)

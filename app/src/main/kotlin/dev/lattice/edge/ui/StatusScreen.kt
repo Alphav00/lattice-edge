@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.SecretKey
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
@@ -87,6 +88,7 @@ import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.Readout
 import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.ScreenHeader
@@ -156,6 +158,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         if (uri != null) scope.launch {
             val note = withContext(Dispatchers.IO) { atlasStore.import(uri) ?: atlasStore.describe() }
             hasAtlas = atlasStore.hasAtlas
+            if (hasAtlas) graph.settings.setAvatarMode(AvatarMode.SPRITE)
             atlasNote = note
             AssistantService.refreshOverlay(ctx)
         }
@@ -274,8 +277,10 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 guardOn = guardOn,
                 name = s.companionName,
                 sizeDp = s.avatarSizeDp,
+                avatarMode = s.avatarMode,
                 onName = { v -> scope.launch { graph.settings.setCompanionName(v) } },
                 onSize = { v -> scope.launch { graph.settings.setAvatarSizeDp(v) } },
+                onAvatarMode = { m -> scope.launch { graph.settings.setAvatarMode(m) } },
                 onToggle = { on ->
                     // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
                     if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -297,7 +302,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onImport = { atlasPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
                 onImportLayout = { layoutPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                 onReset = {
-                    atlasStore.clear(); hasAtlas = false; hasLayout = false; atlasNote = "Back to the built-in avatar."
+                    atlasStore.clear(); hasAtlas = false; hasLayout = false; atlasNote = "Back to Lattice HexCore."
+                    scope.launch { graph.settings.setAvatarMode(AvatarMode.HEXCORE) }
                     AssistantService.refreshOverlay(ctx)
                 },
             )
@@ -419,6 +425,8 @@ data class AvatarOverlayUi(
     /** Bubble diameter in dp; [onSize] saves it and the overlay resizes live. */
     val sizeDp: Int = EdgeDock.BUBBLE_DP,
     val onSize: (Int) -> Unit = {},
+    val avatarMode: AvatarMode = AvatarMode.DEFAULT,
+    val onAvatarMode: (AvatarMode) -> Unit = {},
 )
 
 @Composable
@@ -436,6 +444,7 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
             ui.on, ui.onToggle,
         )
         CompanionNameRow(ui.name, ui.onName)
+        AvatarModeRow(ui.avatarMode, ui.hasAtlas, ui.onAvatarMode)
         BubbleSizeRow(ui.sizeDp, ui.onSize)
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!ui.granted) PillButton("Grant", ui.onGrant, filled = true)
@@ -463,6 +472,28 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
                 if (ui.guardOn) null else "Open" to ui.onGuard,
             )
         }
+    }
+}
+
+/** Selectable avatar style: procedural Lattice HexCore (pHi), classic Orb, or custom 8-row sprite sheet. */
+@Composable
+private fun AvatarModeRow(mode: AvatarMode, hasAtlas: Boolean, onSelect: (AvatarMode) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text("Avatar style", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.padding(top = 4.dp))
+        PillSegments(
+            options = AvatarMode.entries,
+            selected = mode,
+            label = { m ->
+                when (m) {
+                    AvatarMode.HEXCORE -> "HexCore"
+                    AvatarMode.ORB -> "Orb"
+                    AvatarMode.SPRITE -> if (hasAtlas) "Sprite" else "Sprite (none)"
+                }
+            },
+            onSelect = onSelect,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -963,10 +994,10 @@ private const val LITERTLM_TILE = "LITERT-LM"
 /** How often Status re-reads the network state. */
 private const val NETWORK_POLL_MS = 3_000L
 
-/** "Ready on GPU" -> "Ready (GPU)"; "Ready on CPU (fallback ...)" -> "Ready (CPU)"; otherwise "Ready". */
+/** "Ready on GPU" -> "Ready (GPU)"; "Ready on GPU + MTP" -> "Ready (GPU + MTP)"; "Ready on CPU (fallback from GPU)" -> "Ready (CPU)"; otherwise "Ready". */
 internal fun litertlmReadyText(gemmaState: String): String {
     if (!gemmaState.startsWith("Ready on ")) return "Ready"
-    val backend = gemmaState.removePrefix("Ready on ").substringBefore(' ').trim()
+    val backend = gemmaState.removePrefix("Ready on ").substringBefore('(').trim()
     return if (backend.isEmpty()) "Ready" else "Ready ($backend)"
 }
 

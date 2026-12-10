@@ -252,7 +252,7 @@ class GemmaEngine(
         loadedSpeculative = lastInitSpeculative
         loadedPath = path
         fallbackReason = result.cpuReason
-        _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note)
+        _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note, loadedSpeculative)
         return result.engine
     }
 
@@ -342,7 +342,7 @@ class GemmaEngine(
         // cancel while waiting here exits before any conversation is touched, so nothing is cancelled twice.
         convLock.withLock {
             val (eng, loadedOn, modelPath) = lock.withLock { Triple(ensureEngine(), engineBackend, loadedPath) }
-            val options = optionsProvider().clamped()
+            val options = optionsProvider().cappedAt(turn.maxTokens).clamped()
             val window = ContextBudget.windowFor(MAX_NUM_TOKENS, options.maxTokens)
             val sysText = systemText(history, binding.bound)
             val key = turn.conversationId?.let {

@@ -23,6 +23,7 @@ class ImeState {
     var customMacroIds by mutableStateOf(emptySet<String>())
     var tone by mutableStateOf(Tone.NEUTRAL)
     var length by mutableStateOf(Length.SAME)
+    var structuredJson by mutableStateOf(false)
     var scope by mutableStateOf(ScopePick.SENTENCE)
     var hasSelection by mutableStateOf(false)
     var langFrom by mutableStateOf("English")
