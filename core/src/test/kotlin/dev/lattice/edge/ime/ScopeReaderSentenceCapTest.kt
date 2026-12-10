@@ -35,6 +35,17 @@ class ScopeReaderSentenceCapTest {
         val before = "x".repeat(1500)
         val sel = "y".repeat(3000)
         val r = ScopeReader.resolve(sel, before, "", 2000, before.length, before.length + sel.length, ed, sentenceOnly = true)
-        assertEquals(ScopeReader.Result.Refused(ScopeReader.SELECTION_TOO_LONG), r)
+        assertEquals(ScopeReader.Result.Refused(ScopeReader.SENTENCE_TOO_LONG), r)
+    }
+
+    // A 3000-char selection inside a 4500-char sentence: "Select up to 4000 characters" misleads, since the user
+    // already did and sentence scope expands anyway. The refusal must name the sentence and the Selection pill.
+    @Test fun sentence_too_long_refusal_points_to_the_selection_pill() {
+        val before = "w".repeat(1500)
+        val sel = "z".repeat(3000)
+        val r = ScopeReader.resolve(sel, before, "", 2000, before.length, before.length + sel.length, ed, sentenceOnly = true)
+        assertEquals(ScopeReader.Result.Refused("Sentence over 4000 characters. Use the Selection pill to rewrite part of it"), r)
+        assertEquals(ScopeReader.Result.Ok(SourceRange(before.length, before.length + sel.length, sel, ed)),
+            ScopeReader.resolve(sel, before, "", 2000, before.length, before.length + sel.length, ed))
     }
 }
