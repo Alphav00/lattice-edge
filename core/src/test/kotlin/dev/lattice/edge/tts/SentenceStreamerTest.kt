@@ -49,6 +49,24 @@ class SentenceStreamerTest {
         assertEquals(listOf("That is all.", "Bye now."), rest)
     }
 
+    @Test fun a_tilde_fence_holds_and_only_its_own_marker_closes_it() {
+        val s = SentenceStreamer(minChars = 1)
+        val head = "Run this first.\n\n~~~\nprint(\"Hi. There. You.\")\n"
+        assertEquals(listOf("Run this first."), emitted(s.update(head)))
+        // A backtick line inside a tilde fence does not close it.
+        val mid = head + "```\nSay. Nothing. Here.\n"
+        assertEquals(Update.None, s.update(mid))
+        val done = mid + "~~~\n\nThat is all. Bye now."
+        val rest = emitted(s.update(done)) + s.finish(done)
+        assertEquals(listOf("That is all.", "Bye now."), rest)
+    }
+
+    @Test fun open_fence_finds_the_unclosed_line() {
+        assertEquals(-1, SentenceStreamer.openFence("a\n```\nx\n```\nb"))
+        assertEquals(2, SentenceStreamer.openFence("a\n~~~~\nx\n~~~\n"))
+        assertEquals(2, SentenceStreamer.openFence("a\n    ```kotlin\nx"))
+    }
+
     @Test fun unbalanced_bold_and_links_are_held_until_closed() {
         val s = SentenceStreamer(minChars = 1)
         assertEquals(Update.None, s.update("One. **Two. Thr"))

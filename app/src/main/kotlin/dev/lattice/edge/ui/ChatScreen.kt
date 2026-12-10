@@ -317,6 +317,7 @@ fun ChatScreen(
         onSend = send,
         playback = playback,
         onSpeak = { text -> graph.speech.toggle(SpeechController.chatId(text), text) },
+        onStopSpeech = { graph.speech.stopAll() },
         queuedConfirmations = queuedConfirmations,
         onAnswerConfirmation = { id, allow -> graph.broker.answer(id, allow) },
         prefillInput = prefillInput,
@@ -434,6 +435,8 @@ fun ChatContent(
     playback: PlaybackState = PlaybackState.Idle,
     /** Speak/Stop on an assistant reply, given its text; null hides the control. */
     onSpeak: ((String) -> Unit)? = null,
+    /** Stop on the streaming reply while it is read aloud (#126); null hides the control. */
+    onStopSpeech: (() -> Unit)? = null,
     /** Emoji reactions on assistant replies; null hides the react key. */
     reactions: ChatReactionsUi? = null,
     /** Latest Router telemetry decision (null before first route). */
@@ -612,6 +615,9 @@ fun ChatContent(
                             reasoning = s.reasoning.takeIf { it.isNotBlank() },
                             toolCalls = s.toolCalls,
                             switchReason = s.switchReason, onCopy = null,
+                            // The reply read aloud while it streams (#126) can be stopped from here.
+                            speaking = playback.busy,
+                            onSpeak = if (playback.busy && onStopSpeech != null) { _ -> onStopSpeech() } else null,
                         )
                     }
                 }

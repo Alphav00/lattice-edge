@@ -7,7 +7,7 @@ package dev.lattice.edge.tts
  * the final text with [finish].
  *
  * What is held back until it is settled: the last sentence (it may still grow), anything from an
- * unclosed ``` fence on (code is never read), and the tail from an unbalanced `**`, backtick or
+ * unclosed ``` or ~~~ fence on (code is never read), and the tail from an unbalanced `**`, backtick or
  * link bracket in the last paragraph. Short sentences (under [minChars]) are joined to the next one,
  * so "Sure." is not an utterance of its own.
  */
@@ -79,8 +79,6 @@ class SentenceStreamer(private val minChars: Int = MIN_CHARS) {
     companion object {
         const val MIN_CHARS = 20
 
-        private val FENCE = Regex("(?m)^[ \\t]*```")
-
         private fun sentencesOf(markdown: String): List<String> =
             SpeechText.plainParagraphs(markdown).flatMap { SpeechText.sentences(it) }
 
@@ -91,8 +89,8 @@ class SentenceStreamer(private val minChars: Int = MIN_CHARS) {
          */
         internal fun settled(text: String): Pair<String, Boolean> {
             val t = text
-            val fences = FENCE.findAll(t).toList()
-            if (fences.size % 2 == 1) return t.substring(0, fences.last().range.first) to true
+            val open = openFence(t)
+            if (open >= 0) return t.substring(0, open) to true
             val paraStart = t.lastIndexOf("\n\n").let { if (it < 0) 0 else it + 2 }
             var cut = t.length
             val para = t.substring(paraStart)
@@ -100,13 +98,44 @@ class SentenceStreamer(private val minChars: Int = MIN_CHARS) {
             if (bold.size % 2 == 1) cut = minOf(cut, paraStart + bold.last().range.first)
             val ticks = para.withIndex().filter { it.value == '`' }
             if (ticks.size % 2 == 1) cut = minOf(cut, paraStart + ticks.last().index)
-            val open = para.lastIndexOf('[')
-            if (open >= 0) {
-                val close = para.indexOf(']', open)
+            val bracket = para.lastIndexOf('[')
+            if (bracket >= 0) {
+                val close = para.indexOf(']', bracket)
                 val linkOpen = close >= 0 && para.startsWith("](", close) && para.indexOf(')', close) < 0
-                if (close < 0 || linkOpen) cut = minOf(cut, paraStart + open)
+                if (close < 0 || linkOpen) cut = minOf(cut, paraStart + bracket)
             }
             return t.substring(0, cut) to false
+        }
+
+        /**
+         * Start of the line that opens a code fence still open at the end of [text], or -1. A fence
+         * opens with three or more backticks or tildes (any indentation) and closes only with a line
+         * of the same marker, at least as long, as the markdown parser does.
+         */
+        internal fun openFence(text: String): Int {
+            var marker = ' '
+            var len = 0
+            var start = -1
+            var pos = 0
+            while (pos <= text.length) {
+                val nl = text.indexOf('\n', pos).let { if (it < 0) text.length else it }
+                val body = text.substring(pos, nl).trimStart(' ', '\t')
+                if (start < 0) {
+                    val ch = body.firstOrNull()
+                    if (ch == '`' || ch == '~') {
+                        val run = body.takeWhile { it == ch }.length
+                        val info = body.substring(run)
+                        if (run >= 3 && !(ch == '`' && info.contains('`'))) {
+                            marker = ch; len = run; start = pos
+                        }
+                    }
+                } else {
+                    val t = body.trimEnd()
+                    if (t.length >= len && t.all { it == marker }) start = -1
+                }
+                pos = nl + 1
+            }
+            return start
         }
     }
 }

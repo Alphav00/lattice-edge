@@ -13,10 +13,7 @@ import dev.lattice.edge.router.NetworkMonitor
 import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -235,10 +232,31 @@ class SpeechController(
      *
      * When another turn is already streaming (a queued send), this turn is read once it is finished
      * instead, as [autoSpeak] does, since the stream shown now belongs to the earlier turn.
+     * After an engine fallback the new reply is read from its start, so its opening may be heard
+     * twice in substance (see [TurnSpeech]).
      */
     fun followTurn(id: String, texts: Flow<String?>): TurnSpeech {
         val follow = prefs.autoSpeak && !turnRunning() && !inCall()
-        return TurnSpeech(id, follow, texts)
+        val startEpoch = epoch
+        return TurnSpeech(
+            scope = scope, id = id, follow = follow, texts = texts,
+            stopped = { epoch != startEpoch },
+            inCall = ::inCall,
+            open = { uid -> openStream(uid) },
+            readAtEnd = { finalId, reply -> autoSpeak(finalId, reply) },
+            context = Dispatchers.Default,
+        )
+    }
+
+    private fun openStream(id: String): SpeechPlayer.SpeechStream {
+        val p = prefs
+        system.setEngine(p.engine)
+        return player.open(
+            SpeechRequest(
+                id = id, markdown = "", preferred = p.provider, options = p.options,
+                privateMode = privateMode, online = runCatching { network.isOnline() }.getOrDefault(false),
+            ),
+        )
     }
 
     /**
@@ -260,96 +278,6 @@ class SpeechController(
         }
         turn.end(reply, finalId(reply))
         return reply
-    }
-
-    /** One followed turn, from [followTurn]. */
-    inner class TurnSpeech internal constructor(
-        private val id: String,
-        private val follow: Boolean,
-        texts: Flow<String?>,
-    ) {
-        private val startEpoch = epoch
-        private val streamer = SentenceStreamer()
-        private var handle: SpeechPlayer.SpeechStream? = null
-        private var lastText = ""
-        private var done = false
-        private val job: Job? = if (!follow) null else scope.launch(Dispatchers.Default) {
-            texts.filterNotNull().distinctUntilChanged().collect { feed(it) }
-        }
-
-        @Synchronized private fun feed(text: String) {
-            if (done) return
-            lastText = text
-            var u = streamer.update(text)
-            if (u is SentenceStreamer.Update.Restart) {
-                // An engine fell back and its reply starts over: what was said no longer applies.
-                // Stop, and read the new reply from its start.
-                handle?.cancel()
-                handle = null
-                u = streamer.update(text)
-            }
-            if (u is SentenceStreamer.Update.Emit) say(u.sentences)
-        }
-
-        /** Pushes [sentences], opening the utterance on the first. Stays quiet for good once stopped. */
-        private fun say(sentences: List<String>) {
-            if (sentences.isEmpty() || done) return
-            if (epoch != startEpoch) { quit(); return }
-            val h = handle ?: run {
-                if (inCall()) { quit(); return }
-                val p = prefs
-                system.setEngine(p.engine)
-                player.open(
-                    SpeechRequest(
-                        id = id, markdown = "", preferred = p.provider, options = p.options,
-                        privateMode = privateMode, online = runCatching { network.isOnline() }.getOrDefault(false),
-                    ),
-                ).also { handle = it }
-            }
-            // Stopped (the Stop button, barge-in, a call) or replaced by another read-aloud: nothing resumes.
-            for (s in sentences) if (!h.push(s)) { quit(); return }
-        }
-
-        private fun quit() {
-            done = true
-            job?.cancel()
-        }
-
-        /**
-         * The turn is over: speaks what is left and lets the utterance end, shown as [finalId] from
-         * now on (the chat row's id, once known). An error row drops anything still queued.
-         */
-        fun end(reply: StoredReply, finalId: String = id) {
-            job?.cancel()
-            if (!follow) { autoSpeak(finalId, reply); return }
-            synchronized(this) {
-                if (done) return
-                if (reply.isError) { handle?.cancel(); quit(); return }
-                // The stored text can be the streamed text trimmed: that is not a new reply.
-                val final = if (lastText.startsWith(reply.text)) lastText else reply.text
-                val u = streamer.update(final)
-                when (u) {
-                    is SentenceStreamer.Update.Restart -> { handle?.cancel(); handle = null }
-                    is SentenceStreamer.Update.Emit -> say(u.sentences)
-                    SentenceStreamer.Update.None -> Unit
-                }
-                say(streamer.finish(final))
-                if (!done) {
-                    handle?.retag(finalId)
-                    handle?.close()
-                }
-                quit()
-            }
-        }
-
-        /** The send failed or was cancelled: nothing more is spoken for this turn. */
-        fun cancel() {
-            job?.cancel()
-            synchronized(this) {
-                handle?.cancel()
-                quit()
-            }
-        }
     }
 
     /** Stops [id] only, leaving other playback alone. */
