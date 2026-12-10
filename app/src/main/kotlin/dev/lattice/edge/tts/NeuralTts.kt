@@ -1,11 +1,13 @@
 package dev.lattice.edge.tts
 
+import com.google.mediapipe.tasks.audio.texttospeech.AudioChunk
 import com.google.mediapipe.tasks.audio.texttospeech.TextToSpeech
 import com.google.mediapipe.tasks.audio.texttospeech.TextToSpeechOptions
+import com.google.mediapipe.tasks.audio.texttospeech.TtsStream
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
 import java.io.File
 
 /**
@@ -14,22 +16,45 @@ import java.io.File
  * and playback rules are in :core's [NeuralSynthesizer]; this only adapts the MediaPipe API.
  */
 class MediaPipeNeuralEngine private constructor(private val tts: TextToSpeech) : NeuralEngine {
+    /** Guards [stream] between a [cancel] on another thread and the stream's close. */
+    private val streamLock = Any()
+    private var stream: TtsStream? = null
+
     /**
      * Streams with the model's default voice and locale. Blocking reads; NeuralSynthesizer collects it
-     * on IO. Each piece carries where its last word ends in [text] (only words found at their stated
-     * place count), so a failure part-way hands just the unheard rest to the system voice.
+     * on IO. Each utterance gets its own [TtsStream] (input finished up front, as synthesizeStream
+     * does), closed when the flow ends, so a [cancel] only ever stops that stream and never carries
+     * over into the next utterance. Each piece carries where its last word ends in [text] (only words
+     * found at their stated place count), so a failure part-way hands just the unheard rest on.
      */
-    override fun synthesize(text: String): Flow<NeuralChunk> =
-        tts.synthesizeStream(text).map { c ->
-            val spokenTo = c.wordTimestamps.mapNotNull { w -> NeuralText.wordEnd(text, w.word, w.startChar) }.maxOrNull()
-            NeuralChunk(c.samples, c.sampleRateHz, spokenTo)
+    override fun synthesize(text: String): Flow<NeuralChunk> = flow {
+        val s = synchronized(streamLock) { tts.openStream(text, null, true).also { stream = it } }
+        try {
+            while (true) {
+                val c: AudioChunk = s.readNext() ?: break
+                val spokenTo = c.wordTimestamps
+                    .mapNotNull { w -> NeuralText.wordEnd(text, w.word, w.startChar, w.endChar) }
+                    .maxOrNull()
+                emit(NeuralChunk(c.samples, c.sampleRateHz, spokenTo))
+            }
+        } finally {
+            synchronized(streamLock) {
+                if (stream === s) stream = null
+                runCatching { s.close() }
+            }
         }
+    }
 
+    /** Cancels the utterance in progress, if any; the engine itself is left as it is. */
     override fun cancel() {
-        tts.cancel()
+        synchronized(streamLock) { runCatching { stream?.cancel() } }
     }
 
     override fun close() {
+        synchronized(streamLock) {
+            runCatching { stream?.close() }
+            stream = null
+        }
         tts.close()
     }
 

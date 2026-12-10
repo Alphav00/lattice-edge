@@ -147,9 +147,15 @@ class StatusOverviewTest {
         assertFalse(ready.busy)
         assertTrue(voiceOverview(voice(chosen = false).copy(neural = NeuralStatus.Loading(load), neuralSpeaks = true)).busy)
 
-        val failed = voiceOverview(voice(chosen = false).copy(neural = NeuralStatus.Failed("load failed: UnsatisfiedLinkError")))
+        val failedNeural = NeuralStatus.Failed("load failed: UnsatisfiedLinkError")
+        val failed = voiceOverview(voice(chosen = false).copy(neural = failedNeural, neuralChosen = true))
         assertEquals("On-device", failed.state)
         assertEquals(SignalKind.CAUTION, failed.signal)
+        // After switching to the system voice, the earlier neural failure is no longer a caution.
+        val system = voiceOverview(voice(chosen = false, onDevice = "Speech Services by Google").copy(neural = failedNeural))
+        assertEquals("On-device", system.state)
+        assertNull(system.signal)
+        assertEquals("Speech Services by Google", system.detail)
 
         assertEquals("No model (import one in Settings)", neuralReadout(NeuralStatus.Missing))
         assertEquals("Failed: speech failed: IllegalStateException", neuralReadout(NeuralStatus.Failed("speech failed: IllegalStateException")))

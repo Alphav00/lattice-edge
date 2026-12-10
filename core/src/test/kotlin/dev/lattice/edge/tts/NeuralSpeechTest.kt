@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -400,6 +401,208 @@ class NeuralSpeechTest {
         assertEquals("", NeuralText.unspokenAfter(t, t.length))
         assertNull(NeuralText.unspokenAfter(t, 0))
         assertNull(NeuralText.unspokenAfter(t, t.length + 1))
+    }
+
+    @Test fun the_rest_starts_right_after_the_last_heard_word() {
+        val t = "A state-of-the-art design."
+        val end = NeuralText.wordEnd(t, "state", 2)!!
+        assertEquals(7, end)
+        assertEquals("of-the-art design.", NeuralText.unspokenAfter(t, end))
+        assertEquals("design.", NeuralText.unspokenAfter(t, NeuralText.wordEnd(t, "art", 15)!!))
+    }
+
+    @Test fun text_with_no_spaces_keeps_its_unheard_rest() {
+        val t = "你好世界。今天很好。"
+        assertEquals("世界。今天很好。", NeuralText.unspokenAfter(t, NeuralText.wordEnd(t, "你好", 0)!!))
+        assertEquals("今天很好。", NeuralText.unspokenAfter(t, NeuralText.wordEnd(t, "世界", 2)!!))
+        assertEquals("only punctuation is left", "", NeuralText.unspokenAfter(t, NeuralText.wordEnd(t, "很好", 7)!!))
+    }
+
+    @Test fun untrusted_offsets_and_surrogate_pairs_are_never_cut() {
+        val t = "Hi \uD83D\uDC4B there, friend."
+        // UTF-16 offsets: the wave is two chars, so "there" starts at 6.
+        assertEquals("friend.", NeuralText.unspokenAfter(t, NeuralText.wordEnd(t, "there", 6)!!))
+        assertNull("an engine counting code points puts the word off its place", NeuralText.wordEnd(t, "there", 5))
+        assertNull("a cut inside the emoji is not trusted", NeuralText.unspokenAfter(t, 4))
+        assertEquals("the emoji is kept", "\uD83D\uDC4B there, friend.", NeuralText.unspokenAfter(t, 2))
+        assertNull("end offset out of range", NeuralText.wordEnd(t, "Hi", 0, endChar = t.length + 1))
+        assertNull("end offset before the start", NeuralText.wordEnd(t, "there", 6, endChar = 3))
+        assertEquals(11, NeuralText.wordEnd(t, "there", 6, endChar = 11))
+        assertNull(NeuralText.wordEnd(t, "x", -1))
+    }
+
+    @Test fun untrusted_word_timings_hand_on_the_whole_chunk_never_success() = runTest {
+        model(NeuralTtsModel.PHONON)
+        val text = "你好世界。"
+        val opener = Opener(chunks = {
+            flow {
+                // A word the engine places where it is not (spokenTo null): nothing can be placed.
+                emit(NeuralChunk(floatArrayOf(0f), 24_000, spokenTo = NeuralText.wordEnd(text, "世界", 0)))
+                delay(10)
+                throw IllegalStateException("native")
+            }
+        })
+        val sink = FakeSink()
+        val s = synth(opener, sink)
+        try {
+            s.speak(text, SpeechOptions())
+            fail("expected a failure: the unheard text must go on")
+        } catch (e: NeuralSpeechException) {
+            assertNull("the whole chunk is spoken again", e.remaining)
+        }
+        assertEquals(1, sink.stops)
+    }
+
+    // Audio output failures (not the engine's)
+
+    /** A sink whose play throws [error] from the [failAt]th piece on (0-based); finish and stop are counted. */
+    private class FailingSink(val failAt: Int, val error: () -> Throwable) : PcmSink {
+        var plays = 0
+        var finishes = 0
+        var stops = 0
+        override suspend fun play(audio: PcmAudio, last: Boolean) {
+            if (plays++ >= failAt) throw error()
+        }
+        override suspend fun finish() { finishes++ }
+        override fun stop() { stops++ }
+    }
+
+    @Test fun an_audio_output_failure_keeps_the_engine_and_the_voice() = runTest {
+        model(NeuralTtsModel.KOKORO_GPU)
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener()
+        val sink = FailingSink(0) { IllegalStateException("Audio output unavailable") }
+        val s = synth(opener, sink)
+        try {
+            s.speak("Hello.", SpeechOptions())
+            fail("expected a failure")
+        } catch (e: NeuralSpeechException) {
+            assertNull("nothing was heard: the whole chunk goes on", e.remaining)
+            assertEquals("Audio output unavailable", e.cause?.message)
+        }
+        assertEquals("no other engine is loaded", 1, opener.attempts.size)
+        assertFalse(opener.engines.single().closed)
+        assertTrue(s.available())
+        assertEquals(NeuralDelegate.GPU, (s.status.value as NeuralStatus.Ready).load.delegate)
+    }
+
+    @Test fun a_bad_sample_rate_is_not_counted_against_the_engine() = runTest {
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener(chunks = { flow { emit(NeuralChunk(floatArrayOf(0f), 0)) } })
+        val s = synth(opener)
+        repeat(2) {
+            try {
+                s.speak("Hello.", SpeechOptions())
+                fail("expected a failure")
+            } catch (e: NeuralSpeechException) {
+                assertNull(e.remaining)
+            }
+        }
+        assertEquals(1, opener.attempts.size)
+        assertTrue(s.available())
+        assertTrue(s.status.value is NeuralStatus.Ready)
+    }
+
+    @Test fun player_falls_back_for_the_chunk_on_an_audio_failure_and_keeps_the_neural_voice() = runTest {
+        model(NeuralTtsModel.KOKORO_GPU)
+        model(NeuralTtsModel.PHONON)
+        val text = "Hello there, friend."
+        val opener = Opener(chunks = {
+            flow {
+                emit(NeuralChunk(floatArrayOf(0f), 24_000, spokenTo = NeuralText.wordEnd(text, "Hello", 0)))
+                emit(NeuralChunk(floatArrayOf(0f), 24_000, spokenTo = NeuralText.wordEnd(text, "there", 6)))
+            }
+        })
+        val sink = FailingSink(1) { IllegalStateException("Audio write failed (-6)") }
+        val system = SystemVoice()
+        val neural = synth(opener, sink)
+        val player = SpeechPlayer(this, mapOf(TtsProvider.SYSTEM to system, TtsProvider.NEURAL to neural))
+        player.speak(SpeechRequest("a", text, preferred = TtsProvider.NEURAL)).join()
+        assertEquals("only the piece not written is handed on", listOf("there, friend."), system.spoken)
+        assertEquals(1, sink.finishes)
+        assertEquals(1, opener.attempts.size)
+        assertTrue(neural.available())
+        assertEquals(setOf(TtsProvider.SYSTEM, TtsProvider.NEURAL), player.available)
+    }
+
+    // Per-text failures
+
+    @Test fun a_text_the_working_engine_rejects_falls_back_for_that_chunk_only() = runTest {
+        model(NeuralTtsModel.KOKORO_GPU)
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener(chunks = { e ->
+            flow {
+                if (e.texts.last() == "Bad.") throw IllegalArgumentException("unsupported text")
+                emit(NeuralChunk(floatArrayOf(0.5f), 24_000))
+            }
+        })
+        val s = synth(opener)
+        s.speak("Good.", SpeechOptions())
+        try {
+            s.speak("Bad.", SpeechOptions())
+            fail("expected a failure")
+        } catch (e: NeuralSpeechException) {
+            assertNull(e.remaining)
+            assertTrue(e.cause is IllegalArgumentException)
+        }
+        assertEquals("no other model is loaded", 1, opener.attempts.size)
+        assertFalse(opener.engines.single().closed)
+        assertTrue(s.available())
+        assertTrue(s.status.value is NeuralStatus.Ready)
+        s.speak("Good again.", SpeechOptions())
+        assertEquals(listOf("Good.", "Bad.", "Good again."), opener.engines.single().texts)
+    }
+
+    // Cancelling without stop()
+
+    @Test fun a_cancel_without_stop_cancels_a_blocked_native_read_promptly() = runBlocking {
+        model(NeuralTtsModel.PHONON)
+        val reading = CountDownLatch(1)
+        val opener = Opener(chunks = { e ->
+            flow {
+                emit(NeuralChunk(floatArrayOf(0f), 24_000))
+                reading.countDown()
+                // A native read: it ignores coroutine cancellation and returns only on the engine's cancel.
+                val unblock = CountDownLatch(1)
+                e.cancelled.invokeOnCompletion { unblock.countDown() }
+                unblock.await(10, TimeUnit.SECONDS)
+            }
+        })
+        val sink = FakeSink()
+        val s = NeuralSynthesizer(sink = sink, ttsDir = { dir }, open = opener::open, io = Dispatchers.IO)
+        val job = launch(Dispatchers.Default) { s.speak("Long reply.", SpeechOptions()) }
+        assertTrue(reading.await(5, TimeUnit.SECONDS))
+        val started = System.nanoTime()
+        job.cancel()
+        val ended = withTimeoutOrNull(1_500) { job.join(); true }
+        assertEquals("the job ends once the engine is cancelled", true, ended)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 1_500)
+        assertTrue(opener.engines.single().cancels >= 1)
+        assertTrue("a cancel is not a failure", s.available())
+        assertFalse(opener.engines.single().closed)
+    }
+
+    // Refresh after a re-import
+
+    @Test fun refresh_after_a_reimport_drops_the_loaded_engine() = runTest {
+        val f = model(NeuralTtsModel.PHONON)
+        val opener = Opener()
+        val s = synth(opener)
+        s.prepare()
+        assertTrue(s.status.value is NeuralStatus.Ready)
+        s.refresh()
+        assertTrue("same files: the engine stays", s.status.value is NeuralStatus.Ready)
+        assertFalse(opener.engines.single().closed)
+        assertTrue(f.setLastModified(f.lastModified() + 10_000))
+        s.refresh()
+        assertTrue(opener.engines.single().closed)
+        assertEquals(NeuralStatus.NotLoaded(NeuralTtsModel.PHONON), s.status.value)
+        s.prepare()
+        assertEquals("the new file loads on next use", 2, opener.engines.size)
+        assertTrue(f.delete())
+        s.refresh()
+        assertTrue(opener.engines[1].closed)
+        assertEquals(NeuralStatus.Missing, s.status.value)
     }
 
     // With SpeechPlayer

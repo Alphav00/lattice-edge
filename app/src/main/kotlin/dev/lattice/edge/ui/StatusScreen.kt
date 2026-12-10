@@ -271,6 +271,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 },
                 neural = neuralStatus,
                 neuralSpeaks = spokenBy == TtsProvider.NEURAL,
+                neuralChosen = s.ttsProvider == TtsProvider.NEURAL,
                 onConfigure = onOpenSettings,
             )
         },
@@ -339,6 +340,8 @@ data class VoiceBackendUi(
     val neural: NeuralStatus? = null,
     /** True when routing picks the neural voice for the next reply (#125 D3). */
     val neuralSpeaks: Boolean = false,
+    /** True when the user's chosen voice is the neural one (it may still fall back to the system voice). */
+    val neuralChosen: Boolean = false,
 )
 
 @Composable
@@ -840,8 +843,9 @@ internal fun voiceOverview(voice: VoiceBackendUi?): OverviewTile {
         return tile(TtsProvider.NEURAL.label, n?.let(::neuralReadout) ?: "Not loaded", SignalRoute.LOCAL, busy = n is NeuralStatus.Loading)
     }
     if (!voice.chosen) {
-        // A failed neural voice is shown with the caution mark: the system voice speaks instead.
-        val failed = voice.neural as? NeuralStatus.Failed
+        // A failed neural voice is shown with the caution mark, but only while it is the chosen voice:
+        // the system voice then speaks in its place. With the system voice chosen it is not a fault.
+        val failed = (voice.neural as? NeuralStatus.Failed)?.takeIf { voice.neuralChosen }
         return tile(
             "On-device", failed?.let { "Neural voice failed, system voice speaks" } ?: (voice.onDeviceEngine ?: "Engine not started"),
             SignalRoute.LOCAL, if (failed != null) SignalKind.CAUTION else null,
