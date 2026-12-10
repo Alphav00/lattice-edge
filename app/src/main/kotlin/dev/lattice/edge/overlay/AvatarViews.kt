@@ -480,6 +480,8 @@ data class PanelState(
     val answerMacro: Macro? = null,
     /** Pinned chip (#116): stays selected after each answer until unpinned. Memory only. */
     val pinnedMacro: Macro? = null,
+    /** A question is kept in memory for Retry (#116); false hides the Retry pill. */
+    val canRetry: Boolean = false,
 )
 
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
@@ -624,8 +626,11 @@ fun AvatarPanel(
                         )
                     }
                     PillButton("Copy", onCopy)
-                    PillButton("Retry", onRetry, modifier = Modifier.semantics { contentDescription = "Ask the same question again" })
-                    state.answerMacro?.let { m ->
+                    if (state.canRetry) {
+                        PillButton("Retry", onRetry, modifier = Modifier.semantics { contentDescription = "Ask the same question again" })
+                    }
+                    // No Pin on an error row: there is no answer to judge.
+                    state.answerMacro?.takeIf { !state.answerIsError }?.let { m ->
                         val pinned = state.pinnedMacro == m
                         val label = OverlayMacros.label(m)
                         PillButton(

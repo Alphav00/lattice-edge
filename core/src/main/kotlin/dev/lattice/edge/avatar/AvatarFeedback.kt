@@ -16,6 +16,23 @@ enum class RouteTag {
     }
 }
 
+/**
+ * Picks the engine of one ask from the shared streaming state (#116). When the ask was queued behind
+ * another reply, the engines seen before that reply ends (state goes idle) belong to the other reply
+ * and are skipped. If the idle moment is never seen, [engine] stays null (no route) rather than wrong.
+ */
+class AskEngineWatch(queued: Boolean) {
+    private var ownTurn = !queued
+    var engine: EngineId? = null
+        private set
+
+    /** One value of the streaming state: [running] false when idle, [engine] the engine streaming now. */
+    fun observe(running: Boolean, engine: EngineId?) {
+        if (!running) { ownTurn = true; return }
+        if (ownTurn && engine != null) this.engine = engine
+    }
+}
+
 /** How long an answer was on screen before the user acted. Separates an accidental flick from a deliberate close. */
 enum class DwellBucket {
     UNDER_2S, FROM_2S_TO_10S, OVER_10S;
@@ -68,6 +85,8 @@ class FeedbackRewards(private val table: Map<FeedbackKind, Double> = DEFAULT) {
  *  - Kept and Pinned may both fire, once each.
  *  - A close after Kept or Pinned emits nothing, so copy-then-close is not negative.
  *  - Retried supersedes Dismissed; after Retried a close emits nothing.
+ *  - Once the answer is closed (by the user or the system) it cannot be Retried: a dismissed answer is judged once.
+ *  - A close the system made (rotation, screen guard, resize, Open app) emits nothing; see [closed].
  *  - An error answer emits nothing.
  * Calls for a stale answer (not the one begun last) are ignored. Emitted events go to [recent], a
  * bounded in-memory list, and to [sink] (for example a debug log line built with [describe]).
@@ -82,6 +101,7 @@ class FeedbackLedger(private val sink: (FeedbackEvent) -> Unit = {}) {
     private var pinned = false
     private var retried = false
     private var dismissed = false
+    private var closed = false
     private val events = ArrayDeque<FeedbackEvent>()
 
     /** Events so far, oldest first, at most [MAX_EVENTS]. */
@@ -94,7 +114,7 @@ class FeedbackLedger(private val sink: (FeedbackEvent) -> Unit = {}) {
         this.failed = failed
         this.route = route
         this.macro = macro
-        kept = false; pinned = false; retried = false; dismissed = false
+        kept = false; pinned = false; retried = false; dismissed = false; closed = false
     }
 
     fun kept(answerSeq: Long, nowMs: Long): FeedbackEvent? {
@@ -110,7 +130,7 @@ class FeedbackLedger(private val sink: (FeedbackEvent) -> Unit = {}) {
     }
 
     fun retried(answerSeq: Long, nowMs: Long): FeedbackEvent? {
-        if (!live(answerSeq) || retried) return null
+        if (!live(answerSeq) || retried || dismissed || closed) return null
         retried = true
         return emit(FeedbackKind.RETRIED, nowMs)
     }
@@ -120,6 +140,18 @@ class FeedbackLedger(private val sink: (FeedbackEvent) -> Unit = {}) {
         if (!live(answerSeq) || kept || pinned || retried || dismissed) return null
         dismissed = true
         return emit(FeedbackKind.DISMISSED, nowMs)
+    }
+
+    /**
+     * The panel closed. A [userInitiated] close is a [dismissed]; a system close (rotation, screen guard,
+     * bubble resize, Open app) emits nothing, so it adds no noise. Either way the answer is closed and
+     * can no longer be Retried.
+     */
+    fun closed(answerSeq: Long, nowMs: Long, userInitiated: Boolean): FeedbackEvent? {
+        if (!live(answerSeq)) return null
+        val e = if (userInitiated) dismissed(answerSeq, nowMs) else null
+        closed = true
+        return e
     }
 
     private fun live(answerSeq: Long) = answerSeq == seq && !failed
