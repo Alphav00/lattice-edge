@@ -69,6 +69,7 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.tts.TtsRouting
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
@@ -315,7 +316,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             failed = failed,
             online = online,
             litertlmFile = litertlmFile,
-            ttsProvider = s?.ttsProvider ?: TtsProvider.SYSTEM,
+            // The voice that will speak (#125 D3): never Chatterbox; neural only once it is registered.
+            ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, graph.speech.available) } ?: TtsProvider.SYSTEM,
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
@@ -418,6 +420,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                     "Voice",
                     when (ui.ttsProvider) {
                         TtsProvider.CHATTERBOX -> "Chatterbox"
+                        TtsProvider.NEURAL -> "On-device · neural"
                         TtsProvider.SYSTEM -> ui.ttsEngine?.let { "On-device · $it" } ?: "On-device"
                     },
                     route = if (ui.ttsProvider.remote) SignalRoute.REMOTE else SignalRoute.LOCAL,

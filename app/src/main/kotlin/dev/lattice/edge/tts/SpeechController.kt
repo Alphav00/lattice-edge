@@ -24,9 +24,9 @@ import kotlinx.coroutines.flow.onEach
  * back when an utterance ends, fails or is stopped; losing it stops speech) and the saved voice
  * settings. Nothing is spoken during a call.
  *
- * With a [chatterbox] client (#114) the Chatterbox voice is registered too. The provider setting
- * applies everywhere, the overlay included (D4); routing still falls back to the on-device voice in
- * private mode, offline, after a Chatterbox error, or after ~8 s with no audio.
+ * With a [chatterbox] client (#114) the Chatterbox voice is registered too, but since #125 D3
+ * routing never picks it for speech (TtsRouting.select). The provider setting applies everywhere,
+ * the overlay included (D4); a voice that is not available or fails falls back to the system voice.
  */
 class SpeechController(
     ctx: Context,

@@ -235,53 +235,70 @@ class SpeechPlayerTest {
         assertEquals(1, hooks.released)
     }
 
-    @Test fun remote_provider_is_used_when_allowed() = runTest {
+    @Test fun neural_provider_is_used_when_registered() = runTest {
         val sys = FakeSynth("sys")
-        val remote = FakeSynth("cb")
-        val p = player(TtsProvider.SYSTEM to sys, TtsProvider.CHATTERBOX to remote)
-        p.speak(SpeechRequest("m", "Hi.", preferred = TtsProvider.CHATTERBOX))
+        val neural = FakeSynth("neural")
+        val p = player(TtsProvider.SYSTEM to sys, TtsProvider.NEURAL to neural)
+        p.speak(SpeechRequest("m", "Hi.", preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
-        assertEquals(listOf("Hi."), remote.spoken)
+        assertEquals(listOf("Hi."), neural.spoken)
         assertEquals(emptyList<String>(), sys.spoken)
     }
 
-    @Test fun private_mode_routes_to_the_system_voice() = runTest {
+    @Test fun private_mode_keeps_the_on_device_neural_voice() = runTest {
         val sys = FakeSynth("sys")
-        val remote = FakeSynth("cb")
-        val p = player(TtsProvider.SYSTEM to sys, TtsProvider.CHATTERBOX to remote)
-        p.speak(SpeechRequest("m", "Secret.", preferred = TtsProvider.CHATTERBOX, privateMode = true))
+        val neural = FakeSynth("neural")
+        val p = player(TtsProvider.SYSTEM to sys, TtsProvider.NEURAL to neural)
+        p.speak(SpeechRequest("m", "Secret.", preferred = TtsProvider.NEURAL, privateMode = true, online = false))
         advanceUntilIdle()
-        assertEquals(listOf("Secret."), sys.spoken)
-        assertEquals(0, remote.prepared)
+        assertEquals(listOf("Secret."), neural.spoken)
+        assertEquals(emptyList<String>(), sys.spoken)
     }
 
-    @Test fun unregistered_remote_falls_back_to_system() = runTest {
+    @Test fun chatterbox_is_never_used_even_when_registered() = runTest {
+        // #125 D3: a Chatterbox choice speaks with the neural voice, or the system voice without one.
+        val sys = FakeSynth("sys")
+        val neural = FakeSynth("neural")
+        val remote = FakeSynth("cb")
+        val withNeural = player(TtsProvider.SYSTEM to sys, TtsProvider.NEURAL to neural, TtsProvider.CHATTERBOX to remote)
+        withNeural.speak(SpeechRequest("m", "Hi.", preferred = TtsProvider.CHATTERBOX))
+        advanceUntilIdle()
+        assertEquals(listOf("Hi."), neural.spoken)
+        val noNeural = player(TtsProvider.SYSTEM to sys, TtsProvider.CHATTERBOX to remote)
+        noNeural.speak(SpeechRequest("n", "Hello.", preferred = TtsProvider.CHATTERBOX))
+        advanceUntilIdle()
+        assertEquals(listOf("Hello."), sys.spoken)
+        assertEquals(0, remote.prepared)
+        assertEquals(emptyList<String>(), remote.spoken)
+    }
+
+    @Test fun unregistered_neural_falls_back_to_system() = runTest {
         val sys = FakeSynth("sys")
         val p = player(TtsProvider.SYSTEM to sys)
-        p.speak(SpeechRequest("m", "Hi.", preferred = TtsProvider.CHATTERBOX))
+        p.speak(SpeechRequest("m", "Hi.", preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
         assertEquals(listOf("Hi."), sys.spoken)
         assertEquals(PlaybackState.Idle, p.state.value)
     }
 
-    @Test fun remote_failure_mid_reply_hands_the_rest_to_system() = runTest {
+    @Test fun neural_failure_mid_reply_hands_the_rest_to_system() = runTest {
         val sys = FakeSynth("sys")
-        val remote = FakeSynth("cb", failOn = setOf("Second sentence here."))
+        val neural = FakeSynth("neural", failOn = setOf("Second sentence here."))
         // Two chunks: the first sentence nearly fills MAX_CHUNK.
-        val p = player(TtsProvider.SYSTEM to sys, TtsProvider.CHATTERBOX to remote)
+        val p = player(TtsProvider.SYSTEM to sys, TtsProvider.NEURAL to neural)
         val text = "A".repeat(SpeechText.MAX_CHUNK - 10) + ". " + "Second sentence here."
-        p.speak(SpeechRequest("m", text, preferred = TtsProvider.CHATTERBOX))
+        p.speak(SpeechRequest("m", text, preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
-        assertEquals(1, remote.spoken.size)
+        assertEquals(1, neural.spoken.size)
         assertEquals(listOf("Second sentence here."), sys.spoken)
         assertEquals(PlaybackState.Idle, p.state.value)
     }
 
-    @Test fun remote_that_cannot_prepare_falls_back() = runTest {
+    @Test fun neural_that_cannot_prepare_falls_back() = runTest {
         val sys = FakeSynth("sys")
-        val remote = FakeSynth("cb", failPrepare = true)
-        val p = player(TtsProvider.SYSTEM to sys, TtsProvider.CHATTERBOX to remote)
-        p.speak(SpeechRequest("m", "Hi.", preferred = TtsProvider.CHATTERBOX))
+        val neural = FakeSynth("neural", failPrepare = true)
+        val p = player(TtsProvider.SYSTEM to sys, TtsProvider.NEURAL to neural)
+        p.speak(SpeechRequest("m", "Hi.", preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
         assertEquals(listOf("Hi."), sys.spoken)
         assertEquals(PlaybackState.Idle, p.state.value)

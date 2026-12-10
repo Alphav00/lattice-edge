@@ -2,17 +2,40 @@ package dev.lattice.edge.tts
 
 /**
  * Text-to-speech (#112): the provider-agnostic layer shared by Chat and the overlay. The Android
- * engine lives in :app (AndroidTts); a remote provider such as Chatterbox (#114) plugs in as one
- * more [SpeechSynthesizer] under its [TtsProvider].
+ * engine lives in :app (AndroidTts); every other voice plugs in as one more [SpeechSynthesizer]
+ * under its [TtsProvider].
+ *
+ * #125 D3: the fallback order is the on-device neural voice, then the system voice. Chatterbox is no
+ * longer used for speech in Chat or the overlay; see [CHATTERBOX] and [TtsRouting].
  */
 enum class TtsProvider(val label: String, val remote: Boolean) {
     /** Android TextToSpeech on the phone. Always available; the fallback for every other provider. */
     SYSTEM("On-device", remote = false),
-    /** Self-hosted Chatterbox server (#114), registered by the app's SpeechController when its client is built. */
+    /**
+     * On-device neural voice (#125), running in the app's own process. The app registers it once its
+     * synthesizer is built; while it is not registered, routing falls back to [SYSTEM].
+     */
+    NEURAL("Neural", remote = false),
+    /**
+     * Self-hosted Chatterbox server (#114). Retired for speech by #125 D3: [TtsRouting.select] never
+     * returns it and it is not one of [choices]. The entry stays so values saved before D3 still
+     * decode by name (see [fromStored]) and the Chatterbox client's outcome reports keep their tag.
+     */
     CHATTERBOX("Chatterbox", remote = true);
 
     companion object {
-        fun fromStored(v: String?): TtsProvider = entries.firstOrNull { it.name == v } ?: SYSTEM
+        /** The providers offered as a choice in Settings, in display order (#125 D3: not Chatterbox). */
+        val choices: List<TtsProvider> = listOf(SYSTEM, NEURAL)
+
+        /**
+         * Decodes a saved provider name. An unknown or missing name is [SYSTEM]. A saved "CHATTERBOX"
+         * (from before #125 D3) decodes as [NEURAL], so it speaks with the neural voice when that is
+         * registered and with the system voice when it is not.
+         */
+        fun fromStored(v: String?): TtsProvider = when (v) {
+            CHATTERBOX.name -> NEURAL
+            else -> entries.firstOrNull { it.name == v } ?: SYSTEM
+        }
     }
 }
 
@@ -109,17 +132,22 @@ data class TtsEngineChoice(val engine: String, val fellBack: Boolean) {
     }
 }
 
-/** Which provider speaks a reply. Pure, so the privacy rules are tested on the JVM. */
+/** Which provider speaks a reply. Pure, so the routing and privacy rules are tested on the JVM. */
 object TtsRouting {
     /**
-     * The provider to use. A remote provider is used only when it was chosen, it has a synthesizer,
-     * the phone is online and private mode is off (D3: private text never leaves the phone, but the
-     * on-device voice is still allowed). Everything else falls back to [TtsProvider.SYSTEM].
+     * The provider to use (#125 D3: neural, then system). [TtsProvider.SYSTEM] stays SYSTEM. Any
+     * other choice is used only when it has a synthesizer in [available], else SYSTEM. A choice of
+     * [TtsProvider.CHATTERBOX] is read as [TtsProvider.NEURAL], so Chatterbox is never returned.
+     * A remote provider would also need the phone online and private mode off (private text never
+     * leaves the phone); no provider that routing can return is remote now.
      */
-    fun select(preferred: TtsProvider, privateMode: Boolean, online: Boolean, available: Set<TtsProvider>): TtsProvider = when {
-        preferred == TtsProvider.SYSTEM -> TtsProvider.SYSTEM
-        preferred !in available -> TtsProvider.SYSTEM
-        preferred.remote && (privateMode || !online) -> TtsProvider.SYSTEM
-        else -> preferred
+    fun select(preferred: TtsProvider, privateMode: Boolean, online: Boolean, available: Set<TtsProvider>): TtsProvider {
+        val wanted = if (preferred == TtsProvider.CHATTERBOX) TtsProvider.NEURAL else preferred
+        return when {
+            wanted == TtsProvider.SYSTEM -> TtsProvider.SYSTEM
+            wanted !in available -> TtsProvider.SYSTEM
+            wanted.remote && (privateMode || !online) -> TtsProvider.SYSTEM
+            else -> wanted
+        }
     }
 }

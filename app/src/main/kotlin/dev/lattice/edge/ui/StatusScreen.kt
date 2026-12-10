@@ -82,6 +82,7 @@ import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.tts.ChatterboxStatus
 import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.tts.TtsRouting
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.Led
@@ -188,9 +189,12 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     // binds it only while the on-device voice is the chosen provider, so opening Status does not
     // start a TTS service otherwise; until something binds it the readout says "Not started".
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
-    val systemVoiceChosen = settings?.ttsProvider == TtsProvider.SYSTEM
+    // The voice that will speak (#125 D3): the system voice also when the neural one is not available.
+    val spokenBy = settings?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, graph.speech.available) }
+    val systemVoiceChosen = spokenBy == TtsProvider.SYSTEM
     LaunchedEffect(refresh, systemVoiceChosen) { if (systemVoiceChosen) graph.speech.system.engines() }
-    val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
+    // Routing never returns Chatterbox since #125 D3, so Status no longer probes it or shows its panel.
+    val chatterboxChosen = spokenBy == TtsProvider.CHATTERBOX
     // The network and saved secrets the last probe ran with; a change makes the cached result stale.
     val probedWith = remember { arrayOfNulls<Any>(2) }
     LaunchedEffect(refresh, chatterboxChosen, settings?.privateMode, settings?.chatterboxBaseUrl, settings?.chatterboxHealthPath, online, savedSecrets) {
@@ -328,6 +332,17 @@ data class VoiceBackendUi(
 @Composable
 private fun VoiceBackendPanel(ui: VoiceBackendUi) {
     val cs = MaterialTheme.colorScheme
+    if (!ui.chosen) {
+        // #125 D3: Chatterbox is not a speech voice, so only the on-device voice is shown.
+        Panel {
+            Text("On-device voice", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+            Spacer(Modifier.height(10.dp))
+            Readout("On-device engine", ui.onDeviceEngine ?: "Not started")
+            Spacer(Modifier.height(10.dp))
+            PillButton("Configure in Settings", ui.onConfigure)
+        }
+        return
+    }
     val halo = when {
         !ui.chosen -> null
         ui.health == null -> Halo.AMBER
