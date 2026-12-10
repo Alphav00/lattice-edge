@@ -151,7 +151,14 @@ internal class OwuiServerTools(
             }) as? JsonObject
             res?.get("id")?.jsonPrimitive?.contentOrNull ?: error("OWUI did not return a chat id")
         } else {
-            post("/api/v1/chats/${link.chatId}", buildJsonObject { putJsonObject("chat") { put("history", history) } })
+            try {
+                post("/api/v1/chats/${link.chatId}", buildJsonObject { putJsonObject("chat") { put("history", history) } })
+            } catch (e: HttpError) {
+                // Open WebUI answers 401 (ACCESS_PROHIBITED) or 404 for a chat it no longer has. This turn
+                // still fails, but the dead link goes so the next turn starts a new chat.
+                if (!e.accessRejected && (e.code == 401 || e.code == 404)) store.delete(sessionId)
+                throw e
+            }
             link.chatId
         }
         store.put(sessionId, OwuiChatLink(chatId, link?.lastAssistantId))
