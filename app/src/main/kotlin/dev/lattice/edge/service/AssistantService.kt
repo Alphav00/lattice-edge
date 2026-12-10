@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.RemoteInput
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.lattice.edge.avatar.AvatarSignal
 import dev.lattice.edge.avatar.AvatarMode

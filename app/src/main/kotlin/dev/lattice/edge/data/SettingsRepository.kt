@@ -129,11 +129,8 @@ data class AppSettings(
     val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
     /** Read each finished reply aloud (#112). Off by default everywhere (D1). */
     val ttsAutoSpeak: Boolean = false,
-    /**
-     * Voice provider. Nothing saved is the neural voice (#125 D2/D3), which routing replaces with
-     * SYSTEM while no neural model is present or it failed; a saved SYSTEM stays SYSTEM.
-     */
-    val ttsProvider: TtsProvider = TtsProvider.DEFAULT,
+    /** Voice provider; remote ones fall back to SYSTEM in private mode or offline (D3). */
+    val ttsProvider: TtsProvider = TtsProvider.SYSTEM,
     /** Speech rate, TtsPrefs.MIN_RATE..MAX_RATE; 1 = normal. */
     val ttsRate: Float = 1f,
     /** Engine voice name; "" = the engine's default voice. */
@@ -327,15 +324,21 @@ class SettingsRepository(private val ctx: Context) {
         raw?.let { runCatching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
 
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
-    suspend fun setAvatarMode(v: AvatarMode) = ctx.settingsStore.edit { it[K.avatarMode] = v.name }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
         it[K.avatarY] = if (y.isNaN()) 0.38f else y.coerceIn(0f, 1f)
     }
-    /** Stores the normalized name; anything that cleans down to the default (blank, too) clears the key. */
+    suspend fun setAvatarMode(v: AvatarMode) = ctx.settingsStore.edit { it[K.avatarMode] = v.name }
+    /** Stores the normalized name; blank or mode default clears the key so the active mode default applies. */
     suspend fun setCompanionName(v: String) = ctx.settingsStore.edit {
-        val name = CompanionName.normalize(v)
-        if (name == CompanionName.DEFAULT) it.remove(K.companionName) else it[K.companionName] = name
+        val isHexCore = AvatarMode.fromStored(it[K.avatarMode]) == AvatarMode.HEXCORE
+        val defaultName = CompanionName.defaultFor(isHexCore)
+        if (v.isBlank()) {
+            it.remove(K.companionName)
+        } else {
+            val name = CompanionName.normalize(v)
+            if (name == defaultName) it.remove(K.companionName) else it[K.companionName] = name
+        }
     }
     suspend fun setAvatarSizeDp(v: Int) = ctx.settingsStore.edit { it[K.avatarSize] = EdgeDock.bubbleDp(v) }
     suspend fun setTtsAutoSpeak(v: Boolean) = ctx.settingsStore.edit { it[K.ttsAutoSpeak] = v }
