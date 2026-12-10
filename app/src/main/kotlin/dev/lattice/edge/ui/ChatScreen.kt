@@ -74,11 +74,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
+import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.ui.components.Led
-import dev.lattice.edge.ui.theme.SignalKind
+import dev.lattice.edge.ui.components.SignalKind
+import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.AeroPanelShape
@@ -383,7 +385,7 @@ fun ChatScreen(
                 } else {
                     graph.scratchPad.pin(messageId, text)
                 }
-                if (id != null) reactionNote = "Saved to the inbox."
+                reactionNote = if (id != null) "Sent to Inbox." else "Already in Inbox."
             }
         },
     )
@@ -437,18 +439,18 @@ fun ChatContent(
     onSpeak: ((String) -> Unit)? = null,
     /** Emoji reactions on assistant replies; null hides the react key. */
     reactions: ChatReactionsUi? = null,
-    /** Live router decision for the telemetry strip; null before the first decision. */
+    /** Latest Router telemetry decision (null before first route). */
     decision: RouteDecision? = null,
-    /** Whether the floating companion overlay is on. */
+    /** Whether the floating Val/HexCore overlay is currently enabled. */
     overlayActive: Boolean = false,
-    /** Companion name shown on the overlay toggle. */
-    companionName: String = "",
-    /** Toggles the floating companion overlay. */
+    /** Display name of the floating companion (e.g. pHi or Val). */
+    companionName: String = CompanionName.HEXCORE_DEFAULT,
+    /** Toggles the Val/HexCore overlay via AssistantService + SettingsRepository. */
     onToggleOverlay: (() -> Unit)? = null,
-    /** One-tap retry of the newest failed reply; null hides the retry key. */
+    /** One-tap local retry for failed OWUI / empty replies, routed through RetryGate. */
     onRetry: ((Long) -> Unit)? = null,
-    /** Sends a row to the inbox (scratch pad); null hides it. */
-    onSendToInbox: ((Long, String, Boolean) -> Unit)? = null,
+    /** Sends a message to the persistent ScratchPad Inbox. */
+    onSendToInbox: ((messageId: Long, text: String, isUser: Boolean) -> Unit)? = null,
 ) {
     var editingGen by remember { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf(initialInput) }
@@ -492,8 +494,24 @@ fun ChatContent(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (useAeroGlass) Modifier.background(AeroChatDeepGunmetal) else Modifier),
+    ) {
     Column(Modifier.fillMaxSize().imePadding()) {
+        ChatTelemetryStrip(
+            decision = decision,
+            streaming = streaming,
+            routeMode = routeMode,
+            privateMode = privateMode,
+            localModelError = localModelError,
+            overlayActive = overlayActive,
+            companionName = companionName,
+            onToggleOverlay = onToggleOverlay,
+            useAeroGlass = useAeroGlass,
+        )
         SessionBar(
             title = sessions.current?.title ?: "New chat",
             open = overlay == ChatOverlay.SESSIONS,
@@ -517,17 +535,6 @@ fun ChatContent(
                 overlay = if (overlay == ChatOverlay.FALLBACK) ChatOverlay.NONE else ChatOverlay.FALLBACK
             }
         }
-        ChatTelemetryStrip(
-            decision = decision,
-            streaming = streaming,
-            routeMode = routeMode,
-            privateMode = privateMode,
-            localModelError = localModelError,
-            overlayActive = overlayActive,
-            companionName = companionName,
-            onToggleOverlay = onToggleOverlay,
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
-        )
         if (gen != null) {
             // Generation row: quick thinking toggle (#51) and per-chat sampling (#52).
             val thinkingOff = gen.defaults.overriddenBy(gen.chat).thinking == false
@@ -590,8 +597,14 @@ fun ChatContent(
                         speaking = playback.isActive(SpeechController.chatId(it.content)), onSpeak = onSpeak,
                         reactions = rx?.byMessage?.get(it.id).orEmpty(),
                         react = react,
-                        onRetry = onRetry,
-                        onSendToInbox = onSendToInbox,
+                        onRetry = if (onRetry != null && isRetryableFailureMessage(it) && retryBlocked == null) {
+                            { onRetry(it.id) }
+                        } else {
+                            null
+                        },
+                        onSendToInbox = onSendToInbox?.let { sendInbox ->
+                            { txt -> sendInbox(it.id, txt, it.role == Role.USER.name) }
+                        },
                     )
                 }
                 streaming?.let { s ->
@@ -674,102 +687,6 @@ fun ChatContent(
             },
         )
     }
-    }
-}
-
-/**
- * Compact live telemetry strip: the router's last decision, streaming state, route mode,
- * Private mode, and the local-model error, with the companion overlay toggle on the right.
- * A single row, never a panel.
- */
-@Composable
-private fun ChatTelemetryStrip(
-    decision: RouteDecision?,
-    streaming: StreamingReply?,
-    routeMode: RouteMode,
-    privateMode: Boolean,
-    localModelError: String?,
-    overlayActive: Boolean,
-    companionName: String,
-    onToggleOverlay: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    val engine = streaming?.engine ?: decision?.order?.firstOrNull()
-    val route = routeOf(engine)
-    val signal = when {
-        localModelError != null -> SignalKind.FAULT
-        streaming?.fallbackFrom != null -> SignalKind.CAUTION
-        else -> null
-    }
-    val text = when {
-        localModelError != null -> localModelError
-        streaming != null -> "${engine?.short ?: "Engine"} · streaming"
-        decision != null -> "${engine?.short ?: "Router"} · ${decision.reason}"
-        else -> "Router idle · ${routeMode.name.lowercase()}"
-    }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Led(signal = signal, route = route, busy = streaming != null)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = if (signal == SignalKind.FAULT) cs.error else cs.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (privateMode) {
-            Text("Private", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-        }
-        if (onToggleOverlay != null) {
-            PillButton(
-                if (overlayActive) "$companionName on" else "$companionName off",
-                onClick = onToggleOverlay,
-                filled = overlayActive,
-            )
-        }
-    }
-}
-
-/**
- * Dark Aero 2000 glass card (ChatScreen local): gunmetal vertical gradient, 1dp metal border,
- * and a cyan-to-violet vertical edge glow on the left. No-op outside Aero: callers keep their
- * Material background as the fallback.
- */
-@Composable
-private fun Modifier.chatGlass(shape: Shape = AeroPanelShape): Modifier {
-    if (!isAero()) return this
-    return this
-        .clip(shape)
-        .drawWithCache {
-            val fill = Brush.verticalGradient(listOf(AeroPalette.panelTop, AeroPalette.panelBottom))
-            val glow = Brush.verticalGradient(listOf(AeroPalette.aqua, AeroPalette.violet))
-            val one = 1.dp.toPx()
-            val glowW = 3.dp.toPx()
-            onDrawWithContent {
-                drawRect(fill)
-                drawContent()
-                drawRect(glow, size = Size(glowW, size.height))
-                drawRect(AeroPalette.ice.copy(alpha = 0.28f), topLeft = Offset(glowW, 0f), size = Size(one, size.height))
-                drawRect(Color.Black.copy(alpha = 0.55f), topLeft = Offset(0f, size.height - one), size = Size(size.width, one))
-            }
-        }
-        .border(1.dp, AeroPalette.borderMetal, shape)
-}
-
-/** Small "Inbox" chip next to Copy: sends the row to the scratch pad inbox. */
-@Composable
-private fun InboxChip(onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .background(cs.surfaceContainerLow, RectangleShape)
-            .border(1.dp, cs.outline, RectangleShape)
-            .clickable(role = SemRole.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
-        Text("Inbox", style = MaterialTheme.typography.labelSmall, color = cs.primary)
     }
 }
 
@@ -881,13 +798,11 @@ private fun Message(
     reactions: List<String> = emptyList(),
     /** This row's react key; null hides it. */
     react: ReactTarget? = null,
-    /** One-tap retry of the newest failed reply; null hides the retry key. */
-    onRetry: ((Long) -> Unit)? = null,
-    /** Sends a row to the inbox (scratch pad); null hides it. */
-    onSendToInbox: ((Long, String, Boolean) -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
+    onSendToInbox: ((String) -> Unit)? = null,
 ) {
     if (m.role == Role.USER.name) {
-        UserBubble(m.content, onCopy, onSavePrompt, messageId = m.id, onSendToInbox = onSendToInbox)
+        UserBubble(m.content, onCopy, onSavePrompt, onSendToInbox)
     } else {
         val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
         val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
@@ -902,45 +817,57 @@ private fun Message(
             reasoning = m.reasoning, toolCalls = toolCalls,
             switchReason = switchReasonOf(m.routeReason), memoryNote = memoryNoteOf(m.routeReason),
             onCopy = onCopy, onSavePrompt = onSavePrompt,
+            onSendToInbox = onSendToInbox,
+            onRetry = onRetry,
             // Error rows are not read aloud.
             speaking = speaking, onSpeak = if (m.isError) null else onSpeak,
             reactions = reactions,
             // Error rows take no reactions.
             react = if (m.isError) null else react,
-            messageId = m.id,
-            onRetry = onRetry,
-            onSendToInbox = onSendToInbox,
         )
     }
 }
 
 @Composable
-private fun UserBubble(text: String, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null, messageId: Long = 0, onSendToInbox: ((Long, String, Boolean) -> Unit)? = null) {
+private fun UserBubble(
+    text: String,
+    onCopy: (String) -> Unit,
+    onSavePrompt: ((String) -> Unit)? = null,
+    onSendToInbox: ((String) -> Unit)? = null,
+) {
     val cs = MaterialTheme.colorScheme
+    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        if (onSendToInbox != null && text.isNotBlank()) {
+            ActionTagChip("Inbox") { onSendToInbox(text) }
+            Spacer(Modifier.width(4.dp))
+        }
         if (onSavePrompt != null && text.isNotBlank()) {
             SavePromptChip { onSavePrompt(text) }
             Spacer(Modifier.width(4.dp))
         }
         CopyButton { onCopy(text) }
         Spacer(Modifier.width(4.dp))
-        if (onSendToInbox != null && text.isNotBlank()) {
-            InboxChip { onSendToInbox(messageId, text, true) }
-            Spacer(Modifier.width(4.dp))
-        }
         SelectionContainer(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .then(
-                    if (isAero()) Modifier.chatGlass(AeroPanelShape)
-                    else Modifier.clip(RectangleShape).background(cs.primaryContainer).bevel()
+                    if (useAeroGlass) {
+                        Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = true)
+                    } else {
+                        Modifier
+                            .clip(RectangleShape)
+                            .background(cs.surfaceContainerHigh)
+                            .border(1.dp, cs.outlineVariant, RectangleShape)
+                            .bevel()
+                    },
                 )
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             Text(
                 text,
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                color = cs.onPrimaryContainer,
+                color = if (useAeroGlass) AeroIceText else cs.onSurface,
             )
         }
     }
@@ -955,6 +882,8 @@ private fun AssistantBlock(
     text: String, engine: EngineId?, fallbackFrom: EngineId?, failed: Boolean, live: Boolean,
     toolNote: String? = null, reasoning: String? = null, toolCalls: List<ToolCallRecord> = emptyList(),
     switchReason: String? = null, onCopy: ((String) -> Unit)?, onSavePrompt: ((String) -> Unit)? = null,
+    onSendToInbox: ((String) -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
     speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
     /** "memory: N" when the answering engine was given N Memory Store records and lexicon entries. */
     memoryNote: String? = null,
@@ -962,12 +891,6 @@ private fun AssistantBlock(
     reactions: List<String> = emptyList(),
     /** React key and row; null hides them (streaming and error rows). */
     react: ReactTarget? = null,
-    /** Row id for retry and inbox actions. */
-    messageId: Long = 0,
-    /** One-tap retry of this failed reply; null hides the retry key. */
-    onRetry: ((Long) -> Unit)? = null,
-    /** Sends this row to the inbox (scratch pad); null hides it. */
-    onSendToInbox: ((Long, String, Boolean) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     var reactOpen by rememberSaveable { mutableStateOf(false) }
@@ -978,6 +901,14 @@ private fun AssistantBlock(
                 Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
             }
             Spacer(Modifier.weight(1f))
+            if (onRetry != null) {
+                ActionTagChip("Retry", accent = AeroCyberCyan, onClick = onRetry)
+                Spacer(Modifier.width(4.dp))
+            }
+            if (onSendToInbox != null && text.isNotBlank()) {
+                ActionTagChip("Inbox") { onSendToInbox(text) }
+                Spacer(Modifier.width(4.dp))
+            }
             if (onSavePrompt != null && text.isNotBlank()) {
                 SavePromptChip { onSavePrompt(text) }
                 Spacer(Modifier.width(4.dp))
@@ -990,14 +921,6 @@ private fun AssistantBlock(
             }
             if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
             if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
-            if (failed && onRetry != null) {
-                Spacer(Modifier.width(4.dp))
-                PillButton("Retry", onClick = { onRetry(messageId) }, filled = true)
-            }
-            if (onSendToInbox != null && text.isNotBlank()) {
-                Spacer(Modifier.width(4.dp))
-                InboxChip { onSendToInbox(messageId, text, false) }
-            }
         }
         switchReason?.let {
             Text(
@@ -1006,18 +929,20 @@ private fun AssistantBlock(
                 modifier = Modifier.padding(start = 14.dp, top = 4.dp),
             )
         }
+        val useAeroGlass = isAero() || LocalExtendedColors.current.dark
         Column(
             Modifier
                 .padding(top = 6.dp)
                 .then(if (onCopy != null && text.isNotEmpty()) Modifier.combinedClickable(onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {}) else Modifier)
                 .then(
-                    when {
-                        failed -> Modifier.clip(RectangleShape).background(cs.errorContainer).bevel()
-                        isAero() -> Modifier.chatGlass(AeroPanelShape)
-                        else -> Modifier.clip(RectangleShape)
-                            .background(if (LocalExtendedColors.current.dark) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
+                    if (useAeroGlass) {
+                        Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = false, failed = failed)
+                    } else {
+                        Modifier
+                            .clip(RectangleShape)
+                            .background(if (failed) cs.errorContainer else cs.surfaceContainerLowest)
                             .bevel()
-                    }
+                    },
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
@@ -1150,13 +1075,21 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
 @Composable
 private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
     Row(
         Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
             .then(
-                if (isAero()) Modifier.chatGlass(AeroTileShape)
-                else Modifier.clip(RectangleShape).background(cs.surfaceContainerHigh).border(1.dp, cs.outlineVariant, RectangleShape).bevel()
+                if (useAeroGlass) {
+                    Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = false)
+                } else {
+                    Modifier
+                        .clip(RectangleShape)
+                        .background(cs.surfaceContainerHigh)
+                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                        .bevel()
+                },
             )
             .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1302,5 +1235,181 @@ private fun SavePromptChip(onClick: () -> Unit) {
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text("Save", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+    }
+}
+
+
+private val AeroDeepGunmetal = Color(0xFF0B111A)
+private val AeroGunmetal = Color(0xFF111927)
+private val AeroPanelTop = Color(0xFF192436)
+private val AeroBorderMetal = Color(0xFF2D3F59)
+private val AeroCyberCyan = Color(0xFF38BDF8)
+private val AeroVioletGlow = Color(0xFFC084FC)
+private val AeroIceText = Color(0xFFF1F5F9)
+
+/** True when an assistant reply contains a retryable failure marker (`OWUI failed` or `[error] no reply`). */
+internal fun isRetryableFailureMessage(m: MessageEntity): Boolean {
+    if (m.role == Role.USER.name) return false
+    return m.content.contains("OWUI failed") ||
+        m.content.contains("[error] no reply") ||
+        (m.routeReason?.contains("OWUI failed") == true)
+}
+
+/**
+ * Dark Aero 2000 glass card: layered gunmetal gradient (#192436 -> #111927 over #0B111A),
+ * restrained #2D3F59 metallic border, and a vertical #38BDF8 -> #C084FC edge glow.
+ */
+private fun Modifier.aeroGlassCard(
+    shape: Shape = AeroPanelShape,
+    edgeOnRight: Boolean = false,
+    failed: Boolean = false,
+): Modifier = this
+    .clip(shape)
+    .drawWithCache {
+        val fill = if (failed) {
+            Brush.verticalGradient(listOf(Color(0xFF2B1622), Color(0xFF1B1018)))
+        } else {
+            Brush.verticalGradient(listOf(AeroPanelTop, AeroGunmetal))
+        }
+        val edgeGlow = if (failed) {
+            Brush.verticalGradient(listOf(Color(0xFFFB7185), AeroVioletGlow))
+        } else {
+            Brush.verticalGradient(listOf(AeroCyberCyan, AeroVioletGlow))
+        }
+        val stripW = 3.dp.toPx()
+        val bloomW = 14.dp.toPx()
+        val bloom = if (edgeOnRight) {
+            Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.65f to AeroVioletGlow.copy(alpha = 0.08f),
+                1f to AeroCyberCyan.copy(alpha = 0.22f),
+                startX = size.width - bloomW,
+                endX = size.width,
+            )
+        } else {
+            Brush.horizontalGradient(
+                0f to AeroCyberCyan.copy(alpha = 0.24f),
+                0.35f to AeroVioletGlow.copy(alpha = 0.08f),
+                1f to Color.Transparent,
+                startX = 0f,
+                endX = bloomW,
+            )
+        }
+        val one = 1.dp.toPx()
+        onDrawBehind {
+            drawRect(fill)
+            drawRect(
+                brush = bloom,
+                topLeft = Offset(if (edgeOnRight) size.width - bloomW else 0f, 0f),
+                size = Size(bloomW, size.height),
+            )
+            // Top ice highlight and bottom gunmetal shadow
+            drawRect(AeroPalette.ice.copy(alpha = 0.14f), size = Size(size.width, one))
+            drawRect(AeroDeepGunmetal.copy(alpha = 0.75f), topLeft = Offset(0f, size.height - one), size = Size(size.width, one))
+            // Vertical Cyber Cyan -> Violet Glow edge strip
+            drawRect(
+                brush = edgeGlow,
+                topLeft = Offset(if (edgeOnRight) size.width - stripW else 0f, 0f),
+                size = Size(stripW, size.height),
+            )
+        }
+    }
+    .border(1.dp, if (failed) Color(0xFFFB7185).copy(alpha = 0.65f) else AeroBorderMetal, shape)
+
+@Composable
+private fun ChatTelemetryStrip(
+    decision: RouteDecision?,
+    streaming: StreamingReply?,
+    routeMode: RouteMode,
+    privateMode: Boolean,
+    localModelError: String?,
+    overlayActive: Boolean,
+    companionName: String,
+    onToggleOverlay: (() -> Unit)?,
+    useAeroGlass: Boolean,
+) {
+    val cs = MaterialTheme.colorScheme
+    val activeEngine = streaming?.engine ?: decision?.order?.firstOrNull()
+    val signalRoute = routeOf(activeEngine)
+    val signalKind = when {
+        localModelError != null -> SignalKind.FAULT
+        streaming != null -> if (activeEngine == EngineId.OWUI) SignalKind.REMOTE else SignalKind.LOCAL
+        decision == null -> null
+        decision.order.isEmpty() -> SignalKind.CAUTION
+        activeEngine == EngineId.OWUI -> SignalKind.REMOTE
+        else -> SignalKind.LOCAL
+    }
+    val routeSummary = when {
+        streaming != null -> "LIVE · ${streaming.engine?.short ?: routeMode.name.lowercase()}"
+        decision != null -> {
+            val head = decision.order.firstOrNull()?.short ?: "NONE"
+            "$head · ${decision.reason}"
+        }
+        else -> "Route: awaiting turn (${routeMode.name.lowercase()})"
+    }
+    val statusBadge = when {
+        localModelError != null -> "FAULT"
+        streaming != null -> "STREAM"
+        privateMode -> "PRIVATE"
+        decision != null && decision.order.isNotEmpty() -> "READY"
+        else -> "IDLE"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            .then(
+                if (useAeroGlass) {
+                    Modifier.aeroGlassCard(shape = AeroTileShape, edgeOnRight = false, failed = localModelError != null)
+                } else {
+                    Modifier
+                        .clip(RectangleShape)
+                        .background(cs.surfaceContainerLow)
+                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Led(signal = signalKind, route = signalRoute, busy = streaming != null, size = 8.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = routeSummary,
+            style = CodeStyle,
+            color = if (useAeroGlass) AeroIceText else cs.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = statusBadge,
+            style = CodeStyle.copy(fontWeight = FontWeight.Bold),
+            color = if (localModelError != null) cs.error else AeroCyberCyan,
+        )
+        if (onToggleOverlay != null) {
+            Spacer(Modifier.width(8.dp))
+            ActionTagChip(
+                label = if (overlayActive) "$companionName ON" else companionName,
+                accent = if (overlayActive) AeroCyberCyan else cs.onSurfaceVariant,
+                onClick = onToggleOverlay,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
+    Box(
+        Modifier
+            .clip(AeroTileShape)
+            .background(if (useAeroGlass) AeroGunmetal else cs.surfaceContainerLow)
+            .border(1.dp, if (useAeroGlass) AeroBorderMetal else cs.outline, AeroTileShape)
+            .clickable(role = SemRole.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
     }
 }
