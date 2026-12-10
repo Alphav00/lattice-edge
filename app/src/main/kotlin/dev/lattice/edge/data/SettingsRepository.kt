@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.engine.GemmaBackend
@@ -44,7 +45,7 @@ enum class ThemeMode {
     OBSIDIAN,
     @Deprecated("Migrated to INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
     PLAZA,
-    @Deprecated("Migrated to INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
+    @Deprecated("Migrateito INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
     HORUS,
     @Deprecated("Migrated to INSTRUMENT_DARK", ReplaceWith("INSTRUMENT_DARK"))
     HORUS_DARK;
@@ -120,8 +121,10 @@ data class AppSettings(
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
     val avatarY: Float = 0.38f,
+    /** Visual mode for the floating companion avatar (HexCore, Orb, or custom 8-row Sprite). */
+    val avatarMode: AvatarMode = AvatarMode.DEFAULT,
     /** The companion's display name (#108), already normalized: never blank (see CompanionName). */
-    val companionName: String = CompanionName.DEFAULT,
+    val companionName: String = CompanionName.HEXCORE_DEFAULT,
     /** Avatar bubble diameter in dp, EdgeDock.MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps. */
     val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
     /** Read each finished reply aloud (#112). Off by default everywhere (D1). */
@@ -189,6 +192,7 @@ class SettingsRepository(private val ctx: Context) {
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
+        val avatarMode = stringPreferencesKey("avatar_mode")
         val companionName = stringPreferencesKey("companion_name")
         val avatarSize = intPreferencesKey("avatar_size_dp")
         val ttsAutoSpeak = booleanPreferencesKey("tts_auto_speak")
@@ -210,6 +214,7 @@ class SettingsRepository(private val ctx: Context) {
 
     private fun Preferences.toSettings(): AppSettings {
         val d = AppSettings()
+        val resolvedAvatarMode = AvatarMode.fromStored(this[K.avatarMode])
         val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice], this[K.ttsEngine])
         val cb = ChatterboxSettings.decode(this[K.cbBaseUrl], this[K.cbSpeechPath], this[K.cbHealthPath], this[K.cbVoice])
         return AppSettings(
@@ -228,7 +233,7 @@ class SettingsRepository(private val ctx: Context) {
             themeMode = ThemeMode.fromStored(this[K.theme]),
             fallbackEnabled = this[K.fbOn] ?: d.fallbackEnabled,
             fallbackPin = this[K.fbPin]?.let { runCatching { EngineId.valueOf(it) }.getOrNull() },
-            fallbackWaitSeconds = this[K.fbWait] ?: d.fallbackWaitSeconds,
+            fallbackWaitSeconds: = this[K.fbWait] ?: d.fallbackWaitSeconds,
             currentSessionId = this[K.session] ?: d.currentSessionId,
             systemPrompt = this[K.systemPrompt] ?: d.systemPrompt,
             identityLine = this[K.identityLine] ?: d.identityLine,
@@ -243,7 +248,8 @@ class SettingsRepository(private val ctx: Context) {
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
-            companionName = CompanionName.normalize(this[K.companionName]),
+            avatarMode = resolvedAvatarMode,
+            companionName = CompanionName.resolve(this[K.companionName], isHexCore = resolvedAvatarMode == AvatarMode.HEXCORE),
             avatarSizeDp = EdgeDock.bubbleDp(this[K.avatarSize]),
             ttsAutoSpeak = tts.autoSpeak,
             ttsProvider = tts.provider,
@@ -311,63 +317,4 @@ class SettingsRepository(private val ctx: Context) {
     }
 
     /** True once the five default lexicon entries were written (they are seeded once, so a deleted default stays deleted). */
-    suspend fun reactionDefaultsSeeded(): Boolean = ctx.settingsStore.data.first()[K.reactionDefaultsSeeded] == true
-    suspend fun setReactionDefaultsSeeded(v: Boolean = true) = ctx.settingsStore.edit { it[K.reactionDefaultsSeeded] = v }
-
-    private fun decodeAsks(raw: String?): Map<String, Int> =
-        raw?.let { runCatching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
-
-    suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
-    suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
-        it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
-        it[K.avatarY] = if (y.isNaN()) 0.38f else y.coerceIn(0f, 1f)
-    }
-    /** Stores the normalized name; anything that cleans down to the default (blank, too) clears the key. */
-    suspend fun setCompanionName(v: String) = ctx.settingsStore.edit {
-        val name = CompanionName.normalize(v)
-        if (name == CompanionName.DEFAULT) it.remove(K.companionName) else it[K.companionName] = name
-    }
-    suspend fun setAvatarSizeDp(v: Int) = ctx.settingsStore.edit { it[K.avatarSize] = EdgeDock.bubbleDp(v) }
-    suspend fun setTtsAutoSpeak(v: Boolean) = ctx.settingsStore.edit { it[K.ttsAutoSpeak] = v }
-    suspend fun setTtsProvider(v: TtsProvider) = ctx.settingsStore.edit { it[K.ttsProvider] = v.name }
-    suspend fun setTtsRate(v: Float) = ctx.settingsStore.edit { it[K.ttsRate] = TtsPrefs.clampRate(v) }
-    suspend fun setTtsVoice(v: String) = ctx.settingsStore.edit { it[K.ttsVoice] = v.trim() }
-    /**
-     * A voice belongs to one engine, so changing the engine goes back to its default voice. The voice
-     * is kept when the engine does not really change, for example "System default" picked while the
-     * saved package is the system default engine ([systemDefault], "" when unknown).
-     */
-    suspend fun setTtsEngine(v: String, systemDefault: String = "") = ctx.settingsStore.edit {
-        val pkg = v.trim()
-        if (!TtsEngineChoice.sameEngine(pkg, it[K.ttsEngine], systemDefault)) it.remove(K.ttsVoice)
-        it[K.ttsEngine] = pkg
-    }
-
-    /** Gemma's NPU failure key (#146; see GemmaNpu.failureKey), or null when NPU has not failed. */
-    suspend fun gemmaNpuFailedKey(): String? = ctx.settingsStore.data.first()[K.gemmaNpuFailed]?.takeIf { it.isNotBlank() }
-    /** Stores the NPU failure key; null clears it. */
-    suspend fun setGemmaNpuFailedKey(v: String?) = ctx.settingsStore.edit {
-        if (v.isNullOrBlank()) it.remove(K.gemmaNpuFailed) else it[K.gemmaNpuFailed] = v
-    }
-    /** Saves the Chatterbox server settings at once, normalized (blank fields go back to the defaults). */
-    suspend fun setChatterbox(v: ChatterboxSettings) = ctx.settingsStore.edit {
-        val n = ChatterboxSettings.decode(v.baseUrl, v.speechPath, v.healthPath, v.voiceName)
-        it[K.cbBaseUrl] = n.baseUrl
-        it[K.cbSpeechPath] = n.speechPath
-        it[K.cbHealthPath] = n.healthPath
-        it[K.cbVoice] = n.voiceName
-    }
-    suspend fun setGenDefaults(v: GenerationOptions) = ctx.settingsStore.edit { it[K.genDefaults] = v.clamped().encode() }
-
-    /** Sets (or with null / all-default values, clears) the sampling override for chat [sessionId]. */
-    suspend fun setChatGenOptions(sessionId: Long, v: GenerationOptions?) = ctx.settingsStore.edit {
-        val m = GenerationOptions.decodeMap(it[K.chatGen]).toMutableMap()
-        if (v == null || v.isDefault) m.remove(sessionId) else m[sessionId] = v.clamped()
-        it[K.chatGen] = GenerationOptions.encodeMap(m)
-    }
-
-    suspend fun setChoice(v: ModelChoice) = ctx.settingsStore.edit {
-        it[K.choice] = v.encode()
-        if (v is ModelChoice.Remote) it[K.model] = v.modelId
-    }
-}
+    suspend fun reactionDefaultsSeeded(): Boolean = ctx.settingsStore.data.first()m,¹É•…Ñ¥½¹•™…Õ±ÑÍM••‘•‘t€ôôÑÉÕ”(€€€ÍÕÍÁ•¹™Õ¸Í•ÑI•…Ñ¥½¹•™…Õ±ÑÍM••‘•¡Øè	½½±•…¸€ôÑÉÕ”¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì¥Ñm,¹É•…Ñ¥½¹•™…Õ±ÑÍM••‘•‘t€ôØô((€€€ÁÉ¥Ù…Ñ”™Õ¸‘•½‘•Í­Ì¡É…ÜèMÑÉ¥¹œü¤è5…ÀñMÑÉ¥¹œ°%¹Ğø€ô(€€€€€€€É…Üü¹±•ĞìÉÕ¹…Ñ¡¥¹œì)Í½¸¹‘•½‘•É½µMÑÉ¥¹œñ5…ÀñMÑÉ¥¹œ°%¹Ğøø¡¥Ğ¤ô¹•Ñ=É9Õ±° ¤ô¹½ÉµÁÑä ¤((€€€ÍÕÍÁ•¹™Õ¸Í•ÑÙ…Ñ…É=Ù•É±…ä¡Øè	½½±•…¸¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì¥Ñm,¹…Ù…Ñ…É=Ù•É±…åt€ôØô(€€€ÍÕÍÁ•¹™Õ¸Í•ÑÙ…Ñ…É½¬¡•‘”èMÑÉ¥¹œ°äè±½…Ğ¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì(€€€€€€€¥Ñm,¹…Ù…Ñ…É‘•t€ô¥˜€¡•‘”€ôô€‰1Pˆ¤€‰1Pˆ•±Í”€‰I%!Pˆ(€€€€€€€¥Ñm,¹…Ù…Ñ…Éet€ô¥˜€¡ä¹¥Í9…8 ¤¤€À¸Ìá˜•±Í”ä¹½•É•%¸ Á˜°€Å˜¤(€€€ô(€€€ÍÕÍÁ•¹™Õ¸Í•ÑÙ…Ñ…É5½‘”¡ØèÙ…Ñ…É5½‘”¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì¥Ñm,¹…Ù…Ñ…É5½‘•t€ôØ¹¹…µ”ô(€€€€¼¨¨MÑ½É•ÌÑ¡”¹½Éµ…±¥é•¹…µ”ì‰±…¹¬½Èµ½‘”‘•™…Õ±Ğ±•…ÉÌÑ¡”­•äÍ¼Ñ¡”…Ñ¥Ù”µ½‘”‘•™…Õ±Ğ…ÁÁ±¥•Ì¸€¨¼(€€€ÍÕÍÁ•¹™Õ¸Í•Ñ½µÁ…¹¥½¹9…µ”¡ØèMÑÉ¥¹œ¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì(€€€€€€€Ù…°¥Í!•á½É”€ôÙ…Ñ…É5½‘”¹™É½µMÑ½É•¡¥Ñm,¹…Ù…Ñ…É5½‘•t¤€ôôÙ…Ñ…É5½‘”¹!a=I(€€€€€€€Ù…°‘•™…Õ±Ñ9…µ”€ô½µÁ…¹¥½¹9…µ”¹‘•™…Õ±Ñ½È¡¥Í!•á½É”¤(€€€€€€€¥˜€¡Ø¹¥Í	±…¹¬ ¤¤ì(€€€€€€€€€€€¥Ğ¹É•µ½Ù”¡,¹½µÁ…¹¥½¹9…µ”¤(€€€€€€€ô•±Í”ì(€€€€€€€€€€€Ù…°¹…µ”€ô½µÁ…¹¥½¹9…µ”¹¹½Éµ…±¥é”¡Ø¤(€€€€€€€€€€€¥˜€¡¹…µ”€ôô‘•™…Õ±Ñ9…µ”¤¥Ğ¹É•µ½Ù”¡,¹½µÁ…¹¥½¹9…µ”¤•±Í”¥Ñm,¹½µÁ…¹¥½¹9…µ•t€ô¹…µ”(€€€€€€€ô(€€€ô(€€€ÍÕÍÁ•¹™Õ¸Í•ÑÙ…Ñ…ÉM¥é•À¡Øè%¹Ğ¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì¥Ñm,¹…Ù…Ñ…ÉM¥é•t€ô‘•½¬¹‰Õ‰‰±•À¡Ø¤ô(€€€ÍÕÍÁ•¹™Õ¸Í•ÑQÑÍÕÑ½MÁ•…¬¡Øè	½½±•…¸¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì¥Ñm,¹ÑÑÍÕÑ½MÁ•…­t€ôØô(€€€ÍÕÍÁ•¹™Õ¸Í•ÑQÑÍAÉ½Ù¥‘•È¡ØèQÑÍAÉ½Ù¥‘•È¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì¥Ñm,¹ÑÑÍAÉ½Ù¥‘•Ét€ôØ¹¹…µ”ô(€€€ÍÕÍÁ•¹™Õ¸Í•ÑQÑÍI…Ñ”¡Øè±½…Ğ¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì¥Ñm,¹ÑÑÍI…Ñ•t€ôQÑÍAÉ•™Ì¹±…µÁI…Ñ”¡Ø¤ô(€€€ÍÕÍÁ•¹™Õ¸Í•ÑQÑÍY½¥”¡ØèMÑÉ¥¹œ¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì¥Ñm,¹ÑÑÍY½¥•t€ôØ¹ÑÉ¥´ ¤ô(€€€€¼¨¨(€€€€€¨Ù½¥”‰•±½¹ÌÑ¼½¹”•¹¥¹”°Í¼¡…¹¥¹œÑ¡”•¹¥¹”½•Ì‰…¬Ñ¼¥ÑÌ‘•™…Õ±ĞÙ½¥”¸Q¡”Ù½¥”(€€€€€¨¥Ì­•ÁĞİ¡•¸Ñ¡”•¹¥¹”‘½•Ì¹½ĞÉ•…±±ä¡…¹”°™½È•á…µÁ±”€‰MåÍÑ•´‘•™…Õ±ĞˆÁ¥­•İ¡¥±”Ñ¡”(€€€€€¨Í…Ù•Á…­…”¥ÌÑ¡”ÍåÍÑ•´‘•™…Õ±Ğ•¹¥¹”€¡mÍåÍÑ•µ•™…Õ±Ñt°€ˆˆİ¡•¸Õ¹­¹½İ¸¤¸(€€€€€¨¼(€€€ÍÕÍÁ•¹™Õ¸Í•ÑQÑÍ¹¥¹”¡ØèMÑÉ¥¹œ°ÍåÍÑ•µ•™…Õ±ĞèMÑÉ¥¹œ€ô€ˆˆ¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì(€€€€€€€Ù…°Á­œ€ôØ¹ÑÉ¥´ ¤(€€€€€€€¥˜€ …QÑÍ¹¥¹•¡½¥”¹Í…µ•¹¥¹”¡Á­œ°¥Ñm,¹ÑÑÍ¹¥¹•t°ÍåÍÑ•µ•™…Õ±Ğ¤¤¥Ğ¹É•µ½Ù”¡,¹ÑÑÍY½¥”¤(€€€€€€€¥Ñm,¹ÑÑÍ¹¥¹•t€ôÁ­œ(€€€ô((€€€€¼¨¨•µµ„Ì9AT™…¥±ÕÉ”­•ä€ ŒÄĞØìÍ•”•µµ…9ÁÔ¹™…¥±ÕÉ•-•ä¤°½È¹Õ±°İ¡•¸9AT¡…Ì¹½Ğ™…¥±•¸€¨¼(€€€ÍÕÍÁ•¹™Õ¸•µµ…9ÁÕ…¥±•‘-•ä ¤èMÑÉ¥¹œü€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹‘…Ñ„¹™¥ÉÍĞ ¥m,¹•µµ…9ÁÕ…¥±•‘tü¹Ñ…­•%˜ì¥Ğ¹¥Í9½Ñ	±…¹¬ ¤ô(€€€€¼¨¨MÑ½É•ÌÑ¡”9AT™…¥±ÕÉ”­•äì¹Õ±°±•…ÉÌ¥Ğ¸€¨¼(€€€ÍÕÍÁ•¹™Õ¸Í•Ñ•µµ…9ÁÕ…¥±•‘-•ä¡ØèMÑÉ¥¹œü¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì(€€€€€€€¥˜€¡Ø¹¥Í9Õ±±=É	±…¹¬ ¤¤¥Ğ¹É•µ½Ù”¡,¹•µµ…9ÁÕ…¥±•¤•±Í”¥Ñm,¹•µµ…9ÁÕ…¥±•‘t€ôØ(€€€ô(€€€€¼¨¨M…Ù•ÌÑ¡”¡…ÑÑ•É‰½àÍ•ÉÙ•ÈÍ•ÑÑ¥¹Ì…Ğ½¹”°¹½Éµ…±¥é•€¡‰±…¹¬™¥•±‘Ì¼‰…¬Ñ¼Ñ¡”‘•™…Õ±ÑÌ¤¸€¨¼(€€€ÍÕÍÁ•¹™Õ¸Í•Ñ¡…ÑÑ•É‰½à¡Øè¡…ÑÑ•É‰½áM•ÑÑ¥¹Ì¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì(€€€€€€€Ù…°¸€ô¡…ÑÑ•É‰½áM•ÑÑ¥¹Ì¹‘•½‘”¡Ø¹‰…Í•UÉ°°Ø¹ÍÁ••¡A…Ñ °Ø¹¡•…±Ñ¡A…Ñ °Ø¹Ù½¥•9…µ”¤(€€€€€€€¥Ñm,¹‰	…Í•UÉ±t€ô¸¹‰…Í•UÉ°(€€€€€€€¥Ñm,¹‰MÁ••¡A…Ñ¡t€ô¸¹ÍÁ••¡A…Ñ (€€€€€€€¥Ñm,¹‰!•…±Ñ¡A…Ñ¡t€ô¸¹¡•…±Ñ¡A…Ñ (€€€€€€€¥Ñm,¹‰Y½¥•t€ô¸¹Ù½¥•9…µ”(€€€ô(€€€ÍÕÍÁ•¹™Õ¸Í•Ñ•¹•™…Õ±ÑÌ¡Øè•¹•É…Ñ¥½¹=ÁÑ¥½¹Ì¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì¥Ñm,¹•¹•™…Õ±ÑÍt€ôØ¹±…µÁ• ¤¹•¹½‘” ¤ô((€€€€¼¨¨M•ÑÌ€¡½Èİ¥Ñ ¹Õ±°€¼…±°µ‘•™…Õ±ĞÙ…±Õ•Ì°±•…ÉÌ¤Ñ¡”Í…µÁ±¥¹œ½Ù•ÉÉ¥‘”™½È¡…ĞmÍ•ÍÍ¥½¹%‘t¸€¨¼(€€€ÍÕÍÁ•¹™Õ¸Í•Ñ¡…Ñ•¹=ÁÑ¥½¹Ì¡Í•ÍÍ¥½¹%è1½¹œ°Øè•¹•É…Ñ¥½¹=ÁÑ¥½¹Ìü¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì(€€€€€€€Ù…°´€ô•¹•É…Ñ¥½¹=ÁÑ¥½¹Ì¹‘•½‘•5…À¡¥Ñm,¹¡…Ñ•¹t¤¹Ñ½5ÕÑ…‰±•5…À ¤(€€€€€€€¥˜€¡Ø€ôô¹Õ±°ñğØ¹¥Í•™…Õ±Ğ¤´¹É•µ½Ù”¡Í•ÍÍ¥½¹%¤•±Í”µmÍ•ÍÍ¥½¹%‘t€ôØ¹±…µÁ• ¤(€€€€€€€¥Ñm,¹¡…Ñ•¹t€ô•¹•É…Ñ¥½¹=ÁÑ¥½¹Ì¹•¹½‘•5…À¡´¤(€€€ô((€€€ÍÕÍÁ•¹™Õ¸Í•Ñ¡½¥”¡Øè5½‘•±¡½¥”¤€ôÑà¹Í•ÑÑ¥¹ÍMÑ½É”¹•‘¥Ğì(€€€€€€€¥Ñm,¹¡½¥•t€ôØ¹•¹½‘” ¤(€€€€€€€¥˜€¡Ø¥Ì5½‘•±¡½¥”¹I•µ½Ñ”¤¥Ñm,¹µ½‘•±t€ôØ¹µ½‘•±%(€€€ô)ô(
