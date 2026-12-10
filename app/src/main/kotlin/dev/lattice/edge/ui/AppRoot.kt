@@ -35,7 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.lattice.edge.ime.data.SavedPromptEntity
-import dev.lattice.edge.ime.sha256
+import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.UUID

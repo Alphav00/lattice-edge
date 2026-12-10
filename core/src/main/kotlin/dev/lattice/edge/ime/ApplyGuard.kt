@@ -1,5 +1,7 @@
 package dev.lattice.edge.ime
 
+import dev.lattice.edge.hash.sha256
+
 /** Identity of the focused editor (package + fieldId). */
 data class EditorIdentity(val packageName: String, val fieldId: Int)
 
