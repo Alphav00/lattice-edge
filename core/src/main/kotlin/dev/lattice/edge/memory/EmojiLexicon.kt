@@ -80,7 +80,9 @@ object EmojiKey {
      * [key] for display, with U+FE0F put back where the stored key dropped it, so it draws as an emoji,
      * not as text or as split glyphs: after a lone code point; after the base of a keycap ("1⃣" shows
      * as "1️⃣"); and after a text-default symbol that ends a key or comes before a ZWJ ("❤‍🔥" shows as
-     * "❤️‍🔥", "🏳‍🌈" as "🏳️‍🌈"). A code point followed by a skin-tone modifier is left alone.
+     * "❤️‍🔥", "🏳‍🌈" as "🏳️‍🌈"); and after every [NON_SO_TEXT_DEFAULT] code point ("‼‼" shows as
+     * "‼️‼️"), which [looksLikeEmoji] accepts only with U+FE0F, so display(key) of every accepted
+     * reaction passes it again. A code point followed by a skin-tone modifier is left alone.
      */
     fun display(key: String): String {
         if (key.isEmpty()) return key
@@ -91,9 +93,10 @@ object EmojiKey {
             val cp = cps[i]
             sb.appendCodePoint(cp)
             val next = cps.getOrNull(i + 1)
-            val needs = when (next) {
-                KEYCAP -> cp in '0'.code..'9'.code || cp == '#'.code || cp == '*'.code
-                null, ZWJ -> isTextDefaultSymbol(cp)
+            val needs = when {
+                cp in NON_SO_TEXT_DEFAULT -> true
+                next == KEYCAP -> cp in '0'.code..'9'.code || cp == '#'.code || cp == '*'.code
+                next == null || next == ZWJ -> isTextDefaultSymbol(cp)
                 else -> false
             }
             if (needs) sb.append(VS16)

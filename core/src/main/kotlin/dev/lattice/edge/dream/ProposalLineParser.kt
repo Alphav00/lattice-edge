@@ -154,6 +154,7 @@ object ProposalLineParser {
             ProposalKind.EMOJI_MEANING -> {
                 val key = EmojiKey.normalize(rawTarget)
                 // The key has no U+FE0F, which "‼️" and the like need to pass; display() puts it back.
+                // The bare key is still tried: display() can push a 16-code-point key past the cap.
                 if (key.isEmpty() || !(EmojiKey.looksLikeEmoji(key) || EmojiKey.looksLikeEmoji(EmojiKey.display(key)))) {
                     return LineResult.Bad(DiscardReason.BAD_TARGET)
                 }
