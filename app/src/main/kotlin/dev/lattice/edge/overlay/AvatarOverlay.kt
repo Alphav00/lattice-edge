@@ -100,7 +100,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var poseStart by mutableLongStateOf(mood.poseStartMs)
     private var frame by mutableIntStateOf(0)
     private var atlas by mutableStateOf<AvatarSprite?>(null)
-    private var avatarMode by mutableStateOf(AvatarMode.DEFAULT)
+    // Not "avatarMode": its generated setter would clash with setAvatarMode(AvatarMode) on the JVM.
+    private var currentAvatarMode by mutableStateOf(AvatarMode.DEFAULT)
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
     private var panel by mutableStateOf(PanelState())
     // Not "name": its generated setter would clash with setName(String) on the JVM.
@@ -119,7 +120,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     }
 
     fun setTheme(mode: ThemeMode) { themeMode = mode }
-    fun setAvatarMode(mode: AvatarMode) { avatarMode = mode }
+    fun setAvatarMode(mode: AvatarMode) { currentAvatarMode = mode }
 
     /** The companion's name (#108) for the panel, the TalkBack label and the clipboard label. */
     fun setName(raw: String) {
@@ -192,7 +193,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             owner.attachTo(this)
             // The frame around it is the one accessible node (a button); the drawing is decoration.
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp, avatarMode = avatarMode, mood = moodForPose(pose)) } }
+            setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp, avatarMode = currentAvatarMode, mood = moodForPose(pose)) } }
         }
         val frameView = BubbleFrame(ctx).apply {
             owner.attachTo(this)
@@ -339,7 +340,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                     Box {
                         AvatarPanel(
                             companionName, pose, frame, atlas, panel, maxHeight = maxDp,
-                            avatarMode = avatarMode, mood = moodForPose(pose),
+                            avatarMode = currentAvatarMode, mood = moodForPose(pose),
                             onInput = { v ->
                                 panel = panel.copy(input = v.take(MAX_INPUT))
                                 if (v.isNotBlank()) {
