@@ -137,7 +137,7 @@ class FeedbackLedger(private val sink: (FeedbackEvent) -> Unit = {}) {
 
     /** The panel closed. Emits only when the answer was neither kept, pinned, retried nor already dismissed. */
     fun dismissed(answerSeq: Long, nowMs: Long): FeedbackEvent? {
-        if (!live(answerSeq) || kept || pinned || retried || dismissed) return null
+        if (!live(answerSeq) || kept || pinned || retried || dismissed || closed) return null
         dismissed = true
         return emit(FeedbackKind.DISMISSED, nowMs)
     }
