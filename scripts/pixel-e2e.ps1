@@ -616,11 +616,17 @@ function Stage8c-Ttft {
   $shots = 0; $json = $null
   while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 2
-    $done = @(Adb logcat -d -s 'LatticeTtft:I' | Where-Object { $_ -match 'LatticeTtft: +\S+ #\d+ ' })
+    # Only the app's own lines, and only targets this run asked for: logcat text never shapes a file name otherwise.
+    $appPid = Get-AppPid
+    $done = @(if ($appPid) {
+      Adb logcat -d --pid=$appPid -s 'LatticeTtft:I' | Where-Object {
+        $mm = [regex]::Match($_, 'LatticeTtft: +([A-Z]+) #(\d{1,2}) '); $mm.Success -and ($targets -ccontains $mm.Groups[1].Value)
+      }
+    })
     while ($shots -lt $done.Count) {
-      $m = [regex]::Match($done[$shots], 'LatticeTtft: +(\S+) #(\d+) ')
+      $m = [regex]::Match($done[$shots], 'LatticeTtft: +([A-Z]+) #(\d{1,2}) ')
       $shots++
-      Save-Screenshot ('ttft-{0:D2}-{1}-{2}' -f $shots, $m.Groups[1].Value.ToLower(), $m.Groups[2].Value) | Out-Null
+      Save-Screenshot ('ttft-{0:D2}-{1}-{2}' -f $shots, $m.Groups[1].Value.ToLower(), [int]$m.Groups[2].Value) | Out-Null
       Write-Log "  $(($done[$shots - 1] -replace '^.*LatticeTtft: +', '').Trim())"
     }
     $txt = (AdbShell "run-as $Pkg cat files/ttft-bench.json") -join "`n"
