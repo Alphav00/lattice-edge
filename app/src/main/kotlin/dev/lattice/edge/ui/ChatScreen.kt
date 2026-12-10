@@ -79,7 +79,7 @@ import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.ui.components.Led
-import dev.lattice.edge.ui.components.SignalKind
+import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
@@ -140,7 +140,7 @@ fun ChatScreen(
     /** Propose memory effect: opens the Memory editor prefilled from a reply (AppRoot shows it). */
     onProposeMemory: (MemoryProposal) -> Unit = {},
 ) {
-    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings))
+    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val messages by graph.chat.messages.collectAsStateWithLifecycle(initialValue = emptyList())
     val streaming by graph.chat.streaming.collectAsStateWithLifecycle()
     val queuedConfirmations by graph.broker.queuedRequests.collectAsStateWithLifecycle()
@@ -256,7 +256,7 @@ fun ChatScreen(
                 val r = graph.reactions.toggle(messageId, emoji)
                 if (r is ChatReactions.Toggle.Added) {
                     if (r.ask) {
-                        ask = ReactionAsk(s.key, messageId, replyText = replyText)
+                        ask = ReactionAsk(r.key, messageId, replyText = replyText)
                     } else {
                         r.entry?.effect?.let { runEffect(messageId, replyText, it) }
                     }
@@ -284,7 +284,7 @@ fun ChatScreen(
     val onSkipMeaning: (ReactionAsk) -> Unit = remember(graph, scope) {
         { a ->
             ask = null
-            scope.launch { graph.reactions.skip(i.key) }
+            scope.launch { graph.reactions.skip(a.key) }
         }
     }
     val onNoteShown: () -> Unit = remember { { reactionNote = null } }
@@ -352,11 +352,11 @@ fun ChatScreen(
             onSwitch = { id -> scope.launch { graph.chat.switchTo(id) } },
             onRename = { id, t -> scope.launch { graph.chat.rename(id, t) } },
             onClear = { id -> scope.launch { graph.chat.clear(id) } },
-            onTelete = { id -> scope.launch { graph.chat.delete(id) } },
+            onDelete = { id -> scope.launch { graph.chat.delete(id) } },
             onFallback = { id, o -> scope.launch { graph.chat.setSessionFallback(id, o?.enabled, o?.let { it.pin?.name ?: "AUTO" }, o?.waitSeconds) } },
         ),
         gen = current?.id?.let { sid ->
-            ChatGenUi(settings.chatGenOptions[sid], settings.genTefaults) { o ->
+            ChatGenUi(settings.chatGenOptions[sid], settings.genDefaults) { o ->
                 scope.launch { graph.settings.setChatGenOptions(sid, o) }
             }
         },
@@ -382,884 +382,926 @@ fun ChatScreen(
             scope.launch {
                 val id = if (isUser) {
                     graph.scratchPad.add(text, settings.privateMode)
+                    graph.scratchPad.pin(messageId, text)
+                }
+                if (id != null) reactionNote = "Saved to the inbox."
+            }
+        },
+    )
+}
+
+/** React row emoji: the five defaults, then other lexicon entries, most used first, at most [max]. */
+internal fun reactionPalette(lexiconKeys: List<String>, useCounts: Map<String, Int>, max: Int = 8): List<String> {
+    val defaults = EmojiLexicon.DEFAULT_EMOJIS
+    val defaultKeys = defaults.map(EmojiKey::normalize).toSet()
+    val extra = lexiconKeys.filter { it !in defaultKeys }.distinct()
+        .sortedWith(compareByDescending<String> { useCounts[it] ?: 0 }.thenBy { it })
+        .map(EmojiKey::display)
+    return (defaults + extra).take(max)
+}
+
+/** This chat's sampling override (#52), the Settings defaults under it, and how to save a new override. */
+data class ChatGenUi(
+    val chat: GenerationOptions?,
+    val defaults: GenerationOptions,
+    val onSave: (GenerationOptions) -> Unit,
+)
+
+/** Stateless chat screen; [ChatScreen] wires it to the app graph. */
+@Composable
+fun ChatContent(
+    messages: List<MessageEntity>,
+    streaming: StreamingReply?,
+    routeMode: RouteMode,
+    privateMode: Boolean,
+    choice: ModelChoice,
+    models: List<OwuiModel>,
+    onRouteMode: (RouteMode) -> Unit,
+    onPrivate: (Boolean) -> Unit,
+    onPick: (ModelChoice) -> Unit,
+    onSend: (String) -> Unit,
+    sessions: ChatSessionsUi = ChatSessionsUi(),
+    sessionActions: ChatSessionActions = ChatSessionActions(),
+    initialInput: String = "",
+    initialOverlay: ChatOverlay = ChatOverlay.NONE,
+    initialCopied: Boolean = false,
+    queuedConfirmations: List<ConfirmationBroker.Request> = emptyList(),
+    onAnswerConfirmation: (Long, Boolean) -> Unit = { _, _ -> },
+    prefillInput: String? = null,
+    onConsumedPrefill: () -> Unit = {},
+    onSaveToLibrary: (title: String, body: String, tags: String, allowCloud: Boolean) -> Unit = { _, _, _, _ -> },
+    localModelError: String? = null,
+    gen: ChatGenUi? = null,
+    /** Read-aloud state (#112): the reply being read shows Stop instead of Speak. */
+    playback: PlaybackState = PlaybackState.Idle,
+    /** Speak/Stop on an assistant reply, given its text; null hides the control. */
+    onSpeak: ((String) -> Unit)? = null,
+    /** Emoji reactions on assistant replies; null hides the react key. */
+    reactions: ChatReactionsUi? = null,
+    /** Live router decision for the telemetry strip; null before the first decision. */
+    decision: RouteDecision? = null,
+    /** Whether the floating companion overlay is on. */
+    overlayActive: Boolean = false,
+    /** Companion name shown on the overlay toggle. */
+    companionName: String = "",
+    /** Toggles the floating companion overlay. */
+    onToggleOverlay: (() -> Unit)? = null,
+    /** One-tap retry of the newest failed reply; null hides the retry key. */
+    onRetry: ((Long) -> Unit)? = null,
+    /** Sends a row to the inbox (scratch pad); null hides it. */
+    onSendToInbox: ((Long, String, Boolean) -> Unit)? = null,
+) {
+    var editingGen by remember { mutableStateOf(false) }
+    var input by rememberSaveable { mutableStateOf(initialInput) }
+    LaunchedEffect(prefillInput) {
+        if (!prefillInput.isNullOrBlank()) {
+            input = prefillInput
+            onConsumedPrefill()
+        }
+    }
+    var overlay by remember { mutableStateOf(initialOverlay) }
+    var copied by remember { mutableStateOf(initialCopied) }
+    var savePromptDraft by remember { mutableStateOf<String?>(null) }
+    val onSavePromptRow: (String) -> Unit = remember { { txt -> savePromptDraft = txt } }
+    val newestAssistant = remember(messages) { newestAssistantId(messages) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val copy: (String) -> Unit = { t ->
+        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+        if (cm != null) {
+            val clip = android.content.ClipData.newPlainText("Lattice Edge", t)
+            // Private-mode text is marked sensitive so the system clipboard preview hides it.
+            // ClipDescription.EXTRA_IS_SENSITIVE is API 33+; the same key is a no-op on 31-32.
+            if (privateMode) clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+            cm.setPrimaryClip(clip)
+        } else clipboard.setText(AnnotatedString(t))
+        copied = true
+    }
+    if (copied && !LocalInspectionMode.current) {
+        LaunchedEffect(Unit) { delay(1500); copied = false }
+    }
+    val fallback = sessions.effective()
+    val listState = rememberLazyListState()
+    val reduced = rememberReducedMotion()
+
+    LaunchedEffect(messages.size, streaming?.text?.length) {
+        val count = messages.size + if (streaming != null) 1 else 0
+        if (count > 0) {
+            if (reduced) listState.scrollToItem(count - 1) else listState.animateScrollToItem(count - 1)
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
+        SessionBar(
+            title = sessions.current?.title ?: "New chat",
+            open = overlay == ChatOverlay.SESSIONS,
+            onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
+            onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
+        )
+        // Control deck: route mode + privacy on one line, model and fallback under it.
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            PillSegments(
+                options = RouteMode.entries, selected = routeMode,
+                label = { it.name.lowercase().replaceFirstChar(Char::uppercase) },
+                onSelect = onRouteMode, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            PrivatePill(privateMode, onPrivate)
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ModelPicker(choice, models, onPick)
+            Spacer(Modifier.weight(1f))
+            FallbackPill(fallback, sessions.current?.let { it.fallbackEnabled != null } == true) {
+                overlay = if (overlay == ChatOverlay.FALLBACK) ChatOverlay.NONE else ChatOverlay.FALLBACK
+            }
+        }
+        ChatTelemetryStrip(
+            decision = decision,
+            streaming = streaming,
+            routeMode = routeMode,
+            privateMode = privateMode,
+            localModelError = localModelError,
+            overlayActive = overlayActive,
+            companionName = companionName,
+            onToggleOverlay = onToggleOverlay,
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        )
+        if (gen != null) {
+            // Generation row: quick thinking toggle (#51) and per-chat sampling (#52).
+            val thinkingOff = gen.defaults.overriddenBy(gen.chat).thinking == false
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                PillButton(if (thinkingOff) "Think off" else "Think", {
+                    gen.onSave((gen.chat ?: GenerationOptions()).copy(thinking = thinkingOff))
+                }, filled = thinkingOff)
+                Spacer(Modifier.width(8.dp))
+                PillButton(if (gen.chat != null) "Params*" else "Params", { editingGen = true }, filled = gen.chat != null)
+            }
+        }
+        if (gen != null && editingGen) {
+            GenerationOptionsDialog(
+                title = "Sampling for this chat",
+                initial = gen.chat ?: GenerationOptions(),
+                inherited = gen.defaults,
+                onDismiss = { editingGen = false },
+                onSave = { gen.onSave(it); editingGen = false },
+            )
+        }
+
+        if (overlay == ChatOverlay.SESSIONS) {
+            SessionsPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
+        } else if (overlay == ChatOverlay.FALLBACK) {
+            ChatFallbackPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
+        } else if (messages.isEmpty() && streaming == null) {
+            ChatEmptyState(
+                privateMode = privateMode,
+                onSuggestion = { input = it },
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(messages, key = { it.id }) {
+                    // Each row gets only its own reactions and a remembered ReactTarget, so a streamed
+                    // token (which recomposes this screen) leaves the finished rows to skip.
+                    val rx = reactions
+                    val retryBlocked = retryBlockReason(newestAssistant, it.id, streaming != null)
+                    val react = if (rx == null || it.isError) null else {
+                        remember(it.id, rx.palette, rx.retryKeys, retryBlocked, rx.onToggle, rx.onRowOpened) {
+                            val id = it.id
+                            val toggle = rx.onToggle
+                            ReactTarget(
+                                palette = rx.palette,
+                                onPick = { e -> toggle(id, e) },
+                                onRowOpened = rx.onRowOpened,
+                                retryKeys = rx.retryKeys,
+                                retryBlocked = retryBlocked,
+                            )
+                        }
+                    }
+                    Message(
+                        it, copy, onSavePrompt = onSavePromptRow,
+                        speaking = playback.isActive(SpeechController.chatId(it.content)), onSpeak = onSpeak,
+                        reactions = rx?.byMessage?.get(it.id).orEmpty(),
+                        react = react,
+                        onRetry = onRetry,
+                        onSendToInbox = onSendToInbox,
+                    )
+                }
+                streaming?.let { s ->
+                    item(key = "streaming") {
+                        AssistantBlock(
+                            text = s.text, engine = s.engine, fallbackFrom = s.fallbackFrom,
+                            failed = false, live = true, toolNote = s.toolNote,
+                            reasoning = s.reasoning.takeIf { it.isNotBlank() },
+                            toolCalls = s.toolCalls,
+                            switchReason = s.switchReason, onCopy = null,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (localModelError != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    localModelError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
+        if (queuedConfirmations.isNotEmpty()) {
+            PendingConfirmationBanner(
+                requests = queuedConfirmations,
+                onAnswer = onAnswerConfirmation,
+            )
+        }
+        Composer(
+            value = input,
+            onValueChange = { input = it },
+            canSend = input.isNotBlank() && streaming == null,
+            onSend = { val t = input.trim(); input = ""; onSend(t) },
+        )
+    }
+    CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    val reactUi = reactions
+    val note = reactUi?.note
+    if (reactUi != null && note != null) {
+        LaunchedEffect(note) {
+            delay(2_500)
+            reactUi.onNoteShown()
+        }
+        Text(
+            note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.inverseOnSurface,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 140.dp, start = 24.dp, end = 24.dp)
+                .background(MaterialTheme.colorScheme.inverseSurface)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+    }
+    val pendingAsk = reactUi?.ask
+    if (reactUi != null && pendingAsk != null) {
+        ReactionMeaningSheet(
+            ask = pendingAsk,
+            onSave = { meaning, effect -> reactUi.onSaveMeaning(pendingAsk, meaning, effect) },
+            onSkip = { reactUi.onSkipMeaning(pendingAsk) },
+        )
+    }
+    savePromptDraft?.let { body ->
+        SavePromptDialog(
+            initialBody = body,
+            onDismiss = { savePromptDraft = null },
+            onSave = { title, savedBody, tags, allowCloud ->
+                onSaveToLibrary(title, savedBody, tags, allowCloud)
+                savePromptDraft = null
+            },
+        )
+    }
+    }
+}
+
+/**
+ * Compact live telemetry strip: the router's last decision, streaming state, route mode,
+ * Private mode, and the local-model error, with the companion overlay toggle on the right.
+ * A single row, never a panel.
+ */
+@Composable
+private fun ChatTelemetryStrip(
+    decision: RouteDecision?,
+    streaming: StreamingReply?,
+    routeMode: RouteMode,
+    privateMode: Boolean,
+    localModelError: String?,
+    overlayActive: Boolean,
+    companionName: String,
+    onToggleOverlay: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val engine = streaming?.engine ?: decision?.order?.firstOrNull()
+    val route = routeOf(engine)
+    val signal = when {
+        localModelError != null -> SignalKind.FAULT
+        streaming?.fallbackFrom != null -> SignalKind.CAUTION
+        else -> null
+    }
+    val text = when {
+        localModelError != null -> localModelError
+        streaming != null -> "${engine?.short ?: "Engine"} Â· streaming"
+        decision != null -> "${engine?.short ?: "Router"} Â· ${decision.reason}"
+        else -> "Router idle Â· ${routeMode.name.lowercase()}"
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Led(signal = signal, route = route, busy = streaming != null)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = if (signal == SignalKind.FAULT) cs.error else cs.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (privateMode) {
+            Text("Private", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+        }
+        if (onToggleOverlay != null) {
+            PillButton(
+                if (overlayActive) "$companionName on" else "$companionName off",
+                onClick = onToggleOverlay,
+                filled = overlayActive,
+            )
+        }
+    }
+}
+
+/**
+ * Dark Aero 2000 glass card (ChatScreen local): gunmetal vertical gradient, 1dp metal border,
+ * and a cyan-to-violet vertical edge glow on the left. No-op outside Aero: callers keep their
+ * Material background as the fallback.
+ */
+@Composable
+private fun Modifier.chatGlass(shape: Shape = AeroPanelShape): Modifier {
+    if (!isAero()) return this
+    return this
+        .clip(shape)
+        .drawWithCache {
+            val fill = Brush.verticalGradient(listOf(AeroPalette.panelTop, AeroPalette.panelBottom))
+            val glow = Brush.verticalGradient(listOf(AeroPalette.aqua, AeroPalette.violet))
+            val one = 1.dp.toPx()
+            val glowW = 3.dp.toPx()
+            onDrawWithContent {
+                drawRect(fill)
+                drawContent()
+                drawRect(glow, size = Size(glowW, size.height))
+                drawRect(AeroPalette.ice.copy(alpha = 0.28f), topLeft = Offset(glowW, 0f), size = Size(one, size.height))
+                drawRect(Color.Black.copy(alpha = 0.55f), topLeft = Offset(0f, size.height - one), size = Size(size.width, one))
+            }
+        }
+        .border(1.dp, AeroPalette.borderMetal, shape)
+}
+
+/** Small "Inbox" chip next to Copy: sends the row to the scratch pad inbox. */
+@Composable
+private fun InboxChip(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .background(cs.surfaceContainerLow, RectangleShape)
+            .border(1.dp, cs.outline, RectangleShape)
+            .clickable(role = SemRole.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text("Inbox", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+    }
+}
+
+/** Private toggle as a pill: emerald (on-device) when on. */
+@Composable
+private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val ink = if (on) Halo.EMERALD.ink() else cs.onSurfaceVariant
+    Row(
+        Modifier
+            .heightIn(min = 46.dp)
+            .pressFeedback(interaction)
+            .then(if (on) Modifier.halo(Halo.EMERALD, RectangleShape) else Modifier)
+            .clip(RectangleShape)
+            .background(if (on) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
+            .border(1.dp, if (on) ink else cs.outlineVariant, RectangleShape)
+            .bevel()
+            .clickable(interaction, null, role = SemRole.Switch) { onChange(!on) }
+            .semantics { contentDescription = if (on) "Private on" else "Private off" }
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LockGlyph(ink, closed = on)
+        Spacer(Modifier.width(7.dp))
+        Text("Private", style = MaterialTheme.typography.labelLarge, color = ink)
+    }
+}
+
+@Composable
+private fun LockGlyph(color: androidx.compose.ui.graphics.Color, closed: Boolean) {
+    Canvas(Modifier.size(12.dp, 14.dp)) {
+        val w = size.width; val h = size.height; val s = w * 0.16f
+        drawRoundRect(color, topLeft = Offset(0f, h * 0.45f), size = androidx.compose.ui.geometry.Size(w, h * 0.55f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f))
+        val right = if (closed) w * 0.8f else w * 1.05f
+        drawLine(color, Offset(w * 0.2f, h * 0.48f), Offset(w * 0.2f, h * 0.25f), s, StrokeCap.Round)
+        drawArc(color, 180f, 180f, false, topLeft = Offset(w * 0.2f, h * 0.02f),
+            size = androidx.compose.ui.geometry.Size(w * 0.6f, h * 0.46f), style = androidx.compose.ui.graphics.drawscope.Stroke(s))
+        drawLine(color, Offset(w * 0.8f, h * 0.25f), Offset(right, if (closed) h * 0.48f else h * 0.3f), s, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (ModelChoice) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    val (engine, label) = when (choice) {
+        ModelChoice.Auto -> null to "Auto"
+        is ModelChoice.Local -> choice.engine to choice.engine.label
+        is ModelChoice.Remote -> EngineId.OWUI to (models.firstOrNull { it.id == choice.modelId }?.name ?: choice.modelId)
+    }
+    Box {
+        Row(
+            Modifier
+                .heightIn(min = 36.dp)
+                .widthIn(max = 220.dp)
+                .clip(RectangleShape)
+                .clickable(role = SemRole.DropdownList) { open = true }
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val halo = when (engine) { null -> Halo.AMBER; EngineId.OWUI -> Halo.CYAN; else -> Halo.EMERALD }
+            EngineSigil(engine, halo.ink(), 9.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Model ", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(6.dp))
+            val chev = cs.onSurfaceVariant
+            Canvas(Modifier.size(10.dp, 6.dp)) {
+                drawLine(chev, Offset(0f, 0f), Offset(size.width / 2, size.height), 3f, StrokeCap.Round)
+                drawLine(chev, Offset(size.width / 2, size.height), Offset(size.width, 0f), 3f, StrokeCap.Round)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Auto (router decides)") }, onClick = { open = false; onPick(ModelChoice.Auto) })
+            listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF).forEach { e ->
+                DropdownMenuItem(
+                    leadingIcon = { EngineSigil(e, Halo.EMERALD.ink(), 9.dp) },
+                    text = { Text("${e.label} (on-device)") }, onClick = { open = false; onPick(ModelChoice.Local(e)) },
+                )
+            }
+            if (models.isEmpty()) {
+                DropdownMenuItem(text = { Text("No OWUI models (check Settings)") }, onClick = { open = false }, enabled = false)
+            }
+            models.forEach { m ->
+                DropdownMenuItem(
+                    leadingIcon = { EngineSigil(EngineId.OWUI, Halo.CYAN.ink(), 9.dp) },
+                    text = {
+                        Column(Modifier.widthIn(max = 300.dp)) {
+                            Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (m.name != m.id) {
+                                Text(m.id, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    },
+                    onClick = { open = false; onPick(ModelChoice.Remote(m.id)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Message(
+    m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null,
+    speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
+    /** This row's reactions, oldest first. */
+    reactions: List<String> = emptyList(),
+    /** This row's react key; null hides it. */
+    react: ReactTarget? = null,
+    /** One-tap retry of the newest failed reply; null hides the retry key. */
+    onRetry: ((Long) -> Unit)? = null,
+    /** Sends a row to the inbox (scratch pad); null hides it. */
+    onSendToInbox: ((Long, String, Boolean) -> Unit)? = null,
+) {
+    if (m.role == Role.USER.name) {
+        UserBubble(m.content, onCopy, onSavePrompt, messageId = m.id, onSendToInbox = onSendToInbox)
+    } else {
+        val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
+        val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
+        val toolCalls = remember(m.toolCallsJson) {
+            m.toolCallsJson?.let { raw ->
+                runCatching { Json.decodeFromString<List<ToolCallRecord>>(raw) }.getOrNull()
+            }.orEmpty()
+        }
+        AssistantBlock(
+            text = m.content, engine = engine, fallbackFrom = from,
+            failed = m.isError, live = false,
+            reasoning = m.reasoning, toolCalls = toolCalls,
+            switchReason = switchReasonOf(m.routeReason), memoryNote = memoryNoteOf(m.routeReason),
+            onCopy = onCopy, onSavePrompt = onSavePrompt,
+            // Error rows are not read aloud.
+            speaking = speaking, onSpeak = if (m.isError) null else onSpeak,
+            reactions = reactions,
+            // Error rows take no reactions.
+            react = if (m.isError) null else react,
+            messageId = m.id,
+            onRetry = onRetry,
+            onSendToInbox = onSendToInbox,
+        )
+    }
+}
+
+@Composable
+private fun UserBubble(text: String, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null, messageId: Long = 0, onSendToInbox: ((Long, String, Boolean) -> Unit)? = null) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        if (onSavePrompt != null && text.isNotBlank()) {
+            SavePromptChip { onSavePrompt(text) }
+            Spacer(Modifier.width(4.dp))
+        }
+        CopyButton { onCopy(text) }
+        Spacer(Modifier.width(4.dp))
+        if (onSendToInbox != null && text.isNotBlank()) {
+            InboxChip { onSendToInbox(messageId, text, true) }
+            Spacer(Modifier.width(4.dp))
+        }
+        SelectionContainer(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .then(
+                    if (isAero()) Modifier.chatGlass(AeroPanelShape)
+                    else Modifier.clip(RectangleShape).background(cs.primaryContainer).bevel()
+                )
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                color = cs.onPrimaryContainer,
+            )
+        }
+    }
+}
+
+/**
+ * Assistant reply: a raised slab with the route badge riding its top edge, so every answer says
+ * which engine produced it before you read it.
+ */
+@Composable
+private fun AssistantBlock(
+    text: String, engine: EngineId?, fallbackFrom: EngineId?, failed: Boolean, live: Boolean,
+    toolNote: String? = null, reasoning: String? = null, toolCalls: List<ToolCallRecord> = emptyList(),
+    switchReason: String? = null, onCopy: ((String) -> Unit)?, onSavePrompt: ((String) -> Unit)? = null,
+    speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
+    /** "memory: N" when the answering engine was given N Memory Store records and lexicon entries. */
+    memoryNote: String? = null,
+    /** Emoji on this reply, oldest first. */
+    reactions: List<String> = emptyList(),
+    /** React key and row; null hides them (streaming and error rows). */
+    react: ReactTarget? = null,
+    /** Row id for retry and inbox actions. */
+    messageId: Long = 0,
+    /** One-tap retry of this failed reply; null hides the retry key. */
+    onRetry: ((Long) -> Unit)? = null,
+    /** Sends this row to the inbox (scratch pad); null hides it. */
+    onSendToInbox: ((Long, String, Boolean) -> Unit)? = null,
+) {
+    val cs = MaterialTheme.colorScheme
+    var reactOpen by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
+            memoryNote?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            if (onSavePrompt != null && text.isNotBlank()) {
+                SavePromptChip { onSavePrompt(text) }
+                Spacer(Modifier.width(4.dp))
+            }
+            if (react != null && text.isNotBlank()) {
+                ReactButton(reactOpen) {
+                    if (!reactOpen) react.onRowOpened()
+                    reactOpen = !reactOpen
+                }
+            }
+            if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
+            if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
+            if (failed && onRetry != null) {
+                Spacer(Modifier.width(4.dp))
+                PillButton("Retry", onClick = { onRetry(messageId) }, filled = true)
+            }
+            if (onSendToInbox != null && text.isNotBlank()) {
+                Spacer(Modifier.width(4.dp))
+                InboxChip { onSendToInbox(messageId, text, false) }
+            }
+        }
+        switchReason?.let {
+            Text(
+                "Switched because $it",
+                style = MaterialTheme.typography.bodySmall, color = Halo.AMBER.ink(),
+                modifier = Modifier.padding(start = 14.dp, top = 4.dp),
+            )
+        }
+        Column(
+            Modifier
+                .padding(top = 6.dp)
+                .then(if (onCopy != null && text.isNotEmpty()) Modifier.combinedClickable(onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {}) else Modifier)
+                .then(
+                    when {
+                        failed -> Modifier.clip(RectangleShape).background(cs.errorContainer).bevel()
+                        isAero() -> Modifier.chatGlass(AeroPanelShape)
+                        else -> Modifier.clip(RectangleShape)
+                            .background(if (LocalExtendedColors.current.dark) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
+                            .bevel()
+                    }
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            if (!reasoning.isNullOrBlank() || toolCalls.isNotEmpty()) {
+                ReasoningAndToolsCard(reasoning = reasoning, toolCalls = toolCalls, live = live)
+            } else {
+                toolNote?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                }
+            }
+            SelectionContainer {
+                val bodyStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)
+                if (failed || text.isEmpty()) {
+                    Text(
+                        text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
+                        style = bodyStyle,
+                        color = when { failed -> cs.onErrorContainer; text.isEmpty() -> cs.onSurfaceVariant; else -> cs.onSurface },
+                    )
                 } else {
-                    graph.scratchPad.pin(messageId, ^
-BˆBˆ™XXİ[Û“›İHHYˆ
-YOH[
-H”Ù[È[˜›Şˆˆ[ÙH[™XYH[ˆ[˜›Şˆ‚ˆBˆKˆ
-BŸB‚‹ÊŠˆ™XXİ›İÈ[[ÚšNˆHš]™HY˜][Ë[ˆİ\ˆ^XÛÛˆ[šY\Ë[Üİ\ÙYš\œİ][ÜİÛX^Kˆ
-‹Âš[\›˜[[ˆ™XXİ[Û”[]J^XÛÛ’Ù^\Îˆ\İİš[™Ï‹\ÙPÛİ[ÎˆX\İš[™Ë[‹X^ˆ[H
-Nˆ\İİš[™ÏˆÂˆ˜[Y˜][ÈH[[ÚšS^XÛÛ‹‘QUSÑSSÒ’TÂˆ˜[Y˜][Ù^\ÈHY˜][Ë›X\
-[[ÚšRÙ^N››Ü›X[^™JKÔÙ]
-
-Bˆ˜[^˜HH^XÛÛ’Ù^\Ë™š[\ˆÈ]Z[ˆY˜][Ù^\ÈK™\İ[˜İ
-
-BˆœÛÜYÚ]
-ÛÛ\\™PQ\ØÙ[™[™Ïİš[™ÏˆÈ\ÙPÛİ[ÖÚ]HÎˆK[HÈ]JBˆ›X\
-[[ÚšRÙ^N™\Ü^JBˆ™]\›ˆ
-Y˜][È
-È^˜JKZÙJX^
-BŸB‚‹ÊŠˆ\ÈÚ]	ÜÈØ[\[™Èİ™\œšYH
-ÍLŠKHÙ][™ÜÈY˜][È[™\ˆ][™İÈÈØ]™HH™]Èİ™\œšYKˆ
-‹Â™]HÛ\ÜÈÚ]Ù[•ZJˆ˜[Ú]ˆÙ[™\˜][Û“Ü[ÛœÏËˆ˜[Y˜][ÎˆÙ[™\˜][Û“Ü[ÛœËˆ˜[Û”Ø]™Nˆ
-Ù[™\˜][Û“Ü[ÛœÊHOˆ[š]ŠB‚‹ÊŠˆİ][\ÜÈÚ]ØÜ™Y[ÈĞÚ]ØÜ™Y[—HÚ\™\È]ÈH\Ü˜\ˆ
-‹ÂÛÛ\ÜØX›B™[ˆÚ]ÛÛ[
-ˆY\ÜØYÙ\Îˆ\İY\ÜØYÙQ[]O‹ˆİ™X[Z[™Îˆİ™X[Z[™Ô™\OËˆ›İ]S[ÙNˆ›İ]S[ÙKˆš]˜]S[ÙNˆ›ÛÛX[‹ˆÚÚXÙNˆ[Ù[ÚÚXÙKˆ[Ù[Îˆ\İİİZS[Ù[‹ˆÛ”›İ]S[ÙNˆ
-›İ]S[ÙJHOˆ[š]ˆÛ”š]˜]Nˆ
-›ÛÛX[ŠHOˆ[š]ˆÛ”XÚÎˆ
-[Ù[ÚÚXÙJHOˆ[š]ˆÛ”Ù[™ˆ
-İš[™ÊHOˆ[š]ˆÙ\ÜÚ[ÛœÎˆÚ]Ù\ÜÚ[ÛœÕZHHÚ]Ù\ÜÚ[ÛœÕZJ
-KˆÙ\ÜÚ[ÛXİ[ÛœÎˆÚ]Ù\ÜÚ[ÛXİ[ÛœÈHÚ]Ù\ÜÚ[ÛXİ[ÛœÊ
-Kˆ[š]X[[œ]ˆİš[™ÈHˆ‹ˆ[š]X[İ™\›^NˆÚ]İ™\›^HHÚ]İ™\›^K““Ó‘Kˆ[š]X[ÛÜYYˆ›ÛÛX[ˆH˜[ÙKˆ]Y]YYÛÛ™š\›X][ÛœÎˆ\İÛÛ™š\›X][Ûœ›ÚÙ\‹”™\]Y\İˆH[\S\İ
-
-KˆÛ[œİÙ\ÛÛ™š\›X][Ûˆ
-Û™Ë›ÛÛX[ŠHOˆ[š]HÈËÈOˆKˆ™Yš[[œ]ˆİš[™ÏÈH[ˆÛÛÛœİ[YY™Yš[ˆ
-
-HOˆ[š]HßKˆÛ”Ø]™UÓXœ˜\Nˆ
-]Nˆİš[™Ë›ÙNˆİš[™ËYÜÎˆİš[™Ë[İĞÛİYˆ›ÛÛX[ŠHOˆ[š]HÈËËËÈOˆKˆØØ[[Ù[\œ›Üˆİš[™ÏÈH[ˆÙ[ˆÚ]Ù[•ZOÈH[ˆÊŠˆ™XYX[İYİ]H
-ÌLLŠNˆH™\H™Z[™È™XYÚİÜÈİÜ[œİXYÙˆÜXZËˆ
-‹Âˆ^X˜XÚÎˆ^X˜XÚÔİ]HH^X˜XÚÔİ]K’YKˆÊŠˆÜXZËÔİÜÛˆ[ˆ\ÜÚ\İ[™\KÚ]™[ˆ]È^È[Y\ÈHÛÛ›Ûˆ
-‹ÂˆÛ”ÜXZÎˆ
-
-İš[™ÊHOˆ[š]
-OÈH[ˆÊŠˆ[[ÚšH™XXİ[ÛœÈÛˆ\ÜÚ\İ[™\Y\ÎÈ[Y\ÈH™XXİÙ^Kˆ
-‹Âˆ™XXİ[ÛœÎˆÚ]™XXİ[ÛœÕZOÈH[ˆÊŠˆ]\İ›İ]\ˆ[[Y]HXÚ\Ú[Ûˆ
-[™Y›Ü™Hš\œİ›İ]JKˆ
-‹ÂˆXÚ\Ú[Ûˆ›İ]QXÚ\Ú[ÛÈH[ˆÊŠˆÚ]\ˆH›Ø][™È˜[Ò^ÛÜ™Hİ™\›^H\Èİ\œ™[H[˜X›Yˆ
-‹Âˆİ™\›^PXİ]™Nˆ›ÛÛX[ˆH˜[ÙKˆÊŠˆ\Ü^H˜[YHÙˆH›Ø][™ÈÛÛ\[š[Ûˆ
-K™ËˆHÜˆ˜[
-Kˆ
-‹ÂˆÛÛ\[š[Û“˜[YNˆİš[™ÈHÛÛ\[š[Û“˜[YK’VÓÔ‘WÑQUSˆÊŠˆÙÙÛ\ÈH˜[Ò^ÛÜ™Hİ™\›^HšXH\ÜÚ\İ[Ù\šXÙH
-ÈÙ][™ÜÔ™\ÜÚ]ÜKˆ
-‹ÂˆÛ•ÙÙÛSİ™\›^Nˆ
-
-
-HOˆ[š]
-OÈH[ŠHÊŠˆÛ™K]\ØØ[™]H›Üˆ˜Z[YÕÕRHÈ[\H™\Y\Ë›İ]Y›İYÚ™]QØ]Kˆ
-‹ÂˆÛ”™]Nˆ
-
-Û™ÊHOˆ[š]
-OÈH[ˆÊŠˆÙ[™ÈHY\ÜØYÙHÈH\œÚ\İ[ØÜ˜]ÚY[˜›Şˆ
-‹ÂˆÛ”Ù[™Ò[˜›Şˆ
-
-Y\ÜØYÙRYˆÛ™Ë^ˆİš[™Ë\Õ\Ù\ˆ›ÛÛX[ŠHOˆ[š]
-OÈH[ŠHÂˆ˜\ˆY][™ÑÙ[ˆH™[Y[X™\ˆÈ]]X›Tİ]SÙŠ˜[ÙJHBˆ˜\ˆ[œ]H™[Y[X™\”Ø]™XX›HÈ]]X›Tİ]SÙŠ[š]X[[œ]
-HBˆ][˜ÚYY™™Xİ
-™Yš[[œ]
-HÂˆYˆ
-\™Yš[[œ]š\Ó[Ü›[šÊ
-JHÂˆ[œ]H™Yš[[œ]ˆÛÛÛœİ[YY™Yš[
-
-BˆBˆBˆ˜\ˆİ™\›^HH™[Y[X™\ˆÈ]]X›Tİ]SÙŠ[š]X[İ™\›^JHBˆ˜\ˆÛÜYYH™[Y[X™\ˆÈ]]X›Tİ]SÙŠ[š]X[ÛÜYY
-HBˆ˜\ˆØ]™T›Û\˜YH™[Y[X™\ˆÈ]]X›Tİ]SÙİš[™ÏÏŠ[
-HBˆ˜[Û”Ø]™T›Û\›İÎˆ
-İš[™ÊHOˆ[š]H™[Y[X™\ˆÈÈOˆØ]™T›Û\˜YHHBˆ˜[™]Ù\İ\ÜÚ\İ[H™[Y[X™\ŠY\ÜØYÙ\ÊHÈ™]Ù\İ\ÜÚ\İ[Y
-Y\ÜØYÙ\ÊHBˆ˜[Û\›Ø\™HØØ[Û\›Ø\™X[˜YÙ\‹˜İ\œ™[ˆ˜[ÛÛ^HØØ[ÛÛ^˜İ\œ™[ˆ˜[ÛÜNˆ
-İš[™ÊHOˆ[š]HÈO‚ˆ˜[ÛHHÛÛ^™Ù]Ş\İ[TÙ\šXÙJ[™›ÚY˜ÛÛ[Û\›Ø\™X[˜YÙ\˜Û\ÜËš˜]˜JBˆYˆ
-ÛHOH[
-HÂˆ˜[Û\H[™›ÚY˜ÛÛ[Û\]K›™]ÔZ[•^
-“]XÙHYÙH‹
-BˆËÈš]˜]K[[ÙH^\ÈX\šÙYÙ[œÚ]]™HÛÈHŞ\İ[HÛ\›Ø\™™]šY]ÈY\È]‚ˆËÈÛ\\ØÜš\[Û‹‘VWÒT×ÔÑS”ÒUU‘H\ÈTHÌÊÎÈHØ[YHÙ^H\ÈH›Ë[ÜÛˆÌKLÌ‹‚ˆYˆ
-š]˜]S[ÙJHÛ\™\ØÜš\[Û‹™^˜\ÈH[™›ÚY›ÜË”\œÚ\İX›P[™J
-K˜\HÂˆ]›ÛÛX[Š˜[™›ÚY˜ÛÛ[™^˜K’T×ÔÑS”ÒUU‘H‹YJBˆBˆÛKœÙ]š[X\PÛ\
-Û\
-BˆH[ÙHÛ\›Ø\™œÙ]^
-[››İ]Yİš[™Ê
-JBˆÛÜYYHYBˆBˆYˆ
-ÛÜYY	‰ˆSØØ[[œÜXİ[Û“[ÙK˜İ\œ™[
-HÂˆ][˜ÚYY™™Xİ
-[š]
-HÈ[^JML
-NÈÛÜYYH˜[ÙHBˆBˆ˜[˜[˜XÚÈHÙ\ÜÚ[ÛœË™Y™™Xİ]™J
-Bˆ˜[\İİ]HH™[Y[X™\“^S\İİ]J
-Bˆ˜[™YXÙYH™[Y[X™\”™YXÙY[İ[ÛŠ
-B‚ˆ][˜ÚYY™™Xİ
-Y\ÜØYÙ\ËœÚ^™Kİ™X[Z[™ÏË^Ë›[™İ
-HÂˆ˜[Ûİ[HY\ÜØYÙ\ËœÚ^™H
-ÈYˆ
-İ™X[Z[™ÈOH[
-HH[ÙHˆYˆ
-Ûİ[ˆ
-HÂˆYˆ
-™YXÙY
-H\İİ]KœØÜ›ÛÒ][JÛİ[HJH[ÙH\İİ]K˜[š[X]TØÜ›ÛÒ][JÛİ[HJBˆBˆB‚ˆ˜[\ÙPY\›ÑÛ\ÜÈH\ĞY\›Ê
-HØØ[^[™YÛÛÜœË˜İ\œ™[™\šÂˆ›Ş
-ˆ[ÙYšY\‚ˆ™š[X^Ú^™J
-Bˆ[ŠYˆ
-\ÙPY\›ÑÛ\ÜÊH[ÙYšY\‹˜˜XÚÙÜ›İ[™
-Y\›ĞÚ]Y\İ[›Y][
-H[ÙH[ÙYšY\ŠKˆ
-HÂˆÛÛ[[Š[ÙYšY\‹™š[X^Ú^™J
-Kš[YTY[™Ê
-JHÂˆÚ][[Y]Tİš\
-ˆXÚ\Ú[ÛˆHXÚ\Ú[Û‹ˆİ™X[Z[™ÈHİ™X[Z[™Ëˆ›İ]S[ÙHH›İ]S[ÙKˆš]˜]S[ÙHHš]˜]S[ÙKˆØØ[[Ù[\œ›ÜˆHØØ[[Ù[\œ›Ü‹ˆİ™\›^PXİ]™HHİ™\›^PXİ]™KˆÛÛ\[š[Û“˜[YHHÛÛ\[š[Û“˜[YKˆÛ•ÙÙÛSİ™\›^HHÛ•ÙÙÛSİ™\›^Kˆ\ÙPY\›ÑÛ\ÜÈH\ÙPY\›ÑÛ\ÜËˆ
-BˆÙ\ÜÚ[Û˜\Šˆ]HHÙ\ÜÚ[ÛœË˜İ\œ™[Ë]HÎˆ“™]ÈÚ]‹ˆÜ[ˆHİ™\›^HOHÚ]İ™\›^K”ÑTÔÒSÓ”ËˆÛ“Ü[ˆHÈİ™\›^HHYˆ
-İ™\›^HOHÚ]İ™\›^K”ÑTÔÒSÓ”ÊHÚ]İ™\›^K““Ó‘H[ÙHÚ]İ™\›^K”ÑTÔÒSÓ”ÈKˆÛ“™]ÈHÈİ™\›^HHÚ]İ™\›^K““Ó‘NÈÙ\ÜÚ[ÛXİ[ÛœË›Û“™]Ê
-HKˆ
-BˆËÈÛÛ›ÛXÚÎˆ›İ]H[ÙH
-Èš]˜XŞHÛˆÛ™H[™K[Ù[[™˜[˜XÚÈ[™\ˆ]‚ˆ›İÊ[ÙYšY\‹™š[X^ÚY
-
-KœY[™Êİ\HM‹™[™HM‹™ÜH‹™
-K™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[JHÂˆ[ÙYÛY[ÊˆÜ[ÛœÈH›İ]S[ÙK™[šY\ËÙ[XİYH›İ]S[ÙKˆX™[HÈ]›˜[YK›İÙ\˜Ø\ÙJ
-Kœ™\XÙQš\œİÚ\ŠÚ\\\˜Ø\ÙJHKˆÛ”Ù[XİHÛ”›İ]S[ÙK[ÙYšY\ˆH[ÙYšY\‹ÙZYÚ
-YŠKˆ
-BˆÜXÙ\Š[ÙYšY\‹ÚY
-L™
-JBˆš]˜]T[
-š]˜]S[ÙKÛ”š]˜]JBˆBˆ›İÊ[ÙYšY\‹™š[X^ÚY
-
-KœY[™Êİ\HM‹™[™HM‹™ÜH™
-K™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[JHÂˆ[Ù[XÚÙ\ŠÚÚXÙK[Ù[ËÛ”XÚÊBˆÜXÙ\Š[ÙYšY\‹ÙZYÚ
-YŠJBˆ˜[˜XÚÔ[
-˜[˜XÚËÙ\ÜÚ[ÛœË˜İ\œ™[Ë›]È]™˜[˜XÚÑ[˜X›YOH[HOHYJHÂˆİ™\›^HHYˆ
-İ™\›^HOHÚ]İ™\›^K‘SPÒÊHÚ]İ™\›^K““Ó‘H[ÙHÚ]İ™\›^K‘SPÒÂˆBˆBˆYˆ
-Ù[ˆOH[
-HÂˆËÈÙ[™\˜][Ûˆ›İÎˆ]ZXÚÈ[šÚ[™ÈÙÙÛH
-ÍLJH[™\‹XÚ]Ø[\[™È
-ÍLŠK‚ˆ˜[[šÚ[™ÓÙ™ˆHÙ[‹™Y˜][Ë›İ™\œšY[JÙ[‹˜Ú]
-K[šÚ[™ÈOH˜[ÙBˆ›İÊ[ÙYšY\‹™š[X^ÚY
-
-KœY[™Êİ\HM‹™[™HM‹™ÜH™
-K™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[JHÂˆÜXÙ\Š[ÙYšY\‹ÙZYÚ
-YŠJBˆ[]ÛŠYˆ
-[šÚ[™ÓÙ™ŠH•[šÈÙ™ˆˆ[ÙH•[šÈ‹ÂˆÙ[‹›Û”Ø]™J
-Ù[‹˜Ú]ÎˆÙ[™\˜][Û“Ü[ÛœÊ
-JK˜ÛÜJ[šÚ[™ÈH[šÚ[™ÓÙ™ŠJBˆKš[YH[šÚ[™ÓÙ™ŠBˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆ[]ÛŠYˆ
-Ù[‹˜Ú]OH[
-H”\˜[\Êˆˆ[ÙH”\˜[\È‹ÈY][™ÑÙ[ˆHYHKš[YHÙ[‹˜Ú]OH[
-BˆBˆBˆYˆ
-Ù[ˆOH[	‰ˆY][™ÑÙ[ŠHÂˆÙ[™\˜][Û“Ü[ÛœÑX[ÙÊˆ]HH”Ø[\[™È›Üˆ\ÈÚ]‹ˆ[š]X[HÙ[‹˜Ú]ÎˆÙ[™\˜][Û“Ü[ÛœÊ
-Kˆ[š\š]YHÙ[‹™Y˜][ËˆÛ‘\ÛZ\ÜÈHÈY][™ÑÙ[ˆH˜[ÙHKˆÛ”Ø]™HHÈÙ[‹›Û”Ø]™J]
-NÈY][™ÑÙ[ˆH˜[ÙHKˆ
-BˆB‚ˆYˆ
-İ™\›^HOHÚ]İ™\›^K”ÑTÔÒSÓ”ÊHÂˆÙ\ÜÚ[ÛœÔ[™[
-Ù\ÜÚ[ÛœËÙ\ÜÚ[ÛXİ[ÛœËÛÛÜÙHHÈİ™\›^HHÚ]İ™\›^K““Ó‘HK[ÙYšY\ˆH[ÙYšY\‹ÙZYÚ
-YŠJBˆH[ÙHYˆ
-İ™\›^HOHÚ]İ™\›^K‘SPÒÊHÂˆÚ]˜[˜XÚÔ[™[
-Ù\ÜÚ[ÛœËÙ\ÜÚ[ÛXİ[ÛœËÛÛÜÙHHÈİ™\›^HHÚ]İ™\›^K““Ó‘HK[ÙYšY\ˆH[ÙYšY\‹ÙZYÚ
-YŠJBˆH[ÙHYˆ
-Y\ÜØYÙ\Ëš\Ñ[\J
-H	‰ˆİ™X[Z[™ÈOH[
-HÂˆÚ][\Tİ]Jˆš]˜]S[ÙHHš]˜]S[ÙKˆÛ”İYÙÙ\İ[ÛˆHÈ[œ]H]Kˆ[ÙYšY\ˆH[ÙYšY\‹ÙZYÚ
-YŠKˆ
-BˆH[ÙHÂˆ^PÛÛ[[Šˆİ]HH\İİ]Kˆ[ÙYšY\ˆH[ÙYšY\‹ÙZYÚ
-YŠK™š[X^ÚY
-
-KˆÛÛ[Y[™ÈHY[™Õ˜[Y\Êİ\HM‹™[™HM‹™ÜHM‹™›İÛHHL‹™
-Kˆ™\XØ[\œ˜[™Ù[Y[H\œ˜[™Ù[Y[œÜXÙYJM™
-Kˆ
-HÂˆ][\ÊY\ÜØYÙ\ËÙ^HHÈ]šYJHÂˆËÈXXÚ›İÈÙ]ÈÛ›H]ÈİÛˆ™XXİ[ÛœÈ[™H™[Y[X™\™Y™XXİ\™Ù]ÛÈHİ™X[YYˆËÈÚÙ[ˆ
-ÚXÚ™XÛÛ\ÜÙ\È\ÈØÜ™Y[ŠHX]™\ÈHš[š\ÚY›İÜÈÈÚÚ\‚ˆ˜[H™XXİ[ÛœÂˆ˜[™]P›ØÚÙYH™]P›ØÚÔ™X\ÛÛŠ™]Ù\İ\ÜÚ\İ[]šYİ™X[Z[™ÈOH[
-Bˆ˜[™XXİHYˆ
-OH[]š\Ñ\œ›ÜŠH[[ÙHÂˆ™[Y[X™\Š]šYœ[]Kœ™]RÙ^\Ë™]P›ØÚÙY›Û•ÙÙÛK›Û”›İÓÜ[™Y
-HÂˆ˜[YH]šYˆ˜[ÙÙÛHH›Û•ÙÙÛBˆ™XXİ\™Ù]
-ˆ[]HHœ[]KˆÛ”XÚÈHÈHOˆÙÙÛJYJHKˆÛ”›İÓÜ[™YH›Û”›İÓÜ[™Yˆ™]RÙ^\ÈHœ™]RÙ^\Ëˆ™]P›ØÚÙYH™]P›ØÚÙYˆ
-BˆBˆBˆY\ÜØYÙJˆ]ÛÜKÛ”Ø]™T›Û\HÛ”Ø]™T›Û\›İËˆÜXZÚ[™ÈH^X˜XÚËš\ĞXİ]™JÜYXÚÛÛ›Û\‹˜Ú]Y
-]˜ÛÛ[
-JKÛ”ÜXZÈHÛ”ÜXZËˆ™XXİ[ÛœÈHË˜SY\ÜØYÙOË™Ù]
-]šY
-K›Ü‘[\J
-Kˆ™XXİH™XXİˆÛ”™]HHYˆ
-Û”™]HOH[	‰ˆ\Ô™]XX›Q˜Z[\™SY\ÜØYÙJ]
-H	‰ˆ™]P›ØÚÙYOH[
-HÂˆÈÛ”™]J]šY
-HBˆH[ÙHÂˆ[ˆKˆÛ”Ù[™Ò[˜›ŞHÛ”Ù[™Ò[˜›ŞË›]ÈÙ[™[˜›ŞO‚ˆÈOˆÙ[™[˜›Ş
-]šY]œ›ÛHOH›ÛK•TÑT‹›˜[YJHBˆKˆ
-B‚ˆBˆİ™X[Z[™ÏË›]ÈÈO‚ˆ][JÙ^HHœİ™X[Z[™ÈŠHÂˆ\ÜÚ\İ[›ØÚÊˆ^HË^[™Ú[™HHË™[™Ú[™K˜[˜XÚÑœ›ÛHHË™˜[˜XÚÑœ›ÛKˆ˜Z[YH˜[ÙK]™HHYKÛÛ›İHHËÛÛ›İKˆ™X\ÛÛš[™ÈHËœ™X\ÛÛš[™ËZÙRYˆÈ]š\Ó›İ›[šÊ
-HKˆÛÛØ[ÈHËÛÛØ[ËˆİÚ]Ú™X\ÛÛˆHËœİÚ]Ú™X\ÛÛ‹ÛÛÜHH[ˆ
-BˆBˆBˆBˆB‚ˆYˆ
-ØØ[[Ù[\œ›ÜˆOH[
-HÂˆ›İÊˆ[ÙYšY\‚ˆ™š[X^ÚY
-
-BˆœY[™ÊÜš^›Û[HM‹™™\XØ[H™
-Bˆ˜˜XÚÙÜ›İ[™
-X]\šX[[YK˜ÛÛÜ”ØÚ[YK™\œ›ÜÛÛZ[™\ŠBˆœY[™ÊÜš^›Û[HL‹™™\XØ[H™
-Kˆ™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[Kˆ
-HÂˆ^
-ˆØØ[[Ù[\œ›Ü‹ˆİ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙTÛX[ˆÛÛÜˆHX]\šX[[YK˜ÛÛÜ”ØÚ[YK›Û‘\œ›ÜÛÛZ[™\‹ˆ
-BˆBˆBˆYˆ
-]Y]YYÛÛ™š\›X][ÛœËš\Ó›İ[\J
-JHÂˆ[™[™ĞÛÛ™š\›X][Û˜[›™BŠˆ™\]Y\İÈH]Y]YYÛÛ™š\›X][ÛœËˆÛ[œİÙ\ˆHÛ[œİÙ\ÛÛ™š\›X][Û‹ˆ
-BˆBˆÛÛ\ÜÙ\Šˆ˜[YHH[œ]ˆÛ•˜[YPÚ[™ÙHHÈ[œ]H]KˆØ[”Ù[™H[œ]š\Ó›İ›[šÊ
-H	‰ˆİ™X[Z[™ÈOH[ˆÛ”Ù[™HÈ˜[H[œ]š[J
-NÈ[œ]HˆÈÛ”Ù[™
-
-HKˆ
-BˆBˆÛÜYYØ\İ
-ÛÜYY[ÙYšY\‹˜[YÛŠ[YÛ›Y[›İÛPÙ[\ŠKœY[™Ê›İÛHHL‹™
-JBˆ˜[™XXİZHH™XXİ[ÛœÂˆ˜[›İHH™XXİZOË››İBˆYˆ
-™XXİZHOH[	‰ˆ›İHOH[
-HÂˆ][˜ÚYY™™Xİ
-›İJHÂˆ[^J—ÍL
-Bˆ™XXİZK›Û“›İTÚİÛŠ
-BˆBˆ^
-ˆ›İKˆİ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙTÛX[ˆÛÛÜˆHX]\šX[[YK˜ÛÛÜ”ØÚ[YKš[™\œÙSÛ”İ\™˜XÙKˆ[ÙYšY\ˆH[ÙYšY\‚ˆ˜[YÛŠ[YÛ›Y[›İÛPÙ[\ŠBˆœY[™Ê›İÛHHM™İ\H™[™H™
-Bˆ˜˜XÚÙÜ›İ[™
-X]\šX[[YK˜ÛÛÜ”ØÚ[YKš[™\œÙTİ\™˜XÙJBˆœY[™ÊÜš^›Û[HM™™\XØ[H™
-Kˆ
-BˆBˆ˜[[™[™Ğ\ÚÈH™XXİZOË˜\ÚÂˆYˆ
-™XXİZHOH[	‰ˆ[™[™Ğ\ÚÈOH[
-HÂˆ™XXİ[Û“YX[š[™ÔÚY]
-ˆ\ÚÈH[™[™Ğ\ÚËˆÛ”Ø]™HHÈYX[š[™ËY™™XİOˆ™XXİZK›Û”Ø]™SYX[š[™Ê[™[™Ğ\ÚËYX[š[™ËY™™Xİ
-HKˆÛ”ÚÚ\HÈ™XXİZK›Û”ÚÚ\YX[š[™Ê[™[™Ğ\ÚÊHKˆ
-BˆBˆØ]™T›Û\˜YË›]È›ÙHO‚ˆØ]™T›Û\X[ÙÊˆ[š]X[›ÙHH›ÙKˆÛ‘\ÛZ\ÜÈHÈØ]™T›Û\˜YH[KˆÛ”Ø]™HHÈ]KØ]™Y›ÙKYÜË[İĞÛİYO‚ˆÛ”Ø]™UÓXœ˜\J]KØ]™Y›ÙKYÜË[İĞÛİY
-BˆØ]™T›Û\˜YH[ˆKˆ
-BˆBˆBŸB‚‹ÊŠˆš]˜]HÙÙÛH\ÈH[ˆ[Y\˜[
-Û‹Y]šXÙJHÚ[ˆÛ‹ˆ
-‹ÂÛÛ\ÜØX›Bœš]˜]H[ˆš]˜]T[
-Ûˆ›ÛÛX[‹ÛÚ[™ÙNˆ
-›ÛÛX[ŠHOˆ[š]
-HÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ˜[[\˜Xİ[ÛˆH™[Y[X™\ˆÈ]]X›R[\˜Xİ[Û”Ûİ\˜ÙJ
-HBˆ˜[[šÈHYˆ
-ÛŠH[Ë‘SQTSš[šÊ
-H[ÙHÜË›Û”İ\™˜XÙU˜\šX[ˆ›İÊˆ[ÙYšY\‚ˆšZYÚ[ŠZ[ˆH‹™
-Bˆœ™\ÜÑ™YY˜XÚÊ[\˜Xİ[ÛŠBˆ[ŠYˆ
-ÛŠH[ÙYšY\‹š[Ê[Ë‘SQTS™Xİ[™ÛTÚ\JH[ÙH[ÙYšY\ŠBˆ˜Û\
-™Xİ[™ÛTÚ\JBˆ˜˜XÚÙÜ›İ[™
-Yˆ
-ÛŠHÜËœİ\™˜XÙPÛÛZ[™\’YÚ[ÙHÜËœİ\™˜XÙPÛÛZ[™\“İÙ\İ
-Bˆ˜›Ü™\ŠK™Yˆ
-ÛŠH[šÈ[ÙHÜË›İ][™U˜\šX[™Xİ[™ÛTÚ\JBˆ˜™]™[
-
-Bˆ˜ÛXÚØX›J[\˜Xİ[Û‹[›ÛHHÙ[T›ÛK”İÚ]Ú
-HÈÛÚ[™ÙJ[ÛŠHBˆœÙ[X[XÜÈÈÛÛ[\ØÜš\[ÛˆHYˆ
-ÛŠH”š]˜]HÛˆˆ[ÙH”š]˜]HÙ™ˆˆBˆœY[™ÊÜš^›Û[HM™
-Kˆ™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[Kˆ
-HÂˆØÚÑÛ\
-[šËÛÜÙYHÛŠBˆÜXÙ\Š[ÙYšY\‹ÚY
-Ë™
-JBˆ^
-”š]˜]H‹İ[HHX]\šX[[YK\ÙÜ˜\K›X™[\™ÙKÛÛÜˆH[šÊBˆBŸB‚ÛÛ\ÜØX›Bœš]˜]H[ˆØÚÑÛ\
-ÛÛÜˆ[™›ÚY˜ÛÛ\ÜÙKZK™Ü˜\XÜËÛÛÜ‹ÛÜÙYˆ›ÛÛX[ŠHÂˆØ[˜\Ê[ÙYšY\‹œÚ^™JL‹™M™
-JHÂˆ˜[ÈHÚ^™KÚYÈ˜[HÚ^™KšZYÚÈ˜[ÈHÈ
-ˆŒM™‚ˆ˜]Ô›İ[™™Xİ
-ÛÛÜ‹ÜYHÙ™œÙ]
-‹
-ˆYŠKÚ^™HH[™›ÚY˜ÛÛ\ÜÙKZK™Ù[ÛY]K”Ú^™JË
-ˆMYŠKˆÛÜ›™\”˜Y]\ÈH[™›ÚY˜ÛÛ\ÜÙKZK™Ù[ÛY]KÛÜ›™\”˜Y]\ÊÈ
-ˆŒNŠJBˆ˜[šYÚHYˆ
-ÛÜÙY
-HÈ
-ˆˆ[ÙHÈ
-ˆKŒY‚ˆ˜]Ó[™JÛÛÜ‹Ù™œÙ]
-È
-ˆŒ™‹
-ˆŠKÙ™œÙ]
-È
-ˆŒ™‹
-ˆŒYŠKËİ›ÚÙPØ\”›İ[™
-Bˆ˜]Ğ\˜ÊÛÛÜ‹N‹N‹˜[ÙKÜYHÙ™œÙ]
-È
-ˆŒ™‹
-ˆŒ™ŠKˆÚ^™HH[™›ÚY˜ÛÛ\ÜÙKZK™Ù[ÛY]K”Ú^™JÈ
-ˆ™‹
-ˆ™ŠKİ[HH[™›ÚY˜ÛÛ\ÜÙKZK™Ü˜\XÜË™˜]ÜØÛÜK”İ›ÚÙJÊJBˆ˜]Ó[™JÛÛÜ‹Ù™œÙ]
-È
-ˆ‹
-ˆŒYŠKÙ™œÙ]
-šYÚYˆ
-ÛÜÙY
-H
-ˆˆ[ÙH
-ˆŒÙŠKËİ›ÚÙPØ\”›İ[™
-BˆBŸB‚ÛÛ\ÜØX›Bœš]˜]H[ˆ[Ù[XÚÙ\ŠÚÚXÙNˆ[Ù[ÚÚXÙK[Ù[Îˆ\İİİZS[Ù[‹Û”XÚÎˆ
-[Ù[ÚÚXÙJHOˆ[š]
-HÂˆ˜\ˆÜ[ˆH™[Y[X™\ˆÈ]]X›Tİ]SÙŠ˜[ÙJHBˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ˜[
-[™Ú[™KX™[
-HHÚ[ˆ
-ÚÚXÙJHÂˆ[Ù[ÚÚXÙK]]ÈOˆ[È]]È‚ˆ\È[Ù[ÚÚXÙK“ØØ[OˆÚÚXÙK™[™Ú[™HÈÚÚXÙK™[™Ú[™K›X™[ˆ\È[Ù[ÚÚXÙK”™[[İHOˆ[™Ú[™RY“ÕÕRILŒÈ
-[Ù[Ë™š\œİÜ“[ÈYšYOHÚÚXÙK›[Ù[YOË›˜[YHÎˆÚÚXÙK›[Ù[Y
-BˆBˆ›ŞÂˆ›İÊˆ[ÙYšY\‚ˆšZYÚ[ŠZ[ˆHÍ‹™
-BˆÚY[ŠX^HŒŒ™
-Bˆ˜Û\
-™Xİ[™ÛTÚ\JBˆ˜ÛXÚØX›J›ÛHHÙ[T›ÛK‘›ÜİÛ“\İ
-HÈÜ[ˆHYHBˆœY[™ÊÜš^›Û[H™
-Kˆ™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[Kˆ
-HÂˆ˜[[ÈHÚ[ˆ
-[™Ú[™JHÈ[Oˆ[ËSP‘TÈ[™Ú[™RY“ÕÕRHOˆ[ËÖPSÈ[ÙHOˆ[Ë‘SQTSBˆ[™Ú[™TÚYÚ[
-[™Ú[™K[Ëš[šÊ
-KK™
-BˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆ^
-“[Ù[‹İ[HHX]\šX[[YK\ÙÜ˜\K›X™[\™ÙKÛÛÜˆHÜË›Û”İ\™˜XÙU˜\šX[
-Bˆ^
-X™[İ[HHX]\šX[[YK\ÙÜ˜\K›X™[\™ÙKÛÛÜˆHÜË›Û”İ\™˜XÙKX^[™\ÈHKİ™\™›İÈH^İ™\™›İË‘[\Ú\Ë[ÙYšY\ˆH[ÙYšY\‹ÙZYÚ
-Y‹š[H˜[ÙJJBˆÜXÙ\Š[ÙYšY\‹ÚY
-‹™
-JBˆ˜[Ú]ˆHÜË›Û”İ\™˜XÙU˜\šX[ˆØ[˜\Ê[ÙYšY\‹œÚ^™JL™‹™
-JHÂˆ˜]Ó[™JÚ]‹Ù™œÙ]
-‹ŠKÙ™œÙ]
-Ú^™KÚYÈ‹Ú^™KšZYÚ
-KÙ‹İ›ÚÙPØ\”›İ[™
-Bˆ˜]Ó[™JÚ]‹Ù™œÙ]
-Ú^™KÚYÈ‹Ú^™KšZYÚ
-KÙ™œÙ]
-Ú^™KÚYŠKÙ‹İ›ÚÙPØ\”›İ[™
-BˆBˆBˆ›ÜİÛ“Y[J^[™YHÜ[‹Û‘\ÛZ\ÜÔ™\]Y\İHÈÜ[ˆH˜[ÙHJHÂˆ›ÜİÛ“Y[R][J^HÈ^
-]]È
-›İ]\ˆXÚY\ÊHŠHKÛÛXÚÈHÈÜ[ˆH˜[ÙNÈÛ”XÚÊ[Ù[ÚÚXÙK]]ÊHJBˆ\İÙŠ[™Ú[™RY“S“Ë[™Ú[™RY‘ÑSSPK[™Ú[™RY‘ÑÕQŠK™›Ü‘XXÚÈHO‚ˆ›ÜİÛ“Y[R][JˆXY[™ÒXÛÛˆHÈ[™Ú[™TÚYÚ[
-K[Ë‘SQTSš[šÊ
-KK™
-HKˆ^HÈ^
-‰ÙK›X™[H
-Û‹Y]šXÙJHŠHKÛÛXÚÈHÈÜ[ˆH˜[ÙNÈÛ”XÚÊ[Ù[ÚÚXÙK“ØØ[
-JJHKˆ
-BˆBˆYˆ
-[Ù[Ëš\Ñ[\J
-JHÂˆ›ÜİÛ“Y[R][J^HÈ^
-“›ÈÕÕRH[Ù[È
-ÚXÚÈÙ][™ÜÊHŠHKÛÛXÚÈHÈÜ[ˆH˜[ÙHK[˜X›YH˜[ÙJBˆBˆ[Ù[Ë™›Ü‘XXÚÈHO‚ˆ›ÜİÛ“Y[R][JˆXY[™ÒXÛÛˆHÈ[™Ú[™TÚYÚ[
-[™Ú[™RY“ÕÕRK[ËÖPS‹š[šÊ
-KK™
-HKˆ^HÂˆÛÛ[[Š[ÙYšY\‹ÚY[ŠX^HÌ™
-JHÂˆ^
-K›˜[YKX^[™\ÈHKİ™\™›İÈH^İ™\™›İË‘[\Ú\ÊBˆYˆ
-K›˜[YHOHKšY
-HÂˆ^
-KšYİ[HHX]\šX[[YK\ÙÜ˜\K›X™[ÛX[X^[™\ÈH‹İ™\™›İÈH^İ™\™›İË‘[\Ú\ÊBˆBˆBˆKˆÛÛXÚÈHÈÜ[ˆH˜[ÙNÈÛ”XÚÊ[Ù[ÚÚXÙK”™[[İJKšY
-JHKˆ
-BˆBˆBˆBŸB‚ÛÛ\ÜØX›Bœš]˜]H[ˆY\ÜØYÙJˆNˆY\ÜØYÙQ[]KÛÛÜNˆ
-İš[™ÊHOˆ[š]Û”Ø]™T›Û\ˆ
-
-İš[™ÊHOˆ[š]
-OÈH[ˆÜXZÚ[™Îˆ›ÛÛX[ˆH˜[ÙKÛ”ÜXZÎˆ
-
-İš[™ÊHOˆ[š]
-OÈH[ˆÊŠˆ\È›İÉÜÈ™XXİ[ÛœËÛ\İš\œİˆ
-‹Âˆ™XXİ[ÛœÎˆ\İİš[™ÏˆH[\S\İ
-
-KˆÊŠˆ\È›İÉÜÈ™XXİÙ^NÈÜˆİÙ\ˆ›Üˆ›ÈÙ^Kˆ
-‹Âˆ™XXİˆ™XXİ\™Ù]ÈH[ˆÛ”™]Nˆ
-
-
-HOˆ[š]
-OÈH[ˆÛÙ[™Ò[˜›Şˆ
-
-İš[™ÊHOˆ[š]
-OÈH[ŠHÂˆYˆ
-Kœ›ÛHOH›ÛK•TÑT‹›˜[YJHÂˆ\Ù\X˜›JK˜ÛÛ[ÛÛÜKÛ”Ø]™T›Û\ÛÙ[™Ò[˜›Ş
-BˆH[ÙHÂˆ˜[[™Ú[™HHK™[™Ú[™OË›]È[Ø]Ú[™ÈÈ[™Ú[™RY˜[YSÙŠ]
-HK™Ù]Ü“[
-
-HBˆ˜[œ›ÛHHK™˜[˜XÚÑœ›ÛOË›]È[Ø]Ú[™ÈÈ[™Ú[™RY˜[YSÙŠ]
-HK™Ù]Ü“[
-
-HBˆ˜[ÛÛØ[ÈH™[Y[X™\ŠKÛÛØ[ÒœÛÛŠHÂˆKÛÛØ[ÒœÛÛË›]È˜]ÈO‚ˆ[Ø]Ú[™ÈÈœÛÛ‹™XÛÙQœ›ÛTİš[™Ï\İÛÛØ[™XÛÜ™Š˜]ÊHK™Ù]Ü“[
-
-BˆK›Ü‘[\J
-BˆBˆ\ÜÚ\İ[›ØÚÊˆ^HK˜ÛÛ[[™Ú[™HH[™Ú[™K˜[˜XÚÑœ›ÛHHœ›ÛKˆ˜Z[YHKš\Ñ\œ›Ü‹]™HH˜[ÙKˆ™X\ÛÛš[™ÈHKœ™X\ÛÛš[™ËÛÛØ[ÈHÛÛØ[ËˆİÚ]Ú™X\ÛÛˆHİÚ]Ú™X\ÛÛ“ÙŠKœ›İ]T™X\ÛÛŠKY[[ÜS›İHHY[[ÜS›İSÙŠKœ›İ]T™X\ÛÛŠKˆÛÛÜHHÛÛÜKÛ”Ø]™T›Û\HÛ”Ø]™T›Û\ˆÛ”Ù[™Ò[˜›ŞHÛ”Ù[™Ò[˜›ŞˆÛ‘Y]HHÛ”™]KˆËÈ\œ›Üˆ›İÜÈ\™H›İ™XY[İY‚ˆÜXZÚ[™ÈHÜXZÚ[™ËÛ”ÜXZÈHYˆ
-Kš\Ñ\œ›ÜŠH[[ÙHÛ”ÜXZËˆ™XXİ[ÛœÈH™XXİ[ÛœËˆËÈ\œ›Üˆ›İÜÈZÙH›È™XXİ[ÛœË‚ˆ™XXİHYˆ
-Kš\Ñ\œ›ÜŠH[[ÙH™XXİˆ
-BˆBŸB‚ÛÛ\ÜØX›Bœš]˜]H[ˆ\Ù\X˜›Jˆ^ˆİš[™ËˆÛÛÜNˆ
-İš[™ÊHOˆ[š]ˆÛ”Ø]™T›Û\ˆ
-
-İš[™ÊHOˆ[š]
-OÈH[ˆÛ”Ù[™Ò[˜›Şˆ
-
-İš[™ÊHOˆ[š]
-OÈH[ŠHÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ˜[\ÙPY\›ÑÛ\ÜÈH\ĞY\›Ê
-HØØ[^[™YÛÛÜœË˜İ\œ™[™\šÂˆ›İÊ[ÙYšY\‹™š[X^ÚY
-
-KœY[™Êİ\HM‹™
-KÜš^›Û[\œ˜[™Ù[Y[H\œ˜[™Ù[Y[‘[™™\XØ[[YÛ›Y[H[YÛ›Y[›İÛJHÂˆYˆ
-Û”Ù[™Ò[˜›ŞOH[	‰ˆ^š\Ó›İ›[šÊ
-JHÂˆXİ[Û•YĞÚ\
-’[˜›ŞŠHÈÛ”Ù[™Ò[˜›Ş
-^
-HBˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆBˆYˆ
-Û”Ø]™T›Û\OH[	‰ˆ^š\Ó›İ›[šÊ
-JHÂˆØ]™T›Û\Ú\ÈÛ”Ø]™T›Û\
-^
-HBˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆBˆÛÜP]ÛˆÈÛÛÜJ^
-HBˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆÙ[Xİ[ÛÛÛZ[™\Šˆ[ÙYšY\ˆH[ÙYšY\‚ˆÙZYÚ
-Y‹š[H˜[ÙJBˆ[ŠˆYˆ
-\ÙPY\›ÑÛ\ÜÊHÂˆ[ÙYšY\‹˜Y\›ÑÛ\ÜĞØ\™
-Ú\HHY\›Ô[™[Ú\KYÙSÛ”šYÚHYJBˆH[ÙHÂˆ[ÙYšY\‚ˆ˜Û\
-™Xİ[™ÛTÚ\JBˆ˜˜XÚÙÜ›İ[™
-ÜËœİ\™˜XÙPÛÛZ[™\’YÚ
-Bˆ˜›Ü™\ŠK™ÜË›İ][™U˜\šX[™Xİ[™ÛTÚ\JBˆ˜™]™[
-
-BˆKˆ
-BˆœY[™ÊÜš^›Û[HM‹™™\XØ[HLK™
-Kˆ
-HÂˆ^
-ˆ^ˆİ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙS\™ÙK˜ÛÜJ[™RZYÚHŒ‹œÜ
-KˆÛÛÜˆHYˆ
-\ÙPY\›ÑÛ\ÜÊHY\›ÒXÙU^[ÙHÜË›Û”İ\™˜XÙKˆ
-BˆBˆBŸB‚‹ÊŠ‚ˆ
-ˆ\ÜÚ\İ[™\NˆH˜Z\ÙYÛXˆÚ]H›İ]H˜YÙHšY[™È]ÈÜYÙKÛÈ]™\H[œİÙ\ˆØ^\Âˆ
-ˆÚXÚ[™Ú[™H›ÙXÙY]™Y›Ü™H[İH™XY]‚ˆ
-‹ÂÛÛ\ÜØX›Bœš]˜]H[ˆ\ÜÚ\İ[›ØÚÊˆ^ˆİš[™Ë[™Ú[™Nˆ[™Ú[™RYË˜[˜XÚÑœ›ÛNˆ[™Ú[™RYË˜Z[Yˆ›ÛÛX[‹]™Nˆ›ÛÛX[‹ˆÛÛ›İNˆİš[™ÏÈH[™X\ÛÛš[™Îˆİš[™ÏÈH[ÛÛØ[Îˆ\İÛÛØ[™XÛÜ™ˆH[\S\İ
-
-KˆİÚ]Ú™X\ÛÛˆİš[™ÏÈH[ÛÛÜNˆ
-
-İš[™ÊHOˆ[š]
-OËÛØ]™T›Û\ˆ
-
-İš[™ÊHOˆ[š]
-OÈH[ˆÛ”Ù[™Ò[˜›Şˆ
-
-İš[™ÊHOˆ[š]
-OÈH[ˆÛ”™]Nˆ
-
-
-HOˆ[š]
-OÈH[ˆÜXZÚ[™Îˆ›ÛÛX[ˆH˜[ÙKÛ”ÜXZÎˆ
-
-İš[™ÊHOˆ[š]
-OÈH[ˆÊŠˆ›Y[[ÜNˆˆˆÚ[ˆH[œİÙ\š[™È[™Ú[™HØ\ÈÚ]™[ˆˆY[[ÜHİÜ™H™XÛÜ™È[™^XÛÛˆ[šY\Ëˆ
-‹ÂˆY[[ÜS›İNˆİš[™ÏÈH[ˆÊŠˆ[[ÚšHÛˆ\È™\KÛ\İš\œİˆ
-‹Âˆ™XXİ[ÛœÎˆ\İİš[™ÏˆH[\S\İ
-
-KˆÊŠˆ™XXİÙ^H[™›İÎÈ[Y\È[H
-İ™X[Z[™È[™\œ›Üˆ›İÜÊKˆ
-‹Âˆ™XXİˆ™XXİ\™Ù]ÈH[ŠHÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ˜\ˆ™XXİÜ[ˆH™[Y[X™\”Ø]™XX›HÈ]]X›Tİ]SÙŠ˜[ÙJHBˆÛÛ[[Š[ÙYšY\‹™š[X^ÚY
-
-KœY[™Ê[™H™
-JHÂˆ›İÊ™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[JHÂˆ›İ]P˜YÙJ[™Ú[™K˜[˜XÚÑœ›ÛHH˜[˜XÚÑœ›ÛK˜Z[YH˜Z[Y]™HH]™K[ÙYšY\ˆH[ÙYšY\‹œY[™Êİ\HL‹™
-JBˆY[[ÜS›İOË›]Âˆ^
-]İ[HHX]\šX[[YK\ÙÜ˜\K›X™[ÛX[ÛÛÜˆHÜË›Û”İ\™˜XÙU˜\šX[[ÙYšY\ˆH[ÙYšY\‹œY[™Êİ\H™
-JBˆBˆÜXÙ\Š[ÙYšY\‹ÙZYÚ
-YŠJBˆYˆ
-Û”™]HOH[
-HÂˆXİ[Û•YĞÚ\
-”™]H‹XØÙ[HY\›ĞŞX™\ŞX[‹ÛÛXÚÈHÛ”™]JBˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆBˆYˆ
-Û”Ù[™Ò[˜›ŞOH[	‰ˆ^š\Ó›İ›[šÊ
-JHÂˆXİ[Û•YĞÚ\
-’[˜›ŞŠHÈÛ”Ù[™Ò[˜›Ş
-^
-HBˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆBˆYˆ
-Û”Ø]™T›Û\OH[	‰ˆ^š\Ó›İ›[šÊ
-JHÂˆØ]™T›Û\Ú\ÈÛ”Ø]™T›Û\
-^
-HBˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆBˆYˆ
-™XXİOH[	‰ˆ^š\Ó›İ›[šÊ
-JHÂˆ™XXİ]ÛŠ™XXİÜ[ŠHÂˆYˆ
-\™XXİÜ[ŠH™XXİ›Û”›İÓÜ[™Y
-
-Bˆ™XXİÜ[ˆH\™XXİÜ[‚ˆBˆBˆYˆ
-Û”ÜXZÈOH[	‰ˆ^š\Ó›İ›[šÊ
-JHÜÜXZĞ]ÛŠÜXZÚ[™ÊHÈÛ”ÜXZÊ^
-HHBˆYˆ
-ÛÛÜHOH[	‰ˆ^š\Ó›İ[\J
-JHÛÜP]ÛˆÈÛÛÜJ^
-HBˆBˆİÚ]Ú™X\ÛÛË›]Âˆ^
-ˆ”İÚ]ÚY™XØ]\ÙH	]‹ˆİ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙTÛX[ÛÛÜˆH[ËSP‘T‹š[šÊ
-Kˆ[ÙYšY\ˆH[ÙYšY\‹œY[™Êİ\HM™ÜH™
-Kˆ
-BˆBˆ˜[\ÙPY\›ÑÛ\ÜÈH\ĞY\›Ê
-HØØ[^[™YÛÛÜœË˜İ\œ™[™\šÂˆÛÛ[[Šˆ[ÙYšY\‚ˆœY[™ÊÜH‹™
-Bˆ[ŠYˆ
-ÛÛÜHOH[	‰ˆ^š\Ó›İ[\J
-JH[ÙYšY\‹˜ÛÛXš[™YÛXÚØX›JÛ“Û™ĞÛXÚÓX™[HÛÜH‹Û“Û™ĞÛXÚÈHÈÛÛÜJ^
-HKÛÛXÚÈHßJH[ÙH[ÙYšY\ŠBˆ[ŠˆYˆ
-\ÙPY\›ÑÛ\ÜÊHÂˆ[ÙYšY\‹˜Y\›ÑÛ\ÜĞØ\™
-Ú\HHY\›Ô[™[Ú\KYÙSÛ”šYÚH˜[ÙK˜Z[YH˜Z[Y
-BˆH[ÙHÂˆ[ÙYšY\‚ˆ˜Û\
-™Xİ[™ÛTÚ\JBˆ˜˜XÚÙÜ›İ[™
-Yˆ
-˜Z[Y
-HÜË™\œ›ÜÛÛZ[™\ˆ[ÙHÜËœİ\™˜XÙPÛÛZ[™\“İÙ\İ
-Bˆ˜™]™[
-
-BˆKˆ
-BˆœY[™ÊÜš^›Û[HM‹™™\XØ[HL‹™
-Kˆ
-HÂˆYˆ
-\™X\ÛÛš[™Ëš\Ó[Ü›[šÊ
-HÛÛØ[Ëš\Ó›İ[\J
-JHÂˆ™X\ÛÛš[™Ğ[™ÛÛĞØ\™
-™X\ÛÛš[™ÈH™X\ÛÛš[™ËÛÛØ[ÈHÛÛØ[Ë]™HH]™JBˆH[ÙHÂˆÛÛ›İOË›]Âˆ^
-]İ[HHX]\šX[[YK\ÙÜ˜\K›X™[ÛX[ÛÛÜˆHÜË›Û”İ\™˜XÙU˜\šX[[ÙYšY\ˆH[ÙYšY\‹œY[™Ê›İÛHH‹™
-JBˆBˆBˆÙ[Xİ[ÛÛÛZ[™\ˆÂˆ˜[›ÙTİ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙS\™ÙK˜ÛÜJ[™RZYÚHŒ‹œÜ
-BˆYˆ
-˜Z[Y^š\Ñ[\J
-JHÂˆ^
-ˆ^šY‘[\HÈYˆ
-[™Ú[™HOH[
-HÚÛÜÚ[™È[ˆ[™Ú[™Hˆ[ÙH•[šÚ[™ÈˆKˆİ[HH›ÙTİ[KˆÛÛÜˆHÚ[ˆÈ˜Z[YOˆÜË›Û‘\œ›ÜÛÛZ[™\È^š\Ñ[\J
-HOˆÜË›Û”İ\™˜XÙU˜\šX[È[ÙHOˆÜË›Û”İ\™˜XÙHKˆ
-BˆH[ÙHÂˆX\šÙİÛÛÛ[
-^ÜË›Û”İ\™˜XÙK›ÙTİ[K]™HH]™JBˆBˆBˆBˆYˆ
-™XXİOH[	‰ˆ™XXİÜ[ŠHÂˆ™XXİ[Û”›İÊ™XXİœ[]K™XXİ[ÛœË™XXİ›Û”XÚË™XXİœ™]RÙ^\Ë™XXİœ™]P›ØÚÙY
-BˆBˆ™XXİ[ÛÚ\Ê™XXİ[ÛœËÛ”™[[İ™HH™XXİË›Û”XÚÊBˆBŸB‚‹ÊŠˆÚ]H™XXİÙ^HÙˆÛ™H™\H™YYÎÈ™[Y[X™\™Y\ˆ›İÈÛÈ]İ^\ÈHØ[YH[œİ[˜ÙH™]ÙY[ˆÚÙ[œËˆ
-‹Â[[]]X›Bœš]˜]HÛ\ÜÈ™XXİ\™Ù]
-ˆ˜[[]Nˆ\İİš[™Ï‹ˆ˜[Û”XÚÎˆ
-İš[™ÊHOˆ[š]ˆ˜[Û”›İÓÜ[™Yˆ
-
-HOˆ[š]ˆÊŠˆ›Ü›X[\ÙYÙ^\ÈÙˆ™]H[[ÚšKˆ
-‹Âˆ˜[™]RÙ^\ÎˆÙ]İš[™ÏˆH[\TÙ]
-
-KˆÊŠˆÚH™]H\È›İÙ™™\™YÛˆ\È™\KÜˆ[Ú[ˆ]\Ëˆ
-‹Âˆ˜[™]P›ØÚÙYˆİš[™ÏÈH[ŠB‚‹ÊŠˆÜXZÈÈİÜÙ^H™^ÈÛÜH
-ÌLLŠNˆHÜXZÙ\ˆÛ\ÜˆHİÜÜ]X\™HÚ[H\È™\H\È™XY[İYˆ
-‹ÂÛÛ\ÜØX›Bœš]˜]H[ˆÜXZĞ]ÛŠÜXZÚ[™Îˆ›ÛÛX[‹ÛÛXÚÎˆ
-
-HOˆ[š]
-HÂˆ˜[[šÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YK›Û”İ\™˜XÙU˜\šX[ˆ›Ş
-ˆ[ÙYšY\‹œÚ^™J™
-K˜Û\
-™Xİ[™ÛTÚ\JBˆ˜ÛXÚØX›J›ÛHHÙ[T›ÛK]Û‹ÛÛXÚÈHÛÛXÚÊBˆœÙ[X[XÜÈÈÛÛ[\ØÜš\[ÛˆHYˆ
-ÜXZÚ[™ÊH”İÜ™XY[™È[İYˆ[ÙH”™XY[İYˆKˆÛÛ[[YÛ›Y[H[YÛ›Y[Ù[\‹ˆ
-HÂˆØ[˜\Ê[ÙYšY\‹œÚ^™JMK™
-JHÂˆ˜[ÈHÚ^™KÚYˆYˆ
-ÜXZÚ[™ÊHÂˆ˜]Ô™Xİ
-[šËÜYHÙ™œÙ]
-È
-ˆŒN‹È
-ˆŒNŠKÚ^™HH[™›ÚY˜ÛÛ\ÜÙKZK™Ù[ÛY]K”Ú^™JÈ
-ˆ‹È
-ˆŠJBˆH[ÙHÂˆ˜[ÛÛ™HH]
-
-K˜\HÂˆ[İ™UÊ‹È
-ˆŒÍYŠNÈ[™UÊÈ
-ˆŒŒ™‹È
-ˆŒÍYŠNÈ[™UÊÈ
-ˆY‹È
-ˆŒYŠBˆ[™UÊÈ
-ˆY‹È
-ˆYŠNÈ[™UÊÈ
-ˆŒŒ™‹È
-ˆYŠNÈ[™UÊ‹È
-ˆYŠNÈÛÜÙJ
-BˆBˆ˜]Ô]
-ÛÛ™K[šÊBˆ˜]Ğ\˜Êˆ[šËİ\[™ÛHHML‹İÙY\[™ÛHHL‹\ÙPÙ[\ˆH˜[ÙKˆÜYHÙ™œÙ]
-È
-ˆŒÙ‹È
-ˆŒ™ŠKÚ^™HH[™›ÚY˜ÛÛ\ÜÙKZK™Ù[ÛY]K”Ú^™JÈ
-ˆ™‹È
-ˆ™ŠKˆİ[HHİ›ÚÙJÚYHÈ
-ˆŒLY‹Ø\Hİ›ÚÙPØ\”›İ[™
-Kˆ
-BˆBˆBˆBŸB‚‹ÊŠˆ[\HÚ]ˆ^Z[œÈH™YH[™Ú[™\È\ÈHXİX[›İ][™ÈX\[ˆÙ™™\œÈİ\\œËˆ
-‹ÂÜ[Š^\š[Y[[^[İ]\N˜Û\ÜÊBÛÛ\ÜØX›Bœš]˜]H[ˆÚ][\Tİ]Jš]˜]S[ÙNˆ›ÛÛX[‹Û”İYÙÙ\İ[Ûˆ
-İš[™ÊHOˆ[š][ÙYšY\ˆ[ÙYšY\ˆH[ÙYšY\ŠHÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆÛÛ[[Š[ÙYšY\‹™š[X^ÚY
-
-KœY[™ÊÜš^›Û[H™
-K™\XØ[\œ˜[™Ù[Y[H\œ˜[™Ù[Y[Ù[\ŠHÂˆ^
-\ÚÈ[][™Ëˆ‹İ[HHX]\šX[[YK\ÙÜ˜\K™\Ü^TÛX[˜ÛÜJ›ÛÚ^™HHÍœÜ]\”ÜXÚ[™ÈH
-L
-KœÜ
-KÛÛÜˆHÜË›Û”İ\™˜XÙJBˆ^
-ˆ‘XXÚ™\H\ÈYÙÙYÚ]H[™Ú[™H]Ü›İH]ˆ‹ˆİ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙS\™ÙKÛÛÜˆHÜË›Û”İ\™˜XÙU˜\šX[ˆ[ÙYšY\ˆH[ÙYšY\‹œY[™ÊÜH‹™›İÛHHŒ‹™
-Kˆ
-Bˆ›İ]S[™J[™Ú[™RY“S“Ë”ÚÜ]Y\İ[ÛœÈ‹“Ûˆ\ÈÛ™H‹[˜X›YHYJBˆ›İ]S[™J[™Ú[™RY‘ÑSSPK•[Y\œË[šÜË›İ\È‹“Ûˆ\ÈÛ™H‹[˜X›YHYJBˆ›İ]S[™J[™Ú[™RY“ÕÕRK“Û™ÈÚ]ËÛİY[Ù[È‹Yˆ
-š]˜]S[ÙJH“Ù™ˆÚ[Hš]˜]H\ÈÛˆˆ[ÙH–[İ\ˆÛYHÙ\™\ˆ‹[˜X›YH\š]˜]S[ÙK\İHYJBˆÜXÙ\Š[ÙYšY\‹œY[™ÊÜHŒ‹™
-JBˆ›İÔ›İÊÜš^›Û[\œ˜[™Ù[Y[H\œ˜[™Ù[Y[œÜXÙYJ™
-K™\XØ[\œ˜[™Ù[Y[H\œ˜[™Ù[Y[œÜXÙYJ™
-JHÂˆ\İÙŠ”Ù]HLZ[]H[Y\ˆ‹”™[Y[X™\ˆ^HØÚÙ\ˆ\ÈŒM‹‘^Z[ˆ\È\œ›ÜˆŠK™›Ü‘XXÚÈÈO‚ˆ^
-ˆËˆİ[HHX]\šX[[YK\ÙÜ˜\K›X™[\™ÙKˆÛÛÜˆHÜË›Û”İ\™˜XÙKˆ[ÙYšY\ˆH[ÙYšY\‚ˆ˜Û\
-™Xİ[™ÛTÚ\JBˆ˜˜XÚÙÜ›İ[™
-ÜËœİ\™˜XÙPÛÛZ[™\’YÚ
-Bˆ˜™]™[
-
-Bˆ˜ÛXÚØX›J›ÛHHÙ[T›ÛK]ÛŠHÈÛ”İYÙÙ\İ[ÛŠÊHBˆœY[™ÊÜš^›Û[HM™™\XØ[HL™
-Kˆ
-BˆBˆBˆBŸB‚‹ÊŠˆÛ™HİÜÛˆH›İ]HX\ˆÚYÚ[ÛˆH™\XØ[˜Z[\ÚÈÛˆHYÚ\™H][œÈÛˆHšYÚˆ
-‹ÂÛÛ\ÜØX›Bœš]˜]H[ˆ›İ]S[™J[™Ú[™Nˆ[™Ú[™RY\ÚÎˆİš[™ËÚ\™Nˆİš[™Ë[˜X›Yˆ›ÛÛX[‹\İˆ›ÛÛX[ˆH˜[ÙJHÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ˜[[ÈHYˆ
-[™Ú[™K›ØØ[
-H[Ë‘SQTS[ÙH[ËÖPS‚ˆ›İÊ[ÙYšY\‹™š[X^ÚY
-
-K˜[JYˆ
-[˜X›Y
-HYˆ[ÙHYŠK™\XØ[[YÛ›Y[H[YÛ›Y[•Ü
-HÂˆÛÛ[[Š[ÙYšY\‹ÚY
-N™
-KÜš^›Û[[YÛ›Y[H[YÛ›Y[Ù[\’Üš^›Û[JHÂˆ›Ş
-[ÙYšY\‹œY[™ÊÜHK™
-JHÈ[™Ú[™TÚYÚ[
-[™Ú[™K[Ëš[šÊ
-KL‹™
-HBˆYˆ
-[\İ
-H›Ş
-[ÙYšY\‹œY[™Ê™\XØ[H™
-KÚY
-‹™
-KšZYÚ[ŠZ[ˆHÌ™
-K˜˜XÚÙÜ›İ[™
-ÜË›İ][™U˜\šX[
-JBˆBˆÜXÙ\Š[ÙYšY\‹ÚY
-M™
-JBˆÛÛ[[Š[ÙYšY\‹ÙZYÚ
-YŠKœY[™Ê›İÛHHYˆ
-\İ
-H™[ÙHL™
-JHÂˆ›İÊ™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[JHÂˆ^
-[™Ú[™K›X™[İ[HHX]\šX[[YK\ÙÜ˜\K]TÛX[ÛÛÜˆHÜË›Û”İ\™˜XÙJBˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆ^
-Ú\™Kİ[HHX]\šX[[YK\ÙÜ˜\K›X™[ÛX[ÛÛÜˆH[Ëš[šÊ
-JBˆBˆ^
-\ÚËİ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙTÛX[ÛÛÜˆHÜË›Û”İ\™˜XÙU˜\šX[
-BˆBˆBŸB‚‹ÊŠˆ[ÛÛ\ÜÙ\ˆÚ]H›İ[™Ù[™Ù^KZÙHHÙ^X›Ø\™[ØÚİ\ÉÈ[\ˆÙ^Kˆ
-‹ÂÛÛ\ÜØX›Bœš]˜]H[ˆÛÛ\ÜÙ\Š˜[YNˆİš[™ËÛ•˜[YPÚ[™ÙNˆ
-İš[™ÊHOˆ[š]Ø[”Ù[™ˆ›ÛÛX[‹Û”Ù[™ˆ
-
-HOˆ[š]
-HÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ˜[\ÙPY\›ÑÛ\ÜÈH\ĞY\›Ê
-HØØ[^[™YÛÛÜœË˜İ\œ™[™\šÂˆ›İÊˆ[ÙYšY\‚ˆ™š[X^ÚY
-
-BˆœY[™Êİ\HL‹™[™HL‹™ÜH‹™›İÛHHL™
-Bˆ[ŠˆYˆ
-\ÙPY\›ÑÛ\ÜÊHÂˆ[ÙYšY\‹˜Y\›ÑÛ\ÜĞØ\™
-Ú\HHY\›Ô[™[Ú\KYÙSÛ”šYÚH˜[ÙJBˆH[ÙHÂˆ[ÙYšY\‚ˆ˜Û\
-™Xİ[™ÛTÚ\JBˆ˜˜XÚÙÜ›İ[™
-ÜËœİ\™˜XÙPÛÛZ[™\’YÚ
-Bˆ˜›Ü™\ŠK™ÜË›İ][™U˜\šX[™Xİ[™ÛTÚ\JBˆ˜™]™[
-
-BˆKˆ
-BˆœY[™Êİ\HŒ™[™H‹™ÜH‹™›İÛHH‹™
-Kˆ™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[Kˆ
-HÂˆ›Ş
-[ÙYšY\‹ÙZYÚ
-YŠKœY[™Ê™\XØ[HL™
-JHÂˆYˆ
-˜[YKš\Ñ[\J
-JH^
-“Y\ÜØYÙH‹İ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙS\™ÙKÛÛÜˆHÜË›Û”İ\™˜XÙU˜\šX[
-Bˆ˜\ÚXÕ^šY[
-ˆ˜[YKÛ•˜[YPÚ[™ÙKˆ^İ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙS\™ÙK˜ÛÜJÛÛÜˆHÜË›Û”İ\™˜XÙJKˆİ\œÛÜœ\ÚHÛÛYÛÛÜŠÜËœš[X\JKˆX^[™\ÈHKˆ[ÙYšY\ˆH[ÙYšY\‹™š[X^ÚY
-
-KœÙ[X[XÜÈÈÛÛ[\ØÜš\[ÛˆH“Y\ÜØYÙHˆKˆ
-BˆBˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆ˜[[\˜Xİ[ÛˆH™[Y[X™\ˆÈ]]X›R[\˜Xİ[Û”Ûİ\˜ÙJ
-HBˆ›Ş
-ˆ[ÙYšY\‚ˆœÚ^™J™
-Bˆœ™\ÜÑ™YY˜XÚÊ[\˜Xİ[ÛŠBˆ[ŠYˆ
-Ø[”Ù[™
-H[ÙYšY\‹š[Ê[ËÖPS‹™Xİ[™ÛTÚ\JH[ÙH[ÙYšY\ŠBˆ˜Û\
-™Xİ[™ÛTÚ\JBˆ˜˜XÚÙÜ›İ[™
-Yˆ
-Ø[”Ù[™
-HÜËœš[X\H[ÙHÜËœİ\™˜XÙPÛÛZ[™\’YÚ\İ
-Bˆ˜™]™[
-ÛÜÜŞHHØ[”Ù[™
-Bˆ˜ÛXÚØX›J[\˜Xİ[Û‹[[˜X›YHØ[”Ù[™›ÛHHÙ[T›ÛK]Û‹ÛÛXÚÈHÛ”Ù[™
-BˆœÙ[X[XÜÈÈÛÛ[\ØÜš\[ÛˆH”Ù[™ˆKˆÛÛ[[YÛ›Y[H[YÛ›Y[Ù[\‹ˆ
-HÂˆ˜[[šÈHYˆ
-Ø[”Ù[™
-HÜË›Û”š[X\H[ÙHÜË›İ][™BˆØ[˜\Ê[ÙYšY\‹œÚ^™JN™
-JHÂˆ˜[ÈHÚ^™KÚYÈ˜[İÈHÈ
-ˆŒLÙ‚ˆ˜]Ó[™J[šËÙ™œÙ]
-ÈÈ‹È
-ˆYŠKÙ™œÙ]
-ÈÈ‹È
-ˆŒMYŠKİËİ›ÚÙPØ\”›İ[™
-Bˆ˜]Ó[™J[šËÙ™œÙ]
-ÈÈ‹È
-ˆŒMYŠKÙ™œÙ]
-È
-ˆŒN‹È
-ˆÙŠKİËİ›ÚÙPØ\”›İ[™
-Bˆ˜]Ó[™J[šËÙ™œÙ]
-ÈÈ‹È
-ˆŒMYŠKÙ™œÙ]
-È
-ˆ™‹È
-ˆÙŠKİËİ›ÚÙPØ\”›İ[™
-BˆBˆBˆBŸB‚ÛÛ\ÜØX›Bœš]˜]H[ˆ™X\ÛÛš[™Ğ[™ÛÛĞØ\™
-ˆ™X\ÛÛš[™Îˆİš[™ÏËˆÛÛØ[Îˆ\İÛÛØ[™XÛÜ™‹ˆ]™Nˆ›ÛÛX[‹ŠHÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ˜\ˆ^[™YH™[Y[X™\”Ø]™XX›J]™JHÈ]]X›Tİ]SÙŠ]™JHBˆ˜[XY\ˆHZ[\İÂˆYˆ
-\™X\ÛÛš[™Ëš\Ó[Ü›[šÊ
-JHY
-”™X\ÛÛš[™È
-	Ü™X\ÛÛš[™Ë›[™İHÚ\œÊHŠBˆYˆ
-ÛÛØ[Ëš\Ó›İ[\J
-JHY
-•ÛÛÈ
-	İÛÛØ[ËœÚ^™_JHŠBˆKš›Ú[•Ôİš[™Êˆ8 (ˆŠBˆÛÛ[[Šˆ[ÙYšY\‚ˆ™š[X^ÚY
-
-BˆœY[™Ê›İÛHH™
-Bˆ˜˜XÚÙÜ›İ[™
-ÜËœİ\™˜XÙPÛÛZ[™\“İË™Xİ[™ÛTÚ\JBˆ˜›Ü™\ŠK™ÜË›İ][™K™Xİ[™ÛTÚ\JBˆ˜ÛXÚØX›HÈ^[™YHY^[™YBˆœY[™ÊÜš^›Û[HL™™\XØ[H™
-Kˆ
-HÂˆ›İÊ™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[JHÂˆ^
-XY\‹İ[HHÛÙTİ[KÛÛÜˆHÜËœš[X\K[ÙYšY\ˆH[ÙYšY\‹ÙZYÚ
-YŠJBˆ^
-Yˆ
-^[™Y
-H’YHˆ[ÙH”ÚİÈ‹İ[HHÛÙTİ[KÛÛÜˆHÜË›Û”İ\™˜XÙU˜\šX[
-BˆBˆYˆ
-^[™Y
-HÂˆYˆ
-\™X\ÛÛš[™Ëš\Ó[Ü›[šÊ
-JHÂˆ^
-ˆ™X\ÛÛš[™Ëš[J
-Kˆİ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙTÛX[ˆÛÛÜˆHÜË›Û”İ\™˜XÙU˜\šX[ˆ[ÙYšY\ˆH[ÙYšY\‹œY[™ÊÜH‹™
-Kˆ
-BˆBˆÛÛØ[Ë™›Ü‘XXÚÈÈO‚ˆÛÛ[[Šˆ[ÙYšY\‚ˆ™š[X^ÚY
-
-BˆœY[™ÊÜH‹™
-Bˆ˜˜XÚÙÜ›İ[™
-ÜËœİ\™˜XÙPÛÛZ[™\“İÙ\İ™Xİ[™ÛTÚ\JBˆ˜›Ü™\ŠK™ÜË›İ][™U˜\šX[™Xİ[™ÛTÚ\JBˆœY[™Ê™
-Kˆ
-HÂˆ^
-ĞS	İË›˜[Y_H‹İ[HHÛÙTİ[KÛÛÜˆHÜË\X\JBˆYˆ
-Ë˜\™İ[Y[Ëš\Ó›İ›[šÊ
-H	‰ˆË˜\™İ[Y[ÈOHßHŠHÂˆ^
-Ë˜\™İ[Y[Ëİ[HHÛÙTİ[KÛÛÜˆHÜË›Û”İ\™˜XÙU˜\šX[[ÙYšY\ˆH[ÙYšY\‹œY[™ÊÜH‹™
-JBˆBˆËœ™\İ[Ë›]Èİ]O‚ˆ^
-”‘TÕSˆ	İ]‹İ[HHÛÙTİ[KÛÛÜˆHÜË›Û”İ\™˜XÙK[ÙYšY\ˆH[ÙYšY\‹œY[™ÊÜH™
-JBˆBˆBˆBˆBˆBŸB‚ÛÛ\ÜØX›Bœš]˜]H[ˆ[™[™ĞÛÛ™š\›X][Û˜[›™\Šˆ™\]Y\İÎˆ\İÛÛ™š\›X][Ûœ›ÚÙ\‹”™\]Y\İ‹ˆÛ[œİÙ\ˆ
-Û™Ë›ÛÛX[ŠHOˆ[š]ŠHÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆÛÛ[[Šˆ[ÙYšY\‚ˆ™š[X^ÚY
-
-BˆœY[™ÊÜš^›Û[HL‹™™\XØ[H™
-Bˆ˜˜XÚÙÜ›İ[™
-ÜËœİ\™˜XÙPÛÛZ[™\’YÚ™Xİ[™ÛTÚ\JBˆ˜›Ü™\ŠK™ÜËœš[X\K™Xİ[™ÛTÚ\JBˆœY[™ÊL‹™
-Kˆ™\XØ[\œ˜[™Ù[Y[H\œ˜[™Ù[Y[œÜXÙYJ™
-Kˆ
-HÂˆ™\]Y\İË™›Ü‘XXÚÈ™\HO‚ˆÛÛ[[Š™\XØ[\œ˜[™Ù[Y[H\œ˜[™Ù[Y[œÜXÙYJ‹™
-JHÂˆ^
-T“ÕS‘TURT‘Qˆ	Ü™\KÛÛH‹İ[HHÛÙTİ[KÛÛÜˆHÜËœš[X\JBˆ^
-™\Kœİ[[X\Kİ[HHX]\šX[[YK\ÙÜ˜\K˜›ÙTÛX[ÛÛÜˆHÜË›Û”İ\™˜XÙJBˆ›İÊÜš^›Û[\œ˜[™Ù[Y[H\œ˜[™Ù[Y[œÜXÙYJ™
-JHÂˆ›Ş
-ˆ[ÙYšY\‚ˆ˜˜XÚÙÜ›İ[™
-ÜËœš[X\K™Xİ[™ÛTÚ\JBˆ˜ÛXÚØX›J›ÛHHÙ[T›ÛK]ÛŠHÈÛ[œİÙ\Š™\KšYYJHBˆœY[™ÊÜš^›Û[HM™™\XØ[H™
-Kˆ
-HÈ^
-[İÈ‹İ[HHX]\šX[[YK\ÙÜ˜\K›X™[\™ÙKÛÛÜˆHÜË›Û”š[X\JHBˆ›Ş
-ˆ[ÙYšY\‚ˆ˜˜XÚÙÜ›İ[™
-ÜËœİ\™˜XÙPÛÛZ[™\“İË™Xİ[™ÛTÚ\JBˆ˜›Ü™\ŠK™ÜË›İ][™K™Xİ[™ÛTÚ\JBˆ˜ÛXÚØX›J›ÛHHÙ[T›ÛK]ÛŠHÈÛ[œİÙ\Š™\KšY˜[ÙJHBˆœY[™ÊÜš^›Û[HM™™\XØ[H™
-Kˆ
-HÈ^
-‘[H‹İ[HHX]\šX[[YK\ÙÜ˜\K›X™[\™ÙKÛÛÜˆHÜË›Û”İ\™˜XÙJHBˆBˆBˆBˆBŸB‚ÛÛ\ÜØX›Bœš]˜]H[ˆØ]™T›Û\Ú\
-ÛÛXÚÎˆ
-
-HOˆ[š]
-HÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ›Ş
-ˆ[ÙYšY\‚ˆ˜˜XÚÙÜ›İ[™
-ÜËœİ\™˜XÙPÛÛZ[™\“İË™Xİ[™ÛTÚ\JBˆ˜›Ü™\ŠK™ÜË›İ][™K™Xİ[™ÛTÚ\JBˆ˜ÛXÚØX›J›ÛHHÙ[T›ÛK]Û‹ÛÛXÚÈHÛÛXÚÊBˆœY[™ÊÜš^›Û[H™™\XØ[H™
-Kˆ
-HÂˆ^
-”Ø]™H‹İ[HHX]\šX[[YK\ÙÜ˜\K›X™[ÛX[ÛÛÜˆHÜËœš[X\JBˆBŸB‚‚œš]˜]H˜[Y\›ÑY\İ[›Y][HÛÛÜŠ‘ŒŒLLPJBœš]˜]H˜[Y\›Ñİ[›Y][HÛÛÜŠ‘ŒLLNLÊBœš]˜]H˜[Y\›Ô[™[ÜHÛÛÜŠ‘ŒNLÍŠBœš]˜]H˜[Y\›Ğ›Ü™\“Y][HÛÛÜŠ‘Œ‘ÑNJBœš]˜]H˜[Y\›ĞŞX™\ŞX[ˆHÛÛÜŠ‘ŒÎ‘
-Bœš]˜]H˜[Y\›Õš[Û]ÛİÈHÛÛÜŠ‘ÌÊBœš]˜]H˜[Y\›ÒXÙU^HÛÛÜŠ‘‘ŒQQJB‚‹ÊŠˆYHÚ[ˆ[ˆ\ÜÚ\İ[™\HÛÛZ[œÈH™]XX›H˜Z[\™HX\šÙ\ˆ
-ÕÕRH˜Z[YÜˆÙ\œ›Ü—H›È™\X
-Kˆ
-‹Âš[\›˜[[ˆ\Ô™]XX›Q˜Z[\™SY\ÜØYÙJNˆY\ÜØYÙQ[]JNˆ›ÛÛX[ˆÂˆYˆ
-Kœ›ÛHOH›ÛK•TÑT‹›˜[YJH™]\›ˆ˜[ÙBˆ™]\›ˆK˜ÛÛ[˜ÛÛZ[œÊ“ÕÕRH˜Z[YŠHˆK˜ÛÛ[˜ÛÛZ[œÊ–Ù\œ›Ü—H›È™\HŠHˆ
-Kœ›İ]T™X\ÛÛË˜ÛÛZ[œÊ“ÕÕRH˜Z[YŠHOHYJBŸB‚‹ÊŠ‚ˆ
-ˆ\šÈY\›ÈŒÛ\ÜÈØ\™ˆ^Y\™Yİ[›Y][Ü˜YY[
-ÌNLÍˆOˆÌLLNLÈİ™\ˆÌŒLLPJKˆ
-ˆ™\İ˜Z[™YÌ‘ÑNHY][XÈ›Ü™\‹[™H™\XØ[ÌÎ‘OˆĞÌÈYÙHÛİË‚ˆ
-‹Âœš]˜]H[ˆ[ÙYšY\‹˜Y\›ÑÛ\ÜĞØ\™
-ˆÚ\NˆÚ\HHY\›Ô[™[Ú\KˆYÙSÛ”šYÚˆ›ÛÛX[ˆH˜[ÙKˆ˜Z[Yˆ›ÛÛX[ˆH˜[ÙKŠNˆ[ÙYšY\ˆH\Âˆ˜Û\
-Ú\JBˆ™˜]ÕÚ]ØXÚHÂˆ˜[š[HYˆ
-˜Z[Y
-HÂˆœ\Ú™\XØ[Ü˜YY[
-\İÙŠÛÛÜŠ‘ŒŒMŒŒŠKÛÛÜŠ‘ŒPŒLN
-JJBˆH[ÙHÂˆœ\Ú™\XØ[Ü˜YY[
-\İÙŠY\›Ô[™[ÜY\›Ñİ[›Y][
-JBˆBˆ˜[YÙQÛİÈHYˆ
-˜Z[Y
-HÂˆœ\Ú™\XØ[Ü˜YY[
-\İÙŠÛÛÜŠ‘‘ÌNJKY\›Õš[Û]ÛİÊJBˆH[ÙHÂˆœ\Ú™\XØ[Ü˜YY[
-\İÙŠY\›ĞŞX™\ŞX[‹Y\›Õš[Û]ÛİÊJBˆBˆ˜[İš\ÈHË™Ô
-
-Bˆ˜[›ÛÛUÈHM™Ô
-
-Bˆ˜[›ÛÛHHYˆ
-YÙSÛ”šYÚ
-HÂˆœ\ÚšÜš^›Û[Ü˜YY[
-ˆˆÈÛÛÜ‹•˜[œÜ\™[ˆYˆÈY\›Õš[Û]ÛİË˜ÛÜJ[HHŒŠKˆYˆÈY\›ĞŞX™\ŞX[‹˜ÛÜJ[HHŒŒ™ŠKˆİ\HÚ^™KÚYH›ÛÛUËˆ[™HÚ^™KÚYˆ
-BˆH[ÙHÂˆœ\ÚšÜš^›Û[Ü˜YY[
-ˆˆÈY\›ĞŞX™\ŞX[‹˜ÛÜJ[HHŒŠKˆŒÍYˆÈY\›Õš[Û]ÛİË˜ÛÜJ[HHŒŠKˆYˆÈÛÛÜ‹•˜[œÜ\™[ˆİ\H‹ˆ[™H›ÛÛUËˆ
-BˆBˆ˜[Û™HHK™Ô
-
-BˆÛ‘˜]Ğ™Z[™Âˆ˜]Ô™Xİ
-š[
-Bˆ˜]Ô™Xİ
-ˆœ\ÚH›ÛÛKˆÜYHÙ™œÙ]
-Yˆ
-YÙSÛ”šYÚ
-HÚ^™KÚYH›ÛÛUÈ[ÙH‹ŠKˆÚ^™HHÚ^™J›ÛÛUËÚ^™KšZYÚ
-Kˆ
-BˆËÈÜXÙHYÚYÚ[™›İÛHİ[›Y][ÚYİÂˆ˜]Ô™Xİ
-Y\›Ô[]KšXÙK˜ÛÜJ[HHŒMŠKÚ^™HHÚ^™JÚ^™KÚYÛ™JJBˆ˜]Ô™Xİ
-Y\›ÑY\İ[›Y][˜ÛÜJ[HHÍYŠKÜYHÙ™œÙ]
-‹Ú^™KšZYÚHÛ™JKÚ^™HHÚ^™JÚ^™KÚYÛ™JJBˆËÈ™\XØ[ŞX™\ˆŞX[ˆOˆš[Û]ÛİÈYÙHİš\ˆ˜]Ô™Xİ
-ˆœ\ÚHYÙQÛİËˆÜYHÙ™œÙ]
-Yˆ
-YÙSÛ”šYÚ
-HÚ^™KÚYHİš\È[ÙH‹ŠKˆÚ^™HHÚ^™Jİš\ËÚ^™KšZYÚ
-Kˆ
-BˆBˆBˆ˜›Ü™\ŠK™Yˆ
-˜Z[Y
-HÛÛÜŠ‘‘ÌNJK˜ÛÜJ[HHYŠH[ÙHY\›Ğ›Ü™\“Y][Ú\JB‚ÛÛ\ÜØX›Bœš]˜]H[ˆÚ][[Y]Tİš\
-ˆXÚ\Ú[Ûˆ›İ]QXÚ\Ú[ÛËˆİ™X[Z[™Îˆİ™X[Z[™Ô™\OËˆ›İ]S[ÙNˆ›İ]S[ÙKˆš]˜]S[ÙNˆ›ÛÛX[‹ˆØØ[[Ù[\œ›Üˆİš[™ÏËˆİ™\›^PXİ]™Nˆ›ÛÛX[‹ˆÛÛ\[š[Û“˜[YNˆİš[™ËˆÛÙÙÛSİ™\›^Nˆ
-
-
-HOˆ[š]
-OËˆ\ÙPY\›ÑÛ\ÜÎˆ›ÛÛX[‹ŠHÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ˜[Xİ]™Q[™Ú[™HHİ™X[Z[™ÏË™[™Ú[™HÎˆXÚ\Ú[ÛË›Ü™\Ë™š\œİÜ“[
-
-Bˆ˜[ÚYÛ˜[›İ]HH›İ]SÙŠXİ]™Q[™Ú[™JBˆ˜[ÚYÛ˜[Ú[™HÚ[ˆÂˆØØ[[Ù[\œ›ÜˆOH[OˆÚYÛ˜[Ú[™‘USˆİ™X[Z[™ÈOH[OˆYˆ
-Xİ]™Q[™Ú[™HOH[™Ú[™RY“ÕÕRJHÚYÛ˜[Ú[™”‘SSÕH[ÙHÚYÛ˜[Ú[™“ĞĞSˆXÚ\Ú[ÛˆOH[Oˆ[ˆXÚ\Ú[Û‹›Ü™\‹š\Ñ[\J
-HOˆÚYÛ˜[Ú[™ĞUUSÓ‚ˆXİ]™Q[™Ú[™HOH[™Ú[™RY“ÕÕRHOˆÚYÛ˜[Ú[™”‘SSÕBˆ[ÙHOˆÚYÛ˜[Ú[™“ĞĞSˆBˆ˜[›İ]Tİ[[X\HHÚ[ˆÂˆİ™X[Z[™ÈOH[Oˆ“U‘H0­È	Üİ™X[Z[™Ë™[™Ú[™OËœÚÜÎˆ›İ]S[ÙK›˜[YK›İÙ\˜Ø\ÙJ
-_H‚ˆXÚ\Ú[ÛˆOH[OˆÂˆ˜[XYHXÚ\Ú[Û‹›Ü™\‹™š\œİÜ“[
-
-OËœÚÜÎˆ““Ó‘H‚ˆ‰XY0­È	ÙXÚ\Ú[Û‹œ™X\ÛÛŸH‚ˆBˆ[ÙHOˆ”›İ]Nˆ]ØZ][™È\›ˆ
-	Ü›İ]S[ÙK›˜[YK›İÙ\˜Ø\ÙJ
-_JH‚ˆBˆ˜[İ]\Ğ˜YÙHHÚ[ˆÂˆØØ[[Ù[\œ›ÜˆOH[Oˆ‘US‚ˆİ™X[Z[™ÈOH[Oˆ”Õ‘PSH‚ˆš]˜]S[ÙHOˆ”’UUH‚ˆXÚ\Ú[ÛˆOH[	‰ˆXÚ\Ú[Û‹›Ü™\‹š\Ó›İ[\J
-HOˆ”‘PQH‚ˆ[ÙHOˆ’QH‚ˆBˆ›İÊˆ[ÙYšY\‚ˆ™š[X^ÚY
-
-BˆœY[™Êİ\HL‹™[™HL‹™ÜH™
-Bˆ[ŠˆYˆ
-\ÙPY\›ÑÛ\ÜÊHÂˆ[ÙYšY\‹˜Y\›ÑÛ\ÜĞØ\™
-Ú\HHY\›Õ[TÚ\KYÙSÛ”šYÚH˜[ÙK˜Z[YHØØ[[Ù[\œ›ÜˆOH[
-BˆH[ÙHÂˆ[ÙYšY\‚ˆ˜Û\
-™Xİ[™ÛTÚ\JBˆ˜˜XÚÙÜ›İ[™
-ÜËœİ\™˜XÙPÛÛZ[™\“İÊBˆ˜›Ü™\ŠK™ÜË›İ][™U˜\šX[™Xİ[™ÛTÚ\JBˆKˆ
-BˆœY[™ÊÜš^›Û[HL‹™™\XØ[HË™
-Kˆ™\XØ[[YÛ›Y[H[YÛ›Y[Ù[\•™\XØ[Kˆ
-HÂˆY
-ÚYÛ˜[HÚYÛ˜[Ú[™›İ]HHÚYÛ˜[›İ]K\ŞHHİ™X[Z[™ÈOH[Ú^™HH™
-BˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆ^
-ˆ^H›İ]Tİ[[X\Kˆİ[HHÛÙTİ[KˆÛÛÜˆHYˆ
-\ÙPY\›ÑÛ\ÜÊHY\›ÒXÙU^[ÙHÜË›Û”İ\™˜XÙKˆX^[™\ÈHKˆİ™\™›İÈH^İ™\™›İË‘[\Ú\Ëˆ[ÙYšY\ˆH[ÙYšY\‹ÙZYÚ
-YŠKˆ
-BˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆ^
-ˆ^Hİ]\Ğ˜YÙKˆİ[HHÛÙTİ[K˜ÛÜJ›ÛÙZYÚH›ÛÙZYÚ›Û
-KˆÛÛÜˆHYˆ
-ØØ[[Ù[\œ›ÜˆOH[
-HÜË™\œ›Üˆ[ÙHY\›ĞŞX™\ŞX[‹ˆ
-BˆYˆ
-Û•ÙÙÛSİ™\›^HOH[
-HÂˆÜXÙ\Š[ÙYšY\‹ÚY
-™
-JBˆXİ[Û•YĞÚ\
-ˆX™[HYˆ
-İ™\›^PXİ]™JH‰ÛÛ\[š[Û“˜[YHÓˆˆ[ÙHÛÛ\[š[Û“˜[YKˆXØÙ[HYˆ
-İ™\›^PXİ]™JHY\›ĞŞX™\ŞX[ˆ[ÙHÜË›Û”İ\™˜XÙU˜\šX[ˆÛÛXÚÈHÛ•ÙÙÛSİ™\›^Kˆ
-BˆBˆBŸB‚ÛÛ\ÜØX›Bœš]˜]H[ˆXİ[Û•YĞÚ\
-X™[ˆİš[™ËXØÙ[ˆÛÛÜˆHX]\šX[[YK˜ÛÛÜ”ØÚ[YKœš[X\KÛÛXÚÎˆ
-
-HOˆ[š]
-HÂˆ˜[ÜÈHX]\šX[[YK˜ÛÛÜ”ØÚ[YBˆ˜[\ÙPY\›ÑÛ\ÜÈH\ĞY\›Ê
-HØØ[^[™YÛÛÜœË˜İ\œ™[™\šÂˆ›Ş
-ˆ[ÙYšY\‚ˆ˜Û\
-Y\›Õ[TÚ\JBˆ˜˜XÚÙÜ›İ[™
-Yˆ
-\ÙPY\›ÑÛ\ÜÊHY\›Ñİ[›Y][[ÙHÜËœİ\™˜XÙPÛÛZ[™\“İÊBˆ˜›Ü™\ŠK™Yˆ
-\ÙPY\›ÑÛ\ÜÊHY\›Ğ›Ü™\“Y][[ÙHÜË›İ][™KY\›Õ[TÚ\JBˆ˜ÛXÚØX›J›ÛHHÙ[T›ÛK]Û‹ÛÛXÚÈHÛÛXÚÊBˆœY[™ÊÜš^›Û[H™™\XØ[H™
-Kˆ
-HÂˆ^
-X™[İ[HHX]\šX[[YK\ÙÜ˜\K›X™[ÛX[ÛÛÜˆHXØÙ[X^[™\ÈHJBˆBŸB
+                    MarkdownContent(text, cs.onSurface, bodyStyle, live = live)
+                }
+            }
+        }
+        if (react != null && reactOpen) {
+            ReactionRow(react.palette, reactions, react.onPick, react.retryKeys, react.retryBlocked)
+        }
+        ReactionChips(reactions, onRemove = react?.onPick)
+    }
+}
+
+/** What the react key of one reply needs; remembered per row so it stays the same instance between tokens. */
+@Immutable
+private class ReactTarget(
+    val palette: List<String>,
+    val onPick: (String) -> Unit,
+    val onRowOpened: () -> Unit,
+    /** Normalised keys of Retry emoji. */
+    val retryKeys: Set<String> = emptySet(),
+    /** Why Retry is not offered on this reply, or null when it is. */
+    val retryBlocked: String? = null,
+)
+
+/** Speak / Stop key next to Copy (#112): a speaker glyph, or a stop square while this reply is read aloud. */
+@Composable
+private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        Modifier.size(40.dp).clip(RectangleShape)
+            .clickable(role = SemRole.Button, onClick = onClick)
+            .semantics { contentDescription = if (speaking) "Stop reading aloud" else "Read aloud" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(15.dp)) {
+            val w = size.width
+            if (speaking) {
+                drawRect(ink, topLeft = Offset(w * 0.18f, w * 0.18f), size = androidx.compose.ui.geometry.Size(w * 0.64f, w * 0.64f))
+            } else {
+                val cone = Path().apply {
+                    moveTo(0f, w * 0.35f); lineTo(w * 0.22f, w * 0.35f); lineTo(w * 0.5f, w * 0.1f)
+                    lineTo(w * 0.5f, w * 0.9f); lineTo(w * 0.22f, w * 0.65f); lineTo(0f, w * 0.65f); close()
+                }
+                drawPath(cone, ink)
+                drawArc(
+                    ink, startAngle = -50f, sweepAngle = 100f, useCenter = false,
+                    topLeft = Offset(w * 0.3f, w * 0.2f), size = androidx.compose.ui.geometry.Size(w * 0.6f, w * 0.6f),
+                    style = Stroke(width = w * 0.11f, cap = StrokeCap.Round),
+                )
+            }
+        }
+    }
+}
+
+/** Empty chat: explains the three engines as the actual routing map, then offers starters. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChatEmptyState(privateMode: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
+        Text("Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
+        Text(
+            "Each reply is tagged with the engine that wrote it.",
+            style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp, bottom = 22.dp),
+        )
+        RouteLine(EngineId.NANO, "Short questions", "On this phone", enabled = true)
+        RouteLine(EngineId.GEMMA, "Timers, links, notes", "On this phone", enabled = true)
+        RouteLine(EngineId.OWUI, "Long chats, cloud models", if (privateMode) "Off while Private is on" else "Your home server", enabled = !privateMode, last = true)
+        Spacer(Modifier.padding(top = 22.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Set a 10 minute timer", "Remember my locker is 214", "Explain this error").forEach { s ->
+                Text(
+                    s,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.onSurface,
+                    modifier = Modifier
+                        .clip(RectangleShape)
+                        .background(cs.surfaceContainerHigh)
+                        .bevel()
+                        .clickable(role = SemRole.Button) { onSuggestion(s) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+/** One stop on the route map: sigil on a vertical rail, task on the left, where it runs on the right. */
+@Composable
+private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Boolean, last: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
+    val halo = if (engine.local) Halo.EMERALD else Halo.CYAN
+    Row(Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f), verticalAlignment = Alignment.Top) {
+        Column(Modifier.width(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.padding(top = 5.dp)) { EngineSigil(engine, halo.ink(), 12.dp) }
+            if (!last) Box(Modifier.padding(vertical = 4.dp).width(2.dp).heightIn(min = 30.dp).background(cs.outlineVariant))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f).padding(bottom = if (last) 0.dp else 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(engine.label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Spacer(Modifier.width(8.dp))
+                Text(where, style = MaterialTheme.typography.labelSmall, color = halo.ink())
+            }
+            Text(task, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+/** Pill composer with a round send key, like the keyboard mockups' enter key. */
+@Composable
+private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
+            .then(
+                if (isAero()) Modifier.chatGlass(AeroTileShape)
+                else Modifier.clip(RectangleShape).background(cs.surfaceContainerHigh).border(1.dp, cs.outlineVariant, RectangleShape).bevel()
+            )
+            .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            if (value.isEmpty()) Text("Message", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+            BasicTextField(
+                value, onValueChange,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                cursorBrush = SolidColor(cs.primary),
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        val interaction = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .size(48.dp)
+                .pressFeedback(interaction)
+                .then(if (canSend) Modifier.halo(Halo.CYAN, RectangleShape) else Modifier)
+                .clip(RectangleShape)
+                .background(if (canSend) cs.primary else cs.surfaceContainerHighest)
+                .bevel(glossy = canSend)
+                .clickable(interaction, null, enabled = canSend, role = SemRole.Button, onClick = onSend)
+                .semantics { contentDescription = "Send" },
+            contentAlignment = Alignment.Center,
+        ) {
+            val ink = if (canSend) cs.onPrimary else cs.outline
+            Canvas(Modifier.size(18.dp)) {
+                val w = size.width; val sw = w * 0.13f
+                drawLine(ink, Offset(w / 2, w * 0.85f), Offset(w / 2, w * 0.15f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.18f, w * 0.47f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w * 0.82f, w * 0.47f), sw, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReasoningAndToolsCard(
+    reasoning: String?,
+    toolCalls: List<ToolCallRecord>,
+    live: Boolean,
+) {
+    val cs = MaterialTheme.colorScheme
+    var expanded by rememberSaveable(live) { mutableStateOf(live) }
+    val header = buildList {
+        if (!reasoning.isNullOrBlank()) add("Reasoning (${reasoning.length} chars)")
+        if (toolCalls.isNotEmpty()) add("Tools (${toolCalls.size})")
+    }.joinToString(" â€¢ ")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .background(cs.surfaceContainerLow, RectangleShape)
+            .border(1.dp, cs.outline, RectangleShape)
+            .clickable { expanded = !expanded }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(header, style = CodeStyle, color = cs.primary, modifier = Modifier.weight(1f))
+            Text(if (expanded) "Hide" else "Show", style = CodeStyle, color = cs.onSurfaceVariant)
+        }
+        if (expanded) {
+            if (!reasoning.isNullOrBlank()) {
+                Text(
+                    reasoning.trim(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            toolCalls.forEach { tc ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .background(cs.surfaceContainerLowest, RectangleShape)
+                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                        .padding(8.dp),
+                ) {
+                    Text("CALL ${tc.name}", style = CodeStyle, color = cs.tertiary)
+                    if (tc.arguments.isNotBlank() && tc.arguments != "{}") {
+                        Text(tc.arguments, style = CodeStyle, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    tc.result?.let { out ->
+                        Text("RESULT: $out", style = CodeStyle, color = cs.onSurface, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingConfirmationBanner(
+    requests: List<ConfirmationBroker.Request>,
+    onAnswer: (Long, Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(cs.surfaceContainerHigh, RectangleShape)
+            .border(1.dp, cs.primary, RectangleShape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        requests.forEach { req ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("APPROVAL REQUIRED: ${req.tool}", style = CodeStyle, color = cs.primary)
+                Text(req.summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier
+                            .background(cs.primary, RectangleShape)
+                            .clickable(role = SemRole.Button) { onAnswer(req.id, true) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) { Text("Allow", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary) }
+                    Box(
+                        Modifier
+                            .background(cs.surfaceContainerLow, RectangleShape)
+                            .border(1.dp, cs.outline, RectangleShape)
+                            .clickable(role = SemRole.Button) { onAnswer(req.id, false) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) { Text("Deny", style = MaterialTheme.typography.labelLarge, color = cs.onSurface) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavePromptChip(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .background(cs.surfaceContainerLow, RectangleShape)
+            .border(1.dp, cs.outline, RectangleShape)
+            .clickable(role = SemRole.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text("Save", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+    }
+}

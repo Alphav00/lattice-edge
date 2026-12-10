@@ -527,4 +527,155 @@ fun AvatarPanel(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(pose.line, style = MateriamQ¡•µ”¹ÑåÁ½É…Á¡ä¹‰½‘åMµ…±°°½±½È€ôÌ¹½¹MÕÉ™…•Y…É¥…¹Ð°µ…á1¥¹•Ì€ô€Ä°½Ù•É™±½Ü€ôQ•áÑ=Ù•É™±½Ü¹±±¥ÁÍ¥Ì¤(€€€€€€€€€€€ô(€€€€€€€€€€€A¥±±	ÕÑÑ½¸ ‰±½Í”ˆ°½¹±½Í”¤(€€€€€€€ô(€€€€€€€Ù…°…¹ÍÝ•È€ôÍÑ…Ñ”¹…¹ÍÝ•È(€€€€€€€¥˜€¡…¹ÍÝ•È€„ô¹Õ±°¤ì(€€€€€€€€€€€	½à (€€€€€€€€€€€€€€€5½‘¥™¥•È(€€€€€€€€€€€€€€€€€€€€¹™¥±±5…á]¥‘Ñ  ¤(€€€€€€€€€€€€€€€€€€€€¹¡•¥¡Ñ%¸¡µ…à€ô€ÈÈÀ¹‘À¤(€€€€€€€€€€€€€€€€€€€€¹±¥À¡I½Õ¹‘•‘½É¹•ÉM¡…Á” ÄÈ¹‘À¤¤(€€€€€€€€€€€€€€€€€€€€¹‰…­É½Õ¹¡Ì¹ÍÕÉ™…•½¹Ñ…¥¹•É!¥ ¤(€€€€€€€€€€€€€€€€€€€€¹Ù•ÉÑ¥…±MÉ½±°¡É•µ•µ‰•ÉMÉ½±±MÑ…Ñ” ¤¤(€€€€€€€€€€€€€€€€€€€€¹Á…‘‘¥¹œ ÄÀ¹‘À¤°(€€€€€€€€€€€€¤ì(€€€€€€€€€€€€€€€Q•áÐ¡…¹ÍÝ•È°ÍÑå±”€ô5…Ñ•É¥…±Q¡•µ”¹ÑåÁ½É…Á¡ä¹‰½‘å5•‘¥Õ´°½±½È€ôÌ¹½¹MÕÉ™…”¤(€€€€€€€€€€€ô(€€€€€€€ô(€€€€€€€ÍÑ…Ñ”¹ÍÑ…ÑÕÌü¹±•ÐìQ•áÐ¡¥Ð°ÍÑå±”€ô5…Ñ•É¥…±Q¡•µ”¹ÑåÁ½É…Á¡ä¹‰½‘åMµ…±°°½±½È€ôÌ¹½¹MÕÉ™…•Y…É¥…¹Ð¤ô(€€€€€€€ÍÑ…Ñ”¹ÍÉ••¹±½Õü¹±•ÐìÉ½Ü€´øMÉ••¹±½Õ‘MÝ¥Ñ ¡É½Ü°ÍÑ…Ñ”¹ÍÉ••¹±½Õ‘½¹™¥É´°€…ÍÑ…Ñ”¹‰ÕÍä°½¹MÉ••¹±½Õ°½¹MÉ••¹±½Õ‘½¹™¥É´°½¹MÉ••¹±½Õ‘…¹•°¤ô(€€€€€€€=ÕÑ±¥¹•‘Q•áÑ¥•± (€€€€€€€€€€€Ù…±Õ”€ôÍÑ…Ñ”¹¥¹ÁÕÐ°(€€€€€€€€€€€½¹Y…±Õ•¡…¹”€ô½¹%¹ÁÕÐ°(€€€€€€€€€€€•¹…‰±•€ô€…ÍÑ…Ñ”¹‰ÕÍä°(€€€€€€€€€€€Á±…•¡½±‘•È€ôìQ•áÐ ‰Í¬€‘¹…µ—Š˜ˆ°µ…á1¥¹•Ì€ô€Ä°½Ù•É™±½Ü€ôQ•áÑ=Ù•É™±½Ü¹±±¥ÁÍ¥Ì¤ô°(€€€€€€€€€€€µ…á1¥¹•Ì€ô€Ð°(€€€€€€€€€€€­•å‰½…É‘=ÁÑ¥½¹Ì€ô-•å‰½…É‘=ÁÑ¥½¹Ì¡¥µ•Ñ¥½¸€ô%µ•Ñ¥½¸¹M•¹¤°(€€€€€€€€€€€­•å‰½…É‘Ñ¥½¹Ì€ô-•å‰½…É‘Ñ¥½¹Ì¡½¹M•¹€ôì½¹Í¬ ¤ô¤°(€€€€€€€€€€€µ½‘¥™¥•È€ô5½‘¥™¥•È¹™¥±±5…á]¥‘Ñ  ¤°(€€€€€€€€¤(€€€€€€€€¼¼±°€ÄÈ‰Õ¥±Ðµ¥¸µ…É½Ì€¬Ñ½¹”€˜ÍÑÉÕÑÕÉ•)M=8¡¥ÁÌ€ ŒÄÄÔ°€ŒÈÀÀ€¼!$´äÄ¤è(€€€€€€€€¼¼=¹”ÍÉ½±±¥¹œÉ½Ü°Í¼Ñ¡”¡¥ÁÌ¹•Ù•ÈÝÉ…À…¹ÁÕÍ Ñ¡”…Ñ¥½¸É½Ü½ÕÐ½˜Ñ¡”…ÁÁ•Á…¹•°¸(€€€€€€€I½Ü¡5½‘¥™¥•È¹¡½É¥é½¹Ñ…±MÉ½±°¡É•µ•µ‰•ÉMÉ½±±MÑ…Ñ” ¤¤°¡½É¥é½¹Ñ…±ÉÉ…¹•µ•¹Ð€ôÉÉ…¹•µ•¹Ð¹ÍÁ…•‘	ä à¹‘À¤¤ì(€€€€€€€€€€€=Ù•É±…å5…É½Ì¹11}5I=L¹™½É… ì´€´ø(€€€€€€€€€€€€€€€Ù…°½¸€ôÍÑ…Ñ”¹Í•±•Ñ•‘5…É¼€ôô´(€€€€€€€€€€€€€€€Ù…°±…‰•°€ô=Ù•É±…å5…É½Ì¹±…‰•°¡´¤(€€€€€€€€€€€€€€€A¥±±	ÕÑÑ½¸ (€€€€€€€€€€€€€€€€€€€±…‰•°°(€€€€€€€€€€€€€€€€€€€½¹±¥¬€ôì½¹5…É¼¡¥˜€¡½¸¤¹Õ±°•±Í”´¤ô°(€€€€€€€€€€€€€€€€€€€™¥±±•€ô½¸°(€€€€€€€€€€€€€€€€€€€•¹…‰±•€ô€…ÍÑ…Ñ”¹‰ÕÍä°(€€€€€€€€€€€€€€€€€€€µ½‘¥™¥•È€ô5½‘¥™¥•È¹Í•µ…¹Ñ¥Ìì(€€€€€€€€€€€€€€€€€€€€€€€½¹Ñ•¹Ñ•ÍÉ¥ÁÑ¥½¸€ô€ˆ‘±…‰•°µ…É¼ˆ(€€€€€€€€€€€€€€€€€€€€€€€Í•±•Ñ•€ô½¸(€€€€€€€€€€€€€€€€€€€ô°(€€€€€€€€€€€€€€€€¤(€€€€€€€€€€€ô(€€€€€€€€€€€Ù…°Ñ½¹•9…µ”€ôÍÑ…Ñ”¹Ñ½¹”¹¹…µ”¹±½Ý•É…Í” ¤¹É•Á±…•¥ÉÍÑ¡…Èì¥Ð¹ÕÁÁ•É…Í” ¤ô(€€€€€€€€€€€A¥±±	ÕÑÑ½¸ (€€€€€€€€€€€€€€€€‰Q½¹”è€‘Ñ½¹•9…µ”ˆ°(€€€€€€€€€€€€€€€½¹±¥¬€ôì(€€€€€€€€€€€€€€€€€€€Ù…°•¹ÑÉ¥•Ì€ôQ½¹”¹•¹ÑÉ¥•Ì(€€€€€€€€€€€€€€€€€€€½¹Q½¹”¡•¹ÑÉ¥•Íl¡ÍÑ…Ñ”¹Ñ½¹”¹½É‘¥¹…°€¬€Ä¤€”•¹ÑÉ¥•Ì¹Í¥é•t¤(€€€€€€€€€€€€€€€ô°(€€€€€€€€€€€€€€€™¥±±•€ôÍÑ…Ñ”¹Ñ½¹”€„ôQ½¹”¹9UQI0¸(€€€€€€€€€€€€€€€•¹…‰±•€ô€…ÍÑ…Ñ”¹‰ÕÍä°(€€€€€€€€€€€€€€€µ½‘¥™¥•È€ô5½‘¥™¥•È¹Í•µ…¹Ñ¥Ìì(€€€€€€€€€€€€€€€€€€€½¹Ñ•¹Ñ•ÍÉ¥ÁÑ¥½¸€ô€‰Q½¹”è€‘Ñ½¹•9…µ”ˆ(€€€€€€€€€€€€€€€€€€€Í•±•Ñ•€ôÍÑ…Ñ”¹Ñ½¹”€„ôQ½¹”¹9UQI0(€€€€€€€€€€€€€€€ô°(€€€€€€€€€€€€¤(€€€€€€€€€€€A¥±±	ÕÑÑ½¸ (€€€€€€€€€€€€€€€€‰)M=8ˆ°(€€€€€€€€€€€€€€€½¹±¥¬€ôì½¹MÑÉÕÑÕÉ•‘)Í½¸ …ÍÑ…Ñ”¹ÍÑÉÕÑÕÉ•‘)Í½¸¤ô°(€€€€€€€€€€€€€€€™¥±±•€ôÍÑ…Ñ”¹ÍÑÉÕÑÕÉ•‘)Í½¸°(€€€€€€€€€€€€€€€•¹…‰±•€ô€…ÍÑ…Ñ”¹‰ÕÍä°(€€€€€€€€€€€€€€€µ½‘¥™¥•È€ô5½‘¥™¥•È¹Í•µ…¹Ñ¥Ìì(€€€€€€€€€€€€€€€€€€€½¹Ñ•¹Ñ•ÍÉ¥ÁÑ¥½¸€ô€‰MÑÉÕÑÕÉ•)M=8½ÕÑÁÕÐˆ(€€€€€€€€€€€€€€€€€€€Í•±•Ñ•€ôÍÑ…Ñ”¹ÍÑÉÕÑÕÉ•‘)Í½¸(€€€€€€€€€€€€€€€ô°(€€€€€€€€€€€€¤(€€€€€€€ô(€€€€€€€€¼¼]¥Ñ …¸…¹ÍÝ•ÈÑ¡”É½Ü¡½±‘ÌÕÀÑ¼™¥Ù”Á¥±±Ì°µ½É”Ñ¡…¸„Á¡½¹”ÌÝ¥‘Ñ èÑ¡”±•™ÐÉ½ÕÀ(€€€€€€€€¼¼ÍÉ½±±Ì€¡±¥­”Ñ¡”¡¥ÀÉ½Ü…‰½Ù”¤…¹!¥‘”ÍÑ…åÌÁ¥¹¹•½¸Ñ¡”É¥¡Ð¸(€€€€€€€I½Ü¡5½‘¥™¥•È¹™¥±±5…á]¥‘Ñ  ¤°Ù•ÉÑ¥…±±¥¹µ•¹Ð€ô±¥¹µ•¹Ð¹•¹Ñ•ÉY•ÉÑ¥…±±ä¤ì(€€€€€€€€€€€I½Ü (€€€€€€€€€€€€€€€5½‘¥™¥•È¹Ý•¥¡Ð Å˜¤¹¡½É¥é½¹Ñ…±MÉ½±°¡É•µ•µ‰•ÉMÉ½±±MÑ…Ñ” ¤¤°(€€€€€€€€€€€€€€€¡½É¥é½¹Ñ…±ÉÉ…¹•µ•¹Ð€ôÉÉ…¹•µ•¹Ð¹ÍÁ…•‘	ä à¹‘À¤°(€€€€€€€€€€€€¤ì(€€€€€€€€€€€€€€€¥˜€¡ÍÑ…Ñ”¹‰ÕÍä¤A¥±±	ÕÑÑ½¸ ‰…¹•°ˆ°½¹…¹•°°™¥±±•€ôÑÉÕ”¤(€€€€€€€€€€€€€€€•±Í”A¥±±	ÕÑÑ½¸ ‰Í¬ˆ°½¹Í¬°™¥±±•€ôÑÉÕ”°•¹…‰±•€ôÍÑ…Ñ”¹¥¹ÁÕÐ¹¥Í9½Ñ	±…¹¬ ¤¤(€€€€€€€€€€€€€€€¥˜€¡ÍÑ…Ñ”¹…¹ÍÝ•È€„ô¹Õ±°€˜˜€…ÍÑ…Ñ”¹‰ÕÍä¤ì(€€€€€€€€€€€€€€€€€€€¥˜€ …ÍÑ…Ñ”¹…¹ÍÝ•É%ÍÉÉ½È¤ì(€€€€€€€€€€€€€€€€€€€€€€€A¥±±	ÕÑÑ½¸ (€€€€€€€€€€€€€€€€€€€€€€€€€€€¥˜€¡ÍÑ…Ñ”¹ÍÁ•…­¥¹œ¤€‰MÑ½Àˆ•±Í”€‰MÁ•…¬ˆ°½¹MÁ•…¬°(€€€€€€€€€€€€€€€€€€€€€€€€€€€µ½‘¥™¥•È€ô5½‘¥™¥•È¹Í•µ…¹Ñ¥Ìì½¹Ñ•¹Ñ•ÍÉ¥ÁÑ¥½¸€ô¥˜€¡ÍÑ…Ñ”¹ÍÁ•…­¥¹œ¤€‰MÑ½ÀÉ•…‘¥¹œ…±½Õˆ•±Í”€‰I•……¹ÍÝ•È…±½Õˆô°(€€€€€€€€€€€€€€€€€€€€€€€€¤(€€€€€€€€€€€€€€€€€€€ô(€€€€€€€€€€€€€€€€€€€A¥±±	ÕÑÑ½¸ ‰½Áäˆ°½¹½Áä¤(€€€€€€€€€€€€€€€ô(€€€€€€€€€€€€€€€A¥±±	ÕÑÑ½¸ ‰=Á•¸…ÁÀˆ°½¹=Á•¹ÁÀ¤(€€€€€€€€€€€ô(€€€€€€€€€€€MÁ…•È¡5½‘¥™¥•È¹Ý¥‘Ñ  à¹‘À¤¤(€€€€€€€€€€€€¼¼±½¹œ¹…µ”Ý½Õ±ÁÕÍ Ñ¡”Á¥±±Ì½™˜Ñ¡”É½ÜèÁ…ÍÐ!%}1	1}5`¥Ð¥Ì©ÕÍÐ€‰!¥‘”ˆ¸(€€€€€€€€€€€A¥±±	ÕÑÑ½¸¡¥˜€¡¹…µ”¹±•¹Ñ €ðô!%}1	1}5`¤€‰!¥‘”€‘¹…µ”ˆ•±Í”€‰!¥‘”ˆ°½¹!¥‘”¤(€€€€€€€ô(€€€ô)ô((¼¨¨(€¨=¹”±¥¹”Õ¹‘•ÈÑ¡”ÍÑ…ÑÕÌèµ…äÑ¡¥Ì…ÁÀÌÍÉ••¸Ñ•áÐ¼Ñ¼=Á•¸]•‰U$€ ŒÄÈÌ¤üQÕÉ¹¥¹œ¥Ð½¸Í¡½ÝÌÑ¡”(€¨Ý…É¹¥¹œ™¥ÉÍÐ…¹¹••‘Ì±±½ÜìÑÕÉ¹¥¹œ¥Ð½™˜¥Ì½¹”Ñ…À¸(€¨¼)½µÁ½Í…‰±”)ÁÉ¥Ù…Ñ”™Õ¸MÉ••¹±½Õ‘MÝ¥Ñ  (€€€É½ÜèMÉ••¹±½Õ‘I½Ü°(€€€½¹™¥Éµ¥¹œè	½½±•…¸°(€€€•¹…‰±•è	½½±•…¸°(€€€½¹Q½±”è€¡	½½±•…¸¤€´øU¹¥Ð°(€€€½¹½¹™¥É´è€ ¤€´øU¹¥Ð°(€€€½¹…¹•°è€ ¤€´øU¹¥Ð°(¤ì(€€€Ù…°Ì€ô5…Ñ•É¥…±Q¡•µ”¹½±½ÉM¡•µ”(€€€¥˜€¡½¹™¥Éµ¥¹œ¤ì(€€€€€€€½±Õµ¸ (€€€€€€€€€€€5½‘¥™¥•È(€€€€€€€€€€€€€€€€¹™¥±±5…á]¥‘Ñ  ¤(€€€€€€€€€€€€€€€€¹±¥À¡I½Õ¹‘•‘½É¹•ÉM¡…Á” ÄÈ¹‘À¤¤(€€€€€€€€€€€€€€€€¹‰…­É½Õ¹¡Ì¹ÍÕÉ™…•½¹Ñ…¥¹•É!¥ ¤(€€€€€€€€€€€€€€€€¹Á…‘‘¥¹œ ÄÀ¹‘À¤°(€€€€€€€€€€€Ù•ÉÑ¥…±ÉÉ…¹•µ•¹Ð€ôÉÉ…¹•µ•¹Ð¹ÍÁ…•‘	ä à¹‘À¤°(€€€€€€€€¤ì(€€€€€€€€€€€Q•áÐ¡MÉ••¹±½Õ¹Ý…É¹¥¹œ¡É½Ü¹…ÁÁ9…µ”¤°ÍÑå±”€ô5…Ñ•É¥…±Q¡•µ”¹ÑåÁ½É…Á¡ä¹‰½‘åMµ…±°°½±½È€ôÌ¹½¹MÕÉ™…”¤(€€€€€€€€€€€I½Ü¡¡½É¥é½¹Ñ…±ÉÉ…¹•µ•¹Ð€ôÉÉ…¹•µ•¹Ð¹ÍÁ…•‘	ä à¹‘À¤¤ì(€€€€€€€€€€€€€€€A¥±±	ÕÑÑ½¸ (€€€€€€€€€€€€€€€€€€€€‰±±½Üˆ°½¹½¹™¥É´°™¥±±•€ôÑÉÕ”°(€€€€€€€€€€€€€€€€€€€µ½‘¥™¥•È€ô5½‘¥™¥•È¹Í•µ…¹Ñ¥Ìì½¹Ñ•¹Ñ•ÍÉ¥ÁÑ¥½¸€ô€‰±±½Ü€‘íÉ½Ü¹…ÁÁ9…µ•ôÌÍÉ••¸½¸=Á•¸]•‰U$ˆô°(€€€€€€€€€€€€€€€€¤(€€€€€€€€€€€€€€€A¥±±	ÕÑÑ½¸ ‰…¹•°ˆ°½¹…¹•°¤(€€€€€€€€€€€ô(€€€€€€€ô(€€€ô•±Í”ì(€€€€€€€I½Ü¡5½‘¥™¥•È¹™¥±±5…á]¥‘Ñ  ¤°Ù•ÉÑ¥…±±¥¹µ•¹Ð€ô±¥¹µ•¹Ð¹•¹Ñ•ÉY•ÉÑ¥…±±ä¤ì(€€€€€€€€€€€Q•áÐ (€€€€€€€€€€€€€€€€ˆ‘íÉ½Ü¹…ÁÁ9…µ•ôÍÉ••¸Ñ¼=Á•¸]•‰U$ˆ°(€€€€€€€€€€€€€€€ÍÑå±”€ô5…Ñ•É¥…±Q¡•µ”¹ÑåÁ½É…Á¡ä¹‰½‘åMµ…±°°½±½È€ôÌ¹½¹MÕÉ™…•Y…É¥…¹Ð°(€€€€€€€€€€€€€€€µ…á1¥¹•Ì€ô€Ä°½Ù•É™±½Ü€ôQ•áÑ=Ù•É™±½Ü¹±±¥ÁÍ¥Ì°µ½‘¥™¥•È€ô5½‘¥™¥•È¹Ý•¥¡Ð Å˜¤°(€€€€€€€€€€€€¤(€€€€€€€€€€€MÁ…•È¡5½‘¥™¥•È¹Ý¥‘Ñ  à¹‘À¤¤(€€€€€€€€€€€A¥±±	ÕÑÑ½¸ (€€€€€€€€€€€€€€€¥˜€¡É½Ü¹…±±½Ý•¤€‰=¸ˆ•±Í”€‰=™˜ˆ°ì½¹Q½±” …É½Ü¹…±±½Ý•¤ô°™¥±±•€ôÉ½Ü¹…±±½Ý•°•¹…‰±•€ô•¹…‰±•°(€€€€€€€€€€€€€€€µ½‘¥™¥•È€ô5½‘¥™¥•È¹Í•µ…¹Ñ¥Ìì(€€€€€€€€€€€€€€€€€€€½¹Ñ•¹Ñ•ÍÉ¥ÁÑ¥½¸€ô€‰M•¹€‘íÉ½Ü¹…ÁÁ9…µ•ôÌÍÉ••¸Ñ¼=Á•¸]•‰U$ˆ(€€€€€€€€€€€€€€€€€€€Í•±•Ñ•€ôÉ½Ü¹…±±½Ý•(€€€€€€€€€€€€€€€ô°(€€€€€€€€€€€€¤(€€€€€€€ô(€€€ô)ô((¼¨¨1½¹•ÍÐ¹…µ”Ñ¡…ÐÍÑ¥±°™¥ÑÌ¥¸Ñ¡”Á…¹•°Ì€‰!¥‘”€ñ¹…µ”øˆÁ¥±°¸€¨¼)ÁÉ¥Ù…Ñ”½¹ÍÐÙ…°!%}1	1}5`€ô€ÄÈ(
+                Text(pose.line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            PillButton("Close", onClose)
+        }
+        val answer = state.answer
+        if (answer != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(cs.surfaceContainerHigh)
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp),
+            ) {
+                Text(answer, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+            }
+        }
+        state.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+        state.screenCloud?.let { row -> ScreenCloudSwitch(row, state.screenCloudConfirm, !state.busy, onScreenCloud, onScreenCloudConfirm, onScreenCloudCancel) }
+        OutlinedTextField(
+            value = state.input,
+            onValueChange = onInput,
+            enabled = !state.busy,
+            placeholder = { Text("Ask $nameâ€¦", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            maxLines = 4,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { onAsk() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // Quick-macro chips (#115) + tone & structured JSON chips (#200 / CHI-91):
+        // One scrolling row, so the chips never wrap and push the action row out of the capped panel.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OverlayMacros.CHIPS.forEach { m ->
+                val on = state.selectedMacro == m
+                val label = OverlayMacros.label(m)
+                PillButton(
+                    label,
+                    onClick = { onMacro(if (on) null else m) },
+                    filled = on,
+                    enabled = !state.busy,
+                    modifier = Modifier.semantics {
+                        contentDescription = "$label macro"
+                        selected = on
+                    },
+                )
+            }
+            val toneName = state.tone.name.lowercase().replaceFirstChar { it.uppercase() }
+            PillButton(
+                "Tone: $toneName",
+                onClick = {
+                    val entries = Tone.entries
+                    onTone(entries[(state.tone.ordinal + 1) % entries.size])
+                },
+                filled = state.tone != Tone.NEUTRAL,
+                enabled = !state.busy,
+                modifier = Modifier.semantics {
+                    contentDescription = "Tone: $toneName"
+                    selected = state.tone != Tone.NEUTRAL
+                },
+            )
+            PillButton(
+                "JSON",
+                onClick = { onStructuredJson(!state.structuredJson) },
+                filled = state.structuredJson,
+                enabled = !state.busy,
+                modifier = Modifier.semantics {
+                    contentDescription = "Structured JSON output"
+                    selected = state.structuredJson
+                },
+            )
+        }
+        // With an answer the row holds up to five pills, more than a phone's width: the left group
+        // scrolls (like the chip row above) and Hide stays pinned on the right.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.busy) PillButton("Cancel", onCancel, filled = true)
+                else PillButton("Ask", onAsk, filled = true, enabled = state.input.isNotBlank())
+                if (state.answer != null && !state.busy) {
+                    if (!state.answerIsError) {
+                        PillButton(
+                            if (state.speaking) "Stop" else "Speak", onSpeak,
+                            modifier = Modifier.semantics { contentDescription = if (state.speaking) "Stop reading aloud" else "Read answer aloud" },
+                        )
+                    }
+                    PillButton("Copy", onCopy)
+                }
+                PillButton("Open app", onOpenApp)
+            }
+            Spacer(Modifier.width(8.dp))
+            // A long name would push the pills off the row: past HIDE_LABEL_MAX it is just "Hide".
+            PillButton(if (name.length <= HIDE_LABEL_MAX) "Hide $name" else "Hide", onHide)
+        }
+    }
+}
+
+/**
+ * One line under the status: may this app's screen text go to Open WebUI (#123)? Turning it on shows the
+ * warning first and needs Allow; turning it off is one tap.
+ */
+@Composable
+private fun ScreenCloudSwitch(
+    row: ScreenCloudRow,
+    confirming: Boolean,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    if (confirming) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(cs.surfaceContainerHigh)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(ScreenCloud.warning(row.appName), style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    "Allow", onConfirm, filled = true,
+                    modifier = Modifier.semantics { contentDescription = "Allow ${row.appName}'s screen on Open WebUI" },
+                )
+                PillButton("Cancel", onCancel)
+            }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${row.appName} screen to Open WebUI",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            PillButton(
+                if (row.allowed) "On" else "Off", { onToggle(!row.allowed) }, filled = row.allowed, enabled = enabled,
+                modifier = Modifier.semantics {
+                    contentDescription = "Send ${row.appName}'s screen to Open WebUI"
+                    selected = row.allowed
+                },
+            )
+        }
+    }
+}
+
+/** Longest name that still fits in the panel's "Hide <name>" pill. */
+private const val HIDE_LABEL_MAX = 12
