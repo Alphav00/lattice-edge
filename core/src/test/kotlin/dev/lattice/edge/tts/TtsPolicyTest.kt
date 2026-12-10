@@ -55,7 +55,9 @@ class TtsPolicyTest {
         assertEquals(TtsProvider.NEURAL, TtsProvider.fromStored("NEURAL"))
         // Saved before #125 D3: decodes as the neural voice (system until it is registered).
         assertEquals(TtsProvider.NEURAL, TtsProvider.fromStored("CHATTERBOX"))
-        assertEquals(TtsProvider.SYSTEM, TtsProvider.fromStored(null))
+        // #125 D2/D3: nothing saved is the neural voice (routing falls back to the system voice).
+        assertEquals(TtsProvider.NEURAL, TtsProvider.DEFAULT)
+        assertEquals(TtsProvider.NEURAL, TtsProvider.fromStored(null))
         assertEquals(TtsProvider.SYSTEM, TtsProvider.fromStored("neural"))
         for (c in TtsProvider.choices) assertEquals(c, TtsProvider.fromStored(c.name))
     }
@@ -64,7 +66,7 @@ class TtsPolicyTest {
         val d = TtsPrefs.decode(null, null, null, null)
         assertEquals(TtsPrefs(), d)
         assertFalse(d.autoSpeak) // D1
-        assertEquals(TtsProvider.SYSTEM, d.provider)
+        assertEquals(TtsProvider.NEURAL, d.provider) // #125 D2/D3
         assertEquals(1f, d.rate, 0f)
         assertEquals("", d.voice)
         assertEquals("", d.engine)
@@ -80,6 +82,11 @@ class TtsPolicyTest {
         assertEquals("", TtsPrefs.decode(null, null, null, null, "   ").engine)
 
         assertEquals(TtsProvider.SYSTEM, TtsPrefs.decode(null, "NOPE", null, null).provider)
+        // An explicit system choice is kept.
+        assertEquals(TtsProvider.SYSTEM, TtsPrefs.decode(null, "SYSTEM", null, null).provider)
+        // With no model the default still speaks with the system voice.
+        assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsPrefs().provider, false, true, setOf(TtsProvider.SYSTEM)))
+        assertEquals(TtsProvider.NEURAL, TtsRouting.select(TtsPrefs().provider, false, true, setOf(TtsProvider.SYSTEM, TtsProvider.NEURAL)))
         assertEquals(TtsPrefs.MIN_RATE, TtsPrefs.decode(null, null, 0.1f, null).rate, 0f)
         assertEquals(1f, TtsPrefs.decode(null, null, Float.NaN, null).rate, 0f)
         assertEquals(SpeechOptions(1.5f, "v"), TtsPrefs(rate = 1.5f, voice = "v").options)

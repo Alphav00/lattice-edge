@@ -190,7 +190,8 @@ class AppGraph(app: Application) {
             privateNotes = { db.noteDao().livePrivateTexts() },
         ),
     )
-    val importer = ModelImporter(app, gemma, gguf, settings, appScope)
+    // Explicit type: the lambda reads [speech], which is built below.
+    val importer: ModelImporter = ModelImporter(app, gemma, gguf, settings, appScope, onNeuralVoiceImported = { speech.refreshNeural() })
 
     /** Chatterbox TTS server (#114) behind Cloudflare Access; fails closed in private mode. */
     val chatterbox = ChatterboxClient(configProvider = ::chatterboxConfig, network = network)

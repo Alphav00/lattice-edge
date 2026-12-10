@@ -14,9 +14,16 @@ import java.io.File
  * and playback rules are in :core's [NeuralSynthesizer]; this only adapts the MediaPipe API.
  */
 class MediaPipeNeuralEngine private constructor(private val tts: TextToSpeech) : NeuralEngine {
-    /** Streams with the model's default voice and locale. Blocking reads; NeuralSynthesizer collects it on IO. */
+    /**
+     * Streams with the model's default voice and locale. Blocking reads; NeuralSynthesizer collects it
+     * on IO. Each piece carries where its last word ends in [text] (only words found at their stated
+     * place count), so a failure part-way hands just the unheard rest to the system voice.
+     */
     override fun synthesize(text: String): Flow<NeuralChunk> =
-        tts.synthesizeStream(text).map { NeuralChunk(it.samples, it.sampleRateHz) }
+        tts.synthesizeStream(text).map { c ->
+            val spokenTo = c.wordTimestamps.mapNotNull { w -> NeuralText.wordEnd(text, w.word, w.startChar) }.maxOrNull()
+            NeuralChunk(c.samples, c.sampleRateHz, spokenTo)
+        }
 
     override fun cancel() {
         tts.cancel()

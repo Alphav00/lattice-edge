@@ -272,6 +272,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    // Which voices can speak (#125), from the neural voice's status: no file reads in composition.
+    val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
     val streamingReply by graph.chat.streaming.collectAsStateWithLifecycle()
     val sessions by remember { graph.db.sessionDao().observeSummaries().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val prompts by remember { graph.imeDb.dao().searchPrompts("").map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
@@ -317,7 +319,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             online = online,
             litertlmFile = litertlmFile,
             // The voice that will speak (#125 D3): never Chatterbox; neural only once it is registered.
-            ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, graph.speech.available) } ?: TtsProvider.SYSTEM,
+            ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, ttsProviders) } ?: TtsProvider.SYSTEM,
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",

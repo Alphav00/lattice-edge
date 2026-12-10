@@ -96,6 +96,7 @@ import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
 import dev.lattice.edge.tts.ChatterboxStatus
 import dev.lattice.edge.tts.ChatterboxVoices
+import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
@@ -139,6 +140,8 @@ data class SettingsUi(
     val voices: List<TtsVoice> = emptyList(),
     /** Voice providers that can speak now; the others are shown as coming. */
     val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
+    /** The neural voice's state (#125): no model, loading, ready, or why it failed. */
+    val neuralStatus: NeuralStatus = NeuralStatus.Missing,
     /** Last Chatterbox Save & Initialize / Test connection result (#114); null = not run yet. */
     val chatterboxStatus: ChatterboxCheck? = null,
     /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
@@ -269,6 +272,10 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    // The neural voice (#125): its state and the providers it allows, kept up to date off the main thread.
+    val neuralStatus by graph.speech.neuralStatus.collectAsStateWithLifecycle()
+    val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
+    LaunchedEffect(importStatus) { graph.speech.refreshNeural() }
     // The voice list belongs to the chosen engine (#127): reload it whenever the saved engine changes.
     LaunchedEffect(Unit) {
         graph.settings.flow.map { it.ttsEngine }.distinctUntilChanged().collectLatest { engine ->
@@ -297,7 +304,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -1010,14 +1017,27 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
                 "voice is unavailable, and takes over when it fails.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
-        if (TtsProvider.NEURAL !in ui.ttsProviders) {
-            // #125: the neural voice needs a model file; the LiteRT-LM card's Import file puts it in models/tts/.
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "To use the neural voice, import kokoro_int8_gpu_fp16.litertlm (or the lighter phonon_int8.litertlm) " +
-                    "with Import file on the LiteRT-LM model card. It does not replace the chat model.",
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            )
+        when (val n = ui.neuralStatus) {
+            NeuralStatus.Missing -> {
+                // #125: the neural voice needs a model file; the LiteRT-LM card's Import file puts it in models/tts/.
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "To use the neural voice, import kokoro_int8_gpu_fp16.litertlm (or the lighter phonon_int8.litertlm) " +
+                        "with Import file on the LiteRT-LM model card. It does not replace the chat model.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+            is NeuralStatus.Failed -> {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Neural voice failed (${n.reason}). The system voice speaks until the model file is imported again.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.error,
+                )
+            }
+            is NeuralStatus.NotLoaded, is NeuralStatus.Loading, is NeuralStatus.Ready -> {
+                Spacer(Modifier.height(4.dp))
+                Text("Neural voice: ${n.label}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
         }
         Spacer(Modifier.height(12.dp))
         ToggleRow(

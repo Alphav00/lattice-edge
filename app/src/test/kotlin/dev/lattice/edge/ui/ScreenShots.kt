@@ -28,9 +28,10 @@ import dev.lattice.edge.overlay.AvatarBubble
 import dev.lattice.edge.overlay.AvatarPanel
 import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
-import dev.lattice.edge.tts.ChatterboxStatus
-import dev.lattice.edge.tts.RemoteSpeechOutcome
-import dev.lattice.edge.tts.SpeechPhase
+import dev.lattice.edge.tts.NeuralDelegate
+import dev.lattice.edge.tts.NeuralLoad
+import dev.lattice.edge.tts.NeuralStatus
+import dev.lattice.edge.tts.NeuralTtsModel
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
 
@@ -217,7 +219,7 @@ class ScreenShots {
         }
     }
 
-    /** #114: Chatterbox chosen and down: header subtitle and the Voice backend panel. */
+    /** #125: the neural voice speaks (Kokoro ready on the GPU): the Voice backend panel and tile. */
     @Test fun statusVoiceBackend() = both("status_voice_backend") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
@@ -225,23 +227,23 @@ class ScreenShots {
                 gemmaState = "Ready on GPU", online = true, decision = null, onService = {}, onRefresh = {},
                 voice = VoiceBackendUi(
                     endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
-                    chosen = true, health = ChatterboxStatus.OFFLINE,
-                    lastReply = RemoteSpeechOutcome.FellBack(TtsProvider.CHATTERBOX, "Timed out", SpeechPhase.FIRST_PIECE, 78, 8_000),
+                    chosen = false, health = null, onDeviceEngine = "Speech Services by Google",
+                    neural = NeuralStatus.Ready(NeuralLoad(NeuralTtsModel.KOKORO_GPU, File("kokoro_int8_gpu_fp16.litertlm"), NeuralDelegate.GPU)),
+                    neuralSpeaks = true,
                 ),
             )
         }
     }
 
-    /** #114: the Chatterbox server card under Voice. */
-    @Test fun settingsChatterbox() = both("settings_chatterbox") {
+    /** #125: the Voice card with the neural voice chosen, after its model failed to load (system voice speaks). */
+    @Test fun settingsNeuralFailed() = both("settings_neural_failed") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
-                    settings = AppSettings(ttsProvider = TtsProvider.CHATTERBOX, chatterboxVoiceName = "Emily"),
-                    savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
+                    settings = AppSettings(ttsProvider = TtsProvider.NEURAL),
                     modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
-                    ttsProviders = setOf(TtsProvider.SYSTEM, TtsProvider.CHATTERBOX),
-                    chatterboxStatus = ChatterboxCheck.Done(ChatterboxStatus.OFFLINE),
+                    ttsProviders = setOf(TtsProvider.SYSTEM),
+                    neuralStatus = NeuralStatus.Failed("load failed: UnsatisfiedLinkError"),
                 ),
                 SettingsActions(),
                 scroll = ScrollState(2400),

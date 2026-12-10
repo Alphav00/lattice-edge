@@ -13,11 +13,14 @@ import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -39,7 +42,7 @@ class SpeechController(
     ctx: Context,
     settings: SettingsRepository,
     private val network: NetworkMonitor,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     /** True while a chat turn is streaming (ChatRepository.streaming), so auto-speak never talks over it. */
     private val turnRunning: () -> Boolean = { false },
     /** The Chatterbox server client; null leaves only the on-device voice. */
@@ -102,6 +105,18 @@ class SpeechController(
     /** What the neural voice is doing (no model, loading, ready on GPU or CPU, failed). */
     val neuralStatus: StateFlow<NeuralStatus> = neural.status
 
+    /**
+     * Providers that can speak now, from [neuralStatus] (the system voice always can). Reads no files,
+     * so the UI can follow it in composition; [refreshNeural] brings it up to date with models/tts/.
+     */
+    val providers: StateFlow<Set<TtsProvider>> = neural.status.map { it.providers }
+        .stateIn(scope, SharingStarted.Eagerly, setOf(TtsProvider.SYSTEM))
+
+    /** Re-reads models/tts/ off the main thread (after an import, or when a screen opens). */
+    fun refreshNeural() {
+        scope.launch(Dispatchers.IO) { neural.refresh() }
+    }
+
     private val _lastRemote = MutableStateFlow<RemoteSpeechOutcome?>(null)
 
     /**
@@ -163,12 +178,15 @@ class SpeechController(
             if (neuralChosen && !chosen) scope.launch(Dispatchers.IO) { neural.release() }
             neuralChosen = chosen
         }.launchIn(scope)
-        scope.launch(Dispatchers.IO) { neural.refresh() }
+        refreshNeural()
         // A call starting silences the assistant at once.
         ScreenGuard.inCall.filter { it }.onEach { stopAll() }.launchIn(scope)
     }
 
-    /** Providers that can speak right now (Settings shows the others as not available yet). */
+    /**
+     * Providers that can speak right now, read from the files (the player routes with this). Not for
+     * composition: the UI follows [providers].
+     */
     val available: Set<TtsProvider> get() = player.available
 
     /** Reads [markdown] aloud as [id], replacing anything playing. False (and silent) during a call. */

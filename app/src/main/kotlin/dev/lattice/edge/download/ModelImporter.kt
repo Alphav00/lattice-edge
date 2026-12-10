@@ -25,6 +25,8 @@ class ModelImporter(
     private val gguf: GgufEngine,
     private val settings: SettingsRepository,
     private val scope: CoroutineScope,
+    /** Called after a neural voice bundle is in models/tts/ (#125), so the voice status updates. */
+    private val onNeuralVoiceImported: () -> Unit = {},
 ) {
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
@@ -88,7 +90,8 @@ class ModelImporter(
 
     /**
      * Copies a neural voice bundle to models/tts/ under its published name (#125), replacing one
-     * with the same name. The speech engine sees the new file on its next use.
+     * with the same name. The speech engine sees the new file on its next use; the voice status is
+     * refreshed afterwards, whether or not the import worked.
      */
     private fun importNeuralVoice(uri: Uri, model: NeuralTtsModel) {
         val target = File(NeuralTtsModels.dir(File(ctx.filesDir, "models")), model.fileName)
@@ -100,11 +103,12 @@ class ModelImporter(
             NeuralTtsModels.validate(part)?.let { error(it) }
             if (target.exists()) target.delete()
             check(part.renameTo(target)) { "Could not move voice model into place" }
-            _status.value = "Imported ${model.label} voice, ${target.length() / 1_000_000} MB. Choose Neural under Voice."
+            _status.value = "Imported ${model.label} voice, ${target.length() / 1_000_000} MB. It speaks when Neural is chosen under Voice (the default)."
         } catch (e: Exception) {
             part.delete()
             _status.value = "Import failed: ${e.message}"
         }
+        onNeuralVoiceImported()
     }
 
     private fun copyUriToFile(uri: Uri, part: File) {

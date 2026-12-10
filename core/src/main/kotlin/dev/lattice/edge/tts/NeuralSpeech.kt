@@ -4,11 +4,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,8 +35,12 @@ data class NeuralLoad(val model: NeuralTtsModel, val file: File, val delegate: N
     val label: String get() = "${model.label} on $delegate"
 }
 
-/** One piece of synthesized audio: mono float samples in [-1, 1] at [sampleRateHz]. */
-class NeuralChunk(val samples: FloatArray, val sampleRateHz: Int)
+/**
+ * One piece of synthesized audio: mono float samples in [-1, 1] at [sampleRateHz]. [spokenTo] is how
+ * many characters of the input text are spoken once this piece has played (the end of its last word,
+ * see [NeuralText.wordEnd]); null when the engine gave no word timings for it.
+ */
+class NeuralChunk(val samples: FloatArray, val sampleRateHz: Int, val spokenTo: Int? = null)
 
 /** A loaded neural voice engine. One synthesis at a time; [cancel] is safe from any thread. */
 interface NeuralEngine {
@@ -51,6 +58,16 @@ interface NeuralEngine {
 sealed interface NeuralStatus {
     val label: String
 
+    /**
+     * True while routing may pick the neural voice: a model is present and has not failed on every
+     * load step. Matches [NeuralSynthesizer.available] without reading the folder, so the UI can use it.
+     */
+    val canSpeak: Boolean get() = this is NotLoaded || this is Loading || this is Ready
+
+    /** The providers that can speak with the neural voice in this state (the system voice always can). */
+    val providers: Set<TtsProvider>
+        get() = if (canSpeak) setOf(TtsProvider.SYSTEM, TtsProvider.NEURAL) else setOf(TtsProvider.SYSTEM)
+
     /** No model file in models/tts/. */
     data object Missing : NeuralStatus { override val label = "No neural voice model" }
     /** A model is there and is loaded on first use. */
@@ -61,8 +78,39 @@ sealed interface NeuralStatus {
     data class Failed(val reason: String) : NeuralStatus { override val label = "Failed: $reason" }
 }
 
-/** Thrown when the neural voice cannot speak, so SpeechPlayer hands the chunk to the system voice. */
-class NeuralSpeechException(message: String, cause: Throwable? = null) : Exception(message, cause)
+/**
+ * Thrown when the neural voice cannot speak, so SpeechPlayer hands the chunk to the system voice.
+ * [remaining] is the part of the chunk not heard yet when that is known (the engine gave word
+ * timings for the audio it played); null means the whole chunk. It is never in [message].
+ */
+class NeuralSpeechException(
+    message: String,
+    cause: Throwable? = null,
+    val remaining: String? = null,
+) : Exception(message, cause)
+
+/** Pure text rules for handing a half-spoken chunk on (#125). */
+object NeuralText {
+    /**
+     * Where [word] ends in [text] when it really starts at [startChar] (case-insensitive), else null.
+     * Word timings whose word is not found at its stated place are not trusted.
+     */
+    fun wordEnd(text: String, word: String, startChar: Int): Int? {
+        if (word.isEmpty() || startChar < 0) return null
+        return if (text.regionMatches(startChar, word, 0, word.length, ignoreCase = true)) startChar + word.length else null
+    }
+
+    /**
+     * The part of [text] not yet heard when it has been spoken up to [spokenTo]: from the first
+     * whitespace at or after [spokenTo], trimmed. "" when nothing but punctuation is left; null when
+     * [spokenTo] does not fall inside [text].
+     */
+    fun unspokenAfter(text: String, spokenTo: Int): String? {
+        if (spokenTo !in 1..text.length) return null
+        val cut = (spokenTo until text.length).firstOrNull { text[it].isWhitespace() } ?: return ""
+        return text.substring(cut).trim()
+    }
+}
 
 /** Pure file rules for the neural voice models (#125). */
 object NeuralTtsModels {
@@ -139,9 +187,12 @@ object Pcm16 {
  * is kept until [release] or a change of model file or speaking rate. Audio streams into [sink]
  * as 16-bit mono PCM.
  *
- * D3: any failure (no model, a native load error, a failed create or synthesis) throws a
- * [NeuralSpeechException], so SpeechPlayer hands the chunk to the system voice, and makes [available]
- * false until the model files change, so routing picks the system voice from then on.
+ * A step whose engine fails to create, or fails while speaking, is ruled out and the next step is
+ * tried; a failure before any audio of the chunk was heard retries the chunk on the next step at
+ * once. D3: once every step is ruled out (or there is no model), [available] is false until the
+ * model files change, so routing picks the system voice, and each failure throws a
+ * [NeuralSpeechException] so SpeechPlayer hands the chunk (or its unheard rest) to the system voice.
+ * A [stop] or a cancel is never counted as a failure.
  * [SpeechOptions.voice] names a system voice, so the neural voice uses its model's default voice.
  */
 class NeuralSynthesizer(
@@ -155,11 +206,20 @@ class NeuralSynthesizer(
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : SpeechSynthesizer {
     private val lock = Mutex()
+    /** Guards [NeuralEngine.cancel] from [stop] against [NeuralEngine.close] on another thread. */
+    private val engineLock = Any()
     @Volatile private var engine: NeuralEngine? = null
     private var loadedSignature: String? = null
     private var loadedRate = 1f
-    /** The model signature that failed; while it is current the voice is not available. */
+    /** The [NeuralTtsModels.plan] index of [engine]. */
+    private var loadedStep = 0
+    /** Plan steps ruled out for [ruledOutFor]: a load starts at this index. */
+    private var ruledOut = 0
+    private var ruledOutFor: String? = null
+    /** The model signature that failed on every step; while it is current the voice is not available. */
     @Volatile private var failedFor: String? = null
+    /** Counts [stop] calls, so a synthesis can tell that it was stopped rather than failed. */
+    @Volatile private var stops = 0L
 
     private val _status = MutableStateFlow<NeuralStatus>(NeuralStatus.Missing)
     val status: StateFlow<NeuralStatus> = _status.asStateFlow()
@@ -194,34 +254,72 @@ class NeuralSynthesizer(
 
     override suspend fun speak(text: String, opts: SpeechOptions) {
         if (text.isBlank()) return
+        val stopsAtStart = stops
         lock.withLock {
-            val e = ensureEngine(TtsPrefs.clampRate(opts.rate))
-            sink.begin()
-            try {
-                e.synthesize(text).flowOn(io).collect { chunk ->
-                    if (chunk.samples.isNotEmpty()) {
-                        if (chunk.sampleRateHz <= 0) throw IllegalStateException("Bad sample rate ${chunk.sampleRateHz}")
-                        sink.play(PcmAudio(Pcm16.fromFloat(chunk.samples), chunk.sampleRateHz, 1), last = false)
+            val wantRate = TtsPrefs.clampRate(opts.rate)
+            while (true) {
+                val e = ensureEngine(wantRate)
+                var played = false
+                var spokenTo = 0
+                sink.begin()
+                try {
+                    e.synthesize(text).flowOn(io).collect { chunk ->
+                        if (chunk.samples.isNotEmpty()) {
+                            if (chunk.sampleRateHz <= 0) throw IllegalStateException("Bad sample rate ${chunk.sampleRateHz}")
+                            sink.play(PcmAudio(Pcm16.fromFloat(chunk.samples), chunk.sampleRateHz, 1), last = false)
+                            played = true
+                            chunk.spokenTo?.let { if (it in 1..text.length && it > spokenTo) spokenTo = it }
+                        }
                     }
+                    sink.finish()
+                    return
+                } catch (c: CancellationException) {
+                    cancelEngine(e)
+                    sink.stop()
+                    throw c
+                } catch (t: Throwable) {
+                    cancelEngine(e)
+                    // A read that throws after stop() (MediaPipe's cancel) or a cancel is not a failure.
+                    if (stops != stopsAtStart || !currentCoroutineContext().isActive) {
+                        sink.stop()
+                        currentCoroutineContext().ensureActive()
+                        throw CancellationException("Neural voice stopped")
+                    }
+                    val sig = loadedSignature ?: NeuralTtsModels.signature(NeuralTtsModels.present(ttsDir()))
+                    val step = loadedStep
+                    closeEngine()
+                    ruleOut(sig, step, "speech failed: ${t.javaClass.simpleName}")
+                    if (!played) {
+                        // Nothing was heard: the next step (if any) speaks the whole chunk now.
+                        sink.stop()
+                        if (failedFor == sig) throw NeuralSpeechException("Neural voice failed", t)
+                        continue
+                    }
+                    // Part was heard: the system voice reads the rest, or the whole chunk when the
+                    // engine gave no word timings.
+                    val rest = if (spokenTo > 0) NeuralText.unspokenAfter(text, spokenTo) else null
+                    if (rest == null) {
+                        sink.stop()
+                    } else {
+                        try {
+                            sink.finish()
+                        } catch (c: CancellationException) {
+                            sink.stop()
+                            throw c
+                        } catch (_: Exception) {
+                            sink.stop()
+                        }
+                    }
+                    if (rest != null && rest.isEmpty()) return
+                    throw NeuralSpeechException("Neural voice failed", t, remaining = rest)
                 }
-                sink.finish()
-            } catch (c: CancellationException) {
-                runCatching { e.cancel() }
-                sink.stop()
-                throw c
-            } catch (t: Throwable) {
-                runCatching { e.cancel() }
-                sink.stop()
-                val sig = loadedOrCurrentSignature()
-                closeEngine()
-                fail(sig, "speech failed: ${t.javaClass.simpleName}")
-                throw NeuralSpeechException("Neural voice failed", t)
             }
         }
     }
 
     override fun stop() {
-        runCatching { engine?.cancel() }
+        stops++
+        synchronized(engineLock) { runCatching { engine?.cancel() } }
         sink.stop()
     }
 
@@ -242,42 +340,77 @@ class NeuralSynthesizer(
             throw NeuralSpeechException("No neural voice model")
         }
         val sig = NeuralTtsModels.signature(present)
+        if (ruledOutFor != sig) {
+            ruledOutFor = sig
+            ruledOut = 0
+        }
         if (failedFor == sig) throw NeuralSpeechException("Neural voice failed to load")
         engine?.let { if (loadedSignature == sig && loadedRate == wantRate) return it }
         closeEngine()
+        val plan = NeuralTtsModels.plan(present)
         var last: Throwable? = null
-        for (step in NeuralTtsModels.plan(present)) {
+        while (ruledOut < plan.size) {
+            val index = ruledOut
+            val step = plan[index]
             _status.value = NeuralStatus.Loading(step)
-            val created = try {
-                // Not cancellable: a native create cannot be interrupted, and an engine created
-                // after a cancel must still be kept (and later closed), never leaked.
-                withContext(io + NonCancellable) { open(step, wantRate) }
-            } catch (t: Throwable) {
-                last = t
-                continue
+            try {
+                // Not cancellable: a native create cannot be interrupted. The engine is stored inside
+                // the block, so one created while the caller is cancelled is kept (and later closed),
+                // never lost when withContext then throws the cancellation.
+                withContext(io + NonCancellable) { last = loadStep(sig, index, step, wantRate) }
+            } catch (c: CancellationException) {
+                if (engine == null && _status.value is NeuralStatus.Loading) _status.value = NeuralStatus.NotLoaded(present.first().first)
+                throw c
             }
-            engine = created
-            loadedSignature = sig
-            loadedRate = wantRate
-            _status.value = NeuralStatus.Ready(step)
-            return created
+            engine?.let { return it }
         }
-        fail(sig, "load failed: ${last?.javaClass?.simpleName ?: "no load step"}")
         throw NeuralSpeechException("Neural voice failed to load", last)
     }
 
-    private fun loadedOrCurrentSignature(): String =
-        loadedSignature ?: NeuralTtsModels.signature(NeuralTtsModels.present(ttsDir()))
+    /** Creates one step's engine and keeps it; on an error rules the step out and returns the error. */
+    private fun loadStep(sig: String, index: Int, step: NeuralLoad, wantRate: Float): Throwable? {
+        val created = try {
+            open(step, wantRate)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            ruleOut(sig, index, "load failed: ${t.javaClass.simpleName}")
+            return t
+        }
+        engine = created
+        loadedSignature = sig
+        loadedRate = wantRate
+        loadedStep = index
+        _status.value = NeuralStatus.Ready(step)
+        return null
+    }
 
-    private fun fail(signature: String, reason: String) {
-        failedFor = signature
-        _status.value = NeuralStatus.Failed(reason)
+    /** Rules out plan step [index] for [sig]; with every step ruled out, the model set has failed. */
+    private fun ruleOut(sig: String, index: Int, reason: String) {
+        if (ruledOutFor != sig) {
+            ruledOutFor = sig
+            ruledOut = 0
+        }
+        if (index + 1 > ruledOut) ruledOut = index + 1
+        val plan = NeuralTtsModels.plan(NeuralTtsModels.present(ttsDir()))
+        if (ruledOut >= plan.size) {
+            failedFor = sig
+            _status.value = NeuralStatus.Failed(reason)
+        } else {
+            _status.value = NeuralStatus.NotLoaded(plan[ruledOut].model)
+        }
+    }
+
+    private fun cancelEngine(e: NeuralEngine) {
+        synchronized(engineLock) { runCatching { e.cancel() } }
     }
 
     private fun closeEngine() {
         val e = engine ?: return
-        engine = null
-        loadedSignature = null
-        runCatching { e.close() }
+        synchronized(engineLock) {
+            engine = null
+            loadedSignature = null
+            runCatching { e.close() }
+        }
     }
 }

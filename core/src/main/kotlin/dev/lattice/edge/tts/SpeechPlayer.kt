@@ -132,7 +132,11 @@ class SpeechPlayer(
                 synth = system
                 active = system
                 system.prepare()
-                val rest = (e as? ChatterboxSpeechException)?.remaining
+                val rest = when (e) {
+                    is ChatterboxSpeechException -> e.remaining
+                    is NeuralSpeechException -> e.remaining
+                    else -> null
+                }
                 if (rest == null || rest.isNotBlank()) step(system, rest)
             }
         }

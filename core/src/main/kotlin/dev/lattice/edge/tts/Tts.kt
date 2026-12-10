@@ -28,11 +28,19 @@ enum class TtsProvider(val label: String, val remote: Boolean) {
         val choices: List<TtsProvider> = listOf(SYSTEM, NEURAL)
 
         /**
-         * Decodes a saved provider name. An unknown or missing name is [SYSTEM]. A saved "CHATTERBOX"
-         * (from before #125 D3) decodes as [NEURAL], so it speaks with the neural voice when that is
-         * registered and with the system voice when it is not.
+         * The provider when none is saved (#125 D2/D3): the neural voice, which routing replaces with
+         * the system voice while no neural model is present or it failed.
+         */
+        val DEFAULT: TtsProvider = NEURAL
+
+        /**
+         * Decodes a saved provider name. A missing name is [DEFAULT]; an unknown one is [SYSTEM]. A
+         * saved "CHATTERBOX" (from before #125 D3) decodes as [NEURAL], so it speaks with the neural
+         * voice when that is available and with the system voice when it is not. A saved "SYSTEM" is
+         * only ever written by the user's own choice in Settings, so it stays [SYSTEM].
          */
         fun fromStored(v: String?): TtsProvider = when (v) {
+            null -> DEFAULT
             CHATTERBOX.name -> NEURAL
             else -> entries.firstOrNull { it.name == v } ?: SYSTEM
         }
@@ -83,7 +91,7 @@ sealed interface PlaybackState {
 data class TtsPrefs(
     /** Read each finished reply aloud. Off by default everywhere (D1). */
     val autoSpeak: Boolean = false,
-    val provider: TtsProvider = TtsProvider.SYSTEM,
+    val provider: TtsProvider = TtsProvider.DEFAULT,
     val rate: Float = 1f,
     /** Engine voice name; "" = the engine's default voice. */
     val voice: String = "",
