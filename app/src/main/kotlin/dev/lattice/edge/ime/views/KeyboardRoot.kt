@@ -41,6 +41,7 @@ import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
+import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ui.theme.LocalControlStyle
 
 /** Callbacks from views. Views never touch the platform editor connection directly. */
@@ -154,25 +155,44 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
     ) {
         // The glyph shows the cloud as soon as Open WebUI is chosen or a run is routed there, before any text is sent.
         // Open WebUI chosen but cloud closed for this app: shield and "OWUI off", the run stays on the phone.
+        // Private on (the app's setting): chip reads "Private", no cloud glyph, the run stays on the phone.
         val owui = state.engine == KeyboardEngine.OWUI
-        val cloud = state.cloudUsed || (owui && state.cloudOpen)
+        val isPrivate = state.privateMode
+        val cloud = !isPrivate && (state.cloudUsed || (owui && state.cloudOpen))
         Text(
             if (cloud) "☁" else "🛡",
             modifier = Modifier.padding(end = 2.dp).semantics {
                 contentDescription = when {
                     cloud -> "Cloud engine"
+                    isPrivate -> "Private mode is on: on-device only"
                     owui -> "Open WebUI chosen, but cloud is off for this app: allow it in Buffer to run"
                     else -> "Local only"
                 }
             },
         )
         Pill(
-            when { !owui -> "Local"; state.cloudOpen -> "OWUI"; else -> "OWUI off" },
-            owui && state.cloudOpen,
+            when { isPrivate -> "Private"; !owui -> "Local"; state.cloudOpen -> "OWUI"; else -> "OWUI off" },
+            !isPrivate && owui && state.cloudOpen,
         ) { actions.drawer().toggleEngine() }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }
+        val toneLabel = "Tone: ${state.tone.name.lowercase().replaceFirstChar { it.uppercase() }}"
+        Pill(toneLabel, state.tone != Tone.NEUTRAL) {
+            val entries = Tone.entries
+            state.tone = entries[(state.tone.ordinal + 1) % entries.size]
+            actions.drawer().runSpec(
+                PromptBuilder.Spec(
+                    tone = state.tone,
+                    length = state.length,
+                    structuredJson = state.structuredJson,
+                ),
+                "TONE_LENGTH",
+            )
+        }
+        Pill("JSON", state.structuredJson) {
+            state.structuredJson = !state.structuredJson
+        }
         Pill("Library", state.drawerOpen && state.view == DrawerView.LIBRARY) { actions.drawer().show(DrawerView.LIBRARY) }
         if (actions.showSwitchKey) {
             Pill("🌐", false) { actions.onSwitchIme() }

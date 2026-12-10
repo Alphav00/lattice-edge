@@ -46,7 +46,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -65,6 +67,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import android.provider.Settings
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
+import dev.lattice.edge.avatar.CompanionName
+import dev.lattice.edge.router.RouteDecision
+import dev.lattice.edge.service.AssistantService
+import dev.lattice.edge.overlay.AvatarOverlay
+import dev.lattice.edge.ui.components.Led
+import dev.lattice.edge.ui.theme.SignalKind
+import dev.lattice.edge.ui.components.SignalRoute
+import dev.lattice.edge.ui.components.routeOf
+import dev.lattice.edge.ui.components.short
+import dev.lattice.edge.ui.theme.AeroPanelShape
+import dev.lattice.edge.ui.theme.AeroTileShape
+import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.chat.ToolCallRecord
 import dev.lattice.edge.tools.ConfirmationBroker
@@ -79,6 +101,18 @@ import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.chat.switchReasonOf
+import dev.lattice.edge.chat.memoryNoteOf
+import dev.lattice.edge.chat.ChatReactions
+import dev.lattice.edge.chat.RetryGate
+import dev.lattice.edge.chat.gatedEffectKeys
+import dev.lattice.edge.chat.newestAssistantId
+import dev.lattice.edge.chat.retryBlockReason
+import dev.lattice.edge.memory.EmojiKey
+import dev.lattice.edge.memory.EmojiLexicon
+import dev.lattice.edge.memory.MemoryResult
+import dev.lattice.edge.memory.ReactionEffect
+import dev.lattice.edge.ui.memory.MemoryProposal
+import dev.lattice.edge.ui.memory.humanMessage
 import dev.lattice.edge.ui.components.CopiedToast
 import dev.lattice.edge.ui.components.CopyButton
 import dev.lattice.edge.ui.components.EngineSigil
@@ -103,6 +137,8 @@ fun ChatScreen(
     graph: AppGraph,
     prefillInput: String? = null,
     onConsumedPrefill: () -> Unit = {},
+    /** Propose memory effect: opens the Memory editor prefilled from a reply (AppRoot shows it). */
+    onProposeMemory: (MemoryProposal) -> Unit = {},
 ) {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val messages by graph.chat.messages.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -112,8 +148,160 @@ fun ChatScreen(
     val current by graph.chat.currentSession.collectAsStateWithLifecycle(initialValue = null)
     var models by remember { mutableStateOf<List<OwuiModel>>(emptyList()) }
     val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
+    val decision by graph.router.lastDecision.collectAsStateWithLifecycle(initialValue = null)
+    val context = LocalContext.current
     val playback by graph.speech.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val sessionId by graph.chat.currentSessionId.collectAsStateWithLifecycle(initialValue = 0L)
+    val reactionsByMessage by remember(sessionId) { graph.reactions.observeSession(sessionId) }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val lexicon by remember { graph.reactions.observeLexicon() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val useCounts by remember { graph.reactions.observeUseCounts() }.collectAsStateWithLifecycle(initialValue = emptyMap())
+    var ask by remember { mutableStateOf<ReactionAsk?>(null) }
+    var reactionNote by remember { mutableStateOf<String?>(null) }
+    // Every turn Chat starts holds this while it runs, so a Retry never doubles a turn (see RetryGate).
+    val retryGate = remember { RetryGate() }
+    val currentMessages by rememberUpdatedState(messages)
+
+    // App scope: the reply keeps streaming if the user switches tabs.
+    // A new turn stops read-aloud; with auto-speak on (off by default) the finished reply is read.
+    // Remembered (like the reaction callbacks below) so streamed tokens do not hand every row a new lambda.
+    val send: (String) -> Unit = remember(graph) {
+        { text ->
+            graph.speech.stopAll()
+            retryGate.beginSend()
+            graph.appScope.launch {
+                try {
+                    val reply = graph.chat.send(text)
+                    graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                } finally {
+                    retryGate.end()
+                }
+            }
+        }
+    }
+    // Retry effect: re-sends the last user turn, only from the newest reply and only while nothing streams
+    // or is starting; otherwise it is dropped with a short note. ChatRepository.send always stores the
+    // text it sends, so the retried turn appears again as a new user row (same text) followed by the new
+    // reply; the earlier user row and reply stay as they were.
+    val retry: (Long) -> Unit = remember(graph) {
+        { messageId ->
+            when (val d = retryGate.tryRetry(currentMessages, messageId, graph.chat.streaming.value != null)) {
+                is RetryGate.Decision.Blocked -> {
+                    reactionNote = d.reason
+                }
+                is RetryGate.Decision.Go -> {
+                    graph.speech.stopAll()
+                    graph.appScope.launch {
+                        try {
+                            val reply = graph.chat.send(d.text)
+                            graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                        } finally {
+                            retryGate.end()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Explain effect: "Explain your last answer." as a new user turn, under the same gate as Retry.
+    val explain: (Long) -> Unit = remember(graph) {
+        { messageId ->
+            when (val d = retryGate.tryExplain(currentMessages, messageId, graph.chat.streaming.value != null)) {
+                is RetryGate.Decision.Blocked -> {
+                    reactionNote = d.reason
+                }
+                is RetryGate.Decision.Go -> {
+                    graph.speech.stopAll()
+                    graph.appScope.launch {
+                        try {
+                            val reply = graph.chat.send(d.text)
+                            graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                        } finally {
+                            retryGate.end()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val proposeMemory by rememberUpdatedState(onProposeMemory)
+    // Runs one effect for [messageId] through dispatchReactionEffects, which holds the precedence:
+    // [replyText] is the reply as it was when Chi tapped, read from the row by its id at the tap,
+    // before any effect runs, so a Pin or Propose memory never reads a regenerated reply.
+    val effectHandlers = remember(graph) {
+        ReactionEffectHandlers(
+            retry = { id -> retry(id) },
+            explain = { id -> explain(id) },
+            pin = { id, text ->
+                graph.appScope.launch {
+                    val noteId = graph.scratchPad.pin(id, text)
+                    reactionNote = if (noteId != null) "Pinned to the scratch pad." else "Already on the scratch pad."
+                }
+            },
+            propose = { id, text -> proposeMemory(MemoryProposal.fromReply(id, text)) },
+            note = { reactionNote = it },
+        )
+    }
+    val runEffect: (Long, String?, ReactionEffect) -> Unit = remember(graph) {
+        { messageId, replyText, effect -> dispatchReactionEffects(messageId, replyText, listOf(effect), effectHandlers) }
+    }
+    val palette = remember(lexicon, useCounts) { reactionPalette(lexicon.map { it.emoji }, useCounts) }
+    val retryKeys = remember(lexicon) { gatedEffectKeys(lexicon) }
+    val onToggleReaction: (Long, String) -> Unit = remember(graph, scope) {
+        { messageId, emoji ->
+            // Read now, at the tap: the reply text for Pin and Propose memory.
+            val replyText = currentMessages.firstOrNull { it.id == messageId }?.content
+            scope.launch {
+                val r = graph.reactions.toggle(messageId, emoji)
+                if (r is ChatReactions.Toggle.Added) {
+                    if (r.ask) {
+                        ask = ReactionAsk(r.key, messageId, replyText = replyText)
+                    } else {
+                        r.entry?.effect?.let { runEffect(messageId, replyText, it) }
+                    }
+                }
+            }
+        }
+    }
+    val onRowOpened: () -> Unit = remember(graph) { { graph.appScope.launch { graph.reactions.seedDefaultsOnce() } } }
+    val onSaveMeaning: (ReactionAsk, String, ReactionEffect) -> Unit = remember(graph, scope) {
+        { a, meaning, effect ->
+            ask = a.copy(saving = true, error = null)
+            scope.launch {
+                when (val res = graph.reactions.saveMeaning(a.key, meaning, effect)) {
+                    is MemoryResult.Success -> {
+                        ask = null
+                        runEffect(a.messageId, a.replyText, effect)
+                    }
+                    is MemoryResult.Failure -> {
+                        ask = a.copy(saving = false, error = humanMessage(res.failure))
+                    }
+                }
+            }
+        }
+    }
+    val onSkipMeaning: (ReactionAsk) -> Unit = remember(graph, scope) {
+        { a ->
+            ask = null
+            scope.launch { graph.reactions.skip(a.key) }
+        }
+    }
+    val onNoteShown: () -> Unit = remember { { reactionNote = null } }
+    val reactionsUi = remember(reactionsByMessage, palette, ask, retryKeys, reactionNote) {
+        ChatReactionsUi(
+            byMessage = reactionsByMessage,
+            palette = palette,
+            ask = ask,
+            onToggle = onToggleReaction,
+            onRowOpened = onRowOpened,
+            onSaveMeaning = onSaveMeaning,
+            onSkipMeaning = onSkipMeaning,
+            retryKeys = retryKeys,
+            note = reactionNote,
+            onNoteShown = onNoteShown,
+        )
+    }
 
     // Picks up the migrated "First chat" (or makes one) so Chat never shows a session-less view.
     LaunchedEffect(Unit) { graph.chat.ensureSession() }
@@ -129,15 +317,7 @@ fun ChatScreen(
         onRouteMode = { m -> scope.launch { graph.settings.setRouteMode(m) } },
         onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
-        // App scope: the reply keeps streaming if the user switches tabs.
-        // A new turn stops read-aloud; with auto-speak on (off by default) the finished reply is read.
-        onSend = { text ->
-            graph.speech.stopAll()
-            graph.appScope.launch {
-                val reply = graph.chat.send(text)
-                graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
-            }
-        },
+        onSend = send,
         playback = playback,
         onSpeak = { text -> graph.speech.toggle(SpeechController.chatId(text), text) },
         queuedConfirmations = queuedConfirmations,
@@ -180,7 +360,45 @@ fun ChatScreen(
                 scope.launch { graph.settings.setChatGenOptions(sid, o) }
             }
         },
+        reactions = reactionsUi,
+        decision = decision,
+        overlayActive = settings.avatarOverlay,
+        companionName = settings.companionName,
+        onToggleOverlay = {
+            val next = !settings.avatarOverlay
+            scope.launch {
+                graph.settings.setAvatarOverlay(next)
+                if (next && !AssistantService.running.value) {
+                    graph.settings.setServiceEnabled(true)
+                    runCatching { AssistantService.start(context) }
+                }
+                if (next && !Settings.canDrawOverlays(context)) {
+                    runCatching { context.startActivity(AvatarOverlay.permissionIntent(context)) }
+                }
+            }
+        },
+        onRetry = retry,
+        onSendToInbox = { messageId, text, isUser ->
+            scope.launch {
+                val id = if (isUser) {
+                    graph.scratchPad.add(text, settings.privateMode)
+                } else {
+                    graph.scratchPad.pin(messageId, text)
+                }
+                reactionNote = if (id != null) "Sent to Inbox." else "Already in Inbox."
+            }
+        },
     )
+}
+
+/** React row emoji: the five defaults, then other lexicon entries, most used first, at most [max]. */
+internal fun reactionPalette(lexiconKeys: List<String>, useCounts: Map<String, Int>, max: Int = 8): List<String> {
+    val defaults = EmojiLexicon.DEFAULT_EMOJIS
+    val defaultKeys = defaults.map(EmojiKey::normalize).toSet()
+    val extra = lexiconKeys.filter { it !in defaultKeys }.distinct()
+        .sortedWith(compareByDescending<String> { useCounts[it] ?: 0 }.thenBy { it })
+        .map(EmojiKey::display)
+    return (defaults + extra).take(max)
 }
 
 /** This chat's sampling override (#52), the Settings defaults under it, and how to save a new override. */
@@ -219,6 +437,20 @@ fun ChatContent(
     playback: PlaybackState = PlaybackState.Idle,
     /** Speak/Stop on an assistant reply, given its text; null hides the control. */
     onSpeak: ((String) -> Unit)? = null,
+    /** Emoji reactions on assistant replies; null hides the react key. */
+    reactions: ChatReactionsUi? = null,
+    /** Latest Router telemetry decision (null before first route). */
+    decision: RouteDecision? = null,
+    /** Whether the floating Val/HexCore overlay is currently enabled. */
+    overlayActive: Boolean = false,
+    /** Display name of the floating companion (e.g. pHi or Val). */
+    companionName: String = CompanionName.HEXCORE_DEFAULT,
+    /** Toggles the Val/HexCore overlay via AssistantService + SettingsRepository. */
+    onToggleOverlay: (() -> Unit)? = null,
+    /** One-tap local retry for failed OWUI / empty replies, routed through RetryGate. */
+    onRetry: ((Long) -> Unit)? = null,
+    /** Sends a message to the persistent ScratchPad Inbox. */
+    onSendToInbox: ((messageId: Long, text: String, isUser: Boolean) -> Unit)? = null,
 ) {
     var editingGen by remember { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf(initialInput) }
@@ -231,6 +463,8 @@ fun ChatContent(
     var overlay by remember { mutableStateOf(initialOverlay) }
     var copied by remember { mutableStateOf(initialCopied) }
     var savePromptDraft by remember { mutableStateOf<String?>(null) }
+    val onSavePromptRow: (String) -> Unit = remember { { txt -> savePromptDraft = txt } }
+    val newestAssistant = remember(messages) { newestAssistantId(messages) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val copy: (String) -> Unit = { t ->
@@ -260,8 +494,24 @@ fun ChatContent(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (useAeroGlass) Modifier.background(AeroDeepGunmetal) else Modifier),
+    ) {
     Column(Modifier.fillMaxSize().imePadding()) {
+        ChatTelemetryStrip(
+            decision = decision,
+            streaming = streaming,
+            routeMode = routeMode,
+            privateMode = privateMode,
+            localModelError = localModelError,
+            overlayActive = overlayActive,
+            companionName = companionName,
+            onToggleOverlay = onToggleOverlay,
+            useAeroGlass = useAeroGlass,
+        )
         SessionBar(
             title = sessions.current?.title ?: "New chat",
             open = overlay == ChatOverlay.SESSIONS,
@@ -325,9 +575,36 @@ fun ChatContent(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 items(messages, key = { it.id }) {
+                    // Each row gets only its own reactions and a remembered ReactTarget, so a streamed
+                    // token (which recomposes this screen) leaves the finished rows to skip.
+                    val rx = reactions
+                    val retryBlocked = retryBlockReason(newestAssistant, it.id, streaming != null)
+                    val react = if (rx == null || it.isError) null else {
+                        remember(it.id, rx.palette, rx.retryKeys, retryBlocked, rx.onToggle, rx.onRowOpened) {
+                            val id = it.id
+                            val toggle = rx.onToggle
+                            ReactTarget(
+                                palette = rx.palette,
+                                onPick = { e -> toggle(id, e) },
+                                onRowOpened = rx.onRowOpened,
+                                retryKeys = rx.retryKeys,
+                                retryBlocked = retryBlocked,
+                            )
+                        }
+                    }
                     Message(
-                        it, copy, onSavePrompt = { txt -> savePromptDraft = txt },
+                        it, copy, onSavePrompt = onSavePromptRow,
                         speaking = playback.isActive(SpeechController.chatId(it.content)), onSpeak = onSpeak,
+                        reactions = rx?.byMessage?.get(it.id).orEmpty(),
+                        react = react,
+                        onRetry = if (onRetry != null && isRetryableFailureMessage(it) && retryBlocked == null) {
+                            { onRetry(it.id) }
+                        } else {
+                            null
+                        },
+                        onSendToInbox = onSendToInbox?.let { sendInbox ->
+                            { txt -> sendInbox(it.id, txt, it.role == Role.USER.name) }
+                        },
                     )
                 }
                 streaming?.let { s ->
@@ -374,6 +651,32 @@ fun ChatContent(
         )
     }
     CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    val reactUi = reactions
+    val note = reactUi?.note
+    if (reactUi != null && note != null) {
+        LaunchedEffect(note) {
+            delay(2_500)
+            reactUi.onNoteShown()
+        }
+        Text(
+            note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.inverseOnSurface,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 140.dp, start = 24.dp, end = 24.dp)
+                .background(MaterialTheme.colorScheme.inverseSurface)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+    }
+    val pendingAsk = reactUi?.ask
+    if (reactUi != null && pendingAsk != null) {
+        ReactionMeaningSheet(
+            ask = pendingAsk,
+            onSave = { meaning, effect -> reactUi.onSaveMeaning(pendingAsk, meaning, effect) },
+            onSkip = { reactUi.onSkipMeaning(pendingAsk) },
+        )
+    }
     savePromptDraft?.let { body ->
         SavePromptDialog(
             initialBody = body,
@@ -491,9 +794,15 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
 private fun Message(
     m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null,
     speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
+    /** This row's reactions, oldest first. */
+    reactions: List<String> = emptyList(),
+    /** This row's react key; null hides it. */
+    react: ReactTarget? = null,
+    onRetry: (() -> Unit)? = null,
+    onSendToInbox: ((String) -> Unit)? = null,
 ) {
     if (m.role == Role.USER.name) {
-        UserBubble(m.content, onCopy, onSavePrompt)
+        UserBubble(m.content, onCopy, onSavePrompt, onSendToInbox)
     } else {
         val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
         val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
@@ -506,17 +815,33 @@ private fun Message(
             text = m.content, engine = engine, fallbackFrom = from,
             failed = m.isError, live = false,
             reasoning = m.reasoning, toolCalls = toolCalls,
-            switchReason = switchReasonOf(m.routeReason), onCopy = onCopy, onSavePrompt = onSavePrompt,
+            switchReason = switchReasonOf(m.routeReason), memoryNote = memoryNoteOf(m.routeReason),
+            onCopy = onCopy, onSavePrompt = onSavePrompt,
+            onSendToInbox = onSendToInbox,
+            onRetry = onRetry,
             // Error rows are not read aloud.
             speaking = speaking, onSpeak = if (m.isError) null else onSpeak,
+            reactions = reactions,
+            // Error rows take no reactions.
+            react = if (m.isError) null else react,
         )
     }
 }
 
 @Composable
-private fun UserBubble(text: String, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null) {
+private fun UserBubble(
+    text: String,
+    onCopy: (String) -> Unit,
+    onSavePrompt: ((String) -> Unit)? = null,
+    onSendToInbox: ((String) -> Unit)? = null,
+) {
     val cs = MaterialTheme.colorScheme
+    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        if (onSendToInbox != null && text.isNotBlank()) {
+            ActionTagChip("Inbox") { onSendToInbox(text) }
+            Spacer(Modifier.width(4.dp))
+        }
         if (onSavePrompt != null && text.isNotBlank()) {
             SavePromptChip { onSavePrompt(text) }
             Spacer(Modifier.width(4.dp))
@@ -526,15 +851,23 @@ private fun UserBubble(text: String, onCopy: (String) -> Unit, onSavePrompt: ((S
         SelectionContainer(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .clip(RectangleShape)
-                .background(cs.primaryContainer)
-                .bevel()
+                .then(
+                    if (useAeroGlass) {
+                        Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = true)
+                    } else {
+                        Modifier
+                            .clip(RectangleShape)
+                            .background(cs.surfaceContainerHigh)
+                            .border(1.dp, cs.outlineVariant, RectangleShape)
+                            .bevel()
+                    },
+                )
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             Text(
                 text,
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                color = cs.onPrimaryContainer,
+                color = if (useAeroGlass) AeroIceText else cs.onSurface,
             )
         }
     }
@@ -549,16 +882,42 @@ private fun AssistantBlock(
     text: String, engine: EngineId?, fallbackFrom: EngineId?, failed: Boolean, live: Boolean,
     toolNote: String? = null, reasoning: String? = null, toolCalls: List<ToolCallRecord> = emptyList(),
     switchReason: String? = null, onCopy: ((String) -> Unit)?, onSavePrompt: ((String) -> Unit)? = null,
+    onSendToInbox: ((String) -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
     speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
+    /** "memory: N" when the answering engine was given N Memory Store records and lexicon entries. */
+    memoryNote: String? = null,
+    /** Emoji on this reply, oldest first. */
+    reactions: List<String> = emptyList(),
+    /** React key and row; null hides them (streaming and error rows). */
+    react: ReactTarget? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    var reactOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
+            memoryNote?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            }
             Spacer(Modifier.weight(1f))
+            if (onRetry != null) {
+                ActionTagChip("Retry", accent = AeroCyberCyan, onClick = onRetry)
+                Spacer(Modifier.width(4.dp))
+            }
+            if (onSendToInbox != null && text.isNotBlank()) {
+                ActionTagChip("Inbox") { onSendToInbox(text) }
+                Spacer(Modifier.width(4.dp))
+            }
             if (onSavePrompt != null && text.isNotBlank()) {
                 SavePromptChip { onSavePrompt(text) }
                 Spacer(Modifier.width(4.dp))
+            }
+            if (react != null && text.isNotBlank()) {
+                ReactButton(reactOpen) {
+                    if (!reactOpen) react.onRowOpened()
+                    reactOpen = !reactOpen
+                }
             }
             if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
             if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
@@ -570,13 +929,21 @@ private fun AssistantBlock(
                 modifier = Modifier.padding(start = 14.dp, top = 4.dp),
             )
         }
+        val useAeroGlass = isAero() || LocalExtendedColors.current.dark
         Column(
             Modifier
                 .padding(top = 6.dp)
                 .then(if (onCopy != null && text.isNotEmpty()) Modifier.combinedClickable(onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {}) else Modifier)
-                .clip(RectangleShape)
-                .background(if (failed) cs.errorContainer else if (LocalExtendedColors.current.dark) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
-                .bevel()
+                .then(
+                    if (useAeroGlass) {
+                        Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = false, failed = failed)
+                    } else {
+                        Modifier
+                            .clip(RectangleShape)
+                            .background(if (failed) cs.errorContainer else cs.surfaceContainerLowest)
+                            .bevel()
+                    },
+                )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             if (!reasoning.isNullOrBlank() || toolCalls.isNotEmpty()) {
@@ -599,8 +966,24 @@ private fun AssistantBlock(
                 }
             }
         }
+        if (react != null && reactOpen) {
+            ReactionRow(react.palette, reactions, react.onPick, react.retryKeys, react.retryBlocked)
+        }
+        ReactionChips(reactions, onRemove = react?.onPick)
     }
 }
+
+/** What the react key of one reply needs; remembered per row so it stays the same instance between tokens. */
+@Immutable
+private class ReactTarget(
+    val palette: List<String>,
+    val onPick: (String) -> Unit,
+    val onRowOpened: () -> Unit,
+    /** Normalised keys of Retry emoji. */
+    val retryKeys: Set<String> = emptySet(),
+    /** Why Retry is not offered on this reply, or null when it is. */
+    val retryBlocked: String? = null,
+)
 
 /** Speak / Stop key next to Copy (#112): a speaker glyph, or a stop square while this reply is read aloud. */
 @Composable
@@ -692,14 +1075,22 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
 @Composable
 private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
     Row(
         Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
-            .clip(RectangleShape)
-            .background(cs.surfaceContainerHigh)
-            .border(1.dp, cs.outlineVariant, RectangleShape)
-            .bevel()
+            .then(
+                if (useAeroGlass) {
+                    Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = false)
+                } else {
+                    Modifier
+                        .clip(RectangleShape)
+                        .background(cs.surfaceContainerHigh)
+                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                        .bevel()
+                },
+            )
             .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -844,5 +1235,181 @@ private fun SavePromptChip(onClick: () -> Unit) {
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text("Save", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+    }
+}
+
+
+private val AeroDeepGunmetal = Color(0xFF0B111A)
+private val AeroGunmetal = Color(0xFF111927)
+private val AeroPanelTop = Color(0xFF192436)
+private val AeroBorderMetal = Color(0xFF2D3F59)
+private val AeroCyberCyan = Color(0xFF38BDF8)
+private val AeroVioletGlow = Color(0xFFC084FC)
+private val AeroIceText = Color(0xFFF1F5F9)
+
+/** True when an assistant reply contains a retryable failure marker (`OWUI failed` or `[error] no reply`). */
+internal fun isRetryableFailureMessage(m: MessageEntity): Boolean {
+    if (m.role == Role.USER.name) return false
+    return m.content.contains("OWUI failed") ||
+        m.content.contains("[error] no reply") ||
+        (m.routeReason?.contains("OWUI failed") == true)
+}
+
+/**
+ * Dark Aero 2000 glass card: layered gunmetal gradient (#192436 -> #111927 over #0B111A),
+ * restrained #2D3F59 metallic border, and a vertical #38BDF8 -> #C084FC edge glow.
+ */
+private fun Modifier.aeroGlassCard(
+    shape: Shape = AeroPanelShape,
+    edgeOnRight: Boolean = false,
+    failed: Boolean = false,
+): Modifier = this
+    .clip(shape)
+    .drawWithCache {
+        val fill = if (failed) {
+            Brush.verticalGradient(listOf(Color(0xFF2B1622), Color(0xFF1B1018)))
+        } else {
+            Brush.verticalGradient(listOf(AeroPanelTop, AeroGunmetal))
+        }
+        val edgeGlow = if (failed) {
+            Brush.verticalGradient(listOf(Color(0xFFFB7185), AeroVioletGlow))
+        } else {
+            Brush.verticalGradient(listOf(AeroCyberCyan, AeroVioletGlow))
+        }
+        val stripW = 3.dp.toPx()
+        val bloomW = 14.dp.toPx()
+        val bloom = if (edgeOnRight) {
+            Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.65f to AeroVioletGlow.copy(alpha = 0.08f),
+                1f to AeroCyberCyan.copy(alpha = 0.22f),
+                startX = size.width - bloomW,
+                endX = size.width,
+            )
+        } else {
+            Brush.horizontalGradient(
+                0f to AeroCyberCyan.copy(alpha = 0.24f),
+                0.35f to AeroVioletGlow.copy(alpha = 0.08f),
+                1f to Color.Transparent,
+                startX = 0f,
+                endX = bloomW,
+            )
+        }
+        val one = 1.dp.toPx()
+        onDrawBehind {
+            drawRect(fill)
+            drawRect(
+                brush = bloom,
+                topLeft = Offset(if (edgeOnRight) size.width - bloomW else 0f, 0f),
+                size = Size(bloomW, size.height),
+            )
+            // Top ice highlight and bottom gunmetal shadow
+            drawRect(AeroPalette.ice.copy(alpha = 0.14f), size = Size(size.width, one))
+            drawRect(AeroDeepGunmetal.copy(alpha = 0.75f), topLeft = Offset(0f, size.height - one), size = Size(size.width, one))
+            // Vertical Cyber Cyan -> Violet Glow edge strip
+            drawRect(
+                brush = edgeGlow,
+                topLeft = Offset(if (edgeOnRight) size.width - stripW else 0f, 0f),
+                size = Size(stripW, size.height),
+            )
+        }
+    }
+    .border(1.dp, if (failed) Color(0xFFFB7185).copy(alpha = 0.65f) else AeroBorderMetal, shape)
+
+@Composable
+private fun ChatTelemetryStrip(
+    decision: RouteDecision?,
+    streaming: StreamingReply?,
+    routeMode: RouteMode,
+    privateMode: Boolean,
+    localModelError: String?,
+    overlayActive: Boolean,
+    companionName: String,
+    onToggleOverlay: (() -> Unit)?,
+    useAeroGlass: Boolean,
+) {
+    val cs = MaterialTheme.colorScheme
+    val activeEngine = streaming?.engine ?: decision?.order?.firstOrNull()
+    val signalRoute = routeOf(activeEngine)
+    val signalKind = when {
+        localModelError != null -> SignalKind.FAULT
+        streaming != null -> if (activeEngine == EngineId.OWUI) SignalKind.REMOTE else SignalKind.LOCAL
+        decision == null -> null
+        decision.order.isEmpty() -> SignalKind.CAUTION
+        activeEngine == EngineId.OWUI -> SignalKind.REMOTE
+        else -> SignalKind.LOCAL
+    }
+    val routeSummary = when {
+        streaming != null -> "LIVE · ${streaming.engine?.short ?: routeMode.name.lowercase()}"
+        decision != null -> {
+            val head = decision.order.firstOrNull()?.short ?: "NONE"
+            "$head · ${decision.reason}"
+        }
+        else -> "Route: awaiting turn (${routeMode.name.lowercase()})"
+    }
+    val statusBadge = when {
+        localModelError != null -> "FAULT"
+        streaming != null -> "STREAM"
+        privateMode -> "PRIVATE"
+        decision != null && decision.order.isNotEmpty() -> "READY"
+        else -> "IDLE"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            .then(
+                if (useAeroGlass) {
+                    Modifier.aeroGlassCard(shape = AeroTileShape, edgeOnRight = false, failed = localModelError != null)
+                } else {
+                    Modifier
+                        .clip(RectangleShape)
+                        .background(cs.surfaceContainerLow)
+                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Led(signal = signalKind, route = signalRoute, busy = streaming != null, size = 8.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = routeSummary,
+            style = CodeStyle,
+            color = if (useAeroGlass) AeroIceText else cs.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = statusBadge,
+            style = CodeStyle.copy(fontWeight = FontWeight.Bold),
+            color = if (localModelError != null) cs.error else AeroCyberCyan,
+        )
+        if (onToggleOverlay != null) {
+            Spacer(Modifier.width(8.dp))
+            ActionTagChip(
+                label = if (overlayActive) "$companionName ON" else companionName,
+                accent = if (overlayActive) AeroCyberCyan else cs.onSurfaceVariant,
+                onClick = onToggleOverlay,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
+    Box(
+        Modifier
+            .clip(AeroTileShape)
+            .background(if (useAeroGlass) AeroGunmetal else cs.surfaceContainerLow)
+            .border(1.dp, if (useAeroGlass) AeroBorderMetal else cs.outline, AeroTileShape)
+            .clickable(role = SemRole.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
     }
 }

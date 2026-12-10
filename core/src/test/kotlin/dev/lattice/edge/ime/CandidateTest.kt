@@ -113,6 +113,25 @@ class CandidateTest {
         assertEquals(Candidate("Fixed sentence.", done = true), afterFallback)
     }
 
+    /** A trim belongs to the engine it fired for: a fallback clears it, and a trim after the fallback still blocks. */
+    @Test fun context_trim_blocks_only_the_engine_run_it_fired_for() {
+        val trimmedThenFellBack = Candidate()
+            .on(RouterEvent.ContextTrimmed(EngineId.NANO, 1))
+            .on(RouterEvent.FellBack(EngineId.NANO, EngineId.GEMMA, "nano failed"))
+            .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("Whole rewrite.")))
+            .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
+        assertEquals(Candidate("Whole rewrite.", done = true), trimmedThenFellBack)
+
+        val fellBackThenTrimmed = Candidate()
+            .on(RouterEvent.FellBack(EngineId.NANO, EngineId.GEMMA, "nano failed"))
+            .on(RouterEvent.ContextTrimmed(EngineId.GEMMA, 1))
+            .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("Tail rewrite.")))
+            .on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
+        assertFalse(fellBackThenTrimmed.done)
+        assertEquals(Candidate.TOO_LONG, fellBackThenTrimmed.error)
+        assertEquals(ApplyFeedback.LABEL_BLOCKED, ApplyFeedback.label(false, fellBackThenTrimmed))
+    }
+
     @Test fun leading_blank_lines_are_dropped_even_when_split_across_chunks() {
         var c = Candidate()
         for (t in listOf("\n", " ", "\n", "Hello", ",", " world")) c = c.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token(t)))

@@ -1,0 +1,61 @@
+package dev.lattice.edge.router
+
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.engine.TurnContext
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.ToolSpec
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RouterContextFitTest {
+    private class Fake(override val id: EngineId, override val contextTokens: Int?) : ChatEngine {
+        var history: List<ChatMsg> = emptyList()
+        var turn: TurnContext? = null
+        override suspend fun available() = true
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+            this@Fake.history = history
+            emit(ChatEvent.Token("ok")); emit(ChatEvent.Done)
+        }
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> {
+            this.turn = turn
+            return stream(history, tools)
+        }
+    }
+
+    private val longChat: List<ChatMsg> = listOf(ChatMsg(Role.SYSTEM, "sys")) + (0 until 30).flatMap { i ->
+        listOf(ChatMsg(Role.USER, "u$i " + "a".repeat(600)), ChatMsg(Role.ASSISTANT, "r$i " + "b".repeat(600)))
+    } + ChatMsg(Role.USER, "last")
+
+    @Test fun private_long_chat_is_fitted_for_gemma_with_a_trimmed_event() = runTest {
+        val gemma = Fake(EngineId.GEMMA, 4096)
+        val r = Router(mapOf(EngineId.GEMMA to gemma), network = { false }, tools = emptyList())
+        val events = r.run(RouteRequest(longChat, private = true, conversationId = "chat:7")).toList()
+        val trimmed = events.filterIsInstance<RouterEvent.ContextTrimmed>().single()
+        assertEquals(EngineId.GEMMA, trimmed.engine)
+        assertTrue(trimmed.turns > 0)
+        assertTrue(gemma.history.size < longChat.size)
+        assertEquals("last", gemma.history.last().content)
+        assertEquals(Role.SYSTEM, gemma.history.first().role)
+        assertEquals(TurnContext("chat:7", trimmed = true), gemma.turn)
+    }
+
+    @Test fun engine_without_window_gets_full_history() = runTest {
+        val owui = Fake(EngineId.OWUI, null)
+        val r = Router(mapOf(EngineId.OWUI to owui), network = { true }, tools = emptyList())
+        val events = r.run(RouteRequest(longChat)).toList()
+        assertTrue(events.none { it is RouterEvent.ContextTrimmed })
+        assertEquals(longChat, owui.history)
+        assertFalse(owui.turn!!.trimmed)
+        assertNull(owui.turn!!.conversationId)
+    }
+}

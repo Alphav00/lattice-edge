@@ -9,21 +9,28 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.LocalPrompt
+import dev.lattice.edge.engine.SpeculativeMode
+import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
+import dev.lattice.edge.tts.TtsEngineChoice
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
 
@@ -32,6 +39,8 @@ enum class ThemeMode {
     SYSTEM,
     INSTRUMENT_DARK,
     INSTRUMENT_LIGHT,
+    /** Aero 2000: the Y2K scene-culture dark theme (gunmetal, aqua, bevelled panels, prismatic edges). */
+    AERO_2000,
     @Deprecated("Migrated to INSTRUMENT_DARK", ReplaceWith("INSTRUMENT_DARK"))
     OBSIDIAN,
     @Deprecated("Migrated to INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
@@ -45,12 +54,14 @@ enum class ThemeMode {
         SYSTEM -> SYSTEM
         INSTRUMENT_DARK, OBSIDIAN, HORUS_DARK -> INSTRUMENT_DARK
         INSTRUMENT_LIGHT, PLAZA, HORUS -> INSTRUMENT_LIGHT
+        AERO_2000 -> AERO_2000
     }
 
     companion object {
         fun fromStored(raw: String?): ThemeMode = when (raw) {
             "INSTRUMENT_DARK", "OBSIDIAN", "HORUS_DARK" -> INSTRUMENT_DARK
             "INSTRUMENT_LIGHT", "PLAZA", "HORUS" -> INSTRUMENT_LIGHT
+            "AERO_2000" -> AERO_2000
             else -> SYSTEM
         }
     }
@@ -65,6 +76,8 @@ data class AppSettings(
     val privateMode: Boolean = false,
     val toolsEnabled: Boolean = true,
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
+    /** Gemma speculative decoding (#148); opt-in in Settings, default OFF until the phone gate passes. */
+    val gemmaSpeculative: SpeculativeMode = SpeculativeMode.DEFAULT,
     val modelUrl: String = "",
     val ggufModelPath: String = "",
     /** Active .litertlm file for the LiteRT-LM engine (#113); "" = legacy models/gemma.litertlm if present. */
@@ -80,8 +93,24 @@ data class AppSettings(
     /** Chat session shown in Chat and used by notification replies. 0 = none yet. */
     val currentSessionId: Long = 0,
     val systemPrompt: String = "",
+    /**
+     * The identity line on-device engines (Nano, Gemma, GGUF) use when no SYSTEM message replaces it.
+     * Blank means no identity line. Never sent to Open WebUI.
+     */
+    val identityLine: String = LocalPrompt.DEFAULT_IDENTITY,
     val agentsMd: String = "",
     val sendPhoneToolsToOwui: Boolean = false,
+    /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
+    val memoryInChat: Boolean = true,
+    /**
+     * Val reads the visible text of the app in front when asked (#123). Off by default; needs the screen guard
+     * (Accessibility). Cloud use is a separate per-app SCREEN rule, never this switch.
+     */
+    val screenContextEnabled: Boolean = false,
+    /** User-edited deny list for screen text, one package or `prefix.*` per line; null = [dev.lattice.edge.screen.ScreenDenyList.DEFAULT]. */
+    val screenDenyList: String? = null,
+    /** "Tell the model about reactions" (emoji lexicon and the reaction on the last reply); applies while [memoryInChat] is on. */
+    val reactionContext: ReactionContextMode = ReactionContextMode.DEFAULT,
     /** App-wide sampling defaults (#52); empty = each engine's own defaults. */
     val genDefaults: GenerationOptions = GenerationOptions(),
     /** Per-chat sampling overrides by session id; a set field wins over [genDefaults]. */
@@ -92,8 +121,10 @@ data class AppSettings(
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
     val avatarY: Float = 0.38f,
+    /** Visual mode for the floating companion avatar (HexCore, Orb, or custom 8-row Sprite). */
+    val avatarMode: AvatarMode = AvatarMode.DEFAULT,
     /** The companion's display name (#108), already normalized: never blank (see CompanionName). */
-    val companionName: String = CompanionName.DEFAULT,
+    val companionName: String = CompanionName.HEXCORE_DEFAULT,
     /** Avatar bubble diameter in dp, EdgeDock.MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps. */
     val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
     /** Read each finished reply aloud (#112). Off by default everywhere (D1). */
@@ -104,6 +135,8 @@ data class AppSettings(
     val ttsRate: Float = 1f,
     /** Engine voice name; "" = the engine's default voice. */
     val ttsVoice: String = "",
+    /** Android TTS engine package (#127); "" = the system default engine. */
+    val ttsEngine: String = "",
     /** Chatterbox server (#114), behind Cloudflare Access; https only. */
     val chatterboxBaseUrl: String = ChatterboxConfig.DEFAULT_BASE_URL,
     /** Synthesis path, OpenAI-style body (D1). */
@@ -113,7 +146,7 @@ data class AppSettings(
     val chatterboxVoiceName: String = "",
 ) {
     /** The voice settings as one value for the speech controller. */
-    val tts: TtsPrefs get() = TtsPrefs(ttsAutoSpeak, ttsProvider, ttsRate, ttsVoice)
+    val tts: TtsPrefs get() = TtsPrefs(ttsAutoSpeak, ttsProvider, ttsRate, ttsVoice, ttsEngine)
 
     /** The Chatterbox server settings as one value. */
     val chatterbox: ChatterboxSettings
@@ -144,19 +177,32 @@ class SettingsRepository(private val ctx: Context) {
         val fbWait = intPreferencesKey("fallback_wait_s")
         val session = longPreferencesKey("current_session")
         val systemPrompt = stringPreferencesKey("system_prompt")
+        val identityLine = stringPreferencesKey("identity_line")
         val agentsMd = stringPreferencesKey("agents_md")
         val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
+        val memoryInChat = booleanPreferencesKey("memory_in_chat")
+        val screenContext = booleanPreferencesKey("screen_context_enabled")
+        val screenDeny = stringPreferencesKey("screen_context_deny_list")
+        val reactionContext = stringPreferencesKey("reaction_context")
+        /** Emoji key -> times Chi skipped the first-use sheet (JSON object). Not in the Memory Store. */
+        val reactionAsks = stringPreferencesKey("reaction_asks")
+        val reactionDefaultsSeeded = booleanPreferencesKey("reaction_defaults_seeded")
+        val dreamCutoff = longPreferencesKey("dream_cutoff_message_id")
         val genDefaults = stringPreferencesKey("gen_options_default")
         val chatGen = stringPreferencesKey("gen_options_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
+        val avatarMode = stringPreferencesKey("avatar_mode")
         val companionName = stringPreferencesKey("companion_name")
         val avatarSize = intPreferencesKey("avatar_size_dp")
         val ttsAutoSpeak = booleanPreferencesKey("tts_auto_speak")
         val ttsProvider = stringPreferencesKey("tts_provider")
         val ttsRate = floatPreferencesKey("tts_rate")
         val ttsVoice = stringPreferencesKey("tts_voice")
+        val ttsEngine = stringPreferencesKey("tts_engine")
+        val gemmaSpeculative = stringPreferencesKey("gemma_speculative")
+        val gemmaNpuFailed = stringPreferencesKey("gemma_npu_failed_key")
         val cbBaseUrl = stringPreferencesKey("chatterbox_base_url")
         val cbSpeechPath = stringPreferencesKey("chatterbox_speech_path")
         val cbHealthPath = stringPreferencesKey("chatterbox_health_path")
@@ -169,7 +215,8 @@ class SettingsRepository(private val ctx: Context) {
 
     private fun Preferences.toSettings(): AppSettings {
         val d = AppSettings()
-        val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice])
+        val resolvedAvatarMode = AvatarMode.fromStored(this[K.avatarMode])
+        val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice], this[K.ttsEngine])
         val cb = ChatterboxSettings.decode(this[K.cbBaseUrl], this[K.cbSpeechPath], this[K.cbHealthPath], this[K.cbVoice])
         return AppSettings(
             owuiBaseUrl = this[K.baseUrl] ?: d.owuiBaseUrl,
@@ -178,6 +225,7 @@ class SettingsRepository(private val ctx: Context) {
             privateMode = this[K.private] ?: d.privateMode,
             toolsEnabled = this[K.tools] ?: d.toolsEnabled,
             backend = GemmaBackend.fromStored(this[K.backend]),
+            gemmaSpeculative = SpeculativeMode.fromStored(this[K.gemmaSpeculative]),
             modelUrl = this[K.modelUrl] ?: d.modelUrl,
             ggufModelPath = this[K.ggufModelPath] ?: d.ggufModelPath,
             litertlmModelPath = this[K.litertlmModelPath] ?: d.litertlmModelPath,
@@ -189,19 +237,26 @@ class SettingsRepository(private val ctx: Context) {
             fallbackWaitSeconds = this[K.fbWait] ?: d.fallbackWaitSeconds,
             currentSessionId = this[K.session] ?: d.currentSessionId,
             systemPrompt = this[K.systemPrompt] ?: d.systemPrompt,
+            identityLine = this[K.identityLine] ?: d.identityLine,
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
+            memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
+            screenContextEnabled = this[K.screenContext] ?: d.screenContextEnabled,
+            screenDenyList = this[K.screenDeny],
+            reactionContext = ReactionContextMode.fromStored(this[K.reactionContext]),
             genDefaults = GenerationOptions.decode(this[K.genDefaults]),
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
-            companionName = CompanionName.normalize(this[K.companionName]),
+            avatarMode = resolvedAvatarMode,
+            companionName = CompanionName.resolve(this[K.companionName], isHexCore = resolvedAvatarMode == AvatarMode.HEXCORE),
             avatarSizeDp = EdgeDock.bubbleDp(this[K.avatarSize]),
             ttsAutoSpeak = tts.autoSpeak,
             ttsProvider = tts.provider,
             ttsRate = tts.rate,
             ttsVoice = tts.voice,
+            ttsEngine = tts.engine,
             chatterboxBaseUrl = cb.baseUrl,
             chatterboxSpeechPath = cb.speechPath,
             chatterboxHealthPath = cb.healthPath,
@@ -214,7 +269,12 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
-    suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit { it[K.backend] = v.name }
+    /** Choosing NPU also forgets a remembered NPU failure (#146), so the next load tries NPU again. */
+    suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit {
+        it[K.backend] = v.name
+        if (v == GemmaBackend.NPU) it.remove(K.gemmaNpuFailed)
+    }
+    suspend fun setGemmaSpeculative(v: SpeculativeMode) = ctx.settingsStore.edit { it[K.gemmaSpeculative] = v.name }
     suspend fun setModelUrl(v: String) = ctx.settingsStore.edit { it[K.modelUrl] = v.trim() }
     suspend fun setGgufModelPath(v: String) = ctx.settingsStore.edit { it[K.ggufModelPath] = v.trim() }
     suspend fun setLitertlmModelPath(v: String) = ctx.settingsStore.edit { it[K.litertlmModelPath] = v.trim() }
@@ -228,23 +288,103 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setFallbackWaitSeconds(v: Int) = ctx.settingsStore.edit { it[K.fbWait] = v.coerceIn(1, 600) }
     suspend fun setCurrentSession(id: Long) = ctx.settingsStore.edit { it[K.session] = id }
     suspend fun setSystemPrompt(v: String) = ctx.settingsStore.edit { it[K.systemPrompt] = v }
+    suspend fun setIdentityLine(v: String) = ctx.settingsStore.edit { it[K.identityLine] = v }
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
     suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
+    suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
+    suspend fun setScreenContextEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.screenContext] = v }
+    /** Null puts back the built-in deny list. */
+    suspend fun setScreenDenyList(v: String?) = ctx.settingsStore.edit { if (v == null) it.remove(K.screenDeny) else it[K.screenDeny] = v }
+    suspend fun setReactionContext(v: ReactionContextMode) = ctx.settingsStore.edit { it[K.reactionContext] = v.name }
+
+    /** Times Chi skipped the meaning sheet, by normalised emoji. */
+    suspend fun reactionAsks(): Map<String, Int> = decodeAsks(ctx.settingsStore.data.first()[K.reactionAsks])
+
+    /** Counts one more skip for [key]. */
+    suspend fun bumpReactionAsk(key: String) {
+        ctx.settingsStore.edit {
+            val m = decodeAsks(it[K.reactionAsks]).toMutableMap()
+            m[key] = (m[key] ?: 0) + 1
+            it[K.reactionAsks] = Json.encodeToString(m)
+        }
+    }
+
+    /** Forgets the skips for [key] (its meaning is saved now). */
+    suspend fun clearReactionAsk(key: String) {
+        ctx.settingsStore.edit {
+            val m = decodeAsks(it[K.reactionAsks]).toMutableMap()
+            if (m.remove(key) != null) it[K.reactionAsks] = Json.encodeToString(m)
+        }
+    }
+
+    /** True once the five default lexicon entries were written (they are seeded once, so a deleted default stays deleted). */
+    suspend fun reactionDefaultsSeeded(): Boolean = ctx.settingsStore.data.first()[K.reactionDefaultsSeeded] == true
+    suspend fun setReactionDefaultsSeeded(v: Boolean = true) = ctx.settingsStore.edit { it[K.reactionDefaultsSeeded] = v }
+
+    /**
+     * The dream cutoff watermark (Chi's decision 1: history from before v7 is never dreamed on). Every
+     * message whose id is at or below it is pre-v7 and left out of a dream (DreamGatherInput.cutoffMessageId).
+     * MIGRATION_6_7 had already run on phones when this was added, so the app writes it once, at the
+     * first start after the upgrade, from [maxMessageId] at that moment. It is never moved after that.
+     * Conservative: rows written between the migration and that first start count as history too.
+     * Null until written.
+     */
+    suspend fun dreamCutoffMessageId(): Long? = ctx.settingsStore.data.first()[K.dreamCutoff]
+
+    /** Writes the watermark from [maxMessageId] when it is absent and returns the stored value. */
+    suspend fun ensureDreamCutoff(maxMessageId: suspend () -> Long): Long {
+        var out = 0L
+        ctx.settingsStore.edit {
+            out = it[K.dreamCutoff] ?: maxMessageId().coerceAtLeast(0L).also { v -> it[K.dreamCutoff] = v }
+        }
+        return out
+    }
+
+    /** Removes the watermark. Tests only: the app never moves it once written. */
+    internal suspend fun clearDreamCutoffForTest() = ctx.settingsStore.edit { it.remove(K.dreamCutoff) }
+
+    private fun decodeAsks(raw: String?): Map<String, Int> =
+        raw?.let { runCatching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
+
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
         it[K.avatarY] = if (y.isNaN()) 0.38f else y.coerceIn(0f, 1f)
     }
-    /** Stores the normalized name; anything that cleans down to the default (blank, too) clears the key. */
+    suspend fun setAvatarMode(v: AvatarMode) = ctx.settingsStore.edit { it[K.avatarMode] = v.name }
+    /** Stores the normalized name; blank or mode default clears the key so the active mode default applies. */
     suspend fun setCompanionName(v: String) = ctx.settingsStore.edit {
-        val name = CompanionName.normalize(v)
-        if (name == CompanionName.DEFAULT) it.remove(K.companionName) else it[K.companionName] = name
+        val isHexCore = AvatarMode.fromStored(it[K.avatarMode]) == AvatarMode.HEXCORE
+        val defaultName = CompanionName.defaultFor(isHexCore)
+        if (v.isBlank()) {
+            it.remove(K.companionName)
+        } else {
+            val name = CompanionName.normalize(v)
+            if (name == defaultName) it.remove(K.companionName) else it[K.companionName] = name
+        }
     }
     suspend fun setAvatarSizeDp(v: Int) = ctx.settingsStore.edit { it[K.avatarSize] = EdgeDock.bubbleDp(v) }
     suspend fun setTtsAutoSpeak(v: Boolean) = ctx.settingsStore.edit { it[K.ttsAutoSpeak] = v }
     suspend fun setTtsProvider(v: TtsProvider) = ctx.settingsStore.edit { it[K.ttsProvider] = v.name }
     suspend fun setTtsRate(v: Float) = ctx.settingsStore.edit { it[K.ttsRate] = TtsPrefs.clampRate(v) }
     suspend fun setTtsVoice(v: String) = ctx.settingsStore.edit { it[K.ttsVoice] = v.trim() }
+    /**
+     * A voice belongs to one engine, so changing the engine goes back to its default voice. The voice
+     * is kept when the engine does not really change, for example "System default" picked while the
+     * saved package is the system default engine ([systemDefault], "" when unknown).
+     */
+    suspend fun setTtsEngine(v: String, systemDefault: String = "") = ctx.settingsStore.edit {
+        val pkg = v.trim()
+        if (!TtsEngineChoice.sameEngine(pkg, it[K.ttsEngine], systemDefault)) it.remove(K.ttsVoice)
+        it[K.ttsEngine] = pkg
+    }
+
+    /** Gemma's NPU failure key (#146; see GemmaNpu.failureKey), or null when NPU has not failed. */
+    suspend fun gemmaNpuFailedKey(): String? = ctx.settingsStore.data.first()[K.gemmaNpuFailed]?.takeIf { it.isNotBlank() }
+    /** Stores the NPU failure key; null clears it. */
+    suspend fun setGemmaNpuFailedKey(v: String?) = ctx.settingsStore.edit {
+        if (v.isNullOrBlank()) it.remove(K.gemmaNpuFailed) else it[K.gemmaNpuFailed] = v
+    }
     /** Saves the Chatterbox server settings at once, normalized (blank fields go back to the defaults). */
     suspend fun setChatterbox(v: ChatterboxSettings) = ctx.settingsStore.edit {
         val n = ChatterboxSettings.decode(v.baseUrl, v.speechPath, v.healthPath, v.voiceName)

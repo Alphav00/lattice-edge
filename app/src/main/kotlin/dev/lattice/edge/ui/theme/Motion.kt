@@ -20,6 +20,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.model.EngineId
 import kotlinx.coroutines.Job
@@ -33,14 +34,17 @@ object InstrumentMotion {
     fun <T> effectDefault(): SpringSpec<T> = spring(dampingRatio = 1.0f, stiffness = 1600f)
 }
 
-/** True when system animator or transition duration scale is 0. */
+/** True when system animator or transition duration scale is 0, or in Preview/Paparazzi mode. */
 @Composable
 fun rememberReducedMotion(): Boolean {
+    if (LocalInspectionMode.current) return true
     val ctx = LocalContext.current
     return remember(ctx) {
         val cr = ctx.contentResolver
-        Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ||
-            Settings.Global.getFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f
+        runCatching {
+            Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ||
+                Settings.Global.getFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
     }
 }
 
@@ -82,21 +86,25 @@ fun Modifier.focusRing(shape: Shape): Modifier =
  * A [Modifier.Node], not a composable factory: the node collects the interaction stream while it is
  * attached and fires the haptic from the press itself, with no per-call LaunchedEffect or state.
  */
-fun Modifier.pressFeedback(interaction: MutableInteractionSource): Modifier =
-    this then PressFeedbackElement(interaction)
+fun Modifier.pressFeedback(
+    interaction: MutableInteractionSource,
+    enabled: Boolean = true,
+): Modifier = this then PressFeedbackElement(interaction, enabled)
 
 private data class PressFeedbackElement(
     val interaction: MutableInteractionSource,
+    val enabled: Boolean,
 ) : ModifierNodeElement<PressFeedbackNode>() {
-    override fun create() = PressFeedbackNode(interaction)
+    override fun create() = PressFeedbackNode(interaction, enabled)
 
     override fun update(node: PressFeedbackNode) {
-        node.update(interaction)
+        node.update(interaction, enabled)
     }
 }
 
 private class PressFeedbackNode(
     private var interaction: MutableInteractionSource,
+    private var enabled: Boolean,
 ) : Modifier.Node(), CompositionLocalConsumerModifierNode {
     private var job: Job? = null
 
@@ -109,7 +117,8 @@ private class PressFeedbackNode(
         job = null
     }
 
-    fun update(next: MutableInteractionSource) {
+    fun update(next: MutableInteractionSource, nextEnabled: Boolean) {
+        enabled = nextEnabled
         if (next == interaction) return
         job?.cancel()
         interaction = next
@@ -119,7 +128,7 @@ private class PressFeedbackNode(
     private fun listen() {
         job = coroutineScope.launch {
             interaction.interactions.collect { event ->
-                if (event is PressInteraction.Press) {
+                if (enabled && event is PressInteraction.Press) {
                     currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
             }

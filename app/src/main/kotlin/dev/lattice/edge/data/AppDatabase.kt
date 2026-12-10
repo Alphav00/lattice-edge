@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -40,6 +41,8 @@ data class SessionEntity(
     /** EngineId name, or null = no pin override. "AUTO" = explicitly no pin. */
     val pin: String? = null,
     val waitSeconds: Int? = null,
+    /** Dreaming (phase 3) never reads this chat when set. */
+    @ColumnInfo(defaultValue = "0") val noDream: Boolean = false,
 )
 
 /** Session row plus its message count, for the switcher. */
@@ -67,13 +70,35 @@ data class MessageEntity(
     @ColumnInfo(defaultValue = "1") val sessionId: Long = 1,
     val reasoning: String? = null,
     val toolCallsJson: String? = null,
+    /**
+     * Written while Private mode was on (v7). Dreaming leaves such rows and their reactions out. Rows from
+     * before v7 are 0 here whatever they were, so dreaming also ignores every row older than the v7 cutoff.
+     */
+    @ColumnInfo(name = "private", defaultValue = "0") val isPrivate: Boolean = false,
 )
 
+/**
+ * One scratch pad note. The model writes them with the remember tool ([NoteSource.TOOL]); Chi pins
+ * replies ([NoteSource.PIN]) and writes or edits them in Memory > Scratch pad ([NoteSource.USER]).
+ * Notes that existed before v6 are tool notes and not private (MIGRATION_5_6 defaults).
+ */
 @Entity(tableName = "notes")
 data class NoteEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val text: String,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Who wrote it: a [NoteSource] wire value. */
+    @ColumnInfo(defaultValue = "'tool'") val source: String = NoteSource.TOOL,
+    /** Private notes reach a model only when it runs on this phone (recall leaves them out on Open WebUI). */
+    @ColumnInfo(name = "private", defaultValue = "0") val isPrivate: Boolean = false,
+    /** The reply a pin copied; no foreign key, so clearing the chat keeps the note. */
+    val sourceMessageId: Long? = null,
+    /** JSON array of the note ids a merge came from (dreaming, phase 3); null for any other note. */
+    val derivedFrom: String? = null,
+    /** Last edit time; null when never edited. */
+    val updatedAt: Long? = null,
+    /** Tombstone time: a deleted note stays until purged and can be restored. Null when live. */
+    val deletedAt: Long? = null,
 )
 
 @Dao
@@ -87,8 +112,31 @@ interface MessageDao {
     @Insert
     suspend fun insert(m: MessageEntity): Long
 
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun get(id: Long): MessageEntity?
+
+    /** The largest message id, 0 when there are none: the dream cutoff watermark (SettingsRepository.ensureDreamCutoff). */
+    @Query("SELECT COALESCE(MAX(id), 0) FROM messages")
+    suspend fun maxId(): Long
+
+    @Query("UPDATE messages SET routeReason = :reason WHERE id = :id")
+    suspend fun setRouteReason(id: Long, reason: String)
+
+    @Query("DELETE FROM message_reactions WHERE messageId IN (SELECT id FROM messages WHERE sessionId = :session)")
+    suspend fun clearSessionReactions(session: Long)
+
     @Query("DELETE FROM messages WHERE sessionId = :session")
-    suspend fun clearSession(session: Long)
+    suspend fun clearSessionMessages(session: Long)
+
+    /**
+     * Deletes the session's messages and their reactions in one transaction. The foreign key would
+     * cascade on its own; the explicit delete keeps that true even with foreign keys off.
+     */
+    @Transaction
+    suspend fun clearSession(session: Long) {
+        clearSessionReactions(session)
+        clearSessionMessages(session)
+    }
 }
 
 @Dao
@@ -126,11 +174,45 @@ interface NoteDao {
     @Insert
     suspend fun insert(n: NoteEntity): Long
 
-    @Query("SELECT * FROM notes WHERE text LIKE '%' || :q || '%' ORDER BY id DESC LIMIT :limit")
-    suspend fun search(q: String, limit: Int): List<NoteEntity>
+    /** Live notes containing [q], newest first; private ones only when [includePrivate]. Never tombstones. */
+    @Query(
+        "SELECT * FROM notes WHERE deletedAt IS NULL AND (:includePrivate = 1 OR `private` = 0) " +
+            "AND text LIKE '%' || :q || '%' ORDER BY id DESC LIMIT :limit",
+    )
+    suspend fun search(q: String, limit: Int, includePrivate: Boolean): List<NoteEntity>
 
-    @Query("SELECT * FROM notes ORDER BY id DESC LIMIT :limit")
-    suspend fun latest(limit: Int): List<NoteEntity>
+    /** The newest live notes; private ones only when [includePrivate]. Never tombstones. */
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND (:includePrivate = 1 OR `private` = 0) ORDER BY id DESC LIMIT :limit")
+    suspend fun latest(limit: Int, includePrivate: Boolean): List<NoteEntity>
+
+    /** Every live note, newest first, for Memory > Scratch pad. */
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY createdAt DESC, id DESC")
+    fun observeLive(): Flow<List<NoteEntity>>
+
+    /** Tombstoned notes, most recently deleted first (the Deleted filter). */
+    @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC, id DESC")
+    fun observeDeleted(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE id = :id")
+    suspend fun get(id: Long): NoteEntity?
+
+    /** Text of every live private note, for the Open WebUI masking set (ChatMemory). */
+    @Query("SELECT text FROM notes WHERE deletedAt IS NULL AND `private` = 1")
+    suspend fun livePrivateTexts(): List<String>
+
+    /** How many live notes of [source] hold [text] for message [messageId] (the Pin de-dup). */
+    @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NULL AND source = :source AND sourceMessageId = :messageId AND text = :text")
+    suspend fun countLive(source: String, messageId: Long, text: String): Int
+
+    /** Chi's edit of a live note. Returns the rows changed (0 when it is gone or deleted). */
+    @Query("UPDATE notes SET text = :text, `private` = :isPrivate, updatedAt = :at WHERE id = :id AND deletedAt IS NULL")
+    suspend fun edit(id: Long, text: String, isPrivate: Boolean, at: Long): Int
+
+    @Query("UPDATE notes SET deletedAt = :at WHERE id = :id AND deletedAt IS NULL")
+    suspend fun softDelete(id: Long, at: Long): Int
+
+    @Query("UPDATE notes SET deletedAt = NULL WHERE id = :id AND deletedAt IS NOT NULL")
+    suspend fun restore(id: Long): Int
 }
 
 /**
@@ -163,7 +245,7 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
  * here is tested by `all_migrations_reach_latest` without a new test. scripts/check-room-schemas.py
  * fails CI if a version step has no Migration in this list.
  */
-val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 
 @Database(
     entities = [
@@ -174,8 +256,11 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIG
         MemoryStagingEntity::class,
         MemoryAuditLogEntity::class,
         MemoryBundleVersionEntity::class,
+        MessageReactionEntity::class,
+        MemoryProposalEntity::class,
+        DreamRunEntity::class,
     ],
-    version = 4,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -186,6 +271,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun memoryStagingDao(): MemoryStagingDao
     abstract fun memoryAuditLogDao(): MemoryAuditLogDao
     abstract fun memoryBundleVersionDao(): MemoryBundleVersionDao
+    abstract fun messageReactionDao(): MessageReactionDao
+    abstract fun memoryProposalDao(): MemoryProposalDao
+    abstract fun dreamRunDao(): DreamRunDao
 
     companion object {
         /**

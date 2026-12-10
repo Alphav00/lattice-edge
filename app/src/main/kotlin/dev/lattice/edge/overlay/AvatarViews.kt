@@ -1,5 +1,11 @@
 package dev.lattice.edge.overlay
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,9 +39,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -44,11 +54,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.OverlayMacros
 import dev.lattice.edge.ime.Macro
+import dev.lattice.edge.ime.Tone
+import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.components.rememberReducedMotion
+import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.InstrumentMood
+import dev.lattice.edge.ui.theme.palette
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** Candy palette from the Candy Cockpit deck (mint, grape, pink). */
@@ -57,26 +75,297 @@ private val Pink = Color(0xFFFF5C9E)
 private val Mint = Color(0xFF19C37D)
 private val Ink = Color(0xFF1D1430)
 
+private val HexDeepGunmetal = Color(0xFF0B111A)
+private val HexGunmetal = Color(0xFF111927)
+private val HexCyan = AeroPalette.aqua
+private val HexViolet = AeroPalette.violet
+private val HexIce = AeroPalette.ice
+
 /**
- * The avatar face at [size]. With an imported [atlas] it shows the pose's portrait crop
- * (nearest-neighbour, pixel art stays crisp); otherwise the built-in candy orb.
+ * The avatar face at [size]. Renders the procedural Lattice HexCore in [AvatarMode.HEXCORE],
+ * the imported 8-row sprite sheet in [AvatarMode.SPRITE] (when [atlas] is present), or the
+ * built-in candy orb in [AvatarMode.ORB].
  */
 @Composable
-fun AvatarFace(name: String, pose: AvatarPose, frame: Int, atlas: AvatarSprite?, size: Dp, modifier: Modifier = Modifier) {
+fun AvatarFace(
+    name: String,
+    pose: AvatarPose,
+    frame: Int,
+    atlas: AvatarSprite?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    avatarMode: AvatarMode = AvatarMode.DEFAULT,
+    mood: InstrumentMood = InstrumentMood.CALM,
+) {
+    val effectiveMode = when {
+        avatarMode == AvatarMode.SPRITE && atlas != null -> AvatarMode.SPRITE
+        avatarMode == AvatarMode.HEXCORE -> AvatarMode.HEXCORE
+        avatarMode == AvatarMode.ORB -> AvatarMode.ORB
+        atlas != null -> AvatarMode.SPRITE
+        else -> AvatarMode.ORB
+    }
+
+    if (effectiveMode == AvatarMode.HEXCORE) {
+        HexCoreAvatar(name = name, pose = pose, mood = mood, size = size, modifier = modifier)
+        return
+    }
+
     Box(
         modifier
             .size(size)
             .semantics { contentDescription = "$name, ${pose.label}" },
     ) {
         Canvas(Modifier.size(size)) {
-            if (atlas != null) drawAtlasPortrait(atlas, pose, frame) else drawOrb(pose, frame)
-            // Status dot, bottom right (the cockpit's live pulse dot).
-            val r = this.size.minDimension * 0.11f
-            val c = Offset(this.size.width - r * 1.3f, this.size.height - r * 1.3f)
-            drawCircle(Color.White, r * 1.35f, c)
-            drawCircle(Color(pose.dot), r, c)
+            if (effectiveMode == AvatarMode.SPRITE && atlas != null) {
+                drawAtlasPortrait(atlas, pose, frame)
+            } else {
+                drawOrb(pose, frame)
+            }
+            drawStatusDot(pose)
         }
     }
+}
+
+/**
+ * Procedural Canvas/vector Lattice HexCore geometric avatar inside concentric cyan-to-violet
+ * waveform rings driven by [mood]. Uses a deterministic static fallback when
+ * [rememberReducedMotion] or [LocalInspectionMode] is active.
+ */
+@Composable
+private fun HexCoreAvatar(
+    name: String,
+    pose: AvatarPose,
+    mood: InstrumentMood,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val reduced = rememberReducedMotion() || LocalInspectionMode.current
+    val moodPalette = mood.palette()
+
+    val spinDeg: Float
+    val wavePhase: Float
+    val floatPhase: Float
+    if (reduced) {
+        spinDeg = 0f
+        wavePhase = 0f
+        floatPhase = 0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "hexCore")
+        val spinPeriodMs = when (mood) {
+            InstrumentMood.VFX_CHARGE, InstrumentMood.FAULT -> 4200
+            InstrumentMood.FOCUSED, InstrumentMood.LOCAL_FLOW, InstrumentMood.REMOTE_LINK -> 5800
+            InstrumentMood.CAUTION -> 6800
+            InstrumentMood.CALM -> 9200
+        }
+        val spin by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(spinPeriodMs, easing = LinearEasing), RepeatMode.Restart),
+            label = "hexSpin",
+        )
+        val wave by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+            label = "hexWave",
+        )
+        val bob by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
+            label = "hexFloat",
+        )
+        spinDeg = spin
+        wavePhase = wave
+        floatPhase = bob
+    }
+
+    Box(
+        modifier
+            .size(size)
+            .semantics { contentDescription = "$name, ${pose.label}" },
+    ) {
+        Canvas(Modifier.size(size)) {
+            drawHexCore(
+                pose = pose,
+                mood = mood,
+                moodLead = moodPalette.lead,
+                moodMid = moodPalette.mid,
+                spinDeg = spinDeg,
+                wavePhase = wavePhase,
+                floatPhase = floatPhase,
+                reduced = reduced,
+            )
+            drawStatusDot(pose)
+        }
+    }
+}
+
+private fun DrawScope.drawHexCore(
+    pose: AvatarPose,
+    mood: InstrumentMood,
+    moodLead: Color,
+    moodMid: Color,
+    spinDeg: Float,
+    wavePhase: Float,
+    floatPhase: Float,
+    reduced: Boolean,
+) {
+    val d = size.minDimension
+    val bobY = if (reduced) 0f else sin(floatPhase) * d * 0.028f
+    val center = Offset(size.width / 2f, size.height / 2f + bobY)
+    val outerR = d * 0.46f
+
+    // Layered Dark Aero gunmetal well
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(HexGunmetal, HexDeepGunmetal),
+            center = center,
+            radius = outerR * 1.15f,
+        ),
+        radius = outerR,
+        center = Offset(size.width / 2f, size.height / 2f),
+    )
+
+    // Concentric cyan-to-violet waveform rings driven by InstrumentMood
+    val ringBrush = Brush.linearGradient(
+        colors = listOf(HexCyan, moodLead, HexViolet),
+        start = Offset(center.x - outerR, center.y - outerR),
+        end = Offset(center.x + outerR, center.y + outerR),
+    )
+    val outerWaveAmp = when {
+        reduced -> 0f
+        mood == InstrumentMood.FAULT || mood == InstrumentMood.VFX_CHARGE -> d * 0.026f
+        mood == InstrumentMood.CALM -> d * 0.010f
+        else -> d * 0.018f
+    }
+    val innerWaveAmp = outerWaveAmp * 0.72f
+    val ring1 = buildWaveformRing(center, outerR * 0.92f, outerWaveAmp, harmonics = 6, phase = wavePhase)
+    val ring2 = buildWaveformRing(center, outerR * 0.74f, innerWaveAmp, harmonics = 4, phase = -wavePhase * 1.3f)
+
+    drawPath(
+        path = ring1,
+        brush = ringBrush,
+        alpha = 0.85f,
+        style = Stroke(width = (d * 0.024f).coerceAtLeast(1.2f), join = StrokeJoin.Round),
+    )
+    drawPath(
+        path = ring2,
+        brush = Brush.linearGradient(
+            colors = listOf(HexViolet, moodMid, HexCyan),
+            start = Offset(center.x + outerR, center.y - outerR),
+            end = Offset(center.x - outerR, center.y + outerR),
+        ),
+        alpha = 0.65f,
+        style = Stroke(width = (d * 0.018f).coerceAtLeast(1f), join = StrokeJoin.Round),
+    )
+
+    // Geometric Lattice HexCore (outer spinning hexagon + counter-spinning inner lattice + spokes)
+    val hexR = outerR * 0.56f
+    val innerHexR = hexR * 0.52f
+    val outerRad = (spinDeg * PI / 180.0).toFloat()
+    val innerRad = ((-spinDeg * 0.65f + 30f) * PI / 180.0).toFloat()
+
+    val outerVertices = hexVertices(center, hexR, outerRad)
+    val innerVertices = hexVertices(center, innerHexR, innerRad)
+
+    val latticeBrush = Brush.verticalGradient(
+        colors = listOf(HexCyan, HexViolet),
+        startY = center.y - hexR,
+        endY = center.y + hexR,
+    )
+
+    // Lattice spokes: center -> outer vertices and cross-chords between alternating vertices
+    val spokeStroke = (d * 0.018f).coerceAtLeast(1f)
+    for (i in 0 until 6) {
+        drawLine(
+            brush = latticeBrush,
+            start = center,
+            end = outerVertices[i],
+            strokeWidth = spokeStroke,
+            alpha = 0.65f,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = HexCyan.copy(alpha = 0.45f),
+            start = outerVertices[i],
+            end = outerVertices[(i + 2) % 6],
+            strokeWidth = spokeStroke * 0.8f,
+            cap = StrokeCap.Round,
+        )
+    }
+
+    // Outer hexagon frame
+    val outerHexPath = polygonPath(outerVertices)
+    drawPath(
+        path = outerHexPath,
+        brush = latticeBrush,
+        style = Stroke(width = (d * 0.032f).coerceAtLeast(1.5f), join = StrokeJoin.Round),
+    )
+
+    // Inner counter-rotated hexagon frame
+    val innerHexPath = polygonPath(innerVertices)
+    drawPath(
+        path = innerHexPath,
+        color = HexIce.copy(alpha = 0.85f),
+        style = Stroke(width = (d * 0.020f).coerceAtLeast(1f), join = StrokeJoin.Round),
+    )
+
+    // Vertex nodes + central core
+    val nodeR = (d * 0.028f).coerceAtLeast(1.4f)
+    for (v in outerVertices) {
+        drawCircle(color = HexCyan, radius = nodeR, center = v)
+    }
+    val coreColor = if (pose == AvatarPose.ERROR) Color(pose.dot) else HexIce
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(coreColor, HexCyan.copy(alpha = 0.85f), HexViolet.copy(alpha = 0.0f)),
+            center = center,
+            radius = innerHexR * 0.72f,
+        ),
+        radius = innerHexR * 0.72f,
+        center = center,
+    )
+    drawCircle(color = coreColor, radius = (d * 0.055f).coerceAtLeast(2.2f), center = center)
+}
+
+private fun hexVertices(center: Offset, radius: Float, angleOffsetRad: Float): List<Offset> =
+    List(6) { i ->
+        val a = angleOffsetRad + (i * PI / 3.0).toFloat()
+        Offset(center.x + radius * cos(a), center.y + radius * sin(a))
+    }
+
+private fun polygonPath(vertices: List<Offset>): Path = Path().apply {
+    if (vertices.isEmpty()) return@apply
+    moveTo(vertices[0].x, vertices[0].y)
+    for (i in 1 until vertices.size) lineTo(vertices[i].x, vertices[i].y)
+    close()
+}
+
+private fun buildWaveformRing(
+    center: Offset,
+    baseRadius: Float,
+    amplitude: Float,
+    harmonics: Int,
+    phase: Float,
+    steps: Int = 48,
+): Path = Path().apply {
+    for (i in 0 until steps) {
+        val theta = (2.0 * PI * i / steps).toFloat()
+        val r = baseRadius + amplitude * sin(harmonics * theta + phase)
+        val x = center.x + r * cos(theta)
+        val y = center.y + r * sin(theta)
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+private fun DrawScope.drawStatusDot(pose: AvatarPose) {
+    // Status dot, bottom right (the cockpit's live pulse dot).
+    val r = this.size.minDimension * 0.11f
+    val c = Offset(this.size.width - r * 1.3f, this.size.height - r * 1.3f)
+    drawCircle(Color.White, r * 1.35f, c)
+    drawCircle(Color(pose.dot), r, c)
 }
 
 private fun DrawScope.drawAtlasPortrait(atlas: AvatarSprite, pose: AvatarPose, frame: Int) {
@@ -139,16 +428,30 @@ private fun DrawScope.drawOrb(pose: AvatarPose, frame: Int) {
 
 /** The floating bubble. */
 @Composable
-fun AvatarBubble(name: String, pose: AvatarPose, frame: Int, atlas: AvatarSprite?, size: Dp, modifier: Modifier = Modifier) {
+fun AvatarBubble(
+    name: String,
+    pose: AvatarPose,
+    frame: Int,
+    atlas: AvatarSprite?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    avatarMode: AvatarMode = AvatarMode.DEFAULT,
+    mood: InstrumentMood = InstrumentMood.CALM,
+) {
+    val borderBrush = if (avatarMode == AvatarMode.HEXCORE) {
+        Brush.verticalGradient(listOf(HexCyan, HexViolet))
+    } else {
+        Brush.linearGradient(listOf(Color(pose.dot), Color(pose.dot)))
+    }
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(2.dp, Color(pose.dot), CircleShape),
+            .background(if (avatarMode == AvatarMode.HEXCORE) HexDeepGunmetal else MaterialTheme.colorScheme.surface)
+            .border(2.dp, borderBrush, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        AvatarFace(name, pose, frame, atlas, size - 6.dp)
+        AvatarFace(name, pose, frame, atlas, size - 6.dp, avatarMode = avatarMode, mood = mood)
     }
 }
 
@@ -161,10 +464,24 @@ data class PanelState(
     val status: String? = null,
     /** Quick-macro chip (#115) applied to the next ask; null asks the plain question. */
     val selectedMacro: Macro? = null,
+    /** Tone register applied to the next ask (#200 / CHI-91). */
+    val tone: Tone = Tone.NEUTRAL,
+    /** Whether the next ask requests structured JSON matching `chi91.tone_adjustment.v1` (#200 / CHI-91). */
+    val structuredJson: Boolean = false,
     /** The answer is being read aloud (#112): the Speak pill reads "Stop". */
     val speaking: Boolean = false,
     /** The answer is an error, not a reply: no Speak pill (error text is never read aloud). */
     val answerIsError: Boolean = false,
+    /** Per-app "screen to Open WebUI" switch (#123); null hides it (setting off, Private mode, app never read). */
+    val screenCloud: ScreenCloudRow? = null,
+    /** The one-time warning is showing before the switch turns on. */
+    val screenCloudConfirm: Boolean = false,
+    /** Quick-macro chip the shown answer was asked with; the Pin pill pins it (#116). */
+    val answerMacro: Macro? = null,
+    /** Pinned chip (#116): stays selected after each answer until unpinned. Memory only. */
+    val pinnedMacro: Macro? = null,
+    /** A question is kept in memory for Retry (#116); false hides the Retry pill. */
+    val canRetry: Boolean = false,
 )
 
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
@@ -185,8 +502,24 @@ fun AvatarPanel(
     onClose: () -> Unit,
     /** Chip tapped: the macro to select, or null when the selected chip is tapped again. */
     onMacro: (Macro?) -> Unit = {},
+    /** Cycles or selects the target tone for the next ask (#200 / CHI-91). */
+    onTone: (Tone) -> Unit = {},
+    /** Toggles structured JSON output mode for the next ask (#200 / CHI-91). */
+    onStructuredJson: (Boolean) -> Unit = {},
     /** Speak/Stop pill (#112): read the answer aloud, or stop reading it. */
     onSpeak: () -> Unit = {},
+    /** Retry pill (#116): re-send the last question with the same macro. */
+    onRetry: () -> Unit = {},
+    /** Pin pill (#116): pin or unpin the answer's quick-macro chip. */
+    onPin: () -> Unit = {},
+    /** Screen-to-Open-WebUI pill (#123): true asks to turn it on (the warning shows first), false turns it off. */
+    onScreenCloud: (Boolean) -> Unit = {},
+    /** The warning's Allow pill. */
+    onScreenCloudConfirm: () -> Unit = {},
+    /** The warning's Cancel pill. */
+    onScreenCloudCancel: () -> Unit = {},
+    avatarMode: AvatarMode = AvatarMode.DEFAULT,
+    mood: InstrumentMood = InstrumentMood.CALM,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(
@@ -200,7 +533,7 @@ fun AvatarPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarFace(name, pose, frame, atlas, 44.dp)
+            AvatarFace(name, pose, frame, atlas, 44.dp, avatarMode = avatarMode, mood = mood)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -223,6 +556,7 @@ fun AvatarPanel(
             }
         }
         state.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+        state.screenCloud?.let { row -> ScreenCloudSwitch(row, state.screenCloudConfirm, !state.busy, onScreenCloud, onScreenCloudConfirm, onScreenCloudCancel) }
         OutlinedTextField(
             value = state.input,
             onValueChange = onInput,
@@ -233,10 +567,10 @@ fun AvatarPanel(
             keyboardActions = KeyboardActions(onSend = { onAsk() }),
             modifier = Modifier.fillMaxWidth(),
         )
-        // Quick-macro chips (#115): one at a time; tap the selected chip again to clear it.
+        // All 12 built-in macros + tone & structured JSON chips (#115, #200 / CHI-91):
         // One scrolling row, so the chips never wrap and push the action row out of the capped panel.
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OverlayMacros.CHIPS.forEach { m ->
+            OverlayMacros.ALL_MACROS.forEach { m ->
                 val on = state.selectedMacro == m
                 val label = OverlayMacros.label(m)
                 PillButton(
@@ -250,6 +584,30 @@ fun AvatarPanel(
                     },
                 )
             }
+            val toneName = state.tone.name.lowercase().replaceFirstChar { it.uppercase() }
+            PillButton(
+                "Tone: $toneName",
+                onClick = {
+                    val entries = Tone.entries
+                    onTone(entries[(state.tone.ordinal + 1) % entries.size])
+                },
+                filled = state.tone != Tone.NEUTRAL,
+                enabled = !state.busy,
+                modifier = Modifier.semantics {
+                    contentDescription = "Tone: $toneName"
+                    selected = state.tone != Tone.NEUTRAL
+                },
+            )
+            PillButton(
+                "JSON",
+                onClick = { onStructuredJson(!state.structuredJson) },
+                filled = state.structuredJson,
+                enabled = !state.busy,
+                modifier = Modifier.semantics {
+                    contentDescription = "Structured JSON output"
+                    selected = state.structuredJson
+                },
+            )
         }
         // With an answer the row holds up to five pills, more than a phone's width: the left group
         // scrolls (like the chip row above) and Hide stays pinned on the right.
@@ -268,12 +626,79 @@ fun AvatarPanel(
                         )
                     }
                     PillButton("Copy", onCopy)
+                    if (state.canRetry) {
+                        PillButton("Retry", onRetry, modifier = Modifier.semantics { contentDescription = "Ask the same question again" })
+                    }
+                    // No Pin on an error row: there is no answer to judge.
+                    state.answerMacro?.takeIf { !state.answerIsError }?.let { m ->
+                        val pinned = state.pinnedMacro == m
+                        val label = OverlayMacros.label(m)
+                        PillButton(
+                            if (pinned) "Unpin" else "Pin $label", onPin,
+                            filled = pinned,
+                            modifier = Modifier.semantics {
+                                contentDescription = if (pinned) "Unpin $label macro" else "Pin $label macro"
+                                selected = pinned
+                            },
+                        )
+                    }
                 }
                 PillButton("Open app", onOpenApp)
             }
             Spacer(Modifier.width(8.dp))
             // A long name would push the pills off the row: past HIDE_LABEL_MAX it is just "Hide".
             PillButton(if (name.length <= HIDE_LABEL_MAX) "Hide $name" else "Hide", onHide)
+        }
+    }
+}
+
+/**
+ * One line under the status: may this app's screen text go to Open WebUI (#123)? Turning it on shows the
+ * warning first and needs Allow; turning it off is one tap.
+ */
+@Composable
+private fun ScreenCloudSwitch(
+    row: ScreenCloudRow,
+    confirming: Boolean,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    if (confirming) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(cs.surfaceContainerHigh)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(ScreenCloud.warning(row.appName), style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    "Allow", onConfirm, filled = true,
+                    modifier = Modifier.semantics { contentDescription = "Allow ${row.appName}'s screen on Open WebUI" },
+                )
+                PillButton("Cancel", onCancel)
+            }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${row.appName} screen to Open WebUI",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            PillButton(
+                if (row.allowed) "On" else "Off", { onToggle(!row.allowed) }, filled = row.allowed, enabled = enabled,
+                modifier = Modifier.semantics {
+                    contentDescription = "Send ${row.appName}'s screen to Open WebUI"
+                    selected = row.allowed
+                },
+            )
         }
     }
 }

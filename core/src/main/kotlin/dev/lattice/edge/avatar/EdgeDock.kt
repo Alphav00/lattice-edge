@@ -106,6 +106,22 @@ object FrameClock {
         else -> 1_000L / fps.coerceAtLeast(1)
     }
 
+    /** Fastest tick for tweened or crossfading frames: a 30 Hz cap, never the display's refresh rate. */
+    const val CONTINUOUS_MS = 33L
+
+    /**
+     * Milliseconds until the next tick for a [motion] that started [elapsedMs] ago, or null to stop
+     * (screen off). Battery Saver and reduced motion use [SLOW_MS]. While [crossfading], or for a
+     * continuous or tweened motion, the tick is [CONTINUOUS_MS]. Otherwise it is the time left until
+     * the next frame boundary, so uneven frame durations are honoured.
+     */
+    fun intervalMs(motion: PoseMotion, elapsedMs: Long, screenOn: Boolean, powerSave: Boolean, reducedMotion: Boolean, crossfading: Boolean = false): Long? = when {
+        !screenOn -> null
+        powerSave || reducedMotion -> SLOW_MS
+        crossfading || motion.continuous || motion.substeps > 0 -> CONTINUOUS_MS
+        else -> motion.msToNextFrame(elapsedMs).coerceAtLeast(1L)
+    }
+
     /** Whether frames should advance (otherwise the first frame is pinned). */
     fun animates(powerSave: Boolean, reducedMotion: Boolean): Boolean = !powerSave && !reducedMotion
 }

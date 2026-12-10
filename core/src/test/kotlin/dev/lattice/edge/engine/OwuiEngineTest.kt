@@ -219,6 +219,52 @@ class OwuiEngineTest {
         assertFalse(body.contains("set_timer"))
     }
 
+    @Test fun memory_block_goes_alone_in_one_system_message_without_the_identity_line() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        val history = listOf(ChatMsg(Role.SYSTEM, "MEM-BLOCK", memory = true), ChatMsg(Role.USER, "what's my name?"))
+        engine().stream(history, emptyList()).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertEquals(body, 1, Regex("\"role\":\"system\"").findAll(body).count())
+        assertTrue(body, body.contains("\"role\":\"system\",\"content\":\"MEM-BLOCK\""))
+        assertFalse(body, body.contains("Lattice Edge"))
+    }
+
+    @Test fun memory_block_follows_chis_prompt_in_one_system_message() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        val history = listOf(
+            ChatMsg(Role.SYSTEM, "CHI-PROMPT"),
+            ChatMsg(Role.SYSTEM, "MEM-BLOCK", memory = true),
+            ChatMsg(Role.USER, "hi"),
+        )
+        engine().stream(history, emptyList()).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertEquals(body, 1, Regex("\"role\":\"system\"").findAll(body).count())
+        assertTrue(body, body.contains("CHI-PROMPT\\n\\nMEM-BLOCK"))
+        assertFalse(body, body.contains("Lattice Edge"))
+    }
+
+    @Test fun without_memory_the_history_goes_as_is_with_no_identity_line() = runTest {
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        val body = server.takeRequest().body!!.utf8()
+        assertFalse(body, body.contains("\"role\":\"system\""))
+        assertFalse(body, body.contains("Lattice Edge"))
+
+        noTools()
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.SYSTEM, "P"), ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        server.takeRequest()
+        val body2 = server.takeRequest().body!!.utf8()
+        assertEquals(body2, 1, Regex("\"role\":\"system\"").findAll(body2).count())
+        assertTrue(body2, body2.contains("\"role\":\"system\",\"content\":\"P\""))
+    }
+
     private fun enqueueServerTurn(chatId: String, newChat: Boolean, reply: String, asstIdHolder: () -> String) {
         server.enqueue(jsonResp("""{"id":"rex","meta":{"toolIds":["terminal","server:mcp:lattice"]}}"""))
         if (newChat) server.enqueue(jsonResp("""{"id":"$chatId"}""")) else server.enqueue(jsonResp("""{"id":"$chatId"}"""))
@@ -794,5 +840,38 @@ class OwuiEngineTest {
         val chat = server.takeRequest()
         assertEquals("/api/chat/completions", chat.url.encodedPath)
         assertFalse(chat.body!!.utf8().contains("\"params\""))
+    }
+
+    @Test fun turn_context_maxTokens_is_serialized_in_params() = runTest {
+        noTools()
+        server.enqueue(jsonResp("""{"data":[{"id":"llama3","name":"Llama 3","owned_by":"ollama"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList(), TurnContext(maxTokens = 192)).toList()
+        server.takeRequest()
+        assertEquals("/api/models", server.takeRequest().url.encodedPath)
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body, body.contains("\"params\":{\"max_tokens\":192}"))
+    }
+
+    @Test fun turn_context_maxTokens_caps_higher_global_option_and_preserves_tighter_one() = runTest {
+        options = GenerationOptions(maxTokens = 512)
+        noTools()
+        server.enqueue(jsonResp("""{"data":[{"id":"llama3","name":"Llama 3","owned_by":"ollama"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList(), TurnContext(maxTokens = 160)).toList()
+        server.takeRequest()
+        server.takeRequest()
+        val cappedBody = server.takeRequest().body!!.utf8()
+        assertTrue(cappedBody, cappedBody.contains("\"params\":{\"max_tokens\":160}"))
+
+        options = GenerationOptions(maxTokens = 64)
+        noTools()
+        server.enqueue(jsonResp("""{"data":[{"id":"llama3","name":"Llama 3","owned_by":"ollama"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+        engine().stream(listOf(ChatMsg(Role.USER, "hi")), emptyList(), TurnContext(maxTokens = 160)).toList()
+        server.takeRequest()
+        server.takeRequest()
+        val tighterBody = server.takeRequest().body!!.utf8()
+        assertTrue(tighterBody, tighterBody.contains("\"params\":{\"max_tokens\":64}"))
     }
 }

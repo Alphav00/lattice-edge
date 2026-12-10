@@ -236,13 +236,13 @@ class ChatterboxSpeechTest {
             sys,
         )
         val t0 = testScheduler.currentTime
-        p.speak(SpeechRequest("a", "First reply.", preferred = TtsProvider.CHATTERBOX))
+        p.speak(SpeechRequest("a", "First reply.", preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
         assertEquals(listOf("First reply."), sys.spoken)
         assertTrue(testScheduler.currentTime - t0 <= ChatterboxSynthesizer.NO_AUDIO_TIMEOUT_MS)
 
         val t1 = testScheduler.currentTime
-        p.speak(SpeechRequest("b", "Second reply.", preferred = TtsProvider.CHATTERBOX))
+        p.speak(SpeechRequest("b", "Second reply.", preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
         assertEquals(listOf("First reply.", "Second reply."), sys.spoken)
         assertEquals(t1, testScheduler.currentTime)
@@ -537,7 +537,7 @@ class ChatterboxSpeechTest {
             ),
             sys,
         )
-        p.speak(SpeechRequest("m", "Aaaa. Bbbb. Cccc.", preferred = TtsProvider.CHATTERBOX))
+        p.speak(SpeechRequest("m", "Aaaa. Bbbb. Cccc.", preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
         assertEquals(listOf("Bbbb. Cccc."), sys.spoken)
         val fb = events.last() as RemoteSpeechOutcome.FellBack
@@ -546,7 +546,10 @@ class ChatterboxSpeechTest {
         assertEquals(5, fb.pieceChars)
     }
 
-    // ---- routing with CHATTERBOX registered ----
+    // ---- the synthesizer through the player ----
+    // #125 D3: routing never picks CHATTERBOX for speech. The player's hand-off to the system voice
+    // is the same for every non-system provider, so these tests register the Chatterbox synthesizer
+    // in the NEURAL slot to keep its failure contract (remaining text, fail before focus) covered.
 
     private class SystemSynth : SpeechSynthesizer {
         val spoken = mutableListOf<String>()
@@ -565,25 +568,29 @@ class ChatterboxSpeechTest {
     ): SpeechPlayer {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         scopes += scope
-        return SpeechPlayer(scope, mapOf(TtsProvider.SYSTEM to sys, TtsProvider.CHATTERBOX to cb), hooks)
+        return SpeechPlayer(scope, mapOf(TtsProvider.SYSTEM to sys, TtsProvider.NEURAL to cb), hooks)
     }
 
-    @Test fun chatterbox_speaks_when_allowed() = runTest {
+    @Test fun synthesizer_plays_through_the_player() = runTest {
         val sys = SystemSynth()
         val sink = FakeSink()
         val p = player(ChatterboxSynthesizer(synthesize = { _, _ -> audio() }, sink = sink, clock = { testScheduler.currentTime }), sys)
-        p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.CHATTERBOX))
+        p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
         assertEquals(1, sink.played.size)
         assertEquals(emptyList<String>(), sys.spoken)
         assertEquals(PlaybackState.Idle, p.state.value)
     }
 
-    @Test fun private_mode_and_offline_never_call_chatterbox() = runTest {
-        for ((priv, online) in listOf(true to true, false to false)) {
+    @Test fun chatterbox_is_never_called_for_speech() = runTest {
+        // #125 D3: registered under its own provider and chosen, in every mode, it is never called.
+        for ((priv, online) in listOf(false to true, true to true, false to false, true to false)) {
             val sys = SystemSynth()
             var calls = 0
-            val p = player(ChatterboxSynthesizer(synthesize = { _, _ -> calls++; audio() }, sink = FakeSink(), precheck = { calls++; ChatterboxOnline }, clock = { testScheduler.currentTime }), sys)
+            val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+            scopes += scope
+            val cb = ChatterboxSynthesizer(synthesize = { _, _ -> calls++; audio() }, sink = FakeSink(), precheck = { calls++; ChatterboxOnline }, clock = { testScheduler.currentTime })
+            val p = SpeechPlayer(scope, mapOf(TtsProvider.SYSTEM to sys, TtsProvider.CHATTERBOX to cb))
             p.speak(SpeechRequest("m", "Secret.", preferred = TtsProvider.CHATTERBOX, privateMode = priv, online = online))
             advanceUntilIdle()
             assertEquals(0, calls)
@@ -600,7 +607,7 @@ class ChatterboxSpeechTest {
         for (s in failing) {
             val sys = SystemSynth()
             val p = player(ChatterboxSynthesizer(synthesize = s, sink = FakeSink(), clock = { testScheduler.currentTime }), sys)
-            p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.CHATTERBOX))
+            p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.NEURAL))
             advanceTimeBy(ChatterboxSynthesizer.NO_AUDIO_TIMEOUT_MS + 1)
             advanceUntilIdle()
             assertEquals(listOf("Hello there."), sys.spoken)
@@ -621,7 +628,7 @@ class ChatterboxSpeechTest {
             ),
             sys,
         )
-        p.speak(SpeechRequest("m", "Aaaa. Bbbb. Cccc.", preferred = TtsProvider.CHATTERBOX))
+        p.speak(SpeechRequest("m", "Aaaa. Bbbb. Cccc.", preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
         assertEquals(1, sink.played.size)
         assertEquals(listOf("Bbbb. Cccc."), sys.spoken)
@@ -635,7 +642,7 @@ class ChatterboxSpeechTest {
             ChatterboxSynthesizer(synthesize = { _, _ -> calls++; audio() }, sink = FakeSink(), precheck = { ChatterboxFailure.Offline }, clock = { testScheduler.currentTime }),
             sys,
         )
-        p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.CHATTERBOX))
+        p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.NEURAL))
         advanceUntilIdle()
         assertEquals(0, calls)
         assertEquals(listOf("Hello there."), sys.spoken)
@@ -662,7 +669,7 @@ class ChatterboxSpeechTest {
                 sys,
                 hooks,
             )
-            p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.CHATTERBOX))
+            p.speak(SpeechRequest("m", "Hello there.", preferred = TtsProvider.NEURAL))
             advanceUntilIdle()
         }
         assertEquals(0, calls)

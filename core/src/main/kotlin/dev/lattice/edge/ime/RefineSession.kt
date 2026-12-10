@@ -118,6 +118,8 @@ class RefineSession(
     private val router: Router,
     /** The stored "allow cloud everywhere" flag. Read on every run, never cached. */
     private val cloudEverywhere: suspend () -> Boolean = { false },
+    /** The app's Private setting. Read on every run, never cached. When on, nothing reaches the cloud. */
+    private val privateMode: suspend () -> Boolean = { false },
     /** Kept last so existing callers can pass the rules as a trailing lambda. */
     private val cloudRules: suspend () -> List<CloudRule>,
 ) {
@@ -132,8 +134,9 @@ class RefineSession(
         val editor = port.currentEditor() ?: return RefineOutcome.Refused(NO_FIELD)
         // Open WebUI picked while the cloud is closed: refuse before any text is read. A saved prompt marked
         // no-cloud is not refused: it stays on the phone (Chi's rule on #100), and its request is built private.
+        // Private on is the user's own choice: Open WebUI picked runs on the phone, not refused.
         val savedOff = req.action is ImeAction.Saved && !req.savedAllowsCloud
-        if (req.engine == KeyboardEngine.OWUI && !savedOff && !cloudAllowed(req.action, req.savedAllowsCloud)) {
+        if (req.engine == KeyboardEngine.OWUI && !savedOff && !privateMode() && !cloudAllowed(req.action, req.savedAllowsCloud)) {
             return RefineOutcome.Refused(CLOUD_OFF_REFUSAL)
         }
         var fieldChars: Int? = null
@@ -176,10 +179,10 @@ class RefineSession(
         return RefineOutcome.Ready(source, text, request(run.spec, run.action, text, run.savedAllowsCloud, run.engine, run.remoteModel), fieldChars, scopeNote, run)
     }
 
-    /** Gate 2 for this host and [action]: the flag, or a matching rule. False when the host package is unknown. */
+    /** Gate 2 for this host and [action]: the flag, or a matching rule. False when the host package is unknown or Private is on. */
     suspend fun cloudAllowed(action: ImeAction, savedAllowsCloud: Boolean): Boolean {
         val pkg = port.hostPackage()?.takeIf { it.isNotBlank() } ?: return false
-        return ImeRouterPolicy.cloudAllowed(cloudRules(), pkg, action, savedAllowsCloud, cloudEverywhere())
+        return ImeRouterPolicy.cloudAllowed(cloudRules(), pkg, action, savedAllowsCloud, cloudEverywhere(), privateMode())
     }
 
     /**
@@ -196,7 +199,8 @@ class RefineSession(
         remoteModel: String? = null,
     ): RouteRequest {
         val cloud = cloudAllowed(action, savedAllowsCloud)
-        return ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud, engine, remoteModel)
+        val cap = RewriteCap.forRun(spec, text)
+        return ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), cloud, engine, remoteModel, maxTokens = cap)
     }
 
     /**
@@ -209,7 +213,7 @@ class RefineSession(
         if (sensitivity == Sensitivity.SENSITIVE) return Rerun.Refused(SENSITIVE_REFUSAL)
         if (port.hostPackage()?.takeIf { it.isNotBlank() } != run.hostPackage) return Rerun.Refused(HOST_CHANGED)
         val savedOff = run.action is ImeAction.Saved && !run.savedAllowsCloud
-        if (engine == KeyboardEngine.OWUI && !savedOff && !cloudAllowed(run.action, run.savedAllowsCloud)) {
+        if (engine == KeyboardEngine.OWUI && !savedOff && !privateMode() && !cloudAllowed(run.action, run.savedAllowsCloud)) {
             return Rerun.Refused(CLOUD_OFF_REFUSAL)
         }
         return Rerun.Go(request(run.spec, run.action, text, run.savedAllowsCloud, engine, remoteModel))

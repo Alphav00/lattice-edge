@@ -22,6 +22,7 @@ class ImeState {
     var macros by mutableStateOf(emptySet<Macro>())
     var tone by mutableStateOf(Tone.NEUTRAL)
     var length by mutableStateOf(Length.SAME)
+    var structuredJson by mutableStateOf(false)
     var scope by mutableStateOf(ScopePick.SENTENCE)
     var hasSelection by mutableStateOf(false)
     var langFrom by mutableStateOf("English")
@@ -39,6 +40,8 @@ class ImeState {
     var modelsNote by mutableStateOf<String?>(null)
     /** True when some cloud permission is open for the current host app (flag or an enabled rule). HUD only. */
     var cloudOpen by mutableStateOf(false)
+    /** The app's Private setting, read when the keyboard opens and on each run. When on, the keyboard stays on the phone. */
+    var privateMode by mutableStateOf(false)
     /** True when the last model-list load failed; the keyboard then uses the app's default model. */
     var owuiModelsFailed by mutableStateOf(false)
 

@@ -12,6 +12,9 @@ import dev.lattice.edge.data.ALL_MIGRATIONS
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.MIGRATION_1_2
 import dev.lattice.edge.data.MIGRATION_2_3
+import dev.lattice.edge.data.MIGRATION_4_5
+import dev.lattice.edge.data.MIGRATION_5_6
+import dev.lattice.edge.data.MIGRATION_6_7
 import dev.lattice.edge.data.memory.MIGRATION_3_4
 import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT
 import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE
@@ -19,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -104,6 +108,102 @@ class AppDatabaseMigrationTest {
         db.query("SELECT title FROM sessions WHERE id = 1").use { c -> c.moveToFirst(); assertEquals("First chat", c.getString(0)) }
         assertEquals(MEMORY_TRIGGERS, memoryTriggerNames(db))
         assertActiveKeyIsUnique(db)
+    }
+
+    /** v4 -> v5 keeps chat and memory rows and adds message_reactions, whose rows go with their message. */
+    @Test fun v4_to_v5_adds_message_reactions_with_cascade() {
+        helper.createDatabase(name, 4).use { db ->
+            db.execSQL("INSERT INTO sessions (id, title, createdAt, updatedAt) VALUES (1, 'First chat', 1, 1)")
+            db.execSQL("INSERT INTO messages (id, role, content, engine, isError, createdAt, sessionId) VALUES (7, 'ASSISTANT', 'hi', 'NANO', 0, 2, 1)")
+            insertMemoryRow(db, "mem_keepme01", active = 1)
+        }
+        val db = helper.runMigrationsAndValidate(name, 5, true, MIGRATION_4_5)
+        db.query("SELECT content FROM messages WHERE id = 7").use { c -> c.moveToFirst(); assertEquals("hi", c.getString(0)) }
+        db.query("SELECT COUNT(*) FROM memory_records").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+
+        db.execSQL("PRAGMA foreign_keys = ON")
+        db.execSQL("INSERT INTO message_reactions (messageId, emoji, createdAt) VALUES (7, 'x', 3)")
+        // One row per (message, emoji).
+        assertThrows(SQLException::class.java) {
+            db.execSQL("INSERT INTO message_reactions (messageId, emoji, createdAt) VALUES (7, 'x', 4)")
+        }
+        // A reaction needs its message.
+        assertThrows(SQLException::class.java) {
+            db.execSQL("INSERT INTO message_reactions (messageId, emoji, createdAt) VALUES (99, 'y', 4)")
+        }
+        db.execSQL("DELETE FROM messages WHERE id = 7")
+        db.query("SELECT COUNT(*) FROM message_reactions").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+    }
+
+    /**
+     * v5 -> v6 adds the scratch pad columns to notes. A note from before keeps its text and time and
+     * becomes a tool note that is not private, never edited, not deleted and has no reply or merge link.
+     */
+    @Test fun v5_to_v6_keeps_notes_as_tool_notes_that_are_not_private() {
+        helper.createDatabase(name, 5).use { db ->
+            db.execSQL("INSERT INTO notes (id, text, createdAt) VALUES (3, 'buy milk', 42)")
+            db.execSQL("INSERT INTO sessions (id, title, createdAt, updatedAt) VALUES (1, 'First chat', 1, 1)")
+            db.execSQL("INSERT INTO messages (id, role, content, engine, isError, createdAt, sessionId) VALUES (7, 'ASSISTANT', 'hi', 'NANO', 0, 2, 1)")
+        }
+        val db = helper.runMigrationsAndValidate(name, 6, true, MIGRATION_5_6)
+        db.query("SELECT text, createdAt, source, private, sourceMessageId, derivedFrom, updatedAt, deletedAt FROM notes WHERE id = 3").use { c ->
+            assertEquals(1, c.count)
+            c.moveToFirst()
+            assertEquals("buy milk", c.getString(0))
+            assertEquals(42L, c.getLong(1))
+            assertEquals("tool", c.getString(2))
+            assertEquals(0, c.getInt(3))
+            for (i in 4..7) assertTrue("column $i is null", c.isNull(i))
+        }
+        db.query("SELECT content FROM messages WHERE id = 7").use { c -> c.moveToFirst(); assertEquals("hi", c.getString(0)) }
+        // A pin keeps its message id even after the chat is cleared: no foreign key.
+        db.execSQL("INSERT INTO notes (text, createdAt, source, private, sourceMessageId) VALUES ('pinned', 50, 'pin', 1, 7)")
+        db.execSQL("DELETE FROM messages WHERE id = 7")
+        db.query("SELECT sourceMessageId, private FROM notes WHERE source = 'pin'").use { c ->
+            c.moveToFirst(); assertEquals(7L, c.getLong(0)); assertEquals(1, c.getInt(1))
+        }
+    }
+
+    /**
+     * v6 -> v7 (dreaming, phase 3) keeps every chat row and adds the Private-mode flag and the no-dream flag
+     * (both 0 for old rows), plus empty proposals and run tables with their indices.
+     */
+    @Test fun v6_to_v7_adds_dream_tables_and_flags_with_old_rows_not_private() {
+        helper.createDatabase(name, 6).use { db ->
+            db.execSQL("INSERT INTO sessions (id, title, createdAt, updatedAt) VALUES (1, 'First chat', 1, 1)")
+            db.execSQL("INSERT INTO messages (id, role, content, engine, isError, createdAt, sessionId) VALUES (7, 'ASSISTANT', 'hi', 'NANO', 0, 2, 1)")
+            db.execSQL("INSERT INTO notes (id, text, createdAt) VALUES (3, 'buy milk', 42)")
+        }
+        val db = helper.runMigrationsAndValidate(name, 7, true, MIGRATION_6_7)
+        db.query("SELECT content, engine, private FROM messages WHERE id = 7").use { c ->
+            assertEquals(1, c.count)
+            c.moveToFirst(); assertEquals("hi", c.getString(0)); assertEquals("NANO", c.getString(1)); assertEquals(0, c.getInt(2))
+        }
+        db.query("SELECT title, noDream FROM sessions WHERE id = 1").use { c ->
+            c.moveToFirst(); assertEquals("First chat", c.getString(0)); assertEquals(0, c.getInt(1))
+        }
+        db.query("SELECT text FROM notes WHERE id = 3").use { c -> c.moveToFirst(); assertEquals("buy milk", c.getString(0)) }
+        for (table in listOf("memory_proposals", "dream_runs")) {
+            db.query("SELECT COUNT(*) FROM $table").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+        }
+        db.execSQL(
+            "INSERT INTO memory_proposals (runId, kind, targetKey, payloadJson, evidenceJson, identityHash, status, createdAt) " +
+                "VALUES (1, 'NOTE_DROP', '3', '{}', '{}', 'NOTE_DROP|3|x', 'PENDING', 5)",
+        )
+        db.execSQL(
+            "INSERT INTO dream_runs (startedAt, triggerKind, engine, constraintsMet, promptTextSent, rawOutputMasked, inputCounts, " +
+                "proposalsMade, discardedJson, outcome) VALUES (5, 'MANUAL', 'GEMMA', 1, 'p', 'o', '{}', 1, '{}', 'COMPLETED')",
+        )
+        db.query("SELECT status, decidedAt FROM memory_proposals").use { c ->
+            c.moveToFirst(); assertEquals("PENDING", c.getString(0)); assertTrue(c.isNull(1))
+        }
+        db.query("SELECT outcome, endedAt FROM dream_runs").use { c ->
+            c.moveToFirst(); assertEquals("COMPLETED", c.getString(0)); assertTrue(c.isNull(1))
+        }
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN " +
+                "('index_memory_proposals_identityHash', 'index_memory_proposals_kind_targetKey')",
+        ).use { c -> assertEquals(2, c.count) }
     }
 
     /**

@@ -14,8 +14,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -48,24 +48,30 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.Halo
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LocalExtendedColors
 import dev.lattice.edge.ui.theme.SignalKind
+import dev.lattice.edge.ui.theme.aeroPanel
+import dev.lattice.edge.ui.theme.aeroPanelHead
 import dev.lattice.edge.ui.theme.color
 import dev.lattice.edge.ui.theme.halo
+import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.pressFeedback
 import kotlin.math.PI
 
@@ -323,11 +329,13 @@ private val Halo.signal: SignalKind get() = when (this) {
  * graphicsLayer, so it does not recompose.
  */
 @Composable
-fun Led(signal: SignalKind?, route: SignalRoute?, busy: Boolean = false, size: Dp = 10.dp) {
+fun Led(signal: SignalKind?, route: SignalRoute?, busy: Boolean = false, size: Dp = 10.dp, idleColor: Color? = null) {
     val mark = signal?.takeIf { it == SignalKind.CAUTION || it == SignalKind.FAULT }
     SignalGlyph(
         route = route,
-        routeColor = route?.color() ?: Color.Unspecified,
+        // [idleColor] replaces `outline` for the idle ring on raised fills (surface-container-high), where
+        // `outline` falls under 3:1; local and remote keep their signal colours.
+        routeColor = if (route == SignalRoute.IDLE && idleColor != null) idleColor else route?.color() ?: Color.Unspecified,
         mark = mark,
         markColor = mark?.color() ?: Color.Unspecified,
         size = size,
@@ -365,18 +373,67 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
  * colour. No coloured spine; the card's own words and status lights carry the state.
  */
 @Composable
-fun Panel(modifier: Modifier = Modifier, accent: Halo? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = MaterialTheme.shapes.large
+fun Panel(
+    modifier: Modifier = Modifier,
+    accent: Halo? = null,
+    title: String? = null,
+    meta: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val aero = isAero()
+    val shape = if (aero) AeroPanelShape else MaterialTheme.shapes.large
     val edge = accent?.color() ?: MaterialTheme.colorScheme.outlineVariant
-    Column(
-        modifier
+    val frame = modifier
+        .fillMaxWidth()
+        // Aero 2000: gunmetal gradient, bevelled corners and the holographic edge; an accent still colours the edge.
+        .then(
+            if (aero) Modifier.aeroPanel(shape).then(
+                if (accent != null) Modifier.border(1.dp, edge, shape) else Modifier,
+            ) else Modifier.clip(shape).background(panelColor()).border(1.dp, edge, shape),
+        )
+    if (title == null) {
+        Column(frame.padding(InstrumentSpacing.lg), content = content)
+        return
+    }
+    // A titled panel: in Aero the title sits in the head bar across the top (aqua mono caps, meta on the right);
+    // elsewhere it is the plain title row the Instrument panels use.
+    Column(frame) {
+        PanelHead(title, meta, aero)
+        Column(
+            Modifier.fillMaxWidth().padding(
+                start = InstrumentSpacing.lg, end = InstrumentSpacing.lg,
+                top = if (aero) InstrumentSpacing.md else InstrumentSpacing.sm, bottom = InstrumentSpacing.lg,
+            ),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun PanelHead(title: String, meta: String?, aero: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(panelColor())
-            .border(1.dp, edge, shape)
-            .padding(InstrumentSpacing.lg),
-        content = content,
-    )
+            .then(if (aero) Modifier.aeroPanelHead() else Modifier)
+            .padding(
+                start = InstrumentSpacing.lg, end = InstrumentSpacing.lg,
+                top = if (aero) 10.dp else InstrumentSpacing.lg, bottom = if (aero) 10.dp else 0.dp,
+            )
+            .semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (aero) {
+            Text(
+                title.uppercase(), style = CodeStyle.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                color = AeroPalette.aqua, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (meta != null) Text(meta.uppercase(), style = CodeStyle.copy(letterSpacing = 0.8.sp), color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
+            if (meta != null) Text(meta, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 /** Small section label above a group of panels. Sentence case, not caps. */

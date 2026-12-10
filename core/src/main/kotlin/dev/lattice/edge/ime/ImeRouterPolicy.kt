@@ -13,6 +13,8 @@ sealed interface ImeAction {
     data object MacroRun : ImeAction { override val key = "MACRO" }
     data object ToneLength : ImeAction { override val key = "TONE_LENGTH" }
     data object Translate : ImeAction { override val key = "TRANSLATE" }
+    /** Screen text read by Val (#123). Only a rule that names this package and SCREEN opens the cloud for it. */
+    data object Screen : ImeAction { override val key = SCREEN_RULE_ACTION }
     data class Saved(val id: String) : ImeAction { override val key get() = "SAVED:$id" }
 }
 
@@ -21,6 +23,9 @@ sealed interface ImeAction {
  * name one prompt by id ("SAVED:<id>"), and the keyboard offers no such row, so Library prompts never matched.
  */
 const val SAVED_RULE_ACTION = "SAVED"
+
+/** Cloud-rule action for screen text (#123). Neither allow-everywhere nor a `*` rule opens it. */
+const val SCREEN_RULE_ACTION = "SCREEN"
 
 data class CloudRule(val hostPackage: String, val action: String, val enabled: Boolean)
 
@@ -43,6 +48,7 @@ object ImeRouterPolicy {
      * Default deny. Cloud is allowed only when a saved prompt (if one is used) allows it AND either
      * [allowEverywhere] (one stored flag, off by default) is on or a rule matches the host package
      * (or `*`) and the action. The saved prompt's own `allowCloud = false` beats the flag.
+     * [privateMode] (the app's Private setting) beats everything: no cloud at all.
      */
     fun cloudAllowed(
         rules: List<CloudRule>,
@@ -50,8 +56,12 @@ object ImeRouterPolicy {
         action: ImeAction,
         savedAllowsCloud: Boolean = true,
         allowEverywhere: Boolean = false,
+        privateMode: Boolean = false,
     ): Boolean {
+        if (privateMode) return false
         if (!savedAllowsCloud) return false
+        // Screen text is the most personal thing the app reads: only a rule for this very app opens the cloud.
+        if (action is ImeAction.Screen) return rules.any { it.enabled && it.hostPackage == pkg && it.action == SCREEN_RULE_ACTION }
         if (allowEverywhere) return true
         return rules.any {
             it.enabled && (it.hostPackage == pkg || it.hostPackage == "*") &&
@@ -59,9 +69,10 @@ object ImeRouterPolicy {
         }
     }
 
-    /** True when some cloud permission is open for [pkg]: the flag, or any enabled rule for it (or `*`). Used to decide whether to contact the server for a model list. */
-    fun cloudOpenFor(rules: List<CloudRule>, pkg: String, allowEverywhere: Boolean): Boolean =
-        allowEverywhere || rules.any { it.enabled && (it.hostPackage == pkg || it.hostPackage == "*") }
+    /** True when some cloud permission is open for [pkg]: the flag, or any enabled rule for it (or `*`). Used to decide whether to contact the server for a model list. SCREEN rules (Val's screen text) do not count. Always false when [privateMode] is on. */
+    fun cloudOpenFor(rules: List<CloudRule>, pkg: String, allowEverywhere: Boolean, privateMode: Boolean = false): Boolean =
+        // A SCREEN rule (Val's screen text, #123) opens nothing for the keyboard, so it does not count here.
+        !privateMode && (allowEverywhere || rules.any { it.enabled && it.action != SCREEN_RULE_ACTION && (it.hostPackage == pkg || it.hostPackage == "*") })
 
     /**
      * Cloud not allowed: private, on-device only, whatever [engine] is.
@@ -75,6 +86,7 @@ object ImeRouterPolicy {
         cloudAllowed: Boolean,
         engine: KeyboardEngine = KeyboardEngine.DEVICE,
         remoteModel: String? = null,
+        maxTokens: Int? = null,
     ): RouteRequest {
         val remote = cloudAllowed && engine == KeyboardEngine.OWUI
         return RouteRequest(
@@ -84,10 +96,18 @@ object ImeRouterPolicy {
             toolsEnabled = false,
             choice = if (remote && !remoteModel.isNullOrBlank()) ModelChoice.Remote(remoteModel) else ModelChoice.Auto,
             ephemeral = true,
+            maxTokens = maxTokens,
         )
     }
 
     /** Words for the Debug panel `ime_run` record. Never text, never an app name. */
-    fun logWords(cloudAllowed: Boolean, engine: KeyboardEngine): String =
-        "cloud=${if (cloudAllowed) "allowed" else "denied"}; choice=${engine.logWord}"
+    fun logWords(
+        cloudAllowed: Boolean,
+        engine: KeyboardEngine,
+        privateMode: Boolean = false,
+        maxTokens: Int? = null,
+    ): String =
+        "cloud=${if (cloudAllowed) "allowed" else "denied"}; choice=${engine.logWord}" +
+            (if (privateMode) "; private=on" else "") +
+            (maxTokens?.let { "; maxTokens=$it" } ?: "")
 }

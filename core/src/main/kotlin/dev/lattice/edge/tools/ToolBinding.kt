@@ -1,5 +1,6 @@
 package dev.lattice.edge.tools
 
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ToolSpec
 import java.util.concurrent.atomic.AtomicInteger
@@ -48,7 +49,8 @@ data class ToolBinding(
  * Runs the tools of one [ToolBinding] for one engine stream. Every call goes through [runner]
  * (in the app: AndroidToolRunner, which asks ConfirmationBroker before any side-effect tool) and is
  * reported to [onEvent] as a [ChatEvent.ToolCall] followed by its [ChatEvent.ToolResult] with the
- * same id. A call to a tool outside the binding is refused without reaching [runner]. A call made
+ * same id. Only on-device engines use it, so every call goes through [ToolRunner.runOnDevice].
+ * A call to a tool outside the binding is refused without reaching [runner]. A call made
  * after the stream stopped ([isActive] false) throws [CancellationException] and runs nothing.
  */
 class ToolDispatch(
@@ -67,11 +69,12 @@ class ToolDispatch(
         onEvent(ChatEvent.ToolCall(id, name, args))
         val result = if (name in allowed) {
             if (!isActive()) throw CancellationException("Stream stopped; $name was not run")
-            runner.run(name, args)
+            runner.runOnDevice(name, args)
         } else {
             "Tool $name was not offered for this request. It was NOT run."
         }
         onEvent(ChatEvent.ToolResult(id, name, result))
-        return result
+        // The model gets at most ContextBudget.TOOL_RESULT_MAX_CHARS of it, so one result cannot fill the window (#143).
+        return ContextBudget.capToolResult(result)
     }
 }

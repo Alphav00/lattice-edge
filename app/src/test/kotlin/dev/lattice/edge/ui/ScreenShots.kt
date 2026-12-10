@@ -14,6 +14,12 @@ import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.engine.OwuiModel
+import dev.lattice.edge.ime.ImeState
+import dev.lattice.edge.ime.RefineAction
+import dev.lattice.edge.ime.Tone
+import dev.lattice.edge.ime.views.DrawerActions
+import dev.lattice.edge.ime.views.KeyboardActions
+import dev.lattice.edge.ime.views.KeyboardRoot
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
@@ -22,12 +28,13 @@ import dev.lattice.edge.overlay.AvatarBubble
 import dev.lattice.edge.overlay.AvatarPanel
 import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
-import dev.lattice.edge.tts.ChatterboxStatus
-import dev.lattice.edge.tts.RemoteSpeechOutcome
-import dev.lattice.edge.tts.SpeechPhase
+import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +53,23 @@ class ScreenShots {
         }
     }
 
+    private fun imeKeyboard(tone: Tone, structuredJson: Boolean, privateMode: Boolean = false): @Composable () -> Unit = {
+        val state = ImeState().apply {
+            sensitive = false
+            drawerOpen = false
+            this.tone = tone
+            this.structuredJson = structuredJson
+            this.privateMode = privateMode
+        }
+        val actions = object : KeyboardActions {
+            override fun onSwitchIme() {}
+            override val showSwitchKey: Boolean = false
+            override fun onRefine(a: RefineAction) {}
+            override fun drawer(): DrawerActions = error("Snapshot preview only")
+        }
+        KeyboardRoot(state, actions)
+    }
+
     private val models = listOf(OwuiModel("qwen3:32b", "Qwen3 32B"), OwuiModel("llama4", "Llama 4"))
 
     private val sessionList = listOf(
@@ -59,7 +83,7 @@ class ScreenShots {
     private fun chat(
         messages: List<MessageEntity>, streaming: StreamingReply? = null, private: Boolean = false, mode: RouteMode = RouteMode.AUTO,
         choice: ModelChoice = ModelChoice.Auto, sessions: ChatSessionsUi = sessionsUi, overlay: ChatOverlay = ChatOverlay.NONE, copied: Boolean = false,
-    ) = AppFrame(0, {}) {
+    ) = AppFrame(TAB_CHAT, {}) {
         ChatContent(messages, streaming, mode, private, choice, models, {}, {}, {}, {}, sessions, ChatSessionActions(), initialOverlay = overlay, initialCopied = copied)
     }
 
@@ -83,7 +107,7 @@ class ScreenShots {
     }
 
     @Test fun settingsFallback() = both("settings_fallback") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
                     settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
@@ -128,11 +152,11 @@ class ScreenShots {
     }
 
     @Test fun settingsFirstRun() = both("settings_first_run") {
-        AppFrame(1, {}) { SettingsContent(SettingsUi(nanoStatus = "DOWNLOADABLE"), SettingsActions()) }
+        AppFrame(TAB_SETTINGS, {}) { SettingsContent(SettingsUi(nanoStatus = "DOWNLOADABLE"), SettingsActions()) }
     }
 
     @Test fun settingsDownloading() = both("settings_downloading") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
                     settings = AppSettings(modelUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it/resolve/main/gemma-4-E2B-it.litertlm"),
@@ -145,7 +169,7 @@ class ScreenShots {
     }
 
     @Test fun settingsReady() = both("settings_ready") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(modelFileMb = 2600, gemmaState = "Ready on GPU", importStatus = "Imported 2600 MB", nanoStatus = "AVAILABLE"),
                 SettingsActions(),
@@ -154,7 +178,7 @@ class ScreenShots {
     }
 
     @Test fun settingsImportFailed() = both("settings_import_failed") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(importStatus = "Import failed: not a .litertlm file", download = DownloadUi(false, null, "Download failed: HTTP 403", failed = true), nanoStatus = "UNAVAILABLE"),
                 SettingsActions(),
@@ -163,7 +187,7 @@ class ScreenShots {
     }
 
     @Test fun settingsConnection() = both("settings_connection") {
-        AppFrame(1, {}) {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
                     savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
@@ -176,14 +200,13 @@ class ScreenShots {
     }
 
     @Test fun statusChecking() = both("status_checking") {
-        AppFrame(2, {}) { StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}) }
+        AppFrame(TAB_STATUS, {}) { StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}) }
     }
 
     @Test fun statusLive() = both("status_live") {
-        AppFrame(2, {}) {
+        AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true,
-                engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
                 gemmaState = "Ready on GPU", online = true,
                 decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {},
@@ -192,31 +215,29 @@ class ScreenShots {
         }
     }
 
-    /** #114: Chatterbox chosen and down: header subtitle and the Voice backend panel. */
+    /** The Voice backend panel with the on-device voice (Chatterbox not chosen): the panel and tile. */
     @Test fun statusVoiceBackend() = both("status_voice_backend") {
-        AppFrame(2, {}) {
+        AppFrame(TAB_STATUS, {}) {
             StatusContent(
                 running = true, engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.OWUI to true),
                 gemmaState = "Ready on GPU", online = true, decision = null, onService = {}, onRefresh = {},
                 voice = VoiceBackendUi(
                     endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
-                    chosen = true, health = ChatterboxStatus.OFFLINE,
-                    lastReply = RemoteSpeechOutcome.FellBack(TtsProvider.CHATTERBOX, "Timed out", SpeechPhase.FIRST_PIECE, 78, 8_000),
+                    chosen = false, health = null, onDeviceEngine = "Speech Services by Google",
                 ),
             )
         }
     }
 
-    /** #114: the Chatterbox server card under Voice. */
-    @Test fun settingsChatterbox() = both("settings_chatterbox") {
-        AppFrame(1, {}) {
+    /** #125: the Voice card with the neural voice chosen, after its model failed to load (system voice speaks). */
+    @Test fun settingsNeuralFailed() = both("settings_neural_failed") {
+        AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
-                    settings = AppSettings(ttsProvider = TtsProvider.CHATTERBOX, chatterboxVoiceName = "Emily"),
-                    savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
+                    settings = AppSettings(ttsProvider = TtsProvider.NEURAL),
                     modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
-                    ttsProviders = setOf(TtsProvider.SYSTEM, TtsProvider.CHATTERBOX),
-                    chatterboxStatus = ChatterboxCheck.Done(ChatterboxStatus.OFFLINE),
+                    ttsProviders = setOf(TtsProvider.SYSTEM),
+                    neuralStatus = NeuralStatus.Failed("load failed: UnsatisfiedLinkError"),
                 ),
                 SettingsActions(),
                 scroll = ScrollState(2400),
@@ -226,7 +247,7 @@ class ScreenShots {
 
     /** #108: a renamed companion and a non-default bubble size, in Status and in the overlay views. */
     @Test fun statusCompanionNamed() = both("status_companion_named") {
-        AppFrame(2, {}) {
+        AppFrame(TAB_STATUS, {}) {
             StatusContent(
                 running = true, engines = emptyMap(), gemmaState = "Ready on GPU", online = true,
                 decision = null, onService = {}, onRefresh = {},
@@ -248,4 +269,79 @@ class ScreenShots {
             )
         }
     }
+
+    private val hubUi = HubUi(
+        sessions = 3, prompts = 12, memories = 142,
+        engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to false, EngineId.OWUI to false),
+        privateMode = false, routeMode = RouteMode.AUTO, keyboardEnabled = true,
+        decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "default order", needsTools = false, atMillis = 0),
+        online = true, litertlmFile = "gemma-3n-E2B-it.litertlm", ttsEngine = "Google TTS", memoryInChat = false,
+    )
+
+    /** The Hub (Y2K scene hub) on the two Instrument themes. */
+    @Test fun hub() = both("hub") {
+        AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) }
+    }
+
+    /** The Hub in Aero 2000: gunmetal gradients, bevelled corners, holographic strip, prismatic glimmer. */
+    @Test fun hubAero() = paparazzi.snapshot("hub_aero") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) { AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) } }
+    }
+
+    /** Aero 2000 fallback state: Open WebUI failed, Gemma answered (dot then diamond). */
+    @Test fun hubAeroFallback() = paparazzi.snapshot("hub_aero_fallback") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) {
+            AppFrame(TAB_HUB, {}) {
+                HubContent(
+                    hubUi.copy(
+                        routeMode = RouteMode.REMOTE,
+                        decision = RouteDecision(listOf(EngineId.OWUI, EngineId.GEMMA), "cloud first", needsTools = false, atMillis = 0),
+                        fellBack = true,
+                    ),
+                    onOpen = {}, timeOf = { "09:52" },
+                )
+            }
+        }
+    }
+
+    /** First launch: nothing read yet, no model, no reply. */
+    @Test fun hubEmpty() = both("hub_empty") {
+        AppFrame(TAB_HUB, {}) { HubContent(HubUi(), onOpen = {}, timeOf = { "" }) }
+    }
+
+    /** Aero 2000 mid-reply: Telemetry reads LIVE with this turn's first token; the core's mood ring is on-device flow. */
+    @Test fun hubAeroStreaming() = paparazzi.snapshot("hub_aero_streaming") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) {
+            AppFrame(TAB_HUB, {}) {
+                HubContent(hubUi.copy(telemetry = HubTelemetry(firstTokenMs = 380, streaming = true, trimmed = 2)), onOpen = {}, timeOf = { "09:41" })
+            }
+        }
+    }
+
+    /** Narrow phone (360 dp): tiles keep clear of the core and of each other. */
+    @Test fun hubAeroNarrow() = paparazzi.snapshot("hub_aero_narrow") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) {
+            Box(Modifier.width(360.dp)) { AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) } }
+        }
+    }
+
+    /** Aero 2000 on an existing screen: Status, to see Panel and the dock restyled. */
+    @Test fun statusAero() = paparazzi.snapshot("status_aero") {
+        LatticeEdgeTheme(ThemeMode.AERO_2000) {
+            AppFrame(TAB_STATUS, {}) {
+                StatusContent(
+                    running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                    gemmaState = "Ready on GPU", online = true,
+                    decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                    onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+                )
+            }
+        }
+    }
+
+    /** #200 (CHI-91): RefineHud Tone Adjustment chip in neutral vs. active Formal tone. */
+    @Test fun imeRefineHudTone() = both("ime_refine_hud_tone", imeKeyboard(tone = Tone.FORMAL, structuredJson = false))
+
+    /** #200 (CHI-91): RefineHud Tone chip + active JSON structured-output toggle. */
+    @Test fun imeRefineHudToneJson() = both("ime_refine_hud_tone_json", imeKeyboard(tone = Tone.DIRECT, structuredJson = true))
 }

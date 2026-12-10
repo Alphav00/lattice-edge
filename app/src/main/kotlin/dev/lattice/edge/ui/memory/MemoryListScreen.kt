@@ -71,6 +71,12 @@ fun MemoryListContent(
     onDeleted: () -> Unit,
     onBackup: () -> Unit,
     snackbarHost: @Composable () -> Unit = {},
+    /** Opens Memory > Reactions (the emoji lexicon); null hides the link. */
+    onReactions: (() -> Unit)? = null,
+    /** Opens Memory > Scratch pad; null hides the link. */
+    onScratchPad: (() -> Unit)? = null,
+    /** Opens Memory > Wiki; null hides the link. */
+    onWiki: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Scaffold(
@@ -86,6 +92,15 @@ fun MemoryListContent(
                             onClick = { menu = false; onDeleted() },
                         )
                         DropdownMenuItem(text = { Text("Back up and restore") }, onClick = { menu = false; onBackup() })
+                        if (onReactions != null) {
+                            DropdownMenuItem(text = { Text("Reactions") }, onClick = { menu = false; onReactions() })
+                        }
+                        if (onScratchPad != null) {
+                            DropdownMenuItem(text = { Text("Scratch pad") }, onClick = { menu = false; onScratchPad() })
+                        }
+                        if (onWiki != null) {
+                            DropdownMenuItem(text = { Text("Wiki") }, onClick = { menu = false; onWiki() })
+                        }
                     }
                 }
             }
@@ -109,6 +124,15 @@ fun MemoryListContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "header") { MemoryListHeader(totalCount, loaded) }
+            if (onReactions != null) {
+                item(key = "reactions-link") { MemoryLinkRow("Reactions: what each emoji means", onReactions) }
+            }
+            if (onScratchPad != null) {
+                item(key = "scratch-link") { MemoryLinkRow("Scratch pad: notes the assistant and you jotted down", onScratchPad) }
+            }
+            if (onWiki != null) {
+                item(key = "wiki-link") { MemoryLinkRow("Wiki: your pages", onWiki) }
+            }
             if (namespaces.size > 1) {
                 item(key = "chips") {
                     Row(
@@ -245,5 +269,16 @@ private fun MemoryLedgerRow(rec: MemoryRecord, now: Instant, onClick: () -> Unit
                 }
             }
         }
+    }
+}
+
+/** A text link row to another Memory screen, at least 48dp tall. */
+@Composable
+private fun MemoryLinkRow(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }

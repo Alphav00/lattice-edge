@@ -1,23 +1,59 @@
 package dev.lattice.edge.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import dev.lattice.edge.data.ThemeMode
 
 @Composable
 fun LatticeEdgeTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val dark = when (themeMode.canonical()) {
-        ThemeMode.INSTRUMENT_DARK -> true
+    val mode = themeMode.canonical()
+    val aero = mode == ThemeMode.AERO_2000
+    val dark = when (mode) {
+        ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000 -> true
         ThemeMode.INSTRUMENT_LIGHT -> false
         else -> isSystemInDarkTheme()
     }
-    val colors = if (dark) InstrumentDarkColors else InstrumentLightColors
-    val extended = if (dark) InstrumentDarkExtended else InstrumentLightExtended
+    val context = LocalContext.current
+    val colors = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        aero -> AeroColors
+        dark -> InstrumentDarkColors
+        else -> InstrumentLightColors
+    }
+    val extended = when {
+        aero -> AeroExtended
+        dark -> InstrumentDarkExtended
+        else -> InstrumentLightExtended
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+    }
+
     @Suppress("DEPRECATION")
     CompositionLocalProvider(
         LocalInstrumentColors provides extended,
@@ -31,6 +67,12 @@ fun LatticeEdgeTheme(
             content = content,
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Deprecated(

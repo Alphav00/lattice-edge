@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,12 +50,30 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.ui.components.rememberReducedMotion
+import dev.lattice.edge.ui.memory.MemoryProposal
 import dev.lattice.edge.ui.memory.MemoryStoreScreen
+import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.AeroTileShape
+import dev.lattice.edge.ui.theme.LocalAeroDrift
+import dev.lattice.edge.ui.theme.PrismaticGlimmer
 import dev.lattice.edge.ui.theme.SpringBounce
+import dev.lattice.edge.ui.theme.aeroChrome
+import dev.lattice.edge.ui.theme.aeroScene
+import dev.lattice.edge.ui.theme.aeroWindowChrome
+import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.rememberSpin
+import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.ui.theme.bevel
 import dev.lattice.edge.ui.theme.pressFeedback
 
-private val tabs = listOf("Chat", "Prompts", "Settings", "Status")
+/** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. Horus is last. */
+private val tabs = listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
+internal const val TAB_HUB = 0
+internal const val TAB_CHAT = 1
+internal const val TAB_PROMPTS = 2
+internal const val TAB_SETTINGS = 3
+internal const val TAB_STATUS = 4
+internal const val TAB_HORUS = 5
 
 @Composable
 fun AppRoot(
@@ -65,43 +84,75 @@ fun AppRoot(
     editMacroId: String? = null,
     onConsumeEditRequest: () -> Unit = {},
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(TAB_HUB) }
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
-    // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings. No fifth dock tab.
+    // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings or the Hub's Memory node.
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
+    // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from the Hub header.
+    var kitOpen by rememberSaveable { mutableStateOf(false) }
+    // A Propose memory tap in Chat: Memory opens on the prefilled editor, then this is cleared.
+    var proposal by remember { mutableStateOf<MemoryProposal?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LaunchedEffect(editPromptId, editMacroId) {
         if (editPromptId != null || editMacroId != null) {
-            tab = 1
+            tab = TAB_PROMPTS
             memoryOpen = false
         }
     }
 
-    if (memoryOpen) {
+    if (kitOpen) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            MemoryStoreScreen(graph.memoryStore, onClose = { memoryOpen = false })
+            HubShowcaseScreen(onClose = { kitOpen = false })
+        }
+    } else if (memoryOpen) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            MemoryStoreScreen(
+                graph.memoryStore,
+                onClose = { memoryOpen = false },
+                reactions = graph.reactions,
+                scratchPad = graph.scratchPad,
+                wiki = graph.wiki,
+                proposal = proposal,
+                onProposalOpened = { proposal = null },
+            )
         }
     } else {
         AppFrame(tab, { tab = it }) {
             when (tab) {
-                0 -> ChatScreen(
+                TAB_HUB -> HubScreen(graph) { target ->
+                    when (target) {
+                        HubTarget.CHAT -> tab = TAB_CHAT
+                        HubTarget.PROMPTS -> tab = TAB_PROMPTS
+                        HubTarget.MEMORY -> memoryOpen = true
+                        HubTarget.KIT -> kitOpen = true
+                        HubTarget.STATUS -> tab = TAB_STATUS
+                        // Keyboard setup lives in Settings (enable the IME, per-app rules).
+                        HubTarget.SETTINGS, HubTarget.KEYBOARD -> tab = TAB_SETTINGS
+                    }
+                }
+                TAB_CHAT -> ChatScreen(
                     graph = graph,
                     prefillInput = prefillPrompt,
                     onConsumedPrefill = { prefillPrompt = null },
+                    onProposeMemory = { p ->
+                        proposal = p
+                        memoryOpen = true
+                    },
                 )
-                1 -> PromptLibraryScreen(
+                TAB_PROMPTS -> PromptLibraryScreen(
                     graph = graph,
                     onUsePrompt = { prompt ->
                         prefillPrompt = prompt.body
-                        tab = 0
+                        tab = TAB_CHAT
                     },
                     editPromptId = editPromptId,
                     editMacroId = editMacroId,
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
-                2 -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true })
-                else -> StatusScreen(graph, onOpenSettings = { tab = 2 })
+                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true })
+                TAB_HORUS -> CockpitScreen()
+                else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
         }
     }
@@ -140,19 +191,34 @@ fun AppRoot(
                     )
                 }
                 onConsumeIncomingSavePrompt()
-                tab = 1
+                tab = TAB_PROMPTS
             },
         )
     }
 }
 
-/** Screen frame: content above a floating pill dock for the three tabs. */
+/**
+ * Screen frame: content above the dock. In Aero 2000 the frame paints the scene's radial wash and the
+ * prismatic glimmer: one along the screen's top edge (inside the status-bar inset, over nothing) and one on
+ * the dock's top edge, so neither lies over content. Both share one slow drift.
+ */
 @Composable
 fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Box(Modifier.weight(1f)) { content() }
-            Dock(tab, onTab)
+    val aero = isAero()
+    val drift = rememberSpin(enabled = aero, periodMs = 14_000, label = "glimmer")
+    // One shimmer clock for the frame: the glimmers drift and every Aero panel's holographic sheen runs on it.
+    CompositionLocalProvider(LocalAeroDrift provides drift) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Box(Modifier.fillMaxSize().then(if (aero) Modifier.aeroScene() else Modifier)) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Box(Modifier.weight(1f)) { content() }
+                    Box {
+                        Dock(tab, onTab)
+                        PrismaticGlimmer(top = false, drift = drift)
+                    }
+                }
+                PrismaticGlimmer(top = true, drift = drift)
+            }
         }
     }
 }
@@ -161,21 +227,39 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
 private fun Dock(tab: Int, onTab: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val reduced = rememberReducedMotion()
+    val aero = isAero()
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
-            .height(58.dp)
-            .clip(RectangleShape)
-            .background(cs.surfaceContainerLow)
-            .border(1.dp, cs.outlineVariant, RectangleShape)
-            .bevel()
-            .padding(5.dp),
+            .then(
+                if (aero) {
+                    // The mock-up's chrome tabbar: full width, brushed gunmetal, a metal hairline on top.
+                    Modifier
+                        .aeroWindowChrome(AeroPalette.dockTop, AeroPalette.dockBottom)
+                        .border(1.dp, AeroPalette.borderMetal, RectangleShape)
+                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
+                        .height(60.dp)
+                } else {
+                    Modifier
+                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
+                        .height(58.dp)
+                        .clip(RectangleShape)
+                        .background(cs.surfaceContainerLow)
+                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                        .bevel()
+                        .padding(5.dp)
+                },
+            ),
     ) {
         val slot = maxWidth / tabs.size
         // The highlight slides to the chosen tab with the token's spring; it jumps under reduced motion.
         val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = SpringBounce), label = "dock")
-        Box(Modifier.offset(x = x).width(slot).fillMaxHeight().clip(RectangleShape).background(cs.primaryContainer).bevel(glossy = true))
+        Box(
+            Modifier.offset(x = x).width(slot).fillMaxHeight().then(
+                if (aero) Modifier.padding(horizontal = 2.dp).aeroChrome(AeroTileShape, selected = true)
+                else Modifier.clip(RectangleShape).background(cs.primaryContainer).bevel(glossy = true),
+            ),
+        )
         Row(Modifier.fillMaxSize().selectableGroup()) {
             tabs.forEachIndexed { i, label ->
                 val on = i == tab
@@ -191,9 +275,12 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                 ) {
                     Text(
                         label,
-                        style = MaterialTheme.typography.labelLarge,
+                        // Six tabs: labelMedium on one line; a label that does not fit ends in an ellipsis.
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

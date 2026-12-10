@@ -44,8 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
@@ -56,8 +60,19 @@ import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.download.ModelDownloadWorker
+import dev.lattice.edge.ime.CloudRule
+import dev.lattice.edge.ime.SCREEN_RULE_ACTION
+import dev.lattice.edge.ime.ScopeReader
+import dev.lattice.edge.ime.data.CloudRuleEntity
+import dev.lattice.edge.ime.data.ImeDatabase
+import dev.lattice.edge.screen.ScreenCloud
+import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.LlamaCppJniBackend
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.SpeculativeMode
+import dev.lattice.edge.engine.LocalPrompt
+import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.ui.components.short
@@ -76,15 +91,20 @@ import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.memory.MemoryKeptCopy
 import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.tts.ActiveTtsEngine
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
 import dev.lattice.edge.tts.ChatterboxStatus
 import dev.lattice.edge.tts.ChatterboxVoices
+import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -120,11 +140,20 @@ data class SettingsUi(
     val voices: List<TtsVoice> = emptyList(),
     /** Voice providers that can speak now; the others are shown as coming. */
     val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
+    /** The neural voice's state (#125): no model, loading, ready, or why it failed. */
+    val neuralStatus: NeuralStatus = NeuralStatus.Missing,
     /** Last Chatterbox Save & Initialize / Test connection result (#114); null = not run yet. */
     val chatterboxStatus: ChatterboxCheck? = null,
     /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
     val chatterboxVoices: List<String>? = null,
+    /** The Android TTS engine in use and the installed ones (#127); null = not bound yet. */
+    val ttsEngine: ActiveTtsEngine? = null,
+    /** Apps whose screen text may go to Open WebUI (#123: per-app SCREEN rules set from Val's panel). */
+    val screenCloudApps: List<ScreenCloudApp> = emptyList(),
 )
+
+/** One app allowed to send its screen text to Open WebUI: [name] is its label, or the package when that is unknown. */
+data class ScreenCloudApp(val hostPackage: String, val name: String)
 
 /** A Chatterbox Save & Initialize / Test connection check (#114) in progress or done. */
 sealed interface ChatterboxCheck {
@@ -140,6 +169,7 @@ class SettingsActions(
     val onCancelDownload: () -> Unit = {},
     val onImport: () -> Unit = {},
     val onBackend: (Backend) -> Unit = {},
+    val onGemmaSpeculative: (SpeculativeMode) -> Unit = {},
     val onLoadModel: () -> Unit = {},
     val onDeleteModel: () -> Unit = {},
     /** Makes models/<name> the active .litertlm file. */
@@ -152,6 +182,7 @@ class SettingsActions(
     val onFallbackPin: (EngineId?) -> Unit = {},
     val onFallbackWait: (Int) -> Unit = {},
     val onSystemPrompt: (String) -> Unit = {},
+    val onIdentityLine: (String) -> Unit = {},
     val onAgentsMd: (String) -> Unit = {},
     val onSendPhoneToolsToOwui: (Boolean) -> Unit = {},
     val onSelectChoice: (ModelChoice) -> Unit = {},
@@ -163,6 +194,8 @@ class SettingsActions(
     val onTtsAutoSpeak: (Boolean) -> Unit = {},
     val onTtsRate: (Float) -> Unit = {},
     val onTtsVoice: (String) -> Unit = {},
+    /** Android TTS engine package (#127); "" = the system default. */
+    val onTtsEngine: (String) -> Unit = {},
     val onTtsTest: () -> Unit = {},
     /** Saves the Chatterbox server settings and (when typed) its API key, then checks the server. */
     val onSaveChatterbox: (settings: ChatterboxSettings, apiKey: String) -> Unit = { _, _ -> },
@@ -171,6 +204,16 @@ class SettingsActions(
     val onClearChatterboxKey: () -> Unit = {},
     /** Opens the full-screen Memory Store (issue #124 item 4). */
     val onOpenMemory: () -> Unit = {},
+    /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
+    val onMemoryInChat: (Boolean) -> Unit = {},
+    /** "Use the screen in answers" (#123): Val reads the visible text of the app in front when asked. */
+    val onScreenContext: (Boolean) -> Unit = {},
+    /** Turns off one app's screen-to-Open-WebUI rule (#123). */
+    val onRevokeScreenCloud: (String) -> Unit = {},
+    /** "Tell the model about reactions": Off, lexicon only, or lexicon plus the reaction on the last reply. */
+    val onReactionContext: (ReactionContextMode) -> Unit = {},
+    /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
+    val onPrivate: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -199,6 +242,14 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     // The running Save & Initialize / Test connection check; a second tap replaces it.
     val chatterboxJob = remember { arrayOfNulls<Job>(1) }
     var chatterboxVoices by remember { mutableStateOf<List<String>?>(null) }
+    val imeDao = remember { ImeDatabase.get(ctx).dao() }
+    val cloudRules by remember { imeDao.cloudRulesFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val screenCloudApps = remember(cloudRules) {
+        ScreenCloud.allowedApps(cloudRules.map { CloudRule(it.hostPackage, it.action, it.enabled) }).map { p ->
+            val label = runCatching { ctx.packageManager.getApplicationInfo(p, 0).loadLabel(ctx.packageManager).toString() }.getOrNull()
+            ScreenCloudApp(p, label?.takeIf { it.isNotBlank() } ?: p)
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.import(it) }
@@ -220,7 +271,18 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
         nanoStatus = graph.nano.status().name
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
-    LaunchedEffect(Unit) { voices = graph.speech.system.voices() }
+    val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    // The neural voice (#125): its state and the providers it allows, kept up to date off the main thread.
+    val neuralStatus by graph.speech.neuralStatus.collectAsStateWithLifecycle()
+    val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
+    LaunchedEffect(importStatus) { graph.speech.refreshNeural() }
+    // The voice list belongs to the chosen engine (#127): reload it whenever the saved engine changes.
+    LaunchedEffect(Unit) {
+        graph.settings.flow.map { it.ttsEngine }.distinctUntilChanged().collectLatest { engine ->
+            graph.speech.system.setEngine(engine)
+            voices = graph.speech.system.voices()
+        }
+    }
 
     /** Fresh health probe and voice list (#114); the cached result is dropped first. */
     suspend fun checkChatterbox() {
@@ -242,7 +304,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps),
         actions = SettingsActions(
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -268,6 +330,12 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             onCancelDownload = { ModelDownloadWorker.cancel(ctx) },
             onImport = { picker.launch(arrayOf("*/*")) },
             onBackend = { b -> scope.launch { graph.settings.setBackend(b) } },
+            onGemmaSpeculative = { mode ->
+                scope.launch {
+                    graph.settings.setGemmaSpeculative(mode)
+                    graph.gemma.release()
+                }
+            },
             onLoadModel = { scope.launch { graph.gemma.warmUp() } },
             onDeleteModel = {
                 scope.launch {
@@ -303,6 +371,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             onTtsAutoSpeak = { v -> scope.launch { graph.settings.setTtsAutoSpeak(v) } },
             onTtsRate = { v -> scope.launch { graph.settings.setTtsRate(v) } },
             onTtsVoice = { v -> scope.launch { graph.settings.setTtsVoice(v) } },
+            onTtsEngine = { v -> scope.launch { graph.settings.setTtsEngine(v, ttsEngine?.defaultName.orEmpty()) } },
             // Save first is not needed: the controller follows the settings flow as soon as it changes.
             onTtsTest = { graph.speech.test() },
             onSaveChatterbox = { cb, key ->
@@ -323,7 +392,15 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                 }
             },
             onOpenMemory = onOpenMemory,
+            onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
+            onScreenContext = { v -> scope.launch { graph.settings.setScreenContextEnabled(v) } },
+            onRevokeScreenCloud = { p ->
+                scope.launch { imeDao.upsertRule(CloudRuleEntity(ScreenCloud.ruleId(p), p, SCREEN_RULE_ACTION, false, System.currentTimeMillis())) }
+            },
+            onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
+            onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
+            onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
             onSelectChoice = { c -> scope.launch { graph.settings.setChoice(c) } },
@@ -346,13 +423,83 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     )
 }
 
-/** Stateless settings screen. Models come first: they are what a new install needs. */
+/** Rows of the "Limits" panel: fixed caps from the code, plus the saved fallback wait. GGUF only when it is on. */
+internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pair<String, String>> = buildList {
+    add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
+    add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out")
+    if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
+    add("Fallback wait" to "$fallbackWaitSeconds s")
+}
+
+/** Numbered section label: a mono index, then the [GroupLabel] style title. */
+@Composable
+private fun SectionLabel(index: Int, title: String) {
+    Row(
+        Modifier.semantics(mergeDescendants = true) { heading() }.padding(start = 22.dp, top = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("$index", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Apps allowed to send screen text to Open WebUI, each with a Remove pill. Nothing shows when there are none. */
+@Composable
+private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Unit) {
+    if (apps.isEmpty()) return
+    val cs = MaterialTheme.colorScheme
+    Spacer(Modifier.height(10.dp))
+    Text("Screen may go to Open WebUI for", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+    apps.forEach { app ->
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(app.name, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            PillButton("Remove", { onRevoke(app.hostPackage) }, modifier = Modifier.semantics { contentDescription = "Stop sending ${app.name}'s screen to Open WebUI" })
+        }
+    }
+}
+
+/** Stateless settings screen: consent first, then models and voice, then the limits that apply. */
 @Composable
 fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollState = rememberScrollState()) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
-        ScreenHeader("Settings", "Models, connection and how the app behaves")
+        ScreenHeader("Settings", "Consent, models and limits")
 
-        GroupLabel("On-device models")
+        SectionLabel(1, "Consent & data")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Panel {
+                // Same setting as the Chat screen's Private pill.
+                ToggleRow(
+                    "Private mode", "Chat, keyboard and read-aloud stay on this phone.",
+                    ui.settings.privateMode, actions.onPrivate,
+                )
+            }
+            MemoryEntryCard(
+                actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
+                ui.settings.reactionContext, actions.onReactionContext,
+            )
+            Panel {
+                ToggleRow(
+                    "Use the screen in answers",
+                    "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
+                    ui.settings.screenContextEnabled, actions.onScreenContext,
+                )
+                ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
+            }
+            Panel {
+                ToggleRow(
+                    "On-device tools", "Timers, links and notes. Each action asks first.",
+                    ui.settings.toolsEnabled, actions.onTools,
+                )
+                Spacer(Modifier.height(10.dp))
+                ToggleRow(
+                    "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
+                    ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
+                )
+            }
+        }
+
+        SectionLabel(2, "Models & voice")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (ui.gguf != null) {
                 ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
@@ -382,32 +529,25 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
         GroupLabel("Voice")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // #125 D3: Chatterbox is no longer a speech voice, so its server card is not shown.
             VoiceCard(ui, actions)
-            if (TtsProvider.CHATTERBOX in ui.ttsProviders) ChatterboxCard(ui, actions)
         }
 
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
 
-        GroupLabel("Prompt & Agents Alignment")
-        Column(Modifier.padding(horizontal = 16.dp)) { PromptAlignmentCard(ui, actions) }
-
-        GroupLabel("Memory")
-        Column(Modifier.padding(horizontal = 16.dp)) { MemoryEntryCard(actions.onOpenMemory) }
-
-        GroupLabel("Behavior")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionLabel(3, "Limits")
+        Column(Modifier.padding(horizontal = 16.dp)) {
             Panel {
-                ToggleRow(
-                    "On-device tools", "Timers, links and notes. Each action asks first.",
-                    ui.settings.toolsEnabled, actions.onTools,
-                )
-                Spacer(Modifier.height(10.dp))
-                ToggleRow(
-                    "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
-                    ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
-                )
+                settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
+                    Readout(label, value)
+                }
             }
+        }
+
+        GroupLabel("Appearance & device")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PromptAlignmentCard(ui, actions)
             Panel {
                 Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(10.dp))
@@ -415,11 +555,12 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
                     when (it.canonical()) {
                         ThemeMode.INSTRUMENT_DARK -> "Dark"
                         ThemeMode.INSTRUMENT_LIGHT -> "Light"
+                        ThemeMode.AERO_2000 -> "Aero"
                         else -> "System"
                     }
                 }
                 PillSegments(
-                    listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT),
+                    listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT, ThemeMode.AERO_2000),
                     ui.settings.themeMode.canonical(),
                     themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
                 )
@@ -443,7 +584,13 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
 /** The "Memory" row: opens the Memory Store full screen, with no fifth dock tab. */
 @Composable
-private fun MemoryEntryCard(onOpen: () -> Unit) {
+private fun MemoryEntryCard(
+    onOpen: () -> Unit,
+    inChat: Boolean,
+    onInChat: (Boolean) -> Unit,
+    reactionContext: ReactionContextMode = ReactionContextMode.DEFAULT,
+    onReactionContext: (ReactionContextMode) -> Unit = {},
+) {
     val cs = MaterialTheme.colorScheme
     Panel {
         Row(
@@ -455,21 +602,66 @@ private fun MemoryEntryCard(onOpen: () -> Unit) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text("Memory", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                Text(MemoryKeptCopy, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Text("$MemoryKeptCopy Back up, restore and purge in Memory.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
             Spacer(Modifier.width(12.dp))
             Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
+        Spacer(Modifier.height(10.dp))
+        ToggleRow(
+            "Use memories in chat",
+            "Memories in user and user.* go with each chat turn; no-ai keeps one out. Ones tagged local-only are not sent to Open WebUI, and while this is on, exact quotes of them in earlier replies are masked before Open WebUI sees the chat. A reworded mention is not caught.",
+            inChat, onInChat,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("Tell the model about reactions", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Text(
+            if (inChat) {
+                "What your emoji mean (Memory > Reactions), and the emoji you put on its last reply. Local-only meanings are not sent to Open WebUI."
+            } else {
+                "Needs \"Use memories in chat\". What your emoji mean, and the emoji you put on the last reply."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        PillSegments(
+            options = ReactionContextMode.entries,
+            selected = reactionContext,
+            label = { it.label },
+            onSelect = onReactionContext,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
 @Composable
 private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
     var sysPrompt by remember(ui.settings.systemPrompt) { mutableStateOf(ui.settings.systemPrompt) }
+    var identity by remember(ui.settings.identityLine) { mutableStateOf(ui.settings.identityLine) }
     var agents by remember(ui.settings.agentsMd) { mutableStateOf(ui.settings.agentsMd) }
     Panel {
         Text("System Prompt & AGENTS.md", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            identity, { identity = it }, Modifier.fillMaxWidth(),
+            label = { Text("Identity line") },
+            minLines = 1, maxLines = 3,
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Used by on-device models unless the System prompt, AGENTS.md, a macro or the keyboard sends its own instructions. Never sent to Open WebUI. Leave blank for none; Reset saves the default.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                identity = LocalPrompt.DEFAULT_IDENTITY
+                actions.onIdentityLine(LocalPrompt.DEFAULT_IDENTITY)
+            }) { Text("Reset") }
+        }
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             sysPrompt, { sysPrompt = it }, Modifier.fillMaxWidth(),
             label = { Text("System prompt") },
@@ -488,6 +680,7 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
         Spacer(Modifier.height(12.dp))
         PillButton("Save prompt alignment", {
             actions.onSystemPrompt(sysPrompt)
+            actions.onIdentityLine(identity)
             actions.onAgentsMd(agents)
         }, filled = true)
     }
@@ -594,6 +787,13 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         Text("Runs on", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
         PillSegments(Backend.entries, ui.settings.backend, { it.name }, actions.onBackend, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        ToggleRow(
+            "Faster replies (speculative decoding)",
+            "Uses multi-token prediction (MTP) on GPU when the .litertlm file has MTP heads. Reloads the engine on change; ignored on NPU and CPU, and falls back cleanly if unsupported.",
+            ui.settings.gemmaSpeculative == SpeculativeMode.ON,
+            { on -> actions.onGemmaSpeculative(if (on) SpeculativeMode.ON else SpeculativeMode.OFF) },
+        )
     }
 }
 
@@ -794,9 +994,9 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
 }
 
 /**
- * Read-aloud settings (#112). The provider applies everywhere, the overlay included; Chatterbox
- * (#114) falls back to the on-device voice in private mode, offline, on an error or after ~8 s
- * without audio. Its server settings follow in their own card.
+ * Read-aloud settings (#112). The provider applies everywhere, the overlay included. The neural
+ * voice (#125) falls back to the system voice while it is not available or when it fails; Chatterbox
+ * is not offered (#125 D3).
  */
 @Composable
 private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
@@ -806,31 +1006,49 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         Text("Provider", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(8.dp))
         PillSegments(
-            TtsProvider.entries, s.ttsProvider,
+            TtsProvider.choices, s.ttsProvider,
             { if (it in ui.ttsProviders) it.label else "${it.label} (unavailable)" },
             { if (it in ui.ttsProviders) actions.onTtsProvider(it) },
             Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "The on-device voice keeps text on the phone. Remote voices are never used in private mode or offline, " +
-                "and the on-device voice takes over when one fails or stays silent for 8 s.",
+            "Both voices run on the phone, so text never leaves it. The system voice speaks while the neural " +
+                "voice is unavailable, and takes over when it fails.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
+        when (val n = ui.neuralStatus) {
+            NeuralStatus.Missing -> {
+                // #125: the neural voice needs a model file; the LiteRT-LM card's Import file puts it in models/tts/.
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "To use the neural voice, import kokoro_int8_gpu_fp16.litertlm (or the lighter phonon_int8.litertlm) " +
+                        "with Import file on the LiteRT-LM model card. It does not replace the chat model.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+            is NeuralStatus.Failed -> {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Neural voice failed (${n.reason}). The system voice speaks until the model file is imported again.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.error,
+                )
+            }
+            is NeuralStatus.NotLoaded, is NeuralStatus.Loading, is NeuralStatus.Ready -> {
+                Spacer(Modifier.height(4.dp))
+                Text("Neural voice: ${n.label}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        }
         Spacer(Modifier.height(12.dp))
         ToggleRow(
             "Read replies aloud", "Speak each finished reply in Chat and the overlay. Off by default.",
             s.ttsAutoSpeak, actions.onTtsAutoSpeak,
         )
         SpeechRateRow(s.ttsRate, actions.onTtsRate)
-        if (s.ttsProvider == TtsProvider.CHATTERBOX) {
-            Text(
-                "Chatterbox ignores the speech rate; it applies when the on-device voice speaks.",
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            )
-        }
         Spacer(Modifier.height(8.dp))
         Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Spacer(Modifier.height(6.dp))
+        TtsEngineRow(ui.ttsEngine, s.ttsEngine, actions.onTtsEngine)
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             var open by remember { mutableStateOf(false) }
@@ -859,10 +1077,43 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
 }
 
 /**
+ * Android TTS engine picker (#127): the system default, then each installed engine. Changing it
+ * goes back to that engine's default voice and reloads the voice list.
+ */
+@Composable
+private fun TtsEngineRow(active: ActiveTtsEngine?, saved: String, onEngine: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    val defaultText = active?.defaultLabel?.takeIf { it.isNotBlank() }?.let { "System default ($it)" } ?: "System default"
+    val current = when {
+        saved.isBlank() || active?.fellBack == true -> defaultText
+        else -> active?.engines?.firstOrNull { it.name == saved }?.label ?: saved
+    }
+    Box(Modifier.fillMaxWidth()) {
+        PillButton("Engine: $current", { open = true }, Modifier.fillMaxWidth())
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text(defaultText) }, { open = false; onEngine("") })
+            active?.engines.orEmpty().forEach { e ->
+                DropdownMenuItem({ Text(e.label) }, { open = false; onEngine(e.name) })
+            }
+        }
+    }
+    if (active?.fellBack == true) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "The saved engine is not installed; using the system default.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+    }
+}
+
+/**
  * Chatterbox server (#114): URL, speech and health paths (D1), voice by name with the server's list
  * when it loads and free text otherwise (D3), and the write-only API key. The Cloudflare service
  * token is the one shared with Open WebUI (D2), so it is only shown here as Saved / Missing.
+ * Not shown since #125 D3 retired Chatterbox as a speech voice; the client and its settings remain.
  */
+@Suppress("unused")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {

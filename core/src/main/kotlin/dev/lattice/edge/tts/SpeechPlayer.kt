@@ -41,8 +41,8 @@ interface PlaybackHooks {
  * The pure playback core behind the app's SpeechController: one utterance at a time, chunked text,
  * provider routing with fallback to [TtsProvider.SYSTEM], and a [state] the UI follows.
  *
- * A new [speak] replaces whatever was playing; [stop] silences it at once. A remote provider that
- * fails mid-reply hands the rest of the reply to the system voice.
+ * A new [speak] replaces whatever was playing; [stop] silences it at once. Any other provider that
+ * fails mid-reply (the neural voice, #125) hands the rest of the reply to the system voice.
  */
 class SpeechPlayer(
     private val scope: CoroutineScope,
@@ -57,8 +57,12 @@ class SpeechPlayer(
     private var job: Job? = null
     @Volatile private var active: SpeechSynthesizer? = null
 
-    /** Providers that have a synthesizer. */
-    val available: Set<TtsProvider> get() = synthesizers.keys
+    /**
+     * Providers that have a synthesizer that can speak now ([SpeechSynthesizer.available]; the
+     * system voice always counts).
+     */
+    val available: Set<TtsProvider>
+        get() = synthesizers.filter { (p, s) -> p == TtsProvider.SYSTEM || runCatching { s.available() }.getOrDefault(false) }.keys
 
     /** Starts reading [req], replacing any current playback. Returns the playback job. */
     fun speak(req: SpeechRequest): Job = synchronized(lock) {
@@ -114,9 +118,10 @@ class SpeechPlayer(
         var synth: SpeechSynthesizer = synthesizers[provider]
             ?: run { set(gen, PlaybackState.Error(req.id, "No speech engine")); return }
         val opts = req.options.clamped()
-        // A remote voice that fails hands the rest of the reply to the system voice. When the failure
-        // says how much of the chunk was not played yet, only that part is given to the system voice
-        // (step gets it as its second argument; null means the whole step again).
+        // A non-system voice that fails hands the rest of the reply to the system voice: the failed chunk
+        // and every later chunk are spoken with it, even when the failure was only that chunk's text.
+        // When the failure says how much of the chunk was not played yet, the system voice starts the
+        // chunk there (step gets it as its second argument; null means the whole step again).
         suspend fun attempt(step: suspend (SpeechSynthesizer, String?) -> Unit) {
             try {
                 step(synth, null)
@@ -128,7 +133,11 @@ class SpeechPlayer(
                 synth = system
                 active = system
                 system.prepare()
-                val rest = (e as? ChatterboxSpeechException)?.remaining
+                val rest = when (e) {
+                    is ChatterboxSpeechException -> e.remaining
+                    is NeuralSpeechException -> e.remaining
+                    else -> null
+                }
                 if (rest == null || rest.isNotBlank()) step(system, rest)
             }
         }

@@ -6,6 +6,13 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ToolSpec
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * Per-turn facts for [ChatEngine.stream]. [conversationId] names the chat the turn belongs to (null:
+ * a one-off turn such as the keyboard's, which must never reuse a conversation). [trimmed]: the Router
+ * left part of the history out to fit [ChatEngine.contextTokens] (#143).
+ */
+data class TurnContext(val conversationId: String? = null, val trimmed: Boolean = false, val maxTokens: Int? = null)
+
 interface ChatEngine {
     val id: EngineId
 
@@ -18,4 +25,13 @@ interface ChatEngine {
      * [tools] is empty when the router decided tools are not wanted for this engine.
      */
     fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent>
+
+    /** Input + output tokens the engine's context window holds; null = the Router fits nothing (#143). */
+    val contextTokens: Int? get() = null
+
+    /** The reply length the engine asks for (Generation > Max tokens), or null for the default reserve. */
+    val replyTokens: Int? get() = null
+
+    /** [stream] with the turn's context; engines that keep no state between turns ignore it. */
+    fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = stream(history, tools)
 }

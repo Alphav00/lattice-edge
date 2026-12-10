@@ -20,6 +20,9 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.RouteRequest
+import dev.lattice.edge.screen.LocalOnlyRows
+import dev.lattice.edge.screen.ScreenContextBlocks
+import dev.lattice.edge.screen.ScreenTurn
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
 import dev.lattice.edge.router.ReplyTracker
@@ -94,6 +97,8 @@ class ChatRepository(
     private val debugLog: DebugLog? = null,
     /** True while Gemma runs on its internal CPU fallback (#68); read without blocking. */
     private val gemmaOnCpuFallback: () -> Boolean = { false },
+    /** Memory Store context for each turn, when Settings > "Use memories in chat" is on; null = never. */
+    private val memory: ChatMemory? = null,
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -152,12 +157,22 @@ class ChatRepository(
      * Sends [text] and returns the reply as saved (an error row when it did not finish).
      * [systemExtra] (#115: an overlay quick-macro instruction) is appended to the system header for this
      * turn only; it is not stored. Null leaves the request exactly as before.
+     * [screen] (#123) is the visible text of the app Val was opened over, already redacted and checked against
+     * the per-app SCREEN rule by the caller. It is turn-only like [systemExtra]: never stored, never in a stored row.
+     * A turn with [screen] runs without tools, and on-device only unless the rule allowed the cloud ([ScreenTurn.attach]).
      */
-    suspend fun send(text: String, systemExtra: String? = null): StoredReply = oneAtATime.withLock {
+    suspend fun send(text: String, systemExtra: String? = null, screen: ScreenContextBlocks? = null): StoredReply = oneAtATime.withLock {
         val session = ensureSession()
         val s = settings.snapshot()
         val sessionRow = sessions.get(session)
-        dao.insert(MessageEntity(role = Role.USER.name, content = text, sessionId = session))
+        // Private mode as this turn runs it: written on both rows so dreaming (phase 3) can leave them out.
+        val turnPrivate = s.privateMode
+        // A screen turn's rows stay on the phone (#123): marked now, and the Router keeps marked rows out of Open WebUI history.
+        val userId = dao.insert(MessageEntity(
+            role = Role.USER.name, content = text, sessionId = session,
+            routeReason = if (screen != null) LocalOnlyRows.MARKER else null,
+            isPrivate = turnPrivate,
+        ))
         // A new chat is named after its first message.
         if (sessionRow != null && sessionRow.title == "New chat") sessions.update(sessionRow.copy(title = text.trim().take(40)))
         sessions.touch(session)
@@ -166,29 +181,46 @@ class ChatRepository(
             s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
             systemExtra?.trim()?.takeIf { it.isNotEmpty() },
         ).joinToString("\n\n")
-        val dbHistory = dao.recentForHistory(session, HISTORY_LIMIT).map {
-            ChatMsg(Role.valueOf(it.role), it.content, it.engine?.let { e -> runCatching { EngineId.valueOf(e) }.getOrNull() })
+        val rows = dao.recentForHistory(session, HISTORY_LIMIT)
+        val historyHadMarked = rows.any { LocalOnlyRows.isMarked(it.routeReason) }
+        val dbHistory = rows.map {
+            ChatMsg(
+                Role.valueOf(it.role), it.content, it.engine?.let { e -> runCatching { EngineId.valueOf(e) }.getOrNull() },
+                localOnly = LocalOnlyRows.isMarked(it.routeReason),
+            )
         }
         val history = if (systemHeader.isNotEmpty()) listOf(ChatMsg(Role.SYSTEM, systemHeader)) + dbHistory else dbHistory
         var reply = StreamingReply()
         val thinkingOff = s.genDefaults.overriddenBy(s.chatGenOptions[session]).thinking == false
-        val tracker = ReplyTracker()
-        val turnRecorder = debugLog?.let { TurnRecorder(it) }
+        val tracker = ReplyTracker(hideErrorText = screen != null)
+        val turnRecorder = debugLog?.let { TurnRecorder(it, maxErrorChars = if (screen != null) 0 else DebugLog.MAX_DETAIL) }
         var thrown: String? = null
         var cancelled = false
         lateinit var stored: StoredReply
         _streaming.value = reply
+        var request: RouteRequest? = null
+        // Messages the answering engine's window left out (#143), shown as "trimmed: N" in the route reason.
+        var trimmed: Int? = null
         try {
-            router.run(RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()))).collect { ev ->
+            val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
+                conversationId = "chat:$session")
+            val withMemory = memory?.attach(base, s.memoryInChat) ?: base
+            val req = if (screen == null) withMemory else {
+                debugLog?.add("screen", detail = screen.logWords())
+                ScreenTurn.attach(withMemory, screen)
+            }
+            request = req
+            router.run(req).collect { ev ->
                 tracker.on(ev)
                 turnRecorder?.on(ev)
                 reply = when (ev) {
                     is RouterEvent.Started -> reply.copy(engine = ev.engine, reason = ev.decision.reason)
-                    is RouterEvent.FellBack -> reply.copy(
+                    is RouterEvent.ContextTrimmed -> { trimmed = ev.turns; reply }
+                    is RouterEvent.FellBack -> { trimmed = null; reply.copy(
                         text = tracker.text, reasoning = "", toolCalls = emptyList(),
                         engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
-                        switchReason = listOfNotNull(reply.switchReason, ev.reason).joinToString(", then "),
-                    )
+                        switchReason = listOfNotNull(reply.switchReason, ev.reason.takeIf { screen == null }).joinToString(", then ").ifEmpty { null },
+                    ) }
                     is RouterEvent.Event -> when (val e = ev.event) {
                         is ChatEvent.Token -> reply.copy(text = tracker.text)
                         // Thinking off (#51): no reasoning block is shown or stored.
@@ -218,10 +250,15 @@ class ChatRepository(
             throw e
         } catch (e: Exception) {
             thrown = e.message ?: e.javaClass.simpleName
-            debugLog?.add("error", detail = "chat turn failed: $thrown")
+            debugLog?.add("error", detail = if (screen != null) "chat turn failed" else "chat turn failed: $thrown")
         } finally {
             withContext(NonCancellable) {
                 stored = tracker.finish(thrown, cancelled)
+                // Records and lexicon entries the engine that answered was given (its own block: Open WebUI never
+                // gets local-only ones). Not on an error row: there the engine is only the last one tried.
+                val memoryUsed = reply.engine?.let { request?.memory?.forEngine(it) }?.let { it.used + it.lexiconUsed }?.takeIf { it > 0 && !stored.isError }
+                val taint = LocalOnlyRows.taints(screen != null, historyHadMarked, reply.engine == EngineId.OWUI)
+                if (taint && screen == null) dao.setRouteReason(userId, LocalOnlyRows.MARKER)
                 dao.insert(
                     MessageEntity(
                         role = Role.ASSISTANT.name,
@@ -230,11 +267,14 @@ class ChatRepository(
                         fallbackFrom = reply.fallbackFrom?.name,
                         routeReason = listOfNotNull(
                             reply.reason, reply.switchReason?.let { SWITCH_PREFIX + it }, reply.toolNote?.let { "tools: $it" },
+                            memoryUsed?.let { MEMORY_PREFIX + it }, trimmed?.let { "trimmed: $it" },
+                            LocalOnlyRows.MARKER.takeIf { taint },
                         ).joinToString("; "),
                         isError = stored.isError,
                         sessionId = session,
                         reasoning = reply.reasoning.takeIf { it.isNotBlank() },
                         toolCallsJson = reply.toolCalls.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
+                        isPrivate = turnPrivate,
                     ),
                 )
                 _finished.tryEmit(stored.isError)
