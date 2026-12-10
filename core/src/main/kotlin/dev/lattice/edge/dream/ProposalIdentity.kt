@@ -45,7 +45,7 @@ object DreamOutcome {
  * proposed twice (in another wording of whitespace or case) is recognised.
  */
 object ProposalIdentity {
-    private val WHITESPACE = Regex("\\s+")
+    private val WHITESPACE = Regex("[\\s\\p{Z}]+")
 
     /** [payload] in NFC, trimmed, lower case, every run of whitespace one space. */
     fun normalisePayload(payload: String): String =
@@ -75,7 +75,7 @@ data class PastProposal(
 data class NewProposal(val kind: String, val targetKey: String, val identityHash: String)
 
 enum class BlockReason {
-    /** The same proposal is already waiting for review. */
+    /** The same proposal, or another one for the same kind and target, is already waiting for review. */
     DUPLICATE_PENDING,
 
     /** The identical proposal was rejected less than 30 days ago. */
@@ -98,7 +98,11 @@ object RejectionRule {
      * message or note) for the candidate's target; null means none is known, which keeps the block.
      */
     fun check(candidate: NewProposal, past: List<PastProposal>, latestEvidenceAt: Long?, now: Long): BlockReason? {
-        if (past.any { it.status == ProposalStatus.PENDING && it.identityHash == candidate.identityHash }) {
+        if (past.any {
+                it.status == ProposalStatus.PENDING &&
+                    (it.identityHash == candidate.identityHash || (it.kind == candidate.kind && it.targetKey.trim() == candidate.targetKey.trim()))
+            }
+        ) {
             return BlockReason.DUPLICATE_PENDING
         }
         val rejected = past.filter { it.status == ProposalStatus.REJECTED }

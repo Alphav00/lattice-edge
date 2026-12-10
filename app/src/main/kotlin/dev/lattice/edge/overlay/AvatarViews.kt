@@ -476,6 +476,12 @@ data class PanelState(
     val screenCloud: ScreenCloudRow? = null,
     /** The one-time warning is showing before the switch turns on. */
     val screenCloudConfirm: Boolean = false,
+    /** Quick-macro chip the shown answer was asked with; the Pin pill pins it (#116). */
+    val answerMacro: Macro? = null,
+    /** Pinned chip (#116): stays selected after each answer until unpinned. Memory only. */
+    val pinnedMacro: Macro? = null,
+    /** A question is kept in memory for Retry (#116); false hides the Retry pill. */
+    val canRetry: Boolean = false,
 )
 
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
@@ -502,6 +508,10 @@ fun AvatarPanel(
     onStructuredJson: (Boolean) -> Unit = {},
     /** Speak/Stop pill (#112): read the answer aloud, or stop reading it. */
     onSpeak: () -> Unit = {},
+    /** Retry pill (#116): re-send the last question with the same macro. */
+    onRetry: () -> Unit = {},
+    /** Pin pill (#116): pin or unpin the answer's quick-macro chip. */
+    onPin: () -> Unit = {},
     /** Screen-to-Open-WebUI pill (#123): true asks to turn it on (the warning shows first), false turns it off. */
     onScreenCloud: (Boolean) -> Unit = {},
     /** The warning's Allow pill. */
@@ -616,6 +626,22 @@ fun AvatarPanel(
                         )
                     }
                     PillButton("Copy", onCopy)
+                    if (state.canRetry) {
+                        PillButton("Retry", onRetry, modifier = Modifier.semantics { contentDescription = "Ask the same question again" })
+                    }
+                    // No Pin on an error row: there is no answer to judge.
+                    state.answerMacro?.takeIf { !state.answerIsError }?.let { m ->
+                        val pinned = state.pinnedMacro == m
+                        val label = OverlayMacros.label(m)
+                        PillButton(
+                            if (pinned) "Unpin" else "Pin $label", onPin,
+                            filled = pinned,
+                            modifier = Modifier.semantics {
+                                contentDescription = if (pinned) "Unpin $label macro" else "Pin $label macro"
+                                selected = pinned
+                            },
+                        )
+                    }
                 }
                 PillButton("Open app", onOpenApp)
             }
