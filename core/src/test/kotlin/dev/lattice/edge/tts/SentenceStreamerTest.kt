@@ -42,8 +42,9 @@ class SentenceStreamerTest {
         val s = SentenceStreamer(minChars = 1)
         val head = "Run this first.\n\n```\nprint(\"Hi. There. You.\")\n"
         assertEquals(listOf("Run this first."), emitted(s.update(head)))
-        assertEquals(Update.None, s.update(head + "x = 1\n"))
-        val done = head + "```\n\nThat is all. Bye now."
+        val mid = head + "x = 1\n"
+        assertEquals(Update.None, s.update(mid))
+        val done = mid + "```\n\nThat is all. Bye now."
         val rest = emitted(s.update(done)) + s.finish(done)
         assertEquals(listOf("That is all.", "Bye now."), rest)
     }
