@@ -57,6 +57,12 @@ interface SpeechSynthesizer {
 
     /** Stops any audio now. */
     fun stop()
+
+    /**
+     * False while this engine cannot speak at all (no model file, a failed load, #125 D3), so routing
+     * picks the system voice instead. Must be cheap and safe from any thread.
+     */
+    fun available(): Boolean = true
 }
 
 /** What the shared speech player is doing. [id] names what is being read (a chat message, the overlay answer). */

@@ -1,0 +1,313 @@
+package dev.lattice.edge.tts
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.file.Files
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class NeuralSpeechTest {
+    private val dir: File = Files.createTempDirectory("neural-tts").toFile()
+
+    @After fun cleanUp() { dir.deleteRecursively() }
+
+    /** A sparse model file of [bytes] (default: just big enough). */
+    private fun model(m: NeuralTtsModel, bytes: Long = NeuralTtsModels.MIN_BYTES): File =
+        File(dir, m.fileName).also { f -> RandomAccessFile(f, "rw").use { it.setLength(bytes) } }
+
+    private class FakeEngine(val load: NeuralLoad, val rate: Float, val chunks: () -> Flow<NeuralChunk>) : NeuralEngine {
+        var cancels = 0
+        var closed = false
+        val texts = mutableListOf<String>()
+        override fun synthesize(text: String): Flow<NeuralChunk> { texts += text; return chunks() }
+        override fun cancel() { cancels++ }
+        override fun close() { closed = true }
+    }
+
+    private class FakeSink : PcmSink {
+        val played = mutableListOf<PcmAudio>()
+        val lasts = mutableListOf<Boolean>()
+        var begins = 0
+        var finishes = 0
+        var stops = 0
+        override fun begin() { begins++ }
+        override suspend fun play(audio: PcmAudio, last: Boolean) { played += audio; lasts += last }
+        override suspend fun finish() { finishes++ }
+        override fun stop() { stops++ }
+    }
+
+    /** Opens engines with [fail] deciding which load steps throw; records every attempt. */
+    private class Opener(
+        val fail: (NeuralLoad) -> Throwable? = { null },
+        val chunks: () -> Flow<NeuralChunk> = { flow { emit(NeuralChunk(floatArrayOf(0f, 1f), 24_000)) } },
+    ) {
+        val attempts = mutableListOf<NeuralLoad>()
+        val engines = mutableListOf<FakeEngine>()
+        fun open(load: NeuralLoad, rate: Float): NeuralEngine {
+            attempts += load
+            fail(load)?.let { throw it }
+            return FakeEngine(load, rate, chunks).also { engines += it }
+        }
+    }
+
+    private fun TestScope.synth(opener: Opener, sink: PcmSink = FakeSink(), rate: Float = 1f) = NeuralSynthesizer(
+        sink = sink, ttsDir = { dir }, open = opener::open, rate = { rate }, io = StandardTestDispatcher(testScheduler),
+    )
+
+    // Pcm16
+
+    @Test fun pcm16_scales_clamps_and_is_little_endian() {
+        val out = Pcm16.fromFloat(floatArrayOf(0f, 1f, -1f, 2f, -3f, Float.NaN, 0.5f))
+        val shorts = (out.indices step 2).map { ((out[it + 1].toInt() shl 8) or (out[it].toInt() and 0xFF)).toShort() }
+        assertEquals(listOf<Short>(0, 32767, -32767, 32767, -32767, 0, 16384), shorts)
+        assertArrayEquals(byteArrayOf(0xFF.toByte(), 0x7F), Pcm16.fromFloat(floatArrayOf(1f)))
+        assertEquals(0, Pcm16.fromFloat(FloatArray(0)).size)
+    }
+
+    // Model files (D2)
+
+    @Test fun bundle_names_match_exactly_ignoring_case_and_path() {
+        assertEquals(NeuralTtsModel.KOKORO_GPU, NeuralTtsModels.bundleFor("kokoro_int8_gpu_fp16.litertlm"))
+        assertEquals(NeuralTtsModel.PHONON, NeuralTtsModels.bundleFor("/sdcard/Download/PHONON_INT8.litertlm"))
+        assertNull(NeuralTtsModels.bundleFor("gemma-3n-E2B-it-int4.litertlm"))
+        assertNull(NeuralTtsModels.bundleFor("kokoro_int8_gpu_fp16 (1).litertlm"))
+        assertNull(NeuralTtsModels.bundleFor(null))
+    }
+
+    @Test fun kokoro_is_tried_on_gpu_then_cpu_before_phonon() {
+        val k = model(NeuralTtsModel.KOKORO_GPU)
+        val p = model(NeuralTtsModel.PHONON)
+        val present = NeuralTtsModels.present(dir)
+        assertEquals(listOf(NeuralTtsModel.KOKORO_GPU to k, NeuralTtsModel.PHONON to p), present)
+        assertEquals(
+            listOf(
+                NeuralLoad(NeuralTtsModel.KOKORO_GPU, k, NeuralDelegate.GPU),
+                NeuralLoad(NeuralTtsModel.KOKORO_GPU, k, NeuralDelegate.CPU),
+                NeuralLoad(NeuralTtsModel.PHONON, p, NeuralDelegate.CPU),
+            ),
+            NeuralTtsModels.plan(present),
+        )
+    }
+
+    @Test fun truncated_files_and_other_names_are_not_models() {
+        model(NeuralTtsModel.KOKORO_GPU, bytes = 10)
+        File(dir, "gemma.litertlm").writeText("x")
+        assertTrue(NeuralTtsModels.present(dir).isEmpty())
+        assertTrue(NeuralTtsModels.present(File(dir, "missing")).isEmpty())
+    }
+
+    @Test fun import_check_rejects_small_files_and_error_pages() {
+        assertTrue(NeuralTtsModels.invalidReason(10, 'L'.code)!!.contains("truncated"))
+        assertTrue(NeuralTtsModels.invalidReason(5_000_000, '<'.code)!!.contains("HTML"))
+        assertTrue(NeuralTtsModels.invalidReason(5_000_000, '{'.code)!!.contains("HTML"))
+        assertNull(NeuralTtsModels.invalidReason(5_000_000, 'L'.code))
+        assertEquals("Model file not found", NeuralTtsModels.validate(File(dir, "none")))
+    }
+
+    // Availability and fallback (D3)
+
+    @Test fun no_model_is_unavailable_and_prepare_fails() = runTest {
+        val s = synth(Opener())
+        assertFalse(s.available())
+        try {
+            s.prepare()
+            fail("expected a failure")
+        } catch (e: NeuralSpeechException) {
+            assertEquals(NeuralStatus.Missing, s.status.value)
+        }
+    }
+
+    @Test fun gpu_create_failure_falls_back_to_cpu() = runTest {
+        model(NeuralTtsModel.KOKORO_GPU)
+        val opener = Opener(fail = { if (it.delegate == NeuralDelegate.GPU) IllegalStateException("no GPU") else null })
+        val s = synth(opener)
+        assertTrue(s.available())
+        s.prepare()
+        assertEquals(listOf(NeuralDelegate.GPU, NeuralDelegate.CPU), opener.attempts.map { it.delegate })
+        assertEquals(NeuralDelegate.CPU, (s.status.value as NeuralStatus.Ready).load.delegate)
+        s.prepare()
+        assertEquals("a loaded engine is kept", 2, opener.attempts.size)
+    }
+
+    @Test fun kokoro_failing_everywhere_falls_back_to_phonon() = runTest {
+        model(NeuralTtsModel.KOKORO_GPU)
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener(fail = { if (it.model == NeuralTtsModel.KOKORO_GPU) RuntimeException("bad") else null })
+        val s = synth(opener)
+        s.prepare()
+        assertEquals(NeuralTtsModel.PHONON, (s.status.value as NeuralStatus.Ready).load.model)
+    }
+
+    @Test fun a_load_error_makes_it_unavailable_until_the_files_change() = runTest {
+        val f = model(NeuralTtsModel.PHONON)
+        val opener = Opener(fail = { UnsatisfiedLinkError("no libmediapipe_tasks_audio_jni") })
+        val s = synth(opener)
+        try {
+            s.prepare()
+            fail("expected a failure")
+        } catch (e: NeuralSpeechException) {
+            assertTrue(e.cause is UnsatisfiedLinkError)
+        }
+        assertFalse(s.available())
+        assertTrue(s.status.value is NeuralStatus.Failed)
+        try {
+            s.prepare()
+            fail("expected a failure")
+        } catch (e: NeuralSpeechException) {
+            assertEquals("not retried while the same file failed", 1, opener.attempts.size)
+        }
+        // A re-import gives the file a new time stamp.
+        assertTrue(f.setLastModified(f.lastModified() + 10_000))
+        assertTrue(s.available())
+    }
+
+    // Speaking
+
+    @Test fun speech_streams_pcm_into_one_output_then_finishes() = runTest {
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener(chunks = {
+            flow {
+                emit(NeuralChunk(floatArrayOf(0.5f, -0.5f), 24_000))
+                emit(NeuralChunk(FloatArray(0), 24_000))
+                emit(NeuralChunk(floatArrayOf(1f), 24_000))
+            }
+        })
+        val sink = FakeSink()
+        val s = synth(opener, sink)
+        s.prepare()
+        s.speak("Hello there.", SpeechOptions(voice = "en-us-x-sfg-local"))
+        assertEquals(listOf("Hello there."), opener.engines.single().texts)
+        assertEquals(listOf(4, 2), sink.played.map { it.pcm.size })
+        assertTrue(sink.played.all { it.sampleRate == 24_000 && it.channels == 1 })
+        assertEquals(listOf(false, false), sink.lasts)
+        assertEquals(1, sink.begins)
+        assertEquals(1, sink.finishes)
+        assertEquals(0, sink.stops)
+    }
+
+    @Test fun a_synthesis_error_falls_back_and_marks_it_unavailable() = runTest {
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener(chunks = { flow { emit(NeuralChunk(floatArrayOf(0f), 24_000)); throw IllegalStateException("native") } })
+        val sink = FakeSink()
+        val s = synth(opener, sink)
+        try {
+            s.speak("Hi.", SpeechOptions())
+            fail("expected a failure")
+        } catch (e: NeuralSpeechException) {
+            assertTrue(e.cause is IllegalStateException)
+        }
+        assertTrue(opener.engines.single().closed)
+        assertEquals(1, sink.stops)
+        assertFalse(s.available())
+    }
+
+    @Test fun a_new_speaking_rate_reloads_the_engine() = runTest {
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener()
+        val s = synth(opener)
+        s.speak("One.", SpeechOptions(rate = 1f))
+        s.speak("Two.", SpeechOptions(rate = 1.5f))
+        assertEquals(listOf(1f, 1.5f), opener.engines.map { it.rate })
+        assertTrue(opener.engines[0].closed)
+        assertFalse(opener.engines[1].closed)
+    }
+
+    @Test fun refresh_reports_the_model_without_loading_it() = runTest {
+        val opener = Opener()
+        val s = synth(opener)
+        s.refresh()
+        assertEquals(NeuralStatus.Missing, s.status.value)
+        model(NeuralTtsModel.KOKORO_GPU)
+        s.refresh()
+        assertEquals(NeuralStatus.NotLoaded(NeuralTtsModel.KOKORO_GPU), s.status.value)
+        assertTrue(opener.attempts.isEmpty())
+    }
+
+    @Test fun release_closes_and_the_next_use_loads_again() = runTest {
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener()
+        val s = synth(opener)
+        s.prepare()
+        s.release()
+        assertTrue(opener.engines.single().closed)
+        assertEquals(NeuralStatus.NotLoaded(NeuralTtsModel.PHONON), s.status.value)
+        s.prepare()
+        assertEquals(2, opener.engines.size)
+    }
+
+    @Test fun cancelling_stops_the_engine_and_the_output() = runTest {
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener(chunks = { flow { awaitCancellation() } })
+        val sink = FakeSink()
+        val s = synth(opener, sink)
+        val job = launch { s.speak("Long reply.", SpeechOptions()) }
+        runCurrent()
+        advanceUntilIdle()
+        s.stop()
+        job.cancel()
+        advanceUntilIdle()
+        val e = opener.engines.single()
+        assertTrue(e.cancels >= 2)
+        assertTrue(sink.stops >= 2)
+        assertTrue("a cancel is not a failure", s.available())
+    }
+
+    // With SpeechPlayer
+
+    private class SystemVoice : SpeechSynthesizer {
+        val spoken = mutableListOf<String>()
+        override suspend fun speak(text: String, opts: SpeechOptions) { spoken += text }
+        override fun stop() = Unit
+    }
+
+    @Test fun player_uses_the_system_voice_while_no_model_is_present() = runTest {
+        val system = SystemVoice()
+        val neural = synth(Opener())
+        val player = SpeechPlayer(this, mapOf(TtsProvider.SYSTEM to system, TtsProvider.NEURAL to neural))
+        assertEquals(setOf(TtsProvider.SYSTEM), player.available)
+        player.speak(SpeechRequest("a", "Hello.", preferred = TtsProvider.NEURAL)).join()
+        assertEquals(listOf("Hello."), system.spoken)
+        assertEquals(PlaybackState.Idle, player.state.value)
+    }
+
+    @Test fun player_hands_the_reply_to_the_system_voice_when_loading_fails() = runTest {
+        model(NeuralTtsModel.KOKORO_GPU)
+        val system = SystemVoice()
+        val neural = synth(Opener(fail = { RuntimeException("create failed") }))
+        val player = SpeechPlayer(this, mapOf(TtsProvider.SYSTEM to system, TtsProvider.NEURAL to neural))
+        assertEquals(setOf(TtsProvider.SYSTEM, TtsProvider.NEURAL), player.available)
+        player.speak(SpeechRequest("a", "Hello.", preferred = TtsProvider.NEURAL)).join()
+        assertEquals(listOf("Hello."), system.spoken)
+        assertEquals(setOf(TtsProvider.SYSTEM), player.available)
+    }
+
+    @Test fun player_speaks_with_the_neural_voice_when_it_loads() = runTest {
+        model(NeuralTtsModel.PHONON)
+        val system = SystemVoice()
+        val sink = FakeSink()
+        val opener = Opener()
+        val neural = synth(opener, sink)
+        val player = SpeechPlayer(this, mapOf(TtsProvider.SYSTEM to system, TtsProvider.NEURAL to neural))
+        player.speak(SpeechRequest("a", "Hello.", preferred = TtsProvider.NEURAL)).join()
+        assertTrue(system.spoken.isEmpty())
+        assertEquals(listOf("Hello."), opener.engines.single().texts)
+        assertEquals(1, sink.finishes)
+    }
+}

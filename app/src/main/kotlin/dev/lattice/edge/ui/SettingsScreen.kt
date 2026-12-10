@@ -1010,6 +1010,15 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
                 "voice is unavailable, and takes over when it fails.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
+        if (TtsProvider.NEURAL !in ui.ttsProviders) {
+            // #125: the neural voice needs a model file; the LiteRT-LM card's Import file puts it in models/tts/.
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "To use the neural voice, import kokoro_int8_gpu_fp16.litertlm (or the lighter phonon_int8.litertlm) " +
+                    "with Import file on the LiteRT-LM model card. It does not replace the chat model.",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(12.dp))
         ToggleRow(
             "Read replies aloud", "Speak each finished reply in Chat and the overlay. Off by default.",

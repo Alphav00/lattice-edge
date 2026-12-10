@@ -57,8 +57,12 @@ class SpeechPlayer(
     private var job: Job? = null
     @Volatile private var active: SpeechSynthesizer? = null
 
-    /** Providers that have a synthesizer. */
-    val available: Set<TtsProvider> get() = synthesizers.keys
+    /**
+     * Providers that have a synthesizer that can speak now ([SpeechSynthesizer.available]; the
+     * system voice always counts).
+     */
+    val available: Set<TtsProvider>
+        get() = synthesizers.filter { (p, s) -> p == TtsProvider.SYSTEM || runCatching { s.available() }.getOrDefault(false) }.keys
 
     /** Starts reading [req], replacing any current playback. Returns the playback job. */
     fun speak(req: SpeechRequest): Job = synchronized(lock) {

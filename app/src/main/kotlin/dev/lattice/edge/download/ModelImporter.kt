@@ -7,6 +7,8 @@ import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.tts.NeuralTtsModel
+import dev.lattice.edge.tts.NeuralTtsModels
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,13 +31,17 @@ class ModelImporter(
 
     /**
      * Imports any .litertlm file as models/<sanitized name> and makes it the active LiteRT-LM model
-     * (#113). Other .litertlm files stay on disk; one with the same name is replaced.
+     * (#113). Other .litertlm files stay on disk; one with the same name is replaced. A neural voice
+     * bundle (#125: Kokoro or Phonon, by its published file name) goes to models/tts/ instead and
+     * leaves the chat model alone.
      */
     fun import(uri: Uri) {
         scope.launch(Dispatchers.IO) {
+            val displayName = resolveDisplayName(uri)
+            NeuralTtsModels.bundleFor(displayName)?.let { importNeuralVoice(uri, it); return@launch }
             // Some providers give no display name or one without .litertlm; the header check below
             // still rejects a file that is not a .litertlm model.
-            val name = LiteRtModels.sanitizeName(resolveDisplayName(uri)) ?: FALLBACK_LITERTLM_NAME
+            val name = LiteRtModels.sanitizeName(displayName) ?: FALLBACK_LITERTLM_NAME
             val target = File(ctx.filesDir, "models/$name")
             target.parentFile?.mkdirs()
             val part = File(target.parentFile, "$name.import")
@@ -77,6 +83,27 @@ class ModelImporter(
                 part.delete()
                 _status.value = "GGUF import failed: ${e.message}"
             }
+        }
+    }
+
+    /**
+     * Copies a neural voice bundle to models/tts/ under its published name (#125), replacing one
+     * with the same name. The speech engine sees the new file on its next use.
+     */
+    private fun importNeuralVoice(uri: Uri, model: NeuralTtsModel) {
+        val target = File(NeuralTtsModels.dir(File(ctx.filesDir, "models")), model.fileName)
+        target.parentFile?.mkdirs()
+        val part = File(target.parentFile, "${model.fileName}.import")
+        try {
+            _status.value = "Importing ${model.label} voice…"
+            copyUriToFile(uri, part)
+            NeuralTtsModels.validate(part)?.let { error(it) }
+            if (target.exists()) target.delete()
+            check(part.renameTo(target)) { "Could not move voice model into place" }
+            _status.value = "Imported ${model.label} voice, ${target.length() / 1_000_000} MB. Choose Neural under Voice."
+        } catch (e: Exception) {
+            part.delete()
+            _status.value = "Import failed: ${e.message}"
         }
     }
 

@@ -152,6 +152,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.litertlm.android)
+    // On-device neural voice (#125 D1): MediaPipe Text-to-Speech, which pulls in tasks-core 1.3.0.
+    implementation(libs.mediapipe.tasks.audio)
     implementation(libs.mlkit.genai.prompt)
 
     testImplementation(libs.junit)

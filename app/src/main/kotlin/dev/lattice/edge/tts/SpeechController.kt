@@ -11,12 +11,15 @@ import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.NetworkMonitor
 import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * The one playback owner (#112, D4), shared by Chat and the overlay through AppGraph. Wraps the pure
@@ -27,6 +30,10 @@ import kotlinx.coroutines.flow.onEach
  * With a [chatterbox] client (#114) the Chatterbox voice is registered too, but since #125 D3
  * routing never picks it for speech (TtsRouting.select). The provider setting applies everywhere,
  * the overlay included (D4); a voice that is not available or fails falls back to the system voice.
+ *
+ * The neural voice (#125) is always registered. It counts as available only while a model file is
+ * in models/tts/ and has not failed to load (NeuralSynthesizer); it loads on first use and is freed
+ * when the provider is switched back to the system voice.
  */
 class SpeechController(
     ctx: Context,
@@ -76,6 +83,24 @@ class SpeechController(
     // never picked on a stale default.
     @Volatile private var privateMode = true
     @Volatile private var chatterboxVoice = ""
+    @Volatile private var neuralChosen = false
+
+    private val neuralDir: File = NeuralTtsModels.dir(File(ctx.filesDir, "models"))
+    private val neuralCache: File = File(ctx.cacheDir, "mediapipe-tts")
+
+    /**
+     * The on-device neural voice (#125): MediaPipe TTS on a Kokoro or Phonon bundle in models/tts/,
+     * played through its own AudioTrack with the focus request's attributes.
+     */
+    private val neural = NeuralSynthesizer(
+        sink = AndroidPcmPlayer(attrs),
+        ttsDir = { neuralDir },
+        open = { load, rate -> MediaPipeNeuralEngine.open(load, rate, neuralCache) },
+        rate = { prefs.rate },
+    )
+
+    /** What the neural voice is doing (no model, loading, ready on GPU or CPU, failed). */
+    val neuralStatus: StateFlow<NeuralStatus> = neural.status
 
     private val _lastRemote = MutableStateFlow<RemoteSpeechOutcome?>(null)
 
@@ -118,6 +143,7 @@ class SpeechController(
         scope,
         buildMap<TtsProvider, SpeechSynthesizer> {
             put(TtsProvider.SYSTEM, system)
+            put(TtsProvider.NEURAL, neural)
             remote?.let { put(TtsProvider.CHATTERBOX, it) }
         },
         hooks,
@@ -132,7 +158,12 @@ class SpeechController(
             system.setEngine(it.tts.engine)
             chatterboxVoice = it.chatterboxVoiceName
             privateMode = it.privateMode
+            // Switched back to the system voice: free the neural engine's memory (it reloads on next use).
+            val chosen = it.tts.provider == TtsProvider.NEURAL
+            if (neuralChosen && !chosen) scope.launch(Dispatchers.IO) { neural.release() }
+            neuralChosen = chosen
         }.launchIn(scope)
+        scope.launch(Dispatchers.IO) { neural.refresh() }
         // A call starting silences the assistant at once.
         ScreenGuard.inCall.filter { it }.onEach { stopAll() }.launchIn(scope)
     }

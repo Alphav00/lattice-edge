@@ -37,6 +37,7 @@ import dev.lattice.edge.tools.LocalTools
 import dev.lattice.edge.tts.ChatterboxClient
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.SpeechController
+import dev.lattice.edge.tts.TtsProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -208,6 +209,9 @@ class AppGraph(app: Application) {
         // A new turn (app, notification or overlay) stops any reply still being read aloud.
         chat.streaming.map { it != null }.distinctUntilChanged().filter { it }
             .onEach { speech.stopAll() }.launchIn(appScope)
+        // The neural voice's load state (#125): loading, ready on GPU or CPU, or why it failed (no text).
+        speech.neuralStatus.drop(1).onEach { debugLog.add("tts_neural", TtsProvider.NEURAL.label, detail = it.label) }
+            .launchIn(appScope)
     }
 
     suspend fun owuiConfig(): OwuiConfig {
