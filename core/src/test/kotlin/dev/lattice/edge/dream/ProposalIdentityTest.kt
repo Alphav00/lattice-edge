@@ -87,4 +87,15 @@ class ProposalIdentityTest {
         assertEquals(BlockReason.NO_NEW_EVIDENCE_SINCE_REJECTION, RejectionRule.check(c, p, now - 50 * day, now))
         assertNull(RejectionRule.check(c, p, now - 39 * day, now))
     }
+
+    @Test fun another_pending_proposal_for_the_same_target_is_a_duplicate() {
+        val other = NewProposal(cand().kind, cand().targetKey, "different-hash")
+        assertEquals(BlockReason.DUPLICATE_PENDING, RejectionRule.check(cand(), listOf(past(ProposalStatus.PENDING, other)), null, now))
+        val otherTarget = NewProposal(cand().kind, cand().targetKey + "x", "different-hash")
+        assertNull(RejectionRule.check(cand(), listOf(past(ProposalStatus.PENDING, otherTarget)), null, now))
+    }
+
+    @Test fun unicode_spaces_normalise_like_ascii_spaces() {
+        assertEquals(ProposalIdentity.normalisePayload("a b"), ProposalIdentity.normalisePayload("a\u00A0\u2003b"))
+    }
 }
