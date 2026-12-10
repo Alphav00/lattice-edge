@@ -153,7 +153,10 @@ object ProposalLineParser {
         when (kind) {
             ProposalKind.EMOJI_MEANING -> {
                 val key = EmojiKey.normalize(rawTarget)
-                if (key.isEmpty() || !EmojiKey.looksLikeEmoji(key)) return LineResult.Bad(DiscardReason.BAD_TARGET)
+                // The key has no U+FE0F, which "‼️" and the like need to pass; display() puts it back.
+                if (key.isEmpty() || !(EmojiKey.looksLikeEmoji(key) || EmojiKey.looksLikeEmoji(EmojiKey.display(key)))) {
+                    return LineResult.Bad(DiscardReason.BAD_TARGET)
+                }
                 if (key !in ids.emoji) return LineResult.Bad(DiscardReason.ID_NOT_IN_PROMPT)
                 target = key
                 noteIds = emptyList()

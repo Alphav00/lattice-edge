@@ -106,18 +106,31 @@ object EmojiKey {
         (cp < 0x10000 && Character.getType(cp) == Character.OTHER_SYMBOL.toInt()) || cp in TEXT_DEFAULT_WIDE
 
     /**
+     * Emoji (Unicode Emoji=Yes) that are not symbols (So) but punctuation, math symbols or, for "ℹ",
+     * a letter. All default to text, so they are an emoji only when U+FE0F follows ("‼️", "ℹ️").
+     */
+    private val NON_SO_TEXT_DEFAULT = setOf(0x203C, 0x2049, 0x2139, 0x2194, 0x25FB, 0x25FC, 0x2934, 0x2935, 0x3030, 0x303D)
+
+    /** Emoji that are not symbols (So) but default to emoji presentation, so they need no U+FE0F ("◽", "◾"). */
+    private val NON_SO_EMOJI_DEFAULT = setOf(0x25FD, 0x25FE)
+
+    /**
      * True when [raw] can be a reaction: at most [MAX_CODE_POINTS] code points, no letters or spaces,
-     * and at least one symbol (So), regional indicator or keycap. Plain text is refused.
+     * and at least one symbol (So), regional indicator, keycap or other emoji (a [NON_SO_TEXT_DEFAULT]
+     * code point only with U+FE0F after it). Plain text is refused.
      */
     fun looksLikeEmoji(raw: String): Boolean {
         val s = raw.trim()
         if (s.isEmpty()) return false
         val cps = s.codePoints().toArray()
         if (cps.size > MAX_CODE_POINTS) return false
-        if (cps.any { Character.isLetter(it) || Character.isWhitespace(it) }) return false
-        return cps.any { cp ->
-            Character.getType(cp) == Character.OTHER_SYMBOL.toInt() || cp in 0x1F1E6..0x1F1FF || cp == KEYCAP
+        val emojiAt = BooleanArray(cps.size) { i ->
+            val cp = cps[i]
+            Character.getType(cp) == Character.OTHER_SYMBOL.toInt() || cp in 0x1F1E6..0x1F1FF || cp == KEYCAP ||
+                cp in NON_SO_EMOJI_DEFAULT || (cp in NON_SO_TEXT_DEFAULT && cps.getOrNull(i + 1) == VS16.code)
         }
+        if (cps.indices.any { i -> !emojiAt[i] && (Character.isLetter(cps[i]) || Character.isWhitespace(cps[i])) }) return false
+        return emojiAt.any { it }
     }
 }
 
