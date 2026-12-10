@@ -118,9 +118,10 @@ class SpeechPlayer(
         var synth: SpeechSynthesizer = synthesizers[provider]
             ?: run { set(gen, PlaybackState.Error(req.id, "No speech engine")); return }
         val opts = req.options.clamped()
-        // A non-system voice that fails hands the rest of the reply to the system voice. When the failure
-        // says how much of the chunk was not played yet, only that part is given to the system voice
-        // (step gets it as its second argument; null means the whole step again).
+        // A non-system voice that fails hands the rest of the reply to the system voice: the failed chunk
+        // and every later chunk are spoken with it, even when the failure was only that chunk's text.
+        // When the failure says how much of the chunk was not played yet, the system voice starts the
+        // chunk there (step gets it as its second argument; null means the whole step again).
         suspend fun attempt(step: suspend (SpeechSynthesizer, String?) -> Unit) {
             try {
                 step(synth, null)

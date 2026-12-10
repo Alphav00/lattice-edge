@@ -100,41 +100,101 @@ object NeuralText {
      * Where [word] ends in [text] when it really starts at [startChar] (case-insensitive), else null.
      * Word timings whose word is not found at its stated place, whose [endChar] (when given) falls
      * outside [text] or before [startChar], or whose end splits a surrogate pair are not trusted.
+     * Nor is a match that ends inside a longer word ("run" at the start of "running"): the next
+     * character must not be a mark, nor a letter or digit continuing the word. Scripts written
+     * without spaces (Han, kana, Thai and the like) end a word on any character.
      */
     fun wordEnd(text: String, word: String, startChar: Int, endChar: Int? = null): Int? {
         if (word.isEmpty() || startChar < 0 || startChar > text.length) return null
         if (endChar != null && endChar !in startChar..text.length) return null
         if (!text.regionMatches(startChar, word, 0, word.length, ignoreCase = true)) return null
         val end = startChar + word.length
-        return if (splitsPair(text, end)) null else end
+        if (splitsPair(text, end) || !endsWord(text, end)) return null
+        return end
     }
+
+    /** True when [end] (> 0) is a word boundary in [text]: see [wordEnd]. */
+    private fun endsWord(text: String, end: Int): Boolean {
+        if (end >= text.length || end == 0) return true
+        val next = text.codePointAt(end)
+        if (isMark(next)) return false
+        if (!Character.isLetterOrDigit(next)) return true
+        val prev = text.codePointBefore(end)
+        if (!Character.isLetterOrDigit(prev) && !isMark(prev)) return true
+        return spaceless(prev) || spaceless(next)
+    }
+
+    private fun isMark(cp: Int): Boolean = when (Character.getType(cp).toByte()) {
+        Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK -> true
+        else -> false
+    }
+
+    private val SPACELESS = setOf(
+        Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+        Character.UnicodeScript.THAI, Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER,
+        Character.UnicodeScript.MYANMAR,
+    )
+
+    /** True for a script that does not separate words with spaces. */
+    private fun spaceless(cp: Int): Boolean =
+        runCatching { Character.UnicodeScript.of(cp) in SPACELESS }.getOrDefault(false)
 
     /**
      * The part of [text] not yet heard when it has been spoken up to [spokenTo] (the end of the last
-     * heard word): what follows that point, with leading whitespace and punctuation dropped. "" when
-     * nothing but whitespace or punctuation is left; null when [spokenTo] does not fall inside [text]
-     * or splits a surrogate pair, so the caller speaks the whole text again rather than lose any.
+     * heard word): what follows that point, with leading whitespace and closing or separating
+     * punctuation dropped (, . ; : ! ? ) ] } and closing quotes, or a hyphen joined to the heard word).
+     * What can start a spoken token is kept: a sign or minus before a number ("-5"), $ or #, an
+     * opening quote or bracket, a decimal point. "" when nothing but whitespace or such punctuation
+     * is left; null when [spokenTo] does not fall inside [text] or splits a surrogate pair, so the
+     * caller speaks the whole text again rather than lose any.
      */
     fun unspokenAfter(text: String, spokenTo: Int): String? {
         if (spokenTo !in 1..text.length || splitsPair(text, spokenTo)) return null
         var i = spokenTo
+        // True until whitespace is passed: punctuation here is joined to the heard word.
+        var attached = true
         while (i < text.length) {
             val cp = text.codePointAt(i)
-            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp) && !isPunctuation(cp)) break
-            i += Character.charCount(cp)
+            val size = Character.charCount(cp)
+            if (Character.isWhitespace(cp) || Character.isSpaceChar(cp)) {
+                attached = false
+                i += size
+                continue
+            }
+            val next = if (i + size < text.length) text.codePointAt(i + size) else null
+            if (!droppable(cp, attached, next)) break
+            i += size
         }
         return text.substring(i).trimEnd()
     }
 
+    /** Characters that start a spoken token even as punctuation ("#1", "@name", "/path", "%"). */
+    private const val STARTERS = "#%&*@/\\\u00BF\u00A1\u00A7\u00B6\u2020\u2021"
+
+    /**
+     * True when [cp], met after the heard word ([attached]: no whitespace between), can be dropped
+     * from the front of the unheard rest. [next] is the character after it, if any.
+     */
+    private fun droppable(cp: Int, attached: Boolean, next: Int?): Boolean {
+        val content = next != null && (Character.isLetterOrDigit(next) || isMark(next))
+        return when (Character.getType(cp).toByte()) {
+            Character.END_PUNCTUATION -> true
+            // A hyphen joining the heard word, or a dash standing alone; never a minus before content.
+            Character.DASH_PUNCTUATION -> attached || !content
+            Character.FINAL_QUOTE_PUNCTUATION -> attached || !content
+            Character.OTHER_PUNCTUATION -> when {
+                cp == '"'.code || cp == '\''.code -> attached || !content
+                cp <= 0xFFFF && STARTERS.indexOf(cp.toChar()) >= 0 -> false
+                // A decimal point or a separator inside a number: the number goes on.
+                next != null && Character.isDigit(next) -> false
+                else -> true
+            }
+            else -> false
+        }
+    }
+
     private fun splitsPair(text: String, at: Int): Boolean =
         at in 1 until text.length && Character.isHighSurrogate(text[at - 1]) && Character.isLowSurrogate(text[at])
-
-    private fun isPunctuation(cp: Int): Boolean = when (Character.getType(cp).toByte()) {
-        Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.START_PUNCTUATION,
-        Character.END_PUNCTUATION, Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION,
-        Character.OTHER_PUNCTUATION -> true
-        else -> false
-    }
 }
 
 /** Pure file rules for the neural voice models (#125). */
@@ -215,8 +275,11 @@ object Pcm16 {
  * A step whose engine fails to create, or fails on its first synthesis, is ruled out and the next
  * step is tried; a failure before any audio of the chunk was heard retries the chunk on the next
  * step at once. A synthesis failure on an engine that has already spoken a whole chunk is taken as a
- * problem with that text: the engine is kept and only that chunk goes to the system voice. So is any
- * failure of the audio output ([sink]): it says nothing about the engine. D3: once every step is
+ * problem with that text: the engine is kept for later replies, and SpeechPlayer speaks the rest of
+ * that reply with the system voice. After [MAX_TEXT_FAILURES] such failures in a row (a success
+ * resets the count) the engine is taken as broken (a lost GPU context, say): it is closed and ruled
+ * out like a failed first synthesis. Any failure of the audio output ([sink]) is never counted: it
+ * says nothing about the engine. D3: once every step is
  * ruled out (or there is no model), [available] is false until the model files change, so routing
  * picks the system voice. Each failure throws a [NeuralSpeechException] so SpeechPlayer hands the
  * chunk (or its unheard rest) to the system voice. A [stop] or a cancel is never counted as a failure;
@@ -243,6 +306,8 @@ class NeuralSynthesizer(
     private var loadedStep = 0
     /** True once [engine] has spoken a whole chunk: a later synthesis failure is then the text's, not the engine's. */
     private var loadedSpoke = false
+    /** Synthesis failures in a row on [engine] since it last spoke a whole chunk. */
+    private var textFailures = 0
     /** Plan steps ruled out for [ruledOutFor]: a load starts at this index. */
     private var ruledOut = 0
     private var ruledOutFor: String? = null
@@ -311,6 +376,7 @@ class NeuralSynthesizer(
                         }
                     }
                     loadedSpoke = true
+                    textFailures = 0
                     output { sink.finish() }
                     return
                 } catch (c: CancellationException) {
@@ -327,10 +393,12 @@ class NeuralSynthesizer(
                     }
                     val outputFailed = t is OutputFailure
                     val cause = if (t is OutputFailure) t.cause ?: t else t
-                    // Only a synthesis failure of an engine that has not yet spoken a whole chunk rules
-                    // the engine out; an audio output failure or a text the working engine rejects is
-                    // handed to the system voice for this chunk alone.
-                    if (!outputFailed && !loadedSpoke) {
+                    // A synthesis failure rules the engine out when it has not yet spoken a whole chunk,
+                    // or when it is the MAX_TEXT_FAILURES-th in a row. An audio output failure, or a text
+                    // the working engine rejects, keeps the engine; SpeechPlayer then speaks the rest of
+                    // this reply with the system voice.
+                    val engineBroken = !outputFailed && (!loadedSpoke || ++textFailures >= MAX_TEXT_FAILURES)
+                    if (engineBroken) {
                         val sig = loadedSignature ?: NeuralTtsModels.signature(NeuralTtsModels.present(ttsDir()))
                         val step = loadedStep
                         closeEngine()
@@ -363,6 +431,11 @@ class NeuralSynthesizer(
                 }
             }
         }
+    }
+
+    companion object {
+        /** Synthesis failures in a row after which a working engine is taken as broken. */
+        const val MAX_TEXT_FAILURES = 3
     }
 
     /** Marks a failure of the audio output, so it is never counted against the engine. */
@@ -462,6 +535,7 @@ class NeuralSynthesizer(
         }
         engine = created
         loadedSpoke = false
+        textFailures = 0
         loadedSignature = sig
         loadedRate = wantRate
         loadedStep = index
@@ -494,6 +568,7 @@ class NeuralSynthesizer(
         synchronized(engineLock) {
             engine = null
             loadedSpoke = false
+            textFailures = 0
             loadedSignature = null
             runCatching { e.close() }
         }

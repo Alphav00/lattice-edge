@@ -431,6 +431,29 @@ class NeuralSpeechTest {
         assertNull(NeuralText.wordEnd(t, "x", -1))
     }
 
+    @Test fun a_word_matching_only_the_start_of_a_longer_word_is_not_trusted() {
+        val t = "Keep running now."
+        assertNull("\"run\" inside \"running\"", NeuralText.wordEnd(t, "run", 5))
+        assertEquals(12, NeuralText.wordEnd(t, "running", 5))
+        assertEquals("now.", NeuralText.unspokenAfter(t, NeuralText.wordEnd(t, "running", 5)!!))
+        assertNull("a digit goes on", NeuralText.wordEnd("Take 50 now", "5", 5))
+        assertNull("a combining mark goes on", NeuralText.wordEnd("cafe\u0301 ok", "cafe", 0))
+        assertEquals("punctuation ends a word", 3, NeuralText.wordEnd("don't", "don", 0))
+        assertEquals("text that is all one word ends at its end", 4, NeuralText.wordEnd("Stop", "stop", 0))
+    }
+
+    @Test fun signs_and_opening_quotes_before_the_rest_are_kept() {
+        val t = "Tonight -5 degrees."
+        assertEquals("-5 degrees.", NeuralText.unspokenAfter(t, NeuralText.wordEnd(t, "Tonight", 0)!!))
+        val q = "Say \"quoted\" next."
+        assertEquals("\"quoted\" next.", NeuralText.unspokenAfter(q, NeuralText.wordEnd(q, "Say", 0)!!))
+        assertEquals("the closing quote is dropped", "next.", NeuralText.unspokenAfter(q, NeuralText.wordEnd(q, "quoted", 5)!!))
+        assertEquals("+3 and \$4", NeuralText.unspokenAfter("Add +3 and \$4", 3))
+        assertEquals("#1 (first)", NeuralText.unspokenAfter("Item #1 (first)", 4))
+        assertEquals("a dash standing alone is dropped", "then", NeuralText.unspokenAfter("Wait \u2014 then", 4))
+        assertEquals("a decimal point stays", ".5 more", NeuralText.unspokenAfter("Add 2.5 more", 5))
+    }
+
     @Test fun untrusted_word_timings_hand_on_the_whole_chunk_never_success() = runTest {
         model(NeuralTtsModel.PHONON)
         val text = "你好世界。"
@@ -527,7 +550,7 @@ class NeuralSpeechTest {
 
     // Per-text failures
 
-    @Test fun a_text_the_working_engine_rejects_falls_back_for_that_chunk_only() = runTest {
+    @Test fun a_text_the_working_engine_rejects_fails_alone_and_keeps_the_engine() = runTest {
         model(NeuralTtsModel.KOKORO_GPU)
         model(NeuralTtsModel.PHONON)
         val opener = Opener(chunks = { e ->
@@ -551,6 +574,65 @@ class NeuralSpeechTest {
         assertTrue(s.status.value is NeuralStatus.Ready)
         s.speak("Good again.", SpeechOptions())
         assertEquals(listOf("Good.", "Bad.", "Good again."), opener.engines.single().texts)
+    }
+
+    @Test fun three_text_failures_in_a_row_rule_the_engine_out() = runTest {
+        model(NeuralTtsModel.KOKORO_GPU)
+        val opener = Opener(chunks = { e ->
+            flow {
+                // The GPU engine speaks once, then breaks except for texts starting "Ok".
+                if (e.load.delegate == NeuralDelegate.GPU && e.texts.size > 1 && !e.texts.last().startsWith("Ok")) {
+                    throw IllegalStateException("gpu context lost")
+                }
+                emit(NeuralChunk(floatArrayOf(0.5f), 24_000))
+            }
+        })
+        val s = synth(opener)
+        suspend fun failing(text: String) {
+            try {
+                s.speak(text, SpeechOptions())
+                fail("expected a failure")
+            } catch (e: NeuralSpeechException) {
+                assertNull(e.remaining)
+            }
+        }
+        s.speak("First.", SpeechOptions())
+        failing("A.")
+        failing("B.")
+        s.speak("Ok resets the count.", SpeechOptions())
+        failing("C.")
+        failing("D.")
+        assertEquals("two in a row keep the engine", 1, opener.attempts.size)
+        assertTrue(s.status.value is NeuralStatus.Ready)
+        // The third in a row: the GPU engine is closed and the chunk is spoken on the next step.
+        s.speak("E.", SpeechOptions())
+        assertEquals(listOf(NeuralDelegate.GPU, NeuralDelegate.CPU), opener.attempts.map { it.delegate })
+        assertTrue(opener.engines[0].closed)
+        assertEquals(listOf("E."), opener.engines[1].texts)
+        assertEquals(NeuralDelegate.CPU, (s.status.value as NeuralStatus.Ready).load.delegate)
+        assertTrue(s.available())
+    }
+
+    @Test fun three_text_failures_on_the_last_step_mark_the_voice_failed() = runTest {
+        model(NeuralTtsModel.PHONON)
+        val opener = Opener(chunks = { e ->
+            flow {
+                if (e.texts.size > 1) throw IllegalStateException("broken")
+                emit(NeuralChunk(floatArrayOf(0.5f), 24_000))
+            }
+        })
+        val s = synth(opener)
+        s.speak("First.", SpeechOptions())
+        repeat(3) {
+            try {
+                s.speak("Next.", SpeechOptions())
+                fail("expected a failure")
+            } catch (_: NeuralSpeechException) {
+            }
+        }
+        assertTrue(opener.engines.single().closed)
+        assertFalse(s.available())
+        assertTrue(s.status.value is NeuralStatus.Failed)
     }
 
     // Cancelling without stop()
