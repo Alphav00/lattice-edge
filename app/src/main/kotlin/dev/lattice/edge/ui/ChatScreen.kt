@@ -164,7 +164,7 @@ fun ChatScreen(
     val currentMessages by rememberUpdatedState(messages)
 
     // App scope: the reply keeps streaming if the user switches tabs.
-    // A new turn stops read-aloud; with auto-speak on (off by default) the finished reply is read.
+    // A new turn stops read-aloud; with auto-speak on (off by default) the reply is read sentence by sentence as it streams (#126).
     // Remembered (like the reaction callbacks below) so streamed tokens do not hand every row a new lambda.
     val send: (String) -> Unit = remember(graph) {
         { text ->
@@ -172,8 +172,7 @@ fun ChatScreen(
             retryGate.beginSend()
             graph.appScope.launch {
                 try {
-                    val reply = graph.chat.send(text)
-                    graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                    graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(text) }
                 } finally {
                     retryGate.end()
                 }
@@ -194,8 +193,7 @@ fun ChatScreen(
                     graph.speech.stopAll()
                     graph.appScope.launch {
                         try {
-                            val reply = graph.chat.send(d.text)
-                            graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                            graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
                             retryGate.end()
                         }
@@ -215,8 +213,7 @@ fun ChatScreen(
                     graph.speech.stopAll()
                     graph.appScope.launch {
                         try {
-                            val reply = graph.chat.send(d.text)
-                            graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                            graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
                             retryGate.end()
                         }
