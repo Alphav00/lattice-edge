@@ -120,17 +120,24 @@ object SpeechText {
     /**
      * Where to cut [s] (longer than [max]): at the last space before the limit, else hard at the last
      * grapheme cluster boundary at or before [max], so a surrogate pair, a flag (two regional
-     * indicators) or a ZWJ sequence is never split. Only when the first cluster of [s] is itself
-     * longer than [max] is the cut at that cluster's end, over the limit by the cluster's excess.
-     * Cluster rules are java.text.BreakIterator's: full on Android (ICU) and JDK 20+.
+     * indicators) or a ZWJ sequence is not split. When the first cluster of [s] is itself longer than
+     * [max] (no cluster boundary in 1..max), that cluster is cut at [max], stepping back one char so a
+     * surrogate pair is never split (or forward to 2 when [max] is 1): a head is never longer than
+     * max + 1. Cluster rules are java.text.BreakIterator's: full on Android (ICU) and JDK 20+.
      */
     private fun spaceOrHardCut(s: String, max: Int): Int {
         s.lastIndexOf(' ', max).takeIf { it > 0 }?.let { return it }
         if (max >= s.length) return s.length
-        val bi = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(s) }
+        // A boundary at or before max depends only on the text before it and the one code point after
+        // it, so the iterator sees s up to and including the code point at max (both chars of a
+        // surrogate pair) and its cost does not grow with the rest of s.
+        val end = if (s[max].isHighSurrogate() && max + 1 < s.length) max + 2 else max + 1
+        val bi = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(s.substring(0, end)) }
         if (bi.isBoundary(max)) return max
         val before = bi.preceding(max)
-        return if (before > 0) before else bi.following(0)
+        if (before > 0) return before
+        if (!(s[max - 1].isHighSurrogate() && s[max].isLowSurrogate())) return max
+        return if (max > 1) max - 1 else 2
     }
 
     /** Markdown stripped to readable paragraphs. Code blocks (and raw tables) are not read out. */
@@ -163,7 +170,7 @@ object SpeechText {
 
     /**
      * A "sentence" longer than [max] is cut at the last space before the limit (or hard, without one,
-     * never inside a grapheme cluster).
+     * at a grapheme cluster boundary; a single cluster longer than [max] is cut between code points).
      */
     private fun hardSplit(s: String, max: Int): List<String> {
         if (s.length <= max) return listOf(s)
