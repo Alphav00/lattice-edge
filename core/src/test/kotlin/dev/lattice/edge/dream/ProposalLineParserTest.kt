@@ -31,6 +31,20 @@ class ProposalLineParserTest {
         assertEquals("❤", r.accepted[0].targetKey)
     }
 
+    @Test fun non_symbol_emoji_keys_parse_when_in_the_prompt() {
+        val ids2 = PromptIds(emoji = setOf("ℹ", "‼‼"))
+        val r = ProposalLineParser.parse("EMOJI|ℹ️|more info\nEMOJI|‼️‼️|urgent", ids2)
+        assertTrue(r.discarded.isEmpty())
+        assertEquals(listOf("ℹ", "‼‼"), r.accepted.map { it.targetKey })
+    }
+
+    @Test fun text_targets_are_still_bad_for_emoji_meaning() {
+        val ids2 = PromptIds(emoji = setOf("a", "→", "1"))
+        val r = ProposalLineParser.parse("EMOJI|a\uFE0F|x\nEMOJI|→|y\nEMOJI|1|z", ids2)
+        assertTrue(r.accepted.isEmpty())
+        assertEquals(List(3) { DiscardReason.BAD_TARGET }, reasons(r))
+    }
+
     @Test fun payload_may_contain_bars() {
         val r = parse("DROP|1|a|b|c")
         assertEquals("a|b|c", r.accepted[0].payload)
