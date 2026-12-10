@@ -15,8 +15,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowInsets
-import android.widget.Button
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
@@ -531,14 +531,14 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     private fun overlayParams(focusable: Boolean) = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.WRAP_CONTENT
+        WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         // Touches outside the bubble/panel go to the app underneath. The bubble never takes focus,
         // so the keyboard in the app below stays up; the panel takes focus only for its text field.
         (if (focusable) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.
-        PixelFormat.TRANSLUCENT.
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.TOP or Gravity.START }
 
     private data class Screen(val w: Int, val h: Int, val top: Int, val bottom: Int)
@@ -611,7 +611,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     @SuppressLint("ViewConstructor")
     private class PanelFrame(c: Context, private val onDismiss: (outside: Boolean) -> Unit) : FrameLayout(c) {
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-            if (event.keyCode == KeyCode.KEYCODE_BACK) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (event.action == KeyEvent.ACTION_UP) onDismiss(false)
                 return true
             }
@@ -627,7 +627,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private fun moodForPose(p: AvatarPose): InstrumentMood = when (p) {
         AvatarPose.ERROR -> InstrumentMood.FAULT
         AvatarPose.GENERATING -> InstrumentMood.FOCUSED
-import dev.lattice.edge.avatar.AvatarPose.TALK -> InstrumentMood.REMOTE_LINK
+        AvatarPose.TALK -> InstrumentMood.REMOTE_LINK
         AvatarPose.APPROVED -> InstrumentMood.LOCAL_FLOW
         AvatarPose.TUNING -> InstrumentMood.CAUTION
         AvatarPose.WAVE -> InstrumentMood.VFX_CHARGE

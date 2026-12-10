@@ -557,10 +557,10 @@ fun AvatarPanel(
             keyboardActions = KeyboardActions(onSend = { onAsk() }),
             modifier = Modifier.fillMaxWidth(),
         )
-        // Quick-macro chips (#115) + tone & structured JSON chips (#200 / CHI-91):
+        // All 12 built-in macros + tone & structured JSON chips (#115, #200 / CHI-91):
         // One scrolling row, so the chips never wrap and push the action row out of the capped panel.
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OverlayMacros.CHIPS.forEach { m ->
+            OverlayMacros.ALL_MACROS.forEach { m ->
                 val on = state.selectedMacro == m
                 val label = OverlayMacros.label(m)
                 PillButton(
