@@ -17,6 +17,10 @@ data class DreamMessage(
     val isPrivate: Boolean,
     val routeReason: String? = null,
     val isError: Boolean = false,
+    /** The model's reasoning text. Never checked by masking, so a cloud gather drops it (null on every kept message). */
+    val reasoning: String? = null,
+    /** Tool calls and results as JSON. Never checked by masking, so a cloud gather drops it (null on every kept message). */
+    val toolCallsJson: String? = null,
 )
 
 data class DreamReaction(val id: Long, val messageId: Long, val emoji: String, val createdAt: Long)
@@ -53,6 +57,8 @@ data class DreamRecord(
     val tags: List<String> = emptyList(),
     val active: Boolean = true,
     val expired: Boolean = false,
+    /** Verification status is VERIFIED (MemoryContext keeps only these). Unverified records never enter a pass. */
+    val verified: Boolean = false,
 )
 
 /** A wiki page reduced to what a dream pass may read. A page tagged local-only never reaches a cloud pass, title included. */
@@ -63,6 +69,8 @@ data class DreamWikiPage(
     val tags: List<String> = emptyList(),
     val active: Boolean = true,
     val expired: Boolean = false,
+    /** Verification status is VERIFIED (MemoryContext keeps only these). Unverified pages never enter a pass. */
+    val verified: Boolean = false,
 )
 
 /** Everything a pass could read before filtering, and the rules that filter it. */
@@ -79,8 +87,10 @@ data class DreamGatherInput(
      * note pinned from such a message. History from before v7 has no private flag (Chi's decision). The
      * app stores it once, at the first start after the v7 upgrade, as the largest message id at that
      * moment (SettingsRepository.ensureDreamCutoff). An id, not a time, so a clock change cannot move rows.
+     * Null (not yet stored, or the write failed) means the gather refuses to run: it returns an empty
+     * result with [DreamGatherResult.refusedReason] set. Null is never treated as 0.
      */
-    val cutoffMessageId: Long,
+    val cutoffMessageId: Long?,
     /** True when the dream engine is Open WebUI. */
     val cloud: Boolean,
     /**
@@ -106,6 +116,8 @@ data class DreamGatherResult(
     val wikiPages: List<DreamWikiPage>,
     /** Reason to number of items dropped for it. An item is counted under the first rule that dropped it. */
     val excluded: Map<String, Int>,
+    /** Set when the gather refused to run (for example [DreamGather.REFUSED_NO_CUTOFF]); every list is then empty. */
+    val refusedReason: String? = null,
 )
 
 /**
@@ -114,7 +126,7 @@ data class DreamGatherResult(
  *
  * Messages are dropped when: at or below the cutoff id, in a no-dream session, written in Private
  * mode, an error row, marked on-device only (unless allowed and on-device), or (cloud) holding a
- * local-only value. Reactions survive only on a kept message. Notes are dropped when deleted, private
+ * local-only value; on a cloud pass a kept message loses its reasoning and tool-call text. Reactions survive only on a kept message. Notes are dropped when deleted, private
  * (unless allowed and on-device), pinned from a message that would be dropped (cutoff, no-dream,
  * private, on-device only; on cloud also when that message is unknown) or (cloud) holding a local-only value.
  *
@@ -122,7 +134,7 @@ data class DreamGatherResult(
  * characters removed, every run of spaces and line separators one space). A value of at least
  * [MemoryContext.REDACT_MIN_CHARS] characters drops text that contains it; a shorter one drops text
  * that contains it as a whole word. Records and wiki pages are
- * dropped when inactive, expired, tagged no-ai, tagged local-only (cloud only) or (cloud) holding a
+ * dropped when inactive, unverified, expired, tagged no-ai, tagged local-only (cloud only) or (cloud) holding a
  * local-only value.
  */
 object DreamGather {
@@ -140,6 +152,8 @@ object DreamGather {
     const val EX_LOCAL_ONLY_TAG = "local_only"
     const val EX_SOURCE_EXCLUDED = "source_message_excluded"
     const val EX_SOURCE_MISSING = "source_message_missing"
+    const val EX_UNVERIFIED = "unverified"
+    const val REFUSED_NO_CUTOFF = "no_dream_cutoff"
 
     private val INVISIBLE = Regex("[\\u061C\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]")
     private val SPACES = Regex("[\\p{Z}\\s\\u0085]+")
@@ -168,6 +182,8 @@ object DreamGather {
     private fun isLocalOnly(tags: List<String>): Boolean = tags.any { MemoryContext.normTag(it) == MemoryContext.TAG_LOCAL_ONLY }
 
     fun gather(input: DreamGatherInput): DreamGatherResult {
+        val cutoff = input.cutoffMessageId
+            ?: return DreamGatherResult(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyMap(), REFUSED_NO_CUTOFF)
         val excluded = LinkedHashMap<String, Int>()
         fun drop(reason: String) { excluded[reason] = (excluded[reason] ?: 0) + 1 }
 
@@ -189,7 +205,7 @@ object DreamGather {
         val messages = ArrayList<DreamMessage>()
         for (m in input.messages) {
             val reason = when {
-                m.id <= input.cutoffMessageId -> EX_BEFORE_CUTOFF
+                m.id <= cutoff -> EX_BEFORE_CUTOFF
                 m.sessionId in input.noDreamSessionIds -> EX_NO_DREAM_SESSION
                 m.isPrivate -> EX_PRIVATE
                 m.isError -> EX_ERROR_ROW
@@ -197,7 +213,7 @@ object DreamGather {
                 leaks(m.text) -> EX_LOCAL_ONLY_VALUE
                 else -> null
             }
-            if (reason == null) messages.add(m) else drop(reason)
+            if (reason == null) messages.add(if (input.cloud) m.copy(reasoning = null, toolCallsJson = null) else m) else drop(reason)
         }
         val keptIds = messages.mapTo(HashSet()) { it.id }
         val reactions = ArrayList<DreamReaction>()
@@ -210,7 +226,7 @@ object DreamGather {
             val reason = when {
                 n.deletedAt != null -> EX_DELETED
                 n.isPrivate && !privateNotesOk -> EX_PRIVATE
-                n.sourceMessageId != null && sourceExcluded(n.sourceMessageId, input, onDeviceRowsOk) -> EX_SOURCE_EXCLUDED
+                n.sourceMessageId != null && sourceExcluded(n.sourceMessageId, cutoff, input, onDeviceRowsOk) -> EX_SOURCE_EXCLUDED
                 n.sourceMessageId != null && input.cloud && n.sourceMessageId !in input.sourceMessages -> EX_SOURCE_MISSING
                 leaks(n.text) -> EX_LOCAL_ONLY_VALUE
                 else -> null
@@ -220,29 +236,30 @@ object DreamGather {
 
         val records = ArrayList<DreamRecord>()
         for (r in input.records) {
-            val reason = recordReason(r.active, r.expired, r.tags, input.cloud) ?: if (leaks(r.key, r.text)) EX_LOCAL_ONLY_VALUE else null
+            val reason = recordReason(r.active, r.verified, r.expired, r.tags, input.cloud) ?: if (leaks(r.key, r.text)) EX_LOCAL_ONLY_VALUE else null
             if (reason == null) records.add(r) else drop(reason)
         }
 
         val pages = ArrayList<DreamWikiPage>()
         for (p in input.wikiPages) {
-            val reason = recordReason(p.active, p.expired, p.tags, input.cloud) ?: if (leaks(p.slug, p.title, p.body)) EX_LOCAL_ONLY_VALUE else null
+            val reason = recordReason(p.active, p.verified, p.expired, p.tags, input.cloud) ?: if (leaks(p.slug, p.title, p.body)) EX_LOCAL_ONLY_VALUE else null
             if (reason == null) pages.add(p) else drop(reason)
         }
 
         return DreamGatherResult(messages, reactions, notes, records, pages, excluded)
     }
 
-    private fun sourceExcluded(id: Long, input: DreamGatherInput, onDeviceRowsOk: Boolean): Boolean {
-        if (id <= input.cutoffMessageId) return true
+    private fun sourceExcluded(id: Long, cutoff: Long, input: DreamGatherInput, onDeviceRowsOk: Boolean): Boolean {
+        if (id <= cutoff) return true
         val f = input.sourceMessages[id] ?: return false
         return f.isPrivate || f.sessionId in input.noDreamSessionIds || (!onDeviceRowsOk && LocalOnlyRows.isMarked(f.routeReason))
     }
 
-    private fun recordReason(active: Boolean, expired: Boolean, tags: List<String>, cloud: Boolean): String? {
+    private fun recordReason(active: Boolean, verified: Boolean, expired: Boolean, tags: List<String>, cloud: Boolean): String? {
         val norm = tags.map { MemoryContext.normTag(it) }
         return when {
             !active -> EX_INACTIVE
+            !verified -> EX_UNVERIFIED
             expired -> EX_EXPIRED
             MemoryContext.TAG_NO_AI in norm -> EX_NO_AI
             cloud && MemoryContext.TAG_LOCAL_ONLY in norm -> EX_LOCAL_ONLY_TAG

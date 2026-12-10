@@ -38,11 +38,11 @@ class DreamGatherTest {
         allowOnDeviceOnlyRows, allowPrivateNotesOnDevice, sources,
     )
 
-    private fun rec(id: String, tags: List<String> = emptyList(), text: String = "value $id", active: Boolean = true, expired: Boolean = false) =
-        DreamRecord(id, "user", "key.$id", text, tags, active, expired)
+    private fun rec(id: String, tags: List<String> = emptyList(), text: String = "value $id", active: Boolean = true, expired: Boolean = false, verified: Boolean = true) =
+        DreamRecord(id, "user", "key.$id", text, tags, active, expired, verified)
 
-    private fun page(slug: String, tags: List<String> = emptyList(), title: String = "Title $slug", body: String = "body $slug") =
-        DreamWikiPage(slug, title, body, tags)
+    private fun page(slug: String, tags: List<String> = emptyList(), title: String = "Title $slug", body: String = "body $slug", verified: Boolean = true) =
+        DreamWikiPage(slug, title, body, tags, verified = verified)
 
     /** The fixture: one safe item of each kind and one item per cloud leak. */
     private fun fixture(cloud: Boolean, allowRows: Boolean = false, allowNotes: Boolean = false) = input(
@@ -291,5 +291,38 @@ class DreamGatherTest {
         assertTrue(cloud.notes.isEmpty())
         assertEquals(1, cloud.excluded[DreamGather.EX_SOURCE_MISSING])
         assertEquals(1, DreamGather.gather(input(false, notes = notes)).notes.size)
+    }
+
+    @Test
+    fun unverified_records_and_pages_never_enter_a_pass() {
+        for (cloud in listOf(true, false)) {
+            val r = DreamGather.gather(input(
+                cloud = cloud,
+                records = listOf(rec("ok"), rec("raw", verified = false)),
+                pages = listOf(page("ok"), page("raw", verified = false)),
+            ))
+            assertEquals(listOf("ok"), r.records.map { it.recordId })
+            assertEquals(listOf("ok"), r.wikiPages.map { it.slug })
+            assertEquals(2, r.excluded[DreamGather.EX_UNVERIFIED])
+        }
+    }
+
+    @Test
+    fun cloud_gather_drops_reasoning_and_tool_call_text() {
+        val m = msg(101, "plain text").copy(reasoning = "thinking about $secret", toolCallsJson = "{\"result\":\"$secret\"}")
+        val cloud = DreamGather.gather(input(cloud = true, messages = listOf(m)))
+        assertEquals(1, cloud.messages.size)
+        assertEquals(null, cloud.messages[0].reasoning)
+        assertEquals(null, cloud.messages[0].toolCallsJson)
+        assertFalse(cloud.messages.toString().contains(secret))
+        val local = DreamGather.gather(input(cloud = false, messages = listOf(m)))
+        assertEquals(m, local.messages.single())
+    }
+
+    @Test
+    fun null_cutoff_refuses_to_gather() {
+        val r = DreamGather.gather(fixture(cloud = false).copy(cutoffMessageId = null))
+        assertEquals(DreamGather.REFUSED_NO_CUTOFF, r.refusedReason)
+        assertTrue(r.messages.isEmpty() && r.reactions.isEmpty() && r.notes.isEmpty() && r.records.isEmpty() && r.wikiPages.isEmpty())
     }
 }
