@@ -44,6 +44,30 @@ class ToolCallApprovalsTest {
         assertTrue(approvals.consume(other, nowMs = 1L))
     }
 
+    @Test fun revoking_a_key_drops_its_live_approval_and_leaves_others() {
+        val approvals = ToolCallApprovals(ttlMs = 1_000L)
+        val other = ToolCallApprovals.callKey("s-1", "remember", mapOf("note" to "something else"), "Save note")
+        approvals.grant(milk, "s-1", nowMs = 0L)
+        approvals.grant(other, "s-1", nowMs = 0L)
+        approvals.revoke(milk)
+        assertFalse(approvals.consume(milk, nowMs = 1L))
+        assertTrue(approvals.consume(other, nowMs = 1L))
+        approvals.revoke(milk)
+        assertEquals(0, approvals.size())
+    }
+
+    @Test fun id_set_arguments_bind_the_key_to_which_records_not_their_order() {
+        fun key(ids: List<String>) =
+            ToolCallApprovals.callKey("s-1", "memory_purge", ToolCallApprovals.idSetArguments(ids), "Permanently delete 2 memories")
+        assertEquals(key(listOf("a", "b")), key(listOf("b", "a")))
+        assertEquals(key(listOf("a", "b")), key(listOf("a", "b", "a")))
+        assertNotEquals(key(listOf("a", "b")), key(listOf("a", "c")))
+        assertNotEquals(key(listOf("a", "b")), key(listOf("a")))
+        assertNotEquals(key(listOf("a,b")), key(listOf("a", "b")))
+        assertNotEquals(key(emptyList()), key(listOf("")))
+        assertEquals(mapOf("count" to "2", "id.0" to "a", "id.1" to "b"), ToolCallApprovals.idSetArguments(listOf("b", "a")))
+    }
+
     @Test fun the_key_changes_with_session_tool_and_every_argument() {
         val base = ToolCallApprovals.callKey("s-1", "set_timer", mapOf("seconds" to "30", "label" to "tea"), "Start a 30-second timer")
         assertNotEquals(base, ToolCallApprovals.callKey("s-2", "set_timer", mapOf("seconds" to "30", "label" to "tea"), "Start a 30-second timer"))

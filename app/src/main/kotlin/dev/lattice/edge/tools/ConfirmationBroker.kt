@@ -9,11 +9,18 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 enum class ConfirmationStatus {
     APPROVED,
+
+    /**
+     * A queued approval was used: the user tapped Allow after the asking call had already returned
+     * [PENDING_QUEUED], and this identical call (same session, tool and arguments) used that one
+     * approval up. It is not a standing grant; the next identical call asks again.
+     */
     CACHED_GRANT,
     PRE_APPROVED_BYPASS,
     PENDING_QUEUED,
@@ -21,6 +28,10 @@ enum class ConfirmationStatus {
     NO_UI,
 }
 
+/**
+ * One audit line per confirmation decision. [cachedGrant] is true exactly when [status] is
+ * [ConfirmationStatus.CACHED_GRANT], that is when a queued approval was used, not a standing grant.
+ */
 data class AuditReceipt(
     val receiptId: String,
     val sessionId: String,
@@ -51,7 +62,11 @@ data class ConfirmationOutcome(
  *    ([ToolCallApprovals.callKey]), never to an id the server sends. Identical calls asked while one
  *    prompt is open share that prompt ([inflightByKey]), but its approval still runs only one of them;
  *    the rest are asked again. An approval given after the asking call returned PENDING_QUEUED waits
- *    for the next identical call for at most [approvalTtlMs], then lapses.
+ *    for the next identical call for at most [approvalTtlMs], then lapses. A prompt may itself stay
+ *    open for up to [approvalTtlMs], so an approval can be used up to about twice [approvalTtlMs]
+ *    (about 10 minutes by default) after the call first asked.
+ * 4. One answer per prompt: [answer] grants at most once per request, however often or from however
+ *    many threads it is called, and a denial revokes any live approval for the same call content.
  */
 class ConfirmationBroker(
     private val timeoutMs: Long = 60_000L,
@@ -71,6 +86,9 @@ class ConfirmationBroker(
         val createdAtMs: Long = 0L,
     ) {
         internal val answer = CompletableDeferred<Boolean>()
+
+        /** Set by the first [answer] call that acts on this request; any later one does nothing. */
+        internal val answered = AtomicBoolean(false)
     }
 
     private val ids = AtomicLong()
@@ -79,6 +97,9 @@ class ConfirmationBroker(
     private val queued = ConcurrentHashMap<Long, Request>()
     private val inflightByKey = ConcurrentHashMap<String, Request>()
     private val approvals = ToolCallApprovals(approvalTtlMs)
+
+    /** Serialises answering, cancelling and expiring requests, so each request is settled once. */
+    private val answerLock = Any()
 
     private val _pending = MutableStateFlow<Request?>(null)
     val pending: StateFlow<Request?> = _pending.asStateFlow()
@@ -242,37 +263,53 @@ class ConfirmationBroker(
         }
     }
 
+    /**
+     * The user's answer to request [id]. Grants at most once per request: a second call for the same
+     * request (a double tap, or a call from another thread) finds it already answered and does nothing,
+     * so it cannot leave a spare approval for the next identical call. A denial also revokes any live
+     * approval for the same call content.
+     */
     fun answer(id: Long, allow: Boolean) {
-        val req = queued.remove(id) ?: _pending.value?.takeIf { it.id == id } ?: return
-        inflightByKey.remove(req.callKey, req)
-        // One approval for this call's exact content; the waiting call (or the next identical one) uses it up.
-        if (allow) approvals.grant(req.callKey, req.sessionId, clock())
-        req.answer.complete(allow)
-        syncPendingStates()
+        synchronized(answerLock) {
+            val req = queued.remove(id) ?: _pending.value?.takeIf { it.id == id }
+            // Claim the request before anything else (the grant reads the clock), so neither a second
+            // thread nor a re-entrant call can grant for it again.
+            if (req != null && !req.answer.isCompleted && req.answered.compareAndSet(false, true)) {
+                inflightByKey.remove(req.callKey, req)
+                // One approval for this call's exact content; the waiting call (or the next identical one) uses it up.
+                if (allow) approvals.grant(req.callKey, req.sessionId, clock()) else approvals.revoke(req.callKey)
+                req.answer.complete(allow)
+            }
+            syncPendingStates()
+        }
     }
 
     fun invalidateSession(sessionId: String) {
         val normSession = sessionId.ifBlank { "default" }
-        approvals.revokeSession(normSession)
-        val toCancel = queued.values.filter { it.sessionId == normSession }
-        for (req in toCancel) {
-            queued.remove(req.id)
-            inflightByKey.remove(req.callKey, req)
-            req.answer.complete(false)
-        }
-        syncPendingStates()
-    }
-
-    private fun pruneExpired(now: Long) {
-        approvals.pruneExpired(now)
-        val expired = queued.values.filter { now - it.createdAtMs > approvalTtlMs }
-        if (expired.isNotEmpty()) {
-            for (req in expired) {
+        synchronized(answerLock) {
+            approvals.revokeSession(normSession)
+            val toCancel = queued.values.filter { it.sessionId == normSession }
+            for (req in toCancel) {
                 queued.remove(req.id)
                 inflightByKey.remove(req.callKey, req)
                 req.answer.complete(false)
             }
             syncPendingStates()
+        }
+    }
+
+    private fun pruneExpired(now: Long) {
+        approvals.pruneExpired(now)
+        synchronized(answerLock) {
+            val expired = queued.values.filter { now - it.createdAtMs > approvalTtlMs }
+            if (expired.isNotEmpty()) {
+                for (req in expired) {
+                    queued.remove(req.id)
+                    inflightByKey.remove(req.callKey, req)
+                    req.answer.complete(false)
+                }
+                syncPendingStates()
+            }
         }
     }
 

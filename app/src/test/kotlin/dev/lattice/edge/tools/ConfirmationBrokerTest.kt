@@ -2,6 +2,7 @@ package dev.lattice.edge.tools
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -153,6 +154,79 @@ class ConfirmationBrokerTest {
             "remember", "Save note", "s-1", rpcWaitMs = 5L, arguments = mapOf("note" to "buy milk"),
         )
         assertTrue(same.allowed)
+    }
+
+    @Test fun a_second_answer_to_the_same_prompt_never_grants_a_spare_run() = runTest {
+        // The hook runs inside the first answer, when it reads the clock to record the approval: a
+        // second answer for the same prompt and an identical call land there, as they can from
+        // another thread or a double tap.
+        var hook: (() -> Unit)? = null
+        lateinit var broker: ConfirmationBroker
+        broker = ConfirmationBroker(approvalTtlMs = 60_000L, clock = {
+            val run = hook
+            hook = null
+            run?.invoke()
+            1_000L
+        })
+        broker.uiVisible(true)
+        val outcomes = mutableListOf<ConfirmationOutcome>()
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, asked.status)
+        hook = {
+            broker.answer(asked.requestId!!, true)
+            outcomes += runBlocking { broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L) }
+        }
+        broker.answer(asked.requestId!!, true)
+        broker.answer(asked.requestId!!, true)
+        broker.answer(asked.requestId!!, false)
+        repeat(2) { outcomes += broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L) }
+
+        assertEquals(1, outcomes.count { it.allowed })
+    }
+
+    @Test fun a_denial_revokes_a_live_approval_for_the_same_call() = runTest {
+        var hook: (() -> Unit)? = null
+        lateinit var broker: ConfirmationBroker
+        broker = ConfirmationBroker(approvalTtlMs = 60_000L, clock = {
+            val run = hook
+            hook = null
+            run?.invoke()
+            1_000L
+        })
+        broker.uiVisible(true)
+        val first = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        // While Allow on the first prompt is being recorded, an identical call opens a second prompt.
+        var second: ConfirmationOutcome? = null
+        hook = { second = runBlocking { broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L) } }
+        broker.answer(first.requestId!!, true)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, second!!.status)
+        assertTrue(second!!.requestId != first.requestId)
+
+        // The user denies the same call on the second prompt: the approval from the first goes too.
+        broker.answer(second!!.requestId!!, false)
+        val after = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertFalse(after.allowed)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, after.status)
+    }
+
+    @Test fun a_purge_approval_binds_to_which_records() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 60_000L, clock = { 1_000L })
+        broker.uiVisible(true)
+        val summary = "Permanently delete 2 deleted or expired memories"
+        val asked = broker.confirmWithOutcome(
+            "memory_purge", summary, "s-1", rpcWaitMs = 5L, arguments = ToolCallApprovals.idSetArguments(listOf("a", "b")),
+        )
+        broker.answer(asked.requestId!!, true)
+
+        val others = broker.confirmWithOutcome(
+            "memory_purge", summary, "s-1", rpcWaitMs = 5L, arguments = ToolCallApprovals.idSetArguments(listOf("a", "c")),
+        )
+        assertFalse(others.allowed)
+        val same = broker.confirmWithOutcome(
+            "memory_purge", summary, "s-1", rpcWaitMs = 5L, arguments = ToolCallApprovals.idSetArguments(listOf("b", "a")),
+        )
+        assertTrue(same.allowed)
+        assertEquals(ConfirmationStatus.CACHED_GRANT, same.status)
     }
 
     @Test fun an_unused_queued_approval_lapses_after_the_approval_ttl() = runTest {
