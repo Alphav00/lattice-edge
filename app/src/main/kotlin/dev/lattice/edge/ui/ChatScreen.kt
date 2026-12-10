@@ -79,7 +79,7 @@ import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.ui.components.Led
-import dev.lattice.edge.ui.components.SignalKind
+import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
@@ -498,7 +498,7 @@ fun ChatContent(
     Box(
         Modifier
             .fillMaxSize()
-            .then(if (useAeroGlass) Modifier.background(AeroChatDeepGunmetal) else Modifier),
+            .then(if (useAeroGlass) Modifier.background(AeroDeepGunmetal) else Modifier),
     ) {
     Column(Modifier.fillMaxSize().imePadding()) {
         ChatTelemetryStrip(
