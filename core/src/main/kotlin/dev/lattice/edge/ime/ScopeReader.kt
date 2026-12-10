@@ -114,9 +114,9 @@ object ScopeReader {
         return Result.Ok(SourceRange(first, first + body.length, body, editor), text.length, wholeField = true)
     }
 
-    /** Whole-message cap: about 1000 tokens in, leaving room for the reply in Gemma's 4096-token window. */
-    const val WHOLE_MAX = 4000
-    const val SELECTION_TOO_LONG = "Selection too long. Select up to 4000 characters"
-    const val SENTENCE_TOO_LONG = "Sentence over 4000 characters. Use the Selection pill to rewrite part of it"
+    /** Whole-message cap: about 2000 tokens in, leaving room for the reply in Gemma's 8192-token window. */
+    const val WHOLE_MAX = 8000
+    const val SELECTION_TOO_LONG = "Selection too long. Select up to 8000 characters"
+    const val SENTENCE_TOO_LONG = "Sentence over 8000 characters. Use the Selection pill to rewrite part of it"
     const val TOO_LONG = "Message too long to rewrite whole. Select the part to rewrite"
 }

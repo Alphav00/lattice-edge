@@ -518,7 +518,10 @@ fun ChatContent(
             onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
             onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
         )
-        // Control deck: route mode + privacy on one line, model and fallback under it.
+        // Control deck: one line. Route mode and privacy stay visible because they change what every
+        // message does; the model picker stays visible for the same reason. Everything else (fallback
+        // order, sampling parameters, the thinking toggle) moves into one settings sheet, so the
+        // chat header is a single row instead of three stacked ones.
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             PillSegments(
                 options = RouteMode.entries, selected = routeMode,
@@ -528,24 +531,13 @@ fun ChatContent(
             Spacer(Modifier.width(10.dp))
             PrivatePill(privateMode, onPrivate)
         }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             ModelPicker(choice, models, onPick)
             Spacer(Modifier.weight(1f))
-            FallbackPill(fallback, sessions.current?.let { it.fallbackEnabled != null } == true) {
-                overlay = if (overlay == ChatOverlay.FALLBACK) ChatOverlay.NONE else ChatOverlay.FALLBACK
-            }
-        }
-        if (gen != null) {
-            // Generation row: quick thinking toggle (#51) and per-chat sampling (#52).
-            val thinkingOff = gen.defaults.overriddenBy(gen.chat).thinking == false
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                PillButton(if (thinkingOff) "Think off" else "Think", {
-                    gen.onSave((gen.chat ?: GenerationOptions()).copy(thinking = thinkingOff))
-                }, filled = thinkingOff)
-                Spacer(Modifier.width(8.dp))
-                PillButton(if (gen.chat != null) "Params*" else "Params", { editingGen = true }, filled = gen.chat != null)
-            }
+            ChatDeckButton(
+                label = "Chat settings",
+                onClick = { overlay = ChatOverlay.DECK },
+            )
         }
         if (gen != null && editingGen) {
             GenerationOptionsDialog(
@@ -561,6 +553,13 @@ fun ChatContent(
             SessionsPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
         } else if (overlay == ChatOverlay.FALLBACK) {
             ChatFallbackPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
+        } else if (overlay == ChatOverlay.DECK) {
+            ChatDeckPanel(
+                sessions, sessionActions, gen,
+                onEditSampling = { overlay = ChatOverlay.NONE; editingGen = true },
+                onClose = { overlay = ChatOverlay.NONE },
+                modifier = Modifier.weight(1f),
+            )
         } else if (messages.isEmpty() && streaming == null) {
             ChatEmptyState(
                 privateMode = privateMode,

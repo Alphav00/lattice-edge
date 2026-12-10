@@ -74,9 +74,25 @@ class MediaPipeNeuralEngine private constructor(private val tts: TextToSpeech) :
                 .setModelAssetPath(load.file.absolutePath)
                 .setDelegate(delegate)
                 .build()
-            // All six passed explicitly: no default voice or locale (the model's own), bucket 0.
-            val options = TextToSpeechOptions(base, null, null, rate, 0, cacheDir.absolutePath)
+            // All six passed explicitly: the model's own default voice, the default locale, the
+            // speaking rate, bucket 0 and the cache dir.
+            //
+            // The locale is NOT left null on purpose: the newer Kokoro bundle needs a language, and
+            // the speech library quits the whole app when none is set (the same failure Box hit in
+            // #223). MediaPipe infers the locale from the voice when it is omitted, but only once
+            // the voice is known; naming the locale here makes the load deterministic.
+            val options = TextToSpeechOptions(
+                base,
+                null,
+                DEFAULT_LOCALE,
+                rate,
+                0,
+                cacheDir.absolutePath,
+            )
             return MediaPipeNeuralEngine(TextToSpeech.create(options))
         }
+
+        /** The locale the neural voice speaks when the bundle does not name one: US English. */
+        const val DEFAULT_LOCALE = "en-US"
     }
 }

@@ -24,7 +24,7 @@ class GenerationOptionsTest {
     @Test fun clamped_pulls_values_into_range_and_drops_blank_stops() {
         val c = GenerationOptions(temperature = 9.0, topP = -1.0, topK = 0, maxTokens = 99_999, repeatPenalty = 0.5, seed = -3,
             stop = listOf("", "a", "b", "c", "d", "e")).clamped()
-        assertEquals(GenerationOptions(2.0, 0.0, 1, 8192, 1.0, 0, listOf("a", "b", "c", "d")), c)
+        assertEquals(GenerationOptions(2.0, 0.0, 1, 32768, 1.0, 0, listOf("a", "b", "c", "d")), c)
     }
 
     @Test fun owui_params_leave_out_ollama_only_keys_for_openai_models() {
