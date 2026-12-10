@@ -6,17 +6,17 @@ import org.junit.Test
 
 class ProposalLineParserTest {
     private val up = "👍"
-    private val ids = PromptIds(emoji = setOf(up), noteIds = setOf(1L, 2L, 3L), promoteNoteIds = setOf(7L))
+    private val ids = PromptIds(emoji = setOf(up), noteIds = setOf(1L, 2L, 3L, 4L), pairs = setOf(1L to 3L, 2L to 4L))
 
     private fun parse(reply: String, kinds: Set<String> = ProposalKind.ALL.toSet(), max: Int = 10) =
         ProposalLineParser.parse(reply, ids, kinds, max)
 
     private fun reasons(r: ParseResult) = r.discarded.map { it.reason }
 
-    @Test fun all_four_kinds_parse() {
+    @Test fun the_three_model_kinds_parse_and_promote_is_never_taken_from_the_model() {
         val r = parse("EMOJI|$up|means good\nMERGE|3, 1|one merged note\nDROP|2|stale\nPROMOTE|7|My title\nNONE\n\n")
-        assertTrue(r.discarded.isEmpty())
-        assertEquals(listOf("EMOJI_MEANING", "NOTE_MERGE", "NOTE_DROP", "PROMOTE_TO_WIKI"), r.accepted.map { it.kind })
+        assertEquals(listOf(DiscardReason.KIND_NOT_ALLOWED), reasons(r))
+        assertEquals(listOf("EMOJI_MEANING", "NOTE_MERGE", "NOTE_DROP"), r.accepted.map { it.kind })
         assertEquals(up, r.accepted[0].targetKey)
         assertEquals("1,3", r.accepted[1].targetKey)
         assertEquals(listOf(1L, 3L), r.accepted[1].noteIds)
@@ -51,8 +51,8 @@ class ProposalLineParserTest {
     }
 
     @Test fun ids_not_in_the_prompt_are_discarded() {
-        val r = parse("DROP|99|x\nMERGE|1,99|x\nEMOJI|🔥|fire\nPROMOTE|1|title")
-        assertEquals(List(4) { DiscardReason.ID_NOT_IN_PROMPT }, reasons(r))
+        val r = parse("DROP|99|x\nMERGE|1,99|x\nEMOJI|🔥|fire")
+        assertEquals(List(3) { DiscardReason.ID_NOT_IN_PROMPT }, reasons(r))
         assertTrue(r.accepted.isEmpty())
     }
 
@@ -89,14 +89,54 @@ class ProposalLineParserTest {
         val ok = parse("EMOJI|$up|" + "a".repeat(80))
         assertEquals(1, ok.accepted.size)
         assertEquals(DiscardReason.PAYLOAD_TOO_LONG, reasons(parse("EMOJI|$up|" + "a".repeat(81))).single())
-        assertEquals(1, parse("MERGE|1,2|" + "a".repeat(500)).accepted.size)
-        assertEquals(DiscardReason.PAYLOAD_TOO_LONG, reasons(parse("MERGE|1,2|" + "a".repeat(501))).single())
+        assertEquals(1, parse("MERGE|1,3|" + "a".repeat(500)).accepted.size)
+        assertEquals(DiscardReason.PAYLOAD_TOO_LONG, reasons(parse("MERGE|1,3|" + "a".repeat(501))).single())
         assertEquals(DiscardReason.PAYLOAD_TOO_LONG, reasons(parse("DROP|1|" + "a".repeat(121))).single())
-        assertEquals(DiscardReason.PAYLOAD_TOO_LONG, reasons(parse("PROMOTE|7|" + "a".repeat(121))).single())
     }
 
-    @Test fun a_title_with_no_slug_letters_is_discarded() {
-        assertEquals(DiscardReason.EMPTY_PAYLOAD, reasons(parse("PROMOTE|7|!!!")).single())
+    @Test fun merge_must_name_a_pair_from_the_prompt() {
+        // 1 and 4 are both listed, but in different pairs.
+        val r = parse("MERGE|1,4|mixed\nMERGE|4,2|ok")
+        assertEquals(listOf(DiscardReason.PAIR_NOT_IN_PROMPT), reasons(r))
+        assertEquals("2,4", r.accepted.single().targetKey)
+    }
+
+    @Test fun drop_must_name_a_pair_member_and_never_both_partners() {
+        val ids2 = PromptIds(noteIds = setOf(1L, 3L, 5L), pairs = setOf(1L to 3L))
+        val r = ProposalLineParser.parse("DROP|5|lonely\nDROP|3|dup\nDROP|1|dup too", ids2)
+        assertEquals(listOf(DiscardReason.PAIR_NOT_IN_PROMPT, DiscardReason.PARTNER_ALSO_DROPPED), reasons(r))
+        assertEquals(listOf(3L), r.accepted.single().noteIds)
+    }
+
+    @Test fun no_pairs_means_no_merge_or_drop() {
+        val ids2 = PromptIds(noteIds = setOf(1L, 2L))
+        val r = ProposalLineParser.parse("MERGE|1,2|x\nDROP|1|y", ids2)
+        assertEquals(List(2) { DiscardReason.PAIR_NOT_IN_PROMPT }, reasons(r))
+    }
+
+    @Test fun for_pairs_builds_sorted_pairs_and_ids() {
+        val n = { id: Long -> DreamNote(id, "t", "user", false, 0L) }
+        val ids2 = PromptIds.forPairs(setOf(up), listOf(NotePairCandidate(n(5), n(2), NoteMatch.EXACT, 1.0)))
+        assertEquals(setOf(2L to 5L), ids2.pairs)
+        assertEquals(setOf(2L, 5L), ids2.noteIds)
+    }
+
+    @Test fun promote_title_comes_from_the_note_not_the_model() {
+        val note = DreamNote(7, "\n  Ferry times\nleave at 8 and 5", "pin", false, 0L)
+        val p = ProposalLineParser.promote(PromoteCandidate(note, 20))!!
+        assertEquals(ProposalKind.PROMOTE_TO_WIKI, p.kind)
+        assertEquals("Ferry times", p.payload)
+        assertEquals("7", p.targetKey)
+        assertEquals(ProposalLineParser.promote(PromoteCandidate(note, 30)), p)
+        val long = DreamNote(8, "x".repeat(300), "pin", false, 0L)
+        assertEquals(ProposalLineParser.PROMOTE_TITLE_MAX_CHARS, ProposalLineParser.promote(PromoteCandidate(long, 20))!!.payload.length)
+        assertEquals(null, ProposalLineParser.promote(PromoteCandidate(DreamNote(9, "!!!", "pin", false, 0L), 20)))
+    }
+
+    @Test fun bidi_and_line_separator_characters_are_rejected() {
+        for (c in listOf('\u202E', '\u2066', '\u2069', '\u200F', '\u2028', '\u2029')) {
+            assertEquals("U+%04X".format(c.code), DiscardReason.CONTROL_CHARACTERS, reasons(parse("EMOJI|$up|good${c}evil")).single())
+        }
     }
 
     @Test fun kinds_can_be_switched_off() {
@@ -106,8 +146,8 @@ class ProposalLineParserTest {
     }
 
     @Test fun duplicates_and_the_cap() {
-        val r = parse("DROP|1|stale\nDROP|1|  STALE \nDROP|2|a\nDROP|3|b", max = 2)
-        assertEquals(2, r.accepted.size)
+        val r = parse("DROP|1|stale\nDROP|1|  STALE \nDROP|2|a", max = 1)
+        assertEquals(1, r.accepted.size)
         assertEquals(listOf(DiscardReason.DUPLICATE_IN_RUN, DiscardReason.OVER_PROPOSAL_CAP), reasons(r))
         assertEquals(mapOf(DiscardReason.DUPLICATE_IN_RUN to 1, DiscardReason.OVER_PROPOSAL_CAP to 1), r.discardCounts)
     }

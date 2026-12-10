@@ -102,4 +102,19 @@ class CandidateFindersTest {
         assertEquals(listOf(1L), CandidateFinders.promotePinned(notes, now, minAgeDays = 15, alreadyPromoted = setOf(6L)).map { it.note.id })
         assertEquals(1, CandidateFinders.promotePinned(notes, now, alreadyPromoted = setOf(6L), limit = 1).size)
     }
+
+    @Test fun a_private_note_is_never_paired_with_a_public_one() {
+        val pub = note(1, "the door code is in the drawer")
+        val priv = note(2, "the door code is in the drawer", isPrivate = true)
+        assertTrue(CandidateFinders.duplicateNotePairs(listOf(pub, priv)).isEmpty())
+        val priv2 = note(3, "the door code is in the drawer", isPrivate = true)
+        val p = CandidateFinders.duplicateNotePairs(listOf(pub, priv, priv2))
+        assertEquals(listOf(2L to 3L), p.map { it.older.id to it.newer.id })
+    }
+
+    @Test fun promote_title_is_the_first_line_cut() {
+        assertEquals("First line", CandidateFinders.promoteTitle("\n  First line  \nsecond"))
+        assertEquals("", CandidateFinders.promoteTitle("   "))
+        assertEquals(ProposalLineParser.PROMOTE_TITLE_MAX_CHARS, CandidateFinders.promoteTitle("y".repeat(500)).length)
+    }
 }

@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.lattice.edge.data.ALL_MIGRATIONS
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.NoteEntity
 import dev.lattice.edge.data.NoteSource
 import dev.lattice.edge.data.ScratchPad
@@ -16,6 +17,7 @@ import dev.lattice.edge.memory.MemoryRecord
 import dev.lattice.edge.memory.MemoryResult
 import dev.lattice.edge.memory.MemorySourceType
 import dev.lattice.edge.memory.MemoryWiki
+import dev.lattice.edge.screen.LocalOnlyRows
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
@@ -66,7 +68,7 @@ class ScratchPadTest {
             .addCallback(AppDatabase.CALLBACK)
             .allowMainThreadQueries()
             .build()
-        pad = ScratchPad(db.noteDao(), privateMode = { privateMode }, debugLog = log, clock = { clock })
+        pad = ScratchPad(db.noteDao(), privateMode = { privateMode }, debugLog = log, clock = { clock }, sourceMessage = { db.messageDao().get(it) })
         runner = AndroidToolRunner(targetContext, db.noteDao(), ConfirmationBroker(), privateMode = { privateMode })
     }
 
@@ -226,6 +228,27 @@ class ScratchPadTest {
         assertNotNull(placeholder.failure.message)
         assertEquals(listOf("garden"), wiki.list().map { it.slug })
         assertTrue(MemoryWiki.isValidSlug("garden"))
+    }
+
+    @Test fun pin_inherits_private_and_on_device_only_from_the_source_message() = runBlocking<Unit> {
+        // Private mode is off at pin time in every case below.
+        val privateReply = db.messageDao().insert(MessageEntity(role = "ASSISTANT", content = "private reply", isPrivate = true))
+        val screenReply = db.messageDao().insert(
+            MessageEntity(role = "ASSISTANT", content = "screen reply", routeReason = "on-device; ${LocalOnlyRows.MARKER}"),
+        )
+        val plainReply = db.messageDao().insert(MessageEntity(role = "ASSISTANT", content = "plain reply"))
+        assertTrue(db.noteDao().get(pad.pin(privateReply, "private reply")!!)!!.isPrivate)
+        assertTrue(db.noteDao().get(pad.pin(screenReply, "screen reply")!!)!!.isPrivate)
+        assertFalse(db.noteDao().get(pad.pin(plainReply, "plain reply")!!)!!.isPrivate)
+        // A message that no longer exists keeps the Private mode rule.
+        assertFalse(db.noteDao().get(pad.pin(9_999, "gone reply")!!)!!.isPrivate)
+    }
+
+    @Test fun max_message_id_is_zero_when_empty_and_the_largest_id_otherwise() = runBlocking<Unit> {
+        assertEquals(0L, db.messageDao().maxId())
+        db.messageDao().insert(MessageEntity(role = "USER", content = "a"))
+        val last = db.messageDao().insert(MessageEntity(role = "USER", content = "b"))
+        assertEquals(last, db.messageDao().maxId())
     }
 
     private companion object {
