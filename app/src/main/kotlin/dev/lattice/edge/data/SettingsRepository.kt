@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.engine.GemmaBackend
@@ -120,17 +121,16 @@ data class AppSettings(
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
     val avatarY: Float = 0.38f,
+    /** Visual mode for the floating companion avatar (HexCore, Orb, or custom 8-row Sprite). */
+    val avatarMode: AvatarMode = AvatarMode.DEFAULT,
     /** The companion's display name (#108), already normalized: never blank (see CompanionName). */
-    val companionName: String = CompanionName.DEFAULT,
+    val companionName: String = CompanionName.HEXCORE_DEFAULT,
     /** Avatar bubble diameter in dp, EdgeDock.MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps. */
     val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
     /** Read each finished reply aloud (#112). Off by default everywhere (D1). */
     val ttsAutoSpeak: Boolean = false,
-    /**
-     * Voice provider. Nothing saved is the neural voice (#125 D2/D3), which routing replaces with
-     * SYSTEM while no neural model is present or it failed; a saved SYSTEM stays SYSTEM.
-     */
-    val ttsProvider: TtsProvider = TtsProvider.DEFAULT,
+    /** Voice provider; remote ones fall back to SYSTEM in private mode or offline (D3). */
+    val ttsProvider: TtsProvider = TtsProvider.SYSTEM,
     /** Speech rate, TtsPrefs.MIN_RATE..MAX_RATE; 1 = normal. */
     val ttsRate: Float = 1f,
     /** Engine voice name; "" = the engine's default voice. */
@@ -192,6 +192,7 @@ class SettingsRepository(private val ctx: Context) {
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
+        val avatarMode = stringPreferencesKey("avatar_mode")
         val companionName = stringPreferencesKey("companion_name")
         val avatarSize = intPreferencesKey("avatar_size_dp")
         val ttsAutoSpeak = booleanPreferencesKey("tts_auto_speak")
@@ -213,6 +214,7 @@ class SettingsRepository(private val ctx: Context) {
 
     private fun Preferences.toSettings(): AppSettings {
         val d = AppSettings()
+        val resolvedAvatarMode = AvatarMode.fromStored(this[K.avatarMode])
         val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice], this[K.ttsEngine])
         val cb = ChatterboxSettings.decode(this[K.cbBaseUrl], this[K.cbSpeechPath], this[K.cbHealthPath], this[K.cbVoice])
         return AppSettings(
@@ -246,7 +248,8 @@ class SettingsRepository(private val ctx: Context) {
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
-            companionName = CompanionName.normalize(this[K.companionName]),
+            avatarMode = resolvedAvatarMode,
+            companionName = CompanionName.resolve(this[K.companionName], isHexCore = resolvedAvatarMode == AvatarMode.HEXCORE),
             avatarSizeDp = EdgeDock.bubbleDp(this[K.avatarSize]),
             ttsAutoSpeak = tts.autoSpeak,
             ttsProvider = tts.provider,
@@ -325,10 +328,17 @@ class SettingsRepository(private val ctx: Context) {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
         it[K.avatarY] = if (y.isNaN()) 0.38f else y.coerceIn(0f, 1f)
     }
-    /** Stores the normalized name; anything that cleans down to the default (blank, too) clears the key. */
+    suspend fun setAvatarMode(v: AvatarMode) = ctx.settingsStore.edit { it[K.avatarMode] = v.name }
+    /** Stores the normalized name; blank or mode default clears the key so the active mode default applies. */
     suspend fun setCompanionName(v: String) = ctx.settingsStore.edit {
-        val name = CompanionName.normalize(v)
-        if (name == CompanionName.DEFAULT) it.remove(K.companionName) else it[K.companionName] = name
+        val isHexCore = AvatarMode.fromStored(it[K.avatarMode]) == AvatarMode.HEXCORE
+        val defaultName = CompanionName.defaultFor(isHexCore)
+        if (v.isBlank()) {
+            it.remove(K.companionName)
+        } else {
+            val name = CompanionName.normalize(v)
+            if (name == defaultName) it.remove(K.companionName) else it[K.companionName] = name
+        }
     }
     suspend fun setAvatarSizeDp(v: Int) = ctx.settingsStore.edit { it[K.avatarSize] = EdgeDock.bubbleDp(v) }
     suspend fun setTtsAutoSpeak(v: Boolean) = ctx.settingsStore.edit { it[K.ttsAutoSpeak] = v }

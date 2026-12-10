@@ -10,6 +10,7 @@ import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.lattice.edge.avatar.AvatarSignal
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.data.ThemeMode
@@ -78,12 +79,13 @@ class AssistantService : Service() {
     private fun startAvatarOverlay() {
         val ov = AvatarOverlay(this, mainScope).also { overlay = it }
         mainScope.launch {
-            graph.settings.flow.map { OverlayLook(it.avatarOverlay, it.themeMode, it.companionName, it.avatarSizeDp) }
+            graph.settings.flow.map { OverlayLook(it.avatarOverlay, it.themeMode, it.companionName, it.avatarSizeDp, it.avatarMode) }
                 .distinctUntilChanged()
                 .collect { look ->
                     ov.setTheme(look.theme)
                     ov.setName(look.name)
                     ov.setSize(look.sizeDp)
+                    ov.setAvatarMode(look.avatarMode)
                     val renamed = look.name != companionName
                     companionName = look.name
                     applyOverlay(look.on)
@@ -109,7 +111,7 @@ class AssistantService : Service() {
     }
 
     /** The settings the overlay follows; a change in any of them re-applies it. */
-    private data class OverlayLook(val on: Boolean, val theme: ThemeMode, val name: String, val sizeDp: Int)
+    private data class OverlayLook(val on: Boolean, val theme: ThemeMode, val name: String, val sizeDp: Int, val avatarMode: AvatarMode)
 
     private suspend fun applyOverlay(on: Boolean) {
         val ov = overlay ?: return

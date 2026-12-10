@@ -27,7 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarMood
+import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.AvatarSignal
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
@@ -44,6 +46,7 @@ import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.ui.MainActivity
+import dev.lattice.edge.ui.theme.InstrumentMood
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -97,6 +100,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var poseStart by mutableLongStateOf(mood.poseStartMs)
     private var frame by mutableIntStateOf(0)
     private var atlas by mutableStateOf<AvatarSprite?>(null)
+    // Not "avatarMode": its generated setter would clash with setAvatarMode(AvatarMode) on the JVM.
+    private var currentAvatarMode by mutableStateOf(AvatarMode.DEFAULT)
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
     private var panel by mutableStateOf(PanelState())
     // Not "name": its generated setter would clash with setName(String) on the JVM.
@@ -115,6 +120,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     }
 
     fun setTheme(mode: ThemeMode) { themeMode = mode }
+    fun setAvatarMode(mode: AvatarMode) { currentAvatarMode = mode }
 
     /** The companion's name (#108) for the panel, the TalkBack label and the clipboard label. */
     fun setName(raw: String) {
@@ -187,7 +193,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             owner.attachTo(this)
             // The frame around it is the one accessible node (a button); the drawing is decoration.
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp) } }
+            setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp, avatarMode = currentAvatarMode, mood = moodForPose(pose)) } }
         }
         val frameView = BubbleFrame(ctx).apply {
             owner.attachTo(this)
@@ -334,6 +340,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                     Box {
                         AvatarPanel(
                             companionName, pose, frame, atlas, panel, maxHeight = maxDp,
+                            avatarMode = currentAvatarMode, mood = moodForPose(pose),
                             onInput = { v ->
                                 panel = panel.copy(input = v.take(MAX_INPUT))
                                 if (v.isNotBlank()) {
@@ -419,7 +426,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
      * Sends through the same chat path as the app and the notification reply (shared history).
      * With a quick-macro chip selected (#115) or tone/JSON options enabled (#200 / CHI-91), the
      * prompt must pass the pre-dispatch gate (G1) first; a hard stop shows its code in the status
-     * line and nothing is sent. Typed plain asks are not gated.
+     * line and nothing is sent. Every free-text ask also passes through ZeroPlaceholderGate.
      */
     private fun ask() {
         val text = panel.input.trim()
@@ -428,7 +435,13 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         val hasToneOrJson = panel.tone != Tone.NEUTRAL || panel.structuredJson
         val gateId = macro?.name ?: "TONE_ADJUSTMENT"
         val instruction: String? = if (macro == null && !hasToneOrJson) {
-            null
+            when (val gate = OverlayMacros.validateFreeText(text, "OVERLAY_FREE_TEXT")) {
+                is GateResult.HardStop -> {
+                    panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
+                    return
+                }
+                is GateResult.Pass -> null
+            }
         } else if (macro != null) {
             when (val gate = OverlayMacros.expand(macro, text)) {
                 is GateResult.HardStop -> {
@@ -438,7 +451,14 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 is GateResult.Pass -> {
                     val base = gate.value.instruction
                     if (hasToneOrJson) {
-                        PromptBuilder.system(PromptBuilder.Spec(tone = panel.tone, structuredJson = panel.structuredJson)) + "\n" + base
+                        val combined = PromptBuilder.system(PromptBuilder.Spec(tone = panel.tone, structuredJson = panel.structuredJson)) + "\n" + base
+                        when (val combinedGate = ZeroPlaceholderGate.validatePreDispatch(combined + "\n\n" + text, gateId)) {
+                            is GateResult.HardStop -> {
+                                panel = panel.copy(status = OverlayMacros.blockedStatus(combinedGate.failure), answer = null)
+                                return
+                            }
+                            is GateResult.Pass -> combined
+                        }
                     } else {
                         base
                     }
@@ -603,6 +623,16 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) { onDismiss(true); return true }
             return super.dispatchTouchEvent(e)
         }
+    }
+
+    private fun moodForPose(p: AvatarPose): InstrumentMood = when (p) {
+        AvatarPose.ERROR -> InstrumentMood.FAULT
+        AvatarPose.GENERATING -> InstrumentMood.FOCUSED
+        AvatarPose.TALK -> InstrumentMood.REMOTE_LINK
+        AvatarPose.APPROVED -> InstrumentMood.LOCAL_FLOW
+        AvatarPose.TUNING -> InstrumentMood.CAUTION
+        AvatarPose.WAVE -> InstrumentMood.VFX_CHARGE
+        AvatarPose.IDLE, AvatarPose.STANDBY -> InstrumentMood.CALM
     }
 
     companion object {

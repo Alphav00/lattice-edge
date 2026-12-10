@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.SecretKey
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
@@ -80,15 +81,14 @@ import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.tts.ChatterboxStatus
-import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.TtsProvider
-import dev.lattice.edge.tts.TtsRouting
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.Readout
 import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.ScreenHeader
@@ -158,6 +158,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         if (uri != null) scope.launch {
             val note = withContext(Dispatchers.IO) { atlasStore.import(uri) ?: atlasStore.describe() }
             hasAtlas = atlasStore.hasAtlas
+            if (hasAtlas) graph.settings.setAvatarMode(AvatarMode.SPRITE)
             atlasNote = note
             AssistantService.refreshOverlay(ctx)
         }
@@ -190,17 +191,9 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     // binds it only while the on-device voice is the chosen provider, so opening Status does not
     // start a TTS service otherwise; until something binds it the readout says "Not started".
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
-    // The neural voice (#125): its state and the providers it allows (no file reads in composition);
-    // re-read from models/tts/ off the main thread on open and on Refresh.
-    val neuralStatus by graph.speech.neuralStatus.collectAsStateWithLifecycle()
-    val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
-    LaunchedEffect(refresh) { graph.speech.refreshNeural() }
-    // The voice that will speak (#125 D3): the system voice also when the neural one is not available.
-    val spokenBy = settings?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, ttsProviders) }
-    val systemVoiceChosen = spokenBy == TtsProvider.SYSTEM
+    val systemVoiceChosen = settings?.ttsProvider == TtsProvider.SYSTEM
     LaunchedEffect(refresh, systemVoiceChosen) { if (systemVoiceChosen) graph.speech.system.engines() }
-    // Routing never returns Chatterbox since #125 D3, so Status no longer probes it or shows its panel.
-    val chatterboxChosen = spokenBy == TtsProvider.CHATTERBOX
+    val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
     // The network and saved secrets the last probe ran with; a change makes the cached result stale.
     val probedWith = remember { arrayOfNulls<Any>(2) }
     LaunchedEffect(refresh, chatterboxChosen, settings?.privateMode, settings?.chatterboxBaseUrl, settings?.chatterboxHealthPath, online, savedSecrets) {
@@ -269,9 +262,6 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onDeviceEngine = ttsEngine?.let { e ->
                     if (e.fellBack) "${e.label} (saved engine not installed, using default)" else e.label
                 },
-                neural = neuralStatus,
-                neuralSpeaks = spokenBy == TtsProvider.NEURAL,
-                neuralChosen = s.ttsProvider == TtsProvider.NEURAL,
                 onConfigure = onOpenSettings,
             )
         },
@@ -287,8 +277,10 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 guardOn = guardOn,
                 name = s.companionName,
                 sizeDp = s.avatarSizeDp,
+                avatarMode = s.avatarMode,
                 onName = { v -> scope.launch { graph.settings.setCompanionName(v) } },
                 onSize = { v -> scope.launch { graph.settings.setAvatarSizeDp(v) } },
+                onAvatarMode = { m -> scope.launch { graph.settings.setAvatarMode(m) } },
                 onToggle = { on ->
                     // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
                     if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -310,7 +302,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onImport = { atlasPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
                 onImportLayout = { layoutPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                 onReset = {
-                    atlasStore.clear(); hasAtlas = false; hasLayout = false; atlasNote = "Back to the built-in avatar."
+                    atlasStore.clear(); hasAtlas = false; hasLayout = false; atlasNote = "Back to Lattice HexCore."
+                    scope.launch { graph.settings.setAvatarMode(AvatarMode.HEXCORE) }
                     AssistantService.refreshOverlay(ctx)
                 },
             )
@@ -336,41 +329,11 @@ data class VoiceBackendUi(
     val onConfigure: () -> Unit = {},
     /** The on-device voice's Android TTS engine (#127), with a note when it fell back; null = not bound yet. */
     val onDeviceEngine: String? = null,
-    /** The neural voice's state (#125); null = not shown (snapshot tests). */
-    val neural: NeuralStatus? = null,
-    /** True when routing picks the neural voice for the next reply (#125 D3). */
-    val neuralSpeaks: Boolean = false,
-    /** True when the user's chosen voice is the neural one (it may still fall back to the system voice). */
-    val neuralChosen: Boolean = false,
 )
 
 @Composable
 private fun VoiceBackendPanel(ui: VoiceBackendUi) {
     val cs = MaterialTheme.colorScheme
-    if (!ui.chosen) {
-        // #125 D3: Chatterbox is not a speech voice, so only the on-device voice is shown.
-        Panel {
-            Text("On-device voice", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
-            Spacer(Modifier.height(10.dp))
-            Readout("Speaking with", if (ui.neuralSpeaks) TtsProvider.NEURAL.label else "System voice")
-            val neural = ui.neural
-            if (neural != null) {
-                Readout(
-                    "Neural voice", neuralReadout(neural),
-                    valueColor = when (neural) {
-                        is NeuralStatus.Ready -> Halo.EMERALD.ink()
-                        is NeuralStatus.Failed -> Halo.CORAL.ink()
-                        is NeuralStatus.Loading -> Halo.AMBER.ink()
-                        NeuralStatus.Missing, is NeuralStatus.NotLoaded -> cs.onSurfaceVariant
-                    },
-                )
-            }
-            Readout("On-device engine", ui.onDeviceEngine ?: "Not started")
-            Spacer(Modifier.height(10.dp))
-            PillButton("Configure in Settings", ui.onConfigure)
-        }
-        return
-    }
     val halo = when {
         !ui.chosen -> null
         ui.health == null -> Halo.AMBER
@@ -462,6 +425,8 @@ data class AvatarOverlayUi(
     /** Bubble diameter in dp; [onSize] saves it and the overlay resizes live. */
     val sizeDp: Int = EdgeDock.BUBBLE_DP,
     val onSize: (Int) -> Unit = {},
+    val avatarMode: AvatarMode = AvatarMode.DEFAULT,
+    val onAvatarMode: (AvatarMode) -> Unit = {},
 )
 
 @Composable
@@ -479,6 +444,7 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
             ui.on, ui.onToggle,
         )
         CompanionNameRow(ui.name, ui.onName)
+        AvatarModeRow(ui.avatarMode, ui.hasAtlas, ui.onAvatarMode)
         BubbleSizeRow(ui.sizeDp, ui.onSize)
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!ui.granted) PillButton("Grant", ui.onGrant, filled = true)
@@ -506,6 +472,28 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
                 if (ui.guardOn) null else "Open" to ui.onGuard,
             )
         }
+    }
+}
+
+/** Selectable avatar style: procedural Lattice HexCore (pHi), classic Orb, or custom 8-row sprite sheet. */
+@Composable
+private fun AvatarModeRow(mode: AvatarMode, hasAtlas: Boolean, onSelect: (AvatarMode) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text("Avatar style", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.padding(top = 4.dp))
+        PillSegments(
+            options = AvatarMode.entries,
+            selected = mode,
+            label = { m ->
+                when (m) {
+                    AvatarMode.HEXCORE -> "HexCore"
+                    AvatarMode.ORB -> "Orb"
+                    AvatarMode.SPRITE -> if (hasAtlas) "Sprite" else "Sprite (none)"
+                }
+            },
+            onSelect = onSelect,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -837,35 +825,13 @@ internal fun voiceOverview(voice: VoiceBackendUi?): OverviewTile {
     fun tile(state: String, detail: String, route: SignalRoute?, signal: SignalKind? = null, busy: Boolean = false) =
         OverviewTile(StatusSection.VOICE, "Voice backend", state, detail, route, signal, busy)
     if (voice == null) return tile("Not loaded", "Reading voice settings", SignalRoute.IDLE)
-    if (!voice.chosen && voice.neuralSpeaks) {
-        // #125: the neural voice is picked; its state is the detail (busy while it loads).
-        val n = voice.neural
-        return tile(TtsProvider.NEURAL.label, n?.let(::neuralReadout) ?: "Not loaded", SignalRoute.LOCAL, busy = n is NeuralStatus.Loading)
-    }
-    if (!voice.chosen) {
-        // A failed neural voice is shown with the caution mark, but only while it is the chosen voice:
-        // the system voice then speaks in its place. With the system voice chosen it is not a fault.
-        val failed = (voice.neural as? NeuralStatus.Failed)?.takeIf { voice.neuralChosen }
-        return tile(
-            "On-device", failed?.let { "Neural voice failed, system voice speaks" } ?: (voice.onDeviceEngine ?: "Engine not started"),
-            SignalRoute.LOCAL, if (failed != null) SignalKind.CAUTION else null,
-        )
-    }
+    if (!voice.chosen) return tile("On-device", voice.onDeviceEngine ?: "Engine not started", SignalRoute.LOCAL)
     val health = voice.health
     return when {
         health == null -> tile("Checking", "Chatterbox", SignalRoute.IDLE, busy = true)
         health.ok -> tile(health.label, "Chatterbox", SignalRoute.REMOTE)
         else -> tile(health.label, "Chatterbox", SignalRoute.REMOTE, voiceSignal(health))
     }
-}
-
-/** One line for the neural voice's state (#125), for the Status panel and tile. */
-internal fun neuralReadout(n: NeuralStatus): String = when (n) {
-    NeuralStatus.Missing -> "No model (import one in Settings)"
-    is NeuralStatus.NotLoaded -> "${n.model.label}, loads on first use"
-    is NeuralStatus.Loading -> "Loading ${n.load.label}"
-    is NeuralStatus.Ready -> n.load.label
-    is NeuralStatus.Failed -> "Failed: ${n.reason}"
 }
 
 /**

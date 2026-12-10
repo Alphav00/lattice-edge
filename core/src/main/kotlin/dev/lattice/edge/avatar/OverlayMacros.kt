@@ -10,12 +10,13 @@ import dev.lattice.edge.ime.PromptBuilder
 /**
  * Quick-macro chips in the companion's ask panel (#115). A chip adds one built-in macro's instruction
  * to the ask; the expanded prompt goes through the pre-dispatch gate (G1) before anything is sent.
- * Typed asks without a chip are not gated: ZP rules are built for generated artifacts and would refuse
- * ordinary questions such as "what does that acronym mean".
  */
 object OverlayMacros {
-    /** The chips shown in the panel, in display order. */
+    /** Primary quick-macro chips (legacy 4-chip subset preserved for compatibility). */
     val CHIPS: List<Macro> = listOf(Macro.COMPRESS, Macro.EXTRACT, Macro.AUDIT, Macro.SYNTHESIZE)
+
+    /** All 12 built-in macros surfaced in the avatar overlay panel. */
+    val ALL_MACROS: List<Macro> = Macro.entries
 
     /** A gated chip ask: [instruction] goes into the system prompt, [question] is the user message. */
     data class Expanded(val macroId: String, val instruction: String, val question: String) {
@@ -29,6 +30,20 @@ object OverlayMacros {
 
     /** System instruction for one macro: the neutral header plus the macro's fragment. */
     fun instruction(macro: Macro): String = PromptBuilder.system(PromptBuilder.Spec(macros = setOf(macro)))
+
+    /** Validates a plain free-text ask through [ZeroPlaceholderGate.validatePreDispatch]. */
+    fun validateFreeText(question: String, targetId: String = "OVERLAY_FREE_TEXT"): GateResult<String> {
+        val q = question.trim()
+        if (q.isEmpty()) {
+            return GateResult.HardStop(
+                GateFailure("ZP-04", "ERR_EMPTY_DISPATCH", "Question for $targetId is blank", listOf(targetId))
+            )
+        }
+        return when (val r = ZeroPlaceholderGate.validatePreDispatch(q, targetId)) {
+            is GateResult.Pass -> GateResult.Pass(q)
+            is GateResult.HardStop -> GateResult.HardStop(r.failure)
+        }
+    }
 
     /** Expands a chip by its macro id; an id outside the built-in 12 is a hard stop. */
     fun expand(macroId: String, question: String): GateResult<Expanded> {

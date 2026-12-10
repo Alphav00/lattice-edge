@@ -28,10 +28,7 @@ import dev.lattice.edge.overlay.AvatarBubble
 import dev.lattice.edge.overlay.AvatarPanel
 import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
-import dev.lattice.edge.tts.NeuralDelegate
-import dev.lattice.edge.tts.NeuralLoad
 import dev.lattice.edge.tts.NeuralStatus
-import dev.lattice.edge.tts.NeuralTtsModel
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import androidx.compose.foundation.layout.Box
@@ -39,7 +36,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.io.File
 import org.junit.Rule
 import org.junit.Test
 
@@ -219,7 +215,7 @@ class ScreenShots {
         }
     }
 
-    /** #125: the neural voice speaks (Kokoro ready on the GPU): the Voice backend panel and tile. */
+    /** The Voice backend panel with the on-device voice (Chatterbox not chosen): the panel and tile. */
     @Test fun statusVoiceBackend() = both("status_voice_backend") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
@@ -228,8 +224,6 @@ class ScreenShots {
                 voice = VoiceBackendUi(
                     endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
                     chosen = false, health = null, onDeviceEngine = "Speech Services by Google",
-                    neural = NeuralStatus.Ready(NeuralLoad(NeuralTtsModel.KOKORO_GPU, File("kokoro_int8_gpu_fp16.litertlm"), NeuralDelegate.GPU)),
-                    neuralSpeaks = true,
                 ),
             )
         }
