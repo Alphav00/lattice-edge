@@ -1,12 +1,20 @@
 package dev.lattice.edge.avatar
 
 import dev.lattice.edge.ime.Macro
+import dev.lattice.edge.model.EngineId
 
 /** What the user did with an answer (#116). */
 enum class FeedbackKind { KEPT, PINNED, RETRIED, DISMISSED }
 
 /** Which kind of engine answered. Never a model name or an address. */
-enum class RouteTag { LOCAL, REMOTE }
+enum class RouteTag {
+    LOCAL, REMOTE;
+
+    companion object {
+        /** The tag for the engine that answered; null when no engine started. */
+        fun of(engine: EngineId?): RouteTag? = engine?.let { if (it.local) LOCAL else REMOTE }
+    }
+}
 
 /** How long an answer was on screen before the user acted. Separates an accidental flick from a deliberate close. */
 enum class DwellBucket {

@@ -31,6 +31,8 @@ import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarMood
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.AvatarSignal
+import dev.lattice.edge.avatar.FeedbackLedger
+import dev.lattice.edge.avatar.RouteTag
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.avatar.DragGate
@@ -42,8 +44,10 @@ import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.gate.GateResult
 import dev.lattice.edge.gate.ZeroPlaceholderGate
 import dev.lattice.edge.graph
+import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.Tone
+import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.ui.MainActivity
 import dev.lattice.edge.ui.theme.InstrumentMood
@@ -94,6 +98,15 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     /** Full text of the current answer for read-aloud; the panel shows only a preview. */
     private var answerText: String? = null
     private var hidden = false
+    /**
+     * Explicit feedback (#116): one judgement per answer, enums and numbers only, to the debug log.
+     * No prompt or answer text ever reaches it.
+     */
+    private val feedback = FeedbackLedger { e -> ctx.graph.debugLog.add("feedback", detail = FeedbackLedger.describe(e)) }
+    /** Increments at each answer (or error row) shown in the panel. */
+    private var answerSeq = 0L
+    /** The last question asked from the panel and its macro, kept in memory only so Retry can re-send it. */
+    private var lastAsk: Pair<String, Macro?>? = null
     private var lastOutsideCloseMs = 0L
 
     private var pose by mutableStateOf(mood.pose)
@@ -352,6 +365,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onAsk = ::ask,
                             onCancel = { askJob?.cancel() },
                             onCopy = ::copyAnswer,
+                            onRetry = ::retry,
+                            onPin = ::togglePin,
                             onSpeak = ::toggleSpeech,
                             onOpenApp = ::openApp,
                             onHide = { ctx.graph.appScope.launch { ctx.graph.settings.setAvatarOverlay(false) } },
@@ -411,6 +426,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     }
 
     private fun closePanel() {
+        // Any close of a shown answer is a Dismissed, unless it was kept, pinned or retried (the ledger decides).
+        if (panel.answer != null && !panel.busy && feedback.dismissed(answerSeq, System.currentTimeMillis()) != null) {
+            signal(AvatarSignal.Dismissed)
+        }
         panelView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         panelOwner?.destroy()
         panelView = null; panelOwner = null
@@ -477,9 +496,12 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         // Barge-in (D2): a new ask silences the last answer.
         ctx.graph.speech.stopAll()
         answerText = null
+        lastAsk = text to macro
         val queued = ctx.graph.chat.streaming.value != null
         panel = panel.copy(busy = true, answer = null, answerIsError = false, status = if (queued) "Waiting for the reply already running…" else null)
         signal(AvatarSignal.Busy)
+        var engine: EngineId? = null
+        val engineWatch = scope.launch { ctx.graph.chat.streaming.collect { r -> r?.engine?.let { engine = it } } }
         askJob = scope.launch {
             try {
                 // A switch tapped just before Ask is stored first, so this ask reads the rule as shown.
@@ -494,8 +516,11 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 panel = panel.copy(
                     busy = false, status = null, answer = reply.preview(MAX_ANSWER), answerIsError = reply.isError,
                     input = if (reply.isError) panel.input else "",
-                    selectedMacro = if (reply.isError) panel.selectedMacro else null,
+                    // A pinned chip (#116) stays selected for the next ask.
+                    selectedMacro = if (reply.isError) panel.selectedMacro else panel.pinnedMacro,
+                    answerMacro = macro,
                 )
+                feedback.begin(++answerSeq, System.currentTimeMillis(), reply.isError, RouteTag.of(engine), macro)
                 // Only a real reply can be read aloud; an error row keeps no speakable text.
                 answerText = if (reply.isError) null else reply.content
                 // Off unless the user turned on auto-speak (D1).
@@ -506,7 +531,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 throw e
             } catch (e: Exception) {
                 panel = panel.copy(busy = false, status = null, answer = "Could not answer: ${e.message ?: e.javaClass.simpleName}", answerIsError = true)
+                feedback.begin(++answerSeq, System.currentTimeMillis(), failed = true, route = null, macro = macro)
                 signal(AvatarSignal.Replied(failed = true))
+            } finally {
+                engineWatch.cancel()
             }
         }
     }
@@ -521,7 +549,30 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private fun copyAnswer() {
         val a = panel.answer ?: return
         ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(companionName, a))
+        feedback.kept(answerSeq, System.currentTimeMillis())
         signal(AvatarSignal.Kept)
+    }
+
+    /** Retry pill (#116): re-sends the last question with the same macro through the same chat path. */
+    private fun retry() {
+        val (text, macro) = lastAsk ?: return
+        if (panel.busy || panel.answer == null) return
+        feedback.retried(answerSeq, System.currentTimeMillis())
+        signal(AvatarSignal.Retried)
+        panel = panel.copy(input = text, selectedMacro = macro)
+        ask()
+    }
+
+    /** Pin pill (#116): pins the answer's quick-macro chip so it stays selected; tapping again unpins. */
+    private fun togglePin() {
+        val m = panel.answerMacro ?: return
+        if (panel.pinnedMacro == m) {
+            panel = panel.copy(pinnedMacro = null)
+            return
+        }
+        panel = panel.copy(pinnedMacro = m, selectedMacro = if (panel.busy) panel.selectedMacro else m)
+        feedback.pinned(answerSeq, System.currentTimeMillis())
+        signal(AvatarSignal.PinSkill)
     }
 
     private fun openApp() {
