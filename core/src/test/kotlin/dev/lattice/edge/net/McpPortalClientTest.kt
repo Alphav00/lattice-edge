@@ -4,7 +4,11 @@ import dev.lattice.edge.screen.AuditReceipt
 import dev.lattice.edge.screen.AuditReceiptStatus
 import dev.lattice.edge.screen.McpConnectorTarget
 import dev.lattice.edge.screen.ScreenContextPayload
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.Assert.assertEquals
@@ -20,10 +24,13 @@ class McpPortalClientTest {
         capturedAtEpochMs = 1_700_000_000_500L,
     )
 
-    private fun confirmedReceipt(connector: McpConnectorTarget) = AuditReceipt(
+    private fun confirmedReceipt(
+        connector: McpConnectorTarget,
+        destination: String = "https://lattice.pathofphi.com/mcp",
+    ) = AuditReceipt(
         receiptId = "rec-ok",
         sha256_12 = payload.sha256_12,
-        destination = "https://lattice.pathofphi.com/mcp",
+        destination = destination,
         connector = connector,
         approved = true,
         timestampMs = 1_700_000_000_600L,
@@ -63,11 +70,12 @@ class McpPortalClientTest {
             )
             server.start()
 
-            val client = McpPortalClient()
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
             val result = client.dispatchScreenContext(
-                endpointUrl = server.url("/mcp").toString(),
+                endpointUrl = endpoint,
                 payload = payload,
-                receipt = confirmedReceipt(McpConnectorTarget.CLOUDFLARE_PORTAL),
+                receipt = confirmedReceipt(McpConnectorTarget.CLOUDFLARE_PORTAL, endpoint),
                 cfAccessClientId = "test-cf-id",
                 cfAccessClientSecret = "test-cf-secret",
             )
@@ -91,11 +99,12 @@ class McpPortalClientTest {
             )
             server.start()
 
-            val client = McpPortalClient()
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
             val result = client.dispatchScreenContext(
-                endpointUrl = server.url("/mcp").toString(),
+                endpointUrl = endpoint,
                 payload = payload,
-                receipt = confirmedReceipt(McpConnectorTarget.CLOUDFLARE_PORTAL),
+                receipt = confirmedReceipt(McpConnectorTarget.CLOUDFLARE_PORTAL, endpoint),
                 cfAccessClientId = "test-cf-id",
                 cfAccessClientSecret = "test-cf-secret",
             )
@@ -119,16 +128,106 @@ class McpPortalClientTest {
             )
             server.start()
 
-            val client = McpPortalClient()
+            val endpoint = server.url("/api/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
             val result = client.dispatchScreenContext(
-                endpointUrl = server.url("/api/mcp").toString(),
+                endpointUrl = endpoint,
                 payload = payload,
-                receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP),
+                receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint),
             )
 
             assertTrue(result is McpDispatchResult.Delivered)
             val req = server.takeRequest()
             assertEquals(null, req.headers[CfAccess.HEADER_CF_ID])
+        }
+    }
+
+    private fun okResponse() = MockResponse.Builder()
+        .code(200)
+        .addHeader("Content-Type", "application/json")
+        .body("""{"ok":true}""")
+        .build()
+
+    @Test
+    fun `refuses receipt whose destination differs from endpoint with zero HTTP requests`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(okResponse())
+            server.start()
+            val client = McpPortalClient(allowLoopbackHttp = true)
+            val result = client.dispatchScreenContext(
+                endpointUrl = server.url("/mcp").toString(),
+                payload = payload,
+                receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP).copy(
+                    destination = server.url("/other").toString(),
+                ),
+            )
+            assertTrue(result is McpDispatchResult.NotVerified)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `refuses plain http endpoint by default with zero HTTP requests`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(okResponse())
+            server.start()
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient()
+            val result = client.dispatchScreenContext(
+                endpointUrl = endpoint,
+                payload = payload,
+                receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP).copy(destination = endpoint),
+            )
+            assertTrue(result is McpDispatchResult.NotVerified)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `refuses replay of an already used receipt`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(okResponse())
+            server.enqueue(okResponse())
+            server.start()
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
+            val receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint)
+            val first = client.dispatchScreenContext(endpointUrl = endpoint, payload = payload, receipt = receipt)
+            val second = client.dispatchScreenContext(endpointUrl = endpoint, payload = payload, receipt = receipt)
+            assertTrue(first is McpDispatchResult.Delivered)
+            assertTrue(second is McpDispatchResult.NotVerified)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `loopback allowance does not admit plain http to a non-loopback host`() = runTest {
+        val endpoint = "http://mcp.example.invalid/mcp"
+        val client = McpPortalClient(allowLoopbackHttp = true)
+        val result = client.dispatchScreenContext(
+            endpointUrl = endpoint,
+            payload = payload,
+            receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint),
+        )
+        assertTrue(result is McpDispatchResult.NotVerified)
+        assertEquals("Endpoint must use https", (result as McpDispatchResult.NotVerified).reason)
+    }
+
+    @Test
+    fun `concurrent dispatches of one receipt send at most one request`() = runTest {
+        MockWebServer().use { server ->
+            repeat(16) { server.enqueue(okResponse()) }
+            server.start()
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
+            val receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint)
+            val results = withContext(Dispatchers.Default) {
+                (1..16).map {
+                    async { client.dispatchScreenContext(endpointUrl = endpoint, payload = payload, receipt = receipt) }
+                }.awaitAll()
+            }
+            assertEquals(1, results.count { it is McpDispatchResult.Delivered })
+            assertEquals(1, server.requestCount)
         }
     }
 }
