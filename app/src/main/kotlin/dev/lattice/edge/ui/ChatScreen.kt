@@ -74,13 +74,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
-import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.theme.SignalKind
-import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.AeroPanelShape
@@ -382,6 +380,7 @@ fun ChatScreen(
             scope.launch {
                 val id = if (isUser) {
                     graph.scratchPad.add(text, settings.privateMode)
+                } else {
                     graph.scratchPad.pin(messageId, text)
                 }
                 if (id != null) reactionNote = "Saved to the inbox."

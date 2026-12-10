@@ -236,7 +236,7 @@ class SettingsRepository(private val ctx: Context) {
             themeMode = ThemeMode.fromStored(this[K.theme]),
             fallbackEnabled = this[K.fbOn] ?: d.fallbackEnabled,
             fallbackPin = this[K.fbPin]?.let { runCatching { EngineId.valueOf(it) }.getOrNull() },
-            fallbackWaitSeconds: = this[K.fbWait] ?: d.fallbackWaitSeconds,
+            fallbackWaitSeconds = this[K.fbWait] ?: d.fallbackWaitSeconds,
             currentSessionId = this[K.session] ?: d.currentSessionId,
             systemPrompt = this[K.systemPrompt] ?: d.systemPrompt,
             identityLine = this[K.identityLine] ?: d.identityLine,
