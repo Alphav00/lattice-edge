@@ -81,6 +81,7 @@ class ApplyFallbackTest {
     class UnknownOffsetPort(
         var text: String, var cursor: Int, var tracked: Int, val editor: EditorIdentity?,
         val window: Int = 8192, val selLen: Int = 0, val cap: Int = Int.MAX_VALUE,
+        var trackedLen: Int = selLen, val updateOnCommit: Boolean = true,
     ) : FieldPort {
         var writes = 0
         private var sel = 0 to 0
@@ -91,13 +92,15 @@ class ApplyFallbackTest {
             val from = maxOf(0, cursor - minOf(window, cap))
             val selEnd = cursor + selLen
             val st = text.substring(from, minOf(text.length, selEnd + window))
-            return RangeWindow.readSurrounding(start, end, -1, st, cursor - from, selEnd - from, tracked, tracked + selLen, window)
+            return RangeWindow.readSurrounding(start, end, -1, st, cursor - from, selEnd - from, tracked, tracked + trackedLen, window)
         }
         override fun setSelection(start: Int, end: Int): Boolean { sel = start to end; writes++; return true }
         override fun commitText(text: String): Boolean {
             writes++
             val s = sel.first.coerceIn(0, this.text.length); val e = sel.second.coerceIn(s, this.text.length)
-            this.text = this.text.substring(0, s) + text + this.text.substring(e); cursor = s + text.length; tracked = cursor; return true
+            this.text = this.text.substring(0, s) + text + this.text.substring(e); cursor = s + text.length
+            if (updateOnCommit) { tracked = cursor; trackedLen = 0 }
+            return true
         }
         override fun currentEditor() = editor
     }
@@ -140,5 +143,21 @@ class ApplyFallbackTest {
         val p = UnknownOffsetPort("0123456789abcdefghij0123 tail.", 30, 30, ed, cap = 10); val w = FieldWriter(p)
         assertEquals(WriteResult.Refused("Text changed, rerun"), w.apply(w.approve("TAIL.", SourceRange(25, 30, "tail.", ed)), "TAIL."))
         assertEquals(0, p.writes)
+    }
+
+    @Test fun unknown_offset_stale_cursor_while_host_has_a_selection_refuses() {
+        // Host selection 9..14 ("three"), tracked still a cursor at 9: lengths disagree.
+        val p = UnknownOffsetPort("One. Two three. Four five.", 9, 9, ed, selLen = 5, trackedLen = 0); val w = FieldWriter(p)
+        assertEquals(WriteResult.Refused("Text changed, rerun"), w.apply(w.approve("Two.", SourceRange(5, 9, "Two ", ed)), "Two."))
+        assertEquals(0, p.writes)
+    }
+
+    @Test fun unknown_offset_undo_before_the_selection_update_refuses() {
+        val p = UnknownOffsetPort("One. Two thre.", 14, 14, ed, updateOnCommit = false); val w = FieldWriter(p)
+        val res = w.apply(w.approve("Two three.", SourceRange(5, 14, "Two thre.", ed)), "Two three.") as WriteResult.Applied
+        val before = p.writes
+        assertEquals(WriteResult.Refused("Text changed, can't undo"), w.undo(res.undo))
+        assertEquals(before, p.writes)
+        assertEquals("One. Two three.", p.text)
     }
 }

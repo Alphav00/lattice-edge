@@ -48,7 +48,9 @@ object RangeWindow {
      * must not place the window: the source range was built from that same selection, so the re-check would only
      * confirm itself. So an unknown offset is accepted only when the host's own read shows the window starts at the
      * field start (fewer chars came back than were asked for) and the tracked selection agrees with it exactly.
-     * Everything else refuses.
+     * Everything else refuses. This still trusts the host not to cap its before-read silently and to return its
+     * selected text (the default getSurroundingText puts "" for a null getSelectedText); the caller passes only a
+     * selection that onUpdateSelection reported, so a stale cursor can't match such a hole.
      */
     fun anchor(offset: Int, beforeLength: Int, selectedLength: Int, trackedStart: Int, trackedEnd: Int, window: Int): Int? {
         if (offset >= 0) return if (plausible(offset, beforeLength, window)) offset + beforeLength else null
