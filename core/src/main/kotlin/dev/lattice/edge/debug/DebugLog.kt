@@ -101,6 +101,9 @@ class DebugLog(
  * Turns one chat turn's [RouterEvent]s into [DebugEvent]s: which engine started, time to the first
  * token, total time, each fallback with its reason, and each error. Make one per turn. On a finished
  * turn it also adds one [TurnStats.KIND] event (#144) for the engine that answered: numbers only.
+ *
+ * Not thread-safe: one recorder serves one collector, which calls [on] in order. Read [stats]
+ * after that collection ends.
  */
 class TurnRecorder(
     private val log: DebugLog,
@@ -115,10 +118,12 @@ class TurnRecorder(
     private var sawToken = false
     private var prompt: PromptSized? = null
     private var firstTokenMs: Long? = null
+    private var firstOutputMs: Long? = null
     private var outputChars = 0
     private var thinkingChars = 0
 
     /** The stats of the finished turn, or null before Done (and after an error). */
+    @Volatile
     var stats: TurnStats? = null
         private set
 
@@ -136,13 +141,17 @@ class TurnRecorder(
             is RouterEvent.Event -> when (val e = ev.event) {
                 is ChatEvent.Token -> {
                     outputChars += e.text.length
+                    if (firstOutputMs == null) firstOutputMs = elapsed()
                     if (!sawToken) {
                         sawToken = true
                         firstTokenMs = elapsed()
                         log.add("first_token", engine, firstTokenMs)
                     }
                 }
-                is ChatEvent.Thinking -> thinkingChars += e.text.length
+                is ChatEvent.Thinking -> {
+                    thinkingChars += e.text.length
+                    if (firstOutputMs == null) firstOutputMs = elapsed()
+                }
                 is ChatEvent.Error -> log.add("error", engine, elapsed(), e.message.take(maxErrorChars))
                 ChatEvent.Done -> {
                     val total = elapsed()
@@ -167,9 +176,11 @@ class TurnRecorder(
             trimmedCount = p?.trimmed ?: 0,
             loadMs = runCatching { loadMsOf(name) }.getOrNull(),
             ttftMs = firstTokenMs,
+            firstOutputMs = firstOutputMs,
             totalMs = total,
             outputChars = outputChars,
             thinkingChars = thinkingChars,
+            modelFile = p?.modelFile,
         )
         stats = s
         log.add(TurnStats.KIND, name, total, s.encode())
@@ -181,6 +192,7 @@ class TurnRecorder(
         sawToken = false
         prompt = sized
         firstTokenMs = null
+        firstOutputMs = null
         outputChars = 0
         thinkingChars = 0
         stats = null

@@ -48,6 +48,43 @@ class TurnStatsTest {
         assertNull(TurnStats.decode("in=5 total=9"))
     }
 
+    @Test fun decode_span_starts_at_the_first_output_when_thinking_comes_first() {
+        // Thinking from 1.0 s, first reply token at 3.4 s: 180 tokens over 17.0 s, prefill over 0.1 s.
+        val thinking = full.copy(firstOutputMs = 1_000)
+        assertEquals(180 * 1000.0 / 17_000, thinking.decodeTokPerSec!!, 1e-9)
+        assertEquals(4_440 * 1000.0 / 100, thinking.prefillTokPerSec!!, 1e-9)
+        assertEquals("~4.4k tok in · TTFT 3.4 s · ~10 tok/s · 18 s", thinking.replyLine())
+        assertEquals(thinking, TurnStats.decode(thinking.encode()))
+    }
+
+    @Test fun backwards_clock_and_load_after_first_token_give_no_rate() {
+        assertNull(full.copy(totalMs = 1_000).decodeTokPerSec)
+        assertNull(full.copy(firstOutputMs = 2_000, totalMs = 1_000).decodeTokPerSec)
+        assertNull(full.copy(ttftMs = -500).prefillTokPerSec)
+        assertNull(full.copy(loadMs = 4_000).prefillTokPerSec)
+        assertNull(full.copy(firstOutputMs = 800).prefillTokPerSec)
+    }
+
+    @Test fun a_long_line_drops_whole_pairs_and_never_cuts_a_number() {
+        val long = full.copy(modelFile = "m".repeat(40), backend = "b".repeat(40), engine = "e".repeat(40),
+            parts = PromptPart.entries.associateWith { 1_234_567_890 }, engineTokens = 1_234_567_890)
+        val line = long.encode()
+        assertTrue(line.length <= TurnStats.MAX_ENCODED)
+        line.split(' ').forEach { pair ->
+            val v = pair.substringAfter('=')
+            if (pair.startsWith("p.")) assertEquals("1234567890", v)
+        }
+        val back = TurnStats.decode(line)!!
+        back.parts.values.forEach { assertEquals(1_234_567_890, it) }
+        assertEquals(long.totalMs, back.totalMs)
+    }
+
+    @Test fun model_file_is_a_name_never_a_path() {
+        val f = full.copy(modelFile = TurnStats.fileWord("/data/user/0/app/files/models/gemma-3n E2B.task"))
+        assertEquals("gemma-3n_E2B.task", TurnStats.decode(f.encode())!!.modelFile)
+        assertFalse(f.encode().contains("/"))
+    }
+
     @Test fun reply_and_hub_lines() {
         assertEquals("~4.4k tok in · TTFT 3.4 s · ~12 tok/s · 18 s", full.replyLine())
         assertEquals("~4.4k prompt · mem 1.2k · screen 900 · ~12 tok/s", full.hubLine())

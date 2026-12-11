@@ -38,6 +38,9 @@ interface ChatEngine {
     /** A short backend word for stats, such as GPU or CPU, or null (#144). */
     val backendLabel: String? get() = null
 
+    /** The loaded model file's name for stats, never a path, or null when the engine does not say (#144). */
+    val modelFileLabel: String? get() = null
+
     /** [stream] with the turn's context; engines that keep no state between turns ignore it. */
     fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = stream(history, tools)
 }

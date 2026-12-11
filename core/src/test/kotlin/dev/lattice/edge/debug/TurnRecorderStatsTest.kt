@@ -92,4 +92,71 @@ class TurnRecorderStatsTest {
         assertEquals(0, turn.stats!!.promptTokensEst)
         assertEquals(300L, turn.stats!!.totalMs)
     }
+
+    @Test fun thinking_before_the_reply_starts_the_decode_span() {
+        var now = 1_000L
+        val log = DebugLog(clock = { now })
+        val turn = TurnRecorder(log, clock = { now }, loadMsOf = { 200L })
+        turn.on(RouterEvent.Started(EngineId.GEMMA, decision, gemmaPrompt))
+        now += 500
+        turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Thinking("t".repeat(400))))
+        now += 3_500
+        turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("r".repeat(400))))
+        now += 1_000
+        turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
+
+        val s = turn.stats!!
+        assertEquals(500L, s.firstOutputMs)
+        assertEquals(4_000L, s.ttftMs)
+        assertEquals(5_000L, s.totalMs)
+        // 200 tokens (800 chars / 4) over the 4.5 s after the first thought, not the 1.0 s after the first reply token.
+        assertEquals(200 * 1000.0 / 4_500, s.decodeTokPerSec!!, 1e-9)
+        // 930 prompt tokens over 0.3 s (first output 500 ms less 200 ms load).
+        assertEquals(930 * 1000.0 / 300, s.prefillTokPerSec!!, 1e-9)
+        assertEquals(s, TurnStats.decode(log.events.value.single { it.kind == TurnStats.KIND }.detail))
+    }
+
+    @Test fun a_backwards_clock_gives_no_rates() {
+        var now = 10_000L
+        val log = DebugLog(clock = { now })
+        val turn = TurnRecorder(log, clock = { now })
+        turn.on(RouterEvent.Started(EngineId.GEMMA, decision, gemmaPrompt))
+        now -= 2_000
+        turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("abcdefgh")))
+        now -= 1_000
+        turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
+        val s = turn.stats!!
+        assertNull(s.decodeTokPerSec)
+        assertNull(s.prefillTokPerSec)
+    }
+
+    @Test fun load_longer_than_ttft_gives_no_prefill_rate() {
+        var now = 1_000L
+        val log = DebugLog(clock = { now })
+        val turn = TurnRecorder(log, clock = { now }, loadMsOf = { 2_000L })
+        turn.on(RouterEvent.Started(EngineId.GEMMA, decision, gemmaPrompt))
+        now += 1_500
+        turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("abcdefgh")))
+        now += 1_000
+        turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
+        assertNull(turn.stats!!.prefillTokPerSec)
+        assertEquals(2 * 1000.0 / 1_000, turn.stats!!.decodeTokPerSec!!, 1e-9)
+    }
+
+    @Test fun keyboard_recorder_writes_numbers_only() {
+        // The keyboard (ImeController) builds its recorder with maxErrorChars = 80; its text comes from other apps.
+        var now = 1_000L
+        val log = DebugLog(clock = { now })
+        val turn = TurnRecorder(log, clock = { now }, maxErrorChars = 80)
+        turn.on(RouterEvent.Started(EngineId.GEMMA, decision, gemmaPrompt.copy(modelFile = "gemma.task")))
+        now += 300
+        turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("hunter2 is my password")))
+        now += 700
+        turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done))
+        val line = log.events.value.single { it.kind == TurnStats.KIND }.detail
+        assertFalse(line.contains("hunter2"))
+        assertFalse(line.contains("password"))
+        assertEquals("gemma.task", TurnStats.decode(line)!!.modelFile)
+        assertFalse(DebugLog.asText(log.events.value).contains("hunter2"))
+    }
 }

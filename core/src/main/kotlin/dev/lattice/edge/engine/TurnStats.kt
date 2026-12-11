@@ -18,6 +18,8 @@ data class PromptSized(
     val trimmed: Int = 0,
     /** The engine's backend word ([ChatEngine.backendLabel]), or null. */
     val backend: String? = null,
+    /** The model file's name ([ChatEngine.modelFileLabel]), never a path, or null. */
+    val modelFile: String? = null,
 )
 
 /**
@@ -34,11 +36,18 @@ data class TurnStats(
     val loadMs: Long? = null,
     /** From the engine's start to its first token, or null when no token came. */
     val ttftMs: Long? = null,
+    /**
+     * From the engine's start to its first output of any kind (reply or thinking), or null when none came.
+     * The decode span starts here, since [outputTokens] counts thinking too. Null means [ttftMs].
+     */
+    val firstOutputMs: Long? = null,
     val totalMs: Long = 0,
     val outputChars: Int = 0,
     val thinkingChars: Int = 0,
     /** Output tokens as the engine counted them, or null to estimate from [outputChars]. */
     val engineTokens: Int? = null,
+    /** The model file's name, never a path, or null when the engine does not say. */
+    val modelFile: String? = null,
 ) {
     /** True when [outputTokens] is an estimate. */
     val outputEstimated: Boolean get() = engineTokens == null
@@ -46,19 +55,22 @@ data class TurnStats(
     /** [engineTokens], else reply and thinking characters / 4. */
     val outputTokens: Int get() = engineTokens ?: ((outputChars + thinkingChars) / CHARS_PER_TOKEN)
 
-    /** Output tokens per second after the first token; null under 1 token or under [MIN_SPAN_MS]. */
+    /** Start of the decode span: the first output of any kind, else the first reply token. */
+    private val decodeStartMs: Long? get() = firstOutputMs ?: ttftMs
+
+    /** Output tokens per second after the first output; null under 1 token or under [MIN_SPAN_MS]. */
     val decodeTokPerSec: Double?
         get() {
-            val first = ttftMs ?: return null
+            val first = decodeStartMs ?: return null
             val span = totalMs - first
             if (outputTokens < 1 || span < MIN_SPAN_MS) return null
             return outputTokens * 1000.0 / span
         }
 
-    /** Prompt tokens per second before the first token, load time taken out; null when not computable. */
+    /** Prompt tokens per second before the first output, load time taken out; null when not computable. */
     val prefillTokPerSec: Double?
         get() {
-            val first = ttftMs ?: return null
+            val first = decodeStartMs ?: return null
             val span = first - (loadMs ?: 0)
             if (promptTokensEst < 1 || span < MIN_SPAN_MS) return null
             return promptTokensEst * 1000.0 / span
@@ -73,12 +85,14 @@ data class TurnStats(
         if (trimmedCount > 0) add("trim=$trimmedCount")
         loadMs?.let { add("load=$it") }
         ttftMs?.let { add("ttft=$it") }
+        firstOutputMs?.let { add("first=$it") }
         add("total=$totalMs")
         add("outc=$outputChars")
         if (thinkingChars > 0) add("think=$thinkingChars")
         engineTokens?.let { add("outt=$it") }
         PromptPart.entries.forEach { p -> parts[p]?.takeIf { it > 0 }?.let { add("p.${p.key}=$it") } }
-    }.joinToString(" ").take(MAX_ENCODED)
+        modelFile?.let { add("file=${fileWord(it)}") }
+    }.let { fit(it) }
 
     /** Prompt size, the two largest added parts and decode rate, e.g. "~4.1k prompt · mem 1.2k · screen 900 · ~6 tok/s". */
     fun hubLine(): String = buildList {
@@ -106,6 +120,16 @@ data class TurnStats(
         const val CHARS_PER_TOKEN = 4
 
         private fun word(s: String): String = s.replace(Regex("[^A-Za-z0-9_.+-]"), "_").take(40)
+
+        /** The last path segment only, as a [word]. */
+        fun fileWord(s: String): String = word(s.substringAfterLast('/').substringAfterLast('\\'))
+
+        /** Joins whole pairs, dropping pairs from the end until the line fits [MAX_ENCODED]; never cuts a value. */
+        private fun fit(pairs: List<String>): String {
+            var n = pairs.size
+            while (n > 1 && pairs.take(n).sumOf { it.length } + n - 1 > MAX_ENCODED) n--
+            return pairs.take(n).joinToString(" ")
+        }
 
         /** "900", "1.2k", "12k". */
         fun tokens(n: Int): String = when {
@@ -140,10 +164,12 @@ data class TurnStats(
                 trimmedCount = kv["trim"]?.toIntOrNull() ?: 0,
                 loadMs = kv["load"]?.toLongOrNull(),
                 ttftMs = kv["ttft"]?.toLongOrNull(),
+                firstOutputMs = kv["first"]?.toLongOrNull(),
                 totalMs = kv["total"]?.toLongOrNull() ?: 0,
                 outputChars = kv["outc"]?.toIntOrNull() ?: 0,
                 thinkingChars = kv["think"]?.toIntOrNull() ?: 0,
                 engineTokens = kv["outt"]?.toIntOrNull(),
+                modelFile = kv["file"],
             )
         }
     }

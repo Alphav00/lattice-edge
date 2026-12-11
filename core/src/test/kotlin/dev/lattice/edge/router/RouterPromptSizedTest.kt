@@ -26,6 +26,7 @@ class RouterPromptSizedTest {
         val fail: Boolean = false,
         override val contextTokens: Int? = null,
         override val backendLabel: String? = null,
+        override val modelFileLabel: String? = null,
     ) : ChatEngine {
         var seen: List<ChatMsg> = emptyList()
         override suspend fun available() = true
@@ -60,6 +61,41 @@ class RouterPromptSizedTest {
         assertEquals("GPU", gemmaSize.backend)
         assertEquals(0, gemmaSize.trimmed)
         assertFalse(gemmaSize.toString().contains("private"))
+    }
+
+    @Test fun sizes_and_events_hold_no_message_text() = runTest {
+        val gemma = Fake(EngineId.GEMMA, contextTokens = 4_096, backendLabel = "GPU", modelFileLabel = "/sdcard/models/gemma.task")
+        val router = Router(mapOf(EngineId.GEMMA to gemma), { true }, emptyList())
+        val events = router.run(RouteRequest(history, mode = RouteMode.LOCAL, toolsEnabled = false)).toList()
+        val started = events.filterIsInstance<RouterEvent.Started>().single()
+        val size = assertNotNullAndGet(started.prompt)
+        assertEquals("gemma.task", size.modelFile)
+        listOf(size.toString(), started.toString()).forEach {
+            assertFalse(it.contains("private"))
+            assertFalse(it.contains("question"))
+            assertFalse(it.contains("Be brief"))
+            assertFalse(it.contains("/sdcard"))
+        }
+    }
+
+    @Test fun broken_stat_labels_still_send_started_and_finish() = runTest {
+        val gemma = object : ChatEngine {
+            override val id = EngineId.GEMMA
+            override val backendLabel: String get() = error("broken")
+            override val modelFileLabel: String get() = error("broken")
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+                emit(ChatEvent.Token("ok")); emit(ChatEvent.Done)
+            }
+        }
+        val router = Router(mapOf(EngineId.GEMMA to gemma), { true }, emptyList())
+        val events = router.run(RouteRequest(history, mode = RouteMode.LOCAL, toolsEnabled = false)).toList()
+        val started = events.filterIsInstance<RouterEvent.Started>().single()
+        // The readers are guarded, so the size still comes, without the backend or file.
+        val size = assertNotNullAndGet(started.prompt)
+        assertNull(size.backend)
+        assertNull(size.modelFile)
+        assertTrue(events.any { it is RouterEvent.Event && it.event == ChatEvent.Done })
     }
 
     private fun <T> assertNotNullAndGet(v: T?): T {

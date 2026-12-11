@@ -6,6 +6,7 @@ import dev.lattice.edge.engine.OwuiEphemeral
 import dev.lattice.edge.engine.PromptParts
 import dev.lattice.edge.engine.PromptSized
 import dev.lattice.edge.engine.TurnContext
+import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -269,7 +270,8 @@ class Router(
                 if (id == EngineId.OWUI && (screenLocalOnly(req) || ImageInput.isImageTurn(req.history))) continue
                 // Fitted first so the start event can carry the prompt's size (#144); fitting is pure.
                 val fit = fitFor(engine, historyFor(id, req))
-                val sized = promptSized(engine, fit)
+                // Sizing is for stats only: if it fails, the start event still goes out, without a size.
+                val sized = runCatching { promptSized(engine, fit) }.getOrNull()
                 if (previous == null) emit(RouterEvent.Started(id, d, sized))
                 else emit(RouterEvent.FellBack(previous, id, lastError, sized))
 
@@ -418,7 +420,8 @@ class Router(
     private fun promptSized(engine: ChatEngine, fit: ContextBudget.Fit): PromptSized {
         val parts = PromptParts.of(fit.history).mapValues { it.value.tokens }
         val backend = runCatching { engine.backendLabel }.getOrNull()
-        return PromptSized(parts, parts.values.sum(), engine.contextTokens, fit.noticeCount, backend)
+        val file = runCatching { engine.modelFileLabel }.getOrNull()?.let(TurnStats::fileWord)?.takeIf { it.isNotEmpty() }
+        return PromptSized(parts, parts.values.sum(), engine.contextTokens, fit.noticeCount, backend, file)
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
