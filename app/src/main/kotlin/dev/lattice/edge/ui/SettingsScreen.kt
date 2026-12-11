@@ -62,9 +62,8 @@ import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.decision.DecisionUi
-import dev.lattice.edge.download.ModelAllowlist
-import dev.lattice.edge.download.ModelArtifactVerifier
 import dev.lattice.edge.download.ModelDownloadWorker
+import dev.lattice.edge.download.ModelVerificationDecision
 import dev.lattice.edge.ime.CloudRule
 import dev.lattice.edge.ime.SCREEN_RULE_ACTION
 import dev.lattice.edge.ime.ScopeReader
@@ -1054,8 +1053,9 @@ private fun toUi(w: WorkInfo): DownloadUi {
         )
         WorkInfo.State.ENQUEUED -> DownloadUi(true, null, "Waiting for network...")
         WorkInfo.State.SUCCEEDED -> {
-            val sha = w.outputData.getString("sha256")?.take(12)
-            val statusText = if (sha != null) "Download complete · Verified (sha256: $sha)" else "Download complete · Verified"
+            val sha = w.outputData.getString(ModelDownloadWorker.KEY_SHA256)
+            val pinned = w.outputData.getBoolean(ModelDownloadWorker.KEY_PINNED, false)
+            val statusText = "Download complete · " + ModelVerificationDecision.label(pinned, sha)
             DownloadUi(false, 1f, statusText)
         }
         WorkInfo.State.FAILED -> {

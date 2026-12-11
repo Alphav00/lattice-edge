@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
 
 /** Copies user-picked .litertlm or .gguf files (Storage Access Framework) into app-specific storage. */
 class ModelImporter(
@@ -62,18 +61,17 @@ class ModelImporter(
                     error("that file is the EmbeddingGemma bundle for the Decision card, not a chat model. Import it there")
                 }
                 GemmaEngine.validateModelFile(part)?.let { error(it) }
-                val allowlist = loadAllowlist()
                 val verificationBadge = when (
-                    val outcome = ModelArtifactVerifier.verifyOrMarkUnverified(
-                        allowlist = allowlist,
+                    val d = ModelVerificationDecision.forImport(
+                        load = loadAllowlist(),
                         actualSize = copied.bytes,
                         actualSha256 = copied.sha256,
                         headerSample = copied.headerSample,
                     )
                 ) {
-                    is ModelArtifactVerifier.VerifyOutcome.Failed -> error(outcome.userMessage)
-                    is ModelArtifactVerifier.VerifyOutcome.Verified -> "Verified (sha256: ${copied.sha256.take(12)})"
-                    is ModelArtifactVerifier.VerifyOutcome.Unverified -> "unverified (sha256: ${copied.sha256.take(12)})"
+                    is ModelVerificationDecision.Decision.Reject -> error(d.userMessage)
+                    is ModelVerificationDecision.Decision.AcceptPinned -> ModelVerificationDecision.label(true, d.sha256)
+                    is ModelVerificationDecision.Decision.AcceptUnpinned -> ModelVerificationDecision.label(false, d.sha256)
                 }
                 gemma.release()
                 if (target.exists()) target.delete()
@@ -100,18 +98,17 @@ class ModelImporter(
                 _status.value = "Importing GGUF…"
                 val copied = copyUriToFile(uri, part)
                 GgufEngine.validateModelFile(part)?.let { error(it) }
-                val allowlist = loadAllowlist()
                 val verificationBadge = when (
-                    val outcome = ModelArtifactVerifier.verifyOrMarkUnverified(
-                        allowlist = allowlist,
+                    val d = ModelVerificationDecision.forImport(
+                        load = loadAllowlist(),
                         actualSize = copied.bytes,
                         actualSha256 = copied.sha256,
                         headerSample = copied.headerSample,
                     )
                 ) {
-                    is ModelArtifactVerifier.VerifyOutcome.Failed -> error(outcome.userMessage)
-                    is ModelArtifactVerifier.VerifyOutcome.Verified -> "Verified (sha256: ${copied.sha256.take(12)})"
-                    is ModelArtifactVerifier.VerifyOutcome.Unverified -> "unverified (sha256: ${copied.sha256.take(12)})"
+                    is ModelVerificationDecision.Decision.Reject -> error(d.userMessage)
+                    is ModelVerificationDecision.Decision.AcceptPinned -> ModelVerificationDecision.label(true, d.sha256)
+                    is ModelVerificationDecision.Decision.AcceptUnpinned -> ModelVerificationDecision.label(false, d.sha256)
                 }
                 gguf.release()
                 if (target.exists()) target.delete()
@@ -125,10 +122,9 @@ class ModelImporter(
         }
     }
 
-    private fun loadAllowlist(): ModelAllowlist = runCatching {
-        val raw = ctx.assets.open("model_allowlists/1_0_3.json").bufferedReader().use { it.readText() }
-        ModelAllowlist.parse(raw)
-    }.getOrElse { ModelAllowlist() }
+    private fun loadAllowlist(): AllowlistLoad = AllowlistLoad.from {
+        ctx.assets.open(ModelAllowlistAsset.PATH).bufferedReader().use { it.readText() }
+    }
 
     /**
      * Copies a neural voice bundle to models/tts/ under its published name (#125), replacing one
@@ -178,8 +174,7 @@ class ModelImporter(
 
     private fun copyUriToFile(uri: Uri, part: File): CopiedArtifact {
         val input = ctx.contentResolver.openInputStream(uri) ?: error("Cannot open file")
-        val digest = MessageDigest.getInstance("SHA-256")
-        var headerSample = ByteArray(0)
+        val hasher = StreamingArtifactHasher()
         var done = 0L
         input.use { src ->
             FileOutputStream(part).use { out ->
@@ -189,11 +184,7 @@ class ModelImporter(
                     val n = src.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    digest.update(buf, 0, n)
-                    if (headerSample.size < 256) {
-                        val take = minOf(n, 256 - headerSample.size)
-                        headerSample += buf.copyOfRange(0, take)
-                    }
+                    hasher.update(buf, 0, n)
                     done += n
                     if (done - last > 50_000_000) {
                         last = done
@@ -204,8 +195,8 @@ class ModelImporter(
         }
         return CopiedArtifact(
             bytes = done,
-            sha256 = ModelArtifactVerifier.toHex(digest.digest()),
-            headerSample = headerSample,
+            sha256 = hasher.sha256Hex(),
+            headerSample = hasher.headerSample,
         )
     }
 

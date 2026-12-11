@@ -80,3 +80,8 @@ data class ModelAllowlist(
             JSON_CODEC.encodeToString(serializer(), allowlist)
     }
 }
+
+/** Location of the checked-in allowlist asset read by the worker and importer. */
+object ModelAllowlistAsset {
+    const val PATH = "model_allowlists/1_0_3.json"
+}
