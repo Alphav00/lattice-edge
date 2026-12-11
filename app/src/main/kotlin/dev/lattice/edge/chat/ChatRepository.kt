@@ -138,6 +138,7 @@ class ChatRepository(
     suspend fun delete(id: Long) {
         dao.clearSession(id)
         sessions.delete(id)
+        settings.setChatPreset(id, null)
         if (settings.snapshot().currentSessionId == id) settings.setCurrentSession(sessions.latestId() ?: sessions.insert(SessionEntity(title = "New chat")))
     }
 
@@ -182,6 +183,7 @@ class ChatRepository(
         val systemHeader = listOfNotNull(
             s.systemPrompt.trim().takeIf { it.isNotEmpty() },
             s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
+            s.chatPresets[session]?.instruction,
             systemExtra?.trim()?.takeIf { it.isNotEmpty() },
         ).joinToString("\n\n")
         val rows = dao.recentForHistory(session, HISTORY_LIMIT)

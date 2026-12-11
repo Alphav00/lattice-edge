@@ -1,5 +1,7 @@
 package dev.lattice.edge.debug
 
+import dev.lattice.edge.engine.PromptSized
+import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.router.RouterEvent
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,7 +17,7 @@ import java.util.Locale
  */
 data class DebugEvent(
     val atMillis: Long,
-    /** Short machine word: route, first_token, done, fallback, error, engine_state, crash_native and similar. */
+    /** Short machine word: route, first_token, done, turn_stats, fallback, error, engine_state, crash_native and similar. */
     val kind: String,
     val engine: String? = null,
     val durationMs: Long? = null,
@@ -97,45 +99,103 @@ class DebugLog(
 
 /**
  * Turns one chat turn's [RouterEvent]s into [DebugEvent]s: which engine started, time to the first
- * token, total time, each fallback with its reason, and each error. Make one per turn.
+ * token, total time, each fallback with its reason, and each error. Make one per turn. On a finished
+ * turn it also adds one [TurnStats.KIND] event (#144) for the engine that answered: numbers only.
+ *
+ * Not thread-safe: one recorder serves one collector, which calls [on] in order. Read [stats]
+ * after that collection ends.
  */
 class TurnRecorder(
     private val log: DebugLog,
     private val clock: () -> Long = System::currentTimeMillis,
     /** Engine error text is cut to this length. The keyboard passes a short one: its source text comes from other apps. */
     private val maxErrorChars: Int = DebugLog.MAX_DETAIL,
+    /** The engine's model load time for this turn ([dev.lattice.edge.engine.ChatEngine.lastLoadMs]), read when it is done. */
+    private val loadMsOf: (String) -> Long? = { null },
 ) {
     private var engine: String? = null
     private var startedAt = 0L
     private var sawToken = false
+    private var prompt: PromptSized? = null
+    private var firstTokenMs: Long? = null
+    private var firstOutputMs: Long? = null
+    private var outputChars = 0
+    private var thinkingChars = 0
+
+    /** The stats of the finished turn, or null before Done (and after an error). */
+    @Volatile
+    var stats: TurnStats? = null
+        private set
 
     fun on(ev: RouterEvent) {
         when (ev) {
             is RouterEvent.Started -> {
-                start(ev.engine.name)
+                start(ev.engine.name, ev.prompt)
                 log.add("route", engine, detail = ev.decision.order.joinToString(" > ") { it.name })
             }
             is RouterEvent.FellBack -> {
                 log.add("fallback", ev.from.name, elapsed(), "to ${ev.to.name}: ${ev.reason.take(maxErrorChars)}")
-                start(ev.to.name)
+                start(ev.to.name, ev.prompt)
             }
             is RouterEvent.ContextTrimmed -> log.add("trimmed", ev.engine.name, detail = "${ev.turns} messages left out or cut")
             is RouterEvent.Event -> when (val e = ev.event) {
-                is ChatEvent.Token -> if (!sawToken) {
-                    sawToken = true
-                    log.add("first_token", engine, elapsed())
+                is ChatEvent.Token -> {
+                    outputChars += e.text.length
+                    if (firstOutputMs == null) firstOutputMs = elapsed()
+                    if (!sawToken) {
+                        sawToken = true
+                        firstTokenMs = elapsed()
+                        log.add("first_token", engine, firstTokenMs)
+                    }
+                }
+                is ChatEvent.Thinking -> {
+                    thinkingChars += e.text.length
+                    if (firstOutputMs == null) firstOutputMs = elapsed()
                 }
                 is ChatEvent.Error -> log.add("error", engine, elapsed(), e.message.take(maxErrorChars))
-                ChatEvent.Done -> log.add("done", engine, elapsed())
+                ChatEvent.Done -> {
+                    val total = elapsed()
+                    log.add("done", engine, total)
+                    finish(total)
+                }
                 else -> Unit
             }
         }
     }
 
-    private fun start(name: String) {
+    private fun finish(total: Long?) {
+        val name = engine ?: return
+        if (total == null) return
+        val p = prompt
+        val s = TurnStats(
+            engine = name,
+            backend = p?.backend,
+            parts = p?.parts.orEmpty(),
+            promptTokensEst = p?.estTokens ?: 0,
+            windowTokens = p?.window,
+            trimmedCount = p?.trimmed ?: 0,
+            loadMs = runCatching { loadMsOf(name) }.getOrNull(),
+            ttftMs = firstTokenMs,
+            firstOutputMs = firstOutputMs,
+            totalMs = total,
+            outputChars = outputChars,
+            thinkingChars = thinkingChars,
+            modelFile = p?.modelFile,
+        )
+        stats = s
+        log.add(TurnStats.KIND, name, total, s.encode())
+    }
+
+    private fun start(name: String, sized: PromptSized?) {
         engine = name
         startedAt = clock()
         sawToken = false
+        prompt = sized
+        firstTokenMs = null
+        firstOutputMs = null
+        outputChars = 0
+        thinkingChars = 0
+        stats = null
     }
 
     private fun elapsed(): Long? = if (startedAt == 0L) null else clock() - startedAt

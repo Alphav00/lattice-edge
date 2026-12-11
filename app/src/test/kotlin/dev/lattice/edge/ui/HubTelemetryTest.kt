@@ -1,6 +1,8 @@
 package dev.lattice.edge.ui
 
 import dev.lattice.edge.debug.DebugEvent
+import dev.lattice.edge.engine.PromptPart
+import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.RouteDecision
@@ -126,5 +128,20 @@ class HubTelemetryTest {
         assertNull(r.route)
         assertEquals("STORE · NOT IN CHAT", telemetryReadout(TelemetryChannel.MEMORY, on.copy(memoryInChat = false)).band)
         assertEquals("STORE · ON-DEVICE ONLY", telemetryReadout(TelemetryChannel.MEMORY, on.copy(routeMode = RouteMode.LOCAL)).band)
+    }
+
+    @Test fun route_channel_shows_the_turn_stats_line() {
+        val stats = TurnStats(
+            engine = "GEMMA", parts = mapOf(PromptPart.SYSTEM to 300, PromptPart.MEMORY to 1_200, PromptPart.SCREEN to 900, PromptPart.USER to 40),
+            promptTokensEst = 2_440, ttftMs = 1_000, totalMs = 3_000, outputChars = 48,
+        )
+        val events = listOf(route, DebugEvent(2_000, "first_token", "GEMMA", 1_000), DebugEvent(4_000, "done", "GEMMA", 3_000),
+            DebugEvent(4_000, TurnStats.KIND, "GEMMA", 3_000, stats.encode()))
+        val t = hubTelemetry(decision, events, streaming = false)
+        assertEquals(stats, t.stats)
+        val r = telemetryReadout(TelemetryChannel.ROUTE, HubUi(decision = decision, telemetry = t))
+        assertEquals("~2.4K PROMPT · MEM 1.2K · SCREEN 900 · ~6.0 TOK/S", r.detail)
+        assertNull(telemetryReadout(TelemetryChannel.ROUTE, HubUi(decision = decision, telemetry = t.copy(streaming = true))).detail)
+        assertNull(hubTelemetry(decision, events.dropLast(1), false).stats)
     }
 }
