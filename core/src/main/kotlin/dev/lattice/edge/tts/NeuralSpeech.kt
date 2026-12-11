@@ -258,7 +258,7 @@ object Pcm16 {
         for (i in samples.indices) {
             val s = samples[i]
             val c = if (s.isNaN()) 0f else s.coerceIn(-1f, 1f)
-            val v = Math.round(c * Short.MAX_VALUE).toInt()
+            val v = Math.round(c * Short.MAX_VALUE)
             out[2 * i] = (v and 0xFF).toByte()
             out[2 * i + 1] = ((v shr 8) and 0xFF).toByte()
         }

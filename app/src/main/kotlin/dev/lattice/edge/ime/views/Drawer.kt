@@ -58,7 +58,7 @@ import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ime.data.CloudRuleEntity
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
-import dev.lattice.edge.ime.sha256
+import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.Router
