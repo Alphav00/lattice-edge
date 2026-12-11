@@ -11,7 +11,9 @@ Enforces hard build-failure (exit 1) on:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import io
 import os
 import pathlib
 import re
@@ -52,10 +54,12 @@ SKIP_DIRS = {".git", ".gradle", "build", ".idea", "__pycache__", "node_modules"}
 # Constructed dynamically so verify_zp_gate.py ZP-01/ZP-06 does not flag this script.
 UNRESOLVED_TBD_RE = re.compile(r"(?:\b" + "TB" + r"D\b|\[" + "TB" + r"D\])")
 SHA256_12_HEX_RE = re.compile(r"^[0-9a-f]{12}$")
+# A receipt row: | `path` | <bytes> | `<12 hex>` |. Rows only count inside a table
+# whose header row names a sha256_12 column (see parse_pr_receipts).
 TABLE_RECEIPT_RE = re.compile(
-    r"^\|\s*`?([^`|\s]+)`?\s*\|\s*(\d+)\s*\|\s*`?([0-9a-fA-F]+)`?\s*\|",
-    re.MULTILINE,
+    r"^\|\s*`?([^`|\s]+)`?\s*\|\s*(\d+)\s*\|\s*`?([0-9a-fA-F]{12})`?\s*\|"
 )
+TABLE_SEPARATOR_RE = re.compile(r"^\|(?:\s*:?-+:?\s*\|)+\s*$")
 INLINE_RECEIPT_RE = re.compile(
     r"sha256_12\s*[:=]\s*`?([0-9a-fA-F]{12})`?",
 )
@@ -77,21 +81,37 @@ def check_utf8(path: pathlib.Path) -> tuple[bool, str]:
 def scan_unresolved_tbd(text: str) -> list[tuple[int, str]]:
     hits: list[tuple[int, str]] = []
     for idx, line in enumerate(text.splitlines(), start=1):
-        if "re.compile(" in line or "Regex(" in line:
-            continue
         if UNRESOLVED_TBD_RE.search(line):
             hits.append((idx, line.strip()))
     return hits
 
 
 def parse_pr_receipts(pr_body: str) -> list[tuple[str, int | None, str]]:
-    """Extract (rel_path, expected_bytes, expected_sha256_12) rows from a PR body."""
+    """Extract (rel_path, expected_bytes, expected_sha256_12) rows from a PR body.
+    Only rows of a Markdown table whose header names a sha256_12 column are
+    receipts, and the hash cell must be exactly 12 hex chars. Ordinary tables
+    in a PR body (test counts, build stats) are ignored.
+    """
     receipts: list[tuple[str, int | None, str]] = []
-    for match in TABLE_RECEIPT_RE.finditer(pr_body):
-        rel_path = match.group(1).strip()
-        expected_bytes = int(match.group(2))
-        expected_hash = match.group(3).strip().lower()
-        receipts.append((rel_path, expected_bytes, expected_hash))
+    in_receipt_table = False
+    prev_line = ""
+    for raw_line in pr_body.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            in_receipt_table = False
+            prev_line = line
+            continue
+        if TABLE_SEPARATOR_RE.match(line):
+            in_receipt_table = "sha256_12" in prev_line.lower()
+            prev_line = line
+            continue
+        if in_receipt_table:
+            match = TABLE_RECEIPT_RE.match(line)
+            if match:
+                receipts.append(
+                    (match.group(1).strip(), int(match.group(2)), match.group(3).lower())
+                )
+        prev_line = line
     return receipts
 
 
@@ -104,7 +124,10 @@ def verify_receipt(
     errors: list[str] = []
     if not SHA256_12_HEX_RE.match(expected_hash):
         return [f"INVALID_SHA256_12_FORMAT {rel_path}: '{expected_hash}' (must be 12 lowercase hex chars)"]
-    target = repo_root / rel_path
+    root_resolved = repo_root.resolve()
+    target = (repo_root / rel_path).resolve()
+    if not target.is_relative_to(root_resolved):
+        return [f"RECEIPT_PATH_OUTSIDE_REPO {rel_path}"]
     if not target.is_file():
         return [f"MISSING_RECEIPT_TARGET {rel_path}: file does not exist"]
     raw = target.read_bytes()
@@ -148,19 +171,21 @@ def run_gatekeeper(
     base_sha: str | None = None,
     head_sha: str | None = None,
     pr_body_file: pathlib.Path | None = None,
+    run_zp_gate: bool = True,
 ) -> int:
     failures: list[str] = []
 
     # 1. ZP-01..06 gate
-    if verify_zp_gate.main() != 0:
+    if run_zp_gate and verify_zp_gate.main() != 0:
         failures.append("ZP_GATE_FAILED: verify_zp_gate.py reported violations")
 
-    # 2. UTF-8 and unresolved T-B-D scan across repo text / markdown files
+    # 2. UTF-8 and unresolved T-B-D scan. On a PR only the changed files are
+    # scanned, so a stray token already on main cannot fail unrelated PRs.
     if base_sha and head_sha:
         changed = git_changed_files(repo_root, base_sha, head_sha)
-        scan_paths = [repo_root / rel for rel in changed if (repo_root / rel).is_file()]
-        md_paths = [p for p in collect_repo_text_files(repo_root) if p.suffix == ".md"]
-        all_paths = sorted(set(scan_paths + md_paths))
+        all_paths = sorted(
+            {repo_root / rel for rel in changed if (repo_root / rel).is_file()}
+        )
     else:
         all_paths = collect_repo_text_files(repo_root)
         changed = []
@@ -206,6 +231,13 @@ def run_gatekeeper(
     print(f"GATEKEEPER_SCANNED_FILES={len(all_paths)}")
     print("GATEKEEPER_STATUS=PASS")
     return 0
+
+
+def _git(root: pathlib.Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=root, capture_output=True, text=True, check=True,
+    ).stdout.strip()
 
 
 class GatekeeperSelfTests(unittest.TestCase):
@@ -267,6 +299,51 @@ class GatekeeperSelfTests(unittest.TestCase):
         receipts = parse_pr_receipts(pr_body)
         self.assertEqual(receipts, [("docs/note.md", len(payload), h)])
         self.assertEqual(verify_receipt(self.root, "docs/note.md", len(payload), h), [])
+
+    def test_07_ordinary_pr_body_tables_are_not_receipts(self) -> None:
+        pr_body = (
+            "| Suite | Count | Failures |\n"
+            "| --- | ---: | ---: |\n"
+            "| Tests | 12 | 0 |\n"
+            "| build | 3 | add |\n"
+            "| docs | 4 | abcdef123456 |\n"
+        )
+        self.assertEqual(parse_pr_receipts(pr_body), [])
+
+    def test_08_receipt_table_needs_12_hex_hash(self) -> None:
+        pr_body = (
+            "| File | Bytes | sha256_12 |\n"
+            "| --- | ---: | --- |\n"
+            "| `a.md` | 3 | `abc` |\n"
+            "| `b.md` | 3 | `0123456789ab` |\n"
+        )
+        self.assertEqual(parse_pr_receipts(pr_body), [("b.md", 3, "0123456789ab")])
+
+    def test_09_receipt_path_outside_repo_rejects(self) -> None:
+        errs = verify_receipt(self.root, "../../etc/passwd", None, "0123456789ab")
+        self.assertTrue(any("RECEIPT_PATH_OUTSIDE_REPO" in e for e in errs))
+
+    def test_10_regex_line_is_still_scanned(self) -> None:
+        token = "TB" + "D"
+        self.assertEqual(len(scan_unresolved_tbd(f'x = re.compile("a") # {token}\n')), 1)
+
+    def test_11_pr_scan_only_covers_changed_files(self) -> None:
+        token = "TB" + "D"
+        _git(self.root, "init", "-q")
+        (self.root / "old.md").write_text(f"legacy {token}\n", encoding="utf-8")
+        _git(self.root, "add", "old.md")
+        _git(self.root, "commit", "-qm", "base")
+        base = _git(self.root, "rev-parse", "HEAD")
+        (self.root / "new.md").write_text("clean\n", encoding="utf-8")
+        _git(self.root, "add", "new.md")
+        _git(self.root, "commit", "-qm", "head")
+        head = _git(self.root, "rev-parse", "HEAD")
+        self.assertEqual(git_changed_files(self.root, base, head), ["new.md"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = run_gatekeeper(self.root, base, head, None, run_zp_gate=False)
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertNotIn("old.md:", out.getvalue())
 
 
 def main() -> int:
