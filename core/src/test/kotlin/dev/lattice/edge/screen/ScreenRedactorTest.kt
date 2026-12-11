@@ -105,6 +105,33 @@ class ScreenRedactorTest {
         assertEquals(listOf("Security deposit $1,500.00"), texts(ok(snap(nodes = listOf(t("Security deposit $1,500.00"))))))
     }
 
+    @Test fun one_time_codes_next_to_a_dot_dash_or_colon_are_masked_in_a_messages_snapshot() {
+        val nodes = listOf(
+            "Your Uber code is 4821. Never share this code.",
+            "G-482913 is your Google verification code.",
+            "code:739104",
+        )
+        val out = texts(ok(snap(host = "com.google.android.apps.messaging", nodes = nodes.map { t(it) })))
+        assertEquals(
+            listOf("Your Uber code is [code]. Never share this code.", "G-[code] is your Google verification code.", "code:[code]"),
+            out,
+        )
+        out.forEach { assertFalse(it, it.any { c -> c.isDigit() }) }
+    }
+
+    @Test fun decimals_and_dates_next_to_a_code_word_are_not_masked() {
+        val nodes = listOf("Security deposit 1,500.00", "PIN hint 3.1415", "Security code expires 2026-12-11")
+        assertEquals(nodes, texts(ok(snap(host = "com.google.android.apps.messaging", nodes = nodes.map { t(it) }))))
+    }
+
+    @Test fun digit_runs_before_trailing_punctuation_next_to_a_code_word_are_masked_fail_closed() {
+        val nodes = listOf("Security update in 2026.", "Security deposit \$1500.")
+        assertEquals(
+            listOf("Security update in [code].", "Security deposit \$[code]."),
+            texts(ok(snap(host = "com.google.android.apps.messaging", nodes = nodes.map { t(it) }))),
+        )
+    }
+
     @Test fun whitespace_empty_and_duplicates_are_normalised_in_order() {
         val r = ok(snap(nodes = listOf(t("  A\n\tB  "), t("   "), t(""), t("A B"), t("C"), t("A B"))))
         assertEquals(listOf("A B", "C"), texts(r))

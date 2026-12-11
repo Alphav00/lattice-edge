@@ -66,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1 -Source Installed
 
 - **Expected:** stage 6 reads `OK (n tests)`. Nothing of the app is reinstalled; only the separate test package `dev.lattice.edge.test` is installed.
 - The tests run inside the app's own data folder. New androidTests must use their own database names or in-memory databases, and must never clear or delete the app's databases.
-- The app has one settings file (DataStore), which tests cannot rename. A test that writes settings through `SettingsRepository` must call `assumeOffDevice()` (`app/src/sharedTest/.../data/schema/OffDevice.kt`) first in `@Before`: it runs under Robolectric in CI and is skipped on the phone. `ChatReactionsTest` and `ChatRepositoryMemoryTest` do this; on the phone they would otherwise change the current chat, the "memories in chat" switch and the reactions seed flag.
+- The app has one settings file (DataStore), which tests cannot rename. A test that writes settings through `SettingsRepository` must call `assumeOffDevice()` (`app/src/sharedTest/kotlin/dev/lattice/edge/data/schema/OffDevice.kt`) first in `@Before`: it runs under Robolectric in CI and is skipped on the phone. `ChatReactionsTest` and `ChatRepositoryMemoryTest` do this; on the phone they would otherwise change the current chat, the "memories in chat" switch and the reactions seed flag.
 
 ## Run it on every connect
 
@@ -114,7 +114,7 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 
 ### Manual cases for changes after build 460
 
-Build 460 (main 914f1dc) was the last full phone run. These cases cover the phone-visible changes merged since, up to main bd62b8b. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
+Build 460 (main 914f1dc) was the last full phone run. These cases cover the phone-visible changes merged since, up to main bd62b8b, plus #197 and #198 from this branch. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
 
 | Ids | Area | Pull requests |
 |---|---|---|
@@ -127,10 +127,13 @@ Build 460 (main 914f1dc) was the last full phone run. These cases cover the phon
 | SP1 to SP3 | Scratch pad notes, Pin a reply, private notes kept off Open WebUI | #208 |
 | WK1 to WK3 | Wiki pages and links, Use in chat, Promote to wiki | #208 |
 | RX1, RX2 | Explain and Propose memory reaction effects | #208 |
-| U1 to U5 | Status overview, Settings sections, Hub tab and Aero theme, link-open message, Tactile Instrument theme | #187, #188, #193, #180, #169 #179 #185 |
-| T1 to T5 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values | #184 (#127), #129, #120, #122, #137 #163 |
+| U1 to U6 | Status tabs, Settings tabs, Hub tab and Aero theme, link-open message, Tactile Instrument theme, Chat settings sheet | #187 #248, #188 #248, #193, #180, #169 #179 #185, #248 |
+| T1 to T6 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values, neural voice loads with a locale | #184 (#127), #129, #120, #122, #137 #163, #248 |
 | O1 | Home server down reported as an HTTP status, not an Access rejection | #138 |
 | N1 | Gemma on NPU at temperature 0.3; NPU failure remembered | #184 (#146) |
+| D1 to D4 | Decision model download, import and Try it; the decide tool from Gemma; the Decide switch in Chat | #253 |
+| V5 to V7 | Val screen context: off by default, kept on the phone even with cloud allowed, refused on sensitive fields, deny-listed apps and without the screen guard | #197 |
+| U7, U8 | Hub telemetry panel with real numbers and smooth motion; reduced motion and TalkBack | #198 |
 
 #164 (fallback when an engine throws a `java.lang.Error`) and #65 (ZP-01 word boundaries) have no phone case: their unit tests cover them and a phone cannot trigger them on demand.
 

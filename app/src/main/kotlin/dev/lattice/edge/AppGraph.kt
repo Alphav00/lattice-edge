@@ -16,6 +16,7 @@ import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.debug.DebugStore
 import dev.lattice.edge.debug.ExitReasons
+import dev.lattice.edge.decision.DecisionService
 import dev.lattice.edge.download.ModelImporter
 import dev.lattice.edge.dream.DreamLease
 import dev.lattice.edge.dream.DreamRunner
@@ -86,6 +87,9 @@ class AppGraph(val app: Application) {
 
     val broker = ConfirmationBroker()
     val memoryStore = MemoryStoreRepository(db, broker)
+
+    /** The on-device decision model (MediaPipe Decision Maker) behind the decide tool. */
+    val decisions = DecisionService(app, File(app.filesDir, "models"), appScope)
     val toolRunner = AndroidToolRunner(
         ctx = app,
         notes = db.noteDao(),
@@ -93,6 +97,7 @@ class AppGraph(val app: Application) {
         sessionIdProvider = ::activeSessionId,
         // Notes the model saves while Private mode is on are private (read fresh for every call).
         privateMode = { settings.snapshot().privateMode },
+        decide = decisions::run,
     )
 
     /** Where imported and downloaded models live. */
@@ -222,7 +227,11 @@ class AppGraph(val app: Application) {
     }
 
     // Explicit type: the lambda reads [speech], which is built below.
-    val importer: ModelImporter = ModelImporter(app, gemma, gguf, settings, appScope, onNeuralVoiceImported = { speech.refreshNeural() })
+    val importer: ModelImporter = ModelImporter(
+        app, gemma, gguf, settings, appScope,
+        onNeuralVoiceImported = { speech.refreshNeural() },
+        onDecisionModelImported = { decisions.modelChanged() },
+    )
 
     /** Chatterbox TTS server (#114) behind Cloudflare Access; fails closed in private mode. */
     val chatterbox = ChatterboxClient(configProvider = ::chatterboxConfig, network = network)

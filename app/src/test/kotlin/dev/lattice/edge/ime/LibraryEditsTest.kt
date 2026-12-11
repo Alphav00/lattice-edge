@@ -5,6 +5,7 @@ import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.data.edited
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LibraryEditsTest {
@@ -29,14 +30,19 @@ class LibraryEditsTest {
         assertEquals(true, p.copy(allowCloud = false).edited("T", "b", "", now = 2, allowCloud = true).allowCloud)
     }
 
-    @Test fun macro_edit_keeps_identity_and_grid_order() {
+    @Test fun macro_edit_keeps_identity_grid_order_and_grid_slot() {
         val m = CustomMacroEntity(
             id = "m1", name = "Old", fragment = "old", gridOrder = 4,
-            createdAt = 1, updatedAt = 1, sourceHash = sha256("old"),
+            createdAt = 1, updatedAt = 1, sourceHash = sha256("old"), gridSlot = 7,
         )
+        val editedMacro = m.edited(name = "New", fragment = "new", now = 50)
         assertEquals(
-            m.copy(name = "New", fragment = "new", updatedAt = 50, sourceHash = sha256("new")),
-            m.edited(name = "New", fragment = "new", now = 50),
+            m.copy(name = "New", fragment = "new", updatedAt = 50, sourceHash = sha256("new"), gridSlot = 7),
+            editedMacro,
         )
+        assertEquals(7, editedMacro.gridSlot)
+
+        val unslotted = m.copy(gridSlot = null).edited(name = "New2", fragment = "new2", now = 60)
+        assertNull(unslotted.gridSlot)
     }
 }

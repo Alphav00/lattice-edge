@@ -270,6 +270,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         bubbleView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         bubbleOwner?.destroy()
         bubbleView = null; bubbleOwner = null; bubbleParams = null
+        // The next show() adds a visible bubble, so the guard's first value must apply again.
+        hidden = false
     }
 
     /** Guard: hide both windows at once (no animation), show again when the reason clears. */

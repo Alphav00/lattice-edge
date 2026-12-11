@@ -21,7 +21,7 @@ class MediaPipeNeuralEngine private constructor(private val tts: TextToSpeech) :
     private var stream: TtsStream? = null
 
     /**
-     * Streams with the model's default voice and locale. Blocking reads; NeuralSynthesizer collects it
+     * Streams with the model's default voice and the [DEFAULT_LOCALE] locale. Blocking reads; NeuralSynthesizer collects it
      * on IO. Each utterance gets its own [TtsStream] (input finished up front, as synthesizeStream
      * does), closed when the flow ends, so a [cancel] only ever stops that stream and never carries
      * over into the next utterance. Each piece carries where its last word ends in [text] (only words
@@ -74,9 +74,25 @@ class MediaPipeNeuralEngine private constructor(private val tts: TextToSpeech) :
                 .setModelAssetPath(load.file.absolutePath)
                 .setDelegate(delegate)
                 .build()
-            // All six passed explicitly: no default voice or locale (the model's own), bucket 0.
-            val options = TextToSpeechOptions(base, null, null, rate, 0, cacheDir.absolutePath)
+            // All six passed explicitly: the model's own default voice, the default locale, the
+            // speaking rate, bucket 0 and the cache dir.
+            //
+            // The locale is NOT left null on purpose: the newer Kokoro bundle needs a language, and
+            // the speech library quits the whole app when none is set (fixed in PR 248).
+            // MediaPipe infers the locale from the voice when it is omitted, but only once
+            // the voice is known; naming the locale here makes the load deterministic.
+            val options = TextToSpeechOptions(
+                base,
+                null,
+                DEFAULT_LOCALE,
+                rate,
+                0,
+                cacheDir.absolutePath,
+            )
             return MediaPipeNeuralEngine(TextToSpeech.create(options))
         }
+
+        /** The locale the neural voice speaks when the bundle does not name one: US English. */
+        const val DEFAULT_LOCALE = "en-US"
     }
 }

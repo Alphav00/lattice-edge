@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import dev.lattice.edge.data.SettingsRepository
+import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.LiteRtModels
@@ -27,6 +28,8 @@ class ModelImporter(
     private val scope: CoroutineScope,
     /** Called after a neural voice bundle is in models/tts/ (#125), so the voice status updates. */
     private val onNeuralVoiceImported: () -> Unit = {},
+    /** Called after the decision model file is added or replaced, so the loaded engine is dropped. */
+    private val onDecisionModelImported: () -> Unit = {},
 ) {
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
@@ -37,10 +40,13 @@ class ModelImporter(
      * bundle (#125: Kokoro or Phonon, by its published file name) goes to models/tts/ instead and
      * leaves the chat model alone.
      */
+    private data class CopiedArtifact(val bytes: Long, val sha256: String, val headerSample: ByteArray)
+
     fun import(uri: Uri) {
         scope.launch(Dispatchers.IO) {
             val displayName = resolveDisplayName(uri)
             NeuralTtsModels.bundleFor(displayName)?.let { importNeuralVoice(uri, it); return@launch }
+            if (DecisionModels.isDecisionBundle(displayName)) { importDecisionModel(uri); return@launch }
             // Some providers give no display name or one without .litertlm; the header check below
             // still rejects a file that is not a .litertlm model.
             val name = LiteRtModels.sanitizeName(displayName) ?: FALLBACK_LITERTLM_NAME
@@ -49,13 +55,29 @@ class ModelImporter(
             val part = File(target.parentFile, "$name.import")
             try {
                 _status.value = "Importing…"
-                copyUriToFile(uri, part)
+                val copied = copyUriToFile(uri, part)
+                // A renamed copy of the decision model has no telltale name; its size gives it away.
+                if (DecisionModels.isDecisionBundle(null, copied.bytes)) {
+                    error("that file is the EmbeddingGemma bundle for the Decision card, not a chat model. Import it there")
+                }
                 GemmaEngine.validateModelFile(part)?.let { error(it) }
+                val verificationBadge = when (
+                    val d = ModelVerificationDecision.forImport(
+                        load = loadAllowlist(),
+                        actualSize = copied.bytes,
+                        actualSha256 = copied.sha256,
+                        headerSample = copied.headerSample,
+                    )
+                ) {
+                    is ModelVerificationDecision.Decision.Reject -> error(d.userMessage)
+                    is ModelVerificationDecision.Decision.AcceptPinned -> ModelVerificationDecision.label(true, d.sha256)
+                    is ModelVerificationDecision.Decision.AcceptUnpinned -> ModelVerificationDecision.label(false, d.sha256)
+                }
                 gemma.release()
                 if (target.exists()) target.delete()
                 check(part.renameTo(target)) { "Could not move model into place" }
                 settings.setLitertlmModelPath(target.absolutePath)
-                _status.value = "Imported $name, ${target.length() / 1_000_000} MB"
+                _status.value = "Imported $name, ${target.length() / 1_000_000} MB · $verificationBadge"
             } catch (e: Exception) {
                 part.delete()
                 _status.value = "Import failed: ${e.message}"
@@ -74,18 +96,34 @@ class ModelImporter(
             val part = File(target.parentFile, "$name.import")
             try {
                 _status.value = "Importing GGUF…"
-                copyUriToFile(uri, part)
+                val copied = copyUriToFile(uri, part)
                 GgufEngine.validateModelFile(part)?.let { error(it) }
+                val verificationBadge = when (
+                    val d = ModelVerificationDecision.forImport(
+                        load = loadAllowlist(),
+                        actualSize = copied.bytes,
+                        actualSha256 = copied.sha256,
+                        headerSample = copied.headerSample,
+                    )
+                ) {
+                    is ModelVerificationDecision.Decision.Reject -> error(d.userMessage)
+                    is ModelVerificationDecision.Decision.AcceptPinned -> ModelVerificationDecision.label(true, d.sha256)
+                    is ModelVerificationDecision.Decision.AcceptUnpinned -> ModelVerificationDecision.label(false, d.sha256)
+                }
                 gguf.release()
                 if (target.exists()) target.delete()
                 check(part.renameTo(target)) { "Could not move GGUF model into place" }
                 settings.setGgufModelPath(target.absolutePath)
-                _status.value = "Imported GGUF ${target.length() / 1_000_000} MB"
+                _status.value = "Imported GGUF ${target.length() / 1_000_000} MB · $verificationBadge"
             } catch (e: Exception) {
                 part.delete()
                 _status.value = "GGUF import failed: ${e.message}"
             }
         }
+    }
+
+    private fun loadAllowlist(): AllowlistLoad = AllowlistLoad.from {
+        ctx.assets.open(ModelAllowlistAsset.PATH).bufferedReader().use { it.readText() }
     }
 
     /**
@@ -111,17 +149,42 @@ class ModelImporter(
         onNeuralVoiceImported()
     }
 
-    private fun copyUriToFile(uri: Uri, part: File) {
+    /**
+     * Copies the decision model (EmbeddingGemma 2 740M, by its published file name) to models/decision/,
+     * replacing the old file. It never becomes the chat model. Only the size and first byte are checked, so
+     * a build you trust that is not the published one can still be imported.
+     */
+    private fun importDecisionModel(uri: Uri) {
+        val target = File(DecisionModels.dir(File(ctx.filesDir, "models")), DecisionModels.FILE_NAME)
+        target.parentFile?.mkdirs()
+        val part = File(target.parentFile, "${DecisionModels.FILE_NAME}.import")
+        try {
+            _status.value = "Importing the decision model…"
+            copyUriToFile(uri, part)
+            DecisionModels.validate(part)?.let { error(it) }
+            if (target.exists()) target.delete()
+            check(part.renameTo(target)) { "Could not move the decision model into place" }
+            _status.value = "Imported the decision model, ${target.length() / 1_000_000} MB. Agents reach it with the decide tool."
+        } catch (e: Exception) {
+            part.delete()
+            _status.value = "Import failed for the decision model: ${e.message}"
+        }
+        onDecisionModelImported()
+    }
+
+    private fun copyUriToFile(uri: Uri, part: File): CopiedArtifact {
         val input = ctx.contentResolver.openInputStream(uri) ?: error("Cannot open file")
+        val hasher = StreamingArtifactHasher()
+        var done = 0L
         input.use { src ->
             FileOutputStream(part).use { out ->
                 val buf = ByteArray(1 shl 16)
-                var done = 0L
                 var last = 0L
                 while (true) {
                     val n = src.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
+                    hasher.update(buf, 0, n)
                     done += n
                     if (done - last > 50_000_000) {
                         last = done
@@ -130,6 +193,11 @@ class ModelImporter(
                 }
             }
         }
+        return CopiedArtifact(
+            bytes = done,
+            sha256 = hasher.sha256Hex(),
+            headerSample = hasher.headerSample,
+        )
     }
 
     private fun resolveDisplayName(uri: Uri): String? = runCatching {
