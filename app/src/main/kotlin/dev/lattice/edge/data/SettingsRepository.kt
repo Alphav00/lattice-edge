@@ -19,6 +19,7 @@ import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.engine.SpeculativeMode
 import dev.lattice.edge.memory.ReactionContextMode
+import dev.lattice.edge.model.ChatPreset
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
@@ -117,6 +118,8 @@ data class AppSettings(
     val genDefaults: GenerationOptions = GenerationOptions(),
     /** Per-chat sampling overrides by session id; a set field wins over [genDefaults]. */
     val chatGenOptions: Map<Long, GenerationOptions> = emptyMap(),
+    /** Built-in instruction preset switched on for a chat (the Decide pill), by session id; none = plain chat. */
+    val chatPresets: Map<Long, ChatPreset> = emptyMap(),
     /** "<name> everywhere": the avatar overlay over other apps. Opt-in: off until the user turns it on in Status (and grants draw-over-apps). */
     val avatarOverlay: Boolean = false,
     /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
@@ -193,6 +196,7 @@ class SettingsRepository(private val ctx: Context) {
         val dreamSettings = stringPreferencesKey("dream_settings")
         val genDefaults = stringPreferencesKey("gen_options_default")
         val chatGen = stringPreferencesKey("gen_options_per_chat")
+        val chatPreset = stringPreferencesKey("chat_preset_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
@@ -249,6 +253,7 @@ class SettingsRepository(private val ctx: Context) {
             reactionContext = ReactionContextMode.fromStored(this[K.reactionContext]),
             genDefaults = GenerationOptions.decode(this[K.genDefaults]),
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
+            chatPresets = ChatPreset.decodeMap(this[K.chatPreset]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
@@ -422,6 +427,13 @@ class SettingsRepository(private val ctx: Context) {
         val m = GenerationOptions.decodeMap(it[K.chatGen]).toMutableMap()
         if (v == null || v.isDefault) m.remove(sessionId) else m[sessionId] = v.clamped()
         it[K.chatGen] = GenerationOptions.encodeMap(m)
+    }
+
+    /** Switches [preset] on for chat [sessionId], or off with null. */
+    suspend fun setChatPreset(sessionId: Long, preset: ChatPreset?) = ctx.settingsStore.edit {
+        val m = ChatPreset.decodeMap(it[K.chatPreset]).toMutableMap()
+        if (preset == null) m.remove(sessionId) else m[sessionId] = preset
+        if (m.isEmpty()) it.remove(K.chatPreset) else it[K.chatPreset] = ChatPreset.encodeMap(m)
     }
 
     suspend fun setChoice(v: ModelChoice) = ctx.settingsStore.edit {

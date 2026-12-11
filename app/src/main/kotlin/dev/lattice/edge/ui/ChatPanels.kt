@@ -57,7 +57,7 @@ import dev.lattice.edge.ui.theme.bevel
 import java.text.DateFormat
 import java.util.Date
 
-enum class ChatOverlay { NONE, SESSIONS, FALLBACK }
+enum class ChatOverlay { NONE, SESSIONS, DECK }
 
 data class FallbackUi(val enabled: Boolean = true, val pin: EngineId? = null, val waitSeconds: Int = 20)
 
@@ -113,25 +113,22 @@ internal fun SessionBar(title: String, open: Boolean, onOpen: () -> Unit, onNew:
     }
 }
 
-/** Shows the fallback rule in force for this chat; opens the per-chat panel. */
+/**
+ * The one button that opens the chat's settings sheet ([ChatDeckPanel]). Its [label] is fixed text;
+ * the fallback rule, the thinking toggle and sampling are shown in the sheet, not on the button.
+ */
 @Composable
-internal fun FallbackPill(f: FallbackUi, overridden: Boolean, onClick: () -> Unit) {
+internal fun ChatDeckButton(label: String, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val label = buildString {
-        f.pin?.let { append(it.short).append(" first, ") }
-        append(if (f.enabled) "fallback ${f.waitSeconds} s" else "no fallback")
-    }
     Row(
         Modifier.heightIn(min = 36.dp).clip(RectangleShape)
-            .background(if (overridden) cs.primaryContainer else panelColor())
+            .background(panelColor())
             .border(1.dp, cs.outlineVariant, RectangleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EngineSigil(f.pin, if (f.enabled) Halo.EMERALD.ink() else Halo.AMBER.ink(), 8.dp)
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = CodeStyle, color = if (overridden) cs.onPrimaryContainer else cs.onSurface, maxLines = 1)
+        Text(label, style = CodeStyle, color = cs.onSurface, maxLines = 1)
     }
 }
 
@@ -230,14 +227,26 @@ private fun SessionRow(s: SessionSummary, current: Boolean, onOpen: () -> Unit, 
     }
 }
 
-/** Per-chat fallback override. Off = this chat follows Settings. */
+/**
+ * The chat's settings sheet: everything that is not the route mode, the privacy toggle or the model
+ * picker. One card per topic, so the sheet reads as a short list instead of a row of loose controls.
+ */
 @Composable
-internal fun ChatFallbackPanel(ui: ChatSessionsUi, a: ChatSessionActions, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ChatDeckPanel(
+    ui: ChatSessionsUi,
+    a: ChatSessionActions,
+    gen: ChatGenUi?,
+    onEditSampling: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
     val id = ui.current?.id
     val o = ui.override
+    val thinkingOff = gen?.thinkingOff() == true
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Panel(accent = Halo.CYAN) {
-            Text("Engines for this chat", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text("Fallback for this chat", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
             Spacer(Modifier.height(10.dp))
             ToggleRow(
                 "Use the app default",
@@ -255,7 +264,25 @@ internal fun ChatFallbackPanel(ui: ChatSessionsUi, a: ChatSessionActions, onClos
                 )
             }
             if (id == null) {
-                Text("Send a message first; the rule applies to a chat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Send a message first; the rule applies to a chat.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        }
+        if (gen != null) {
+            Panel {
+                Text("Reply", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PillButton(if (thinkingOff) "Think off" else "Think", {
+                        gen.onSave(gen.thinkingToggled())
+                    }, filled = thinkingOff)
+                    Spacer(Modifier.width(8.dp))
+                    PillButton(samplingLabel(gen.chat != null), onEditSampling, filled = gen.chat != null)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Thinking and sampling apply to this chat only; the app defaults are in Settings.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
             }
         }
         PillButton("Done", onClose, filled = true)
