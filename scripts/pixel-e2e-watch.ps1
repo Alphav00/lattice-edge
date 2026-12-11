@@ -33,7 +33,12 @@ param(
   [string]$Repo = '',
   [string]$Branch = '',
   [string]$TestPackage = '',
-  [int]$LaunchWaitSec = 0
+  [int]$LaunchWaitSec = 0,
+  [switch]$SkipTtft,
+  [string]$TtftEngines = '',
+  [int]$TtftRuns = 0,
+  [int]$TtftTimeoutSec = 0,
+  [switch]$NoDesktopCopy
 )
 
 $ErrorActionPreference = 'Continue'

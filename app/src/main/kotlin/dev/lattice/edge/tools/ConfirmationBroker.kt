@@ -1,12 +1,11 @@
 package dev.lattice.edge.tools
 
+import dev.lattice.edge.hash.Hashing
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -318,10 +317,6 @@ class ConfirmationBroker(
     companion object {
         private const val MAX_AUDIT_ENTRIES = 200
 
-        fun sha256_12(input: String): String {
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(input.toByteArray(StandardCharsets.UTF_8))
-            return digest.take(6).joinToString("") { "%02x".format(it) }
-        }
+        fun sha256_12(input: String): String = Hashing.sha256x12(input)
     }
 }

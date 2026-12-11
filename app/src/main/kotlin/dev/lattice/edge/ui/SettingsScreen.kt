@@ -780,12 +780,10 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             }
             Spacer(Modifier.height(12.dp))
         }
-        if (running || dl != null) {
-            dl?.let {
-                if (it.running) ProgressPill(it.fraction, Halo.CYAN)
-                Text(it.text, style = MaterialTheme.typography.bodySmall,
-                    color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
-            }
+        if (dl != null) {
+            if (dl.running) ProgressPill(dl.fraction, Halo.CYAN)
+            Text(dl.text, style = MaterialTheme.typography.bodySmall,
+                color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
         }
         if (importing) {
             ProgressPill(null, Halo.AMBER)

@@ -1,7 +1,7 @@
 package dev.lattice.edge.screen
 
+import dev.lattice.edge.hash.Hashing
 import kotlinx.serialization.Serializable
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -10,7 +10,12 @@ import java.util.concurrent.atomic.AtomicReference
  * Enforces:
  * - [ephemeral] == true (never persisted to Room or disk)
  * - UTF-8 size of [redactedText] <= [MAX_TEXT_BYTES] (32 KiB)
- * - Deterministic [sha256_12] digest computed over the canonical UTF-8 payload fields
+ * - Deterministic [sha256_12] digest computed over the canonical UTF-8 payload fields, and
+ *   verified on every construction (including `copy` and deserialization)
+ * - [packageName] contains no `|`, so the `|`-joined canonical digest string has one parse
+ *
+ * With `encodeDefaults = false` the default-valued [sha256_12] is not serialized, so a decoded
+ * payload carries a freshly computed digest and proves nothing about what the user approved.
  */
 @Serializable
 data class ScreenContextPayload(
@@ -32,13 +37,27 @@ data class ScreenContextPayload(
         require(schemaVersion == SCHEMA_VERSION) { "Unsupported schemaVersion: $schemaVersion" }
         require(ephemeral) { "ScreenContextPayload must remain ephemeral" }
         require(nodeCount >= 0) { "nodeCount must be non-negative" }
+        // Only redactedText (last in the canonical string) may hold the separator; Android package
+        // names cannot contain it, and the other fields are fixed or numeric.
+        require('|' !in packageName) { "packageName must not contain '|'" }
         val textBytes = redactedText.toByteArray(Charsets.UTF_8).size
         require(textBytes <= MAX_TEXT_BYTES) {
             "redactedText exceeds 32 KiB cap ($textBytes > $MAX_TEXT_BYTES)"
         }
         require(sha256_12.length == 12 && sha256_12.all { it in '0'..'9' || it in 'a'..'f' }) {
-            "Invalid sha256_12 digest: $sha256_12"
+            "Invalid sha256_12 digest format"
         }
+        // The digest is what the user approves; it must always match the content it describes,
+        // so copy(), direct construction or deserialization cannot swap text under an old digest.
+        require(
+            sha256_12 == computeSha256_12(
+                schemaVersion = schemaVersion,
+                packageName = packageName,
+                redactedText = redactedText,
+                nodeCount = nodeCount,
+                capturedAtEpochMs = capturedAtEpochMs,
+            ),
+        ) { "sha256_12 does not match payload content" }
     }
 
     fun utf8ByteSize(): Int = redactedText.toByteArray(Charsets.UTF_8).size
@@ -74,9 +93,7 @@ data class ScreenContextPayload(
             capturedAtEpochMs: Long,
         ): String {
             val canonical = "$schemaVersion|$packageName|$nodeCount|$capturedAtEpochMs|$redactedText"
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(canonical.toByteArray(Charsets.UTF_8))
-            return digest.take(6).joinToString("") { "%02x".format(it) }
+            return Hashing.sha256x12(canonical)
         }
 
         internal fun truncateUtf8(input: String, maxBytes: Int): String {

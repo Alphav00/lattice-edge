@@ -46,7 +46,7 @@ import dev.lattice.edge.ime.ImportValidator
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.data.edited
-import dev.lattice.edge.ime.sha256
+import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton

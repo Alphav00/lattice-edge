@@ -141,7 +141,7 @@ class EmojiLexiconTest {
     }
 
     @Test fun value_has_exactly_meaning_effect_and_asked() {
-        val v = EmojiLexicon.value("  good answer ", ReactionEffect.PROPOSE_MEMORY, asked = -2) as JsonObject
+        val v = EmojiLexicon.value("  good answer ", ReactionEffect.PROPOSE_MEMORY, asked = -2)
         assertEquals(setOf("meaning", "effect", "asked"), v.keys)
         assertEquals("good answer", (v["meaning"] as JsonPrimitive).content)
         assertEquals("propose_memory", (v["effect"] as JsonPrimitive).content)

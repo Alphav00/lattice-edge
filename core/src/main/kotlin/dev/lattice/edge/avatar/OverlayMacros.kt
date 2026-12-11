@@ -48,11 +48,7 @@ object OverlayMacros {
     /** Expands a chip by its macro id; an id outside the built-in 12 is a hard stop. */
     fun expand(macroId: String, question: String): GateResult<Expanded> {
         val macro = Macro.entries.firstOrNull { it.name == macroId }
-        if (macro == null || macroId !in MacroBundleValidator.BUILTIN_12_MACRO_IDS) {
-            return GateResult.HardStop(
-                GateFailure("VR-02", "ERR_MACRO_ID", "Unknown macro_id: $macroId", listOf(macroId))
-            )
-        }
+            ?: return unknownMacro(macroId)
         return expand(macro, question)
     }
 
@@ -60,9 +56,7 @@ object OverlayMacros {
     fun expand(macro: Macro, question: String): GateResult<Expanded> {
         val macroId = macro.name
         if (macroId !in MacroBundleValidator.BUILTIN_12_MACRO_IDS) {
-            return GateResult.HardStop(
-                GateFailure("VR-02", "ERR_MACRO_ID", "Unknown macro_id: $macroId", listOf(macroId))
-            )
+            return unknownMacro(macroId)
         }
         val q = question.trim()
         if (q.isEmpty()) {
@@ -76,6 +70,12 @@ object OverlayMacros {
             is GateResult.HardStop -> GateResult.HardStop(r.failure)
         }
     }
+
+    /** The one hard stop for a macro id that is not one of the built-in 12. */
+    private fun unknownMacro(macroId: String): GateResult<Expanded> =
+        GateResult.HardStop(
+            GateFailure("VR-02", "ERR_MACRO_ID", "Unknown macro_id: $macroId", listOf(macroId))
+        )
 
     /** One-line panel status for a blocked chip ask. */
     fun blockedStatus(failure: GateFailure): String = "Blocked by gate ${failure.gateId}: ${failure.message}"
