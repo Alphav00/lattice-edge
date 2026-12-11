@@ -222,17 +222,28 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
     }
 }
 
+/** Number of keys on the macro pad: one per built-in Macro, in 4 rows of 3. */
+const val MACRO_PAD_SLOTS = 12
+private const val MACRO_PAD_COLUMNS = 3
+
+/** Slot index (0..11) of the pad key at [row], [col]. */
+fun macroPadSlotIndex(row: Int, col: Int): Int = row * MACRO_PAD_COLUMNS + col
+
+/** Custom macros routed to a pad key, keyed by slot. Rows with no slot, or one outside 0..11, are left out. */
+fun macroPadSlots(macros: List<CustomMacroEntity>): Map<Int, CustomMacroEntity> =
+    macros.mapNotNull { m -> m.gridSlot?.takeIf { it in 0 until MACRO_PAD_SLOTS }?.let { it to m } }.toMap()
+
 @Composable
 private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
     val customEntities by remember(actions) { actions.customMacros() }.collectAsState(initial = emptyList())
     val slottedByIndex = remember(customEntities) {
-        customEntities.filter { it.gridSlot in 0 until 12 }.associateBy { it.gridSlot }
+        macroPadSlots(customEntities)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Macro.entries.chunked(3).forEachIndexed { rowIdx, row ->
+        Macro.entries.chunked(MACRO_PAD_COLUMNS).forEachIndexed { rowIdx, row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.forEachIndexed { colIdx, m ->
-                    val slot = rowIdx * 3 + colIdx
+                    val slot = macroPadSlotIndex(rowIdx, colIdx)
                     val routed = slottedByIndex[slot]
                     if (routed != null) {
                         val on = routed.id in state.customMacroIds

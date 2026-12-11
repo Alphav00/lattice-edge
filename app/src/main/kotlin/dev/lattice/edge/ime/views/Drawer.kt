@@ -76,7 +76,8 @@ interface DrawerActions {
     fun newCustomPrompt(title: String, body: String)
     fun deletePrompt(p: SavedPromptEntity)
     fun togglePromptPinned(p: SavedPromptEntity)
-    fun reorderPromptPin(p: SavedPromptEntity, newPinnedOrder: Int)
+    /** Swaps pinned prompt [p] with its neighbour: [delta] -1 moves it up, 1 moves it down. */
+    fun movePromptPin(p: SavedPromptEntity, delta: Int)
     fun togglePromptCloud(p: SavedPromptEntity)
     fun deleteMacro(m: CustomMacroEntity)
     fun reorderMacro(m: CustomMacroEntity, newGridOrder: Int)
@@ -124,11 +125,27 @@ fun Drawer(state: ImeState, a: DrawerActions) {
     }
 }
 
+/** Arrow deltas passed to [DrawerActions.movePromptPin]. */
+const val PIN_UP = -1
+const val PIN_DOWN = 1
+
+@Composable
+private fun ConfirmDeleteDialog(title: String, name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text("\"$name\" will be removed. This cannot be undone.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 @Composable
 private fun LibraryView(state: ImeState, a: DrawerActions) {
     val cs = MaterialTheme.colorScheme
     val items by remember(state.query) { a.prompts(state.query) }.collectAsState(initial = emptyList())
     var showCreatePrompt by remember { mutableStateOf(false) }
+    var pendingDeletePrompt by remember { mutableStateOf<SavedPromptEntity?>(null) }
     var draftTitle by remember { mutableStateOf("") }
     var draftBody by remember { mutableStateOf("") }
     Column {
@@ -157,15 +174,23 @@ private fun LibraryView(state: ImeState, a: DrawerActions) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Pill(if (p.pinned) "Unpin" else "Pin", p.pinned) { a.togglePromptPinned(p) }
                         if (p.pinned) {
-                            Pill("↑", false) { a.reorderPromptPin(p, (p.pinnedOrder - 1).coerceAtLeast(0)) }
-                            Pill("↓", false) { a.reorderPromptPin(p, p.pinnedOrder + 1) }
+                            Pill("↑", false) { a.movePromptPin(p, PIN_UP) }
+                            Pill("↓", false) { a.movePromptPin(p, PIN_DOWN) }
                         }
                         Pill(if (p.allowCloud) "Cloud" else "Phone", p.allowCloud) { a.togglePromptCloud(p) }
                         Pill("Edit", false) { a.editPrompt(p) }
-                        Pill("Del", false) { a.deletePrompt(p) }
+                        Pill("Del", false) { pendingDeletePrompt = p }
                     }
                 }
             }
+        }
+        pendingDeletePrompt?.let { target ->
+            ConfirmDeleteDialog(
+                title = "Delete saved prompt?",
+                name = target.title,
+                onConfirm = { a.deletePrompt(target); pendingDeletePrompt = null },
+                onDismiss = { pendingDeletePrompt = null },
+            )
         }
         if (showCreatePrompt) {
             AlertDialog(
@@ -210,6 +235,7 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
     val cs = MaterialTheme.colorScheme
     val custom by remember { a.customMacros() }.collectAsState(initial = emptyList())
     var routedMacro by remember { mutableStateOf<CustomMacroEntity?>(null) }
+    var pendingDeleteMacro by remember { mutableStateOf<CustomMacroEntity?>(null) }
     val activeCustom = remember(custom, state.customMacroIds) {
         custom.filter { it.id in state.customMacroIds }
             .sortedWith(compareBy({ it.gridOrder }, { it.id }))
@@ -273,10 +299,18 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
                         }
                         Pill(slotLabel, m.gridSlot != null) { routedMacro = m }
                         Pill("✎", false) { a.editMacro(m) }
-                        Pill("✕", false) { a.deleteMacro(m) }
+                        Pill("✕", false) { pendingDeleteMacro = m }
                     }
                 }
             }
+        }
+        pendingDeleteMacro?.let { target ->
+            ConfirmDeleteDialog(
+                title = "Delete custom macro?",
+                name = target.name,
+                onConfirm = { a.deleteMacro(target); pendingDeleteMacro = null },
+                onDismiss = { pendingDeleteMacro = null },
+            )
         }
         routedMacro?.let { target ->
             AlertDialog(

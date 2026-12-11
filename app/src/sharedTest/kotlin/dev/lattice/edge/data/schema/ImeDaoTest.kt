@@ -64,6 +64,30 @@ class ImeDaoTest {
     }
 
     @Test
+    fun pin_arrows_swap_with_the_neighbour_in_one_transaction(): Unit = runBlocking {
+        // p-b and p-c share pinnedOrder 1; the list breaks the tie by lastUsedAt DESC, so it shows a, b, c.
+        dao.upsertPrompt(prompt("p-a", title = "A", pinned = true, pinnedOrder = 0, lastUsedAt = 10))
+        dao.upsertPrompt(prompt("p-b", title = "B", pinned = true, pinnedOrder = 1, lastUsedAt = 30))
+        dao.upsertPrompt(prompt("p-c", title = "C", pinned = true, pinnedOrder = 1, lastUsedAt = 20))
+        dao.upsertPrompt(prompt("p-free", title = "Free", pinnedOrder = 0))
+        assertEquals(listOf("p-a", "p-b", "p-c", "p-free"), dao.searchPrompts("").first().map { it.id })
+
+        dao.movePinnedPrompt("p-c", delta = -1, at = 4000)
+        assertEquals(listOf("p-a", "p-c", "p-b", "p-free"), dao.searchPrompts("").first().map { it.id })
+        assertEquals(listOf(0, 1, 2), listOf("p-a", "p-c", "p-b").map { dao.promptById(it)!!.pinnedOrder })
+
+        dao.movePinnedPrompt("p-a", delta = 1, at = 4001)
+        assertEquals(listOf("p-c", "p-a", "p-b", "p-free"), dao.searchPrompts("").first().map { it.id })
+
+        // Top item up and bottom item down change nothing.
+        dao.movePinnedPrompt("p-c", delta = -1, at = 4002)
+        dao.movePinnedPrompt("p-b", delta = 1, at = 4003)
+        assertEquals(listOf("p-c", "p-a", "p-b", "p-free"), dao.searchPrompts("").first().map { it.id })
+        assertEquals(4001L, dao.promptById("p-b")!!.updatedAt)
+        assertFalse(dao.promptById("p-free")!!.pinned)
+    }
+
+    @Test
     fun prompts_cloud_toggle_and_delete(): Unit = runBlocking {
         val p = prompt("p-cloud", title = "Cloud Prompt", pinnedOrder = 0, allowCloud = true)
         dao.upsertPrompt(p)

@@ -73,6 +73,20 @@ interface ImeDao {
     suspend fun setPromptPinned(id: String, pinned: Boolean, pinnedOrder: Int, at: Long)
     @Query("UPDATE saved_prompts SET pinnedOrder = :pinnedOrder, updatedAt = :at WHERE id = :id")
     suspend fun setPromptPinnedOrder(id: String, pinnedOrder: Int, at: Long)
+    @Query("SELECT id FROM saved_prompts WHERE pinned = 1 ORDER BY pinnedOrder, lastUsedAt DESC")
+    suspend fun pinnedPromptIdsInOrder(): List<String>
+
+    /**
+     * Moves pinned prompt [id] one place up ([delta] = -1) or down ([delta] = 1) by swapping it with
+     * its neighbour in the displayed pin order, then writes 0..n-1 back to every pinned row so no two
+     * pins share a pinnedOrder. One transaction: the list never shows a half-applied move.
+     */
+    @Transaction
+    suspend fun movePinnedPrompt(id: String, delta: Int, at: Long) {
+        val reordered = swapPinnedNeighbour(pinnedPromptIdsInOrder(), id, delta) ?: return
+        reordered.forEachIndexed { index, pid -> setPromptPinnedOrder(pid, index, at) }
+    }
+
     @Query("UPDATE saved_prompts SET allowCloud = :allowCloud, updatedAt = :at WHERE id = :id")
     suspend fun setPromptAllowCloud(id: String, allowCloud: Boolean, at: Long)
 
@@ -105,6 +119,22 @@ interface ImeDao {
         require(slot == null || slot in 0..11) { "gridSlot must be null or in 0..11, got $slot" }
         if (slot != null) clearMacroSlot(slot, at)
         setMacroSlot(id, slot, at)
+    }
+}
+
+/**
+ * Returns [orderedIds] with [id] swapped with the item [delta] places away (-1 up, 1 down), or null
+ * when [id] is not in the list or the move would leave it (top item up, bottom item down).
+ */
+fun swapPinnedNeighbour(orderedIds: List<String>, id: String, delta: Int): List<String>? {
+    require(delta == -1 || delta == 1) { "delta must be -1 or 1, got $delta" }
+    val from = orderedIds.indexOf(id)
+    if (from < 0) return null
+    val to = from + delta
+    if (to !in orderedIds.indices) return null
+    return orderedIds.toMutableList().also {
+        it[from] = orderedIds[to]
+        it[to] = id
     }
 }
 

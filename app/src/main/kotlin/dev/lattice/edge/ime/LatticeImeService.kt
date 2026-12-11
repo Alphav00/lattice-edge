@@ -175,10 +175,10 @@ class LatticeImeService : InputMethodService() {
                 db.setPromptPinned(p.id, nextPinned, nextOrder, now)
             }
         }
-        override fun reorderPromptPin(p: SavedPromptEntity, newPinnedOrder: Int) {
+        override fun movePromptPin(p: SavedPromptEntity, delta: Int) {
             val now = System.currentTimeMillis()
             scope.launch {
-                db.setPromptPinnedOrder(p.id, newPinnedOrder, now)
+                db.movePinnedPrompt(p.id, delta, now)
             }
         }
         override fun togglePromptCloud(p: SavedPromptEntity) {
