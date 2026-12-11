@@ -268,6 +268,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         bubbleView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         bubbleOwner?.destroy()
         bubbleView = null; bubbleOwner = null; bubbleParams = null
+        // The next show() adds a visible bubble, so the guard's first value must apply again.
+        hidden = false
     }
 
     /** Guard: hide both windows at once (no animation), show again when the reason clears. */
@@ -536,7 +538,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 if (screen.status != null) panel = panel.copy(status = screen.status)
                 // The app behind may have changed since the panel opened: keep the switch naming the right one.
                 if (screen.blocks != null) refreshScreenCloud()
-                val reply = ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)
+                // With auto-speak on, the answer is read sentence by sentence as it streams (#126).
+                val reply = ctx.graph.speech.sendSpoken(ctx.graph.chat.streaming, SpeechController.OVERLAY_ID, { SpeechController.OVERLAY_ID }) {
+                    ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)
+                }
                 // Keep the question and macro on failure so it can be retried without retyping;
                 // on success clear both, so the next ask is not silently gated with the old macro.
                 panel = panel.copy(
@@ -549,8 +554,6 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 feedback.begin(++answerSeq, System.currentTimeMillis(), reply.isError, RouteTag.of(watch.engine), macro)
                 // Only a real reply can be read aloud; an error row keeps no speakable text.
                 answerText = if (reply.isError) null else reply.content
-                // Off unless the user turned on auto-speak (D1).
-                ctx.graph.speech.autoSpeak(SpeechController.OVERLAY_ID, reply)
                 // The pose (talk or error) comes from ChatRepository.finished via the service.
             } catch (e: CancellationException) {
                 panel = panel.copy(busy = false, status = "Cancelled.", answer = null)

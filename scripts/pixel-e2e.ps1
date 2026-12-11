@@ -16,12 +16,15 @@
     7  Launch smoke       cold start, pid stable, screenshot, UI dump, no FATAL
     8  Keyboard           IME registered/enabled; with -SwitchIme, opens it on a field (K1);
                           companion overlay's screen guard registered, overlay grant read
+    8c First token        debug build's TTFT bench: each engine pinned (fallback off) plus one
+                          AUTO route, -TtftRuns times each; screenshot per run; ttft.md table
     9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
     10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V4,
                           chat context C1-C2, memory MS1-MS4, reactions R1-R5 and RX1-RX2, scratch pad SP1-SP3,
                           wiki WK1-WK3, screens U1-U5,
-                          voice T1-T5, Open WebUI O1, NPU N1; asked with -Interactive
-  Writes report.md, results.json, logcat, screenshots and the backup to one run folder.
+                          voice T1-T5, Open WebUI O1, NPU N1, decision model D1-D4; asked with -Interactive
+  Writes report.md, results.json, logcat, screenshots and the backup to one run folder, then
+  copies the screenshots, report.md and ttft.md to "Desktop\Lattice Edge E2E <run>" (-NoDesktopCopy to skip).
   Exit code: 0 when no stage FAILED, 1 otherwise, 2 when stopped at a gate.
 
   Works in Windows PowerShell 5.1 and PowerShell 7 (Windows, macOS, Linux).
@@ -48,7 +51,12 @@ param(
   [string]$Repo = 'Alphav00/lattice-edge',
   [string]$Branch = 'main',
   [string]$TestPackage = 'dev.lattice.edge.test',
-  [int]$LaunchWaitSec = 8
+  [int]$LaunchWaitSec = 8,
+  [switch]$SkipTtft,
+  [string]$TtftEngines = 'NANO,GEMMA,GGUF,OWUI,AUTO',
+  [int]$TtftRuns = 3,
+  [int]$TtftTimeoutSec = 120,
+  [switch]$NoDesktopCopy
 )
 
 $ErrorActionPreference = 'Continue'   # native stderr must not throw in Windows PowerShell 5.1
@@ -587,6 +595,85 @@ function Stage8b-Overlay {
   Add-Result 'S8o' 'Display over other apps' 'INFO' $(if ($op) { $op } else { 'no appops entry (never granted)' })
 }
 
+# First-token timing (debug builds): the app's TtftBenchActivity pins each engine through the real
+# router with fallback off and times the first token. No taps: the script only starts it, takes a
+# screenshot after each run, and reads files/ttft-bench.json.
+function Stage8c-Ttft {
+  if ($SkipTtft) { Add-Result 'S8t' 'First-token timing' 'SKIP' '-SkipTtft given'; return }
+  $d = (AdbShell "dumpsys package $Pkg") -join "`n"
+  if ($d -notmatch [regex]::Escape('.bench.TtftBenchActivity')) {
+    Add-Result 'S8t' 'First-token timing' 'SKIP' 'this build has no bench.TtftBenchActivity (older than the TTFT bench, or a release build)'; return
+  }
+  $targets = @($TtftEngines -split ',' | ForEach-Object { $_.Trim().ToUpper() } | Where-Object { $_ })
+  $total = $targets.Count * $TtftRuns
+  AdbShell 'input keyevent KEYCODE_WAKEUP' | Out-Null
+  AdbShell "run-as $Pkg rm -f files/ttft-bench.json" | Out-Null
+  $o = AdbShell "am start -W -n $Pkg/.bench.TtftBenchActivity --es engines $($targets -join ',') --ei runs $TtftRuns --ei timeoutSec $TtftTimeoutSec"
+  if (($o -join ' ') -match 'Error') { Add-Result 'S8t' 'First-token timing' 'FAIL' "could not start the bench: $(($o -join ' ').Trim())"; return }
+  Write-Log "TTFT bench started: $($targets -join ', ') x $TtftRuns runs, up to $TtftTimeoutSec s each"
+  $script:StartTtft = Get-Date
+  $deadline = (Get-Date).AddSeconds($total * ($TtftTimeoutSec + 15) + 60)
+  $shots = 0; $json = $null
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Seconds 2
+    # Only the app's own lines, and only targets this run asked for: logcat text never shapes a file name otherwise.
+    $appPid = Get-AppPid
+    $done = @(if ($appPid) {
+      Adb logcat -d --pid=$appPid -s 'LatticeTtft:I' | Where-Object {
+        $mm = [regex]::Match($_, 'LatticeTtft: +([A-Z]+) #(\d{1,2}) '); $mm.Success -and ($targets -ccontains $mm.Groups[1].Value)
+      }
+    })
+    while ($shots -lt $done.Count) {
+      $m = [regex]::Match($done[$shots], 'LatticeTtft: +([A-Z]+) #(\d{1,2}) ')
+      $shots++
+      Save-Screenshot ('ttft-{0:D2}-{1}-{2}' -f $shots, $m.Groups[1].Value.ToLower(), [int]$m.Groups[2].Value) | Out-Null
+      Write-Log "  $(($done[$shots - 1] -replace '^.*LatticeTtft: +', '').Trim())"
+    }
+    $txt = (AdbShell "run-as $Pkg cat files/ttft-bench.json") -join "`n"
+    if ($txt.TrimStart().StartsWith('{')) { $json = $txt; break }
+    if (-not (Get-AppPid)) { break }
+  }
+  Save-Screenshot 'ttft-done' | Out-Null
+  AdbShell 'input keyevent KEYCODE_BACK' | Out-Null
+  if (-not $json) {
+    $why = $(if (-not (Get-AppPid)) { 'the app process died during the bench (see logcat)' } else { "no result after $([int]($deadline - $script:StartTtft).TotalSeconds) s" })
+    Add-Result 'S8t' 'First-token timing' 'FAIL' "$why; $shots of $total runs reported"; return
+  }
+  $utf8 = New-Object System.Text.UTF8Encoding($false)
+  [IO.File]::WriteAllText([IO.Path]::Combine($RunDir, 'ttft.json'), $json, $utf8)
+  $res = @(($json | ConvertFrom-Json).results)
+  $md = New-Object System.Collections.Generic.List[string]
+  $md.Add('| Target | Run | Outcome | Answered by | First token (ms) | Total (ms) | Detail |'); $md.Add('|---|---|---|---|---|---|---|')
+  foreach ($r in $res) {
+    $det = (@($r.detail) + @($r.fallbacks) | Where-Object { $_ }) -join '; '
+    $md.Add("| $($r.target) | $($r.run) | $($r.outcome) | $($r.answeredBy) | $($r.ttftMs) | $($r.totalMs) | $($det -replace '\|', '/') |")
+  }
+  [IO.File]::WriteAllText([IO.Path]::Combine($RunDir, 'ttft.md'), ($md -join "`n") + "`n", $utf8)
+  foreach ($t in $targets) {
+    $runs = @($res | Where-Object { $_.target -eq $t })
+    $ok = @($runs | Where-Object { $_.outcome -eq 'ok' -and $null -ne $_.ttftMs })
+    $ms = @($ok | ForEach-Object { [long]$_.ttftMs } | Sort-Object)
+    $stats = $(if ($ms.Count) { "first token min $($ms[0]) / median $($ms[[int][math]::Floor(($ms.Count - 1) / 2)]) / max $($ms[-1]) ms" } else { 'no first token' })
+    $bad = @($runs | Where-Object { $_.outcome -ne 'ok' } | ForEach-Object { "#$($_.run) $($_.outcome): $($_.detail)" }) -join '; '
+    $by = @($ok | ForEach-Object { $_.answeredBy } | Sort-Object -Unique) -join ','
+    $status = $(if ($runs.Count -eq 0) { 'FAIL' } elseif ($ok.Count -eq $runs.Count) { 'PASS' } elseif ($ok.Count -gt 0) { 'WARN' } else { 'FAIL' })
+    $detail = "$($ok.Count)/$($runs.Count) ok, $stats$(if ($t -eq 'AUTO' -and $by) { ", answered by $by" })$(if ($bad) { "; $bad" })"
+    Add-Result "S8t-$t" "First token: $t" $status $detail
+  }
+}
+
+# Screenshots, report and TTFT table only (never the backup tar or logcat) to a folder on the Desktop.
+function Copy-ToDesktop {
+  if ($NoDesktopCopy) { return }
+  $desk = [Environment]::GetFolderPath('Desktop')
+  if (-not $desk -or -not (Test-Path $desk)) { Write-Log 'No Desktop folder found; nothing copied'; return }
+  $dest = [IO.Path]::Combine($desk, "Lattice Edge E2E $RunId")
+  New-Item -ItemType Directory -Force -Path $dest | Out-Null
+  Get-ChildItem -Path $RunDir -File | Where-Object { $_.Extension -eq '.png' -or $_.Name -in @('report.md', 'ttft.md') } |
+    Copy-Item -Destination $dest -Force
+  Write-Host "Screenshots and report copied to $dest"
+}
+
 function Stage9-Logs {
   $main = [IO.Path]::Combine($RunDir, 'logcat.txt')
   $crash = [IO.Path]::Combine($RunDir, 'logcat-crash.txt')
@@ -670,6 +757,10 @@ $ManualCases = @(
   @('WK3', 'Promote a note to the wiki (#208)', 'Scratch pad: open a note, tap Promote to wiki. Pass: the wiki editor opens prefilled; Save page creates the page and the note stays on the scratch pad.'),
   @('RX1', 'Explain effect (#208)', 'Give an emoji the Explain effect, react with it on the newest reply. Pass: Explain your last answer. is sent as a new turn and a new reply follows; the old reply stays. On an older reply, or while a reply streams, Explain is disabled with a reason.'),
   @('RX2', 'Propose memory effect (#208)', 'Give an emoji the Propose memory effect, react with it on a reply. Pass: the New memory screen opens prefilled and labelled From assistant reply, and says nothing is saved until you tap Check and save; after Check and save the record is in the Memory list.'),
+  @('D1', 'Decision model download and Try it (#253)', 'Settings > Models, Decision model card: tap Download (about 485 MB; stay on Wi-Fi). Pass: progress, then Model file embeddinggemma-2-740m.litertlm with its size; Try it shows JSON with a pick (eat, work or rest), a ranked list and a confidence, the first time within about 30 seconds and later within a few seconds. The chat model in the LiteRT-LM card is unchanged.'),
+  @('D2', 'Decision model import (#253)', 'Delete the decision model, then Import file and pick embeddinggemma-2-740m.litertlm. Pass: Imported the decision model with a size; Try it works again; the LiteRT-LM card still names the same chat model.'),
+  @('D3', 'decide tool from Gemma (#253)', 'Chat on Gemma with On-device tools on: ask Use the decide tool. I am hungry with 20 minutes before a meeting. Options: eat (a snack or sandwich, food) and rest (a nap, sleep). Pass: a decide tool call appears with a JSON result and Gemma reports the pick and its confidence. Delete the model and ask again: the tool answers that the model is not installed and Gemma says so.'),
+  @('D4', 'Decide switch in Chat (#253)', 'Chat: tap Decide so it shows Decide on, then ask Should I take the new job or stay where I am. Pass: the reply lists options, criteria, the downside and one recommendation with a confidence. Tap Decide again: the next reply is a plain answer. A new chat starts with Decide off.'),
   @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash; Status notes sampling settings not applied. If NPU init fails, the next load shows NPU skipped: it failed before on this model and system build, and goes to GPU; choosing NPU again in Settings clears that and retries.')
 )
 
@@ -725,12 +816,14 @@ try {
   Stage7-Launch
   Stage8-Keyboard
   Stage8b-Overlay
+  Stage8c-Ttft
   Stage9-Logs
   Stage10-Manual
 } catch {
   if ("$_" -ne 'gate') { Add-Result 'ERR' 'Script error' 'FAIL' "$_ at line $($_.InvocationInfo.ScriptLineNumber)" }
 } finally {
   Write-Report
+  Copy-ToDesktop
 }
 if ($script:Stopped) { exit 2 }
 if (@($script:Results | Where-Object { $_.status -eq 'FAIL' }).Count -gt 0) { exit 1 }

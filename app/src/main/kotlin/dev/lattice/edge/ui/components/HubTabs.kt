@@ -44,7 +44,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.widthIn
-import dev.lattice.edge.ui.theme.rememberReducedMotion
 
 /** One tab of a [HubTabRow]. */
 data class HubTabSpec(
