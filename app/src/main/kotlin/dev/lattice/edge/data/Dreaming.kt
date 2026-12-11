@@ -86,6 +86,13 @@ interface MemoryProposalDao {
     @Query("SELECT * FROM memory_proposals WHERE identityHash = :hash ORDER BY id DESC")
     suspend fun forIdentity(hash: String): List<MemoryProposalEntity>
 
+    @Query("UPDATE memory_proposals SET payloadJson = :payloadJson WHERE id = :id")
+    suspend fun setPayload(id: Long, payloadJson: String): Int
+
+    /** Note ids (targetKey) already offered for the wiki. */
+    @Query("SELECT targetKey FROM memory_proposals WHERE kind = 'PROMOTE_TO_WIKI'")
+    suspend fun promotedTargets(): List<String>
+
     /** Records Chi's decision. Returns the rows changed. */
     @Query("UPDATE memory_proposals SET status = :status, decidedAt = :at, appliedRecordId = :appliedRecordId WHERE id = :id")
     suspend fun decide(id: Long, status: String, at: Long, appliedRecordId: String?): Int
@@ -108,6 +115,13 @@ interface DreamRunDao {
     @Query("SELECT * FROM dream_runs ORDER BY startedAt DESC, id DESC LIMIT 1")
     suspend fun latest(): DreamRunEntity?
 
+    /** When the last COMPLETED run ended, for the missed-run counter; null when none. */
+    @Query("SELECT MAX(endedAt) FROM dream_runs WHERE outcome = 'COMPLETED'")
+    fun observeLastCompletedAt(): Flow<Long?>
+
+    @Query("SELECT MAX(endedAt) FROM dream_runs WHERE outcome = 'COMPLETED'")
+    suspend fun lastCompletedAt(): Long?
+
     /** Proposals of runs started before [cutoff] that are no longer waiting. A pending proposal stays. */
     @Query(
         "DELETE FROM memory_proposals WHERE status != 'PENDING' " +
@@ -123,6 +137,23 @@ interface DreamRunDao {
     suspend fun purgeBefore(cutoff: Long) {
         deleteDecidedProposalsBefore(cutoff)
         deleteRunsWithoutProposalsBefore(cutoff)
+    }
+
+    /** Tidy-ups of a run that never ended were never applied: they are discarded, not shown for review. */
+    @Query(
+        "UPDATE memory_proposals SET status = 'DISCARDED', decidedAt = :now WHERE status = 'PENDING' " +
+            "AND kind IN ('NOTE_MERGE', 'NOTE_DROP') AND runId IN (SELECT id FROM dream_runs WHERE endedAt IS NULL)",
+    )
+    suspend fun discardOrphanTidyUps(now: Long): Int
+
+    @Query("UPDATE dream_runs SET outcome = 'FAILED', errorText = :reason, endedAt = :now WHERE endedAt IS NULL")
+    suspend fun failOpenRuns(now: Long, reason: String): Int
+
+    /** A run row without an end belongs to a process that died; only one run is ever live (the lease). */
+    @Transaction
+    suspend fun closeInterrupted(now: Long, reason: String) {
+        discardOrphanTidyUps(now)
+        failOpenRuns(now, reason)
     }
 }
 

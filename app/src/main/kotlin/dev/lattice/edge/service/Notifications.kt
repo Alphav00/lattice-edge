@@ -20,6 +20,8 @@ object Notifications {
     const val ID_ASSISTANT = 1
     const val ID_DOWNLOAD = 2
     const val ID_TAP_TO_START = 3
+    const val CH_DREAM = "dream"
+    const val ID_DREAM = 4
     const val KEY_REPLY = "reply_text"
 
     fun ensureChannels(ctx: Context) {
@@ -29,6 +31,7 @@ object Notifications {
                 NotificationChannel(CH_ASSISTANT, "Assistant", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(CH_DOWNLOAD, "Model download", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(CH_ALERTS, "Alerts", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_DREAM, "Dreaming", NotificationManager.IMPORTANCE_LOW),
             ),
         )
     }
@@ -93,6 +96,18 @@ object Notifications {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setProgress(100, progress ?: 0, progress == null)
+            .build()
+
+    /** The dream worker's foreground notification; [cancel] is WorkManager's cancel intent for the run. */
+    fun dream(ctx: Context, text: String, cancel: PendingIntent): Notification =
+        NotificationCompat.Builder(ctx, CH_DREAM)
+            .setSmallIcon(R.drawable.ic_stat_edge)
+            .setContentTitle("Dreaming")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(0, 0, true)
+            .addAction(0, "Cancel", cancel)
             .build()
 
     /** Shown when Android refuses to start the service from boot (unverified on Android 15+). */

@@ -423,6 +423,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                 }
             },
         ),
+        learning = { LearningSection(graph) },
     )
 }
 
@@ -477,6 +478,8 @@ fun SettingsContent(
     actions: SettingsActions,
     scroll: ScrollState = rememberScrollState(),
     initialTab: SettingsTab = SettingsTab.CONSENT,
+    /** Settings > Learning (dreaming), shown on the Privacy tab; empty in previews and screenshot tests. */
+    learning: @Composable () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab.key) }
     val selected = SettingsTab.fromKey(tab)
@@ -497,7 +500,10 @@ fun SettingsContent(
         )
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
             when (selected) {
-                SettingsTab.CONSENT -> ConsentTab(ui, actions)
+                SettingsTab.CONSENT -> {
+                    ConsentTab(ui, actions)
+                    learning()
+                }
                 SettingsTab.MODELS -> ModelsTab(ui, actions)
                 SettingsTab.VOICE -> VoiceTab(ui, actions)
                 SettingsTab.SYSTEM -> SystemTab(ui, actions)

@@ -325,4 +325,44 @@ class DreamGatherTest {
         assertEquals(DreamGather.REFUSED_NO_CUTOFF, r.refusedReason)
         assertTrue(r.messages.isEmpty() && r.reactions.isEmpty() && r.notes.isEmpty() && r.records.isEmpty() && r.wikiPages.isEmpty())
     }
+
+    @Test fun an_expired_or_deleted_local_only_record_still_masks_a_cloud_pass_and_stays_out() {
+        val expired = DreamRecord("r1", "user", "gate", "gate code 99812 east", tags = listOf("local-only"), expired = true, verified = true)
+        val deleted = DreamRecord("r2", "user", "safe", "safe combo 30-21-7", tags = listOf("local-only"), active = false, verified = true)
+        val r = DreamGather.gather(
+            input(
+                cloud = true,
+                notes = listOf(note(1, "the gate code 99812 east works"), note(2, "safe combo 30-21-7 noted"), note(3, "plain")),
+                records = listOf(expired, deleted),
+            ),
+        )
+        assertEquals(listOf(3L), r.notes.map { it.id })
+        assertTrue(r.records.isEmpty())
+        assertEquals(2, r.excluded[DreamGather.EX_LOCAL_ONLY_VALUE])
+    }
+
+    @Test fun a_merged_note_inherits_the_exclusion_of_every_parent_source() {
+        val merged = DreamNote(9, "merged text", "dream", false, after, lineageSourceIds = listOf(105, 106))
+        val sources = mapOf(105L to SourceFlags(false, null, 1, after), 106L to SourceFlags(false, null, 2, after))
+        // Session 2 marked no-dream after the merge: the merged note is dropped on both kinds of pass.
+        for (cloud in listOf(true, false)) {
+            val r = DreamGather.gather(input(cloud, notes = listOf(merged), noDream = setOf(2), sources = sources))
+            assertTrue(r.notes.isEmpty())
+            assertEquals(1, r.excluded[DreamGather.EX_SOURCE_EXCLUDED])
+        }
+        // A cleared parent source: cloud drops it as missing.
+        val cleared = DreamGather.gather(input(true, notes = listOf(merged), sources = mapOf(105L to sources.getValue(105L))))
+        assertEquals(1, cleared.excluded[DreamGather.EX_SOURCE_MISSING])
+        assertEquals(listOf(9L), DreamGather.gather(input(true, notes = listOf(merged), sources = sources)).notes.map { it.id })
+    }
+
+    @Test fun the_masker_is_longest_first_unicode_aware_and_whole_word_for_short_values() {
+        val m = DreamGather.masker(listOf("code", "Locker Code 7731", "418"))
+        val out = m("LOCKER\u200B code \uFF17\uFF17\uFF13\uFF11 then 418, not 4182; code\nline")
+        assertFalse(out.contains("7731"))
+        assertFalse(out.contains(Regex("(?<!\\d)418(?!\\d)")))
+        assertTrue(out.contains("4182"))
+        assertTrue(out.contains("\n"))
+        assertEquals("[masked] then [masked], not 4182; [masked]\nline", out)
+    }
 }

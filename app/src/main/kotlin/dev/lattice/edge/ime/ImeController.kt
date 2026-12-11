@@ -254,6 +254,8 @@ class ImeController(
         var cand = Candidate()
         state.candidates.add(cand); state.index = state.candidates.lastIndex
         val slot = state.index
+        // The keyboard can run Gemma: a dream holding it is cancelled first (brief F2).
+        graph.dreamLease.chatStarted()
         try {
             // Gemma on NPU, or on its internal CPU fallback, needs a longer first-reply wait (#68);
             // every other engine keeps the policy's wait. If settings cannot be read, keep the default policy.
@@ -276,6 +278,7 @@ class ImeController(
                 }
             }
         } finally {
+            graph.dreamLease.chatEnded()
             state.streaming = false
             if (cloudJob === me) cloudJob = null
             state.nano = engines.nano.state
