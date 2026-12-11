@@ -5,6 +5,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.lattice.edge.ime.data.IME_MIGRATIONS
+import dev.lattice.edge.ime.data.IME_MIGRATION_1_2
 import dev.lattice.edge.ime.data.ImeDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,7 +69,44 @@ class ImeDatabaseMigrationTest {
         openWithRoom()
     }
 
-    /** Walks every registered migration from v1 to the latest version (a no-op while v1 is the latest). */
+    @Test fun v1_to_v2_preserves_custom_macros_with_null_gridSlot() {
+        helper.createDatabase(name, 1).use { db ->
+            db.execSQL(
+                "INSERT INTO custom_macros (id, name, fragment, gridOrder, createdAt, updatedAt, sourceHash) " +
+                    "VALUES ('m1', 'Brief', 'Keep it brief.', 1, 100, 100, 'hash1')",
+            )
+            db.execSQL(
+                "INSERT INTO saved_prompts (id, title, body, tags, allowCloud, pinned, pinnedOrder, useCount, createdAt, updatedAt, lastUsedAt, sourceHash) " +
+                    "VALUES ('p1', 'Polish', 'Polish this: {{text}}', 'style', 1, 1, 2, 5, 200, 300, 400, 'phash')",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 2, true, IME_MIGRATION_1_2).use { db ->
+            db.query("SELECT id, name, gridOrder, gridSlot, fragment, createdAt, sourceHash FROM custom_macros WHERE id = 'm1'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("m1", c.getString(0))
+                assertEquals("Brief", c.getString(1))
+                assertEquals(1, c.getInt(2))
+                assertTrue("existing v1 rows must default gridSlot to NULL", c.isNull(3))
+                assertEquals("Keep it brief.", c.getString(4))
+                assertEquals(100L, c.getLong(5))
+                assertEquals("hash1", c.getString(6))
+            }
+            db.query("SELECT title, body, tags, pinned, pinnedOrder, useCount, createdAt, lastUsedAt, sourceHash FROM saved_prompts WHERE id = 'p1'").use { c ->
+                assertTrue("saved prompt must survive the migration", c.moveToFirst())
+                assertEquals("Polish", c.getString(0))
+                assertEquals("Polish this: {{text}}", c.getString(1))
+                assertEquals("style", c.getString(2))
+                assertEquals(1, c.getInt(3))
+                assertEquals(2, c.getInt(4))
+                assertEquals(5, c.getInt(5))
+                assertEquals(200L, c.getLong(6))
+                assertEquals(400L, c.getLong(7))
+                assertEquals("phash", c.getString(8))
+            }
+        }
+    }
+
+    /** Walks every registered migration from v1 to the latest version. */
     @Test fun all_migrations_reach_latest() {
         helper.createDatabase(name, 1).close()
         val db = helper.runMigrationsAndValidate(name, LATEST, true, *IME_MIGRATIONS)
@@ -97,7 +135,7 @@ class ImeDatabaseMigrationTest {
         val REAL_DB_NAMES = setOf("lattice-edge.db", "lattice_ime.db")
         val V1_TABLES = listOf("saved_prompts", "macro_presets", "cloud_rules", "never_ai_packages", "custom_macros")
 
-        /** The newest version any registered migration reaches; 1 while there are none. */
+        /** The newest version any registered migration reaches. */
         val LATEST: Int = IME_MIGRATIONS.maxOfOrNull { it.endVersion } ?: 1
     }
 }
