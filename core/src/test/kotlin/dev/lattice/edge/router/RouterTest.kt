@@ -333,9 +333,10 @@ class RouterTest {
     }
 
     @Test fun nano_block_counts_toward_the_nano_limit() = runTest {
-        // ~1,001 tokens: Nano without memory; +200 for the 800-char Nano block goes past nanoTokenLimit (1,200).
-        val history = user("x".repeat(4_000))
-        val big = memory.copy(nano = MemoryContextBlock("m".repeat(800), 10, 0))
+        // ~476 tokens (within Nano's whole-turn budget): Nano without memory; +750 for the 3,000-char
+        // Nano block goes past nanoTokenLimit (1,200).
+        val history = user("x".repeat(1_900))
+        val big = memory.copy(nano = MemoryContextBlock("m".repeat(3_000), 10, 0))
         assertEquals(EngineId.NANO, router().decide(RouteRequest(history)).order.first())
         assertEquals(EngineId.GEMMA, router().decide(RouteRequest(history, memory = big)).order.first())
         // The larger Gemma block is not what Nano gets, so it does not push the chat off Nano.

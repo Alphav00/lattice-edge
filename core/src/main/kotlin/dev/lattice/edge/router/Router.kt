@@ -2,6 +2,7 @@ package dev.lattice.edge.router
 
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
+import dev.lattice.edge.engine.NanoPolicy
 import dev.lattice.edge.engine.OwuiEphemeral
 import dev.lattice.edge.engine.PromptParts
 import dev.lattice.edge.engine.PromptSized
@@ -47,6 +48,11 @@ data class RouterConfig(
     val localTokenLimit: Int = 3000,
     /** Plain chats up to this size prefer Gemini Nano; larger ones prefer Gemma. */
     val nanoTokenLimit: Int = 1200,
+    /**
+     * Longest single turn, in characters, Gemini Nano may take whole. Nano's prompt keeps only the end
+     * of a longer turn (LocalPrompt.nano), so a longer source skips Nano instead of losing its start.
+     */
+    val nanoMaxTurnChars: Int = NanoPolicy.MAX_WHOLE_TURN_CHARS,
 )
 
 /**
@@ -170,7 +176,7 @@ class Router(
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
         // otherwise the request follows the normal on-device order.
         val gemmaForTools = needsTools && gemmaSupportsTools()
-        val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal)
+        val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal, nanoFits(req.history))
         val online = network.isOnline()
 
         suspend fun owuiHealthy() = online && isAvailable(EngineId.OWUI)
@@ -441,8 +447,12 @@ class Router(
         }
     }
 
-    private suspend fun localChain(gemmaForTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
-        val nanoOk = isAvailable(EngineId.NANO)
+    /** True when every turn fits Nano's prompt whole; otherwise Nano would keep only a turn's end. */
+    private fun nanoFits(history: List<ChatMsg>): Boolean =
+        history.none { it.role != Role.SYSTEM && it.content.length > config.nanoMaxTurnChars }
+
+    private suspend fun localChain(gemmaForTools: Boolean, tokens: Int, preferred: EngineId?, nanoFits: Boolean): List<EngineId> {
+        val nanoOk = nanoFits && isAvailable(EngineId.NANO)
         val gemmaOk = isAvailable(EngineId.GEMMA)
         val ggufOk = isAvailable(EngineId.GGUF)
         val base = when {
