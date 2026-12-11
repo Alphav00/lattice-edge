@@ -52,10 +52,11 @@ class DebugLogTest {
         val saves = mutableListOf<List<DebugEvent>>()
         val firstSaveStarted = CountDownLatch(1)
         val releaseFirstSave = CountDownLatch(1)
+        var firstSaveReleased = false
         val log = DebugLog(persist = { list ->
             if (list.firstOrNull()?.kind == "first" && firstSaveStarted.count > 0) {
                 firstSaveStarted.countDown()
-                releaseFirstSave.await(5, TimeUnit.SECONDS)
+                firstSaveReleased = releaseFirstSave.await(5, TimeUnit.SECONDS)
             }
             synchronized(saves) { saves += list }
         })
@@ -63,10 +64,18 @@ class DebugLogTest {
         assertTrue(firstSaveStarted.await(5, TimeUnit.SECONDS))
         val b = thread { log.add("second", atMillis = 2) }
         // b either finishes its add or waits on the log's lock; it must not get past A's held save.
-        while (b.isAlive && b.state != Thread.State.BLOCKED) Thread.yield()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (b.isAlive && b.state != Thread.State.BLOCKED) {
+            assertTrue("second add neither finished nor blocked within 5 s", System.nanoTime() < deadline)
+            Thread.yield()
+        }
         releaseFirstSave.countDown()
         a.join(5_000)
         b.join(5_000)
+        assertFalse("first add still running after 5 s", a.isAlive)
+        assertFalse("second add still running after 5 s", b.isAlive)
+        // Read after join, so thread a's write is visible; an assert inside persist would be swallowed by runCatching.
+        assertTrue("first save was not released within 5 s", firstSaveReleased)
 
         assertEquals(listOf("second", "first"), log.events.value.map { it.kind })
         assertEquals(log.events.value, synchronized(saves) { saves.last() })

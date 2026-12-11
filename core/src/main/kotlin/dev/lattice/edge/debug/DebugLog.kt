@@ -25,8 +25,9 @@ data class DebugEvent(
 /**
  * Ring buffer of the last [capacity] [DebugEvent]s, newest first. [persist] is called with the
  * current list after every change so the list survives the app being killed. It runs under the
- * log's lock so saves happen in change order, so it must be quick: the app's persist only hands
- * the write to a background thread.
+ * log's lock, so it must not block or call back into this log. Saves are started in change order,
+ * and that order is kept on disk because the app's persist hands each write to a single
+ * background thread, which runs them in the order given.
  */
 class DebugLog(
     private val capacity: Int = DEFAULT_CAPACITY,
