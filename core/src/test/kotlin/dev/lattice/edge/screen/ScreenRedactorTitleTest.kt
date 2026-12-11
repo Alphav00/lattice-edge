@@ -3,6 +3,7 @@ package dev.lattice.edge.screen
 import dev.lattice.edge.memory.MemoryContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenRedactorTitleTest {
@@ -19,6 +20,30 @@ class ScreenRedactorTitleTest {
         assertEquals("Checkout for your order from the online shop, paying with card no. [number]", out)
         val cloud = ScreenContext.blocks(r.snapshot, true).cloud.text
         assertFalse(cloud, cloud.contains("411111111111"))
+    }
+
+    private val longRun = Regex("\\d(?:[ -]?\\d){12,}")
+
+    @Test fun long_digit_runs_straddling_the_title_cut_are_masked() {
+        val prefix = "Transfer reference shown on your account page, order total: "
+        for (run in listOf("2371807136484381219055", "2371807136-4843812190")) {
+            val raw = prefix + run
+            // The run starts at index 60 and runs past index 79, so the first 79 kept characters hold 13+ of its digits.
+            assertEquals(60, raw.indexOf(run))
+            assertTrue(raw.length > ScreenRedactor.LABEL_MAX_CHARS)
+            val r = title(raw)
+            val out = r.snapshot.windowTitle!!
+            assertFalse(out, longRun.containsMatchIn(out))
+            assertEquals(prefix + ScreenRedactor.MASK_CARD, out)
+            val cloud = ScreenContext.blocks(r.snapshot, true).cloud.text
+            assertFalse(cloud, longRun.containsMatchIn(cloud))
+        }
+    }
+
+    @Test fun node_with_a_long_digit_run_is_masked() {
+        val s = ScreenSnapshot(ScreenSource.ACCESSIBILITY, "com.shop.app", "Shop", "Shop", listOf(ScreenNode("Account 2371807136484381219055")))
+        val r = ScreenRedactor.redact(s, emptySet(), "dev.lattice.edge") as ScreenRedaction.Ok
+        assertEquals("Account ${ScreenRedactor.MASK_CARD}", r.snapshot.nodes.single().text)
     }
 
     @Test fun short_title_with_a_card_is_masked() =
