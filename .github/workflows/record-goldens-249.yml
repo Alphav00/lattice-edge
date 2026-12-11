@@ -1,0 +1,35 @@
+name: record-goldens-249
+
+on:
+  push:
+    branches: [claude/limits-8k-1796955232]
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: claude/limits-8k-1796955232
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Record Paparazzi goldens (ScreenShots)
+        run: ./gradlew --no-daemon recordPaparazziDebug --tests 'dev.lattice.edge.ui.ScreenShots'
+      - name: Commit recorded goldens
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git status --short
+          git add app/src/test/snapshots/images/dev.lattice.edge.ui_ScreenShots_settingsSystem_settings_system_dark.png app/src/test/snapshots/images/dev.lattice.edge.ui_ScreenShots_settingsSystem_settings_system_light.png
+          if git diff --cached --quiet; then echo "No golden changes"; exit 0; fi
+          git commit -m "test(paparazzi): re-record settings_system goldens for Limits wording (PR 249)"
+          git push origin HEAD:claude/limits-8k-1796955232
