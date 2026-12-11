@@ -165,4 +165,21 @@ object CandidateFinders {
             .sortedWith(compareBy<DreamNote> { it.createdAt }.thenBy { it.id })
             .take(limit)
             .map { PromoteCandidate(it, (now - it.createdAt) / DAY_MILLIS) }
+
+    /** [emojiMeaning] over a filtered gather: the dream pass calls only these result-taking forms. */
+    fun emojiMeaning(gathered: DreamGatherResult, knownEmoji: Set<String>, limit: Int = 5): List<EmojiCandidate> =
+        emojiMeaning(gathered.reactions, knownEmoji, limit)
+
+    /** [duplicateNotePairs] over a filtered gather. */
+    fun duplicateNotePairs(gathered: DreamGatherResult, limit: Int = 10): List<NotePairCandidate> =
+        duplicateNotePairs(gathered.notes, limit)
+
+    /** [promotePinned] over a filtered gather. */
+    fun promotePinned(
+        gathered: DreamGatherResult,
+        now: Long,
+        minAgeDays: Int = DEFAULT_PROMOTE_AGE_DAYS,
+        alreadyPromoted: Set<Long> = emptySet(),
+        limit: Int = 5,
+    ): List<PromoteCandidate> = promotePinned(gathered.notes, now, minAgeDays, alreadyPromoted, limit)
 }

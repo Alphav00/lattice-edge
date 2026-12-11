@@ -12,6 +12,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
+import dev.lattice.edge.dream.DreamMode
+import dev.lattice.edge.dream.DreamSettings
 import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LocalPrompt
@@ -188,6 +190,7 @@ class SettingsRepository(private val ctx: Context) {
         val reactionAsks = stringPreferencesKey("reaction_asks")
         val reactionDefaultsSeeded = booleanPreferencesKey("reaction_defaults_seeded")
         val dreamCutoff = longPreferencesKey("dream_cutoff_message_id")
+        val dreamSettings = stringPreferencesKey("dream_settings")
         val genDefaults = stringPreferencesKey("gen_options_default")
         val chatGen = stringPreferencesKey("gen_options_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
@@ -338,6 +341,25 @@ class SettingsRepository(private val ctx: Context) {
             out = it[K.dreamCutoff] ?: maxMessageId().coerceAtLeast(0L).also { v -> it[K.dreamCutoff] = v }
         }
         return out
+    }
+
+    /** Settings > Learning (dreaming), decoded with defaults; a bad stored value reads as the defaults. */
+    val dreamFlow: Flow<DreamSettings> = ctx.settingsStore.data.map { DreamSettings.decode(it[K.dreamSettings]) }
+
+    suspend fun dreamSettings(): DreamSettings = dreamFlow.first()
+
+    /**
+     * Stores [v] clamped. Switching Dreaming to NIGHTLY starts the missed-run counter at [now]; leaving
+     * NIGHTLY clears it.
+     */
+    suspend fun setDreamSettings(v: DreamSettings, now: Long = System.currentTimeMillis()) = ctx.settingsStore.edit {
+        val old = DreamSettings.decode(it[K.dreamSettings])
+        val since = when {
+            v.mode != DreamMode.NIGHTLY -> 0L
+            old.mode != DreamMode.NIGHTLY || old.nightlySince <= 0L -> now
+            else -> old.nightlySince
+        }
+        it[K.dreamSettings] = v.copy(nightlySince = since).encode()
     }
 
     /** Removes the watermark. Tests only: the app never moves it once written. */

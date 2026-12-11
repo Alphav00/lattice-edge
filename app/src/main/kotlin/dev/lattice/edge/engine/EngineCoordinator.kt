@@ -26,7 +26,10 @@ class EngineCoordinator(
     )
 
     private val lock = Mutex()
-    private var activeHeavyLocal: EngineId? = null
+    @Volatile private var activeHeavyLocal: EngineId? = null
+
+    /** The heavy local engine loaded or picked last (read only; dreaming refuses when it is not Gemma). */
+    val activeHeavy: EngineId? get() = activeHeavyLocal
 
     private val _localModelError = MutableStateFlow<String?>(null)
     val localModelError: StateFlow<String?> = _localModelError.asStateFlow()
