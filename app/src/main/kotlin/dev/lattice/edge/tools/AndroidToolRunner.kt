@@ -83,7 +83,8 @@ class AndroidToolRunner(
                 sessionId = context.sessionId,
                 preApproved = preApproved,
                 rpcWaitMs = context.rpcTimeoutMs ?: defaultRpcTimeoutMs,
-                dedupeKey = context.idempotencyKey,
+                // The approval is bound to these exact arguments; context.idempotencyKey (a server id) plays no part.
+                arguments = args,
             )
             if (!outcome.allowed) {
                 return when (outcome.status) {

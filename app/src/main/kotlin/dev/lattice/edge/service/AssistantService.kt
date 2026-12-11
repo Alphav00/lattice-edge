@@ -20,7 +20,6 @@ import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.CallWatcher
 import dev.lattice.edge.tts.PlaybackState
-import dev.lattice.edge.tts.SpeechController
 import android.content.res.Configuration
 import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.CoroutineScope
@@ -165,9 +164,9 @@ class AssistantService : Service() {
     private fun answer(text: String) {
         notifyAssistant("You: $text\n\nThinking...")
         scope.launch {
-            val answer = graph.chat.send(text)
+            // With auto-speak on, the answer is read sentence by sentence as it streams (#126).
+            val answer = graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(text) }
             notifyAssistant("You: $text\n\n${answer.preview(1_500)}")
-            graph.speech.autoSpeak(SpeechController.chatId(answer.content), answer)
         }
     }
 

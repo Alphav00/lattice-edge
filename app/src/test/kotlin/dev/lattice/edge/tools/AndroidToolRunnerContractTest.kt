@@ -110,6 +110,42 @@ class AndroidToolRunnerContractTest {
         assertEquals(listOf("call mum"), notes.saved.map { it.text })
     }
 
+    @Test fun one_approval_runs_one_call_and_a_repeat_is_asked_again() = runTest {
+        broker.uiVisible(true)
+        val ctx = ToolExecutionContext(sessionId = "s-1", rpcTimeoutMs = 5L)
+        val queued = runner.runWithContext(LocalTools.REMEMBER, note, ctx)
+        assertTrue(queued, queued.startsWith("PENDING_APPROVAL"))
+        broker.answer(broker.pending.value!!.id, true)
+
+        assertEquals("Saved", runner.runWithContext(LocalTools.REMEMBER, note, ctx))
+        val again = runner.runWithContext(LocalTools.REMEMBER, note, ctx)
+        assertTrue(again, again.startsWith("PENDING_APPROVAL"))
+        assertEquals(1, notes.saved.size)
+    }
+
+    @Test fun a_reused_server_call_id_cannot_carry_an_approval_to_other_arguments() = runTest {
+        broker.uiVisible(true)
+        val shownCtx = ToolExecutionContext(sessionId = "s-1", rpcTimeoutMs = 5L, idempotencyKey = "call_0")
+        val queued = runner.runWithContext(LocalTools.REMEMBER, note, shownCtx)
+        assertTrue(queued, queued.startsWith("PENDING_APPROVAL"))
+        val shown = broker.pending.value!!
+
+        // Same server id, different note: it must get its own prompt, not ride on the one shown.
+        val swapped = async {
+            runner.runWithContext(
+                LocalTools.REMEMBER,
+                """{"note":"a different note"}""",
+                ToolExecutionContext(sessionId = "s-1", rpcTimeoutMs = 50L, idempotencyKey = "call_0"),
+            )
+        }
+        runCurrent()
+        assertEquals(2, broker.queuedRequests.value.size)
+        broker.answer(shown.id, true)
+        val out = swapped.await()
+        assertTrue(out, out.startsWith("PENDING_APPROVAL"))
+        assertTrue(notes.saved.isEmpty())
+    }
+
     @Test fun read_only_tool_runs_without_asking() = runTest {
         assertEquals("No matching notes", runner.run(LocalTools.RECALL, """{"query":"milk"}"""))
         assertTrue(broker.auditLog.value.isEmpty())
