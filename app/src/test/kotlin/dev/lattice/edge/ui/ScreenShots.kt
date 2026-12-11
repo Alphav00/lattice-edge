@@ -13,6 +13,7 @@ import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.OwuiModel
 import dev.lattice.edge.ime.ImeState
 import dev.lattice.edge.ime.RefineAction
@@ -70,6 +71,9 @@ class ScreenShots {
         KeyboardRoot(state, actions)
     }
 
+    /** Past the end of any tab: the scroll stops at the end, so the last cards of the tab show. */
+    private val scrollToEnd = 1_000_000
+
     private val models = listOf(OwuiModel("qwen3:32b", "Qwen3 32B"), OwuiModel("llama4", "Llama 4"))
 
     private val sessionList = listOf(
@@ -83,17 +87,28 @@ class ScreenShots {
     private fun chat(
         messages: List<MessageEntity>, streaming: StreamingReply? = null, private: Boolean = false, mode: RouteMode = RouteMode.AUTO,
         choice: ModelChoice = ModelChoice.Auto, sessions: ChatSessionsUi = sessionsUi, overlay: ChatOverlay = ChatOverlay.NONE, copied: Boolean = false,
+        gen: ChatGenUi? = null,
     ) = AppFrame(TAB_CHAT, {}) {
-        ChatContent(messages, streaming, mode, private, choice, models, {}, {}, {}, {}, sessions, ChatSessionActions(), initialOverlay = overlay, initialCopied = copied)
+        ChatContent(
+            messages, streaming, mode, private, choice, models, {}, {}, {}, {}, sessions, ChatSessionActions(),
+            initialOverlay = overlay, initialCopied = copied, gen = gen,
+        )
     }
 
     @Test fun chatSessions() = both("chat_sessions") { chat(emptyList(), overlay = ChatOverlay.SESSIONS) }
 
+    /** The Chat settings sheet for a chat with its own fallback rule and thinking turned off. */
     @Test fun chatFallbackOverride() = both("chat_fallback_override") {
         chat(
-            emptyList(), overlay = ChatOverlay.FALLBACK,
+            emptyList(), overlay = ChatOverlay.DECK,
             sessions = sessionsUi.copy(current = SessionEntity(3, "Pasta night timers", fallbackEnabled = false, pin = "GEMMA", waitSeconds = 20)),
+            gen = ChatGenUi(chat = GenerationOptions(thinking = false), defaults = GenerationOptions(), onSave = {}),
         )
+    }
+
+    /** The Chat settings sheet for a chat that follows the app defaults. */
+    @Test fun chatSettingsSheet() = both("chat_settings_sheet") {
+        chat(emptyList(), overlay = ChatOverlay.DECK, gen = ChatGenUi(chat = null, defaults = GenerationOptions(), onSave = {}))
     }
 
     @Test fun chatCopied() = both("chat_copied") {
@@ -113,7 +128,8 @@ class ScreenShots {
                     settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
                     litertlmFile = "gemma-4-E2B-it.litertlm", litertlmFiles = listOf("gemma-4-E2B-it.litertlm", "qwen3-0.6b.litertlm"),
                 ),
-                SettingsActions(), scroll = ScrollState(1400),
+                // The Fallback card is near the end of the Models tab; a value past the end stops at the end.
+                SettingsActions(), scroll = ScrollState(scrollToEnd), initialTab = SettingsTab.MODELS,
             )
         }
     }
@@ -151,6 +167,7 @@ class ScreenShots {
         )
     }
 
+    /** First run: Settings opens on the Privacy tab (private mode, memory, screen text and tools). */
     @Test fun settingsFirstRun() = both("settings_first_run") {
         AppFrame(TAB_SETTINGS, {}) { SettingsContent(SettingsUi(nanoStatus = "DOWNLOADABLE"), SettingsActions()) }
     }
@@ -163,7 +180,7 @@ class ScreenShots {
                     download = DownloadUi(true, 0.62f, "Downloading 1612 MB of 2600 MB (62%)"),
                     nanoStatus = "DOWNLOADING",
                 ),
-                SettingsActions(),
+                SettingsActions(), initialTab = SettingsTab.MODELS,
             )
         }
     }
@@ -172,7 +189,7 @@ class ScreenShots {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(modelFileMb = 2600, gemmaState = "Ready on GPU", importStatus = "Imported 2600 MB", nanoStatus = "AVAILABLE"),
-                SettingsActions(),
+                SettingsActions(), initialTab = SettingsTab.MODELS,
             )
         }
     }
@@ -181,7 +198,7 @@ class ScreenShots {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(importStatus = "Import failed: not a .litertlm file", download = DownloadUi(false, null, "Download failed: HTTP 403", failed = true), nanoStatus = "UNAVAILABLE"),
-                SettingsActions(),
+                SettingsActions(), initialTab = SettingsTab.MODELS,
             )
         }
     }
@@ -194,7 +211,8 @@ class ScreenShots {
                     testResult = "HTTP 200: 14 models", modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
                 ),
                 SettingsActions(),
-                scroll = ScrollState(3300),
+                // The Home server card follows the Gemma and Nano cards on the Models tab.
+                scroll = ScrollState(1650), initialTab = SettingsTab.MODELS,
             )
         }
     }
@@ -215,7 +233,7 @@ class ScreenShots {
         }
     }
 
-    /** The Voice backend panel with the on-device voice (Chatterbox not chosen): the panel and tile. */
+    /** The Voice tab with the on-device voice (Chatterbox not chosen): the panel and the tab's badge. */
     @Test fun statusVoiceBackend() = both("status_voice_backend") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
@@ -225,6 +243,7 @@ class ScreenShots {
                     endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
                     chosen = false, health = null, onDeviceEngine = "Speech Services by Google",
                 ),
+                initialTab = StatusTab.VOICE,
             )
         }
     }
@@ -239,8 +258,17 @@ class ScreenShots {
                     ttsProviders = setOf(TtsProvider.SYSTEM),
                     neuralStatus = NeuralStatus.Failed("load failed: UnsatisfiedLinkError"),
                 ),
-                SettingsActions(),
-                scroll = ScrollState(2400),
+                SettingsActions(), initialTab = SettingsTab.VOICE,
+            )
+        }
+    }
+
+    /** The System tab: the limits readout, prompt alignment, theme and battery. */
+    @Test fun settingsSystem() = both("settings_system") {
+        AppFrame(TAB_SETTINGS, {}) {
+            SettingsContent(
+                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30), nanoStatus = "AVAILABLE"),
+                SettingsActions(), initialTab = SettingsTab.SYSTEM,
             )
         }
     }
@@ -256,7 +284,43 @@ class ScreenShots {
                     phoneGranted = true, guardOn = false, onToggle = {}, onPhone = {}, onGuard = {},
                     onGrant = {}, onImport = {}, onReset = {}, name = "Clip", sizeDp = 88,
                 ),
+                initialTab = StatusTab.COMPANION,
             )
+        }
+    }
+
+    /** The Route tab with a routed message: the engines tried, in order, and why. */
+    @Test fun statusRoute() = both("status_route") {
+        AppFrame(TAB_STATUS, {}) {
+            StatusContent(
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                gemmaState = "Ready on GPU", online = true,
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                onService = {}, onRefresh = {},
+                litertlmFile = "gemma-4-E2B-it.litertlm",
+                initialTab = StatusTab.ROUTE,
+            )
+        }
+    }
+
+    /** The Network tab while offline. */
+    @Test fun statusNetwork() = both("status_network") {
+        AppFrame(TAB_STATUS, {}) {
+            StatusContent(false, emptyMap(), "Not loaded", false, null, {}, {}, initialTab = StatusTab.NETWORK)
+        }
+    }
+
+    /** The Debug tab with no events yet. */
+    @Test fun statusDebug() = both("status_debug") {
+        AppFrame(TAB_STATUS, {}) {
+            StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}, initialTab = StatusTab.DEBUG)
+        }
+    }
+
+    /** The Companion tab when the companion's state is not passed in: a short note, not an empty pane. */
+    @Test fun statusCompanionEmpty() = both("status_companion_empty") {
+        AppFrame(TAB_STATUS, {}) {
+            StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}, initialTab = StatusTab.COMPANION)
         }
     }
 

@@ -56,10 +56,14 @@ object LiteRtModels {
         return sanitizeName(decoded)
     }
 
-    /** The .litertlm files in [modelsDir], by name. Partial downloads and imports are skipped. */
+    /** The .litertlm chat models in [modelsDir], by name. Partial downloads and imports are skipped, and so is any EmbeddingGemma decision bundle. */
     fun list(modelsDir: File): List<File> =
         modelsDir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(EXTENSION, ignoreCase = true) }
+            ?.filter {
+                it.isFile && it.name.endsWith(EXTENSION, ignoreCase = true) &&
+                    // An EmbeddingGemma bundle is the decision model, never a chat model.
+                    !dev.lattice.edge.decision.DecisionModels.isDecisionBundle(it.name, it.length())
+            }
             ?.sortedBy { it.name.lowercase() }
             .orEmpty()
 }

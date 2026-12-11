@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -48,8 +49,15 @@ data class NeverAiEntity(@PrimaryKey val hostPackage: String)
 
 @Entity(tableName = "custom_macros")
 data class CustomMacroEntity(
-    @PrimaryKey val id: String, val name: String, val fragment: String, val gridOrder: Int,
-    val createdAt: Long, val updatedAt: Long, val sourceHash: String,
+    @PrimaryKey val id: String,
+    val name: String,
+    val fragment: String,
+    val gridOrder: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val sourceHash: String,
+    /** 0..11 slot index on the 12-key macro pad, or null when drawer-only. */
+    val gridSlot: Int? = null,
 )
 
 @Dao
@@ -60,6 +68,32 @@ interface ImeDao {
     @Upsert suspend fun upsertPrompt(p: SavedPromptEntity)
     @Query("DELETE FROM saved_prompts WHERE id = :id") suspend fun deletePrompt(id: String)
     @Query("UPDATE saved_prompts SET useCount = useCount + 1, lastUsedAt = :at WHERE id = :id") suspend fun markUsed(id: String, at: Long)
+    @Query("SELECT COALESCE(MAX(pinnedOrder), 0) FROM saved_prompts WHERE pinned = 1") suspend fun maxPinnedOrder(): Int
+    @Query("UPDATE saved_prompts SET pinned = :pinned, pinnedOrder = :pinnedOrder, updatedAt = :at WHERE id = :id")
+    suspend fun setPromptPinned(id: String, pinned: Boolean, pinnedOrder: Int, at: Long)
+    @Query("UPDATE saved_prompts SET pinnedOrder = :pinnedOrder, updatedAt = :at WHERE id = :id")
+    suspend fun setPromptPinnedOrder(id: String, pinnedOrder: Int, at: Long)
+    @Query("SELECT id FROM saved_prompts WHERE pinned = 1 ORDER BY pinnedOrder, lastUsedAt DESC")
+    suspend fun pinnedPromptIdsInOrder(): List<String>
+
+    /**
+     * Moves pinned prompt [id] one place up ([delta] = -1) or down ([delta] = 1) by swapping it with
+     * its neighbour in the displayed pin order, then writes 0..n-1 back to every pinned row so no two
+     * pins share a pinnedOrder. One transaction: the list never shows a half-applied move.
+     */
+    @Transaction
+    suspend fun movePinnedPrompt(id: String, delta: Int, at: Long) {
+        val reordered = swapPinnedNeighbour(pinnedPromptIdsInOrder(), id, delta) ?: return
+        reordered.forEachIndexed { index, pid -> setPromptPinnedOrder(pid, index, at) }
+    }
+
+    @Query("UPDATE saved_prompts SET allowCloud = :allowCloud, updatedAt = :at WHERE id = :id")
+    suspend fun setPromptAllowCloud(id: String, allowCloud: Boolean, at: Long)
+
+    @Query("SELECT * FROM macro_presets ORDER BY name, id") fun macroPresets(): Flow<List<MacroPresetEntity>>
+    @Query("SELECT * FROM macro_presets WHERE id = :id") suspend fun macroPresetById(id: String): MacroPresetEntity?
+    @Upsert suspend fun upsertMacroPreset(preset: MacroPresetEntity)
+    @Query("DELETE FROM macro_presets WHERE id = :id") suspend fun deleteMacroPreset(id: String)
 
     @Query("SELECT * FROM cloud_rules") suspend fun cloudRules(): List<CloudRuleEntity>
     @Query("SELECT * FROM cloud_rules") fun cloudRulesFlow(): Flow<List<CloudRuleEntity>>
@@ -73,18 +107,53 @@ interface ImeDao {
     @Upsert suspend fun upsertMacro(m: CustomMacroEntity)
     @Query("DELETE FROM custom_macros WHERE id = :id") suspend fun deleteMacro(id: String)
     @Query("SELECT COALESCE(MAX(gridOrder), 0) FROM custom_macros") suspend fun maxMacroOrder(): Int
+    @Query("UPDATE custom_macros SET gridOrder = :gridOrder, updatedAt = :at WHERE id = :id")
+    suspend fun setMacroGridOrder(id: String, gridOrder: Int, at: Long)
+    @Query("UPDATE custom_macros SET gridSlot = NULL, updatedAt = :at WHERE gridSlot = :slot")
+    suspend fun clearMacroSlot(slot: Int, at: Long)
+    @Query("UPDATE custom_macros SET gridSlot = :slot, updatedAt = :at WHERE id = :id")
+    suspend fun setMacroSlot(id: String, slot: Int?, at: Long)
+
+    @Transaction
+    suspend fun assignMacroSlot(id: String, slot: Int?, at: Long) {
+        require(slot == null || slot in 0..11) { "gridSlot must be null or in 0..11, got $slot" }
+        if (slot != null) clearMacroSlot(slot, at)
+        setMacroSlot(id, slot, at)
+    }
 }
 
 /**
- * Every ImeDatabase migration, oldest first (none yet: the database is still at v1). The builder
- * and the migration tests (src/sharedTest, dev.lattice.edge.data.schema) share this list; a
- * version bump (issue #16) adds its Migration here and commits the new schemas/ JSON.
+ * Returns [orderedIds] with [id] swapped with the item [delta] places away (-1 up, 1 down), or null
+ * when [id] is not in the list or the move would leave it (top item up, bottom item down).
  */
-val IME_MIGRATIONS: Array<Migration> = emptyArray()
+fun swapPinnedNeighbour(orderedIds: List<String>, id: String, delta: Int): List<String>? {
+    require(delta == -1 || delta == 1) { "delta must be -1 or 1, got $delta" }
+    val from = orderedIds.indexOf(id)
+    if (from < 0) return null
+    val to = from + delta
+    if (to !in orderedIds.indices) return null
+    return orderedIds.toMutableList().also {
+        it[from] = orderedIds[to]
+        it[to] = id
+    }
+}
+
+val IME_MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE custom_macros ADD COLUMN gridSlot INTEGER DEFAULT NULL")
+    }
+}
+
+/**
+ * Every ImeDatabase migration, oldest first. The builder and the migration tests
+ * (src/sharedTest, dev.lattice.edge.data.schema) share this list; each version bump
+ * adds its Migration here and commits the new schemas/ JSON.
+ */
+val IME_MIGRATIONS: Array<Migration> = arrayOf(IME_MIGRATION_1_2)
 
 @Database(
     entities = [SavedPromptEntity::class, MacroPresetEntity::class, CloudRuleEntity::class, NeverAiEntity::class, CustomMacroEntity::class],
-    version = 1, exportSchema = true,
+    version = 2, exportSchema = true,
 )
 abstract class ImeDatabase : RoomDatabase() {
     abstract fun dao(): ImeDao

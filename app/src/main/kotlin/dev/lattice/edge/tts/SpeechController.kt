@@ -6,12 +6,14 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.NetworkMonitor
 import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -209,9 +211,9 @@ class SpeechController(
     }
 
     /**
-     * Auto-speak (off by default, D1): reads a finished, successful reply when the setting is on.
-     * Skipped when the next queued turn has already started streaming: that turn stopped read-aloud
-     * and its own reply is the one to read.
+     * Auto-speak (off by default, D1) for a turn that is already over: reads a finished, successful
+     * reply when the setting is on. Skipped when the next queued turn has already started streaming:
+     * that turn stopped read-aloud and its own reply is the one to read.
      */
     fun autoSpeak(id: String, reply: StoredReply) {
         if (!prefs.autoSpeak || reply.isError || reply.text.isBlank()) return
@@ -219,11 +221,73 @@ class SpeechController(
         speak(id, reply.text)
     }
 
+    /** Bumped by [stopAll]: a turn followed from before a stop stays quiet. */
+    @Volatile private var epoch = 0L
+
+    /**
+     * Auto-speak while the reply streams (#126). Call before ChatRepository.send, with [texts] the
+     * streaming reply's text (ChatRepository.streaming mapped to its text), then [TurnSpeech.end]
+     * with the stored reply (or [TurnSpeech.cancel] when the send threw). Each finished sentence is
+     * spoken as soon as it is complete, under [id] until the reply lands.
+     *
+     * When another turn is already streaming (a queued send), this turn is read once it is finished
+     * instead, as [autoSpeak] does, since the stream shown now belongs to the earlier turn.
+     * After an engine fallback the new reply is read from its start, so its opening may be heard
+     * twice in substance (see [TurnSpeech]).
+     */
+    fun followTurn(id: String, texts: Flow<String?>): TurnSpeech {
+        val follow = prefs.autoSpeak && !turnRunning() && !inCall()
+        val startEpoch = epoch
+        return TurnSpeech(
+            scope = scope, id = id, follow = follow, texts = texts,
+            stopped = { epoch != startEpoch },
+            inCall = ::inCall,
+            open = { uid -> openStream(uid) },
+            readAtEnd = { finalId, reply -> autoSpeak(finalId, reply) },
+            context = Dispatchers.Default,
+        )
+    }
+
+    private fun openStream(id: String): SpeechPlayer.SpeechStream {
+        val p = prefs
+        system.setEngine(p.engine)
+        return player.open(
+            SpeechRequest(
+                id = id, markdown = "", preferred = p.provider, options = p.options,
+                privateMode = privateMode, online = runCatching { network.isOnline() }.getOrDefault(false),
+            ),
+        )
+    }
+
+    /**
+     * Runs [send] (a ChatRepository.send call) as a followed turn: [followTurn] on [streaming] before
+     * it starts, [TurnSpeech.end] with its reply shown as [finalId], [TurnSpeech.cancel] when it throws.
+     */
+    suspend fun sendSpoken(
+        streaming: Flow<StreamingReply?>,
+        id: String = turnId(),
+        finalId: (StoredReply) -> String = { chatId(it.content) },
+        send: suspend () -> StoredReply,
+    ): StoredReply {
+        val turn = followTurn(id, streaming.map { it?.text })
+        val reply = try {
+            send()
+        } catch (e: Throwable) {
+            turn.cancel()
+            throw e
+        }
+        turn.end(reply, finalId(reply))
+        return reply
+    }
+
     /** Stops [id] only, leaving other playback alone. */
     fun stop(id: String) = player.stop(id)
 
     /** Stops whatever is playing (barge-in, a new turn, teardown). */
-    fun stopAll() = player.stop()
+    fun stopAll() {
+        epoch++
+        player.stop()
+    }
 
     /** Settings' Test button. */
     fun test() { speak(TEST_ID, "Hi, this is how I sound.") }
@@ -238,6 +302,11 @@ class SpeechController(
         /** The overlay panel's answer. */
         const val OVERLAY_ID = "overlay"
         const val TEST_ID = "settings-test"
+
+        private val turns = java.util.concurrent.atomic.AtomicLong()
+
+        /** A streaming chat turn whose row has not landed yet (#126); [TurnSpeech.end] renames it to [chatId]. */
+        fun turnId(): String = "turn:" + turns.incrementAndGet()
 
         /** A chat reply, keyed by its text so the same row shows Stop whether auto-speak or the button started it. */
         fun chatId(content: String): String = "chat:" + content.hashCode()

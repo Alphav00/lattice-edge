@@ -17,10 +17,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +42,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.ApplyFeedback
+import dev.lattice.edge.ime.CustomMacro
 import dev.lattice.edge.ime.DiffEngine
 import dev.lattice.edge.ime.DiffSpan
 import dev.lattice.edge.ime.DrawerMetrics
@@ -54,7 +58,7 @@ import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ime.data.CloudRuleEntity
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
-import dev.lattice.edge.ime.sha256
+import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.Router
@@ -70,6 +74,14 @@ interface DrawerActions {
     fun cloudRules(): Flow<List<CloudRuleEntity>>
     fun runSaved(p: SavedPromptEntity)
     fun newCustomPrompt(title: String, body: String)
+    fun deletePrompt(p: SavedPromptEntity)
+    fun togglePromptPinned(p: SavedPromptEntity)
+    /** Swaps pinned prompt [p] with its neighbour: [delta] -1 moves it up, 1 moves it down. */
+    fun movePromptPin(p: SavedPromptEntity, delta: Int)
+    fun togglePromptCloud(p: SavedPromptEntity)
+    fun deleteMacro(m: CustomMacroEntity)
+    fun reorderMacro(m: CustomMacroEntity, newGridOrder: Int)
+    fun assignMacroSlot(m: CustomMacroEntity, slot: Int?)
     /** Opens the app's Prompt Library editor for [p] (the keyboard has no text fields of its own). */
     fun editPrompt(p: SavedPromptEntity)
     /** Opens the app's Prompt Library editor for custom macro [m]. */
@@ -113,32 +125,107 @@ fun Drawer(state: ImeState, a: DrawerActions) {
     }
 }
 
+/** Arrow deltas passed to [DrawerActions.movePromptPin]. */
+const val PIN_UP = -1
+const val PIN_DOWN = 1
+
+@Composable
+private fun ConfirmDeleteDialog(title: String, name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text("\"$name\" will be removed. This cannot be undone.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 @Composable
 private fun LibraryView(state: ImeState, a: DrawerActions) {
     val cs = MaterialTheme.colorScheme
     val items by remember(state.query) { a.prompts(state.query) }.collectAsState(initial = emptyList())
+    var showCreatePrompt by remember { mutableStateOf(false) }
+    var pendingDeletePrompt by remember { mutableStateOf<SavedPromptEntity?>(null) }
+    var draftTitle by remember { mutableStateOf("") }
+    var draftBody by remember { mutableStateOf("") }
     Column {
         val tags = items.flatMap { it.tags.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp)) {
             if (state.query.isNotEmpty()) {
                 Pill("All", false) { state.query = "" }
             }
-            Pill("+ Custom", false) {
-                if (state.lastSpec != null) a.newCustomPrompt("Custom ${items.size + 1}", PromptBuilder.system(state.lastSpec!!) + "\n\n{{text}}")
-                else a.newCustomPrompt("Custom ${items.size + 1}", "Rewrite: {{text}}")
+            Pill("+ New Prompt", false) {
+                draftTitle = "Custom ${items.size + 1}"
+                draftBody = state.lastSpec?.let { PromptBuilder.system(it) + "\n\n{{text}}" } ?: "Rewrite: {{text}}"
+                showCreatePrompt = true
             }
             tags.forEach { t -> Pill(t, state.query == t) { state.query = if (state.query == t) "" else t } }
         }
         LazyColumn(Modifier.height(170.dp)) {
             items(items, key = { it.id }) { p ->
-                Row(Modifier.fillMaxWidth().padding(4.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainer), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).clickable { a.runSaved(p) }.padding(8.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(4.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainer).padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Column(Modifier.fillMaxWidth().clickable { a.runSaved(p) }) {
                         Text((if (p.pinned) "📌 " else "") + p.title, color = cs.onSurface, fontSize = 14.sp)
                         Text(p.body, color = cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 2)
                     }
-                    Text("Edit", color = cs.primary, fontSize = 12.sp, modifier = Modifier.clickable { a.editPrompt(p) }.padding(horizontal = 12.dp, vertical = 16.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Pill(if (p.pinned) "Unpin" else "Pin", p.pinned) { a.togglePromptPinned(p) }
+                        if (p.pinned) {
+                            Pill("↑", false) { a.movePromptPin(p, PIN_UP) }
+                            Pill("↓", false) { a.movePromptPin(p, PIN_DOWN) }
+                        }
+                        Pill(if (p.allowCloud) "Cloud" else "Phone", p.allowCloud) { a.togglePromptCloud(p) }
+                        Pill("Edit", false) { a.editPrompt(p) }
+                        Pill("Del", false) { pendingDeletePrompt = p }
+                    }
                 }
             }
+        }
+        pendingDeletePrompt?.let { target ->
+            ConfirmDeleteDialog(
+                title = "Delete saved prompt?",
+                name = target.title,
+                onConfirm = { a.deletePrompt(target); pendingDeletePrompt = null },
+                onDismiss = { pendingDeletePrompt = null },
+            )
+        }
+        if (showCreatePrompt) {
+            AlertDialog(
+                onDismissRequest = { showCreatePrompt = false },
+                title = { Text("New saved prompt") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = draftTitle,
+                            onValueChange = { if (it.length <= 80) draftTitle = it },
+                            label = { Text("Title") },
+                            singleLine = true,
+                        )
+                        OutlinedTextField(
+                            value = draftBody,
+                            onValueChange = { if (it.length <= 8000) draftBody = it },
+                            label = { Text("Body") },
+                            minLines = 2,
+                            maxLines = 4,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = draftTitle.isNotBlank() && draftBody.isNotBlank(),
+                        onClick = {
+                            a.newCustomPrompt(draftTitle.trim(), draftBody.trim())
+                            showCreatePrompt = false
+                        },
+                    ) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCreatePrompt = false }) { Text("Cancel") }
+                },
+            )
         }
     }
 }
@@ -147,7 +234,14 @@ private fun LibraryView(state: ImeState, a: DrawerActions) {
 private fun MacroView(state: ImeState, a: DrawerActions) {
     val cs = MaterialTheme.colorScheme
     val custom by remember { a.customMacros() }.collectAsState(initial = emptyList())
-    val spec = PromptBuilder.Spec(macros = state.macros)
+    var routedMacro by remember { mutableStateOf<CustomMacroEntity?>(null) }
+    var pendingDeleteMacro by remember { mutableStateOf<CustomMacroEntity?>(null) }
+    val activeCustom = remember(custom, state.customMacroIds) {
+        custom.filter { it.id in state.customMacroIds }
+            .sortedWith(compareBy({ it.gridOrder }, { it.id }))
+            .map { CustomMacro(it.id, it.name, it.fragment, it.gridOrder) }
+    }
+    val spec = PromptBuilder.Spec(macros = state.macros, custom = activeCustom)
     val preview = PromptBuilder.preview(spec, "{{text}}")
     val onRun = { a.runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros) }
     val onSave = { state.lastSpec = spec; a.newCustomPrompt("Macros: " + state.macros.joinToString("+"), PromptBuilder.system(spec) + "\n\n{{text}}") }
@@ -190,12 +284,65 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
             }
         }
         if (custom.isNotEmpty()) {
-            Column {
-                Text("Custom macros (tap to edit)", fontSize = 11.sp, color = cs.onSurfaceVariant)
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    custom.forEach { m -> Pill("✎ ${m.name}", false) { a.editMacro(m) } }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Custom macros (tap to toggle)", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                custom.forEach { m ->
+                    val selected = m.id in state.customMacroIds
+                    val slotLabel = m.gridSlot?.let { "S${it + 1}" } ?: "Off"
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Pill(m.name, selected) {
+                            state.customMacroIds = if (selected) state.customMacroIds - m.id else state.customMacroIds + m.id
+                        }
+                        Pill(slotLabel, m.gridSlot != null) { routedMacro = m }
+                        Pill("✎", false) { a.editMacro(m) }
+                        Pill("✕", false) { pendingDeleteMacro = m }
+                    }
                 }
             }
+        }
+        pendingDeleteMacro?.let { target ->
+            ConfirmDeleteDialog(
+                title = "Delete custom macro?",
+                name = target.name,
+                onConfirm = { a.deleteMacro(target); pendingDeleteMacro = null },
+                onDismiss = { pendingDeleteMacro = null },
+            )
+        }
+        routedMacro?.let { target ->
+            AlertDialog(
+                onDismissRequest = { routedMacro = null },
+                title = { Text("Grid slot · ${target.name}") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Route to 12-key macro grid slot (1–12) or detach:", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                        (0 until 12).chunked(4).forEach { rowSlots ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                rowSlots.forEach { slot ->
+                                    Pill(
+                                        label = "S${slot + 1}",
+                                        on = target.gridSlot == slot,
+                                        onClick = {
+                                            a.assignMacroSlot(target, slot)
+                                            routedMacro = null
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Pill("Unassign slot", false) {
+                            a.assignMacroSlot(target, null)
+                            routedMacro = null
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { routedMacro = null }) { Text("Close") }
+                },
+            )
         }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ActionButton("Run", true, onRun, Modifier.weight(1f))
