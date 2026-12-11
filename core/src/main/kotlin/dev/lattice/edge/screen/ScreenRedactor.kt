@@ -39,7 +39,7 @@ object ScreenRedactor {
     private val CARD = Regex("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)")
     private val SSN = Regex("(?<!\\d)\\d{3}-\\d{2}-\\d{4}(?!\\d)")
     private val CODE_WORDS = Regex("(?i)\\b(code|otp|pin|passcode|passcodes|verification|one-time|security|2fa|token)\\b")
-    private val DIGIT_RUN = Regex("(?<![\\d.,:/-])(?:\\d{4,8}|\\d{3}[ -]\\d{3})(?![\\d.,:/%-]|\\s?(?:am|pm|usd|eur|gbp)\\b)")
+    private val DIGIT_RUN = Regex("(?<!\\d)(?<!\\d[.,:/-])(?:\\d{4,8}|\\d{3}[ -]\\d{3})(?![\\d%]|[.,:/-]\\d|\\s?(?:am|pm|usd|eur|gbp)\\b)")
     /** A node that is only 4 to 8 digits, with at most one space or dash inside: a code shown alone. */
     private val CODE_ONLY = Regex("\\d{2,4}[ -]?\\d{2,4}")
 
