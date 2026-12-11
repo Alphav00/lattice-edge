@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.dream.DreamLease
 import dev.lattice.edge.debug.TurnRecorder
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -99,6 +100,8 @@ class ChatRepository(
     private val gemmaOnCpuFallback: () -> Boolean = { false },
     /** Memory Store context for each turn, when Settings > "Use memories in chat" is on; null = never. */
     private val memory: ChatMemory? = null,
+    /** Cancels a dream that holds Gemma before this turn routes; null in tests that need no dreaming. */
+    private val dreamLease: DreamLease? = null,
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -199,6 +202,8 @@ class ChatRepository(
         lateinit var stored: StoredReply
         _streaming.value = reply
         var request: RouteRequest? = null
+        // Chat wins the model: a running dream on Gemma is cancelled before the Router takes it.
+        dreamLease?.chatStarted()
         // Messages the answering engine's window left out (#143), shown as "trimmed: N" in the route reason.
         var trimmed: Int? = null
         try {
@@ -253,6 +258,7 @@ class ChatRepository(
             debugLog?.add("error", detail = if (screen != null) "chat turn failed" else "chat turn failed: $thrown")
         } finally {
             withContext(NonCancellable) {
+                dreamLease?.chatEnded()
                 stored = tracker.finish(thrown, cancelled)
                 // Records and lexicon entries the engine that answered was given (its own block: Open WebUI never
                 // gets local-only ones). Not on an error row: there the engine is only the last one tried.
