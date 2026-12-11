@@ -124,6 +124,14 @@ class ScreenRedactorTest {
         assertEquals(nodes, texts(ok(snap(host = "com.google.android.apps.messaging", nodes = nodes.map { t(it) }))))
     }
 
+    @Test fun digit_runs_before_trailing_punctuation_next_to_a_code_word_are_masked_fail_closed() {
+        val nodes = listOf("Security update in 2026.", "Security deposit \$1500.")
+        assertEquals(
+            listOf("Security update in [code].", "Security deposit \$[code]."),
+            texts(ok(snap(host = "com.google.android.apps.messaging", nodes = nodes.map { t(it) }))),
+        )
+    }
+
     @Test fun whitespace_empty_and_duplicates_are_normalised_in_order() {
         val r = ok(snap(nodes = listOf(t("  A\n\tB  "), t("   "), t(""), t("A B"), t("C"), t("A B"))))
         assertEquals(listOf("A B", "C"), texts(r))
