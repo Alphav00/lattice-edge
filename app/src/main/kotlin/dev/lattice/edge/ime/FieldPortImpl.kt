@@ -5,7 +5,12 @@ import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 
 /** InputConnection adapter for [FieldWriter], [RefineSession] and scope reads (spec 2.1 FieldReader). */
-class FieldPortImpl(private val ic: () -> InputConnection?, private val editor: () -> EditorIdentity?) : RefinePort {
+class FieldPortImpl(
+    private val ic: () -> InputConnection?,
+    private val editor: () -> EditorIdentity?,
+    /** The absolute selection last reported by onUpdateSelection (start to end), or null when none is known. */
+    private val selection: () -> Pair<Int, Int>? = { null },
+) : RefinePort {
     override fun beginBatchEdit() = ic()?.beginBatchEdit() ?: false
     override fun endBatchEdit() = ic()?.endBatchEdit() ?: false
     override fun currentEditor() = editor()
@@ -23,17 +28,18 @@ class FieldPortImpl(private val ic: () -> InputConnection?, private val editor: 
 
     /**
      * Read-only fallback for hosts that return no extracted text. SurroundingText gives the selection relative
-     * to its text and the text's absolute offset in the editor (-1 = unknown, then refuse). No write, no selection move.
+     * to its text and the text's absolute offset in the editor. When the host reports the offset as unknown (-1,
+     * as Android's default getSurroundingText always does), only a window that provably starts at the field start,
+     * confirmed by the selection last reported by onUpdateSelection, is read ([RangeWindow.anchor]); anything else
+     * refuses. No write, no selection move.
      */
     private fun readViaSurroundingText(conn: InputConnection, start: Int, end: Int): String? {
         val st = conn.getSurroundingText(WINDOW, WINDOW, 0) ?: return null
-        val offset = st.offset
-        val text = st.text.toString()
-        val a = minOf(st.selectionStart, st.selectionEnd)
-        val b = maxOf(st.selectionStart, st.selectionEnd)
-        if (a < 0 || b > text.length) return null
-        if (!RangeWindow.plausible(offset, a, WINDOW)) return null
-        return RangeWindow.slice(start, end, offset + a, offset + b, text.substring(0, a), text.substring(a, b), text.substring(b))
+        val tracked = selection()
+        return RangeWindow.readSurrounding(
+            start, end, st.offset, st.text.toString(), st.selectionStart, st.selectionEnd,
+            tracked?.first ?: -1, tracked?.second ?: -1, WINDOW,
+        )
     }
 
     override fun selected(): String? = ic()?.getSelectedText(0)?.toString()

@@ -103,6 +103,16 @@ class ImeController(
     private var selStart = -1
     private var selEnd = -1
 
+    /** True once onUpdateSelection has reported since the last onStart: EditorInfo's initial selection is only a hint. */
+    private var selReported = false
+
+    /**
+     * The absolute selection last reported by onUpdateSelection, or null when none has arrived since the last onStart.
+     * EditorInfo.initialSel* is not used here: on a re-show it can be stale, and the unknown-offset re-read
+     * (RangeWindow.anchor) must not be confirmed by a stale selection.
+     */
+    fun selection(): Pair<Int, Int>? = if (selReported && selStart >= 0) selStart to selEnd else null
+
     /** Gate 0, called from both onStartInput and onStartInputView. */
     fun onStart(editorInfo: EditorInfo?) {
         cancelRun(); writer.invalidate(); state.clearFieldData()
@@ -112,6 +122,7 @@ class ImeController(
         val a = editorInfo?.initialSelStart ?: -1
         val b = editorInfo?.initialSelEnd ?: -1
         selStart = minOf(a, b); selEnd = maxOf(a, b) // a selection can be reported backwards
+        selReported = false
         state.hasSelection = selStart >= 0 && selEnd > selStart
         state.sensitive = classify(editorInfo)
         if (state.sensitive) { state.drawerOpen = false; return }
@@ -122,10 +133,11 @@ class ImeController(
         scope.launch { refreshGemma() }
     }
 
-    fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData() }
+    fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData(); selStart = -1; selEnd = -1; selReported = false; state.hasSelection = false }
 
     fun onSelection(newStart: Int, newEnd: Int) {
         selStart = minOf(newStart, newEnd); selEnd = maxOf(newStart, newEnd) // a selection can be reported backwards
+        selReported = true
         state.hasSelection = selStart >= 0 && selEnd > selStart
         if (!state.hasSelection && state.scope == ScopePick.SELECTION) state.scope = ScopePick.SENTENCE
     }

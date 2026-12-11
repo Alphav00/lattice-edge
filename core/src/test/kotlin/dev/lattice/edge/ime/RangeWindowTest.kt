@@ -42,4 +42,35 @@ class RangeWindowTest {
         assertEquals(false, RangeWindow.plausible(500, 10, 8192)) // cut at start but short before
         assertEquals(false, RangeWindow.plausible(-1, 3, 8192)) // unknown offset
     }
+
+    @Test fun anchor_known_offset_keeps_the_plausible_rule() {
+        assertEquals(4, RangeWindow.anchor(0, 4, 0, -1, -1, 8192)) // field start in window
+        assertEquals(8692, RangeWindow.anchor(500, 8192, 3, -1, -1, 8192)) // cut window, full before
+        assertNull(RangeWindow.anchor(500, 10, 0, 510, 510, 8192)) // implausible offset is refused even with a tracked selection
+    }
+
+    @Test fun anchor_unknown_offset_needs_a_field_start_window_that_the_tracked_selection_confirms() {
+        assertEquals(4, RangeWindow.anchor(-1, 4, 0, 4, 4, 8192)) // cursor at 4, host returned all 4 chars before it
+        assertEquals(4, RangeWindow.anchor(-1, 4, 3, 4, 7, 8192)) // selection 4..7
+        assertEquals(4, RangeWindow.anchor(-1, 4, 3, 7, 4, 8192)) // tracked reported backwards
+    }
+
+    @Test fun anchor_unknown_offset_refuses_otherwise() {
+        assertNull(RangeWindow.anchor(-1, 4, 3, -1, -1, 8192)) // nothing tracked
+        assertNull(RangeWindow.anchor(-1, 4, 3, 6, 9, 8192)) // short read but tracked says more text before: capped or stale
+        assertNull(RangeWindow.anchor(-1, 4, 0, 2, 2, 8192)) // tracked cursor earlier than the host's
+        assertNull(RangeWindow.anchor(-1, 4, 3, 4, 6, 8192)) // tracked length differs from the host's selection
+        assertNull(RangeWindow.anchor(-1, 8192, 0, 8192, 8192, 8192)) // full window: it may have been cut, start unknown
+        assertNull(RangeWindow.anchor(-1, 8191, 0, 8191, 8191, 8192)) // one short: a surrogate pair may have been trimmed
+        assertEquals(4, RangeWindow.anchor(-5, 4, 0, 4, 4, 8192)) // any negative offset counts as unknown
+    }
+
+    @Test fun read_surrounding_with_unknown_offset_reads_real_positions() {
+        // Field "One. Two three. Four five.", true cursor 15, host returns "One. Two three." before it, offset -1.
+        val w = "One. Two three. Four five."
+        assertEquals("Two three.", RangeWindow.readSurrounding(5, 15, -1, w, 15, 15, 15, 15, 8192))
+        // Stale tracked cursor 26: the scope reader placed "Two three." at 16..26. Anchoring on 26 would read
+        // "Two three." there and confirm itself (the bug in the first version); the host's read must refuse.
+        assertNull(RangeWindow.readSurrounding(16, 26, -1, w, 15, 15, 26, 26, 8192))
+    }
 }
