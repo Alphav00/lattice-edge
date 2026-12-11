@@ -242,4 +242,25 @@ class GgufEngineTest {
         engine.stream(chat, emptyList()).toList()
         assertEquals("<|user|>\nhi\n<|assistant|>\n", prompts.last())
     }
+
+    @Test fun context_guard_uses_n_ctx_train_when_smaller() {
+        assertEquals(2048, GgufEngine.contextFor(2048))
+        assertEquals(8192, GgufEngine.contextFor(32768))
+        assertEquals(8192, GgufEngine.contextFor(0))
+        assertEquals(8192, GgufEngine.contextFor(8192))
+    }
+
+    @Test fun context_tokens_reports_the_backend_window() {
+        val dir = tmp.newFolder()
+        val small = object : GgufBackend {
+            override fun isNativeAvailable() = true
+            override suspend fun load(modelPath: String, threads: Int) {}
+            override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) {}
+            override suspend fun unload() {}
+            override fun contextTokens(): Int? = 2048
+        }
+        assertEquals(2048, GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = small, minModelBytes = 24L).contextTokens)
+        assertEquals(8192, GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = FakeBackend(), minModelBytes = 24L).contextTokens)
+        assertEquals(8192, GgufEngine.effectiveContext(65536))
+    }
 }

@@ -71,6 +71,7 @@ import dev.lattice.edge.ime.data.CloudRuleEntity
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.engine.GemmaEngine
+import dev.lattice.edge.engine.GemmaWindow
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LlamaCppJniBackend
 import dev.lattice.edge.engine.LiteRtModels
@@ -454,10 +455,10 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
 /** Rows of the "Limits" panel: fixed caps from the code, plus the saved fallback wait. GGUF only when it is on. */
 internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pair<String, String>> = buildList {
     add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
-    add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out")
+    add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out (${GemmaWindow.REDUCED} if the larger one fails to load)")
     if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
-    add("Open WebUI minimum" to "$OWUI_MIN_CONTEXT tokens context")
-    add("Open WebUI max tokens" to "${GenerationOptions.RANGES.maxTokens.last} (Generation > Max tokens)")
+    add("Open WebUI context" to "set the server model to $OWUI_MIN_CONTEXT tokens or more (not checked by the app)")
+    add("Max tokens setting" to "up to ${GenerationOptions.RANGES.maxTokens.last}; a reply also has to fit the model's window, on-device at most ${GemmaEngine.MAX_NUM_TOKENS / 2}")
     add("Fallback wait" to "$fallbackWaitSeconds s")
 }
 

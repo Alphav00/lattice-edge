@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.ui.components.PillSegments
 
 /** One line for a panel or pill: the values that are set, or "engine defaults". */
@@ -93,6 +94,9 @@ fun GenerationOptionsDialog(
                     NumberField("top_k ${r.topK.first}–${r.topK.last}", topK, inherited.topK, Modifier.weight(1f), integer = true) { topK = it }
                     NumberField("Max tokens", maxTokens, inherited.maxTokens, Modifier.weight(1f), integer = true) { maxTokens = it }
                 }
+                localMaxTokensNote(maxTokens.trim().toIntOrNull() ?: inherited.maxTokens)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumberField("Repeat penalty 1–2", repeat, inherited.repeatPenalty, Modifier.weight(1f)) { repeat = it }
                     NumberField("Seed", seed, inherited.seed, Modifier.weight(1f), integer = true) { seed = it }
@@ -146,4 +150,14 @@ private fun NumberField(
         keyboardOptions = KeyboardOptions(keyboardType = if (integer) KeyboardType.Number else KeyboardType.Decimal),
         modifier = modifier,
     )
+}
+
+/**
+ * Shown under Max tokens when the value is larger than an on-device engine will use (PR 249 m3): Gemma and
+ * GGUF keep the reply to half of their window, so the rest of the window is left for the prompt.
+ */
+internal fun localMaxTokensNote(maxTokens: Int?): String? {
+    val localCap = GemmaEngine.MAX_NUM_TOKENS / 2
+    if (maxTokens == null || maxTokens <= localCap) return null
+    return "On-device engines use at most $localCap of these (half their window); Open WebUI is sent all $maxTokens."
 }

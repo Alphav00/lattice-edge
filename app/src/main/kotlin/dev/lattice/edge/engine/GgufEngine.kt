@@ -48,6 +48,9 @@ interface GgufBackend {
 
     /** Formats (role, content) turns with the loaded model's own chat template; null = use the generic prompt. */
     suspend fun formatChat(turns: List<Pair<String, String>>): String? = null
+
+    /** n_ctx of the loaded context, or null when unknown (not loaded, or a backend that cannot tell). */
+    fun contextTokens(): Int? = null
 }
 
 /** Called from native code for each decoded UTF-8 chunk; return false to stop generation. */
@@ -70,9 +73,16 @@ class LlamaCppJniBackend : GgufBackend {
         if (!nativeLoaded) {
             throw IllegalStateException(GgufEngine.NATIVE_UNAVAILABLE_MSG)
         }
+        loadedContext = null
         val ok = withContext(Dispatchers.IO) { nativeLoad(modelPath.encodeToByteArray(), threads) }
         check(ok) { "Failed to initialize GGUF model at $modelPath" }
+        loadedContext = withContext(Dispatchers.IO) { nativeContextTokens() }.takeIf { it > 0 }
     }
+
+    @Volatile private var loadedContext: Int? = null
+
+    /** The window lattice_gguf.cpp opened: 8192, or the model's n_ctx_train when that is smaller. */
+    override fun contextTokens(): Int? = loadedContext
 
     override suspend fun formatChat(turns: List<Pair<String, String>>): String? {
         if (!nativeLoaded || turns.isEmpty()) return null
@@ -130,6 +140,7 @@ class LlamaCppJniBackend : GgufBackend {
     }
 
     override suspend fun unload() {
+        loadedContext = null
         if (nativeLoaded) runCatching { withContext(Dispatchers.IO) { nativeUnload() } }
     }
 
@@ -141,6 +152,7 @@ class LlamaCppJniBackend : GgufBackend {
         sink: GgufTokenSink,
     ): Int
     private external fun nativeUnload()
+    private external fun nativeContextTokens(): Int
 
     companion object {
         const val MAX_NEW_TOKENS = 4096
@@ -198,8 +210,11 @@ class GgufEngine(
 
     override val id: EngineId = EngineId.GGUF
 
-    /** n_ctx of the native context (lattice_gguf.cpp kContextTokens); the Router fits history to it (#143). */
-    override val contextTokens: Int get() = CONTEXT_TOKENS
+    /**
+     * n_ctx of the native context; the Router fits history to it (#143). [CONTEXT_TOKENS] unless the
+     * loaded model was trained on a shorter context (n_ctx_train guard, PR 249 m1).
+     */
+    override val contextTokens: Int get() = effectiveContext(runCatching { backend.contextTokens() }.getOrNull())
 
     override val replyTokens: Int? get() = optionsProvider().clamped().maxTokens ?: LlamaCppJniBackend.MAX_NEW_TOKENS
 
@@ -355,6 +370,12 @@ class GgufEngine(
         const val MIN_MODEL_BYTES = 1_000_000L
         /** Must match kContextTokens in lattice_gguf.cpp. */
         const val CONTEXT_TOKENS = 8192
+
+        /** The window to report: the backend's loaded n_ctx when known and positive, never above [CONTEXT_TOKENS]. */
+        fun effectiveContext(loaded: Int?): Int = loaded?.takeIf { it > 0 }?.coerceAtMost(CONTEXT_TOKENS) ?: CONTEXT_TOKENS
+
+        /** Mirrors the guard in lattice_gguf.cpp nativeLoad: n_ctx is min(8192, n_ctx_train) when that is known. */
+        fun contextFor(nCtxTrain: Int): Int = if (nCtxTrain in 1 until CONTEXT_TOKENS) nCtxTrain else CONTEXT_TOKENS
         /** ASCII "GGUF": 0x47 0x47 0x55 0x46 */
         val GGUF_MAGIC = byteArrayOf(0x47, 0x47, 0x55, 0x46)
         private const val HEADER_BYTES = 24
