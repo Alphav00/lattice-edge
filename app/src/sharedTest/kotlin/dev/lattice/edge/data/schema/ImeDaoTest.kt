@@ -95,7 +95,7 @@ class ImeDaoTest {
             }
         }
 
-        dao.setMacroGridOrder("m-2", gridOrder = 0, at = 3002)
+        dao.setMacroGridOrder("m-1", gridOrder = 5, at = 3002)
         val ordered = dao.customMacros().first()
         assertEquals(listOf("m-2", "m-3", "m-1"), ordered.map { it.id })
 
