@@ -431,8 +431,16 @@ internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pa
     add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
     add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out")
     if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
+    add("Open WebUI minimum" to "$OWUI_MIN_CONTEXT tokens context")
+    add("Open WebUI max tokens" to "${GenerationOptions.RANGES.maxTokens.last} (Generation > Max tokens)")
     add("Fallback wait" to "$fallbackWaitSeconds s")
 }
+
+/**
+ * The context Open WebUI must offer for a remote run to fit the same work the on-device engines do.
+ * The app sends whole histories, so a smaller window than the on-device one silently truncates.
+ */
+const val OWUI_MIN_CONTEXT = 32_000
 
 /** Apps allowed to send screen text to Open WebUI, each with a Remove pill. Nothing shows when there are none. */
 @Composable

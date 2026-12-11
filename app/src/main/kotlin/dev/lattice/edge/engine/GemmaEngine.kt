@@ -590,7 +590,7 @@ class GemmaEngine(
         const val IDLE_TIMEOUT_MS = 75_000L
         const val TOTAL_TIMEOUT_MS = 300_000L
         /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.1). */
-        const val MAX_NUM_TOKENS = 4096
+        const val MAX_NUM_TOKENS = 8192
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
 
         fun stallMessage(e: StreamStalledException): String = when (e.kind) {

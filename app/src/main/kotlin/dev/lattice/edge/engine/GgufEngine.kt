@@ -143,7 +143,7 @@ class LlamaCppJniBackend : GgufBackend {
     private external fun nativeUnload()
 
     companion object {
-        const val MAX_NEW_TOKENS = 1024
+        const val MAX_NEW_TOKENS = 4096
         const val DEFAULT_TEMPERATURE = 0.7
         const val DEFAULT_TOP_P = 0.95
         const val DEFAULT_TOP_K = 40
@@ -354,7 +354,7 @@ class GgufEngine(
         const val NATIVE_UNAVAILABLE_MSG = "GGUF native runtime (liblattice_gguf.so) is not available on this device"
         const val MIN_MODEL_BYTES = 1_000_000L
         /** Must match kContextTokens in lattice_gguf.cpp. */
-        const val CONTEXT_TOKENS = 4096
+        const val CONTEXT_TOKENS = 8192
         /** ASCII "GGUF": 0x47 0x47 0x55 0x46 */
         val GGUF_MAGIC = byteArrayOf(0x47, 0x47, 0x55, 0x46)
         private const val HEADER_BYTES = 24
