@@ -267,5 +267,6 @@ class LatticeImeService : InputMethodService() {
             controller.run(PromptBuilder.Spec(refine = a), action)
         }
         override fun drawer(): DrawerActions = drawer
+        override fun customMacros() = drawer.customMacros()
     }
 }

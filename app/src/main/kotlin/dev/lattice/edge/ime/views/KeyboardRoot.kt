@@ -46,7 +46,10 @@ import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
 import dev.lattice.edge.ime.Tone
+import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ui.theme.LocalControlStyle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Callbacks from views. Views never touch the platform editor connection directly. */
 interface KeyboardActions {
@@ -54,6 +57,12 @@ interface KeyboardActions {
     val showSwitchKey: Boolean
     fun onRefine(a: RefineAction)
     fun drawer(): DrawerActions
+
+    /**
+     * Custom macro rows for grid slot routing. Kept apart from [drawer] so the closed pad can compose
+     * without building the drawer's actions; the default is an empty flow.
+     */
+    fun customMacros(): Flow<List<CustomMacroEntity>> = emptyFlow()
 }
 
 /**
@@ -215,8 +224,7 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
 
 @Composable
 private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
-    val drawerActions = actions.drawer()
-    val customEntities by remember(drawerActions) { drawerActions.customMacros() }.collectAsState(initial = emptyList())
+    val customEntities by remember(actions) { actions.customMacros() }.collectAsState(initial = emptyList())
     val slottedByIndex = remember(customEntities) {
         customEntities.filter { it.gridSlot in 0 until 12 }.associateBy { it.gridSlot }
     }
@@ -261,7 +269,7 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
                 val spec = PromptBuilder.Spec(macros = state.macros, custom = activeCustom)
                 val activeCount = state.macros.size + activeCustom.size
                 Pill("Run ($activeCount)", activeCount > 0) {
-                    drawerActions.runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
+                    actions.drawer().runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
                 }
                 if (activeCount > 0) {
                     Pill("Clear", false) {
@@ -271,8 +279,8 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Pill("Diff", state.drawerOpen && state.view == DrawerView.DIFF) { drawerActions.show(DrawerView.DIFF) }
-                Pill("Buffer", state.drawerOpen && state.view == DrawerView.BUFFER) { drawerActions.show(DrawerView.BUFFER) }
+                Pill("Diff", state.drawerOpen && state.view == DrawerView.DIFF) { actions.drawer().show(DrawerView.DIFF) }
+                Pill("Buffer", state.drawerOpen && state.view == DrawerView.BUFFER) { actions.drawer().show(DrawerView.BUFFER) }
             }
         }
     }
