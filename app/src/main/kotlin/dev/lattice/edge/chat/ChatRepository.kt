@@ -16,6 +16,7 @@ import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.dream.DreamLease
 import dev.lattice.edge.debug.TurnRecorder
+import dev.lattice.edge.model.ChatPreset
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -220,7 +221,7 @@ class ChatRepository(
         var trimmed: Int? = null
         try {
             val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
-                conversationId = "chat:$session")
+                conversationId = "chat:$session", toolsWanted = s.chatPresets[session] == ChatPreset.DECISION)
             val withMemory = memory?.attach(base, s.memoryInChat) ?: base
             val req = if (screen == null) withMemory else {
                 debugLog?.add("screen", detail = screen.logWords())
