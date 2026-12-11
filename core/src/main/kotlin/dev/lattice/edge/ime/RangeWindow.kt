@@ -54,7 +54,8 @@ object RangeWindow {
         if (offset >= 0) return if (plausible(offset, beforeLength, window)) offset + beforeLength else null
         val a = minOf(trackedStart, trackedEnd)
         val b = maxOf(trackedStart, trackedEnd)
-        if (beforeLength >= window) return null // the window may have been cut: its start is unknown
+        // A full (or surrogate-trimmed, one char short) before-window may have been cut: its start is unknown.
+        if (beforeLength >= window - 1) return null
         if (a != beforeLength || b - a != selectedLength) return null // stale or disagreeing tracked selection
         return beforeLength
     }

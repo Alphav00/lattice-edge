@@ -61,13 +61,16 @@ class RangeWindowTest {
         assertNull(RangeWindow.anchor(-1, 4, 0, 2, 2, 8192)) // tracked cursor earlier than the host's
         assertNull(RangeWindow.anchor(-1, 4, 3, 4, 6, 8192)) // tracked length differs from the host's selection
         assertNull(RangeWindow.anchor(-1, 8192, 0, 8192, 8192, 8192)) // full window: it may have been cut, start unknown
+        assertNull(RangeWindow.anchor(-1, 8191, 0, 8191, 8191, 8192)) // one short: a surrogate pair may have been trimmed
         assertEquals(4, RangeWindow.anchor(-5, 4, 0, 4, 4, 8192)) // any negative offset counts as unknown
     }
 
     @Test fun read_surrounding_with_unknown_offset_reads_real_positions() {
-        // Field "One. Two three.", cursor at the end (15), host returns the whole field before the cursor, offset -1.
-        val f = "One. Two three."
-        assertEquals("Two three.", RangeWindow.readSurrounding(5, 15, -1, f, 15, 15, 15, 15, 8192))
-        assertNull(RangeWindow.readSurrounding(5, 15, -1, f, 15, 15, 26, 26, 8192)) // stale tracked cursor refuses
+        // Field "One. Two three. Four five.", true cursor 15, host returns "One. Two three." before it, offset -1.
+        val w = "One. Two three. Four five."
+        assertEquals("Two three.", RangeWindow.readSurrounding(5, 15, -1, w, 15, 15, 15, 15, 8192))
+        // Stale tracked cursor 26: the scope reader placed "Two three." at 16..26. Anchoring on 26 would read
+        // "Two three." there and confirm itself (the bug in the first version); the host's read must refuse.
+        assertNull(RangeWindow.readSurrounding(16, 26, -1, w, 15, 15, 26, 26, 8192))
     }
 }
