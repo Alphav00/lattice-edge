@@ -1,6 +1,6 @@
 package dev.lattice.edge.horus
 
-import java.security.MessageDigest
+import dev.lattice.edge.hash.Hashing
 import java.util.Base64
 
 /**
@@ -24,12 +24,12 @@ object HorusTrust {
 
     fun b64uDecode(text: String): ByteArray = Base64.getUrlDecoder().decode(text.trim().trimEnd('='))
 
-    fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+    fun sha256(bytes: ByteArray): ByteArray = Hashing.sha256(bytes)
 
-    fun sha256Hex(bytes: ByteArray): String = sha256(bytes).joinToString("") { "%02x".format(it) }
+    fun sha256Hex(bytes: ByteArray): String = Hashing.sha256Hex(bytes)
 
     /** First 12 hex chars of SHA-256, the parity tag the Lattice STAMP format uses. */
-    fun sha256x12(bytes: ByteArray): String = sha256Hex(bytes).take(12)
+    fun sha256x12(bytes: ByteArray): String = Hashing.sha256x12(bytes)
 }
 
 /**

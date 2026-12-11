@@ -1,5 +1,6 @@
 package dev.lattice.edge.ime
 
+import dev.lattice.edge.hash.sha256
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject

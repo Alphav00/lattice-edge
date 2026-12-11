@@ -1,7 +1,7 @@
 package dev.lattice.edge.screen
 
+import dev.lattice.edge.hash.Hashing
 import kotlinx.serialization.Serializable
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -93,9 +93,7 @@ data class ScreenContextPayload(
             capturedAtEpochMs: Long,
         ): String {
             val canonical = "$schemaVersion|$packageName|$nodeCount|$capturedAtEpochMs|$redactedText"
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(canonical.toByteArray(Charsets.UTF_8))
-            return digest.take(6).joinToString("") { "%02x".format(it) }
+            return Hashing.sha256x12(canonical)
         }
 
         internal fun truncateUtf8(input: String, maxBytes: Int): String {
