@@ -75,7 +75,6 @@ import dev.lattice.edge.engine.GemmaWindow
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LlamaCppJniBackend
 import dev.lattice.edge.engine.LiteRtModels
-import dev.lattice.edge.engine.ModelSwitch
 import dev.lattice.edge.engine.SpeculativeMode
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.memory.ReactionContextMode
@@ -146,6 +145,8 @@ data class SettingsUi(
     val litertlmFiles: List<String> = emptyList(),
     /** Why the last model switch was undone (#263), or null. */
     val litertlmSwitchNote: String? = null,
+    /** True while a model switch runs (#263). */
+    val litertlmSwitching: Boolean = false,
     /** Offline voices of the on-device engine, for the Voice card's picker (#112). */
     val voices: List<TtsVoice> = emptyList(),
     /** Voice providers that can speak now; the others are shown as coming. */
@@ -259,8 +260,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     var modelMb by remember { mutableStateOf<Long?>(null) }
     var litertlmFile by remember { mutableStateOf<String?>(null) }
     var litertlmFiles by remember { mutableStateOf<List<String>>(emptyList()) }
-    var litertlmSwitchNote by remember { mutableStateOf<String?>(null) }
-    var litertlmSwitching by remember { mutableStateOf(false) }
+    val litertlmSwitchNote by graph.litertlmSwitcher.note.collectAsStateWithLifecycle()
+    val litertlmSwitching by graph.litertlmSwitcher.switching.collectAsStateWithLifecycle()
     var ggufFileName by remember { mutableStateOf<String?>(null) }
     var ggufFileMb by remember { mutableStateOf<Long?>(null) }
     var nanoStatus by remember { mutableStateOf("checking") }
@@ -332,7 +333,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, litertlmSwitchNote = litertlmSwitchNote, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
         actions = SettingsActions(
             onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -369,9 +370,10 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                     graph.gemma.release()
                 }
             },
-            onLoadModel = { scope.launch { graph.gemma.warmUp() } },
+            onLoadModel = { if (!litertlmSwitching) scope.launch { graph.gemma.warmUp() } },
             onDeleteModel = {
-                scope.launch {
+                // Never delete while a switch may be loading or putting back a model (PR 264 m2).
+                if (!litertlmSwitching) scope.launch {
                     // Deletes only the active file, then falls back to another .litertlm file, if any.
                     val f = graph.activeLitertlmFile()
                     graph.gemma.deleteModel(f)
@@ -383,34 +385,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                     litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
                 }
             },
-            onSelectLitertlm = { name ->
-                // One switch at a time; a tap while a switch runs is ignored.
-                if (!litertlmSwitching) scope.launch {
-                    val f = File(graph.modelsDir, name)
-                    if (!f.isFile || f.absolutePath == graph.activeLitertlmFile().absolutePath) return@launch
-                    litertlmSwitching = true
-                    litertlmSwitchNote = null
-                    try {
-                        val previous = graph.settings.snapshot().litertlmModelPath
-                        val previousName = graph.activeLitertlmFile().takeIf { it.isFile }?.name
-                        // #263: load the picked file now and go back to the working model if it fails.
-                        val result = ModelSwitch.run(
-                            previousPath = previous,
-                            newPath = f.absolutePath,
-                            wasLoaded = graph.gemma.isLoaded,
-                            release = { graph.gemma.release() },
-                            setPath = { graph.settings.setLitertlmModelPath(it) },
-                            load = { graph.gemma.load() },
-                        )
-                        litertlmSwitchNote = (result as? ModelSwitch.Result.Reverted)?.let { r ->
-                            val kept = previousName?.let { " Kept $it" + if (r.restored) " loaded." else "." } ?: ""
-                            "Couldn't load $name: ${r.reason}.$kept" + (r.restoreError?.let { " Reloading it failed: $it." } ?: "")
-                        }
-                    } finally {
-                        litertlmSwitching = false
-                    }
-                }
-            },
+            // #263: the switch runs in the app's scope; taps during a switch are ignored.
+            onSelectLitertlm = { name -> graph.litertlmSwitcher.pick(name) },
             onNanoDownload = { scope.launch { graph.nano.download().collect { nanoStatus = it } } },
             onTools = { v -> scope.launch { graph.settings.setToolsEnabled(v) } },
             onTheme = { m -> scope.launch { graph.settings.setThemeMode(m) } },
@@ -833,6 +809,9 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
                 ui.litertlmFiles.forEach { name ->
                     PillButton(name, { actions.onSelectLitertlm(name) }, filled = name == ui.litertlmFile)
                 }
+            }
+            if (ui.litertlmSwitching) {
+                Text("Switching model…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
             ui.litertlmSwitchNote?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 6.dp))

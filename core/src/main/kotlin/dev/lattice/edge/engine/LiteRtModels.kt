@@ -32,8 +32,21 @@ object LiteRtModels {
      * one as the chat model fails late (`LlmMetadata not found`), after the working model was released (#263).
      */
     fun isNonChatBundle(file: File): Boolean =
-        dev.lattice.edge.tts.NeuralTtsModels.bundleFor(file.name) != null ||
+        isVoiceBundleName(file.name) ||
             dev.lattice.edge.decision.DecisionModels.isDecisionBundle(file.name, file.length())
+
+    /**
+     * True when [name] is a voice bundle's published name or a copy of it, such as
+     * "kokoro_int8_gpu_fp16 (1).litertlm" (case, separators and a copy suffix ignored; PR 264 m3).
+     */
+    fun isVoiceBundleName(name: String): Boolean {
+        val key = nameKey(name)
+        return key.isNotEmpty() && dev.lattice.edge.tts.NeuralTtsModel.entries.any { key.startsWith(nameKey(it.fileName)) }
+    }
+
+    /** Lower-case letters and digits of the file name without its extension. */
+    private fun nameKey(name: String): String =
+        name.trim().substringAfterLast('/').lowercase().removeSuffix(EXTENSION).replace(Regex("[^a-z0-9]"), "")
 
     /** Like [resolve], but never null: the legacy path stands in, so validation reports "not found". */
     fun resolveOrLegacy(configuredPath: String, modelsDir: File): File =

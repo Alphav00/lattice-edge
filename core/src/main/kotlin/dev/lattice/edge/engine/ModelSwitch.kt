@@ -1,6 +1,10 @@
 package dev.lattice.edge.engine
 
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Switches the LiteRT-LM chat model without losing a working one (#263).
@@ -40,7 +44,13 @@ object ModelSwitch {
     ): Result {
         release()
         setPath(newPath)
-        val failure: String = attempt(load) ?: return Result.Switched
+        val failure: String = try {
+            attempt(load)
+        } catch (e: CancellationException) {
+            // Cancelled mid-load: never leave the untried file saved as the chat model (PR 264 B1).
+            withContext(NonCancellable) { setPath(previousPath) }
+            throw e
+        } ?: return Result.Switched
         // The failed load may have left a half-built engine; free it before going back.
         release()
         setPath(previousPath)
@@ -56,5 +66,25 @@ object ModelSwitch {
         throw e
     } catch (t: Throwable) {
         t.message ?: t.javaClass.simpleName
+    }
+
+    /**
+     * True when a pick should load the model right away: only when chat would use it next, under
+     * Auto or Local(GEMMA), like the assistant's early load. Otherwise the pick only saves the path,
+     * so a GGUF, Nano or remote chat keeps its own model (PR 264 M2).
+     */
+    fun loadsNow(choice: ModelChoice): Boolean =
+        choice is ModelChoice.Auto || (choice is ModelChoice.Local && choice.engine == EngineId.GEMMA)
+
+    /**
+     * The line shown on the LiteRT-LM card after an undone switch, or null after a good one.
+     * [keptName] is the previous file's name (null when there was none); [keptLoaded] is read from
+     * the engine after the switch, not assumed.
+     */
+    fun note(picked: String, result: Result, keptName: String?, keptLoaded: Boolean): String? {
+        val r = result as? Result.Reverted ?: return null
+        val kept = keptName?.let { " Kept $it" + if (keptLoaded) " loaded." else "." } ?: ""
+        val again = r.restoreError?.let { " Reloading it failed: ${it.trimEnd('.')}." } ?: ""
+        return "Couldn't load $picked: ${r.reason.trimEnd('.')}.$kept$again"
     }
 }

@@ -80,4 +80,27 @@ class EngineCoordinatorTest {
         coord.onChoiceChanged(ModelChoice.Remote("qwen3:32b"))
         assertNull(coord.localModelError.value)
     }
+
+    /** PR 264 M1: a model switch under Auto writes the path; that must not unload the model it just loaded. */
+    @Test fun a_path_change_alone_releases_nothing_and_rechecks_the_model() = runTest {
+        var gemmaReleased = 0
+        var gemmaError: String? = null
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ },
+            releaseGguf = {},
+            validateGemma = { gemmaError },
+            validateGguf = { null },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GEMMA)
+        coord.onPathChanged(ModelChoice.Auto)
+        assertEquals(0, gemmaReleased)
+
+        coord.onChoiceChanged(ModelChoice.Local(EngineId.GEMMA))
+        gemmaError = "Model file not found"
+        coord.onPathChanged(ModelChoice.Local(EngineId.GEMMA))
+        assertEquals(0, gemmaReleased)
+        assertEquals("Model file not found", coord.localModelError.value)
+    }
 }
+

@@ -109,4 +109,13 @@ class LiteRtModelsTest {
         assertTrue(LiteRtModels.isNonChatBundle(kokoro))
         assertFalse(LiteRtModels.isNonChatBundle(legacy))
     }
+
+    @Test fun copies_of_voice_bundles_are_recognised_but_other_models_are_not() {
+        assertTrue(LiteRtModels.isVoiceBundleName("kokoro_int8_gpu_fp16 (1).litertlm"))
+        assertTrue(LiteRtModels.isVoiceBundleName("Kokoro-INT8-GPU-FP16.litertlm"))
+        assertTrue(LiteRtModels.isVoiceBundleName("phonon_int8_copy.litertlm"))
+        assertFalse(LiteRtModels.isVoiceBundleName("gemma-4-e2b.litertlm"))
+        assertFalse(LiteRtModels.isVoiceBundleName("kokoro.litertlm"))
+        assertFalse(LiteRtModels.isVoiceBundleName(""))
+    }
 }

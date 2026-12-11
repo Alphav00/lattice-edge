@@ -1,7 +1,13 @@
 package dev.lattice.edge.engine
 
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,7 +55,8 @@ class ModelSwitchTest {
     }
 
     @Test fun an_empty_previous_path_is_restored_as_empty() = runTest {
-        val f = Fake(saved = "", loaded = "", failing = setOf("bad.litertlm"))
+        // "" means the legacy gemma.litertlm; the fake loads it under the empty path.
+        val f = Fake(saved = "", loaded = "gemma.litertlm", failing = setOf("bad.litertlm"))
         val r = f.run("bad.litertlm") as ModelSwitch.Result.Reverted
         assertEquals("", f.saved)
         assertTrue(r.restored)
@@ -72,5 +79,42 @@ class ModelSwitchTest {
         )
         assertEquals(ModelSwitch.Result.Reverted("boom", restored = false), r)
         assertEquals("lfm.litertlm", saved)
+    }
+
+    @Test fun a_switch_cancelled_mid_load_puts_the_previous_path_back() = runTest {
+        var saved = "lfm.litertlm"
+        val loading = CompletableDeferred<Unit>()
+        val job = async {
+            ModelSwitch.run(
+                previousPath = saved, newPath = "kokoro.litertlm", wasLoaded = true,
+                release = {}, setPath = { saved = it },
+                load = { loading.complete(Unit); CompletableDeferred<String?>().await() },
+            )
+        }
+        loading.await()
+        assertEquals("kokoro.litertlm", saved)
+        job.cancel()
+        runCatching { job.await() }
+        assertEquals("lfm.litertlm", saved)
+    }
+
+    @Test fun only_auto_and_local_gemma_load_on_pick() {
+        assertTrue(ModelSwitch.loadsNow(ModelChoice.Auto))
+        assertTrue(ModelSwitch.loadsNow(ModelChoice.Local(EngineId.GEMMA)))
+        assertFalse(ModelSwitch.loadsNow(ModelChoice.Local(EngineId.GGUF)))
+        assertFalse(ModelSwitch.loadsNow(ModelChoice.Local(EngineId.NANO)))
+        assertFalse(ModelSwitch.loadsNow(ModelChoice.Remote("m")))
+    }
+
+    @Test fun the_note_reports_what_the_engine_really_holds() {
+        assertNull(ModelSwitch.note("q.litertlm", ModelSwitch.Result.Switched, "lfm.litertlm", true))
+        val r = ModelSwitch.Result.Reverted("LlmMetadata not found.", restored = true)
+        assertEquals("Couldn't load k.litertlm: LlmMetadata not found. Kept lfm.litertlm loaded.",
+            ModelSwitch.note("k.litertlm", r, "lfm.litertlm", keptLoaded = true))
+        assertEquals("Couldn't load k.litertlm: LlmMetadata not found. Kept lfm.litertlm.",
+            ModelSwitch.note("k.litertlm", r, "lfm.litertlm", keptLoaded = false))
+        val failedAgain = ModelSwitch.Result.Reverted("bad", restored = false, restoreError = "out of memory")
+        assertEquals("Couldn't load k.litertlm: bad. Reloading it failed: out of memory.",
+            ModelSwitch.note("k.litertlm", failedAgain, null, keptLoaded = false))
     }
 }
