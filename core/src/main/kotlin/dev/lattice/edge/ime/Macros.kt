@@ -1,6 +1,6 @@
 package dev.lattice.edge.ime
 
-import java.security.MessageDigest
+import dev.lattice.edge.hash.sha256
 
 /** The 12 built-in macros, in grid (row-major) order. Order here IS the composition order. */
 enum class Macro(val fragment: String) {
@@ -38,6 +38,3 @@ enum class RefineAction(val fragment: String) {
     POLISH("Polish the text: fix grammar, spelling, and flow; keep meaning and voice."),
     DECONSTRUCT(Macro.DECONSTRUCT.fragment),
 }
-
-fun sha256(s: String): String =
-    MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }

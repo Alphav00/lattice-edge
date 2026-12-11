@@ -35,7 +35,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import dev.lattice.edge.ime.data.SavedPromptEntity
-import dev.lattice.edge.ime.sha256
+import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import java.util.UUID
 import androidx.compose.material3.DropdownMenu

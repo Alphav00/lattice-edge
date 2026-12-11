@@ -420,6 +420,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                 }
             },
         ),
+        learning = { LearningSection(graph) },
     )
 }
 
@@ -461,7 +462,13 @@ private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Un
 
 /** Stateless settings screen: consent first, then models and voice, then the limits that apply. */
 @Composable
-fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollState = rememberScrollState()) {
+fun SettingsContent(
+    ui: SettingsUi,
+    actions: SettingsActions,
+    scroll: ScrollState = rememberScrollState(),
+    /** Settings > Learning (dreaming); empty in previews and screenshot tests. */
+    learning: @Composable () -> Unit = {},
+) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
         ScreenHeader("Settings", "Consent, models and limits")
 
@@ -535,6 +542,8 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollStat
 
         GroupLabel("Home server")
         Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
+
+        learning()
 
         SectionLabel(3, "Limits")
         Column(Modifier.padding(horizontal = 16.dp)) {
@@ -729,12 +738,10 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             }
             Spacer(Modifier.height(12.dp))
         }
-        if (running || dl != null) {
-            dl?.let {
-                if (it.running) ProgressPill(it.fraction, Halo.CYAN)
-                Text(it.text, style = MaterialTheme.typography.bodySmall,
-                    color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
-            }
+        if (dl != null) {
+            if (dl.running) ProgressPill(dl.fraction, Halo.CYAN)
+            Text(dl.text, style = MaterialTheme.typography.bodySmall,
+                color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
         }
         if (importing) {
             ProgressPill(null, Halo.AMBER)
