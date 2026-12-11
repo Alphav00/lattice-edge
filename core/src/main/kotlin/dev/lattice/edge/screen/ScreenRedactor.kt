@@ -77,7 +77,8 @@ object ScreenRedactor {
         val out = snapshot.copy(
             hostPackage = host,
             appLabel = snapshot.appLabel?.let { label(it) },
-            windowTitle = snapshot.windowTitle?.let { mask(label(it)) }?.takeIf { it.isNotEmpty() },
+            // Mask runs before the cut, so a cut cannot shorten a card number below the card rule's 13 digits.
+            windowTitle = snapshot.windowTitle?.let { label(mask(it.replace(WHITESPACE, " ").trim())) }?.takeIf { it.isNotEmpty() },
             nodes = kept,
         )
         return ScreenRedaction.Ok(out, dropped, masked)
