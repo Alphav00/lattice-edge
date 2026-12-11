@@ -8,6 +8,9 @@ import android.util.Log
 import android.view.WindowManager
 import android.widget.ScrollView
 import android.widget.TextView
+import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.debug.TurnRecorder
+import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.graph
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -110,10 +113,13 @@ class TtftBenchActivity : Activity() {
         var firstSinceEngine: Long? = null
         var chars = 0
         val fallbacks = JSONArray()
+        // Per-turn stats (#144): the same TurnRecorder the chat uses, on a throwaway log so the bench leaves the Debug panel alone.
+        val recorder = TurnRecorder(DebugLog(capacity = 20), clock = SystemClock::elapsedRealtime)
         var outcome = "timeout"
         var detail = ""
         withTimeoutOrNull(timeoutMs) {
             graph.router.run(req).takeWhile { ev ->
+                recorder.on(ev)
                 when (ev) {
                     is RouterEvent.Started -> { started = ev.engine.name; engine = ev.engine.name; engineStart = SystemClock.elapsedRealtime() }
                     is RouterEvent.FellBack -> {
@@ -142,7 +148,22 @@ class TtftBenchActivity : Activity() {
             .put("answeredBy", if (first != null) engine else JSONObject.NULL)
             .put("ttftMs", first ?: JSONObject.NULL).put("ttftEngineMs", firstSinceEngine ?: JSONObject.NULL)
             .put("totalMs", SystemClock.elapsedRealtime() - t0).put("chars", chars).put("fallbacks", fallbacks)
+        r.put("stats", recorder.stats?.let(::statsJson) ?: JSONObject.NULL)
         return r
+    }
+
+    /** [TurnStats] as JSON: numbers, engine and part names only. */
+    private fun statsJson(s: TurnStats): JSONObject {
+        val parts = JSONObject()
+        s.parts.forEach { (p, t) -> parts.put(p.key, t) }
+        fun n(v: Any?): Any = v ?: JSONObject.NULL
+        return JSONObject().put("engine", s.engine).put("backend", n(s.backend))
+            .put("promptTokensEst", s.promptTokensEst).put("windowTokens", n(s.windowTokens)).put("trimmed", s.trimmedCount)
+            .put("loadMs", n(s.loadMs)).put("ttftMs", n(s.ttftMs)).put("totalMs", s.totalMs)
+            .put("outputChars", s.outputChars).put("thinkingChars", s.thinkingChars)
+            .put("outputTokens", s.outputTokens).put("outputEstimated", s.outputEstimated)
+            .put("decodeTokPerSec", n(s.decodeTokPerSec)).put("prefillTokPerSec", n(s.prefillTokPerSec))
+            .put("parts", parts)
     }
 
     companion object {

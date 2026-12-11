@@ -162,6 +162,23 @@ class AndroidToolRunnerContractTest {
         assertTrue(onDevice, "milk private" in onDevice)
     }
 
+    @Test fun decide_runs_the_decision_model_with_the_flattened_arguments_and_needs_no_confirmation() = runTest {
+        var seen: Map<String, String?>? = null
+        val withModel = AndroidToolRunner(
+            unusedContext(), notes, broker, sessionIdProvider = { "s-app" },
+            decide = { args -> seen = args; """{"pick":"a"}""" },
+        )
+        val out = withModel.run(LocalTools.DECIDE, """{"situation":"hungry","options":{"a":"eat","b":"rest"}}""")
+        assertEquals("""{"pick":"a"}""", out)
+        assertEquals("hungry", seen?.get("situation"))
+        assertEquals("""{"a":"eat","b":"rest"}""", seen?.get("options"))
+        assertTrue(broker.auditLog.value.isEmpty())
+    }
+
+    @Test fun decide_without_a_decision_model_in_the_build_says_so() = runTest {
+        assertTrue(runner.run(LocalTools.DECIDE, """{"situation":"s","question":"q"}""").contains("not available"))
+    }
+
     @Test fun unknown_tool_and_bad_json_return_text_instead_of_throwing() = runTest {
         assertEquals("Unknown tool: web_search", runner.run("web_search", "{}"))
         assertEquals("No matching notes", runner.run(LocalTools.RECALL, "not json"))

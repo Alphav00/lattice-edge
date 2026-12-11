@@ -52,7 +52,7 @@ class RouterEngineErrorFallbackTest {
     @Test fun initializer_error_falls_back_to_next_engine() {
         val events = run(nano = { throw ExceptionInInitializerError("static init failed") })
         val fellBack = events.filterIsInstance<RouterEvent.FellBack>().single()
-        assertEquals(RouterEvent.FellBack(EngineId.NANO, EngineId.GEMMA, "${EngineId.NANO.label} failed: static init failed"), fellBack)
+        assertEquals(RouterEvent.FellBack(EngineId.NANO, EngineId.GEMMA, "${EngineId.NANO.label} failed: static init failed"), fellBack.copy(prompt = null))
         assertEquals(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done), events.last())
     }
 
