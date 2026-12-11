@@ -69,6 +69,7 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
+        var computedSha256: String? = null
         val req = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
 
         client.newCall(req).execute().use { r ->
@@ -125,7 +126,8 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
                 }
             }
             if (total > 0 && done != total) return Result.retry()
-            val computedSha256 = ModelArtifactVerifier.toHex(digest.digest())
+            val sha256Hex = ModelArtifactVerifier.toHex(digest.digest())
+            computedSha256 = sha256Hex
             val actualSize = part.length()
             if (ModelArtifactVerifier.looksLikeHtml(headerSample)) {
                 part.delete()
@@ -134,7 +136,7 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             val allowlist = loadAllowlist()
             val entry = allowlist.findByUrl(url) ?: allowlist.findByName(name)
             if (entry != null) {
-                when (val outcome = ModelArtifactVerifier.verifyAllowlisted(entry, actualSize, computedSha256, headerSample)) {
+                when (val outcome = ModelArtifactVerifier.verifyAllowlisted(entry, actualSize, sha256Hex, headerSample)) {
                     is ModelArtifactVerifier.VerifyOutcome.Failed -> {
                         part.delete()
                         return Result.failure(workDataOf(KEY_ERROR to outcome.userMessage))
