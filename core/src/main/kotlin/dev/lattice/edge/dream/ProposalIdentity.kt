@@ -1,6 +1,6 @@
 package dev.lattice.edge.dream
 
-import java.security.MessageDigest
+import dev.lattice.edge.hash.Hashing
 import java.text.Normalizer
 import java.util.Locale
 
@@ -51,8 +51,7 @@ object ProposalIdentity {
     fun normalisePayload(payload: String): String =
         WHITESPACE.replace(Normalizer.normalize(payload, Normalizer.Form.NFC).trim(), " ").lowercase(Locale.ROOT)
 
-    fun sha256Hex(text: String): String =
-        MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    fun sha256Hex(text: String): String = Hashing.sha256Hex(text)
 
     /** The target of a proposal about notes: the ids sorted, comma separated. */
     fun noteTarget(ids: Collection<Long>): String = ids.distinct().sorted().joinToString(",")
