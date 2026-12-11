@@ -112,6 +112,20 @@ interface MessageDao {
     @Insert
     suspend fun insert(m: MessageEntity): Long
 
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun get(id: Long): MessageEntity?
+
+    /** The largest message id, 0 when there are none: the dream cutoff watermark (SettingsRepository.ensureDreamCutoff). */
+    @Query("SELECT COALESCE(MAX(id), 0) FROM messages")
+    suspend fun maxId(): Long
+
+    /** The newest [limit] messages after the dream cutoff, for the dream gather. */
+    @Query("SELECT * FROM messages WHERE id > :cutoff ORDER BY id DESC LIMIT :limit")
+    suspend fun afterId(cutoff: Long, limit: Int): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE id IN (:ids)")
+    suspend fun byIds(ids: List<Long>): List<MessageEntity>
+
     @Query("UPDATE messages SET routeReason = :reason WHERE id = :id")
     suspend fun setRouteReason(id: Long, reason: String)
 
@@ -158,6 +172,10 @@ interface SessionDao {
     @Query("UPDATE sessions SET updatedAt = :at WHERE id = :id")
     suspend fun touch(id: Long, at: Long = System.currentTimeMillis())
 
+    /** Chats Chi left out of dreaming. */
+    @Query("SELECT id FROM sessions WHERE noDream = 1")
+    suspend fun noDreamIds(): List<Long>
+
     @Query("DELETE FROM sessions WHERE id = :id")
     suspend fun delete(id: Long)
 }
@@ -190,6 +208,10 @@ interface NoteDao {
     suspend fun get(id: Long): NoteEntity?
 
     /** Text of every live private note, for the Open WebUI masking set (ChatMemory). */
+    /** Every note, tombstones included (the dream gather masks deleted private notes too). */
+    @Query("SELECT * FROM notes ORDER BY id")
+    suspend fun all(): List<NoteEntity>
+
     @Query("SELECT text FROM notes WHERE deletedAt IS NULL AND `private` = 1")
     suspend fun livePrivateTexts(): List<String>
 

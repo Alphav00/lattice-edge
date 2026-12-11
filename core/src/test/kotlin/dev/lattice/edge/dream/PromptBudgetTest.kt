@@ -52,4 +52,9 @@ class PromptBudgetTest {
         val cut = PromptBudget.oneLine(s)
         assertEquals(399, cut.length)
     }
+
+    @Test fun one_line_flattens_every_line_separator_and_drops_bidi_controls() {
+        assertEquals("a b c d e", PromptBudget.oneLine("a\u2028b\u2029c\u0085d\ne"))
+        assertEquals("abc", PromptBudget.oneLine("a\u202Eb\u2066c"))
+    }
 }

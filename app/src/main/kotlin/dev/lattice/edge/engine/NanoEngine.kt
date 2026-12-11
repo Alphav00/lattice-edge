@@ -63,7 +63,6 @@ class NanoEngine(
             is DownloadStatus.DownloadProgress -> "Downloaded ${s.totalBytesDownloaded / 1_000_000} MB"
             is DownloadStatus.DownloadFailed -> "Download failed: ${s.e.message}"
             DownloadStatus.DownloadCompleted -> "Gemini Nano ready"
-            else -> s.toString()
         }
     }.catch { emit("Download failed: ${it.message}") }
 

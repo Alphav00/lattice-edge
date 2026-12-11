@@ -3,6 +3,7 @@ package dev.lattice.edge.data
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.screen.LocalOnlyRows
 import kotlinx.coroutines.flow.Flow
 
 /** Who wrote a scratch pad note ([NoteEntity.source]). Unknown values show as [TOOL]. */
@@ -53,6 +54,8 @@ class ScratchPad(
     private val privateMode: suspend () -> Boolean = { false },
     private val debugLog: DebugLog? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    /** The chat row a pin copies, so the note inherits its privacy; null when unknown. */
+    private val sourceMessage: suspend (Long) -> MessageEntity? = { null },
 ) {
     fun observeLive(): Flow<List<NoteEntity>> = dao.observeLive()
 
@@ -60,7 +63,10 @@ class ScratchPad(
 
     /**
      * Pin effect: stores [replyText] exactly as given (the reply as it was when Chi tapped), source
-     * [NoteSource.PIN], with [messageId]. Private when Private mode is on. Returns the note id, or
+     * [NoteSource.PIN], with [messageId]. Private when Private mode is on now, when the reply was
+     * written in Private mode (messages.private), or when the reply is marked on-device only
+     * ([LocalOnlyRows]): notes have no on-device-only column, and private notes never reach Open WebUI.
+     * Returns the note id, or
      * null when the reply is blank or a live pin of this reply with the same text already exists
      * (Pin removed and added again, or chosen again in the meaning sheet).
      */
@@ -78,12 +84,17 @@ class ScratchPad(
                 text = replyText,
                 createdAt = clock(),
                 source = NoteSource.PIN,
-                isPrivate = privateMode(),
+                isPrivate = privateMode() || inheritsPrivacy(messageId),
                 sourceMessageId = messageId,
             ),
         )
         debugLog?.add("scratch", detail = "pinned 1 reply")
         return id
+    }
+
+    private suspend fun inheritsPrivacy(messageId: Long): Boolean {
+        val m = sourceMessage(messageId) ?: return false
+        return m.isPrivate || LocalOnlyRows.isMarked(m.routeReason)
     }
 
     /** A note Chi typed in the scratch pad. Null when [text] is blank. */
