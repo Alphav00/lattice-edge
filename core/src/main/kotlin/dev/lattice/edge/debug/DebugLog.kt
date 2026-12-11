@@ -24,7 +24,10 @@ data class DebugEvent(
 
 /**
  * Ring buffer of the last [capacity] [DebugEvent]s, newest first. [persist] is called with the
- * current list after every change so the list survives the app being killed.
+ * current list after every change so the list survives the app being killed. It runs under the
+ * log's lock, so it must not block or call back into this log. Saves are started in change order,
+ * and that order is kept on disk because the app's persist hands each write to a single
+ * background thread, which runs them in the order given.
  */
 class DebugLog(
     private val capacity: Int = DEFAULT_CAPACITY,
@@ -38,15 +41,18 @@ class DebugLog(
 
     fun add(kind: String, engine: String? = null, durationMs: Long? = null, detail: String = "", atMillis: Long = clock()) {
         val event = DebugEvent(atMillis, clean(kind), engine?.let { clean(it) }, durationMs, clean(detail).take(MAX_DETAIL))
-        val next = synchronized(lock) {
-            (listOf(event) + _events.value).sortedByDescending { it.atMillis }.take(capacity).also { _events.value = it }
+        synchronized(lock) {
+            val next = (listOf(event) + _events.value).sortedByDescending { it.atMillis }.take(capacity)
+            _events.value = next
+            runCatching { persist(next) }
         }
-        runCatching { persist(next) }
     }
 
     fun clear() {
-        synchronized(lock) { _events.value = emptyList() }
-        runCatching { persist(emptyList()) }
+        synchronized(lock) {
+            _events.value = emptyList()
+            runCatching { persist(emptyList()) }
+        }
     }
 
     companion object {
