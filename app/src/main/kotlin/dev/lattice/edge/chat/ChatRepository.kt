@@ -64,8 +64,9 @@ data class StreamingReply(
     /**
      * This turn must stay on the phone (screen text or an image, or on-device rows in its history that
      * the answering engine saw): the same test as the mark on the stored row ([LocalOnlyRows.taints]).
-     * True from the start of the turn, until the answering engine is known. A remote voice never reads
-     * such a reply aloud.
+     * It starts as `screen != null || historyHadMarked`, the only cases in which the reply can be
+     * marked, and is worked out again once the answering engine is known (a reply Open WebUI answers
+     * saw no marked rows). A remote voice never reads such a reply aloud.
      */
     val onDeviceOnly: Boolean = false,
 )

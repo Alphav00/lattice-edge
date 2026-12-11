@@ -249,18 +249,18 @@ class SpeechController(
      * After an engine fallback the new reply is read from its start, so its opening may be heard
      * twice in substance (see [TurnSpeech]).
      *
-     * [onDeviceOnly] is asked each time the utterance is opened (again after an engine fallback, since
-     * the answering engine decides it) and says whether the reply being read must stay on the phone
-     * (see [speak]). It must fail closed: true while that is not known yet.
+     * Each [StreamedText] says whether the reply it belongs to must stay on the phone (see [speak]);
+     * [TurnSpeech] routes the utterance with the flag of the text that opens it, and with the stored
+     * reply's own flag at the end of the turn.
      */
-    fun followTurn(id: String, texts: Flow<String?>, onDeviceOnly: () -> Boolean): TurnSpeech {
+    fun followTurn(id: String, texts: Flow<StreamedText?>): TurnSpeech {
         val follow = prefs.autoSpeak && !turnRunning() && !inCall()
         val startEpoch = epoch
         return TurnSpeech(
             scope = scope, id = id, follow = follow, texts = texts,
             stopped = { epoch != startEpoch },
             inCall = ::inCall,
-            open = { uid -> openStream(uid, onDeviceOnly()) },
+            open = { uid, onDeviceOnly -> openStream(uid, onDeviceOnly) },
             readAtEnd = { finalId, reply -> autoSpeak(finalId, reply) },
             context = Dispatchers.Default,
         )
@@ -288,13 +288,8 @@ class SpeechController(
         finalId: (StoredReply) -> String = { chatId(it.content) },
         send: suspend () -> StoredReply,
     ): StoredReply {
-        // The streamed reply says whether it must stay on the phone; true until the first one is seen.
-        val onlyOnDevice = java.util.concurrent.atomic.AtomicBoolean(true)
-        val turn = followTurn(
-            id,
-            streaming.onEach { if (it != null) onlyOnDevice.set(it.onDeviceOnly) }.map { it?.text },
-            onDeviceOnly = onlyOnDevice::get,
-        )
+        // Each snapshot of the streamed reply carries its own on-device-only flag.
+        val turn = followTurn(id, streaming.map { r -> r?.let { StreamedText(it.text, it.onDeviceOnly) } })
         val reply = try {
             send()
         } catch (e: Throwable) {

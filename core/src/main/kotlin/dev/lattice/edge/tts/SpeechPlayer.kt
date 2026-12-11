@@ -204,6 +204,10 @@ class SpeechPlayer(
             } catch (e: Exception) {
                 e
             }
+            // The unplayed tail of the chunk, kept across hops: a voice that fails without saying how much
+            // it played (it never started, or an error of its own) leaves the tail as it was, so the next
+            // voice does not repeat what an earlier one already said.
+            var rest: String? = null
             while (true) {
                 if (provider == TtsProvider.SYSTEM || system == null) throw failure
                 val next = TtsRouting.fallback(provider, available).takeIf { synthesizers.containsKey(it) } ?: TtsProvider.SYSTEM
@@ -211,15 +215,17 @@ class SpeechPlayer(
                 provider = next
                 synth = nextSynth
                 active = nextSynth
-                val rest = when (val f = failure) {
+                val reported = when (val f = failure) {
                     is ChatterboxSpeechException -> f.remaining
                     is NeuralSpeechException -> f.remaining
                     else -> null
                 }
-                if (rest != null && rest.isBlank()) return
+                if (reported != null) rest = reported
+                val tail = rest
+                if (tail != null && tail.isBlank()) return
                 try {
                     nextSynth.prepare()
-                    step(nextSynth, rest)
+                    step(nextSynth, tail)
                     return
                 } catch (e: CancellationException) {
                     throw e

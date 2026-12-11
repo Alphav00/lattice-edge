@@ -646,6 +646,33 @@ class ChatterboxSpeechTest {
         assertEquals(PlaybackState.Idle, p.state.value)
     }
 
+    @Test fun the_unplayed_tail_survives_a_second_fallback_hop() = runTest {
+        // Chatterbox says the first piece, then fails; the neural voice cannot start. The system voice must
+        // get only what Chatterbox did not play, not the whole chunk again.
+        val sys = SystemSynth()
+        val sink = FakeSink()
+        var n = 0
+        val cb = ChatterboxSynthesizer(
+            synthesize = { _, _ -> if (n++ == 0) audio() else ChatterboxFailure.Offline },
+            sink = sink,
+            maxPiece = 10,
+            clock = { testScheduler.currentTime },
+        )
+        val neural = object : SpeechSynthesizer {
+            override suspend fun prepare() { error("neural voice not ready") }
+            override suspend fun speak(text: String, opts: SpeechOptions) { error("never reached") }
+            override fun stop() = Unit
+        }
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        scopes += scope
+        val p = SpeechPlayer(scope, mapOf(TtsProvider.SYSTEM to sys, TtsProvider.NEURAL to neural, TtsProvider.CHATTERBOX to cb))
+        p.speak(SpeechRequest("m", "Aaaa. Bbbb. Cccc.", preferred = TtsProvider.CHATTERBOX))
+        advanceUntilIdle()
+        assertEquals(1, sink.played.size)
+        assertEquals(listOf("Bbbb. Cccc."), sys.spoken)
+        assertEquals(PlaybackState.Idle, p.state.value)
+    }
+
     @Test fun server_known_down_falls_back_before_any_request() = runTest {
         val sys = SystemSynth()
         var calls = 0
