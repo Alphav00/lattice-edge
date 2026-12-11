@@ -96,6 +96,7 @@ import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.OwuiModel
+import dev.lattice.edge.model.ChatPreset
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
@@ -359,6 +360,12 @@ fun ChatScreen(
             }
         },
         reactions = reactionsUi,
+        decideOn = current?.id?.let { settings.chatPresets[it] == ChatPreset.DECISION } == true,
+        onDecide = { on ->
+            current?.id?.let { sid ->
+                scope.launch { graph.settings.setChatPreset(sid, if (on) ChatPreset.DECISION else null) }
+            }
+        },
         decision = decision,
         overlayActive = settings.avatarOverlay,
         companionName = settings.companionName,
@@ -404,7 +411,16 @@ data class ChatGenUi(
     val chat: GenerationOptions?,
     val defaults: GenerationOptions,
     val onSave: (GenerationOptions) -> Unit,
-)
+) {
+    /** True when thinking is off for this chat: its own choice if it has one, else the app default. */
+    fun thinkingOff(): Boolean = defaults.overriddenBy(chat).thinking == false
+
+    /** This chat's options after one tap on the thinking toggle; the other options are kept. */
+    fun thinkingToggled(): GenerationOptions = (chat ?: GenerationOptions()).copy(thinking = thinkingOff())
+}
+
+/** Label of the sampling button in the Chat settings sheet; marked when this chat has its own options. */
+internal fun samplingLabel(chatHasOptions: Boolean): String = if (chatHasOptions) "Sampling (set)" else "Sampling"
 
 /** Stateless chat screen; [ChatScreen] wires it to the app graph. */
 @Composable
@@ -439,6 +455,10 @@ fun ChatContent(
     onStopSpeech: (() -> Unit)? = null,
     /** Emoji reactions on assistant replies; null hides the react key. */
     reactions: ChatReactionsUi? = null,
+    /** Decision helper switched on for this chat: its instruction joins the system text of every turn. */
+    decideOn: Boolean = false,
+    /** Turns the decision helper on or off for this chat (the Decide pill sits in the Params row). */
+    onDecide: (Boolean) -> Unit = {},
     /** Latest Router telemetry decision (null before first route). */
     decision: RouteDecision? = null,
     /** Whether the floating Val/HexCore overlay is currently enabled. */
@@ -483,7 +503,6 @@ fun ChatContent(
     if (copied && !LocalInspectionMode.current) {
         LaunchedEffect(Unit) { delay(1500); copied = false }
     }
-    val fallback = sessions.effective()
     val listState = rememberLazyListState()
     val reduced = rememberReducedMotion()
 
@@ -518,7 +537,10 @@ fun ChatContent(
             onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
             onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
         )
-        // Control deck: route mode + privacy on one line, model and fallback under it.
+        // Control deck: two rows. Route mode and privacy stay visible because they change what every
+        // message does; the model picker stays visible for the same reason. Everything else (fallback
+        // order, sampling parameters, the thinking toggle) moves into one settings sheet, so the
+        // chat header is two rows instead of three stacked ones.
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             PillSegments(
                 options = RouteMode.entries, selected = routeMode,
@@ -528,24 +550,18 @@ fun ChatContent(
             Spacer(Modifier.width(10.dp))
             PrivatePill(privateMode, onPrivate)
         }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             ModelPicker(choice, models, onPick)
             Spacer(Modifier.weight(1f))
-            FallbackPill(fallback, sessions.current?.let { it.fallbackEnabled != null } == true) {
-                overlay = if (overlay == ChatOverlay.FALLBACK) ChatOverlay.NONE else ChatOverlay.FALLBACK
-            }
-        }
-        if (gen != null) {
-            // Generation row: quick thinking toggle (#51) and per-chat sampling (#52).
-            val thinkingOff = gen.defaults.overriddenBy(gen.chat).thinking == false
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                PillButton(if (thinkingOff) "Think off" else "Think", {
-                    gen.onSave((gen.chat ?: GenerationOptions()).copy(thinking = thinkingOff))
-                }, filled = thinkingOff)
+            if (gen != null) {
+                // Decision preset for this chat; thinking and sampling live in Chat settings.
+                PillButton(if (decideOn) "Decide on" else "Decide", { onDecide(!decideOn) }, filled = decideOn)
                 Spacer(Modifier.width(8.dp))
-                PillButton(if (gen.chat != null) "Params*" else "Params", { editingGen = true }, filled = gen.chat != null)
             }
+            ChatDeckButton(
+                label = "Chat settings",
+                onClick = { overlay = ChatOverlay.DECK },
+            )
         }
         if (gen != null && editingGen) {
             GenerationOptionsDialog(
@@ -559,11 +575,17 @@ fun ChatContent(
 
         if (overlay == ChatOverlay.SESSIONS) {
             SessionsPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
-        } else if (overlay == ChatOverlay.FALLBACK) {
-            ChatFallbackPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
+        } else if (overlay == ChatOverlay.DECK) {
+            ChatDeckPanel(
+                sessions, sessionActions, gen,
+                onEditSampling = { overlay = ChatOverlay.NONE; editingGen = true },
+                onClose = { overlay = ChatOverlay.NONE },
+                modifier = Modifier.weight(1f),
+            )
         } else if (messages.isEmpty() && streaming == null) {
             ChatEmptyState(
                 privateMode = privateMode,
+                decideOn = decideOn,
                 onSuggestion = { input = it },
                 modifier = Modifier.weight(1f),
             )
@@ -1021,10 +1043,10 @@ private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
 /** Empty chat: explains the three engines as the actual routing map, then offers starters. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChatEmptyState(privateMode: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
-        Text("Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
+        Text(if (decideOn) "What are you deciding?" else "Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
         Text(
             "Each reply is tagged with the engine that wrote it.",
             style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
@@ -1035,7 +1057,12 @@ private fun ChatEmptyState(privateMode: Boolean, onSuggestion: (String) -> Unit,
         RouteLine(EngineId.OWUI, "Long chats, cloud models", if (privateMode) "Off while Private is on" else "Your home server", enabled = !privateMode, last = true)
         Spacer(Modifier.padding(top = 22.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Set a 10 minute timer", "Remember my locker is 214", "Explain this error").forEach { s ->
+            val suggestions = if (decideOn) {
+                listOf("Help me choose between two options", "Should I do it now or wait?", "What am I missing about this choice?")
+            } else {
+                listOf("Set a 10 minute timer", "Remember my locker is 214", "Explain this error")
+            }
+            suggestions.forEach { s ->
                 Text(
                     s,
                     style = MaterialTheme.typography.labelLarge,

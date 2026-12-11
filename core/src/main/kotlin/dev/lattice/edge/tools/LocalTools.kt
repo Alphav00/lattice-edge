@@ -22,6 +22,7 @@ object LocalTools {
     const val OPEN_URL = "open_url"
     const val REMEMBER = "remember"
     const val RECALL = "recall"
+    const val DECIDE = "decide"
 
     val specs: List<ToolSpec> = listOf(
         ToolSpec(GET_TIME, "Get the current local date, time and time zone of the phone."),
@@ -51,6 +52,29 @@ object LocalTools {
             RECALL,
             "Search the on-device memory notes and return the best matches.",
             listOf(ToolParamSpec("query", ParamType.STRING, "Words to search for.")),
+        ),
+        // Wording follows the MediaPipe Decision Maker best practices for EmbeddingGemma: rich option
+        // descriptions, one affirmative proposition per yes or no check, key facts first.
+        ToolSpec(
+            DECIDE,
+            "Ask the on-device decision model to pick the best option or check one condition. " +
+                "It reads the situation and returns a pick with probabilities and a confidence; it does not write text. " +
+                "Give options or a question, not both.",
+            listOf(
+                ToolParamSpec("situation", ParamType.STRING, "The facts the decision depends on, most important first, in plain words."),
+                ToolParamSpec(
+                    "options", ParamType.STRING,
+                    "2 to 12 choices, one per line as key: description. Describe each in a self-contained phrase with concrete keywords, " +
+                        "for example 'quit: leave the job now, resign, hand in notice'. Never just 'option 1'.",
+                    required = false,
+                ),
+                ToolParamSpec(
+                    "question", ParamType.STRING,
+                    "A yes or no check about the situation as one affirmative statement, for example 'The customer wants a refund'. " +
+                        "No negatives and no 'unless'; ask separate questions for exceptions.",
+                    required = false,
+                ),
+            ),
         ),
     )
 

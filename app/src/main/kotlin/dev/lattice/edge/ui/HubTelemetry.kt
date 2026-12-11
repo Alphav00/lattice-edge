@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.debug.DebugEvent
+import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.RouteDecision
@@ -99,6 +100,8 @@ data class HubTelemetry(
     val firstAudioAt: Long? = null,
     /** True when the latest remote voice event was a fall-back to the on-device voice. */
     val voiceFellBack: Boolean = false,
+    /** The latest turn's stats (#144) from its `turn_stats` event, for the engine that answered. */
+    val stats: TurnStats? = null,
 )
 
 /**
@@ -128,6 +131,7 @@ internal fun hubTelemetry(decision: RouteDecision?, events: List<DebugEvent>, st
         firstTokenMs = turn.lastOrNull { it.kind == "first_token" }?.let { it.atMillis - start },
         replyMs = turn.lastOrNull { it.kind == "done" }?.let { it.atMillis - start },
         trimmed = turn.drop(lastFallback + 1).lastOrNull { it.kind == "trimmed" }?.detail?.substringBefore(' ')?.toIntOrNull(),
+        stats = turn.drop(lastFallback + 1).lastOrNull { it.kind == TurnStats.KIND }?.let { TurnStats.decode(it.detail) },
     )
 }
 
@@ -153,6 +157,8 @@ data class TelemetryReadout(
     val first: TelemetryMetric,
     val second: TelemetryMetric,
     val band: String,
+    /** An extra numbers line above the band, or null: the Route channel's prompt size and rate (#144). */
+    val detail: String? = null,
 )
 
 internal fun hubMillis(ms: Long?): String = when {
@@ -204,6 +210,7 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
                     ui.fellBack -> "FELL BACK"
                     else -> "DIRECT"
                 },
+                detail = if (t.streaming) null else t.stats?.hubLine()?.uppercase(Locale.ROOT),
             )
         }
         TelemetryChannel.VOICE -> {
@@ -316,6 +323,13 @@ fun TelemetryBody(ui: HubUi, timeOf: (Long) -> String = { "" }) {
             TelemetryChannel.entries.forEach { c ->
                 ChannelButton(c, selected = c == channel, onClick = { channel = c }, modifier = Modifier.weight(1f))
             }
+        }
+        r.detail?.let {
+            Text(
+                "STATS  $it",
+                style = CodeStyle.copy(fontSize = 11.sp, letterSpacing = 0.6.sp), color = cs.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
         }
         Text(
             "SIGNAL  ${r.band}",
