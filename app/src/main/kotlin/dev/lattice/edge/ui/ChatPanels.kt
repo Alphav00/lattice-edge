@@ -42,7 +42,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
-import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.FallbackControls
@@ -58,7 +57,7 @@ import dev.lattice.edge.ui.theme.bevel
 import java.text.DateFormat
 import java.util.Date
 
-enum class ChatOverlay { NONE, SESSIONS, FALLBACK, DECK }
+enum class ChatOverlay { NONE, SESSIONS, DECK }
 
 data class FallbackUi(val enabled: Boolean = true, val pin: EngineId? = null, val waitSeconds: Int = 20)
 
@@ -115,8 +114,8 @@ internal fun SessionBar(title: String, open: Boolean, onOpen: () -> Unit, onNew:
 }
 
 /**
- * The one button that opens the chat's settings sheet. It shows the fallback rule in force, so the
- * chat header says what the fallback does without spending a whole row on it.
+ * The one button that opens the chat's settings sheet ([ChatDeckPanel]). Its [label] is fixed text;
+ * the fallback rule, the thinking toggle and sampling are shown in the sheet, not on the button.
  */
 @Composable
 internal fun ChatDeckButton(label: String, onClick: () -> Unit) {
@@ -244,7 +243,7 @@ internal fun ChatDeckPanel(
     val cs = MaterialTheme.colorScheme
     val id = ui.current?.id
     val o = ui.override
-    val thinkingOff = gen?.let { it.defaults.overriddenBy(it.chat).thinking == false } == true
+    val thinkingOff = gen?.thinkingOff() == true
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Panel(accent = Halo.CYAN) {
             Text("Fallback for this chat", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
@@ -274,48 +273,16 @@ internal fun ChatDeckPanel(
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PillButton(if (thinkingOff) "Think off" else "Think", {
-                        gen.onSave((gen.chat ?: GenerationOptions()).copy(thinking = thinkingOff))
+                        gen.onSave(gen.thinkingToggled())
                     }, filled = thinkingOff)
                     Spacer(Modifier.width(8.dp))
-                    PillButton(if (gen.chat != null) "Sampling (set)" else "Sampling", onEditSampling, filled = gen.chat != null)
+                    PillButton(samplingLabel(gen.chat != null), onEditSampling, filled = gen.chat != null)
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Thinking and sampling apply to this chat only; the app defaults are in Settings.",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
-            }
-        }
-        PillButton("Done", onClose, filled = true)
-    }
-}
-
-/** Per-chat fallback override. Off = this chat follows Settings. */
-@Composable
-internal fun ChatFallbackPanel(ui: ChatSessionsUi, a: ChatSessionActions, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    val id = ui.current?.id
-    val o = ui.override
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Panel(accent = Halo.CYAN) {
-            Text("Engines for this chat", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(10.dp))
-            ToggleRow(
-                "Use the app default",
-                if (o == null) "Set in Settings. Change it there for every chat." else "This chat has its own rule.",
-                o == null,
-                { useDefault -> if (id != null) a.onFallback(id, if (useDefault) null else ui.defaults) },
-            )
-            if (o != null && id != null) {
-                Spacer(Modifier.height(14.dp))
-                FallbackControls(
-                    o.enabled, o.pin, o.waitSeconds,
-                    onEnabled = { a.onFallback(id, o.copy(enabled = it)) },
-                    onPin = { a.onFallback(id, o.copy(pin = it)) },
-                    onWait = { a.onFallback(id, o.copy(waitSeconds = it)) },
-                )
-            }
-            if (id == null) {
-                Text("Send a message first; the rule applies to a chat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         PillButton("Done", onClose, filled = true)

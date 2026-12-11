@@ -406,7 +406,16 @@ data class ChatGenUi(
     val chat: GenerationOptions?,
     val defaults: GenerationOptions,
     val onSave: (GenerationOptions) -> Unit,
-)
+) {
+    /** True when thinking is off for this chat: its own choice if it has one, else the app default. */
+    fun thinkingOff(): Boolean = defaults.overriddenBy(chat).thinking == false
+
+    /** This chat's options after one tap on the thinking toggle; the other options are kept. */
+    fun thinkingToggled(): GenerationOptions = (chat ?: GenerationOptions()).copy(thinking = thinkingOff())
+}
+
+/** Label of the sampling button in the Chat settings sheet; marked when this chat has its own options. */
+internal fun samplingLabel(chatHasOptions: Boolean): String = if (chatHasOptions) "Sampling (set)" else "Sampling"
 
 /** Stateless chat screen; [ChatScreen] wires it to the app graph. */
 @Composable
@@ -483,7 +492,6 @@ fun ChatContent(
     if (copied && !LocalInspectionMode.current) {
         LaunchedEffect(Unit) { delay(1500); copied = false }
     }
-    val fallback = sessions.effective()
     val listState = rememberLazyListState()
     val reduced = rememberReducedMotion()
 
@@ -518,10 +526,10 @@ fun ChatContent(
             onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
             onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
         )
-        // Control deck: one line. Route mode and privacy stay visible because they change what every
+        // Control deck: two rows. Route mode and privacy stay visible because they change what every
         // message does; the model picker stays visible for the same reason. Everything else (fallback
         // order, sampling parameters, the thinking toggle) moves into one settings sheet, so the
-        // chat header is a single row instead of three stacked ones.
+        // chat header is two rows instead of three stacked ones.
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             PillSegments(
                 options = RouteMode.entries, selected = routeMode,
@@ -551,8 +559,6 @@ fun ChatContent(
 
         if (overlay == ChatOverlay.SESSIONS) {
             SessionsPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
-        } else if (overlay == ChatOverlay.FALLBACK) {
-            ChatFallbackPanel(sessions, sessionActions, onClose = { overlay = ChatOverlay.NONE }, modifier = Modifier.weight(1f))
         } else if (overlay == ChatOverlay.DECK) {
             ChatDeckPanel(
                 sessions, sessionActions, gen,

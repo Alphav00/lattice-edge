@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -576,6 +577,8 @@ fun StatusContent(
     litertlmFile: String? = null,
     /** Chatterbox voice backend panel (#114); null hides it (snapshot tests). */
     voice: VoiceBackendUi? = null,
+    /** The tab shown first; the snapshot tests use it to open the pane they cover. */
+    initialTab: StatusTab = StatusTab.ENGINES,
 ) {
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
@@ -590,9 +593,10 @@ fun StatusContent(
         networkOverview(online),
         lastRouteOverview(decision) { at -> timeFormat.format(Date(at)) },
     )
-    // The Voice tab is not offered while [voice] is null.
-    val tab = remember { mutableStateOf(StatusTab.ENGINES.key) }
-    val selected = StatusTab.entries.firstOrNull { it.key == tab.value } ?: StatusTab.ENGINES
+    // The Voice tab is not offered while [voice] is null; if it was open, Engines shows instead.
+    val tab = rememberSaveable { mutableStateOf(initialTab.key) }
+    val offered = StatusTab.offered(hasVoice = voice != null)
+    val selected = StatusTab.resolve(tab.value, hasVoice = voice != null)
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -618,9 +622,7 @@ fun StatusContent(
 
             // The tab strip: one tab per detail pane, with the same summary a tile used to carry.
             HubTabRow(
-                tabs = StatusTab.entries
-                    .filter { it != StatusTab.VOICE || voice != null }
-                    .map { t -> HubTabSpec(t.key, t.label, t.badge(tiles, voice != null)) },
+                tabs = offered.map { t -> HubTabSpec(t.key, t.label, t.badge(tiles, voice != null)) },
                 selectedKey = selected.key,
                 onSelect = { tab.value = it },
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -646,7 +648,7 @@ fun StatusContent(
 }
 
 /** The tabs of the Status screen: one pane per kind of state, so nothing is one long scroll. */
-internal enum class StatusTab(val key: String, val label: String) {
+enum class StatusTab(val key: String, val label: String) {
     ENGINES("engines", "Engines"),
     VOICE("voice", "Voice"),
     NETWORK("network", "Network"),
@@ -655,7 +657,7 @@ internal enum class StatusTab(val key: String, val label: String) {
     DEBUG("debug", "Debug");
 
     /** The one-word state the tab shows under its label, taken from the overview tiles. */
-    fun badge(tiles: List<OverviewTile>, hasVoice: Boolean): String? {
+    internal fun badge(tiles: List<OverviewTile>, hasVoice: Boolean): String? {
         if (this == VOICE && !hasVoice) return null
         val section = when (this) {
             ENGINES -> StatusSection.ENGINES
@@ -665,6 +667,15 @@ internal enum class StatusTab(val key: String, val label: String) {
             else -> return null
         }
         return tiles.firstOrNull { it.section == section }?.state
+    }
+
+    companion object {
+        /** The tabs the strip offers, in order. Voice is left out while there is no voice backend. */
+        fun offered(hasVoice: Boolean): List<StatusTab> = entries.filter { it != VOICE || hasVoice }
+
+        /** The open tab for a saved [key]: an unknown key, or a tab that is not offered, opens Engines. */
+        fun resolve(key: String?, hasVoice: Boolean): StatusTab =
+            offered(hasVoice).firstOrNull { it.key == key } ?: ENGINES
     }
 }
 
@@ -740,9 +751,28 @@ private fun StatusRoutePane(
 
 @Composable
 private fun StatusCompanionPane(avatar: AvatarOverlayUi?) {
-    if (avatar == null) return
-    Column(Modifier.padding(horizontal = 16.dp)) { AvatarOverlayPanel(avatar) }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        if (avatar == null) {
+            // No companion state to show (it is not wired in here): say so, not an empty pane.
+            Panel {
+                Text(
+                    COMPANION_EMPTY_TITLE,
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    COMPANION_EMPTY_DETAIL,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        } else {
+            AvatarOverlayPanel(avatar)
+        }
+    }
 }
+
+internal const val COMPANION_EMPTY_TITLE = "Companion not available"
+internal const val COMPANION_EMPTY_DETAIL = "The companion's settings are not available right now."
 
 @Composable
 private fun StatusDebugPane(
@@ -780,7 +810,7 @@ private fun StatusDebugPane(
     }
 }
 
-/** Detail section of the Status screen that an overview tile scrolls to. */
+/** Detail section of the Status screen that an overview summary belongs to; a tab's badge reads it. */
 internal enum class StatusSection { ENGINES, VOICE, NETWORK, ROUTE }
 
 /**

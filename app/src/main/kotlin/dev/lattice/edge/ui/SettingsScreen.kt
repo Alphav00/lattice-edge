@@ -454,24 +454,45 @@ private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Un
  * The tabs of the settings screen. Each key names one pane of [SettingsContent]; the tab strip
  * replaces the long numbered scroll, so each pane is short enough to read at a glance.
  */
-internal enum class SettingsTab(val key: String, val label: String) {
+enum class SettingsTab(val key: String, val label: String) {
+    /** Shown as "Privacy": private mode, memory, screen text and tools. */
     CONSENT("consent", "Privacy"),
     MODELS("models", "Models"),
     VOICE("voice", "Voice"),
-    SYSTEM("system", "System"),
+    SYSTEM("system", "System");
+
+    companion object {
+        /** The tab saved under [key]; an unknown or missing key opens the first tab. */
+        fun fromKey(key: String?): SettingsTab = entries.firstOrNull { it.key == key } ?: CONSENT
+    }
 }
 
-/** Stateless settings screen: four tabs, so nothing is a long scroll of mixed settings. */
+/**
+ * Stateless settings screen: four tabs, so nothing is a long scroll of mixed settings.
+ * [initialTab] is the tab shown first; the snapshot tests use it to open the tab they cover.
+ */
 @Composable
-fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollState = rememberScrollState()) {
-    var tab by rememberSaveable { mutableStateOf(SettingsTab.CONSENT.key) }
-    val selected = SettingsTab.entries.firstOrNull { it.key == tab } ?: SettingsTab.CONSENT
+fun SettingsContent(
+    ui: SettingsUi,
+    actions: SettingsActions,
+    scroll: ScrollState = rememberScrollState(),
+    initialTab: SettingsTab = SettingsTab.CONSENT,
+) {
+    var tab by rememberSaveable { mutableStateOf(initialTab.key) }
+    val selected = SettingsTab.fromKey(tab)
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Settings", "Consent, models and limits")
         HubTabRow(
             tabs = SettingsTab.entries.map { HubTabSpec(it.key, it.label) },
             selectedKey = selected.key,
-            onSelect = { tab = it },
+            onSelect = { key ->
+                if (key != tab) {
+                    tab = key
+                    // One scroll state serves all four tabs: a newly opened tab starts at its top.
+                    scope.launch { scroll.scrollTo(0) }
+                }
+            },
             modifier = Modifier.padding(horizontal = 16.dp),
         )
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
@@ -544,7 +565,7 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
                 availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
             )
             Spacer(Modifier.height(10.dp))
-            Text("Each chat can override this from its fallback pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Each chat can override this from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         GroupLabel("Generation")
         GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults)
@@ -564,6 +585,7 @@ private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
 @Composable
 private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GroupLabel("Limits", Modifier.semantics { heading() })
         Panel {
             settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
                 Readout(label, value)
@@ -1271,14 +1293,14 @@ private fun SpeechRateRow(rate: Float, onRate: (Float) -> Unit) {
     }
 }
 
-/** App-wide sampling defaults (#52); each chat can override them from its Params pill. */
+/** App-wide sampling defaults (#52); each chat can override them from Chat settings. */
 @Composable
 private fun GenerationDefaultsCard(defaults: GenerationOptions, onSave: (GenerationOptions) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     Panel {
         Text("Default sampling: ${defaults.summary()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(6.dp))
-        Text("Each chat can override these from its Params pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Each chat can override these from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(10.dp))
         PillButton("Edit defaults", { editing = true })
     }
