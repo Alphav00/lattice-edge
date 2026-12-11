@@ -96,7 +96,7 @@ class GemmaEngine(
      */
     private val convLock = Mutex()
     private val lock = Mutex()
-    private var engine: Engine? = null
+    @Volatile private var engine: Engine? = null
     /** Backend the loaded engine runs on; null when it is on the internal CPU safety fallback. */
     private var engineBackend: GemmaBackend? = null
     private var requestedBackend: GemmaBackend? = null
@@ -120,6 +120,9 @@ class GemmaEngine(
      * False before the first load and after a reload; the wait for such a run is set by [dev.lattice.edge.router.FallbackWaits].
      */
     val onCpuFallback: Boolean get() = fallbackReason != null
+
+    /** True while a model is loaded (a hint read outside the locks; dreaming releases only what it loaded). */
+    val isLoaded: Boolean get() = engine != null
 
     private val _state = MutableStateFlow("Not loaded")
     val state: StateFlow<String> = _state.asStateFlow()

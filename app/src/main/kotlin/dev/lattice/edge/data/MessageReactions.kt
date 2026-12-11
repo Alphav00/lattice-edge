@@ -59,6 +59,13 @@ interface MessageReactionDao {
     )
     suspend fun onLastAssistant(session: Long): List<String>
 
+    /** Reactions on assistant replies after the dream cutoff: the only reactions a dream counts. */
+    @Query(
+        "SELECT r.* FROM message_reactions r INNER JOIN messages m ON m.id = r.messageId " +
+            "WHERE m.role = 'ASSISTANT' AND m.id > :cutoff ORDER BY r.id",
+    )
+    suspend fun onAssistantAfter(cutoff: Long): List<MessageReactionEntity>
+
     @Query("SELECT emoji, COUNT(*) AS uses FROM message_reactions GROUP BY emoji")
     suspend fun counts(): List<EmojiCount>
 
