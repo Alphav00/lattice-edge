@@ -73,4 +73,53 @@ class ApplyFallbackTest {
         assertEquals(WriteResult.Refused("Text changed, rerun"), w.apply(w.approve("world", SourceRange(6, 10, "wrld", ed)), "world"))
         assertEquals(0, p.writes)
     }
+
+    /**
+     * A host with no extracted text and Android's default getSurroundingText (offset -1). The IME's tracked selection
+     * ([tracked]) can be stale; the host's [cursor] is the truth. Reads go through [RangeWindow.readSurrounding].
+     */
+    class UnknownOffsetPort(var text: String, var cursor: Int, var tracked: Int, val editor: EditorIdentity?, val window: Int = 8192) : FieldPort {
+        var writes = 0
+        private var sel = 0 to 0
+        override fun beginBatchEdit() = true
+        override fun endBatchEdit() = true
+        override fun readRange(start: Int, end: Int): String? {
+            val from = maxOf(0, cursor - window)
+            val st = text.substring(from, minOf(text.length, cursor + window))
+            return RangeWindow.readSurrounding(start, end, -1, st, cursor - from, cursor - from, tracked, tracked, window)
+        }
+        override fun setSelection(start: Int, end: Int): Boolean { sel = start to end; writes++; return true }
+        override fun commitText(text: String): Boolean {
+            writes++
+            val s = sel.first.coerceIn(0, this.text.length); val e = sel.second.coerceIn(s, this.text.length)
+            this.text = this.text.substring(0, s) + text + this.text.substring(e); cursor = s + text.length; tracked = cursor; return true
+        }
+        override fun currentEditor() = editor
+    }
+
+    @Test fun unknown_offset_apply_and_undo_succeed_when_tracked_selection_is_current() {
+        val p = UnknownOffsetPort("One. Two thre.", 14, 14, ed); val w = FieldWriter(p)
+        val res = w.apply(w.approve("Two three.", SourceRange(5, 14, "Two thre.", ed)), "Two three.")
+        assertTrue(res is WriteResult.Applied)
+        assertEquals("One. Two three.", p.text)
+        assertEquals(WriteResult.Undone, w.undo((res as WriteResult.Applied).undo))
+        assertEquals("One. Two thre.", p.text)
+    }
+
+    @Test fun unknown_offset_stale_tracked_selection_refuses_and_writes_nothing() {
+        // The reviewer's case: true cursor 15, tracked cursor stale at 26, range built from the stale cursor.
+        val p = UnknownOffsetPort("One. Two three. Four five.", 15, 26, ed); val w = FieldWriter(p)
+        assertEquals(
+            WriteResult.Refused("Text changed, rerun"),
+            w.apply(w.approve("Two three!", SourceRange(16, 26, "Four five.", ed)), "Two three!"),
+        )
+        assertEquals(0, p.writes)
+        assertEquals("One. Two three. Four five.", p.text)
+    }
+
+    @Test fun unknown_offset_long_field_refuses_instead_of_guessing() {
+        val p = UnknownOffsetPort("ab".repeat(20) + " tail", 45, 45, ed, window = 16); val w = FieldWriter(p)
+        assertEquals(WriteResult.Refused("Text changed, rerun"), w.apply(w.approve("TAIL", SourceRange(41, 45, "tail", ed)), "TAIL"))
+        assertEquals(0, p.writes)
+    }
 }

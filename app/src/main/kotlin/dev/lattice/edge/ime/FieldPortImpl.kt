@@ -29,18 +29,17 @@ class FieldPortImpl(
     /**
      * Read-only fallback for hosts that return no extracted text. SurroundingText gives the selection relative
      * to its text and the text's absolute offset in the editor. When the host reports the offset as unknown (-1,
-     * as Android's default getSurroundingText always does), the selection last reported by onUpdateSelection
-     * anchors the window ([RangeWindow.anchor]); with neither, refuse. No write, no selection move.
+     * as Android's default getSurroundingText always does), only a window that provably starts at the field start,
+     * confirmed by the selection last reported by onUpdateSelection, is read ([RangeWindow.anchor]); anything else
+     * refuses. No write, no selection move.
      */
     private fun readViaSurroundingText(conn: InputConnection, start: Int, end: Int): String? {
         val st = conn.getSurroundingText(WINDOW, WINDOW, 0) ?: return null
-        val text = st.text.toString()
-        val a = minOf(st.selectionStart, st.selectionEnd)
-        val b = maxOf(st.selectionStart, st.selectionEnd)
-        if (a < 0 || b > text.length) return null
         val tracked = selection()
-        val selStart = RangeWindow.anchor(st.offset, a, b - a, tracked?.first ?: -1, tracked?.second ?: -1, WINDOW) ?: return null
-        return RangeWindow.slice(start, end, selStart, selStart + (b - a), text.substring(0, a), text.substring(a, b), text.substring(b))
+        return RangeWindow.readSurrounding(
+            start, end, st.offset, st.text.toString(), st.selectionStart, st.selectionEnd,
+            tracked?.first ?: -1, tracked?.second ?: -1, WINDOW,
+        )
     }
 
     override fun selected(): String? = ic()?.getSelectedText(0)?.toString()

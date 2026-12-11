@@ -38,21 +38,39 @@ object RangeWindow {
 
     /**
      * Absolute offset of the selection start inside a surrounding-text read, or null to refuse. [offset] is the
-     * host-reported absolute offset of the window's first char (-1 = unknown); [beforeLength] and [selectedLength]
-     * are the lengths the host returned before and inside the selection; [trackedStart]/[trackedEnd] are the
-     * absolute selection the IME last got from onUpdateSelection (-1 = none).
+     * host-reported absolute offset of the window's first char (any negative value = unknown); [beforeLength] and
+     * [selectedLength] are the lengths the host returned before and inside the selection; [trackedStart]/[trackedEnd]
+     * are the absolute selection the IME last got from onUpdateSelection (-1 = none); [window] is the before-length
+     * that was requested.
      *
      * A known, [plausible] offset wins, as before. An unknown offset is what Android's default
-     * InputConnection.getSurroundingText always reports (hosts without a real Editable), so the tracked selection
-     * anchors the window instead, but only when its length matches the selection the host returned and it leaves
-     * room for the text before it. The caller still compares the exact text, so a stale anchor refuses rather than
-     * writes.
+     * InputConnection.getSurroundingText always reports (hosts without a real Editable). The tracked selection alone
+     * must not place the window: the source range was built from that same selection, so the re-check would only
+     * confirm itself. So an unknown offset is accepted only when the host's own read shows the window starts at the
+     * field start (fewer chars came back than were asked for) and the tracked selection agrees with it exactly.
+     * Everything else refuses.
      */
     fun anchor(offset: Int, beforeLength: Int, selectedLength: Int, trackedStart: Int, trackedEnd: Int, window: Int): Int? {
         if (offset >= 0) return if (plausible(offset, beforeLength, window)) offset + beforeLength else null
         val a = minOf(trackedStart, trackedEnd)
         val b = maxOf(trackedStart, trackedEnd)
-        if (a < 0 || b - a != selectedLength || a < beforeLength) return null
-        return a
+        if (beforeLength >= window) return null // the window may have been cut: its start is unknown
+        if (a != beforeLength || b - a != selectedLength) return null // stale or disagreeing tracked selection
+        return beforeLength
+    }
+
+    /**
+     * Text at absolute [start, end) from one surrounding-text read ([text], selection [selA]..[selB] inside it, host
+     * [offset]), anchored by [anchor]. Null = refuse. The pure half of FieldPortImpl's fallback read.
+     */
+    fun readSurrounding(
+        start: Int, end: Int, offset: Int, text: String, selA: Int, selB: Int,
+        trackedStart: Int, trackedEnd: Int, window: Int,
+    ): String? {
+        val a = minOf(selA, selB)
+        val b = maxOf(selA, selB)
+        if (a < 0 || b > text.length) return null
+        val selStart = anchor(offset, a, b - a, trackedStart, trackedEnd, window) ?: return null
+        return slice(start, end, selStart, selStart + (b - a), text.substring(0, a), text.substring(a, b), text.substring(b))
     }
 }

@@ -125,7 +125,7 @@ class ImeController(
         scope.launch { refreshGemma() }
     }
 
-    fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData() }
+    fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData(); selStart = -1; selEnd = -1; state.hasSelection = false }
 
     fun onSelection(newStart: Int, newEnd: Int) {
         selStart = minOf(newStart, newEnd); selEnd = maxOf(newStart, newEnd) // a selection can be reported backwards

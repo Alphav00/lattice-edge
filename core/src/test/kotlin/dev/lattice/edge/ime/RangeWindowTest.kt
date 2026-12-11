@@ -49,21 +49,25 @@ class RangeWindowTest {
         assertNull(RangeWindow.anchor(500, 10, 0, 510, 510, 8192)) // implausible offset is refused even with a tracked selection
     }
 
-    @Test fun anchor_unknown_offset_uses_the_tracked_selection() {
-        assertEquals(6, RangeWindow.anchor(-1, 4, 3, 6, 9, 8192)) // window starts at 2
-        assertEquals(6, RangeWindow.anchor(-1, 4, 3, 9, 6, 8192)) // tracked reported backwards
-        assertEquals(4, RangeWindow.anchor(-1, 4, 0, 4, 4, 8192)) // cursor, window starts at field start
+    @Test fun anchor_unknown_offset_needs_a_field_start_window_that_the_tracked_selection_confirms() {
+        assertEquals(4, RangeWindow.anchor(-1, 4, 0, 4, 4, 8192)) // cursor at 4, host returned all 4 chars before it
+        assertEquals(4, RangeWindow.anchor(-1, 4, 3, 4, 7, 8192)) // selection 4..7
+        assertEquals(4, RangeWindow.anchor(-1, 4, 3, 7, 4, 8192)) // tracked reported backwards
     }
 
-    @Test fun anchor_unknown_offset_refuses_without_a_consistent_tracked_selection() {
+    @Test fun anchor_unknown_offset_refuses_otherwise() {
         assertNull(RangeWindow.anchor(-1, 4, 3, -1, -1, 8192)) // nothing tracked
-        assertNull(RangeWindow.anchor(-1, 4, 3, 6, 8, 8192)) // tracked length differs from the host's selection
-        assertNull(RangeWindow.anchor(-1, 4, 0, 2, 2, 8192)) // more text before than the tracked cursor allows
+        assertNull(RangeWindow.anchor(-1, 4, 3, 6, 9, 8192)) // short read but tracked says more text before: capped or stale
+        assertNull(RangeWindow.anchor(-1, 4, 0, 2, 2, 8192)) // tracked cursor earlier than the host's
+        assertNull(RangeWindow.anchor(-1, 4, 3, 4, 6, 8192)) // tracked length differs from the host's selection
+        assertNull(RangeWindow.anchor(-1, 8192, 0, 8192, 8192, 8192)) // full window: it may have been cut, start unknown
+        assertEquals(4, RangeWindow.anchor(-5, 4, 0, 4, 4, 8192)) // any negative offset counts as unknown
     }
 
-    @Test fun anchored_slice_reads_the_same_text_as_a_known_offset() {
-        // Field "0123456789ABCDEF", selection 6..9, host returns before="2345" with offset -1.
-        val start = RangeWindow.anchor(-1, 4, 3, 6, 9, 8192)!!
-        assertEquals("456789", RangeWindow.slice(4, 10, start, start + 3, "2345", "678", "9AB"))
+    @Test fun read_surrounding_with_unknown_offset_reads_real_positions() {
+        // Field "One. Two three.", cursor at the end (15), host returns the whole field before the cursor, offset -1.
+        val f = "One. Two three."
+        assertEquals("Two three.", RangeWindow.readSurrounding(5, 15, -1, f, 15, 15, 15, 15, 8192))
+        assertNull(RangeWindow.readSurrounding(5, 15, -1, f, 15, 15, 26, 26, 8192)) // stale tracked cursor refuses
     }
 }
