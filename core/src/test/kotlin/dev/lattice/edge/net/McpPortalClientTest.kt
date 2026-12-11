@@ -13,6 +13,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -233,17 +234,18 @@ class McpPortalClientTest {
     }
 
     @Test
-    fun `refuses payload whose fields no longer match its stored hash with zero HTTP requests`() = runTest {
+    fun `stale-hash payload with changed fields cannot be built so zero HTTP requests are sent`() = runTest {
         MockWebServer().use { server ->
             server.enqueue(okResponse())
             server.start()
             val endpoint = server.url("/mcp").toString()
-            val client = McpPortalClient(allowLoopbackHttp = true)
             val receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint)
-            val swapped = payload.copy(redactedText = "other")
-            assertEquals(receipt.sha256_12, swapped.sha256_12)
-            val result = client.dispatchScreenContext(endpointUrl = endpoint, payload = swapped, receipt = receipt)
-            assertTrue(result is McpDispatchResult.NotVerified)
+            assertEquals(receipt.sha256_12, payload.sha256_12)
+            // copy() keeps the old stored hash; the payload's own init check must refuse it,
+            // so no payload exists to dispatch under the receipt.
+            assertThrows(IllegalArgumentException::class.java) {
+                payload.copy(redactedText = "other")
+            }
             assertEquals(0, server.requestCount)
         }
     }

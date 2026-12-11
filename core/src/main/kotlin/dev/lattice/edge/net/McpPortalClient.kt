@@ -51,8 +51,9 @@ sealed interface McpDispatchResult {
  * Fail-closed invariants (`S7_FAIL_HANDLE`):
  * - Rejects any dispatch unless [AuditReceipt.approved] == true and [AuditReceipt.status] == [AuditReceiptStatus.CONFIRMED]
  * - Rejects any mismatch between [AuditReceipt.sha256_12] and [ScreenContextPayload.sha256_12], and
- *   recomputes the digest from the payload's own fields so a payload copied with changed fields
- *   but a stale stored digest is refused
+ *   recomputes the digest from the payload's own fields as a second check behind
+ *   [ScreenContextPayload]'s own init check, which already refuses to build a payload whose
+ *   fields no longer match its stored digest
  * - Rejects any endpoint that is not exactly [AuditReceipt.destination] (the URL the user approved)
  * - Rejects any endpoint carrying userinfo (`user@host` or `user:password@host`)
  * - Rejects any non-https endpoint; plain http is allowed only for loopback hosts and only when
