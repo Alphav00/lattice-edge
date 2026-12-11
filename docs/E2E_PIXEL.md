@@ -131,6 +131,7 @@ Build 460 (main 914f1dc) was the last full phone run. These cases cover the phon
 | T1 to T6 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values, neural voice loads with a locale | #184 (#127), #129, #120, #122, #137 #163, #248 |
 | O1 | Home server down reported as an HTTP status, not an Access rejection | #138 |
 | N1 | Gemma on NPU at temperature 0.3; NPU failure remembered | #184 (#146) |
+| D1 to D4 | Decision model download, import and Try it; the decide tool from Gemma; the Decide switch in Chat | #253 |
 
 #164 (fallback when an engine throws a `java.lang.Error`) and #65 (ZP-01 word boundaries) have no phone case: their unit tests cover them and a phone cannot trigger them on demand.
 

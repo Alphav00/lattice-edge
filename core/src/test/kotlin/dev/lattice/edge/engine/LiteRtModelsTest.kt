@@ -80,4 +80,13 @@ class LiteRtModelsTest {
         assertEquals(listOf("A.litertlm", "b.litertlm"), LiteRtModels.list(dir).map { it.name })
         assertTrue(LiteRtModels.list(File(dir, "missing")).isEmpty())
     }
+
+    @Test fun list_leaves_out_embeddinggemma_bundles_so_they_never_become_the_chat_model() {
+        val dir = modelsDir()
+        File(dir, "gemma.litertlm").writeText("g")
+        File(dir, "embeddinggemma-2-740m (1).litertlm").writeText("e")
+        File(dir, "embeddinggemma-2-text-270m.litertlm").writeText("e")
+        File(dir, "embeddinggemma-2-740m_Google_Tensor_G5.litertlm").writeText("e")
+        assertEquals(listOf("gemma.litertlm"), LiteRtModels.list(dir).map { it.name })
+    }
 }

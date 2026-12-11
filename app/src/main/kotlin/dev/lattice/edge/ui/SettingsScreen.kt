@@ -60,6 +60,8 @@ import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.decision.DecisionModels
+import dev.lattice.edge.decision.DecisionUi
 import dev.lattice.edge.download.ModelDownloadWorker
 import dev.lattice.edge.ime.CloudRule
 import dev.lattice.edge.ime.SCREEN_RULE_ACTION
@@ -153,6 +155,10 @@ data class SettingsUi(
     val ttsEngine: ActiveTtsEngine? = null,
     /** Apps whose screen text may go to Open WebUI (#123: per-app SCREEN rules set from Val's panel). */
     val screenCloudApps: List<ScreenCloudApp> = emptyList(),
+    /** The on-device decision model behind the decide tool: installed size and the last Try it result. */
+    val decision: DecisionUi = DecisionUi(),
+    /** Progress of the decision model download; null before one has run. */
+    val decisionDownload: DownloadUi? = null,
 )
 
 /** One app allowed to send its screen text to Open WebUI: [name] is its label, or the package when that is unknown. */
@@ -217,6 +223,14 @@ class SettingsActions(
     val onReactionContext: (ReactionContextMode) -> Unit = {},
     /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
     val onPrivate: (Boolean) -> Unit = {},
+    /** Downloads the decision model (about 485 MB) from its published address. */
+    val onDecisionDownload: () -> Unit = {},
+    val onDecisionCancel: () -> Unit = {},
+    /** Picks the decision model file from device storage. */
+    val onDecisionImport: () -> Unit = {},
+    /** Runs a sample decision through the same path agents use. */
+    val onDecisionTry: () -> Unit = {},
+    val onDecisionDelete: () -> Unit = {},
 )
 
 @Composable
@@ -230,6 +244,10 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
         .getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE)
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val importStatus by graph.importer.status.collectAsStateWithLifecycle()
+    val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
+    val decisionDownloads by WorkManager.getInstance(ctx)
+        .getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE_DECISION)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
@@ -307,8 +325,13 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
         actions = SettingsActions(
+            onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
+            onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
+            onDecisionImport = { picker.launch(arrayOf("*/*")) },
+            onDecisionTry = { graph.decisions.tryIt() },
+            onDecisionDelete = { graph.decisions.delete() },
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
                     graph.settings.setOwuiBaseUrl(url)
@@ -561,6 +584,7 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
             GgufCard(ui.gguf, ui.importStatus, actions)
         }
         NanoCard(ui.nanoStatus, actions.onNanoDownload)
+        DecisionCard(ui, actions)
         GroupLabel("Home server")
         ConnectionCard(ui, actions)
         GroupLabel("Fallback")
@@ -787,7 +811,7 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             ProgressPill(null, Halo.AMBER)
             Spacer(Modifier.height(6.dp))
         }
-        ui.importStatus?.takeIf { "GGUF" !in it }?.let {
+        ui.importStatus?.takeIf { "GGUF" !in it && "decision model" !in it }?.let {
             Text(it, style = MaterialTheme.typography.bodySmall,
                 color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
         }
@@ -841,6 +865,78 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             ui.settings.gemmaSpeculative == SpeculativeMode.ON,
             { on -> actions.onGemmaSpeculative(if (on) SpeculativeMode.ON else SpeculativeMode.OFF) },
         )
+    }
+}
+
+/** The on-device decision model (EmbeddingGemma 2 740M on MediaPipe Decision Maker): get it, try it, remove it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    val dl = ui.decisionDownload
+    val running = dl?.running == true
+    val installed = ui.decision.installedMb
+    val halo = when {
+        dl?.failed == true && installed == null -> Halo.CORAL
+        running || ui.decision.testing -> Halo.AMBER
+        installed != null -> Halo.EMERALD
+        else -> null
+    }
+    Panel(accent = halo) {
+        Text("Decision model", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+        Text(
+            "EmbeddingGemma 2 740M on MediaPipe Decision Maker. Agents reach it with the decide tool.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        if (installed == null && !running) {
+            Text(
+                "Not on this phone yet. Download it (about 485 MB, Apache-2.0) or import ${DecisionModels.FILE_NAME} from device storage.",
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+        } else if (installed != null) {
+            Readout("Model file", "${DecisionModels.FILE_NAME}, $installed MB", valueColor = Halo.EMERALD.ink())
+            Spacer(Modifier.height(10.dp))
+        }
+        if (dl != null && (running || dl.failed)) {
+            if (running) ProgressPill(dl.fraction, Halo.CYAN)
+            Text(dl.text, style = MaterialTheme.typography.bodySmall,
+                color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+        }
+        ui.importStatus?.takeIf { "decision model" in it }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall,
+                color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+        }
+        if (ui.decision.testing) {
+            ProgressPill(null, Halo.AMBER)
+            Spacer(Modifier.height(6.dp))
+        }
+        ui.decision.note?.let {
+            Text("Try it: $it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (running) PillButton("Cancel download", actions.onDecisionCancel)
+            else if (installed == null) PillButton("Download", actions.onDecisionDownload, filled = true)
+            if (installed == null) PillButton("Import file", actions.onDecisionImport)
+            if (installed != null) {
+                PillButton("Try it", actions.onDecisionTry, filled = true, enabled = !ui.decision.testing)
+                var confirmDelete by remember { mutableStateOf(false) }
+                PillButton("Delete model", { confirmDelete = true })
+                if (confirmDelete) {
+                    AlertDialog(
+                        shape = RectangleShape,
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text("Delete the decision model?") },
+                        text = { Text("This frees about $installed MB. The decide tool then says the model is not installed until you download or import it again.") },
+                        confirmButton = {
+                            TextButton(onClick = { confirmDelete = false; actions.onDecisionDelete() }) { Text("Delete", color = cs.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+                    )
+                }
+            }
+        }
     }
 }
 
