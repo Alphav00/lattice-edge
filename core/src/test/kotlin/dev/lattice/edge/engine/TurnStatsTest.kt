@@ -93,6 +93,35 @@ class TurnStatsTest {
         assertEquals("~900 tok in · 0.0 s", TurnStats(engine = "NANO", promptTokensEst = 900).replyLine())
     }
 
+    @Test fun tokens_never_rounds_up_to_ten_point_zero_k() {
+        assertEquals("999", TurnStats.tokens(999))
+        assertEquals("1.0k", TurnStats.tokens(1_000))
+        assertEquals("9.9k", TurnStats.tokens(9_949))
+        assertEquals("10k", TurnStats.tokens(9_950))
+        assertEquals("10k", TurnStats.tokens(9_960))
+        assertEquals("10k", TurnStats.tokens(9_999))
+        assertEquals("10k", TurnStats.tokens(10_000))
+        assertEquals("12k", TurnStats.tokens(12_999))
+    }
+
+    @Test fun seconds_never_rounds_up_to_ten_point_zero() {
+        assertEquals("0.4 s", TurnStats.seconds(400))
+        assertEquals("9.9 s", TurnStats.seconds(9_949))
+        assertEquals("10 s", TurnStats.seconds(9_950))
+        assertEquals("10 s", TurnStats.seconds(9_999))
+        assertEquals("10 s", TurnStats.seconds(10_000))
+        assertEquals("18 s", TurnStats.seconds(18_999))
+    }
+
+    @Test fun rate_never_rounds_up_to_ten_point_zero() {
+        // engineTokens over 100 s of decode: 994 -> 9.94 tok/s, 997 -> 9.97 tok/s.
+        fun line(tokens: Int) = TurnStats(engine = "OWUI", ttftMs = 0, totalMs = 100_000, engineTokens = tokens).replyLine()
+        assertEquals("~0 tok in · TTFT 0.0 s · 9.9 tok/s · 100 s", line(994))
+        assertEquals("~0 tok in · TTFT 0.0 s · 10 tok/s · 100 s", line(997))
+        assertEquals("~0 tok in · TTFT 0.0 s · 10 tok/s · 100 s", line(1_000))
+        assertEquals("~0 tok in · TTFT 0.0 s · 12 tok/s · 100 s", line(1_299))
+    }
+
     @Test fun backend_word_cannot_break_the_line() {
         val odd = full.copy(backend = "GPU fast=1")
         assertEquals("GPU_fast_1", TurnStats.decode(odd.encode())!!.backend)

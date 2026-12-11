@@ -134,14 +134,16 @@ data class TurnStats(
         /** "900", "1.2k", "12k". */
         fun tokens(n: Int): String = when {
             n < 1_000 -> n.toString()
-            n < 10_000 -> String.format(Locale.ROOT, "%.1fk", n / 1000.0)
-            else -> "${n / 1000}k"
+            n < 9_950 -> String.format(Locale.ROOT, "%.1fk", n / 1000.0)
+            else -> "${maxOf(10, n / 1000)}k"
         }
 
         /** "0.4 s", "3.4 s", "18 s". */
-        fun seconds(ms: Long): String = if (ms < 10_000) String.format(Locale.ROOT, "%.1f s", ms / 1000.0) else "${ms / 1000} s"
+        fun seconds(ms: Long): String =
+            if (ms < 9_950) String.format(Locale.ROOT, "%.1f s", ms / 1000.0) else "${maxOf(10L, ms / 1000)} s"
 
-        private fun rate(r: Double): String = if (r < 10) String.format(Locale.ROOT, "%.1f", r) else r.toInt().toString()
+        private fun rate(r: Double): String =
+            if (r < 9.95) String.format(Locale.ROOT, "%.1f", r) else maxOf(10, r.toInt()).toString()
 
         /** Reads [encode]'s line; null when it has no engine. Unknown keys are skipped. */
         fun decode(line: String): TurnStats? {
