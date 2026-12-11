@@ -8,6 +8,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class DebugLogTest {
     @Test
@@ -42,6 +45,31 @@ class DebugLogTest {
         log.clear()
         assertTrue(saved!!.isEmpty())
         assertTrue(log.events.value.isEmpty())
+    }
+
+    @Test
+    fun last_saved_list_matches_memory_when_two_adds_overlap() {
+        val saves = mutableListOf<List<DebugEvent>>()
+        val firstSaveStarted = CountDownLatch(1)
+        val releaseFirstSave = CountDownLatch(1)
+        val log = DebugLog(persist = { list ->
+            if (list.firstOrNull()?.kind == "first" && firstSaveStarted.count > 0) {
+                firstSaveStarted.countDown()
+                releaseFirstSave.await(5, TimeUnit.SECONDS)
+            }
+            synchronized(saves) { saves += list }
+        })
+        val a = thread { log.add("first", atMillis = 1) }
+        assertTrue(firstSaveStarted.await(5, TimeUnit.SECONDS))
+        val b = thread { log.add("second", atMillis = 2) }
+        // b either finishes its add or waits on the log's lock; it must not get past A's held save.
+        while (b.isAlive && b.state != Thread.State.BLOCKED) Thread.yield()
+        releaseFirstSave.countDown()
+        a.join(5_000)
+        b.join(5_000)
+
+        assertEquals(listOf("second", "first"), log.events.value.map { it.kind })
+        assertEquals(log.events.value, synchronized(saves) { saves.last() })
     }
 
     @Test
