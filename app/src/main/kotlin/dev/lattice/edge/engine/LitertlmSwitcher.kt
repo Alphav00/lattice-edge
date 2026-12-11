@@ -23,27 +23,20 @@ class LitertlmSwitcher(
 ) {
     private val busy = AtomicBoolean(false)
     private val _switching = MutableStateFlow(false)
-    /** True while a switch runs; the card's Load and Delete wait for it. */
+    /** True while a switch, Load or Delete runs; other taps on the card are ignored meanwhile. */
     val switching: StateFlow<Boolean> = _switching.asStateFlow()
     private val _note = MutableStateFlow<String?>(null)
     /** Why the last pick was not used, or null. */
     val note: StateFlow<String?> = _note.asStateFlow()
 
     /** Starts a switch to [name] in models/. False when a switch or [exclusive] task runs (the tap is ignored). */
-    fun pick(name: String): Boolean = exclusive {
-        _note.value = try {
-            switchTo(name)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // A settings-store or file error becomes a note, never an app crash (PR 264 n2).
-            "Couldn't switch to $name: ${e.message ?: e.javaClass.simpleName}"
-        }
-    }
+    fun pick(name: String): Boolean = exclusive { _note.value = switchTo(name) }
 
     /**
      * Runs [block] in the app's scope unless a switch or another exclusive task (Load, Delete) is
-     * running; returns false then. One flag for all of them, set before anything starts (PR 264 n1).
+     * running; returns false then and the tap is ignored. One flag for all of them, set before
+     * anything starts (PR 264 n1). A settings-store or file error in [block] becomes the card's
+     * note, never an app crash (PR 264 n2, audit A2).
      */
     fun exclusive(block: suspend () -> Unit): Boolean {
         if (!busy.compareAndSet(false, true)) return false
@@ -52,6 +45,10 @@ class LitertlmSwitcher(
         scope.launch {
             try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _note.value = "Couldn't finish: ${e.message ?: e.javaClass.simpleName}"
             } finally {
                 _switching.value = false
                 busy.set(false)
@@ -68,9 +65,10 @@ class LitertlmSwitcher(
         // The cheap header check first, so a broken file never costs the working model (PR 264 M2).
         GemmaEngine.validateModelFile(file)?.let { return "Couldn't load $name: ${it.trimEnd('.')}." }
         val s = settings.snapshot()
-        if (!ModelSwitch.loadsNow(s.choice)) {
-            // Chat uses another engine now: only save the path; Gemma loads the new file when it is next used.
-            gemma.release()
+        if (!ModelSwitch.loadsNow(s.choice) && !gemma.isLoaded) {
+            // Chat uses another engine and Gemma holds nothing: only save the path; Gemma loads the
+            // new file when it is next used. A loaded Gemma (fallback, offline remote) goes through
+            // the full switch below, so it is never dropped for an untried file (audit A1).
             settings.setLitertlmModelPath(file.absolutePath)
             return null
         }

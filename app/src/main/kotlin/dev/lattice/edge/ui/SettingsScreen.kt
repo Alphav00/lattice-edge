@@ -370,7 +370,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                     graph.gemma.release()
                 }
             },
-            // Load, Delete and a model pick share one exclusive slot (PR 264 m2/n1): none runs during another.
+            // Load, Delete and a model pick share one exclusive slot (PR 264 m2/n1): a tap during another is ignored.
             onLoadModel = { graph.litertlmSwitcher.exclusive { graph.gemma.warmUp() } },
             onDeleteModel = {
                 graph.litertlmSwitcher.exclusive {
@@ -813,7 +813,7 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
                 }
             }
             if (ui.litertlmSwitching) {
-                Text("Switching model…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                Text("Working on the model…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
             ui.litertlmSwitchNote?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 6.dp))
