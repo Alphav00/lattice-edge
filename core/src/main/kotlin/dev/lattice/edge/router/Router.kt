@@ -99,6 +99,11 @@ data class RouteRequest(
     val conversationId: String? = null,
     /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
     val maxTokens: Int? = null,
+    /**
+     * The chat asks for tools on every turn, keyword or not (the Decide switch reaches the `decide` tool).
+     * Counts only while [toolsEnabled] is on, so screen and keyboard turns still get none.
+     */
+    val toolsWanted: Boolean = false,
 )
 
 data class RouteDecision(
@@ -162,7 +167,7 @@ class Router(
 
     suspend fun decide(req: RouteRequest): RouteDecision {
         val lastUser = req.history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
-        val needsTools = req.toolsEnabled && ToolIntent.matches(lastUser)
+        val needsTools = req.toolsEnabled && (req.toolsWanted || ToolIntent.matches(lastUser))
         val tokens = estimateTokens(req.history)
         // The memory block counts only toward the Nano-or-Gemma choice, never toward localTokenLimit:
         // memory alone must not send a chat to Open WebUI. That choice is whether Nano can take the
