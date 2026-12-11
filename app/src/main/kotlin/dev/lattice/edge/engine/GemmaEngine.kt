@@ -127,8 +127,13 @@ class GemmaEngine(
     private val _state = MutableStateFlow("Not loaded")
     val state: StateFlow<String> = _state.asStateFlow()
 
-    /** The window the Router fits history to (#143). */
-    override val contextTokens: Int get() = MAX_NUM_TOKENS
+    /** Window the last init used: [GemmaWindow.FULL], or [GemmaWindow.REDUCED] after a retry (PR 249 M1). */
+    @Volatile private var lastInitWindow = MAX_NUM_TOKENS
+    /** Window of the loaded engine; [MAX_NUM_TOKENS] before the first load. */
+    @Volatile private var loadedWindow = MAX_NUM_TOKENS
+
+    /** The window the Router fits history to (#143): the one that actually loaded. */
+    override val contextTokens: Int get() = loadedWindow
 
     override val replyTokens: Int? get() = optionsProvider().clamped().maxTokens
 
@@ -254,6 +259,7 @@ class GemmaEngine(
         requestedSpeculative = wantedSpec
         loadedSpeculative = lastInitSpeculative
         loadedPath = path
+        loadedWindow = lastInitWindow
         fallbackReason = result.cpuReason
         _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note, loadedSpeculative)
         return result.engine
@@ -280,13 +286,26 @@ class GemmaEngine(
      * flag on is retried once with it off; [lastInitSpeculative] records what the loaded engine got.
      */
     private fun initEngine(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode): Engine {
+        // Retry once at the smaller window on this backend before the caller moves on (PR 249 M1).
+        val loaded = GemmaWindow.load { window ->
+            if (window != GemmaWindow.FULL) {
+                Log.w(TAG, "init at ${GemmaWindow.FULL} tokens failed on ${on ?: "CPU"}; retrying at $window")
+                _state.value = "Retrying ${file.name} on ${on ?: "CPU"} at $window tokens"
+            }
+            initEngineAt(file, backend, on, mode, window)
+        }
+        lastInitWindow = loaded.window
+        return loaded.value
+    }
+
+    private fun initEngineAt(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode, window: Int): Engine {
         val decision = SpeculativePolicy.effective(mode, on)
         val skipped = decision.enabled && speculativeFailures.blocked(mode, file.absolutePath, on)
         val flagOn = decision.enabled && !skipped && GemmaSpeculativeFlag.apply(true)
         if (!flagOn) GemmaSpeculativeFlag.apply(false)
         Log.d(TAG, "speculative decoding ${if (flagOn) "on" else "off"} (${if (skipped) "unavailable for this model and backend" else if (decision.enabled && !flagOn) "flag unavailable" else decision.reason})")
         try {
-            val engine = buildEngine(file, backend)
+            val engine = buildEngine(file, backend, window)
             lastInitSpeculative = flagOn
             return engine
         } catch (t: Throwable) {
@@ -294,19 +313,19 @@ class GemmaEngine(
             Log.w(TAG, "speculative decoding unavailable (${t.message}); retrying without it and not trying again for this model and backend")
             speculativeFailures.remember(file.absolutePath, on)
             GemmaSpeculativeFlag.apply(false)
-            val engine = buildEngine(file, backend)
+            val engine = buildEngine(file, backend, window)
             lastInitSpeculative = false
             return engine
         }
     }
 
-    private fun buildEngine(file: File, backend: Backend): Engine {
+    private fun buildEngine(file: File, backend: Backend, window: Int): Engine {
         val candidate = Engine(
             EngineConfig(
                 modelPath = file.absolutePath,
                 backend = backend,
                 // Caps input + output tokens so the KV cache cannot grow past what the phone can hold (#33).
-                maxNumTokens = MAX_NUM_TOKENS,
+                maxNumTokens = window,
                 cacheDir = runtime.cacheDir,
             ),
         )
@@ -593,7 +612,7 @@ class GemmaEngine(
         const val IDLE_TIMEOUT_MS = 75_000L
         const val TOTAL_TIMEOUT_MS = 300_000L
         /** EngineConfig.maxNumTokens: input + output tokens per conversation (LiteRT-LM 0.20.1). */
-        const val MAX_NUM_TOKENS = 8192
+        const val MAX_NUM_TOKENS = GemmaWindow.FULL
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
 
         fun stallMessage(e: StreamStalledException): String = when (e.kind) {
