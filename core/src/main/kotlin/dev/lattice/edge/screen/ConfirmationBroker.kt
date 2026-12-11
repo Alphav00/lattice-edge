@@ -101,6 +101,7 @@ class ConfirmationBroker(
         // A cancel must propagate to the caller, not become a denial: runCatching would
         // swallow CancellationException and record a user cancel as DENIED_UNCONFIRMED.
         // Any other prompt failure still fails closed.
+        // Errors (not Exceptions) now propagate on purpose, not as a denial: no receipt, fails closed.
         val approved = try {
             prompt.requestApproval(payload.sha256_12, connector, destination)
         } catch (e: CancellationException) {

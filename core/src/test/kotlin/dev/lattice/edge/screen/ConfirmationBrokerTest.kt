@@ -1,9 +1,13 @@
 package dev.lattice.edge.screen
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -108,5 +112,32 @@ class ConfirmationBrokerTest {
 
         assertFalse(receipt.approved)
         assertEquals(AuditReceiptStatus.DENIED_UNCONFIRMED, receipt.status)
+    }
+
+    @Test
+    fun `cancelling the caller while the prompt is suspended produces no receipt`() = runTest {
+        val broker = ConfirmationBroker(clockMs = { 999L }, idGenerator = { "rec-6" })
+        var promptStarted = false
+        var receipt: AuditReceipt? = null
+        val job = launch {
+            receipt = broker.authorize(
+                payload = samplePayload,
+                connector = McpConnectorTarget.CLOUDFLARE_PORTAL,
+                destination = "https://lattice.pathofphi.com/mcp",
+                privateMode = false,
+                neverAiPackages = emptySet(),
+            ) { _, _, _ ->
+                promptStarted = true
+                awaitCancellation()
+            }
+        }
+        runCurrent()
+        assertTrue(promptStarted)
+
+        job.cancel()
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertNull("a cancelled authorize must not yield a receipt", receipt)
     }
 }
