@@ -44,7 +44,7 @@ class ModelImporter(
         scope.launch(Dispatchers.IO) {
             val displayName = resolveDisplayName(uri)
             NeuralTtsModels.bundleFor(displayName)?.let { importNeuralVoice(uri, it); return@launch }
-            if (DecisionModels.isModelName(displayName)) { importDecisionModel(uri); return@launch }
+            if (DecisionModels.isDecisionBundle(displayName)) { importDecisionModel(uri); return@launch }
             // Some providers give no display name or one without .litertlm; the header check below
             // still rejects a file that is not a .litertlm model.
             val name = LiteRtModels.sanitizeName(displayName) ?: FALLBACK_LITERTLM_NAME
@@ -54,6 +54,10 @@ class ModelImporter(
             try {
                 _status.value = "Importing…"
                 copyUriToFile(uri, part)
+                // A renamed copy of the decision model has no telltale name; its size gives it away.
+                if (DecisionModels.isDecisionBundle(null, part.length())) {
+                    error("that file is the EmbeddingGemma bundle for the Decision card, not a chat model. Import it there")
+                }
                 GemmaEngine.validateModelFile(part)?.let { error(it) }
                 gemma.release()
                 if (target.exists()) target.delete()
@@ -133,7 +137,7 @@ class ModelImporter(
             _status.value = "Imported the decision model, ${target.length() / 1_000_000} MB. Agents reach it with the decide tool."
         } catch (e: Exception) {
             part.delete()
-            _status.value = "Import failed: ${e.message}"
+            _status.value = "Import failed for the decision model: ${e.message}"
         }
         onDecisionModelImported()
     }

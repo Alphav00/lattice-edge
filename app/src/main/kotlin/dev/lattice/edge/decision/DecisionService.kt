@@ -3,7 +3,6 @@ package dev.lattice.edge.decision
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,13 +39,13 @@ class DecisionService(
 
     /** Runs one decide call; the text is the answer JSON or one sentence saying why nothing ran. */
     suspend fun run(args: Map<String, String?>): String {
-        val out = host.run(args)
-        idleJob?.cancel()
-        idleJob = scope.launch {
-            delay(DecisionHost.DEFAULT_IDLE_MILLIS)
-            host.releaseIfIdle()
+        try {
+            return host.run(args)
+        } finally {
+            // Also after a cancelled or failed call, which can leave the engine loaded.
+            idleJob?.cancel()
+            idleJob = scope.launch { host.releaseWhenIdle() }
         }
-        return out
     }
 
     /** Runs a fixed sample decision through [run] and shows the answer in Settings. */

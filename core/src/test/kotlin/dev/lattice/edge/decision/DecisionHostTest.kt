@@ -1,15 +1,23 @@
 package dev.lattice.edge.decision
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class DecisionHostTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -91,5 +99,67 @@ class DecisionHostTest {
         host.run(args)
         assertEquals(2, engines.size)
         assertTrue(engines[0].closed)
+    }
+
+    /** An engine that is slow and counts how many calls overlap, or that is cancelled mid-decision. */
+    private class ProbeEngine(private val cancelled: Boolean = false) : DecisionEngine {
+        val active = AtomicInteger()
+        val maxActive = AtomicInteger()
+        @Volatile var closed = false
+        override fun decide(request: DecisionRequest): DecisionAnswer {
+            val now = active.incrementAndGet()
+            maxActive.accumulateAndGet(now) { a, b -> maxOf(a, b) }
+            try {
+                if (cancelled) throw CancellationException("caller stopped")
+                Thread.sleep(30)
+            } finally {
+                active.decrementAndGet()
+            }
+            return DecisionAnswer.Verdict(true, 0.8f, 0.7f)
+        }
+        override fun close() { closed = true }
+    }
+
+    @Test fun decisions_run_one_at_a_time() = runBlocking {
+        val file = tmp.newFile("m.litertlm")
+        val engines = mutableListOf<ProbeEngine>()
+        val host = DecisionHost({ file }, { ProbeEngine().also { engines.add(it) } })
+        val yesNo = mapOf("situation" to "s", "question" to "The user is hungry.")
+        (1..6).map { async(Dispatchers.Default) { host.run(yesNo) } }.awaitAll()
+        assertEquals(1, engines.size)
+        assertEquals(1, engines[0].maxActive.get())
+    }
+
+    @Test fun a_cancelled_call_is_rethrown_and_the_engine_is_still_released_when_idle() = runBlocking {
+        val file = tmp.newFile("m.litertlm")
+        val engines = mutableListOf<ProbeEngine>()
+        val ticks = AtomicLong(0)
+        val host = DecisionHost({ file }, { ProbeEngine(cancelled = true).also { engines.add(it) } }, idleMillis = 100L, clock = { ticks.getAndAdd(30) })
+        try {
+            host.run(mapOf("situation" to "s", "question" to "The user is hungry."))
+            fail("the cancellation must reach the caller")
+        } catch (e: CancellationException) {
+            // expected: a stopped call is not a model failure
+        }
+        assertEquals(1, engines.size)
+        assertFalse("a cancelled call is not a failure, so the engine stays", engines[0].closed)
+        withTimeout(3_000) { host.releaseWhenIdle() }
+        assertTrue("the idle wait must still free the engine", engines[0].closed)
+    }
+
+    @Test fun a_clock_that_goes_backwards_cannot_keep_the_engine_loaded() = runBlocking {
+        val file = tmp.newFile("m.litertlm")
+        val engines = mutableListOf<FakeEngine>()
+        val ticks = AtomicLong(1_000)
+        val host = DecisionHost({ file }, { FakeEngine().also { engines.add(it) } }, idleMillis = 100L, clock = { ticks.getAndAdd(40) })
+        host.run(args)
+        ticks.set(0)
+        withTimeout(2_000) { host.releaseWhenIdle() }
+        assertTrue(engines[0].closed)
+    }
+
+    @Test fun waiting_for_idle_returns_at_once_when_nothing_is_loaded() = runBlocking {
+        val host = DecisionHost({ null }, { FakeEngine() })
+        withTimeout(1_000) { host.releaseWhenIdle() }
     }
 }

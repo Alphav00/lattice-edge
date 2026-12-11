@@ -57,8 +57,8 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         // The file name comes from the URL (#113), so several .litertlm models can sit side by side.
         val name = LiteRtModels.nameFromUrl(url)
             ?: return Result.failure(workDataOf(KEY_ERROR to "URL must end with a .litertlm file name"))
-        val decision = DecisionModels.isModelName(name)
-        val target = if (decision) File(DecisionModels.dir(graph.modelsDir), name) else File(graph.modelsDir, name)
+        val decision = DecisionModels.isDecisionBundle(name)
+        val target = if (decision) File(DecisionModels.dir(graph.modelsDir), DecisionModels.FILE_NAME) else File(graph.modelsDir, name)
         target.parentFile?.mkdirs()
         val part = File(target.parentFile, target.name + ".part")
         val have = if (part.isFile) part.length() else 0L
@@ -102,6 +102,10 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             if (total > 0 && done != total) return Result.retry()
         }
         if (decision) return finishDecisionModel(graph, part, target)
+        if (DecisionModels.isDecisionBundle(null, part.length())) {
+            part.delete()
+            return Result.failure(workDataOf(KEY_ERROR to "That file is the EmbeddingGemma bundle for the Decision card, not a chat model"))
+        }
         GemmaEngine.validateModelFile(part)?.let { err ->
             part.delete()
             return Result.failure(workDataOf(KEY_ERROR to err))
@@ -148,7 +152,7 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         fun enqueueDecision(ctx: Context) = enqueue(ctx, DecisionModels.URL)
 
         fun enqueue(ctx: Context, url: String) {
-            val unique = if (DecisionModels.isModelName(LiteRtModels.nameFromUrl(url))) UNIQUE_DECISION else UNIQUE
+            val unique = if (DecisionModels.isDecisionBundle(LiteRtModels.nameFromUrl(url))) UNIQUE_DECISION else UNIQUE
             val req = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
                 .setInputData(workDataOf(KEY_URL to url))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

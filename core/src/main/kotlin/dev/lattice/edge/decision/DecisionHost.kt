@@ -2,6 +2,7 @@ package dev.lattice.edge.decision
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -21,7 +22,8 @@ class DecisionHost(
     /** Opens the model (blocking); throws when it cannot load. */
     private val open: (File) -> DecisionEngine,
     private val idleMillis: Long = DEFAULT_IDLE_MILLIS,
-    private val clock: () -> Long = System::currentTimeMillis,
+    /** Milliseconds on a monotonic clock; only differences are used, so a wall-clock change cannot matter. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     private val lock = Mutex()
     private var engine: DecisionEngine? = null
@@ -39,13 +41,15 @@ class DecisionHost(
                 try {
                     val e = engineFor(file)
                     val answer = e.decide(request)
-                    lastUsed = clock()
                     DecisionFormat.toJson(answer, DecisionArgs.warnings(request))
                 } catch (c: CancellationException) {
                     throw c
                 } catch (t: Throwable) {
                     closeEngine()
                     "The decision model failed: ${t.message ?: t.javaClass.simpleName}"
+                } finally {
+                    // Counts a cancelled call too: whatever is still loaded was last used now.
+                    if (engine != null) lastUsed = clock()
                 }
             }
         }
@@ -53,7 +57,32 @@ class DecisionHost(
 
     /** Closes the engine when it has not been used for the idle time; true when it did. */
     suspend fun releaseIfIdle(): Boolean = lock.withLock {
-        if (engine != null && clock() - lastUsed >= idleMillis) { closeEngine(); true } else false
+        if (engine != null && idleLeft() <= 0) { closeEngine(); true } else false
+    }
+
+    /**
+     * Waits until the loaded engine has been idle for the idle time, closes it and returns; returns at
+     * once when nothing is loaded. Call it after every run, including a cancelled or failed one, and
+     * cancel the previous wait first. Use of the engine in the meantime moves the deadline, so it
+     * loops instead of trusting one timer.
+     */
+    suspend fun releaseWhenIdle() {
+        while (true) {
+            val wait = lock.withLock {
+                if (engine == null) return
+                val left = idleLeft()
+                if (left <= 0) { closeEngine(); return }
+                left
+            }
+            delay(wait)
+        }
+    }
+
+    /** Milliseconds until the engine counts as idle. A clock that went backwards restarts the idle time. */
+    private fun idleLeft(): Long {
+        val now = clock()
+        if (now < lastUsed) lastUsed = now
+        return idleMillis - (now - lastUsed)
     }
 
     /** Closes the engine now (the model file changed, or memory is tight). The next call loads it again. */

@@ -29,9 +29,18 @@ object DecisionModels {
 
     fun dir(modelsDir: File): File = File(modelsDir, DIR)
 
-    /** True for the published file name (case-insensitive, any path dropped). */
-    fun isModelName(fileName: String?): Boolean =
-        fileName?.trim()?.substringAfterLast('/')?.equals(FILE_NAME, ignoreCase = true) == true
+    /**
+     * True for anything that looks like an EmbeddingGemma bundle: a file name that starts with
+     * "embeddinggemma" (case, dashes, underscores and spaces ignored, any path dropped) or, when [length]
+     * is given, a file of exactly the published size. The published name, a browser copy such as
+     * "embeddinggemma-2-740m (1).litertlm", the 270M file and sibling builds all match, so none of them can
+     * be taken for a chat model. A renamed file is caught by its size.
+     */
+    fun isDecisionBundle(fileName: String?, length: Long = -1L): Boolean {
+        if (length == BYTES) return true
+        val key = fileName?.trim()?.substringAfterLast('/')?.lowercase()?.replace(Regex("[^a-z0-9]"), "") ?: return false
+        return key.startsWith("embeddinggemma")
+    }
 
     /** The installed model file, or null when none is on the phone. */
     fun installed(modelsDir: File): File? =

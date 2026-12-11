@@ -13,12 +13,38 @@ import java.io.File
 class DecisionModelsTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    @Test fun only_the_published_file_name_matches() {
-        assertTrue(DecisionModels.isModelName("embeddinggemma-2-740m.litertlm"))
-        assertTrue(DecisionModels.isModelName("Downloads/EmbeddingGemma-2-740M.litertlm"))
-        assertFalse(DecisionModels.isModelName("embeddinggemma-2-text-270m.litertlm"))
-        assertFalse(DecisionModels.isModelName("gemma-4-e2b.litertlm"))
-        assertFalse(DecisionModels.isModelName(null))
+    @Test fun every_embeddinggemma_name_is_a_decision_bundle() {
+        val names = listOf(
+            "embeddinggemma-2-740m.litertlm",
+            "Downloads/EmbeddingGemma-2-740M.litertlm",
+            "embeddinggemma-2-740m (1).litertlm",
+            "embeddinggemma-2-740m-1.litertlm",
+            "embeddinggemma-2-740m - Copy.litertlm",
+            "embeddinggemma-2-740m.litertlm.crdownload",
+            "embeddinggemma-2-740m_Google_Tensor_G5.litertlm",
+            "embeddinggemma-2-text-270m.litertlm",
+            "embeddinggemma-2-text-vision-440m.litertlm",
+            "embedding_gemma.litertlm",
+            "  Embedding-Gemma-2.litertlm  ",
+        )
+        for (n in names) assertTrue(n, DecisionModels.isDecisionBundle(n))
+    }
+
+    @Test fun chat_models_and_unknown_names_are_not_decision_bundles() {
+        val names = listOf(
+            "gemma-4-e2b.litertlm", "gemma-3n-E2B-it.litertlm", "gemma.litertlm", "imported.litertlm",
+            "my-embeddinggemma-notes.litertlm", "", "   ",
+        )
+        for (n in names) assertFalse(n, DecisionModels.isDecisionBundle(n))
+        assertFalse(DecisionModels.isDecisionBundle(null))
+        assertFalse(DecisionModels.isDecisionBundle(null, DecisionModels.BYTES - 1))
+        assertFalse(DecisionModels.isDecisionBundle("gemma.litertlm", DecisionModels.BYTES + 1))
+    }
+
+    @Test fun a_missing_name_or_a_renamed_file_is_caught_by_its_published_size() {
+        assertTrue(DecisionModels.isDecisionBundle(null, DecisionModels.BYTES))
+        assertTrue(DecisionModels.isDecisionBundle("imported.litertlm", DecisionModels.BYTES))
+        assertTrue(DecisionModels.isDecisionBundle("model.litertlm", DecisionModels.BYTES))
     }
 
     @Test fun the_download_address_ends_in_the_published_file_name() {
