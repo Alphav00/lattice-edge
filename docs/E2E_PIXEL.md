@@ -42,6 +42,11 @@ powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
 | `-Interactive` | off | Stage 10 asks pass / fail / skip for each manual case and saves your notes. |
 | `-BackupModels` | off | Also copies `files/models` (about 2.5 GB, 3 minutes). |
 | `-SkipBackup` | off | Skips stage 2. Use only when the phone has nothing to keep. |
+| `-SkipTtft` | off | Skips stage 8c (first-token timing). |
+| `-TtftEngines <list>` | `NANO,GEMMA,GGUF,OWUI,AUTO` | Which engines stage 8c times. Each is pinned with fallback off; `AUTO` is one normal routed turn. |
+| `-TtftRuns <n>` | 3 | Runs per engine; the first includes the model load. |
+| `-TtftTimeoutSec <s>` | 120 | Longest wait for one run to finish. |
+| `-NoDesktopCopy` | off | Don't copy screenshots, `report.md` and `ttft.md` to `Desktop\Lattice Edge E2E <run>`. |
 | `-Serial <id>` | auto | Needed only when more than one Pixel is connected. |
 | `-OutRoot <folder>` | `~/lattice-edge-e2e-runs` | Where run folders go. Kept outside the repo because logcat can hold personal text. |
 | `-ExpectedCertDigest <64 hex>` | | Full signer digest to compare. Without it, the known start `892bb2ac` and end `f919e0` of the BLD PC debug key are checked. |
@@ -103,6 +108,7 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 | 7 | Launch | cold start time, pid stable for 8 s, app window in the UI dump, screenshot | record |
 | 8 | Keyboard | IME registered and enabled; with `-SwitchIme`, it is shown on a text field and nothing crashed (K1, automated part) | record |
 | 8b | Companion overlay | `overlay.ValGuardService` is registered; the "Display over other apps" grant is read and recorded (info only) | record |
+| 8c | First token | the debug build's `bench.TtftBenchActivity` (started with `am start`, no taps) runs fixed short prompts through the real router, each engine pinned with fallback off, plus `AUTO`; a screenshot after each run; `ttft.md` and `ttft.json` | PASS when every run of an engine gives a first token, WARN when some do, FAIL when none do |
 | 9 | Log scan | from stage 6 on (logcat is cleared once, at the start of stage 6): no `FATAL EXCEPTION`, `ANR`, native `Fatal signal` or tombstone header for `dev.lattice.edge` (libc logs it as `ev.lattice.edge`, the 15-character process name) | record |
 | 10 | Manual cases | M1 model loads, M2 chat reply, K1 to K18 from `docs/KEYBOARD_SPEC.md` 8.2, K19 and K20 for the cloud choice (spec 4.3), V1 to V3 for the companion overlay (`docs/VAL_OVERLAY.md`), and the cases for changes merged after build 460 (table below) | asked or listed |
 
@@ -121,10 +127,11 @@ Build 460 (main 914f1dc) was the last full phone run. These cases cover the phon
 | SP1 to SP3 | Scratch pad notes, Pin a reply, private notes kept off Open WebUI | #208 |
 | WK1 to WK3 | Wiki pages and links, Use in chat, Promote to wiki | #208 |
 | RX1, RX2 | Explain and Propose memory reaction effects | #208 |
-| U1 to U5 | Status overview, Settings sections, Hub tab and Aero theme, link-open message, Tactile Instrument theme | #187, #188, #193, #180, #169 #179 #185 |
-| T1 to T5 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values | #184 (#127), #129, #120, #122, #137 #163 |
+| U1 to U6 | Status tabs, Settings tabs, Hub tab and Aero theme, link-open message, Tactile Instrument theme, Chat settings sheet | #187 #248, #188 #248, #193, #180, #169 #179 #185, #248 |
+| T1 to T6 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values, neural voice loads with a locale | #184 (#127), #129, #120, #122, #137 #163, #248 |
 | O1 | Home server down reported as an HTTP status, not an Access rejection | #138 |
 | N1 | Gemma on NPU at temperature 0.3; NPU failure remembered | #184 (#146) |
+| D1 to D4 | Decision model download, import and Try it; the decide tool from Gemma; the Decide switch in Chat | #253 |
 
 #164 (fallback when an engine throws a `java.lang.Error`) and #65 (ZP-01 word boundaries) have no phone case: their unit tests cover them and a phone cannot trigger them on demand.
 
@@ -136,7 +143,7 @@ The first install of a build that includes #196 (main 08d9ed8 or later) on a pho
 - Uninstall the app. `INSTALL_FAILED_UPDATE_INCOMPATIBLE` stops the run and points to `docs/device-update.md` step 6, which needs Chi's yes.
 - Run Gradle's `connectedDebugAndroidTest`. That task uninstalls the app after the tests, which wipes its data. Stage 6 installs the test APK and calls `am instrument` instead.
 - Leave a different keyboard selected. Stage 8 restores the previous keyboard in a `finally` block, even when the check fails.
-- Write anything into the repo. Every output goes to the run folder.
+- Write anything into the repo. Every output goes to the run folder; screenshots, `report.md` and `ttft.md` are also copied to the Desktop (never the tar or logcat).
 
 ## Reading the result
 
@@ -148,6 +155,7 @@ Each run folder (`~/lattice-edge-e2e-runs/<UTC time>/`) holds:
 | `results.json` | the same, for scripts |
 | `run.log` | everything printed during the run |
 | `lattice-edge-data.tar` (+ `.list.txt`) | the stage 2 backup; restore with `docs/device-update.md` step 6 |
+| `ttft.md`, `ttft.json`, `ttft-*.png` | first-token table per run, raw bench output, one screenshot per run |
 | `launch.png`, `keyboard.png`, `*.xml` | screenshots and UI dumps |
 | `logcat.txt`, `logcat-crash.txt`, `crash-lines.txt` | full logs and the matched crash lines |
 | `instrumented.txt`, `gradle.log`, `meminfo.txt`, `input_method.txt` | raw output of those stages |

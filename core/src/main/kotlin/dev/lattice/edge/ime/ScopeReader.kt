@@ -32,12 +32,10 @@ object ScopeReader {
         val selEnd = maxOf(rawStart, rawEnd)
         if (selStart < 0 || selEnd < 0) return Result.Refused("Can't locate text in this field")
         if (selStart != selEnd && (selected == null || selected.length != selEnd - selStart)) return Result.Refused("Can't read this field")
-        if (selStart != selEnd && !sentenceOnly) {
-            // Same cap as a whole-message run (Chi, #94): a longer selection could overflow the engines' window
-            // and come back cut short, then replace the whole selection.
-            if (selected!!.length > WHOLE_MAX) return Result.Refused(SELECTION_TOO_LONG)
-            return Result.Ok(SourceRange(selStart, selEnd, selected, editor))
-        }
+        // Same cap as a whole-message run (Chi, #94), in both scopes: a longer selection could overflow the
+        // engines' window and come back cut short, then replace the whole selection.
+        if (selStart != selEnd && selected!!.length > WHOLE_MAX) return Result.Refused(SELECTION_TOO_LONG)
+        if (selStart != selEnd && !sentenceOnly) return Result.Ok(SourceRange(selStart, selEnd, selected!!, editor))
         if (before == null || after == null) return Result.Refused("Can't read this field")
         // More text before the selection than its start offset allows: the offset is stale (it lags the cursor).
         if (before.length > selStart) return Result.Refused("Can't locate text in this field")
@@ -74,6 +72,9 @@ object ScopeReader {
         val raw = text.substring(startB, endB)
         val sentence = raw.trimEnd()
         if (sentence.isBlank()) return Result.Refused("Nothing to refine")
+        // The sentence around a selection can outgrow the cap the selection itself met. Selecting less can't
+        // help here (this scope always takes the whole sentence), so point at the Selection pill instead.
+        if (sentence.length > WHOLE_MAX) return Result.Refused(SENTENCE_TOO_LONG)
         val absStart = selStart - cursor + startB
         // Field length is known only when the read reached both field edges (start: all of the prefix came back;
         // end: the after-read came back at least two short of the request, the same margin as above and [whole]).
@@ -116,5 +117,6 @@ object ScopeReader {
     /** Whole-message cap: about 1000 tokens in, leaving room for the reply in Gemma's 4096-token window. */
     const val WHOLE_MAX = 4000
     const val SELECTION_TOO_LONG = "Selection too long. Select up to 4000 characters"
+    const val SENTENCE_TOO_LONG = "Sentence over 4000 characters. Use the Selection pill to rewrite part of it"
     const val TOO_LONG = "Message too long to rewrite whole. Select the part to rewrite"
 }

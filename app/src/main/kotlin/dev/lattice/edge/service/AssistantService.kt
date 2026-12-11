@@ -10,6 +10,7 @@ import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.lattice.edge.avatar.AvatarSignal
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.data.ThemeMode
@@ -19,7 +20,6 @@ import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.CallWatcher
 import dev.lattice.edge.tts.PlaybackState
-import dev.lattice.edge.tts.SpeechController
 import android.content.res.Configuration
 import dev.lattice.edge.widget.LatticeWidget
 import kotlinx.coroutines.CoroutineScope
@@ -78,12 +78,13 @@ class AssistantService : Service() {
     private fun startAvatarOverlay() {
         val ov = AvatarOverlay(this, mainScope).also { overlay = it }
         mainScope.launch {
-            graph.settings.flow.map { OverlayLook(it.avatarOverlay, it.themeMode, it.companionName, it.avatarSizeDp) }
+            graph.settings.flow.map { OverlayLook(it.avatarOverlay, it.themeMode, it.companionName, it.avatarSizeDp, it.avatarMode) }
                 .distinctUntilChanged()
                 .collect { look ->
                     ov.setTheme(look.theme)
                     ov.setName(look.name)
                     ov.setSize(look.sizeDp)
+                    ov.setAvatarMode(look.avatarMode)
                     val renamed = look.name != companionName
                     companionName = look.name
                     applyOverlay(look.on)
@@ -109,7 +110,7 @@ class AssistantService : Service() {
     }
 
     /** The settings the overlay follows; a change in any of them re-applies it. */
-    private data class OverlayLook(val on: Boolean, val theme: ThemeMode, val name: String, val sizeDp: Int)
+    private data class OverlayLook(val on: Boolean, val theme: ThemeMode, val name: String, val sizeDp: Int, val avatarMode: AvatarMode)
 
     private suspend fun applyOverlay(on: Boolean) {
         val ov = overlay ?: return
@@ -163,9 +164,9 @@ class AssistantService : Service() {
     private fun answer(text: String) {
         notifyAssistant("You: $text\n\nThinking...")
         scope.launch {
-            val answer = graph.chat.send(text)
+            // With auto-speak on, the answer is read sentence by sentence as it streams (#126).
+            val answer = graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(text) }
             notifyAssistant("You: $text\n\n${answer.preview(1_500)}")
-            graph.speech.autoSpeak(SpeechController.chatId(answer.content), answer)
         }
     }
 

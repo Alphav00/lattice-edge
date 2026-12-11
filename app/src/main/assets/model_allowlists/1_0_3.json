@@ -1,28 +1,5 @@
 {
   "schemaVersion": 1,
   "appVersion": "1.0.3",
-  "models": [
-    {
-      "name": "gemma-3-1b-it-int4.litertlm",
-      "url": "https://example.invalid/models/gemma-3-1b-it-int4.litertlm",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "size": 0,
-      "kind": "llm",
-      "minDeviceMemoryInGb": 4,
-      "estimatedPeakMemoryInBytes": 1600000000,
-      "llmSupportImage": false,
-      "llmSupportAudio": false,
-      "llmSupportThinking": false,
-      "defaultConfig": {
-        "topK": 40,
-        "topP": 0.95,
-        "temperature": 1.0,
-        "maxTokens": 1024,
-        "accelerators": [
-          "GPU",
-          "CPU"
-        ]
-      }
-    }
-  ]
+  "models": []
 }

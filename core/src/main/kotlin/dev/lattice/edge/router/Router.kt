@@ -3,7 +3,10 @@ package dev.lattice.edge.router
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.engine.OwuiEphemeral
+import dev.lattice.edge.engine.PromptParts
+import dev.lattice.edge.engine.PromptSized
 import dev.lattice.edge.engine.TurnContext
+import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -100,8 +103,10 @@ data class RouteDecision(
 )
 
 sealed interface RouterEvent {
-    data class Started(val engine: EngineId, val decision: RouteDecision) : RouterEvent
-    data class FellBack(val from: EngineId, val to: EngineId, val reason: String) : RouterEvent
+    /** [prompt]: the size of what [engine] was given (#144), or null when not measured. */
+    data class Started(val engine: EngineId, val decision: RouteDecision, val prompt: PromptSized? = null) : RouterEvent
+    /** [prompt]: the size of what [to] was given (#144), or null when not measured. */
+    data class FellBack(val from: EngineId, val to: EngineId, val reason: String, val prompt: PromptSized? = null) : RouterEvent
     data class Event(val engine: EngineId?, val event: ChatEvent) : RouterEvent
     /** [engine]'s context window could not take the whole history: [turns] messages were left out or cut (#143). */
     data class ContextTrimmed(val engine: EngineId, val turns: Int) : RouterEvent
@@ -168,7 +173,7 @@ class Router(
         val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal)
         val online = network.isOnline()
 
-        suspend fun owuiHealthy() = online && engines[EngineId.OWUI]?.available() == true
+        suspend fun owuiHealthy() = online && isAvailable(EngineId.OWUI)
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
         fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
 
@@ -263,8 +268,12 @@ class Router(
                 val engine = engines[id] ?: continue
                 // Defence in depth: decide() never lists Open WebUI for a screen turn that may not leave the phone.
                 if (id == EngineId.OWUI && (screenLocalOnly(req) || ImageInput.isImageTurn(req.history))) continue
-                if (previous == null) emit(RouterEvent.Started(id, d))
-                else emit(RouterEvent.FellBack(previous, id, lastError))
+                // Fitted first so the start event can carry the prompt's size (#144); fitting is pure.
+                val fit = fitFor(engine, historyFor(id, req))
+                // Sizing is for stats only: if it fails, the start event still goes out, without a size.
+                val sized = runCatching { promptSized(engine, fit) }.getOrNull()
+                if (previous == null) emit(RouterEvent.Started(id, d, sized))
+                else emit(RouterEvent.FellBack(previous, id, lastError, sized))
 
                 val engineTools = when {
                     id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
@@ -272,7 +281,6 @@ class Router(
                     req.toolsEnabled && tools.isNotEmpty() -> tools
                     else -> emptyList()
                 }
-                val fit = fitFor(engine, historyFor(id, req))
                 if (fit.overBudget && ImageInput.isImageTurn(req.history)) {
                     emit(RouterEvent.Event(id, ChatEvent.Error("The images do not fit the model window (about ${fit.estTokens} tokens). Send the text only, or attach fewer.")))
                     return@flow
@@ -408,12 +416,35 @@ class Router(
         return ContextBudget.fit(history, ContextBudget.windowFor(window, engine.replyTokens))
     }
 
+    /** [fit]'s size by part (#144). Numbers only; reading the backend word must not fail the turn. */
+    private fun promptSized(engine: ChatEngine, fit: ContextBudget.Fit): PromptSized {
+        val parts = PromptParts.of(fit.history).mapValues { it.value.tokens }
+        val backend = runCatching { engine.backendLabel }.getOrNull()
+        val file = runCatching { engine.modelFileLabel }.getOrNull()?.let(TurnStats::fileWord)?.takeIf { it.isNotEmpty() }
+        return PromptSized(parts, parts.values.sum(), engine.contextTokens, fit.noticeCount, backend, file)
+    }
+
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
 
+    /**
+     * Whether [id]'s engine is ready. A probe that throws, even a java.lang.Error such as an
+     * ExceptionInInitializerError from an on-device SDK, counts as not available so that engine is skipped.
+     */
+    private suspend fun isAvailable(id: EngineId): Boolean {
+        val engine = engines[id] ?: return false
+        return try {
+            engine.available()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
     private suspend fun localChain(gemmaForTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
-        val nanoOk = engines[EngineId.NANO]?.available() == true
-        val gemmaOk = engines[EngineId.GEMMA]?.available() == true
-        val ggufOk = engines[EngineId.GGUF]?.available() == true
+        val nanoOk = isAvailable(EngineId.NANO)
+        val gemmaOk = isAvailable(EngineId.GEMMA)
+        val ggufOk = isAvailable(EngineId.GGUF)
         val base = when {
             preferred != null -> listOf(preferred) + listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF).filter { it != preferred }
             gemmaForTools -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)

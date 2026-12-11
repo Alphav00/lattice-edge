@@ -1,6 +1,6 @@
 package dev.lattice.edge.ime.data
 
-import dev.lattice.edge.ime.sha256
+import dev.lattice.edge.hash.sha256
 
 /**
  * In-place edits for Prompt Library rows (issues #53, #54): the id, pin state, order, counters and

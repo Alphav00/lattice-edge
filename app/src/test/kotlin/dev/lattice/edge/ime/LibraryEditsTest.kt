@@ -1,5 +1,6 @@
 package dev.lattice.edge.ime
 
+import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.data.edited

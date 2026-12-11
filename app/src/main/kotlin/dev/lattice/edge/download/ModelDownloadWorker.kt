@@ -11,6 +11,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import dev.lattice.edge.AppGraph
+import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.LiteRtModels
 import dev.lattice.edge.graph
@@ -29,6 +31,9 @@ import java.util.concurrent.TimeUnit
  * Downloads a .litertlm model (Gemma 4 E2B is ~2.58 GB) into app-specific storage as
  * models/<name from the URL>, with resume (HTTP Range) and progress, then makes it the active
  * LiteRT-LM model. Runs as a dataSync foreground worker so it survives the screen turning off.
+ *
+ * The decision model (EmbeddingGemma 2, [DecisionModels.FILE_NAME]) is the one exception: it goes to
+ * models/decision/, is checked against its published size and SHA-256, and never becomes the chat model.
  */
 class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
@@ -54,7 +59,8 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         // The file name comes from the URL (#113), so several .litertlm models can sit side by side.
         val name = LiteRtModels.nameFromUrl(url)
             ?: return Result.failure(workDataOf(KEY_ERROR to "URL must end with a .litertlm file name"))
-        val target = File(graph.modelsDir, name)
+        val decision = DecisionModels.isDecisionBundle(name)
+        val target = if (decision) File(DecisionModels.dir(graph.modelsDir), DecisionModels.FILE_NAME) else File(graph.modelsDir, name)
         target.parentFile?.mkdirs()
         val part = File(target.parentFile, target.name + ".part")
         val have = if (part.isFile) part.length() else 0L
@@ -138,6 +144,11 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
                 }
             }
         }
+        if (decision) return finishDecisionModel(graph, part, target)
+        if (DecisionModels.isDecisionBundle(null, part.length())) {
+            part.delete()
+            return Result.failure(workDataOf(KEY_ERROR to "That file is the EmbeddingGemma bundle for the Decision card, not a chat model"))
+        }
         GemmaEngine.validateModelFile(part)?.let { err ->
             part.delete()
             return Result.failure(workDataOf(KEY_ERROR to err))
@@ -154,23 +165,50 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         return Result.success(workDataOf(KEY_DONE to target.length(), KEY_TOTAL to target.length(), "sha256" to computedSha256))
     }
 
+    /** Checks the downloaded decision model against its published size and SHA-256, then puts it in place. */
+    private suspend fun finishDecisionModel(graph: AppGraph, part: File, target: File): Result {
+        DecisionModels.validate(part)?.let { err ->
+            part.delete()
+            return Result.failure(workDataOf(KEY_ERROR to err))
+        }
+        setForeground(info("Checking the file", null))
+        DecisionModels.checksumProblem(part)?.let { err ->
+            part.delete()
+            return Result.failure(workDataOf(KEY_ERROR to err))
+        }
+        if (target.exists() && !target.delete()) return Result.failure(workDataOf(KEY_ERROR to "Could not replace old model"))
+        if (!part.renameTo(target)) return Result.failure(workDataOf(KEY_ERROR to "Could not move model into place"))
+        graph.decisions.modelChanged()
+        return Result.success(workDataOf(KEY_DONE to target.length(), KEY_TOTAL to target.length()))
+    }
+
     companion object {
         const val UNIQUE = "gemma-model-download"
+        /** The decision model downloads under its own work name, so it never shares progress with the chat model. */
+        const val UNIQUE_DECISION = "decision-model-download"
         const val KEY_URL = "url"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_ERROR = "error"
 
+        /** Downloads the decision model from its published URL. */
+        fun enqueueDecision(ctx: Context) = enqueue(ctx, DecisionModels.URL)
+
         fun enqueue(ctx: Context, url: String) {
+            val unique = if (DecisionModels.isDecisionBundle(LiteRtModels.nameFromUrl(url))) UNIQUE_DECISION else UNIQUE
             val req = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
                 .setInputData(workDataOf(KEY_URL to url))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork(UNIQUE, ExistingWorkPolicy.KEEP, req)
+            WorkManager.getInstance(ctx).enqueueUniqueWork(unique, ExistingWorkPolicy.KEEP, req)
         }
 
         fun cancel(ctx: Context) {
             WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE)
+        }
+
+        fun cancelDecision(ctx: Context) {
+            WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE_DECISION)
         }
     }
 

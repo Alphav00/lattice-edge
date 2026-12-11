@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +71,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.SecretKey
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
@@ -84,9 +87,12 @@ import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.GroupLabel
+import dev.lattice.edge.ui.components.HubTabRow
+import dev.lattice.edge.ui.components.HubTabSpec
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.Readout
 import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.ScreenHeader
@@ -156,6 +162,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         if (uri != null) scope.launch {
             val note = withContext(Dispatchers.IO) { atlasStore.import(uri) ?: atlasStore.describe() }
             hasAtlas = atlasStore.hasAtlas
+            if (hasAtlas) graph.settings.setAvatarMode(AvatarMode.SPRITE)
             atlasNote = note
             AssistantService.refreshOverlay(ctx)
         }
@@ -274,8 +281,10 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 guardOn = guardOn,
                 name = s.companionName,
                 sizeDp = s.avatarSizeDp,
+                avatarMode = s.avatarMode,
                 onName = { v -> scope.launch { graph.settings.setCompanionName(v) } },
                 onSize = { v -> scope.launch { graph.settings.setAvatarSizeDp(v) } },
+                onAvatarMode = { m -> scope.launch { graph.settings.setAvatarMode(m) } },
                 onToggle = { on ->
                     // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
                     if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -297,7 +306,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onImport = { atlasPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
                 onImportLayout = { layoutPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                 onReset = {
-                    atlasStore.clear(); hasAtlas = false; hasLayout = false; atlasNote = "Back to the built-in avatar."
+                    atlasStore.clear(); hasAtlas = false; hasLayout = false; atlasNote = "Back to Lattice HexCore."
+                    scope.launch { graph.settings.setAvatarMode(AvatarMode.HEXCORE) }
                     AssistantService.refreshOverlay(ctx)
                 },
             )
@@ -419,6 +429,8 @@ data class AvatarOverlayUi(
     /** Bubble diameter in dp; [onSize] saves it and the overlay resizes live. */
     val sizeDp: Int = EdgeDock.BUBBLE_DP,
     val onSize: (Int) -> Unit = {},
+    val avatarMode: AvatarMode = AvatarMode.DEFAULT,
+    val onAvatarMode: (AvatarMode) -> Unit = {},
 )
 
 @Composable
@@ -436,6 +448,7 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
             ui.on, ui.onToggle,
         )
         CompanionNameRow(ui.name, ui.onName)
+        AvatarModeRow(ui.avatarMode, ui.hasAtlas, ui.onAvatarMode)
         BubbleSizeRow(ui.sizeDp, ui.onSize)
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!ui.granted) PillButton("Grant", ui.onGrant, filled = true)
@@ -463,6 +476,28 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
                 if (ui.guardOn) null else "Open" to ui.onGuard,
             )
         }
+    }
+}
+
+/** Selectable avatar style: procedural Lattice HexCore (pHi), classic Orb, or custom 8-row sprite sheet. */
+@Composable
+private fun AvatarModeRow(mode: AvatarMode, hasAtlas: Boolean, onSelect: (AvatarMode) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text("Avatar style", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.padding(top = 4.dp))
+        PillSegments(
+            options = AvatarMode.entries,
+            selected = mode,
+            label = { m ->
+                when (m) {
+                    AvatarMode.HEXCORE -> "HexCore"
+                    AvatarMode.ORB -> "Orb"
+                    AvatarMode.SPRITE -> if (hasAtlas) "Sprite" else "Sprite (none)"
+                }
+            },
+            onSelect = onSelect,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -542,37 +577,26 @@ fun StatusContent(
     litertlmFile: String? = null,
     /** Chatterbox voice backend panel (#114); null hides it (snapshot tests). */
     voice: VoiceBackendUi? = null,
+    /** The tab shown first; the snapshot tests use it to open the pane they cover. */
+    initialTab: StatusTab = StatusTab.ENGINES,
 ) {
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    // Top of each detail section in the scrolled column, recorded on layout; a tile tap scrolls there.
-    val sectionY = remember { mutableMapOf<StatusSection, Int>() }
     val density = LocalDensity.current
     var barHeightPx by remember { mutableIntStateOf(0) }
     val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     // One audit-row formatter for every debug row, not one per row per recomposition.
     val auditFormat = remember { auditTimeFormat() }
-    val reducedMotion = rememberReducedMotion()
-    // Each section label takes focus after a tile tap, so TalkBack lands on the section it scrolled to.
-    val sectionFocus = remember { StatusSection.entries.associateWith { FocusRequester() } }
     val tiles = listOf(
         enginesOverview(engines),
         voiceOverview(voice),
         networkOverview(online),
         lastRouteOverview(decision) { at -> timeFormat.format(Date(at)) },
     )
-    // The Voice section is not composed while [voice] is null: forget its old y and make its tile inert.
-    if (voice == null) sectionY.remove(StatusSection.VOICE)
-    val hasSection: (StatusSection) -> Boolean = { s -> s != StatusSection.VOICE || voice != null }
-    val onTile: (StatusSection) -> Unit = { s ->
-        sectionY[s]?.let { y ->
-            scope.launch {
-                if (reducedMotion) scroll.scrollTo(y) else scroll.animateScrollTo(y)
-                runCatching { sectionFocus.getValue(s).requestFocus() }
-            }
-        }
-    }
+    // The Voice tab is not offered while [voice] is null; if it was open, Engines shows instead.
+    val tab = rememberSaveable { mutableStateOf(initialTab.key) }
+    val offered = StatusTab.offered(hasVoice = voice != null)
+    val selected = StatusTab.resolve(tab.value, hasVoice = voice != null)
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -596,110 +620,21 @@ fun StatusContent(
                 }
             }
 
-            // Overview: four tiles, each a summary of a detail section below; a tap scrolls to it.
-            Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                tiles.chunked(2).forEach { pair ->
-                    Row(
-                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        pair.forEach { t ->
-                            OverviewTileView(
-                                t,
-                                if (hasSection(t.section)) ({ onTile(t.section) }) else null,
-                                Modifier.weight(1f).fillMaxHeight(),
-                            )
-                        }
-                    }
-                }
-            }
+            // The tab strip: one tab per detail pane, with the same summary a tile used to carry.
+            HubTabRow(
+                tabs = offered.map { t -> HubTabSpec(t.key, t.label, t.badge(tiles, voice != null)) },
+                selectedKey = selected.key,
+                onSelect = { tab.value = it },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
 
-            GroupLabel("Engines", Modifier.statusSection(StatusSection.ENGINES, sectionY, sectionFocus.getValue(StatusSection.ENGINES)))
-            // Two columns: the LiteRT-LM tile carries the active file name, which needs the width.
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                EngineTile(EngineId.NANO, engines[EngineId.NANO], Modifier.weight(1f).fillMaxHeight())
-                EngineTile(
-                    EngineId.GEMMA, engines[EngineId.GEMMA], Modifier.weight(1f).fillMaxHeight(),
-                    title = LITERTLM_TILE,
-                    subtitle = litertlmFile ?: "on-device",
-                    readyText = litertlmReadyText(gemmaState),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                EngineTile(EngineId.OWUI, engines[EngineId.OWUI], Modifier.weight(1f).fillMaxHeight())
-                if (EngineId.GGUF in engines) EngineTile(EngineId.GGUF, engines[EngineId.GGUF], Modifier.weight(1f).fillMaxHeight())
-                else Spacer(Modifier.weight(1f))
-            }
-            Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
-                if (appVersion != null) {
-                    Readout("App version", appVersion)
-                }
-                Readout("LiteRT-LM engine", gemmaState)
-                if (ggufState != null) {
-                    Readout("GGUF engine", ggufState)
-                }
-            }
-
-            GroupLabel("Network", Modifier.statusSection(StatusSection.NETWORK, sectionY, sectionFocus.getValue(StatusSection.NETWORK)))
-            Column(Modifier.padding(horizontal = 22.dp)) {
-                Readout("Network", if (online) "online" else "offline", valueColor = if (online) Halo.EMERALD.ink() else Halo.AMBER.ink())
-            }
-
-            if (voice != null) {
-                GroupLabel("Voice backend", Modifier.statusSection(StatusSection.VOICE, sectionY, sectionFocus.getValue(StatusSection.VOICE)))
-                Column(Modifier.padding(horizontal = 16.dp)) { VoiceBackendPanel(voice) }
-            }
-
-            GroupLabel("Last route", Modifier.statusSection(StatusSection.ROUTE, sectionY, sectionFocus.getValue(StatusSection.ROUTE)))
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                if (decision == null) {
-                    Panel {
-                        Text("No messages routed yet", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                        Text(
-                            "Send a message in Chat. The engines the router tried, in order, and why, will show here.",
-                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                } else {
-                    RouteTrace(decision, engines, litertlmFile)
-                }
-            }
-
-            if (avatar != null) {
-                GroupLabel("Companion")
-                Column(Modifier.padding(horizontal = 16.dp)) { AvatarOverlayPanel(avatar) }
-            }
-
-            // Debug panel (#61): loads, first-token and total times, fallbacks, errors, and how the
-            // app's process ended last time. Timings and error text only; no prompt or reply text.
-            GroupLabel("Debug")
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                Panel {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            if (debugEvents.isEmpty()) "No events yet"
-                            else "Last ${debugEvents.size} of ${DebugLog.DEFAULT_CAPACITY}, newest first",
-                            style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f),
-                        )
-                        PillButton("Copy", onCopyDebug, enabled = debugEvents.isNotEmpty())
-                        PillButton("Clear", onClearDebug, enabled = debugEvents.isNotEmpty())
-                    }
-                    if (debugEvents.isEmpty()) {
-                        Text(
-                            "Engine loads, reply timings, fallbacks, errors and crashes will be listed here.",
-                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    debugEvents.forEach { e -> AuditRow(e, auditFormat) }
-                }
+            when (selected) {
+                StatusTab.ENGINES -> StatusEnginesPane(engines, gemmaState, ggufState, appVersion, litertlmFile)
+                StatusTab.VOICE -> StatusVoicePane(voice)
+                StatusTab.NETWORK -> StatusNetworkPane(online)
+                StatusTab.ROUTE -> StatusRoutePane(decision, engines, litertlmFile, cs)
+                StatusTab.COMPANION -> StatusCompanionPane(avatar)
+                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, auditFormat, cs)
             }
         }
 
@@ -712,22 +647,171 @@ fun StatusContent(
     }
 }
 
-/** Detail section of the Status screen that an overview tile scrolls to. */
-internal enum class StatusSection { ENGINES, VOICE, NETWORK, ROUTE }
+/** The tabs of the Status screen: one pane per kind of state, so nothing is one long scroll. */
+enum class StatusTab(val key: String, val label: String) {
+    ENGINES("engines", "Engines"),
+    VOICE("voice", "Voice"),
+    NETWORK("network", "Network"),
+    ROUTE("route", "Route"),
+    COMPANION("companion", "Companion"),
+    DEBUG("debug", "Debug");
 
-/**
- * A section's label: records its top in the scrolled column into [sectionY] (a tile tap scrolls
- * there), is a TalkBack heading, and can take focus through [focus] after the scroll.
- */
-private fun Modifier.statusSection(
-    s: StatusSection,
-    sectionY: MutableMap<StatusSection, Int>,
-    focus: FocusRequester,
-): Modifier = this
-    .onGloballyPositioned { sectionY[s] = it.positionInParent().y.roundToInt() }
-    .semantics { heading() }
-    .focusRequester(focus)
-    .focusable()
+    /** The one-word state the tab shows under its label, taken from the overview tiles. */
+    internal fun badge(tiles: List<OverviewTile>, hasVoice: Boolean): String? {
+        if (this == VOICE && !hasVoice) return null
+        val section = when (this) {
+            ENGINES -> StatusSection.ENGINES
+            VOICE -> StatusSection.VOICE
+            NETWORK -> StatusSection.NETWORK
+            ROUTE -> StatusSection.ROUTE
+            else -> return null
+        }
+        return tiles.firstOrNull { it.section == section }?.state
+    }
+
+    companion object {
+        /** The tabs the strip offers, in order. Voice is left out while there is no voice backend. */
+        fun offered(hasVoice: Boolean): List<StatusTab> = entries.filter { it != VOICE || hasVoice }
+
+        /** The open tab for a saved [key]: an unknown key, or a tab that is not offered, opens Engines. */
+        fun resolve(key: String?, hasVoice: Boolean): StatusTab =
+            offered(hasVoice).firstOrNull { it.key == key } ?: ENGINES
+    }
+}
+
+@Composable
+private fun StatusEnginesPane(
+    engines: Map<EngineId, Boolean>,
+    gemmaState: String,
+    ggufState: String?,
+    appVersion: String?,
+    litertlmFile: String?,
+) {
+    // Two columns: the LiteRT-LM tile carries the active file name, which needs the width.
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        EngineTile(EngineId.NANO, engines[EngineId.NANO], Modifier.weight(1f).fillMaxHeight())
+        EngineTile(
+            EngineId.GEMMA, engines[EngineId.GEMMA], Modifier.weight(1f).fillMaxHeight(),
+            title = LITERTLM_TILE,
+            subtitle = litertlmFile ?: "on-device",
+            readyText = litertlmReadyText(gemmaState),
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        EngineTile(EngineId.OWUI, engines[EngineId.OWUI], Modifier.weight(1f).fillMaxHeight())
+        if (EngineId.GGUF in engines) EngineTile(EngineId.GGUF, engines[EngineId.GGUF], Modifier.weight(1f).fillMaxHeight())
+        else Spacer(Modifier.weight(1f))
+    }
+    Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
+        if (appVersion != null) {
+            Readout("App version", appVersion)
+        }
+        Readout("LiteRT-LM engine", gemmaState)
+        if (ggufState != null) {
+            Readout("GGUF engine", ggufState)
+        }
+    }
+}
+
+@Composable
+private fun StatusVoicePane(voice: VoiceBackendUi?) {
+    if (voice == null) return
+    Column(Modifier.padding(horizontal = 16.dp)) { VoiceBackendPanel(voice) }
+}
+
+@Composable
+private fun StatusNetworkPane(online: Boolean) {
+    Column(Modifier.padding(horizontal = 22.dp)) {
+        Readout("Network", if (online) "online" else "offline", valueColor = if (online) Halo.EMERALD.ink() else Halo.AMBER.ink())
+    }
+}
+
+@Composable
+private fun StatusRoutePane(
+    decision: RouteDecision?,
+    engines: Map<EngineId, Boolean>,
+    litertlmFile: String?,
+    cs: ColorScheme,
+) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        if (decision == null) {
+            Panel {
+                Text("No messages routed yet", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(
+                    "Send a message in Chat. The engines the router tried, in order, and why, will show here.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        } else {
+            RouteTrace(decision, engines, litertlmFile)
+        }
+    }
+}
+
+@Composable
+private fun StatusCompanionPane(avatar: AvatarOverlayUi?) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        if (avatar == null) {
+            // No companion state to show (it is not wired in here): say so, not an empty pane.
+            Panel {
+                Text(
+                    COMPANION_EMPTY_TITLE,
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    COMPANION_EMPTY_DETAIL,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        } else {
+            AvatarOverlayPanel(avatar)
+        }
+    }
+}
+
+internal const val COMPANION_EMPTY_TITLE = "Companion not available"
+internal const val COMPANION_EMPTY_DETAIL = "The companion's settings are not available right now."
+
+@Composable
+private fun StatusDebugPane(
+    debugEvents: List<DebugEvent>,
+    onCopyDebug: () -> Unit,
+    onClearDebug: () -> Unit,
+    auditFormat: DateFormat,
+    cs: ColorScheme,
+) {
+    // Debug panel (#61): loads, first-token and total times, fallbacks, errors, and how the
+    // app's process ended last time. Timings and error text only; no prompt or reply text.
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Panel {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (debugEvents.isEmpty()) "No events yet"
+                    else "Last ${debugEvents.size} of ${DebugLog.DEFAULT_CAPACITY}, newest first",
+                    style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f),
+                )
+                PillButton("Copy", onCopyDebug, enabled = debugEvents.isNotEmpty())
+                PillButton("Clear", onClearDebug, enabled = debugEvents.isNotEmpty())
+            }
+            if (debugEvents.isEmpty()) {
+                Text(
+                    "Engine loads, reply timings, fallbacks, errors and crashes will be listed here.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            debugEvents.forEach { e -> AuditRow(e, auditFormat) }
+        }
+    }
+}
+
+/** Detail section of the Status screen that an overview summary belongs to; a tab's badge reads it. */
+internal enum class StatusSection { ENGINES, VOICE, NETWORK, ROUTE }
 
 /**
  * One overview tile: a title, one state word, one detail line, and the status light's [route] shape,
@@ -882,43 +966,6 @@ private fun AuditRow(e: DebugEvent, timeFormat: DateFormat) {
             Text(tag, style = CodeStyle, color = tagInk)
         }
         Text(auditDetail(e), style = CodeStyle, color = cs.onSurface, modifier = Modifier.padding(top = 2.dp))
-    }
-}
-
-/**
- * Overview tile: a Kit panel, at least 48dp tall, one TalkBack node that reads its summary. [onTap]
- * null (its section is not shown) = not clickable, so TalkBack does not offer an action that does nothing.
- */
-@Composable
-private fun OverviewTileView(t: OverviewTile, onTap: (() -> Unit)?, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    val stateInk = when (t.signal) {
-        SignalKind.FAULT -> Halo.CORAL.ink()
-        SignalKind.CAUTION -> Halo.AMBER.ink()
-        else -> cs.onSurface
-    }
-    Panel(
-        modifier
-            .heightIn(min = InstrumentSpacing.minTouchTarget)
-            .clip(MaterialTheme.shapes.large)
-            .then(if (onTap != null) Modifier.clickable(onClickLabel = "Show details", role = Role.Button, onClick = onTap) else Modifier)
-            // Must stay after clickable: it clears the child Text nodes and keeps the click action and role.
-            .clearAndSetSemantics { contentDescription = t.spoken },
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                t.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            Led(signal = t.signal, route = t.route, busy = t.busy, size = 9.dp)
-        }
-        Spacer(Modifier.height(InstrumentSpacing.sm))
-        Text(t.state, style = CodeStyle, color = stateInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            t.detail, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
-        )
     }
 }
 

@@ -4,7 +4,7 @@ Always-on personal AI for one person on a Google Pixel 10. It answers from on-de
 
 - **On-device:** Gemini Nano (ML Kit GenAI Prompt API, via AICore) and Gemma 4 E2B (LiteRT-LM, with native tool calling).
 - **Remote:** OWUI through Cloudflare Tunnel, protected by Cloudflare Access with a service token.
-- **Tools:** `get_time`, `battery_status`, `set_timer`, `open_url`, `remember`, `recall`. They run on the phone for both Gemma and OWUI models. Tools with side effects (`set_timer`, `open_url`, `remember`) need an in-app confirmation first.
+- **Tools:** `get_time`, `battery_status`, `set_timer`, `open_url`, `remember`, `recall`, `decide`. They run on the phone for both Gemma and OWUI models. Tools with side effects (`set_timer`, `open_url`, `remember`) need an in-app confirmation first.
 - **Home-screen widget:** a Glance widget that shows whether the assistant is on, with an **Ask** button that opens Chat.
 - **Always-on:** a `specialUse` foreground service keeps Gemma loaded. Its notification has an inline reply box, there is a Quick Settings tile, and the service restarts after reboot.
 - **On-device GGUF:** a llama.cpp engine (`app/src/main/cpp/lattice_gguf.cpp`) runs GGUF models on the CPU as another local engine behind the same router.
@@ -12,6 +12,7 @@ Always-on personal AI for one person on a Google Pixel 10. It answers from on-de
 - **Val:** an opt-in avatar that floats over every app and answers through the same chat path (off by default). See [docs/VAL_OVERLAY.md](docs/VAL_OVERLAY.md).
 - **Voice:** replies can be spoken in Chat and Val with the system text-to-speech engine or a Chatterbox server, falling back to the system voice when Chatterbox is slow or down.
 - **Memory Store:** Settings > Memory lists, adds, edits, deletes and restores saved memories behind a validation gate, with backup and import.
+- **Decision model:** MediaPipe Decision Maker with EmbeddingGemma 2 740M (about 485 MB, downloaded or imported in Settings > Models) picks the best of several options or checks one yes or no condition, on the phone, in a single pass. Agents reach it with the `decide` tool; Chat has a Decide switch that adds a decision-helper instruction. See [docs/DECISION.md](docs/DECISION.md).
 
 Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks).
 
@@ -95,6 +96,7 @@ Both Room databases (`AppDatabase`, `ImeDatabase`) export their schema to `app/s
 | Component | Version | How it was checked |
 |---|---|---|
 | LiteRT-LM `com.google.ai.edge.litertlm:litertlm-android` | 0.20.0 | Google Maven `maven-metadata.xml` `<release>`; API checked with `javap` on the AAR |
+| MediaPipe `com.google.mediapipe:tasks-audio` (+ `tasks-core`) | 1.3.0 | Google Maven; Text-to-Speech API (`TextToSpeech`, `TtsStream`, `TextToSpeechOptions`, `BaseOptions`, `Delegate`) checked with `javap` on both AARs (#125). Size cost: two arm64-v8a native libraries, `libmediapipe_tasks_audio_jni.so` (16.5 MB) and `libmediapipe_tasks_jni.so` (16.6 MB) uncompressed, about 7.8 + 7.6 MB deflated in the APK (legacy JNI packaging, extracted on install), read from the AARs |
 | ML Kit `com.google.mlkit:genai-prompt` | 1.0.0-beta5 | Google Maven metadata; API checked with `javap` (also `genai-common` 1.0.0-beta5) |
 | Android Gradle Plugin | 9.5.3 | Google Maven, newest non-alpha/beta/rc |
 | Kotlin (compose and serialization plugins, KGP aligned) | 2.4.21 | Maven Central, newest stable. LiteRT-LM needs a Kotlin 2.4 stdlib. |

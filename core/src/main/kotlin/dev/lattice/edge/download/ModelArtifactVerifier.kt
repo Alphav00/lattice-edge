@@ -125,7 +125,14 @@ object ModelArtifactVerifier {
                 reason = "Payload looks like HTML instead of model binary",
             )
         }
-        if (entry.size > 0 && actualSize != entry.size) {
+        if (entry.size <= 0) {
+            return VerifyOutcome.Failed(
+                actualSha256 = normActual,
+                actualSize = actualSize,
+                reason = "Allowlist entry has no pinned size",
+            )
+        }
+        if (actualSize != entry.size) {
             return VerifyOutcome.Failed(
                 actualSha256 = normActual,
                 actualSize = actualSize,

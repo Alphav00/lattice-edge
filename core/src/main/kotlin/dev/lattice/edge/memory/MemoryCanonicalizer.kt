@@ -1,5 +1,6 @@
 package dev.lattice.edge.memory
 
+import dev.lattice.edge.hash.Hashing
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -12,9 +13,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.util.TreeMap
 
 object MemoryCanonicalizer {
@@ -34,19 +32,11 @@ object MemoryCanonicalizer {
         prettyPrintIndent = "  "
     }
 
-    fun sha256Hex(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return buildString(digest.size * 2) {
-            for (b in digest) {
-                append(((b.toInt() ushr 4) and 0xF).toString(16))
-                append((b.toInt() and 0xF).toString(16))
-            }
-        }
-    }
+    fun sha256Hex(bytes: ByteArray): String = Hashing.sha256Hex(bytes)
 
-    fun sha256Hex(text: String): String = sha256Hex(text.toByteArray(StandardCharsets.UTF_8))
+    fun sha256Hex(text: String): String = Hashing.sha256Hex(text)
 
-    fun sha256_12(text: String): String = sha256Hex(text).take(12)
+    fun sha256_12(text: String): String = Hashing.sha256x12(text)
 
     fun canonicalizeElement(element: JsonElement): JsonElement = when (element) {
         is JsonObject -> {
@@ -236,7 +226,7 @@ object MemoryCanonicalizer {
         val root = rootEl as? JsonObject ?: return MemoryResult.Failure(
             MemoryFailure(MemoryErrorCode.ERR_SCHEMA_INVALID, "IMPORT_PARSE", "Bundle root must be a JSON object"),
         )
-        val schemaVersion = root["schema_version"]?.jsonPrimitive?.takeIf { it.isString }?.content
+        val schemaVersion = (root["schema_version"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?: return MemoryResult.Failure(
                 MemoryFailure(MemoryErrorCode.ERR_SCHEMA_INVALID, "IMPORT_PARSE", "Missing schema_version"),
             )

@@ -1,5 +1,6 @@
 package dev.lattice.edge.screen
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -97,9 +98,17 @@ class ConfirmationBroker(
             )
         }
 
-        val approved = runCatching {
+        // A cancel must propagate to the caller, not become a denial: runCatching would
+        // swallow CancellationException and record a user cancel as DENIED_UNCONFIRMED.
+        // Any other prompt failure still fails closed.
+        // Errors (not Exceptions) now propagate on purpose, not as a denial: no receipt, fails closed.
+        val approved = try {
             prompt.requestApproval(payload.sha256_12, connector, destination)
-        }.getOrDefault(false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
 
         return AuditReceipt(
             receiptId = id,

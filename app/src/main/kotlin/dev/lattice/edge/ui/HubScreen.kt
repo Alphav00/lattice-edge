@@ -69,6 +69,7 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.tts.TtsRouting
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
@@ -271,6 +272,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    // Which voices can speak (#125), from the neural voice's status: no file reads in composition.
+    val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
     val streamingReply by graph.chat.streaming.collectAsStateWithLifecycle()
     val sessions by remember { graph.db.sessionDao().observeSummaries().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val prompts by remember { graph.imeDb.dao().searchPrompts("").map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
@@ -315,7 +318,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             failed = failed,
             online = online,
             litertlmFile = litertlmFile,
-            ttsProvider = s?.ttsProvider ?: TtsProvider.SYSTEM,
+            // The voice that will speak (#125 D3): never Chatterbox; neural only once it is registered.
+            ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, ttsProviders) } ?: TtsProvider.SYSTEM,
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
@@ -418,6 +422,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                     "Voice",
                     when (ui.ttsProvider) {
                         TtsProvider.CHATTERBOX -> "Chatterbox"
+                        TtsProvider.NEURAL -> "On-device · neural"
                         TtsProvider.SYSTEM -> ui.ttsEngine?.let { "On-device · $it" } ?: "On-device"
                     },
                     route = if (ui.ttsProvider.remote) SignalRoute.REMOTE else SignalRoute.LOCAL,

@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,8 @@ import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.decision.DecisionModels
+import dev.lattice.edge.decision.DecisionUi
 import dev.lattice.edge.download.ModelAllowlist
 import dev.lattice.edge.download.ModelArtifactVerifier
 import dev.lattice.edge.download.ModelDownloadWorker
@@ -81,6 +84,8 @@ import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.FallbackControls
 import dev.lattice.edge.ui.components.GroupLabel
+import dev.lattice.edge.ui.components.HubTabRow
+import dev.lattice.edge.ui.components.HubTabSpec
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
@@ -98,6 +103,7 @@ import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
 import dev.lattice.edge.tts.ChatterboxStatus
 import dev.lattice.edge.tts.ChatterboxVoices
+import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
@@ -141,6 +147,8 @@ data class SettingsUi(
     val voices: List<TtsVoice> = emptyList(),
     /** Voice providers that can speak now; the others are shown as coming. */
     val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
+    /** The neural voice's state (#125): no model, loading, ready, or why it failed. */
+    val neuralStatus: NeuralStatus = NeuralStatus.Missing,
     /** Last Chatterbox Save & Initialize / Test connection result (#114); null = not run yet. */
     val chatterboxStatus: ChatterboxCheck? = null,
     /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
@@ -149,6 +157,10 @@ data class SettingsUi(
     val ttsEngine: ActiveTtsEngine? = null,
     /** Apps whose screen text may go to Open WebUI (#123: per-app SCREEN rules set from Val's panel). */
     val screenCloudApps: List<ScreenCloudApp> = emptyList(),
+    /** The on-device decision model behind the decide tool: installed size and the last Try it result. */
+    val decision: DecisionUi = DecisionUi(),
+    /** Progress of the decision model download; null before one has run. */
+    val decisionDownload: DownloadUi? = null,
 )
 
 /** One app allowed to send its screen text to Open WebUI: [name] is its label, or the package when that is unknown. */
@@ -213,6 +225,14 @@ class SettingsActions(
     val onReactionContext: (ReactionContextMode) -> Unit = {},
     /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
     val onPrivate: (Boolean) -> Unit = {},
+    /** Downloads the decision model (about 485 MB) from its published address. */
+    val onDecisionDownload: () -> Unit = {},
+    val onDecisionCancel: () -> Unit = {},
+    /** Picks the decision model file from device storage. */
+    val onDecisionImport: () -> Unit = {},
+    /** Runs a sample decision through the same path agents use. */
+    val onDecisionTry: () -> Unit = {},
+    val onDecisionDelete: () -> Unit = {},
 )
 
 @Composable
@@ -226,6 +246,10 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
         .getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE)
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val importStatus by graph.importer.status.collectAsStateWithLifecycle()
+    val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
+    val decisionDownloads by WorkManager.getInstance(ctx)
+        .getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE_DECISION)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
@@ -271,6 +295,10 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    // The neural voice (#125): its state and the providers it allows, kept up to date off the main thread.
+    val neuralStatus by graph.speech.neuralStatus.collectAsStateWithLifecycle()
+    val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
+    LaunchedEffect(importStatus) { graph.speech.refreshNeural() }
     // The voice list belongs to the chosen engine (#127): reload it whenever the saved engine changes.
     LaunchedEffect(Unit) {
         graph.settings.flow.map { it.ttsEngine }.distinctUntilChanged().collectLatest { engine ->
@@ -299,8 +327,13 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = graph.speech.available, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
         actions = SettingsActions(
+            onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
+            onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
+            onDecisionImport = { picker.launch(arrayOf("*/*")) },
+            onDecisionTry = { graph.decisions.tryIt() },
+            onDecisionDelete = { graph.decisions.delete() },
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
                     graph.settings.setOwuiBaseUrl(url)
@@ -415,6 +448,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                 }
             },
         ),
+        learning = { LearningSection(graph) },
     )
 }
 
@@ -424,18 +458,6 @@ internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pa
     add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out")
     if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
     add("Fallback wait" to "$fallbackWaitSeconds s")
-}
-
-/** Numbered section label: a mono index, then the [GroupLabel] style title. */
-@Composable
-private fun SectionLabel(index: Int, title: String) {
-    Row(
-        Modifier.semantics(mergeDescendants = true) { heading() }.padding(start = 22.dp, top = 18.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text("$index", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(10.dp))
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 }
 
 /** Apps allowed to send screen text to Open WebUI, each with a Remove pill. Nothing shows when there are none. */
@@ -454,125 +476,183 @@ private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Un
     }
 }
 
-/** Stateless settings screen: consent first, then models and voice, then the limits that apply. */
+/**
+ * The tabs of the settings screen. Each key names one pane of [SettingsContent]; the tab strip
+ * replaces the long numbered scroll, so each pane is short enough to read at a glance.
+ */
+enum class SettingsTab(val key: String, val label: String) {
+    /** Shown as "Privacy": private mode, memory, screen text and tools. */
+    CONSENT("consent", "Privacy"),
+    MODELS("models", "Models"),
+    VOICE("voice", "Voice"),
+    SYSTEM("system", "System");
+
+    companion object {
+        /** The tab saved under [key]; an unknown or missing key opens the first tab. */
+        fun fromKey(key: String?): SettingsTab = entries.firstOrNull { it.key == key } ?: CONSENT
+    }
+}
+
+/**
+ * Stateless settings screen: four tabs, so nothing is a long scroll of mixed settings.
+ * [initialTab] is the tab shown first; the snapshot tests use it to open the tab they cover.
+ */
 @Composable
-fun SettingsContent(ui: SettingsUi, actions: SettingsActions, scroll: ScrollState = rememberScrollState()) {
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
+fun SettingsContent(
+    ui: SettingsUi,
+    actions: SettingsActions,
+    scroll: ScrollState = rememberScrollState(),
+    initialTab: SettingsTab = SettingsTab.CONSENT,
+    /** Settings > Learning (dreaming), shown on the Privacy tab; empty in previews and screenshot tests. */
+    learning: @Composable () -> Unit = {},
+) {
+    var tab by rememberSaveable { mutableStateOf(initialTab.key) }
+    val selected = SettingsTab.fromKey(tab)
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
         ScreenHeader("Settings", "Consent, models and limits")
-
-        SectionLabel(1, "Consent & data")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Panel {
-                // Same setting as the Chat screen's Private pill.
-                ToggleRow(
-                    "Private mode", "Chat, keyboard and read-aloud stay on this phone.",
-                    ui.settings.privateMode, actions.onPrivate,
-                )
+        HubTabRow(
+            tabs = SettingsTab.entries.map { HubTabSpec(it.key, it.label) },
+            selectedKey = selected.key,
+            onSelect = { key ->
+                if (key != tab) {
+                    tab = key
+                    // One scroll state serves all four tabs: a newly opened tab starts at its top.
+                    scope.launch { scroll.scrollTo(0) }
+                }
+            },
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
+            when (selected) {
+                SettingsTab.CONSENT -> {
+                    ConsentTab(ui, actions)
+                    learning()
+                }
+                SettingsTab.MODELS -> ModelsTab(ui, actions)
+                SettingsTab.VOICE -> VoiceTab(ui, actions)
+                SettingsTab.SYSTEM -> SystemTab(ui, actions)
             }
-            MemoryEntryCard(
-                actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
-                ui.settings.reactionContext, actions.onReactionContext,
+        }
+    }
+}
+
+/** Privacy tab: what leaves the phone, and what the phone may read. */
+@Composable
+private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Panel {
+            // Same setting as the Chat screen's Private pill.
+            ToggleRow(
+                "Private mode", "Chat, keyboard and read-aloud stay on this phone.",
+                ui.settings.privateMode, actions.onPrivate,
             )
-            Panel {
-                ToggleRow(
-                    "Use the screen in answers",
-                    "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
-                    ui.settings.screenContextEnabled, actions.onScreenContext,
-                )
-                ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
-            }
-            Panel {
-                ToggleRow(
-                    "On-device tools", "Timers, links and notes. Each action asks first.",
-                    ui.settings.toolsEnabled, actions.onTools,
-                )
-                Spacer(Modifier.height(10.dp))
-                ToggleRow(
-                    "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
-                    ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
-                )
-            }
         }
-
-        SectionLabel(2, "Models & voice")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (ui.gguf != null) {
-                ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
-            }
-            GemmaCard(ui, actions)
-            if (ui.gguf != null) {
-                GgufCard(ui.gguf, ui.importStatus, actions)
-            }
-            NanoCard(ui.nanoStatus, actions.onNanoDownload)
+        MemoryEntryCard(
+            actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
+            ui.settings.reactionContext, actions.onReactionContext,
+        )
+        Panel {
+            ToggleRow(
+                "Use the screen in answers",
+                "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
+                ui.settings.screenContextEnabled, actions.onScreenContext,
+            )
+            ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
         }
-
-        GroupLabel("Fallback")
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Panel {
-                FallbackControls(
-                    ui.settings.fallbackEnabled, ui.settings.fallbackPin, ui.settings.fallbackWaitSeconds,
-                    actions.onFallbackEnabled, actions.onFallbackPin, actions.onFallbackWait,
-                    availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
-                )
-                Spacer(Modifier.height(10.dp))
-                Text("Each chat can override this from its fallback pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        Panel {
+            ToggleRow(
+                "On-device tools", "Timers, links and notes. Each action asks first.",
+                ui.settings.toolsEnabled, actions.onTools,
+            )
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(
+                "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
+                ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
+            )
         }
+    }
+}
 
-        GroupLabel("Generation")
-        Column(Modifier.padding(horizontal = 16.dp)) { GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults) }
-
-        GroupLabel("Voice")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            VoiceCard(ui, actions)
-            if (TtsProvider.CHATTERBOX in ui.ttsProviders) ChatterboxCard(ui, actions)
+/** Models tab: the on-device runtimes, the home server and the fallback chain. */
+@Composable
+private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (ui.gguf != null) {
+            ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
         }
-
+        GemmaCard(ui, actions)
+        if (ui.gguf != null) {
+            GgufCard(ui.gguf, ui.importStatus, actions)
+        }
+        NanoCard(ui.nanoStatus, actions.onNanoDownload)
+        DecisionCard(ui, actions)
         GroupLabel("Home server")
-        Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
+        ConnectionCard(ui, actions)
+        GroupLabel("Fallback")
+        Panel {
+            FallbackControls(
+                ui.settings.fallbackEnabled, ui.settings.fallbackPin, ui.settings.fallbackWaitSeconds,
+                actions.onFallbackEnabled, actions.onFallbackPin, actions.onFallbackWait,
+                availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("Each chat can override this from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        GroupLabel("Generation")
+        GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults)
+    }
+}
 
-        SectionLabel(3, "Limits")
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Panel {
-                settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
-                    Readout(label, value)
-                }
+/** Voice tab: the system voice and the on-device neural voice. */
+@Composable
+private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // #125 D3: Chatterbox is no longer a speech voice, so its server card is not shown.
+        VoiceCard(ui, actions)
+    }
+}
+
+/** System tab: the limits that apply, the theme and the device settings. */
+@Composable
+private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GroupLabel("Limits", Modifier.semantics { heading() })
+        Panel {
+            settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
+                Readout(label, value)
             }
         }
-
-        GroupLabel("Appearance & device")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PromptAlignmentCard(ui, actions)
-            Panel {
-                Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(10.dp))
-                val themeLabel: (ThemeMode) -> String = {
-                    when (it.canonical()) {
-                        ThemeMode.INSTRUMENT_DARK -> "Dark"
-                        ThemeMode.INSTRUMENT_LIGHT -> "Light"
-                        ThemeMode.AERO_2000 -> "Aero"
-                        else -> "System"
-                    }
+        PromptAlignmentCard(ui, actions)
+        Panel {
+            Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(10.dp))
+            val themeLabel: (ThemeMode) -> String = {
+                when (it.canonical()) {
+                    ThemeMode.INSTRUMENT_DARK -> "Dark"
+                    ThemeMode.INSTRUMENT_LIGHT -> "Light"
+                    ThemeMode.AERO_2000 -> "Aero"
+                    else -> "System"
                 }
-                PillSegments(
-                    listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT, ThemeMode.AERO_2000),
-                    ui.settings.themeMode.canonical(),
-                    themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
+            }
+            PillSegments(
+                listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT, ThemeMode.AERO_2000),
+                ui.settings.themeMode.canonical(),
+                themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
+            )
+        }
+        Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // No route: battery optimization is a device setting. Only the caution mark shows.
+                Led(if (ui.batteryExempt) null else dev.lattice.edge.ui.theme.SignalKind.CAUTION, route = null, size = 8.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (ui.batteryExempt) "Battery optimization is off for this app" else "Android may stop the assistant to save battery",
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // No route: battery optimization is a device setting. Only the caution mark shows.
-                    Led(if (ui.batteryExempt) null else dev.lattice.edge.ui.theme.SignalKind.CAUTION, route = null, size = 8.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        if (ui.batteryExempt) "Battery optimization is off for this app" else "Android may stop the assistant to save battery",
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                PillButton("Open battery settings", actions.onBattery)
-            }
+            Spacer(Modifier.height(12.dp))
+            PillButton("Open battery settings", actions.onBattery)
         }
     }
 }
@@ -724,18 +804,16 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             }
             Spacer(Modifier.height(12.dp))
         }
-        if (running || dl != null) {
-            dl?.let {
-                if (it.running) ProgressPill(it.fraction, Halo.CYAN)
-                Text(it.text, style = MaterialTheme.typography.bodySmall,
-                    color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
-            }
+        if (dl != null) {
+            if (dl.running) ProgressPill(dl.fraction, Halo.CYAN)
+            Text(dl.text, style = MaterialTheme.typography.bodySmall,
+                color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
         }
         if (importing) {
             ProgressPill(null, Halo.AMBER)
             Spacer(Modifier.height(6.dp))
         }
-        ui.importStatus?.takeIf { "GGUF" !in it }?.let {
+        ui.importStatus?.takeIf { "GGUF" !in it && "decision model" !in it }?.let {
             Text(it, style = MaterialTheme.typography.bodySmall,
                 color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
         }
@@ -789,6 +867,78 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             ui.settings.gemmaSpeculative == SpeculativeMode.ON,
             { on -> actions.onGemmaSpeculative(if (on) SpeculativeMode.ON else SpeculativeMode.OFF) },
         )
+    }
+}
+
+/** The on-device decision model (EmbeddingGemma 2 740M on MediaPipe Decision Maker): get it, try it, remove it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    val dl = ui.decisionDownload
+    val running = dl?.running == true
+    val installed = ui.decision.installedMb
+    val halo = when {
+        dl?.failed == true && installed == null -> Halo.CORAL
+        running || ui.decision.testing -> Halo.AMBER
+        installed != null -> Halo.EMERALD
+        else -> null
+    }
+    Panel(accent = halo) {
+        Text("Decision model", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+        Text(
+            "EmbeddingGemma 2 740M on MediaPipe Decision Maker. Agents reach it with the decide tool.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        if (installed == null && !running) {
+            Text(
+                "Not on this phone yet. Download it (about 485 MB, Apache-2.0) or import ${DecisionModels.FILE_NAME} from device storage.",
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+        } else if (installed != null) {
+            Readout("Model file", "${DecisionModels.FILE_NAME}, $installed MB", valueColor = Halo.EMERALD.ink())
+            Spacer(Modifier.height(10.dp))
+        }
+        if (dl != null && (running || dl.failed)) {
+            if (running) ProgressPill(dl.fraction, Halo.CYAN)
+            Text(dl.text, style = MaterialTheme.typography.bodySmall,
+                color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+        }
+        ui.importStatus?.takeIf { "decision model" in it }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall,
+                color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+        }
+        if (ui.decision.testing) {
+            ProgressPill(null, Halo.AMBER)
+            Spacer(Modifier.height(6.dp))
+        }
+        ui.decision.note?.let {
+            Text("Try it: $it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (running) PillButton("Cancel download", actions.onDecisionCancel)
+            else if (installed == null) PillButton("Download", actions.onDecisionDownload, filled = true)
+            if (installed == null) PillButton("Import file", actions.onDecisionImport)
+            if (installed != null) {
+                PillButton("Try it", actions.onDecisionTry, filled = true, enabled = !ui.decision.testing)
+                var confirmDelete by remember { mutableStateOf(false) }
+                PillButton("Delete model", { confirmDelete = true })
+                if (confirmDelete) {
+                    AlertDialog(
+                        shape = RectangleShape,
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text("Delete the decision model?") },
+                        text = { Text("This frees about $installed MB. The decide tool then says the model is not installed until you download or import it again.") },
+                        confirmButton = {
+                            TextButton(onClick = { confirmDelete = false; actions.onDecisionDelete() }) { Text("Delete", color = cs.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -996,9 +1146,9 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
 }
 
 /**
- * Read-aloud settings (#112). The provider applies everywhere, the overlay included; Chatterbox
- * (#114) falls back to the on-device voice in private mode, offline, on an error or after ~8 s
- * without audio. Its server settings follow in their own card.
+ * Read-aloud settings (#112). The provider applies everywhere, the overlay included. The neural
+ * voice (#125) falls back to the system voice while it is not available or when it fails; Chatterbox
+ * is not offered (#125 D3).
  */
 @Composable
 private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
@@ -1008,29 +1158,45 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         Text("Provider", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(8.dp))
         PillSegments(
-            TtsProvider.entries, s.ttsProvider,
+            TtsProvider.choices, s.ttsProvider,
             { if (it in ui.ttsProviders) it.label else "${it.label} (unavailable)" },
             { if (it in ui.ttsProviders) actions.onTtsProvider(it) },
             Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "The on-device voice keeps text on the phone. Remote voices are never used in private mode or offline, " +
-                "and the on-device voice takes over when one fails or stays silent for 8 s.",
+            "Both voices run on the phone, so text never leaves it. The system voice speaks while the neural " +
+                "voice is unavailable, and takes over when it fails.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
+        when (val n = ui.neuralStatus) {
+            NeuralStatus.Missing -> {
+                // #125: the neural voice needs a model file; the LiteRT-LM card's Import file puts it in models/tts/.
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "To use the neural voice, import kokoro_int8_gpu_fp16.litertlm (or the lighter phonon_int8.litertlm) " +
+                        "with Import file on the LiteRT-LM model card. It does not replace the chat model.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+            is NeuralStatus.Failed -> {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Neural voice failed (${n.reason}). The system voice speaks until the model file is imported again.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.error,
+                )
+            }
+            is NeuralStatus.NotLoaded, is NeuralStatus.Loading, is NeuralStatus.Ready -> {
+                Spacer(Modifier.height(4.dp))
+                Text("Neural voice: ${n.label}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        }
         Spacer(Modifier.height(12.dp))
         ToggleRow(
             "Read replies aloud", "Speak each finished reply in Chat and the overlay. Off by default.",
             s.ttsAutoSpeak, actions.onTtsAutoSpeak,
         )
         SpeechRateRow(s.ttsRate, actions.onTtsRate)
-        if (s.ttsProvider == TtsProvider.CHATTERBOX) {
-            Text(
-                "Chatterbox ignores the speech rate; it applies when the on-device voice speaks.",
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            )
-        }
         Spacer(Modifier.height(8.dp))
         Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(6.dp))
@@ -1097,7 +1263,9 @@ private fun TtsEngineRow(active: ActiveTtsEngine?, saved: String, onEngine: (Str
  * Chatterbox server (#114): URL, speech and health paths (D1), voice by name with the server's list
  * when it loads and free text otherwise (D3), and the write-only API key. The Cloudflare service
  * token is the one shared with Open WebUI (D2), so it is only shown here as Saved / Missing.
+ * Not shown since #125 D3 retired Chatterbox as a speech voice; the client and its settings remain.
  */
+@Suppress("unused")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
@@ -1234,14 +1402,14 @@ private fun SpeechRateRow(rate: Float, onRate: (Float) -> Unit) {
     }
 }
 
-/** App-wide sampling defaults (#52); each chat can override them from its Params pill. */
+/** App-wide sampling defaults (#52); each chat can override them from Chat settings. */
 @Composable
 private fun GenerationDefaultsCard(defaults: GenerationOptions, onSave: (GenerationOptions) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     Panel {
         Text("Default sampling: ${defaults.summary()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(6.dp))
-        Text("Each chat can override these from its Params pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Each chat can override these from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(10.dp))
         PillButton("Edit defaults", { editing = true })
     }

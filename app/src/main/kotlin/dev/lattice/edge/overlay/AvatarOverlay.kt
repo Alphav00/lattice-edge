@@ -13,7 +13,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -28,28 +27,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarMood
+import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.AvatarSignal
+import dev.lattice.edge.avatar.AskEngineWatch
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.avatar.DragGate
 import dev.lattice.edge.avatar.EdgeDock
+import dev.lattice.edge.avatar.FeedbackLedger
 import dev.lattice.edge.avatar.FrameClock
 import dev.lattice.edge.avatar.OverlayGuard
 import dev.lattice.edge.avatar.OverlayMacros
-import dev.lattice.edge.gate.GateResult
+import dev.lattice.edge.avatar.RouteTag
 import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.gate.GateResult
+import dev.lattice.edge.gate.ZeroPlaceholderGate
 import dev.lattice.edge.graph
+import dev.lattice.edge.ime.Macro
+import dev.lattice.edge.ime.PromptBuilder
+import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.ui.MainActivity
+import dev.lattice.edge.ui.theme.InstrumentMood
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,12 +102,29 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     /** Full text of the current answer for read-aloud; the panel shows only a preview. */
     private var answerText: String? = null
     private var hidden = false
+    /**
+     * Explicit feedback (#116): one judgement per answer, enums and numbers only, to the debug log.
+     * No prompt or answer text ever reaches it.
+     */
+    private val feedback = FeedbackLedger { e -> ctx.graph.debugLog.add("feedback", detail = FeedbackLedger.describe(e)) }
+    /** Increments at each answer (or error row) shown in the panel. */
+    private var answerSeq = 0L
+    /**
+     * The last question asked from the panel and its macro, kept in memory only so Retry can re-send it.
+     * Invariant: cleared when the panel closes ([closePanel]), when the overlay hides or the service stops
+     * ([hide]), and on every Private-mode change ([privacyJob]). Never written to disk or the log.
+     */
+    private var lastAsk: Pair<String, Macro?>? = null
+        set(v) { field = v; panel = panel.copy(canRetry = v != null) }
+    private var privacyJob: Job? = null
     private var lastOutsideCloseMs = 0L
 
     private var pose by mutableStateOf(mood.pose)
     private var poseStart by mutableLongStateOf(mood.poseStartMs)
     private var frame by mutableIntStateOf(0)
     private var atlas by mutableStateOf<AvatarSprite?>(null)
+    // Not "avatarMode": its generated setter would clash with setAvatarMode(AvatarMode) on the JVM.
+    private var currentAvatarMode by mutableStateOf(AvatarMode.DEFAULT)
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
     private var panel by mutableStateOf(PanelState())
     // Not "name": its generated setter would clash with setName(String) on the JVM.
@@ -113,6 +143,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     }
 
     fun setTheme(mode: ThemeMode) { themeMode = mode }
+    fun setAvatarMode(mode: AvatarMode) { currentAvatarMode = mode }
 
     /** The companion's name (#108) for the panel, the TalkBack label and the clipboard label. */
     fun setName(raw: String) {
@@ -184,8 +215,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         val compose = ComposeView(ctx).apply {
             owner.attachTo(this)
             // The frame around it is the one accessible node (a button); the drawing is decoration.
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp) } }
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp, avatarMode = currentAvatarMode, mood = moodForPose(pose)) } }
         }
         val frameView = BubbleFrame(ctx).apply {
             owner.attachTo(this)
@@ -209,6 +240,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             }.collect { reason -> setHidden(reason != null) }
         }
         screenContext.start()
+        // A Private-mode change, either way, drops the question kept for Retry.
+        privacyJob = scope.launch {
+            ctx.graph.settings.flow.map { it.privateMode }.distinctUntilChanged().drop(1).collect { lastAsk = null }
+        }
         // The panel's Speak/Stop pill follows the shared speech state (#112).
         speechJob = scope.launch {
             ctx.graph.speech.state.collect { s ->
@@ -223,6 +258,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     fun hide() {
         closePanel()
+        lastAsk = null
+        privacyJob?.cancel(); privacyJob = null
         clockJob?.cancel(); clockJob = null
         guardJob?.cancel(); guardJob = null
         screenContext.stop()
@@ -231,6 +268,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         bubbleView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         bubbleOwner?.destroy()
         bubbleView = null; bubbleOwner = null; bubbleParams = null
+        // The next show() adds a visible bubble, so the guard's first value must apply again.
+        hidden = false
     }
 
     /** Guard: hide both windows at once (no animation), show again when the reason clears. */
@@ -238,7 +277,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (h == hidden) return
         hidden = h
         if (h) closePanel()
-        bubbleView?.visibility = if (h) View.GONE else View.VISIBLE
+        bubbleView?.visibility = if (h) android.view.View.GONE else android.view.View.VISIBLE
         restartClock()
     }
 
@@ -289,7 +328,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         signal(AvatarSignal.Touched)
         // A tap on the bubble first reaches the panel as an outside touch; don't reopen what it just closed.
         if (System.currentTimeMillis() - lastOutsideCloseMs < 400) return
-        if (panelView != null) closePanel() else openPanel()
+        if (panelView != null) closePanel(userInitiated = true) else openPanel()
     }
 
     /** Snaps to the nearest edge, keeps the bubble on screen, and saves where it rests. */
@@ -332,6 +371,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                     Box {
                         AvatarPanel(
                             companionName, pose, frame, atlas, panel, maxHeight = maxDp,
+                            avatarMode = currentAvatarMode, mood = moodForPose(pose),
                             onInput = { v ->
                                 panel = panel.copy(input = v.take(MAX_INPUT))
                                 if (v.isNotBlank()) {
@@ -343,11 +383,15 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onAsk = ::ask,
                             onCancel = { askJob?.cancel() },
                             onCopy = ::copyAnswer,
+                            onRetry = ::retry,
+                            onPin = ::togglePin,
                             onSpeak = ::toggleSpeech,
                             onOpenApp = ::openApp,
                             onHide = { ctx.graph.appScope.launch { ctx.graph.settings.setAvatarOverlay(false) } },
-                            onClose = ::closePanel,
+                            onClose = { closePanel(userInitiated = true) },
                             onMacro = { m -> panel = panel.copy(selectedMacro = m, status = null) },
+                            onTone = { t -> panel = panel.copy(tone = t, status = null) },
+                            onStructuredJson = { enabled -> panel = panel.copy(structuredJson = enabled, status = null) },
                             onScreenCloud = { on -> if (on) panel = panel.copy(screenCloudConfirm = true) else setScreenCloud(false) },
                             onScreenCloudConfirm = { setScreenCloud(true) },
                             onScreenCloudCancel = { panel = panel.copy(screenCloudConfirm = false) },
@@ -358,7 +402,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         }
         val frameView = PanelFrame(ctx, onDismiss = { outside ->
             if (outside) lastOutsideCloseMs = System.currentTimeMillis()
-            closePanel()
+            closePanel(userInitiated = true)
         }).apply { owner.attachTo(this); addView(compose) }
         if (runCatching { wm.addView(frameView, params) }.isFailure) { owner.destroy(); return }
         owner.resume()
@@ -399,41 +443,94 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         }
     }
 
-    private fun closePanel() {
+    /**
+     * Closes the panel. Only a [userInitiated] close (Close, outside touch, back, bubble tap) of a shown answer
+     * can be a Dismissed; system closes (rotation, screen guard, resize, Open app) emit nothing. Either way the
+     * answer is closed in the ledger, so it can no longer be Retried, and the kept question is dropped.
+     */
+    private fun closePanel(userInitiated: Boolean = false) {
+        if (panel.answer != null && !panel.busy &&
+            feedback.closed(answerSeq, System.currentTimeMillis(), userInitiated) != null
+        ) {
+            signal(AvatarSignal.Dismissed)
+        }
         panelView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         panelOwner?.destroy()
         panelView = null; panelOwner = null
         // Closing the panel stops its answer being read aloud (D2); speech started in the app keeps going.
         ctx.graph.speech.stop(SpeechController.OVERLAY_ID)
         // A finished answer is stale once the panel closes; a running ask keeps going and shows on reopen.
-        if (!panel.busy) { panel = panel.copy(answer = null, status = null); answerText = null }
+        if (!panel.busy) { panel = panel.copy(answer = null, status = null, answerMacro = null); answerText = null; lastAsk = null }
         screenCloudJob?.cancel(); screenCloudJob = null
         panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
     }
 
     /**
      * Sends through the same chat path as the app and the notification reply (shared history).
-     * With a quick-macro chip selected (#115) the expanded prompt must pass the pre-dispatch gate (G1)
-     * first; a hard stop shows its code in the status line and nothing is sent. Typed asks are not gated.
+     * With a quick-macro chip selected (#115) or tone/JSON options enabled (#200 / CHI-91), the
+     * prompt must pass the pre-dispatch gate (G1) first; a hard stop shows its code in the status
+     * line and nothing is sent. Every free-text ask also passes through ZeroPlaceholderGate.
      */
     private fun ask() {
         val text = panel.input.trim()
         if (text.isEmpty() || panel.busy) return
         val macro = panel.selectedMacro
-        val instruction: String? = if (macro == null) null else when (val gate = OverlayMacros.expand(macro, text)) {
-            is GateResult.HardStop -> {
-                panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
-                return
+        val hasToneOrJson = panel.tone != Tone.NEUTRAL || panel.structuredJson
+        val gateId = macro?.name ?: "TONE_ADJUSTMENT"
+        val instruction: String? = if (macro == null && !hasToneOrJson) {
+            when (val gate = OverlayMacros.validateFreeText(text, "OVERLAY_FREE_TEXT")) {
+                is GateResult.HardStop -> {
+                    panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
+                    return
+                }
+                is GateResult.Pass -> null
             }
-            is GateResult.Pass -> gate.value.instruction
+        } else if (macro != null) {
+            when (val gate = OverlayMacros.expand(macro, text)) {
+                is GateResult.HardStop -> {
+                    panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
+                    return
+                }
+                is GateResult.Pass -> {
+                    val base = gate.value.instruction
+                    if (hasToneOrJson) {
+                        val combined = PromptBuilder.system(PromptBuilder.Spec(tone = panel.tone, structuredJson = panel.structuredJson)) + "\n" + base
+                        when (val combinedGate = ZeroPlaceholderGate.validatePreDispatch(combined + "\n\n" + text, gateId)) {
+                            is GateResult.HardStop -> {
+                                panel = panel.copy(status = OverlayMacros.blockedStatus(combinedGate.failure), answer = null)
+                                return
+                            }
+                            is GateResult.Pass -> combined
+                        }
+                    } else {
+                        base
+                    }
+                }
+            }
+        } else {
+            val sysPrompt = PromptBuilder.system(PromptBuilder.Spec(tone = panel.tone, structuredJson = panel.structuredJson))
+            when (val gate = ZeroPlaceholderGate.validatePreDispatch(sysPrompt + "\n\n" + text, gateId)) {
+                is GateResult.HardStop -> {
+                    panel = panel.copy(status = OverlayMacros.blockedStatus(gate.failure), answer = null)
+                    return
+                }
+                is GateResult.Pass -> sysPrompt
+            }
         }
         // Barge-in (D2): a new ask silences the last answer.
         ctx.graph.speech.stopAll()
         answerText = null
+        lastAsk = text to macro
         val queued = ctx.graph.chat.streaming.value != null
         panel = panel.copy(busy = true, answer = null, answerIsError = false, status = if (queued) "Waiting for the reply already running…" else null)
         signal(AvatarSignal.Busy)
+        // The route tag names this ask's engine, not the one of a reply it was queued behind.
+        val watch = AskEngineWatch(queued)
         askJob = scope.launch {
+            // A child of this ask: cancelled with it, even if it is cancelled before it starts.
+            val engineWatch = launch(start = CoroutineStart.UNDISPATCHED) {
+                ctx.graph.chat.streaming.collect { r -> watch.observe(r != null, r?.engine) }
+            }
             try {
                 // A switch tapped just before Ask is stored first, so this ask reads the rule as shown.
                 screenCloudWrite?.join()
@@ -441,25 +538,32 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 if (screen.status != null) panel = panel.copy(status = screen.status)
                 // The app behind may have changed since the panel opened: keep the switch naming the right one.
                 if (screen.blocks != null) refreshScreenCloud()
-                val reply = ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)
+                // With auto-speak on, the answer is read sentence by sentence as it streams (#126).
+                val reply = ctx.graph.speech.sendSpoken(ctx.graph.chat.streaming, SpeechController.OVERLAY_ID, { SpeechController.OVERLAY_ID }) {
+                    ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)
+                }
                 // Keep the question and macro on failure so it can be retried without retyping;
                 // on success clear both, so the next ask is not silently gated with the old macro.
                 panel = panel.copy(
                     busy = false, status = null, answer = reply.preview(MAX_ANSWER), answerIsError = reply.isError,
                     input = if (reply.isError) panel.input else "",
-                    selectedMacro = if (reply.isError) panel.selectedMacro else null,
+                    // A pinned chip (#116) stays selected for the next ask.
+                    selectedMacro = if (reply.isError) panel.selectedMacro else panel.pinnedMacro,
+                    answerMacro = macro,
                 )
+                feedback.begin(++answerSeq, System.currentTimeMillis(), reply.isError, RouteTag.of(watch.engine), macro)
                 // Only a real reply can be read aloud; an error row keeps no speakable text.
                 answerText = if (reply.isError) null else reply.content
-                // Off unless the user turned on auto-speak (D1).
-                ctx.graph.speech.autoSpeak(SpeechController.OVERLAY_ID, reply)
                 // The pose (talk or error) comes from ChatRepository.finished via the service.
             } catch (e: CancellationException) {
                 panel = panel.copy(busy = false, status = "Cancelled.", answer = null)
                 throw e
             } catch (e: Exception) {
                 panel = panel.copy(busy = false, status = null, answer = "Could not answer: ${e.message ?: e.javaClass.simpleName}", answerIsError = true)
+                feedback.begin(++answerSeq, System.currentTimeMillis(), failed = true, route = null, macro = macro)
                 signal(AvatarSignal.Replied(failed = true))
+            } finally {
+                engineWatch.cancel()
             }
         }
     }
@@ -474,7 +578,35 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private fun copyAnswer() {
         val a = panel.answer ?: return
         ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(companionName, a))
+        feedback.kept(answerSeq, System.currentTimeMillis())
         signal(AvatarSignal.Kept)
+    }
+
+    /**
+     * Retry pill (#116): re-sends the last question with the same macro through the same chat path.
+     * Route: Retry does not pin the engine. It goes through [ask] again, so every gate runs again (macro
+     * expand, zero-placeholder, tone/JSON) and routing reads the current Private mode and screen rules, so it
+     * can never go where a fresh ask could not. It also re-reads the current screen, which may now be a
+     * different app. On an error row it re-asks without a Retried event or pose change.
+     */
+    private fun retry() {
+        val (text, macro) = lastAsk ?: return
+        if (panel.busy || panel.answer == null) return
+        if (feedback.retried(answerSeq, System.currentTimeMillis()) != null) signal(AvatarSignal.Retried)
+        panel = panel.copy(input = text, selectedMacro = macro)
+        ask()
+    }
+
+    /** Pin pill (#116): pins the answer's quick-macro chip so it stays selected; tapping again unpins. */
+    private fun togglePin() {
+        val m = panel.answerMacro ?: return
+        if (panel.answerIsError) return
+        if (panel.pinnedMacro == m) {
+            panel = panel.copy(pinnedMacro = null)
+            return
+        }
+        panel = panel.copy(pinnedMacro = m, selectedMacro = if (panel.busy) panel.selectedMacro else m)
+        if (feedback.pinned(answerSeq, System.currentTimeMillis()) != null) signal(AvatarSignal.PinSkill)
     }
 
     private fun openApp() {
@@ -576,6 +708,16 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) { onDismiss(true); return true }
             return super.dispatchTouchEvent(e)
         }
+    }
+
+    private fun moodForPose(p: AvatarPose): InstrumentMood = when (p) {
+        AvatarPose.ERROR -> InstrumentMood.FAULT
+        AvatarPose.GENERATING -> InstrumentMood.FOCUSED
+        AvatarPose.TALK -> InstrumentMood.REMOTE_LINK
+        AvatarPose.APPROVED -> InstrumentMood.LOCAL_FLOW
+        AvatarPose.TUNING -> InstrumentMood.CAUTION
+        AvatarPose.WAVE -> InstrumentMood.VFX_CHARGE
+        AvatarPose.IDLE, AvatarPose.STANDBY -> InstrumentMood.CALM
     }
 
     companion object {

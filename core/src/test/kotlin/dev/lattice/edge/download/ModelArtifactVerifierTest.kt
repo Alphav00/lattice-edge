@@ -60,7 +60,7 @@ class ModelArtifactVerifierTest {
 
     @Test
     fun verifyAllowlisted_rejects_wrong_hash() {
-        val tampered = "LITERTLM-fake-weights-tampered".toByteArray(Charsets.UTF_8)
+        val tampered = "LITERTLM-fake-weights-PAYLOAD".toByteArray(Charsets.UTF_8)
         val badHash = ModelArtifactVerifier.sha256Hex(tampered)
         val outcome = ModelArtifactVerifier.verifyAllowlisted(
             entry = entry,
@@ -72,6 +72,17 @@ class ModelArtifactVerifierTest {
         assertEquals(ModelArtifactVerifier.MISMATCH_MESSAGE, failed.userMessage)
         assertEquals(badHash, failed.actualSha256)
         assertTrue(failed.reason.contains("SHA-256 mismatch"))
+    }
+
+    @Test
+    fun verifyAllowlisted_rejects_entry_without_pinned_size() {
+        val outcome = ModelArtifactVerifier.verifyAllowlisted(
+            entry = entry.copy(size = 0),
+            actualSize = samplePayload.size.toLong(),
+            actualSha256 = ModelArtifactVerifier.sha256Hex(samplePayload),
+        )
+        assertTrue(outcome is ModelArtifactVerifier.VerifyOutcome.Failed)
+        assertTrue((outcome as ModelArtifactVerifier.VerifyOutcome.Failed).reason.contains("no pinned size"))
     }
 
     @Test
