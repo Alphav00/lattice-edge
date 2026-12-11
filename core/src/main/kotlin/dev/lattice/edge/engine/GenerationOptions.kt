@@ -92,7 +92,7 @@ data class GenerationOptions(
         val temperature = 0.0..2.0
         val topP = 0.0..1.0
         val topK = 1..200
-        val maxTokens = 1..32768
+        val maxTokens = 1..8192
         val repeatPenalty = 1.0..2.0
     }
 

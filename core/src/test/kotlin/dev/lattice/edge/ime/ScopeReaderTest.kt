@@ -244,10 +244,10 @@ class ScopeReaderTest {
         }
     }
     @Test fun whole_refuses_a_field_longer_than_the_read() {
-        val long = "word ".repeat(2000) // 10000 chars: each side alone can fit, the total can't
+        val long = "word ".repeat(1000) // 5000 chars: each side alone can fit, the total can't
         assertEquals(ScopeReader.Result.Refused(ScopeReader.TOO_LONG), wholeAt(long, long.length))
         assertEquals(ScopeReader.Result.Refused(ScopeReader.TOO_LONG), wholeAt(long, 0))
-        assertEquals(ScopeReader.Result.Refused(ScopeReader.TOO_LONG), wholeAt(long, 5000))
+        assertEquals(ScopeReader.Result.Refused(ScopeReader.TOO_LONG), wholeAt(long, 2500))
         val atCap = "a".repeat(ScopeReader.WHOLE_MAX)
         assertTrue(wholeAt(atCap, atCap.length) is ScopeReader.Result.Ok)
         assertTrue(wholeAt(atCap + "b", 0) is ScopeReader.Result.Refused)

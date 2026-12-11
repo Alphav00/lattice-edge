@@ -18,7 +18,7 @@
 
 namespace {
 
-constexpr uint32_t kContextTokens = 8192;
+constexpr uint32_t kContextTokens = 4096;
 constexpr uint32_t kBatchTokens = 512;
 
 // Return codes of nativeGenerate below zero; mirrored in LlamaCppJniBackend.
