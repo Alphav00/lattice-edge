@@ -1,9 +1,11 @@
 package dev.lattice.edge.screen
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ConfirmationBrokerTest {
@@ -74,5 +76,37 @@ class ConfirmationBrokerTest {
         )
         assertEquals(receipt.sha256_12, telemetry.receiptSha256_12)
         assertEquals(";syn", telemetry.macroOrSkillId)
+    }
+
+    @Test
+    fun `rethrows CancellationException from the prompt instead of recording a denial`() = runTest {
+        val broker = ConfirmationBroker(clockMs = { 999L }, idGenerator = { "rec-4" })
+        try {
+            val receipt = broker.authorize(
+                payload = samplePayload,
+                connector = McpConnectorTarget.CLOUDFLARE_PORTAL,
+                destination = "https://lattice.pathofphi.com/mcp",
+                privateMode = false,
+                neverAiPackages = emptySet(),
+            ) { _, _, _ -> throw CancellationException("user dismissed prompt") }
+            fail("expected CancellationException, got receipt with status ${receipt.status}")
+        } catch (e: CancellationException) {
+            assertEquals("user dismissed prompt", e.message)
+        }
+    }
+
+    @Test
+    fun `fails closed with DENIED_UNCONFIRMED when the prompt throws a non-cancellation error`() = runTest {
+        val broker = ConfirmationBroker(clockMs = { 999L }, idGenerator = { "rec-5" })
+        val receipt = broker.authorize(
+            payload = samplePayload,
+            connector = McpConnectorTarget.VERCEL_MCP,
+            destination = "https://mcp.example.vercel.app",
+            privateMode = false,
+            neverAiPackages = emptySet(),
+        ) { _, _, _ -> throw IllegalStateException("prompt UI unavailable") }
+
+        assertFalse(receipt.approved)
+        assertEquals(AuditReceiptStatus.DENIED_UNCONFIRMED, receipt.status)
     }
 }
