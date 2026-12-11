@@ -52,4 +52,20 @@ class GemmaNpuTest {
         )
         assertEquals("Ready on CPU (fallback from NPU: boom)", GemmaNpu.readyState(GemmaBackend.NPU, null, "boom", null))
     }
+
+    @Test fun ready_states_with_speculative_decoding() {
+        assertEquals("Ready on GPU + MTP", GemmaNpu.readyState(GemmaBackend.GPU, GemmaBackend.GPU, null, null, speculative = true))
+        assertEquals(
+            "Ready on GPU + MTP (NPU skipped: it failed before on this model and system build)",
+            GemmaNpu.readyState(GemmaBackend.NPU, GemmaBackend.GPU, null, GemmaNpu.SKIPPED_NOTE, speculative = true),
+        )
+        assertEquals(
+            "Ready on NPU (sampling settings not applied)",
+            GemmaNpu.readyState(GemmaBackend.NPU, GemmaBackend.NPU, null, null, speculative = true),
+        )
+        assertEquals(
+            "Ready on CPU (fallback from GPU: boom)",
+            GemmaNpu.readyState(GemmaBackend.GPU, null, "boom", null, speculative = true),
+        )
+    }
 }

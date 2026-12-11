@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -34,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.lattice.edge.ime.CustomMacro
 import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
@@ -41,7 +45,11 @@ import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
+import dev.lattice.edge.ime.Tone
+import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ui.theme.LocalControlStyle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Callbacks from views. Views never touch the platform editor connection directly. */
 interface KeyboardActions {
@@ -49,6 +57,12 @@ interface KeyboardActions {
     val showSwitchKey: Boolean
     fun onRefine(a: RefineAction)
     fun drawer(): DrawerActions
+
+    /**
+     * Custom macro rows for grid slot routing. Kept apart from [drawer] so the closed pad can compose
+     * without building the drawer's actions; the default is an empty flow.
+     */
+    fun customMacros(): Flow<List<CustomMacroEntity>> = emptyFlow()
 }
 
 /**
@@ -115,13 +129,16 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
                 // moves when the macro count changes. Run sits at the left, where the closed pad's Run (n) is;
                 // Clear is at the far right. Run shows on every tab: in landscape the Macros tab's own Run is
                 // below the fold of a short drawer, so it can't be the only one there.
-                val n = state.macros.size
+                val n = state.macros.size + state.customMacroIds.size
                 Row(Modifier.fillMaxWidth().height(DrawerMetrics.ACTION_ROW.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Pill(if (n > 0) "Run ($n)" else "Run", n > 0, enabled = n > 0) {
                         actions.drawer().runSpec(PromptBuilder.Spec(macros = state.macros), "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
                     }
                     Spacer(Modifier.weight(1f))
-                    Pill(if (n > 0) "Clear ($n)" else "Clear", false, enabled = n > 0) { state.macros = emptySet() }
+                    Pill(if (n > 0) "Clear ($n)" else "Clear", false, enabled = n > 0) {
+                        state.macros = emptySet()
+                        state.customMacroIds = emptySet()
+                    }
                 }
             }
             // The Macros tab shows the same twelve macros, Run, Diff and Buffer, so the pad hides while the
@@ -176,6 +193,22 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }
+        val toneLabel = "Tone: ${state.tone.name.lowercase().replaceFirstChar { it.uppercase() }}"
+        Pill(toneLabel, state.tone != Tone.NEUTRAL) {
+            val entries = Tone.entries
+            state.tone = entries[(state.tone.ordinal + 1) % entries.size]
+            actions.drawer().runSpec(
+                PromptBuilder.Spec(
+                    tone = state.tone,
+                    length = state.length,
+                    structuredJson = state.structuredJson,
+                ),
+                "TONE_LENGTH",
+            )
+        }
+        Pill("JSON", state.structuredJson) {
+            state.structuredJson = !state.structuredJson
+        }
         Pill("Library", state.drawerOpen && state.view == DrawerView.LIBRARY) { actions.drawer().show(DrawerView.LIBRARY) }
         if (actions.showSwitchKey) {
             Pill("🌐", false) { actions.onSwitchIme() }
@@ -189,18 +222,47 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
     }
 }
 
+/** Number of keys on the macro pad: one per built-in Macro, in 4 rows of 3. */
+const val MACRO_PAD_SLOTS = 12
+private const val MACRO_PAD_COLUMNS = 3
+
+/** Slot index (0..11) of the pad key at [row], [col]. */
+fun macroPadSlotIndex(row: Int, col: Int): Int = row * MACRO_PAD_COLUMNS + col
+
+/** Custom macros routed to a pad key, keyed by slot. Rows with no slot, or one outside 0..11, are left out. */
+fun macroPadSlots(macros: List<CustomMacroEntity>): Map<Int, CustomMacroEntity> =
+    macros.mapNotNull { m -> m.gridSlot?.takeIf { it in 0 until MACRO_PAD_SLOTS }?.let { it to m } }.toMap()
+
 @Composable
 private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
+    val customEntities by remember(actions) { actions.customMacros() }.collectAsState(initial = emptyList())
+    val slottedByIndex = remember(customEntities) {
+        macroPadSlots(customEntities)
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Macro.entries.chunked(3).forEach { row ->
+        Macro.entries.chunked(MACRO_PAD_COLUMNS).forEachIndexed { rowIdx, row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                row.forEach { m ->
-                    MacroButton(
-                        macro = m,
-                        active = state.macros,
-                        onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    )
+                row.forEachIndexed { colIdx, m ->
+                    val slot = macroPadSlotIndex(rowIdx, colIdx)
+                    val routed = slottedByIndex[slot]
+                    if (routed != null) {
+                        val on = routed.id in state.customMacroIds
+                        Pill(
+                            label = "S${slot + 1} · ${routed.name}",
+                            on = on,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            onClick = {
+                                state.customMacroIds = if (on) state.customMacroIds - routed.id else state.customMacroIds + routed.id
+                            },
+                        )
+                    } else {
+                        MacroButton(
+                            macro = m,
+                            active = state.macros,
+                            onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        )
+                    }
                 }
             }
         }
@@ -210,12 +272,21 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                val spec = PromptBuilder.Spec(macros = state.macros)
-                Pill("Run (${state.macros.size})", state.macros.isNotEmpty()) {
+                val activeCustom = remember(customEntities, state.customMacroIds) {
+                    customEntities.filter { it.id in state.customMacroIds }
+                        .sortedWith(compareBy({ it.gridOrder }, { it.id }))
+                        .map { CustomMacro(it.id, it.name, it.fragment, it.gridOrder) }
+                }
+                val spec = PromptBuilder.Spec(macros = state.macros, custom = activeCustom)
+                val activeCount = state.macros.size + activeCustom.size
+                Pill("Run ($activeCount)", activeCount > 0) {
                     actions.drawer().runSpec(spec, "MACRO", toBuffer = Macro.BUFFER_ONLY in state.macros)
                 }
-                if (state.macros.isNotEmpty()) {
-                    Pill("Clear", false) { state.macros = emptySet() }
+                if (activeCount > 0) {
+                    Pill("Clear", false) {
+                        state.macros = emptySet()
+                        state.customMacroIds = emptySet()
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -227,19 +298,30 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
 }
 
 @Composable
-fun Pill(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+fun Pill(label: String, on: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val style = LocalControlStyle.current
-    Text(
-        label,
-        color = if (on) cs.onPrimary else cs.onSurface,
-        fontSize = 13.sp,
-        lineHeight = if (style.outlined) DrawerMetrics.PILL_LINE.sp else TextUnit.Unspecified,
-        modifier = Modifier.alpha(if (enabled) 1f else 0.4f).padding(DrawerMetrics.PILL_MARGIN.dp).clip(style.pill)
+    Box(
+        modifier
+            .alpha(if (enabled) 1f else 0.4f)
+            .padding(DrawerMetrics.PILL_MARGIN.dp)
+            .clip(style.pill)
             .background(if (on) cs.primary else cs.surfaceContainer)
             .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
-    )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (on) cs.onPrimary else cs.onSurface,
+            fontSize = 13.sp,
+            lineHeight = if (style.outlined) DrawerMetrics.PILL_LINE.sp else TextUnit.Unspecified,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** Wide footer button of the drawer: [primary] is the filled one. Equal widths come from the caller's weight. */

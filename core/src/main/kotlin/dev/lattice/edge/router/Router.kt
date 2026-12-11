@@ -3,7 +3,10 @@ package dev.lattice.edge.router
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.engine.OwuiEphemeral
+import dev.lattice.edge.engine.PromptParts
+import dev.lattice.edge.engine.PromptSized
 import dev.lattice.edge.engine.TurnContext
+import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -14,6 +17,9 @@ import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.screen.ScreenContextBlock
 import dev.lattice.edge.screen.ScreenContextBlocks
+import dev.lattice.edge.vision.ImageGate
+import dev.lattice.edge.vision.ImageInput
+import dev.lattice.edge.vision.VisionSupport
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -85,6 +91,8 @@ data class RouteRequest(
     val screen: ScreenContextBlocks? = null,
     /** The chat this turn belongs to, so an engine may keep its conversation (#142); null never reuses. */
     val conversationId: String? = null,
+    /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
+    val maxTokens: Int? = null,
 )
 
 data class RouteDecision(
@@ -95,8 +103,10 @@ data class RouteDecision(
 )
 
 sealed interface RouterEvent {
-    data class Started(val engine: EngineId, val decision: RouteDecision) : RouterEvent
-    data class FellBack(val from: EngineId, val to: EngineId, val reason: String) : RouterEvent
+    /** [prompt]: the size of what [engine] was given (#144), or null when not measured. */
+    data class Started(val engine: EngineId, val decision: RouteDecision, val prompt: PromptSized? = null) : RouterEvent
+    /** [prompt]: the size of what [to] was given (#144), or null when not measured. */
+    data class FellBack(val from: EngineId, val to: EngineId, val reason: String, val prompt: PromptSized? = null) : RouterEvent
     data class Event(val engine: EngineId?, val event: ChatEvent) : RouterEvent
     /** [engine]'s context window could not take the whole history: [turns] messages were left out or cut (#143). */
     data class ContextTrimmed(val engine: EngineId, val turns: Int) : RouterEvent
@@ -109,6 +119,7 @@ sealed interface RouterEvent {
  *  3. Auto: offline or OWUI health check fails -> on-device.
  *  4. Auto: long context (> localTokenLimit) or a cloud model picked -> OWUI, on-device as fallback.
  *  5. Auto otherwise -> on-device first, OWUI as last fallback when online.
+ *  6. Nothing on-device ready -> OWUI, except in Mode Local or with a local model picked.
  * Within on-device: Gemma when tools are needed or Nano is unavailable; Nano for short plain chat; GGUF as configured local runtime.
  * If an engine fails (before or mid-stream), the next engine in the order answers and the
  * reply is marked with the engine that actually answered.
@@ -125,9 +136,23 @@ class Router(
      * Gemma builds are known to, so other files get no tool specs, like Nano and GGUF.
      */
     private val gemmaSupportsTools: suspend () -> Boolean = { true },
+    /** Whether the active .litertlm file reads images (#149). Only asked for image turns. */
+    private val gemmaVision: suspend () -> VisionSupport = { VisionSupport.Supported },
 ) {
     private val _last = MutableStateFlow<RouteDecision?>(null)
     val lastDecision: StateFlow<RouteDecision?> = _last.asStateFlow()
+
+    /**
+     * Whether an image turn may run: [ImageGate.Allowed] for a turn without images, otherwise the answer of
+     * [ImageInput.gate] for the active Gemma file and its window. [run] streams nothing on a Blocked result;
+     * the app shows the notice and may resend [ImageGate.Blocked.textOnly].
+     */
+    suspend fun imageGate(req: RouteRequest): ImageGate {
+        if (!ImageInput.isImageTurn(req.history)) return ImageGate.Allowed
+        val gemma = engines[EngineId.GEMMA]
+        val budget = gemma?.contextTokens?.let { ContextBudget.windowFor(it, gemma.replyTokens).inputBudget }
+        return ImageInput.gate(req.history, gemmaVision(), budget)
+    }
 
     suspend fun decide(req: RouteRequest): RouteDecision {
         val lastUser = req.history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
@@ -138,21 +163,26 @@ class Router(
         // turn, so it counts the block Nano would get. Each engine's window is fitted later, in [fitFor].
         val memoryTokens = (req.memory?.let { it.nano.text.length / 4 } ?: 0) + (req.screen?.let { it.nano.text.length / 4 } ?: 0)
         val screenLocalOnly = screenLocalOnly(req)
+        val imageTurn = ImageInput.isImageTurn(req.history)
+        val blocked = if (imageTurn) imageGate(req) as? ImageGate.Blocked else null
         val preferredLocal = (req.choice as? ModelChoice.Local)?.engine
+        val localOverride = req.mode == RouteMode.LOCAL || preferredLocal != null
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
         // otherwise the request follows the normal on-device order.
         val gemmaForTools = needsTools && gemmaSupportsTools()
         val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal)
         val online = network.isOnline()
 
-        suspend fun owuiHealthy() = online && engines[EngineId.OWUI]?.available() == true
+        suspend fun owuiHealthy() = online && isAvailable(EngineId.OWUI)
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
         fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
 
         val decision = when {
+            blocked != null -> RouteDecision(emptyList(), "image: blocked (${blocked.cause.name.lowercase()})", needsTools)
+            imageTurn -> RouteDecision(local.filter { it == EngineId.GEMMA }, "image: on-device only", needsTools)
             req.private -> localOnly("private: on-device only")
             screenLocalOnly -> localOnly("screen context: on-device only")
-            req.mode == RouteMode.LOCAL || preferredLocal != null -> localOnly("user override: Local")
+            localOverride -> localOnly("user override: Local")
             req.mode == RouteMode.REMOTE ->
                 if (!online) localOnly("Remote picked but offline")
                 else if (!owuiHealthy()) localOnly("Remote picked but OWUI health check failed")
@@ -172,7 +202,10 @@ class Router(
                 needsTools,
             )
         }
-        val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && online && owuiHealthy()) {
+        // The no-engine step below never sends Mode Local or a picked local model to Open WebUI: with nothing
+        // on-device ready the order stays empty and [run] reports that no engine is available, as for Private.
+        // An explicit Open WebUI pin is handled separately, by [applyFallback].
+        val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && !imageTurn && !localOverride && online && owuiHealthy()) {
             RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
         } else decision
         val final = applyFallback(base, req)
@@ -186,9 +219,19 @@ class Router(
         var order = d.order
         var reason = d.reason
         val pin = f.pin
+        val imageTurn = ImageInput.isImageTurn(req.history)
         if (pin != null) {
-            if (pin == EngineId.OWUI && (req.private || screenLocalOnly(req))) {
-                reason += if (req.private) "; pin OWUI ignored: private" else "; pin OWUI ignored: screen context"
+            if (pin == EngineId.OWUI && (req.private || screenLocalOnly(req) || imageTurn)) {
+                reason += when {
+                    req.private -> "; pin OWUI ignored: private"
+                    imageTurn -> "; pin OWUI ignored: image"
+                    else -> "; pin OWUI ignored: screen context"
+                }
+            } else if (pin != EngineId.GEMMA && imageTurn) {
+                reason += "; pin ${pin.label} ignored: image needs Gemma"
+            } else if (imageTurn && order.isEmpty()) {
+                // Blocked or no Gemma ready: a pin must not put Gemma back in front of an image turn that may not run.
+                reason += "; pin ${pin.label} ignored: image turn not runnable"
             } else {
                 order = listOf(pin) + order.filter { it != pin }
                 reason = "pinned: ${pin.label}; $reason"
@@ -203,6 +246,13 @@ class Router(
 
     fun run(req: RouteRequest): Flow<RouterEvent> = flow {
         val d = decide(req)
+        if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
+            val gate = imageGate(req)
+            val msg = if (gate is ImageGate.Blocked) gate.notice
+            else "No on-device model with vision is ready for this image. Download or select a Gemma model in Settings. Images are never sent to Open WebUI."
+            emit(RouterEvent.Event(null, ChatEvent.Error(msg)))
+            return@flow
+        }
         if (d.order.isEmpty()) {
             emit(RouterEvent.Event(null, ChatEvent.Error("No engine available (${d.reason}). Download a model in Settings or connect OWUI.")))
             return@flow
@@ -217,9 +267,13 @@ class Router(
             for (id in d.order) {
                 val engine = engines[id] ?: continue
                 // Defence in depth: decide() never lists Open WebUI for a screen turn that may not leave the phone.
-                if (id == EngineId.OWUI && screenLocalOnly(req)) continue
-                if (previous == null) emit(RouterEvent.Started(id, d))
-                else emit(RouterEvent.FellBack(previous, id, lastError))
+                if (id == EngineId.OWUI && (screenLocalOnly(req) || ImageInput.isImageTurn(req.history))) continue
+                // Fitted first so the start event can carry the prompt's size (#144); fitting is pure.
+                val fit = fitFor(engine, historyFor(id, req))
+                // Sizing is for stats only: if it fails, the start event still goes out, without a size.
+                val sized = runCatching { promptSized(engine, fit) }.getOrNull()
+                if (previous == null) emit(RouterEvent.Started(id, d, sized))
+                else emit(RouterEvent.FellBack(previous, id, lastError, sized))
 
                 val engineTools = when {
                     id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
@@ -227,9 +281,12 @@ class Router(
                     req.toolsEnabled && tools.isNotEmpty() -> tools
                     else -> emptyList()
                 }
-                val fit = fitFor(engine, historyFor(id, req))
+                if (fit.overBudget && ImageInput.isImageTurn(req.history)) {
+                    emit(RouterEvent.Event(id, ChatEvent.Error("The images do not fit the model window (about ${fit.estTokens} tokens). Send the text only, or attach fewer.")))
+                    return@flow
+                }
                 if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
-                val turn = TurnContext(req.conversationId, fit.trimmed)
+                val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens)
                 var failure: String? = null
                 // The wait only matters when there is somewhere to fall back to.
                 val watch = req.fallback.enabled && id != d.order.last()
@@ -323,7 +380,10 @@ class Router(
     private fun historyFor(id: EngineId, req: RouteRequest): List<ChatMsg> {
         val mem = req.memory
         // Rows tagged local-only (screen turns and replies built on them) never go to Open WebUI.
-        val visible = if (id == EngineId.OWUI) req.history.filterNot { it.localOnly } else req.history
+        // Rows that carry an attachment never go either (#149), and older images replay as text only.
+        val visible = if (id == EngineId.OWUI) {
+            ImageInput.cloudSafe(req.history).filterNot { it.localOnly }
+        } else ImageInput.replay(req.history)
         val history = if (mem != null && id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
             visible.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }
         } else visible
@@ -356,12 +416,35 @@ class Router(
         return ContextBudget.fit(history, ContextBudget.windowFor(window, engine.replyTokens))
     }
 
+    /** [fit]'s size by part (#144). Numbers only; reading the backend word must not fail the turn. */
+    private fun promptSized(engine: ChatEngine, fit: ContextBudget.Fit): PromptSized {
+        val parts = PromptParts.of(fit.history).mapValues { it.value.tokens }
+        val backend = runCatching { engine.backendLabel }.getOrNull()
+        val file = runCatching { engine.modelFileLabel }.getOrNull()?.let(TurnStats::fileWord)?.takeIf { it.isNotEmpty() }
+        return PromptSized(parts, parts.values.sum(), engine.contextTokens, fit.noticeCount, backend, file)
+    }
+
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
 
+    /**
+     * Whether [id]'s engine is ready. A probe that throws, even a java.lang.Error such as an
+     * ExceptionInInitializerError from an on-device SDK, counts as not available so that engine is skipped.
+     */
+    private suspend fun isAvailable(id: EngineId): Boolean {
+        val engine = engines[id] ?: return false
+        return try {
+            engine.available()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
     private suspend fun localChain(gemmaForTools: Boolean, tokens: Int, preferred: EngineId?): List<EngineId> {
-        val nanoOk = engines[EngineId.NANO]?.available() == true
-        val gemmaOk = engines[EngineId.GEMMA]?.available() == true
-        val ggufOk = engines[EngineId.GGUF]?.available() == true
+        val nanoOk = isAvailable(EngineId.NANO)
+        val gemmaOk = isAvailable(EngineId.GEMMA)
+        val ggufOk = isAvailable(EngineId.GGUF)
         val base = when {
             preferred != null -> listOf(preferred) + listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF).filter { it != preferred }
             gemmaForTools -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)

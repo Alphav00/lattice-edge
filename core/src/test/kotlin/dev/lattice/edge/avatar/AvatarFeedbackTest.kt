@@ -1,6 +1,7 @@
 package dev.lattice.edge.avatar
 
 import dev.lattice.edge.ime.Macro
+import dev.lattice.edge.model.EngineId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -126,5 +127,62 @@ class AvatarFeedbackTest {
         }
         assertEquals(FeedbackLedger.MAX_EVENTS, l.recent().size)
         assertEquals(50L, l.recent().first().answerSeq)
+    }
+
+    @Test fun route_tag_follows_the_engine_locality_and_never_names_it() {
+        EngineId.entries.forEach { e -> assertEquals(if (e.local) RouteTag.LOCAL else RouteTag.REMOTE, RouteTag.of(e)) }
+        assertNull(RouteTag.of(null))
+    }
+
+    @Test fun a_retry_after_a_new_answer_starts_a_fresh_judgement() {
+        val l = ledger()
+        assertEquals(FeedbackKind.RETRIED, l.retried(7, 2_000)?.kind)
+        l.begin(8, 5_000, false, RouteTag.REMOTE, Macro.COMPRESS)
+        assertEquals(FeedbackKind.DISMISSED, l.dismissed(8, 5_500)?.kind)
+        assertEquals(0.0, rewards.of(l.recent().last()), 0.0)
+        assertNull(l.dismissed(7, 6_000))
+    }
+
+    @Test fun dismissed_then_retried_emits_once() {
+        val l = ledger()
+        assertEquals(FeedbackKind.DISMISSED, l.closed(7, 4_000, userInitiated = true)?.kind)
+        assertNull(l.retried(7, 5_000))
+        assertEquals(listOf(FeedbackKind.DISMISSED), l.recent().map { it.kind })
+    }
+
+    @Test fun a_system_close_emits_nothing_and_blocks_a_later_retry() {
+        val l = ledger()
+        assertNull(l.closed(7, 4_000, userInitiated = false))
+        assertNull(l.closed(7, 5_000, userInitiated = true))
+        assertNull(l.retried(7, 6_000))
+        assertTrue(l.recent().isEmpty())
+    }
+
+    @Test fun retried_then_user_close_emits_only_retried() {
+        val l = ledger()
+        assertEquals(FeedbackKind.RETRIED, l.retried(7, 2_000)?.kind)
+        assertNull(l.closed(7, 3_000, userInitiated = true))
+        assertEquals(listOf(FeedbackKind.RETRIED), l.recent().map { it.kind })
+    }
+
+    @Test fun engine_watch_skips_the_reply_it_was_queued_behind() {
+        val other = EngineId.entries.first()
+        val mine = EngineId.entries.last()
+        val w = AskEngineWatch(queued = true)
+        w.observe(true, other)
+        assertNull(w.engine)
+        w.observe(false, null)
+        w.observe(true, null)
+        w.observe(true, mine)
+        assertEquals(mine, w.engine)
+        w.observe(false, null)
+        assertEquals(mine, w.engine)
+    }
+
+    @Test fun engine_watch_takes_the_first_engine_when_not_queued() {
+        val e = EngineId.entries.first()
+        val w = AskEngineWatch(queued = false)
+        w.observe(true, e)
+        assertEquals(e, w.engine)
     }
 }

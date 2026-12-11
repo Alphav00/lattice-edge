@@ -7,9 +7,12 @@ import dev.lattice.edge.data.NoteEntity
 import dev.lattice.edge.model.ChatEvent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,8 +26,20 @@ class AndroidToolRunnerContractTest {
     private class FakeNotes : NoteDao {
         val saved = mutableListOf<NoteEntity>()
         override suspend fun insert(n: NoteEntity): Long { saved += n; return saved.size.toLong() }
-        override suspend fun search(q: String, limit: Int) = saved.filter { q in it.text }.take(limit)
-        override suspend fun latest(limit: Int) = saved.asReversed().take(limit)
+        override suspend fun search(q: String, limit: Int, includePrivate: Boolean) =
+            saved.filter { q in it.text && (includePrivate || !it.isPrivate) }.take(limit)
+        override suspend fun latest(limit: Int, includePrivate: Boolean) =
+            saved.asReversed().filter { includePrivate || !it.isPrivate }.take(limit)
+        override fun observeLive(): Flow<List<NoteEntity>> = flowOf(saved.toList())
+        override fun observeDeleted(): Flow<List<NoteEntity>> = flowOf(emptyList())
+        override suspend fun get(id: Long): NoteEntity? = null
+        override suspend fun all(): List<NoteEntity> = saved.sortedBy { it.id }
+        override suspend fun livePrivateTexts(): List<String> = saved.filter { it.isPrivate && it.deletedAt == null }.map { it.text }
+        override suspend fun countLive(source: String, messageId: Long, text: String): Int =
+            saved.count { it.deletedAt == null && it.source == source && it.sourceMessageId == messageId && it.text == text }
+        override suspend fun edit(id: Long, text: String, isPrivate: Boolean, at: Long): Int = 0
+        override suspend fun softDelete(id: Long, at: Long): Int = 0
+        override suspend fun restore(id: Long): Int = 0
     }
 
     /**
@@ -95,9 +110,73 @@ class AndroidToolRunnerContractTest {
         assertEquals(listOf("call mum"), notes.saved.map { it.text })
     }
 
+    @Test fun one_approval_runs_one_call_and_a_repeat_is_asked_again() = runTest {
+        broker.uiVisible(true)
+        val ctx = ToolExecutionContext(sessionId = "s-1", rpcTimeoutMs = 5L)
+        val queued = runner.runWithContext(LocalTools.REMEMBER, note, ctx)
+        assertTrue(queued, queued.startsWith("PENDING_APPROVAL"))
+        broker.answer(broker.pending.value!!.id, true)
+
+        assertEquals("Saved", runner.runWithContext(LocalTools.REMEMBER, note, ctx))
+        val again = runner.runWithContext(LocalTools.REMEMBER, note, ctx)
+        assertTrue(again, again.startsWith("PENDING_APPROVAL"))
+        assertEquals(1, notes.saved.size)
+    }
+
+    @Test fun a_reused_server_call_id_cannot_carry_an_approval_to_other_arguments() = runTest {
+        broker.uiVisible(true)
+        val shownCtx = ToolExecutionContext(sessionId = "s-1", rpcTimeoutMs = 5L, idempotencyKey = "call_0")
+        val queued = runner.runWithContext(LocalTools.REMEMBER, note, shownCtx)
+        assertTrue(queued, queued.startsWith("PENDING_APPROVAL"))
+        val shown = broker.pending.value!!
+
+        // Same server id, different note: it must get its own prompt, not ride on the one shown.
+        val swapped = async {
+            runner.runWithContext(
+                LocalTools.REMEMBER,
+                """{"note":"a different note"}""",
+                ToolExecutionContext(sessionId = "s-1", rpcTimeoutMs = 50L, idempotencyKey = "call_0"),
+            )
+        }
+        runCurrent()
+        assertEquals(2, broker.queuedRequests.value.size)
+        broker.answer(shown.id, true)
+        val out = swapped.await()
+        assertTrue(out, out.startsWith("PENDING_APPROVAL"))
+        assertTrue(notes.saved.isEmpty())
+    }
+
     @Test fun read_only_tool_runs_without_asking() = runTest {
         assertEquals("No matching notes", runner.run(LocalTools.RECALL, """{"query":"milk"}"""))
         assertTrue(broker.auditLog.value.isEmpty())
+    }
+
+    @Test fun recall_returns_private_notes_only_to_an_on_device_model() = runTest {
+        notes.saved += NoteEntity(id = 1, text = "milk open")
+        notes.saved += NoteEntity(id = 2, text = "milk private", isPrivate = true)
+        val query = """{"query":"milk"}"""
+        val cloud = runner.runWithContext(LocalTools.RECALL, query, ToolExecutionContext(sessionId = "s-1"))
+        assertTrue(cloud, "milk open" in cloud)
+        assertFalse(cloud, "milk private" in cloud)
+        val onDevice = runner.runOnDevice(LocalTools.RECALL, query)
+        assertTrue(onDevice, "milk private" in onDevice)
+    }
+
+    @Test fun decide_runs_the_decision_model_with_the_flattened_arguments_and_needs_no_confirmation() = runTest {
+        var seen: Map<String, String?>? = null
+        val withModel = AndroidToolRunner(
+            unusedContext(), notes, broker, sessionIdProvider = { "s-app" },
+            decide = { args -> seen = args; """{"pick":"a"}""" },
+        )
+        val out = withModel.run(LocalTools.DECIDE, """{"situation":"hungry","options":{"a":"eat","b":"rest"}}""")
+        assertEquals("""{"pick":"a"}""", out)
+        assertEquals("hungry", seen?.get("situation"))
+        assertEquals("""{"a":"eat","b":"rest"}""", seen?.get("options"))
+        assertTrue(broker.auditLog.value.isEmpty())
+    }
+
+    @Test fun decide_without_a_decision_model_in_the_build_says_so() = runTest {
+        assertTrue(runner.run(LocalTools.DECIDE, """{"situation":"s","question":"q"}""").contains("not available"))
     }
 
     @Test fun unknown_tool_and_bad_json_return_text_instead_of_throwing() = runTest {

@@ -69,9 +69,10 @@ object ImeRouterPolicy {
         }
     }
 
-    /** True when some cloud permission is open for [pkg]: the flag, or any enabled rule for it (or `*`). Used to decide whether to contact the server for a model list. Always false when [privateMode] is on. */
+    /** True when some cloud permission is open for [pkg]: the flag, or any enabled rule for it (or `*`). Used to decide whether to contact the server for a model list. SCREEN rules (Val's screen text) do not count. Always false when [privateMode] is on. */
     fun cloudOpenFor(rules: List<CloudRule>, pkg: String, allowEverywhere: Boolean, privateMode: Boolean = false): Boolean =
-        !privateMode && (allowEverywhere || rules.any { it.enabled && (it.hostPackage == pkg || it.hostPackage == "*") })
+        // A SCREEN rule (Val's screen text, #123) opens nothing for the keyboard, so it does not count here.
+        !privateMode && (allowEverywhere || rules.any { it.enabled && it.action != SCREEN_RULE_ACTION && (it.hostPackage == pkg || it.hostPackage == "*") })
 
     /**
      * Cloud not allowed: private, on-device only, whatever [engine] is.
@@ -85,6 +86,7 @@ object ImeRouterPolicy {
         cloudAllowed: Boolean,
         engine: KeyboardEngine = KeyboardEngine.DEVICE,
         remoteModel: String? = null,
+        maxTokens: Int? = null,
     ): RouteRequest {
         val remote = cloudAllowed && engine == KeyboardEngine.OWUI
         return RouteRequest(
@@ -94,10 +96,18 @@ object ImeRouterPolicy {
             toolsEnabled = false,
             choice = if (remote && !remoteModel.isNullOrBlank()) ModelChoice.Remote(remoteModel) else ModelChoice.Auto,
             ephemeral = true,
+            maxTokens = maxTokens,
         )
     }
 
     /** Words for the Debug panel `ime_run` record. Never text, never an app name. */
-    fun logWords(cloudAllowed: Boolean, engine: KeyboardEngine, privateMode: Boolean = false): String =
-        "cloud=${if (cloudAllowed) "allowed" else "denied"}; choice=${engine.logWord}" + if (privateMode) "; private=on" else ""
+    fun logWords(
+        cloudAllowed: Boolean,
+        engine: KeyboardEngine,
+        privateMode: Boolean = false,
+        maxTokens: Int? = null,
+    ): String =
+        "cloud=${if (cloudAllowed) "allowed" else "denied"}; choice=${engine.logWord}" +
+            (if (privateMode) "; private=on" else "") +
+            (maxTokens?.let { "; maxTokens=$it" } ?: "")
 }

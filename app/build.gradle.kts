@@ -152,6 +152,10 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.litertlm.android)
+    // On-device neural voice (#125 D1): MediaPipe Text-to-Speech, which pulls in tasks-core 1.3.0.
+    implementation(libs.mediapipe.tasks.audio)
+    // On-device decision model: MediaPipe Decision Maker (same MediaPipe version; adds about 14 MB of arm64 native code).
+    implementation(libs.mediapipe.tasks.decision)
     implementation(libs.mlkit.genai.prompt)
 
     testImplementation(libs.junit)

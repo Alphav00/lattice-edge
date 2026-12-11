@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -68,6 +69,7 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.tts.TtsRouting
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
@@ -111,7 +113,7 @@ import kotlinx.coroutines.flow.map
  */
 
 /** Where a hub node leads. */
-enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD }
+enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, KIT }
 
 /** One orbiting node: title, a short value, and the route shape / state mark for it (null = no shape). */
 data class HubNode(
@@ -270,6 +272,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
+    // Which voices can speak (#125), from the neural voice's status: no file reads in composition.
+    val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
     val streamingReply by graph.chat.streaming.collectAsStateWithLifecycle()
     val sessions by remember { graph.db.sessionDao().observeSummaries().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val prompts by remember { graph.imeDb.dao().searchPrompts("").map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
@@ -314,7 +318,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             failed = failed,
             online = online,
             litertlmFile = litertlmFile,
-            ttsProvider = s?.ttsProvider ?: TtsProvider.SYSTEM,
+            // The voice that will speak (#125 D3): never Chatterbox; neural only once it is registered.
+            ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, ttsProviders) } ?: TtsProvider.SYSTEM,
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
@@ -332,6 +337,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenHeader("Hub", "Everything in one place. Tap a node to open it.") {
             val word = hubRouteWord(ui.routeMode, ui.privateMode)
+            HubKitChip(onClick = { onOpen(HubTarget.KIT) })
             Row(
                 Modifier
                     .clip(MaterialTheme.shapes.small)
@@ -416,6 +422,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                     "Voice",
                     when (ui.ttsProvider) {
                         TtsProvider.CHATTERBOX -> "Chatterbox"
+                        TtsProvider.NEURAL -> "On-device · neural"
                         TtsProvider.SYSTEM -> ui.ttsEngine?.let { "On-device · $it" } ?: "On-device"
                     },
                     route = if (ui.ttsProvider.remote) SignalRoute.REMOTE else SignalRoute.LOCAL,
@@ -767,5 +774,22 @@ private val GLOBE_POINTS: FloatArray = FloatArray((GLOBE_RINGS + 1) * GLOBE_SEG 
             out[n++] = sin(lat).toFloat()
             out[n++] = (cos(lat) * sin(lon)).toFloat()
         }
+    }
+}
+
+/** A chip in the Hub header that opens the Hub UI kit: the tabs, the accordion and the expandable section. */
+@Composable
+private fun HubKitChip(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .heightIn(min = InstrumentSpacing.minTouchTarget)
+            .clip(MaterialTheme.shapes.small)
+            .then(if (isAero()) Modifier.aeroChrome(AeroChipShape) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Kit", style = CodeStyle, color = cs.onSurface, maxLines = 1)
     }
 }

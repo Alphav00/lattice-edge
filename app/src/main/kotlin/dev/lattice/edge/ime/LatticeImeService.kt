@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
+import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.views.DrawerActions
@@ -146,7 +147,65 @@ class LatticeImeService : InputMethodService() {
         override fun runSaved(p: SavedPromptEntity) { touchIdle(); controller.runSaved(p) }
         override fun newCustomPrompt(title: String, body: String) {
             val now = System.currentTimeMillis()
-            scope.launch { db.upsertPrompt(SavedPromptEntity(id = UUID.randomUUID().toString(), title = title.take(80), body = body.take(8000), tags = "custom", createdAt = now, updatedAt = now, sourceHash = sha256(body))) }
+            scope.launch {
+                db.upsertPrompt(
+                    SavedPromptEntity(
+                        id = UUID.randomUUID().toString(),
+                        title = title.take(80),
+                        body = body.take(8000),
+                        tags = "custom",
+                        createdAt = now,
+                        updatedAt = now,
+                        sourceHash = sha256(body),
+                    ),
+                )
+            }
+        }
+        override fun deletePrompt(p: SavedPromptEntity) {
+            scope.launch {
+                db.deletePrompt(p.id)
+                controller.state.notice("Deleted \"${p.title}\"")
+            }
+        }
+        override fun togglePromptPinned(p: SavedPromptEntity) {
+            val now = System.currentTimeMillis()
+            val nextPinned = !p.pinned
+            scope.launch {
+                val nextOrder = if (nextPinned) db.maxPinnedOrder() + 1 else 0
+                db.setPromptPinned(p.id, nextPinned, nextOrder, now)
+            }
+        }
+        override fun movePromptPin(p: SavedPromptEntity, delta: Int) {
+            val now = System.currentTimeMillis()
+            scope.launch {
+                db.movePinnedPrompt(p.id, delta, now)
+            }
+        }
+        override fun togglePromptCloud(p: SavedPromptEntity) {
+            val now = System.currentTimeMillis()
+            scope.launch {
+                db.setPromptAllowCloud(p.id, !p.allowCloud, now)
+            }
+        }
+        override fun deleteMacro(m: CustomMacroEntity) {
+            scope.launch {
+                db.deleteMacro(m.id)
+                controller.state.customMacroIds = controller.state.customMacroIds - m.id
+                controller.state.notice("Deleted macro \"${m.name}\"")
+            }
+        }
+        override fun reorderMacro(m: CustomMacroEntity, newGridOrder: Int) {
+            val now = System.currentTimeMillis()
+            scope.launch {
+                db.setMacroGridOrder(m.id, newGridOrder, now)
+            }
+        }
+        override fun assignMacroSlot(m: CustomMacroEntity, slot: Int?) {
+            val now = System.currentTimeMillis()
+            scope.launch {
+                db.assignMacroSlot(m.id, slot, now)
+                controller.state.notice(slot?.let { "Routed \"${m.name}\" to slot ${it + 1}" } ?: "Cleared slot for \"${m.name}\"")
+            }
         }
         override fun editPrompt(p: SavedPromptEntity) {
             requestHideSelf(0)
@@ -169,7 +228,12 @@ class LatticeImeService : InputMethodService() {
             val action = when (actionKey) { "TONE_LENGTH" -> ImeAction.ToneLength; "TRANSLATE" -> ImeAction.Translate; else -> ImeAction.MacroRun }
             val input = if (useBufferNext) controller.state.buffer.also { useBufferNext = false } else null
             scope.launch {
-                val s = if (actionKey == "MACRO") spec.copy(custom = emptyList()) else spec
+                val activeCustom = if (actionKey == "MACRO" && spec.custom.isEmpty() && controller.state.customMacroIds.isNotEmpty()) {
+                    controller.customMacros().filter { it.id in controller.state.customMacroIds }
+                } else {
+                    spec.custom
+                }
+                val s = if (actionKey == "MACRO") spec.copy(custom = activeCustom) else spec
                 controller.run(s, action, input = input, toBuffer = toBuffer)
             }
         }
@@ -203,5 +267,6 @@ class LatticeImeService : InputMethodService() {
             controller.run(PromptBuilder.Spec(refine = a), action)
         }
         override fun drawer(): DrawerActions = drawer
+        override fun customMacros() = drawer.customMacros()
     }
 }

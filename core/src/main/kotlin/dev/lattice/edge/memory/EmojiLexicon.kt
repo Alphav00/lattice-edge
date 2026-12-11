@@ -9,15 +9,17 @@ import kotlinx.serialization.json.put
 import java.text.Normalizer
 
 /**
- * What a reaction does besides being recorded. Phase 1 runs [SIGNAL] and [RETRY]; the others are
- * stored and shown, but marked "coming soon" and do nothing yet ([available] false).
+ * What a reaction does besides being recorded. Every effect runs ([available] true since phase 2):
+ * [PIN] copies the reply into the scratch pad, [EXPLAIN] asks the model to explain its last answer,
+ * [PROPOSE_MEMORY] opens the Memory editor prefilled from the reply (nothing is saved until Chi does).
+ * [available] stays so a later effect can ship stored but switched off.
  */
 enum class ReactionEffect(val wire: String, val label: String, val available: Boolean) {
     SIGNAL("signal", "Signal only", true),
     RETRY("retry", "Retry", true),
-    PIN("pin", "Pin to scratch pad", false),
-    EXPLAIN("explain", "Explain", false),
-    PROPOSE_MEMORY("propose_memory", "Propose memory", false),
+    PIN("pin", "Pin to scratch pad", true),
+    EXPLAIN("explain", "Explain", true),
+    PROPOSE_MEMORY("propose_memory", "Propose memory", true),
     ;
 
     companion object {
@@ -78,7 +80,9 @@ object EmojiKey {
      * [key] for display, with U+FE0F put back where the stored key dropped it, so it draws as an emoji,
      * not as text or as split glyphs: after a lone code point; after the base of a keycap ("1⃣" shows
      * as "1️⃣"); and after a text-default symbol that ends a key or comes before a ZWJ ("❤‍🔥" shows as
-     * "❤️‍🔥", "🏳‍🌈" as "🏳️‍🌈"). A code point followed by a skin-tone modifier is left alone.
+     * "❤️‍🔥", "🏳‍🌈" as "🏳️‍🌈"); and after every [NON_SO_TEXT_DEFAULT] code point ("‼‼" shows as
+     * "‼️‼️"), which [looksLikeEmoji] accepts only with U+FE0F, so display(key) of every accepted
+     * reaction passes it again. A code point followed by a skin-tone modifier is left alone.
      */
     fun display(key: String): String {
         if (key.isEmpty()) return key
@@ -89,9 +93,10 @@ object EmojiKey {
             val cp = cps[i]
             sb.appendCodePoint(cp)
             val next = cps.getOrNull(i + 1)
-            val needs = when (next) {
-                KEYCAP -> cp in '0'.code..'9'.code || cp == '#'.code || cp == '*'.code
-                null, ZWJ -> isTextDefaultSymbol(cp)
+            val needs = when {
+                cp in NON_SO_TEXT_DEFAULT -> true
+                next == KEYCAP -> cp in '0'.code..'9'.code || cp == '#'.code || cp == '*'.code
+                next == null || next == ZWJ -> isTextDefaultSymbol(cp)
                 else -> false
             }
             if (needs) sb.append(VS16)
@@ -104,18 +109,31 @@ object EmojiKey {
         (cp < 0x10000 && Character.getType(cp) == Character.OTHER_SYMBOL.toInt()) || cp in TEXT_DEFAULT_WIDE
 
     /**
+     * Emoji (Unicode Emoji=Yes) that are not symbols (So) but punctuation, math symbols or, for "ℹ",
+     * a letter. All default to text, so they are an emoji only when U+FE0F follows ("‼️", "ℹ️").
+     */
+    private val NON_SO_TEXT_DEFAULT = setOf(0x203C, 0x2049, 0x2139, 0x2194, 0x25FB, 0x25FC, 0x2934, 0x2935, 0x3030, 0x303D)
+
+    /** Emoji that are not symbols (So) but default to emoji presentation, so they need no U+FE0F ("◽", "◾"). */
+    private val NON_SO_EMOJI_DEFAULT = setOf(0x25FD, 0x25FE)
+
+    /**
      * True when [raw] can be a reaction: at most [MAX_CODE_POINTS] code points, no letters or spaces,
-     * and at least one symbol (So), regional indicator or keycap. Plain text is refused.
+     * and at least one symbol (So), regional indicator, keycap or other emoji (a [NON_SO_TEXT_DEFAULT]
+     * code point only with U+FE0F after it). Plain text is refused.
      */
     fun looksLikeEmoji(raw: String): Boolean {
         val s = raw.trim()
         if (s.isEmpty()) return false
         val cps = s.codePoints().toArray()
         if (cps.size > MAX_CODE_POINTS) return false
-        if (cps.any { Character.isLetter(it) || Character.isWhitespace(it) }) return false
-        return cps.any { cp ->
-            Character.getType(cp) == Character.OTHER_SYMBOL.toInt() || cp in 0x1F1E6..0x1F1FF || cp == KEYCAP
+        val emojiAt = BooleanArray(cps.size) { i ->
+            val cp = cps[i]
+            Character.getType(cp) == Character.OTHER_SYMBOL.toInt() || cp in 0x1F1E6..0x1F1FF || cp == KEYCAP ||
+                cp in NON_SO_EMOJI_DEFAULT || (cp in NON_SO_TEXT_DEFAULT && cps.getOrNull(i + 1) == VS16.code)
         }
+        if (cps.indices.any { i -> !emojiAt[i] && (Character.isLetter(cps[i]) || Character.isWhitespace(cps[i])) }) return false
+        return emojiAt.any { it }
     }
 }
 

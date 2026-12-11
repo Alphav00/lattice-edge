@@ -13,6 +13,7 @@ import dev.lattice.edge.ime.data.CloudRuleEntity
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
@@ -243,7 +244,7 @@ class ImeController(
         graph.debugLog.add(
             "ime_run",
             detail = (state.source?.let { "source chars=${it.text.length}" + (state.sourceFieldChars?.let { f -> " of $f" } ?: "") } ?: "no source range") +
-                "; " + ImeRouterPolicy.logWords(!prepared.private, state.engine, state.privateMode),
+                "; " + ImeRouterPolicy.logWords(!prepared.private, state.engine, state.privateMode, prepared.maxTokens),
         )
         engines.owuiModel = (prepared.choice as? ModelChoice.Remote)?.modelId
         // Routed to Open WebUI: show the cloud glyph now, before the router or any engine runs (spec 4.3).
@@ -253,6 +254,8 @@ class ImeController(
         var cand = Candidate()
         state.candidates.add(cand); state.index = state.candidates.lastIndex
         val slot = state.index
+        // The keyboard can run Gemma: a dream holding it is cancelled first (brief F2).
+        graph.dreamLease.chatStarted()
         try {
             // Gemma on NPU, or on its internal CPU fallback, needs a longer first-reply wait (#68);
             // every other engine keeps the policy's wait. If settings cannot be read, keep the default policy.
@@ -275,6 +278,7 @@ class ImeController(
                 }
             }
         } finally {
+            graph.dreamLease.chatEnded()
             state.streaming = false
             if (cloudJob === me) cloudJob = null
             state.nano = engines.nano.state

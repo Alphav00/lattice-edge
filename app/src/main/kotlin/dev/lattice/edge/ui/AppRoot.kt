@@ -35,7 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.lattice.edge.ime.data.SavedPromptEntity
-import dev.lattice.edge.ime.sha256
+import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.ui.components.rememberReducedMotion
+import dev.lattice.edge.ui.memory.MemoryProposal
 import dev.lattice.edge.ui.memory.MemoryStoreScreen
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
@@ -65,13 +66,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.ui.theme.bevel
 import dev.lattice.edge.ui.theme.pressFeedback
 
-/** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. */
-private val tabs = listOf("Hub", "Chat", "Prompts", "Settings", "Status")
+/** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. Horus is last. */
+private val tabs = listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
 internal const val TAB_HUB = 0
 internal const val TAB_CHAT = 1
 internal const val TAB_PROMPTS = 2
 internal const val TAB_SETTINGS = 3
 internal const val TAB_STATUS = 4
+internal const val TAB_HORUS = 5
 
 @Composable
 fun AppRoot(
@@ -86,6 +88,10 @@ fun AppRoot(
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings or the Hub's Memory node.
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
+    // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from the Hub header.
+    var kitOpen by rememberSaveable { mutableStateOf(false) }
+    // A Propose memory tap in Chat: Memory opens on the prefilled editor, then this is cleared.
+    var proposal by remember { mutableStateOf<MemoryProposal?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LaunchedEffect(editPromptId, editMacroId) {
@@ -95,9 +101,21 @@ fun AppRoot(
         }
     }
 
-    if (memoryOpen) {
+    if (kitOpen) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            MemoryStoreScreen(graph.memoryStore, onClose = { memoryOpen = false }, reactions = graph.reactions)
+            HubShowcaseScreen(onClose = { kitOpen = false })
+        }
+    } else if (memoryOpen) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            MemoryStoreScreen(
+                graph.memoryStore,
+                onClose = { memoryOpen = false },
+                reactions = graph.reactions,
+                scratchPad = graph.scratchPad,
+                wiki = graph.wiki,
+                proposal = proposal,
+                onProposalOpened = { proposal = null },
+            )
         }
     } else {
         AppFrame(tab, { tab = it }) {
@@ -107,6 +125,7 @@ fun AppRoot(
                         HubTarget.CHAT -> tab = TAB_CHAT
                         HubTarget.PROMPTS -> tab = TAB_PROMPTS
                         HubTarget.MEMORY -> memoryOpen = true
+                        HubTarget.KIT -> kitOpen = true
                         HubTarget.STATUS -> tab = TAB_STATUS
                         // Keyboard setup lives in Settings (enable the IME, per-app rules).
                         HubTarget.SETTINGS, HubTarget.KEYBOARD -> tab = TAB_SETTINGS
@@ -116,6 +135,10 @@ fun AppRoot(
                     graph = graph,
                     prefillInput = prefillPrompt,
                     onConsumedPrefill = { prefillPrompt = null },
+                    onProposeMemory = { p ->
+                        proposal = p
+                        memoryOpen = true
+                    },
                 )
                 TAB_PROMPTS -> PromptLibraryScreen(
                     graph = graph,
@@ -128,6 +151,7 @@ fun AppRoot(
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
                 TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true })
+                TAB_HORUS -> CockpitScreen()
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
         }
@@ -251,7 +275,7 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                 ) {
                     Text(
                         label,
-                        // Five tabs: labelMedium keeps "Settings" on one line at 360dp.
+                        // Six tabs: labelMedium on one line; a label that does not fit ends in an ellipsis.
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,

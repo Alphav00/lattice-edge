@@ -127,7 +127,8 @@ class ChatterboxClient(
      * probe ends as [ChatterboxFailure.Timeout] and is cached like any other result.
      */
     private val healthTimeoutMs: Long = HEALTH_TIMEOUT_MS,
-    private val clock: () -> Long = System::currentTimeMillis,
+    /** Milliseconds on a monotonic clock, like ChatterboxSpeech; a negative age counts as expired. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     /** Largest speech body read into memory; a bigger one is [ChatterboxFailure.BadAudio]. */
     private val maxAudioBytes: Long = MAX_AUDIO_BYTES,
     /** Largest voices body read into memory; a bigger one is [ChatterboxFailure.BadResponse]. */
@@ -199,7 +200,7 @@ class ChatterboxClient(
             is Gate.Ok -> g.cfg
         }
         val now = clock()
-        if (healthAt != 0L && now - healthAt < healthTtlMs) return healthCached
+        if (healthAt != 0L && now - healthAt in 0 until healthTtlMs) return healthCached
         val generation = healthGeneration.get()
         val result = execute<HealthResult>(request(cfg, cfg.healthPath).get(), healthClient) { ChatterboxOnline }
         // A probe that hit healthTimeoutMs is a Timeout result and is cached, so the next reply falls
@@ -221,7 +222,7 @@ class ChatterboxClient(
      */
     fun cachedHealth(): HealthResult? = synchronized(healthLock) {
         val at = healthAt
-        if (at != 0L && clock() - at < healthTtlMs) healthCached else null
+        if (at != 0L && clock() - at in 0 until healthTtlMs) healthCached else null
     }
 
     /** Forget the cached health result (e.g. after settings change), including one still in flight. */

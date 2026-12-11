@@ -7,6 +7,8 @@ import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.memory.MemoryStoreRepository
+import dev.lattice.edge.data.memory.WikiPages
+import dev.lattice.edge.data.ScratchPad
 import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
@@ -14,7 +16,12 @@ import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.debug.DebugStore
 import dev.lattice.edge.debug.ExitReasons
+import dev.lattice.edge.decision.DecisionService
 import dev.lattice.edge.download.ModelImporter
+import dev.lattice.edge.dream.DreamLease
+import dev.lattice.edge.dream.DreamRunner
+import dev.lattice.edge.dream.DreamWorker
+import dev.lattice.edge.dream.RoomDreamStore
 import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
@@ -35,6 +42,7 @@ import dev.lattice.edge.tools.LocalTools
 import dev.lattice.edge.tts.ChatterboxClient
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.SpeechController
+import dev.lattice.edge.tts.TtsProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -45,13 +53,14 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import java.io.File
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
-class AppGraph(app: Application) {
+class AppGraph(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val db = AppDatabase.build(app)
@@ -73,13 +82,22 @@ class AppGraph(app: Application) {
     private fun activeSessionId(): String =
         currentSessionIdCached.takeIf { it > 0L }?.toString() ?: "default"
 
+    /** Chat always wins the model over a dream (brief F2): every chat path calls it before routing. */
+    val dreamLease = DreamLease()
+
     val broker = ConfirmationBroker()
     val memoryStore = MemoryStoreRepository(db, broker)
+
+    /** The on-device decision model (MediaPipe Decision Maker) behind the decide tool. */
+    val decisions = DecisionService(app, File(app.filesDir, "models"), appScope)
     val toolRunner = AndroidToolRunner(
         ctx = app,
         notes = db.noteDao(),
         broker = broker,
         sessionIdProvider = ::activeSessionId,
+        // Notes the model saves while Private mode is on are private (read fresh for every call).
+        privateMode = { settings.snapshot().privateMode },
+        decide = decisions::run,
     )
 
     /** Where imported and downloaded models live. */
@@ -100,6 +118,7 @@ class AppGraph(app: Application) {
             cacheDir = app.cacheDir.absolutePath,
             nativeLibraryDir = app.applicationInfo.nativeLibraryDir,
             backend = { settings.snapshot().backend },
+            speculative = { settings.snapshot().gemmaSpeculative },
             beforeLoad = { coordinator.prepareFor(EngineId.GEMMA) },
             // NPU init failures are remembered per model file and system build (#146).
             npuFailedKey = { settings.gemmaNpuFailedKey() },
@@ -170,12 +189,49 @@ class AppGraph(app: Application) {
     /** Emoji reactions on replies and the emoji lexicon (Memory > Reactions). */
     val reactions = ChatReactions(db.messageReactionDao(), memoryStore, settings, debugLog)
 
+    /** Memory > Scratch pad (the notes table) and the Pin effect. */
+    val scratchPad = ScratchPad(
+        db.noteDao(), privateMode = { settings.snapshot().privateMode }, debugLog = debugLog,
+        sourceMessage = { db.messageDao().get(it) },
+    )
+
+    init {
+        // The dream cutoff watermark, written once at the first start after the v7 upgrade.
+        appScope.launch { runCatching { settings.ensureDreamCutoff { db.messageDao().maxId() } } }
+    }
+
+    /** Memory > Wiki: pages in the Memory Store's `wiki` namespace, written only by Chi. */
+    val wiki = WikiPages(memoryStore)
+
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },
-        memory = ChatMemory(records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() }),
+        dreamLease = dreamLease,
+        memory = ChatMemory(
+            records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
+            privateNotes = { db.noteDao().livePrivateTexts() },
+        ),
     )
-    val importer = ModelImporter(app, gemma, gguf, settings, appScope)
+    /** Open WebUI for dreams only: no phone tools, no Open WebUI chat record (runs under OwuiEphemeral). */
+    val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached })
+    val dreamStore = RoomDreamStore(db, records = { memoryStore.list(includeTombstones = true) }, cutoff = { settings.dreamCutoffMessageId() })
+    val dreamRunner = DreamRunner(dreamStore)
+
+    init {
+        // Nightly dreaming follows Settings > Learning (scheduled, updated or cancelled on each change).
+        settings.dreamFlow
+            .map { it.copy(prompt = "", maxProposals = 0, maxPasses = 0, maxMinutes = 0, journalDays = 0, nightlySince = 0) }
+            .distinctUntilChanged()
+            .onEach { runCatching { DreamWorker.schedule(app, it) } }
+            .launchIn(appScope)
+    }
+
+    // Explicit type: the lambda reads [speech], which is built below.
+    val importer: ModelImporter = ModelImporter(
+        app, gemma, gguf, settings, appScope,
+        onNeuralVoiceImported = { speech.refreshNeural() },
+        onDecisionModelImported = { decisions.modelChanged() },
+    )
 
     /** Chatterbox TTS server (#114) behind Cloudflare Access; fails closed in private mode. */
     val chatterbox = ChatterboxClient(configProvider = ::chatterboxConfig, network = network)
@@ -194,6 +250,9 @@ class AppGraph(app: Application) {
         // A new turn (app, notification or overlay) stops any reply still being read aloud.
         chat.streaming.map { it != null }.distinctUntilChanged().filter { it }
             .onEach { speech.stopAll() }.launchIn(appScope)
+        // The neural voice's load state (#125): loading, ready on GPU or CPU, or why it failed (no text).
+        speech.neuralStatus.drop(1).onEach { debugLog.add("tts_neural", TtsProvider.NEURAL.label, detail = it.label) }
+            .launchIn(appScope)
     }
 
     suspend fun owuiConfig(): OwuiConfig {

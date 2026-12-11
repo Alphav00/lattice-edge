@@ -8,7 +8,17 @@ data class ToolExecutionContext(
     val sessionId: String = "default",
     val preApproved: Boolean = false,
     val rpcTimeoutMs: Long? = null,
+    /**
+     * The caller's id for this call (Open WebUI sends the tool call id). It comes from the server, so
+     * it never decides whether a call is approved: approvals are bound to the call's own content.
+     */
     val idempotencyKey: String? = null,
+    /**
+     * True only when the model that asked for the tool runs on this phone (Gemma through
+     * [ToolDispatch]). Default false, so a caller that does not say counts as a cloud route and
+     * gets no private data (recall leaves out private scratch notes).
+     */
+    val onDevice: Boolean = false,
 )
 
 /**
@@ -24,4 +34,10 @@ fun interface ToolRunner {
         argumentsJson: String,
         context: ToolExecutionContext,
     ): String = run(name, argumentsJson)
+
+    /**
+     * Runs a tool for an on-device model. [ToolDispatch] (the on-device engines' path) calls this;
+     * the Open WebUI path calls [runWithContext] and never this. The default ignores the route.
+     */
+    suspend fun runOnDevice(name: String, argumentsJson: String): String = run(name, argumentsJson)
 }

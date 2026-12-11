@@ -154,7 +154,7 @@ class RouterTest {
             .run(RouteRequest(user("hello"), mode = RouteMode.REMOTE))
             .toList()
 
-        assertEquals(RouterEvent.Started(EngineId.OWUI, (events[0] as RouterEvent.Started).decision), events[0])
+        assertEquals(EngineId.OWUI, (events[0] as RouterEvent.Started).engine)
         val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
         assertEquals(EngineId.OWUI, fb.from)
         assertTrue(fb.reason.contains("connection reset"))
@@ -396,5 +396,42 @@ class RouterTest {
         ).toList()
         assertFalse(leaked(bare))
         assertTrue(bare.lastHistory.none { it.memory })
+    }
+
+    // ---- Private scratch pad notes: masked in every message to Open WebUI, memory on or off ----
+
+    private val privateNote = "Gate code for the allotment is 7731\nKey under the blue pot"
+    private val publicNote = "Buy oat milk on Friday"
+
+    /** What ChatMemory attaches with memories in chat off: empty blocks, the private note masks only. */
+    private val notesOnly = MemoryContextBlocks(
+        MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY,
+    ).withMasked(MemoryContext.privateNoteValues(listOf(privateNote)))
+
+    @Test fun a_gemma_reply_quoting_a_private_note_is_masked_on_a_later_owui_turn() = runTest {
+        // Turn 1 ran on Gemma, which recalled the private note and quoted it (whole, then one line).
+        val history = listOf(
+            ChatMsg(Role.USER, "what did I note about the allotment?"),
+            ChatMsg(Role.ASSISTANT, "You noted: $privateNote. Also: key under the blue pot.", EngineId.GEMMA),
+            ChatMsg(Role.USER, "and what about shopping? $publicNote, right?"),
+        )
+        val owui = FakeEngine(EngineId.OWUI)
+        router(owui = owui).run(RouteRequest(history, mode = RouteMode.REMOTE, memory = notesOnly)).toList()
+        assertEquals(1, owui.calls)
+        val sent = owui.lastHistory.joinToString("\n") { it.content }
+        assertFalse(sent, "7731" in sent)
+        assertFalse(sent, "blue pot" in sent)
+        assertTrue(MemoryContext.REDACTED in owui.lastHistory.single { it.role == Role.ASSISTANT }.content)
+        // A note that is not private is not masked, and no empty memory block is added.
+        assertTrue(sent, publicNote in sent)
+        assertTrue(owui.lastHistory.none { it.memory })
+    }
+
+    @Test fun gemma_still_sees_the_private_note_as_stored() = runTest {
+        val history = listOf(ChatMsg(Role.ASSISTANT, "You noted: $privateNote.", EngineId.GEMMA), ChatMsg(Role.USER, "thanks"))
+        val gemma = FakeEngine(EngineId.GEMMA)
+        router(nano = FakeEngine(EngineId.NANO, up = false), gemma = gemma).run(RouteRequest(history, memory = notesOnly)).toList()
+        assertEquals(1, gemma.calls)
+        assertTrue(gemma.lastHistory.any { "7731" in it.content })
     }
 }

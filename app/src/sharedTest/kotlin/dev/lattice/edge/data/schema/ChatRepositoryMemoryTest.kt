@@ -9,6 +9,8 @@ import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.data.memory.MemoryStoreRepository
+import dev.lattice.edge.dream.DreamLease
+import dev.lattice.edge.dream.DreamRefusal
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.memory.MemoryContext
 import dev.lattice.edge.memory.MemoryCreateRequest
@@ -22,6 +24,7 @@ import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.ConfirmationBroker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -50,9 +53,12 @@ class ChatRepositoryMemoryTest {
     private class FakeOwui(var script: List<ChatEvent> = listOf(ChatEvent.Token("hi from OWUI"), ChatEvent.Done)) : ChatEngine {
         override val id = EngineId.OWUI
         var lastHistory: List<ChatMsg> = emptyList()
+        /** Runs inside the stream, before the script (to change settings mid-turn or throw). */
+        var during: suspend () -> Unit = {}
         override suspend fun available() = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             lastHistory = history
+            during()
             script.forEach { emit(it) }
         }
     }
@@ -134,6 +140,68 @@ class ChatRepositoryMemoryTest {
         val reply = db.messageDao().observeSession(session).first().last()
         assertTrue(reply.isError)
         assertFalse(reply.routeReason.orEmpty(), reply.routeReason.orEmpty().contains("memory: "))
+    }
+
+    /** v7: both rows of a turn carry the Private mode the turn ran under (dreaming leaves them out). */
+    @Test fun both_rows_of_a_turn_carry_private_mode() = runBlocking<Unit> {
+        settings.setPrivate(true)
+        val privateSession = repo.ensureSession()
+        repo.send("a private question")
+        val privateRows = db.messageDao().observeSession(privateSession).first()
+        assertEquals(2, privateRows.size)
+        assertTrue(privateRows.all { it.isPrivate })
+
+        settings.setPrivate(false)
+        val openSession = repo.newSession()
+        repo.send("an ordinary question")
+        val openRows = db.messageDao().observeSession(openSession).first()
+        assertEquals(2, openRows.size)
+        assertTrue(openRows.none { it.isPrivate })
+    }
+
+    /** PR 215 MINOR 10: a turn that throws still stores an error row with the turn's Private mode. */
+    @Test fun a_thrown_engine_error_stores_an_error_row_with_the_turn_private_value() = runBlocking<Unit> {
+        settings.setPrivate(false)
+        owui.during = { throw IllegalStateException("engine blew up") }
+        val session = repo.newSession()
+        repo.send("will this fail")
+        val rows = db.messageDao().observeSession(session).first()
+        assertEquals(2, rows.size)
+        assertTrue(rows.last().isError)
+        assertTrue(rows.none { it.isPrivate })
+    }
+
+    /** PR 215 MINOR 10: Private mode switched on during a turn does not change that turn's rows. */
+    @Test fun private_mode_flipped_mid_turn_keeps_the_turn_value() = runBlocking<Unit> {
+        settings.setPrivate(false)
+        owui.during = { settings.setPrivate(true) }
+        val session = repo.newSession()
+        repo.send("an ordinary question")
+        val rows = db.messageDao().observeSession(session).first()
+        assertEquals(2, rows.size)
+        assertTrue(rows.none { it.isPrivate })
+        assertTrue(settings.snapshot().privateMode)
+        settings.setPrivate(false)
+    }
+
+    /** Brief F2: a chat turn cancels a dream holding Gemma, and the quiet period starts when it ends. */
+    @Test fun a_chat_turn_cancels_a_dream_on_gemma_and_starts_the_quiet_period() = runBlocking<Unit> {
+        settings.setPrivate(false)
+        val lease = DreamLease()
+        val leased = ChatRepository(db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.OWUI to owui), { true }, emptyList()), settings, dreamLease = lease)
+        val dream = Job()
+        assertEquals(null, lease.tryAcquire(dream, EngineId.GEMMA))
+        lease.release(dream)
+        val dream2 = Job()
+        assertEquals(null, lease.tryAcquire(dream2, EngineId.GEMMA))
+        var sawStreaming = false
+        owui.during = { sawStreaming = lease.chatStreaming }
+        leased.send("hello")
+        assertTrue(dream2.isCancelled)
+        assertTrue(lease.wasPreempted(dream2))
+        assertTrue(sawStreaming)
+        assertFalse(lease.chatStreaming)
+        assertEquals(DreamRefusal.RECENT_CHAT, lease.tryAcquire(Job(), EngineId.GEMMA))
     }
 
     private suspend fun save(key: String, value: String, tags: List<String> = emptyList()) {

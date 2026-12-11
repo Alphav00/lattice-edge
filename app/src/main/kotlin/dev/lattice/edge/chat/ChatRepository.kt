@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.dream.DreamLease
 import dev.lattice.edge.debug.TurnRecorder
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -99,6 +100,8 @@ class ChatRepository(
     private val gemmaOnCpuFallback: () -> Boolean = { false },
     /** Memory Store context for each turn, when Settings > "Use memories in chat" is on; null = never. */
     private val memory: ChatMemory? = null,
+    /** Cancels a dream that holds Gemma before this turn routes; null in tests that need no dreaming. */
+    private val dreamLease: DreamLease? = null,
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -135,6 +138,7 @@ class ChatRepository(
     suspend fun delete(id: Long) {
         dao.clearSession(id)
         sessions.delete(id)
+        settings.setChatPreset(id, null)
         if (settings.snapshot().currentSessionId == id) settings.setCurrentSession(sessions.latestId() ?: sessions.insert(SessionEntity(title = "New chat")))
     }
 
@@ -165,10 +169,13 @@ class ChatRepository(
         val session = ensureSession()
         val s = settings.snapshot()
         val sessionRow = sessions.get(session)
+        // Private mode as this turn runs it: written on both rows so dreaming (phase 3) can leave them out.
+        val turnPrivate = s.privateMode
         // A screen turn's rows stay on the phone (#123): marked now, and the Router keeps marked rows out of Open WebUI history.
         val userId = dao.insert(MessageEntity(
             role = Role.USER.name, content = text, sessionId = session,
             routeReason = if (screen != null) LocalOnlyRows.MARKER else null,
+            isPrivate = turnPrivate,
         ))
         // A new chat is named after its first message.
         if (sessionRow != null && sessionRow.title == "New chat") sessions.update(sessionRow.copy(title = text.trim().take(40)))
@@ -176,6 +183,7 @@ class ChatRepository(
         val systemHeader = listOfNotNull(
             s.systemPrompt.trim().takeIf { it.isNotEmpty() },
             s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
+            s.chatPresets[session]?.instruction,
             systemExtra?.trim()?.takeIf { it.isNotEmpty() },
         ).joinToString("\n\n")
         val rows = dao.recentForHistory(session, HISTORY_LIMIT)
@@ -196,10 +204,12 @@ class ChatRepository(
         lateinit var stored: StoredReply
         _streaming.value = reply
         var request: RouteRequest? = null
+        // Chat wins the model: a running dream on Gemma is cancelled before the Router takes it.
+        dreamLease?.chatStarted()
         // Messages the answering engine's window left out (#143), shown as "trimmed: N" in the route reason.
         var trimmed: Int? = null
         try {
-            val base = RouteRequest(history, s.routeMode, s.privateMode, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
+            val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
                 conversationId = "chat:$session")
             val withMemory = memory?.attach(base, s.memoryInChat) ?: base
             val req = if (screen == null) withMemory else {
@@ -250,6 +260,7 @@ class ChatRepository(
             debugLog?.add("error", detail = if (screen != null) "chat turn failed" else "chat turn failed: $thrown")
         } finally {
             withContext(NonCancellable) {
+                dreamLease?.chatEnded()
                 stored = tracker.finish(thrown, cancelled)
                 // Records and lexicon entries the engine that answered was given (its own block: Open WebUI never
                 // gets local-only ones). Not on an error row: there the engine is only the last one tried.
@@ -271,6 +282,7 @@ class ChatRepository(
                         sessionId = session,
                         reasoning = reply.reasoning.takeIf { it.isNotBlank() },
                         toolCallsJson = reply.toolCalls.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
+                        isPrivate = turnPrivate,
                     ),
                 )
                 _finished.tryEmit(stored.isError)

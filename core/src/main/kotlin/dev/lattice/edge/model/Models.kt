@@ -11,6 +11,15 @@ enum class EngineId(val label: String, val local: Boolean) {
     OWUI("Open WebUI", local = false),
 }
 
+/** Kinds of attachment a message may carry. Only images exist for now. */
+enum class AttachmentKind { IMAGE }
+
+/**
+ * A file attached to a message (#149). Only an id: the bytes live in app storage and are looked up by the
+ * app when an engine needs them, so this type never holds pixels and is cheap to copy and compare.
+ */
+data class Attachment(val id: String, val kind: AttachmentKind = AttachmentKind.IMAGE)
+
 /** One message of the single shared conversation history (stored in Room on the device). */
 data class ChatMsg(
     val role: Role,
@@ -31,7 +40,17 @@ data class ChatMsg(
      * from the history it sends to Open WebUI, so screen-derived content never reaches the cloud later.
      */
     val localOnly: Boolean = false,
+    /** Files attached to this message (#149), by id. Images never reach a cloud engine ([ImageInput]). */
+    val attachments: List<Attachment> = emptyList(),
+    /**
+     * A reply built on an image turn (#149). Set by the app on the assistant row that answers an image
+     * message; the Router drops such a row from the history it sends to Open WebUI, whatever [localOnly] says.
+     */
+    val imageDerived: Boolean = false,
 ) {
+    /** The number of image attachments. */
+    val imageCount: Int get() = attachments.count { it.kind == AttachmentKind.IMAGE }
+
     /** True for a turn-only context block ([memory] or [screen]) that sits after the system text. */
     val isContextBlock: Boolean get() = memory || screen
 }

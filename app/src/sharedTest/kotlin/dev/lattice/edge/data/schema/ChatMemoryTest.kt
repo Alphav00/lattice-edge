@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.lattice.edge.chat.ChatMemory
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.NoteEntity
 import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.memory.MemoryCreateRequest
@@ -89,6 +90,38 @@ class ChatMemoryTest {
             assertFalse("debug line holds memory text: ${line.detail}", secret in line.detail)
         }
         assertTrue(line.detail, line.detail.startsWith("local 2"))
+    }
+
+    @Test fun private_notes_are_masked_for_open_webui_even_with_memory_off() = runBlocking<Unit> {
+        val notes = db.noteDao()
+        notes.insert(NoteEntity(text = "PRIVATE-NOTE-7731", isPrivate = true))
+        notes.insert(NoteEntity(text = "PUBLIC-NOTE-1234"))
+        val gone = notes.insert(NoteEntity(text = "DELETED-PRIVATE-NOTE", isPrivate = true))
+        notes.softDelete(gone, at = 5L)
+        val withNotes = ChatMemory(
+            records = { store.list() }, debugLog = log, io = Dispatchers.Unconfined,
+            privateNotes = { notes.livePrivateTexts() },
+        )
+
+        for (enabled in listOf(false, true)) {
+            val blocks = requireNotNull(withNotes.attach(base, enabled).memory)
+            assertTrue("PRIVATE-NOTE-7731" in blocks.localOnlyValues)
+            assertFalse("PUBLIC-NOTE-1234" in blocks.localOnlyValues)
+            assertFalse("DELETED-PRIVATE-NOTE" in blocks.localOnlyValues)
+            assertEquals("quoted ${dev.lattice.edge.memory.MemoryContext.REDACTED}", blocks.redact("quoted PRIVATE-NOTE-7731"))
+        }
+        // Memory off adds no block text; no note text reaches the Debug panel.
+        assertTrue(requireNotNull(withNotes.attach(base, enabled = false).memory).local.isEmpty)
+        for (e in log.events.value) assertFalse(e.detail, "NOTE" in e.detail)
+    }
+
+    @Test fun no_private_notes_and_memory_off_leaves_the_request_unchanged() = runBlocking<Unit> {
+        db.noteDao().insert(NoteEntity(text = "PUBLIC-NOTE-1234"))
+        val withNotes = ChatMemory(
+            records = { store.list() }, io = Dispatchers.Unconfined,
+            privateNotes = { db.noteDao().livePrivateTexts() },
+        )
+        assertSame(base, withNotes.attach(base, enabled = false))
     }
 
     @Test fun nothing_selected_leaves_the_request_unchanged() = runBlocking<Unit> {

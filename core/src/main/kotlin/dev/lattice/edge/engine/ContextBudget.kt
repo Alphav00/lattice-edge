@@ -16,6 +16,10 @@ import kotlin.math.ceil
  * first, and a reply is never left at the front without the USER message it answered. A turn group that
  * does not fit whole is kept as a tail when at least [MIN_PARTIAL_TOKENS] of room are left. Old turns are dropped, never summarised.
  *
+ * An image costs [IMAGE_TOKENS] and is never cut: trimming only shortens text, so a message keeps its images
+ * whole or is dropped whole with them. When the pinned messages and their images still exceed the window,
+ * [Fit.overBudget] is true; [dev.lattice.edge.vision.ImageInput.gate] keeps that from happening on a normal run.
+ *
  * Sizes are estimates ([estimate]): no tokenizer is reachable from the on-device runtimes.
  */
 object ContextBudget {
@@ -23,6 +27,8 @@ object ContextBudget {
     const val DEFAULT_RESERVE = 1024
     const val MIN_RESERVE = 256
     const val MESSAGE_OVERHEAD = 8
+    /** Fixed estimate for one image (#149): the encoder emits about this many tokens at the 768 px default. */
+    const val IMAGE_TOKENS = 280
     const val MIN_PARTIAL_TOKENS = 200
     /** The last USER message keeps at least this much of its tail, however large the SYSTEM messages are. */
     const val MIN_USER_TOKENS = 64
@@ -43,6 +49,8 @@ object ContextBudget {
         val trimmedTurns: Int,
         val trimmedChars: Int,
         val estTokens: Int,
+        /** The kept history still estimates above the window's input budget: images and pinned text could not be cut further. */
+        val overBudget: Boolean = false,
     ) {
         val trimmed: Boolean get() = droppedTurns > 0 || trimmedTurns > 0
         /** The N of the "trimmed: N" route-reason note. */
@@ -74,7 +82,8 @@ object ContextBudget {
         return dense + ceil(other / 3.5).toInt()
     }
 
-    fun estimate(m: ChatMsg, overhead: Int = MESSAGE_OVERHEAD): Int = estimate(m.content) + overhead
+    /** Text, per-message overhead and [IMAGE_TOKENS] for each image the message carries. */
+    fun estimate(m: ChatMsg, overhead: Int = MESSAGE_OVERHEAD): Int = estimate(m.content) + overhead + m.imageCount * IMAGE_TOKENS
 
     fun estimate(history: List<ChatMsg>, overhead: Int = MESSAGE_OVERHEAD): Int = history.sumOf { estimate(it, overhead) }
 
@@ -205,7 +214,8 @@ object ContextBudget {
         }
         val result = out.filterIndexed { i, _ -> keep[i] }
         val dropped = out.size - result.size
-        return Fit(result, dropped, trimmedTurns, trimmedChars, estimate(result, perMessageOverhead))
+        val finalEst = estimate(result, perMessageOverhead)
+        return Fit(result, dropped, trimmedTurns, trimmedChars, finalEst, overBudget = finalEst > budget)
     }
 
     /** The longest tail of [text] whose estimate is at most [tokens]. */

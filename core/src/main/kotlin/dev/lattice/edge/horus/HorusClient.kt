@@ -1,0 +1,105 @@
+package dev.lattice.edge.horus
+
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/** Result of an upload, with the Worker's own status word when it sent one. */
+data class UploadResult(val httpCode: Int, val status: String) {
+    val accepted: Boolean get() = httpCode == 202 || (httpCode == 200 && status == "duplicate")
+}
+
+/**
+ * Blocking HTTP client for the Horus origin. Call it off the main thread. It talks only to
+ * [origin]; redirects are not followed, so a moved or hijacked path fails instead of being chased.
+ * It sends no Cloudflare Access headers and no secret: uploads are authorised by signature alone.
+ */
+class HorusClient(
+    private val origin: String = HorusTrust.ORIGIN,
+    private val http: OkHttpClient = defaultClient(),
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+    private class Fetched(val code: Int, val bytes: ByteArray)
+
+    private fun get(path: String, maxBytes: Long = 4L * 1024 * 1024): Fetched {
+        val req = Request.Builder().url(origin + path).get().build()
+        http.newCall(req).execute().use { r ->
+            val len = r.body.contentLength()
+            require(len <= maxBytes) { "response too large" }
+            val bytes = r.body.source().let { src ->
+                src.request(maxBytes + 1)
+                require(src.buffer.size <= maxBytes) { "response too large" }
+                src.readByteArray()
+            }
+            return Fetched(r.code, bytes)
+        }
+    }
+
+    /** Fetches alias + epoch + signature and grades them against the golden keys. */
+    fun readBeacon(verifier: Ed25519Verifier, pubkeys: List<String> = HorusTrust.GOLDEN_PUBKEYS): BeaconReading {
+        val t0 = clock()
+        val alias = runCatching { get("/.well-known/horus.json", 64 * 1024) }.getOrElse {
+            return BeaconReading(BeaconState.UNREACHABLE, detail = "origin unreachable: ${it.javaClass.simpleName}")
+        }
+        val latency = clock() - t0
+        if (alias.code != 200) {
+            return BeaconReading(BeaconState.UNREACHABLE, latencyMs = latency, detail = "alias HTTP ${alias.code}")
+        }
+        val seq = HorusTelemetry.parse(alias.bytes)?.seq
+            ?: return BeaconReading(BeaconState.UNREACHABLE, latencyMs = latency, detail = "alias is not a chart")
+        val epoch = runCatching { get("/.well-known/horus/$seq.json", 64 * 1024) }.getOrNull()?.takeIf { it.code == 200 }
+        val sig = runCatching { get("/.well-known/horus/$seq.json.sig", 1024) }.getOrNull()?.takeIf { it.code == 200 }
+        return HorusTelemetry.grade(
+            aliasBytes = alias.bytes,
+            epochBytes = epoch?.bytes,
+            sigText = sig?.bytes?.decodeToString()?.trim(),
+            nowS = clock() / 1000,
+            verifier = verifier,
+            latencyMs = latency,
+            pubkeys = pubkeys,
+        )
+    }
+
+    /** POSTs a signed sighting. The Worker rejects it unless agent:<name> holds the device public key. */
+    fun upload(req: SignedRequest): UploadResult {
+        val call = Request.Builder()
+            .url(origin + req.path)
+            .post(req.body.toRequestBody(JSON))
+            .apply { req.headers.forEach { (k, v) -> header(k, v) } }
+            .build()
+        http.newCall(call).execute().use { r ->
+            val text = r.body.string().take(512)
+            val status = STATUS.find(text)?.groupValues?.get(2) ?: ""
+            return UploadResult(r.code, status)
+        }
+    }
+
+    fun skillIndex(): List<SkillEntry> {
+        val f = get("/skills.json", 256 * 1024)
+        require(f.code == 200) { "skills.json HTTP ${f.code}" }
+        return SkillUpdates.parseIndex(f.bytes)
+    }
+
+    /** Downloads [url] (must be on the origin) and returns the bytes only if they match the sha in its path. */
+    fun fetchVerified(url: String, maxBytes: Long = 32L * 1024 * 1024): ByteArray {
+        require(url.startsWith("$origin/")) { "refusing a URL off the Horus origin" }
+        val f = get(url.removePrefix(origin), maxBytes)
+        require(f.code == 200) { "HTTP ${f.code}" }
+        require(SkillUpdates.matches(url, f.bytes)) { "bytes do not match the sha256 in the URL" }
+        return f.bytes
+    }
+
+    companion object {
+        private val JSON = "application/json".toMediaType()
+        private val STATUS = Regex("\"(status|error)\"\\s*:\\s*\"([a-z_]+)\"")
+
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+}

@@ -51,6 +51,19 @@ class ApplyFeedbackTest {
         }
     }
 
+    /** A cut source finished but is not applyable: say why, and offer neither Copy nor Cycle, which hit the same cut. */
+    @Test
+    fun blocked_message_for_a_cut_source_says_the_model_saw_only_part_and_to_select_less() {
+        for (text in listOf("rewrite of the tail", "")) {
+            val msg = ApplyFeedback.blocked(Candidate(text, error = Candidate.TOO_LONG))
+            assertTrue(msg, msg.contains("only saw part"))
+            assertTrue(msg, msg.contains("Select less"))
+            assertFalse(msg, msg.contains("didn't finish"))
+            assertFalse(msg, msg.contains("Copy"))
+            assertFalse(msg, msg.contains("Cycle"))
+        }
+    }
+
     @Test
     fun blocked_message_without_a_candidate_is_not_silent() {
         assertEquals("Nothing to apply yet", ApplyFeedback.blocked(null))

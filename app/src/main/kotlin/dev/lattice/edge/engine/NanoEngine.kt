@@ -3,7 +3,7 @@ package dev.lattice.edge.engine
 // ML Kit GenAI Prompt API (Gemini Nano via AICore) is BETA. Every ML Kit symbol used by this
 // app is confined to THIS file. Signatures below were checked with `javap` against
 // com.google.mlkit:genai-prompt:1.0.0-beta5 / genai-common:1.0.0-beta5 on 2026-11-30.
-// TODO(runtime-verify): confirm on a Pixel that generateContentStream() emits deltas, as the docs sample
+// Runtime verification note: confirm on a Pixel that generateContentStream() emits deltas, as the docs sample
 // assumes (`fullResponse += newChunkReceived`, https://developers.google.com/ml-kit/genai/prompt/android/get-started).
 // StreamChunkNormalizer reads chunks as deltas unless the stream shows strong evidence of cumulative text.
 
@@ -63,15 +63,17 @@ class NanoEngine(
             is DownloadStatus.DownloadProgress -> "Downloaded ${s.totalBytesDownloaded / 1_000_000} MB"
             is DownloadStatus.DownloadFailed -> "Download failed: ${s.e.message}"
             DownloadStatus.DownloadCompleted -> "Gemini Nano ready"
-            else -> s.toString()
         }
     }.catch { emit("Download failed: ${it.message}") }
 
-    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
+        stream(history, tools, TurnContext())
+
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = flow {
         // Nano's adapter binds none of [tools] (ToolBinding.NANO_BINDABLE is empty), so the request stays
         // text-only. The check fails loudly if NANO_BINDABLE gains a name this adapter does not wire up.
         check(ToolBinding.forNano(tools).bound.isEmpty()) { "Nano adapter has no tool-calling path" }
-        val o = optionsProvider().clamped()
+        val o = optionsProvider().cappedAt(turn.maxTokens).clamped()
         val request = generateContentRequest(TextPart(buildPrompt(history))) {
             o.temperature?.let { temperature = it.toFloat() }
             o.topK?.let { topK = it }

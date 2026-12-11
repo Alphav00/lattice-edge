@@ -16,12 +16,15 @@
     7  Launch smoke       cold start, pid stable, screenshot, UI dump, no FATAL
     8  Keyboard           IME registered/enabled; with -SwitchIme, opens it on a field (K1);
                           companion overlay's screen guard registered, overlay grant read
+    8c First token        debug build's TTFT bench: each engine pinned (fallback off) plus one
+                          AUTO route, -TtftRuns times each; screenshot per run; ttft.md table
     9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
     10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V7,
                           chat context C1-C2, memory MS1-MS4, reactions R1-R5 and RX1-RX2, scratch pad SP1-SP3,
-                          wiki WK1-WK3, screens U1-U7,
-                          voice T1-T5, Open WebUI O1, NPU N1; asked with -Interactive
-  Writes report.md, results.json, logcat, screenshots and the backup to one run folder.
+                          wiki WK1-WK3, screens U1-U8,
+                          voice T1-T6, Open WebUI O1, NPU N1, decision model D1-D4; asked with -Interactive
+  Writes report.md, results.json, logcat, screenshots and the backup to one run folder, then
+  copies the screenshots, report.md and ttft.md to "Desktop\Lattice Edge E2E <run>" (-NoDesktopCopy to skip).
   Exit code: 0 when no stage FAILED, 1 otherwise, 2 when stopped at a gate.
 
   Works in Windows PowerShell 5.1 and PowerShell 7 (Windows, macOS, Linux).
@@ -48,7 +51,12 @@ param(
   [string]$Repo = 'Alphav00/lattice-edge',
   [string]$Branch = 'main',
   [string]$TestPackage = 'dev.lattice.edge.test',
-  [int]$LaunchWaitSec = 8
+  [int]$LaunchWaitSec = 8,
+  [switch]$SkipTtft,
+  [string]$TtftEngines = 'NANO,GEMMA,GGUF,OWUI,AUTO',
+  [int]$TtftRuns = 3,
+  [int]$TtftTimeoutSec = 120,
+  [switch]$NoDesktopCopy
 )
 
 $ErrorActionPreference = 'Continue'   # native stderr must not throw in Windows PowerShell 5.1
@@ -587,6 +595,85 @@ function Stage8b-Overlay {
   Add-Result 'S8o' 'Display over other apps' 'INFO' $(if ($op) { $op } else { 'no appops entry (never granted)' })
 }
 
+# First-token timing (debug builds): the app's TtftBenchActivity pins each engine through the real
+# router with fallback off and times the first token. No taps: the script only starts it, takes a
+# screenshot after each run, and reads files/ttft-bench.json.
+function Stage8c-Ttft {
+  if ($SkipTtft) { Add-Result 'S8t' 'First-token timing' 'SKIP' '-SkipTtft given'; return }
+  $d = (AdbShell "dumpsys package $Pkg") -join "`n"
+  if ($d -notmatch [regex]::Escape('.bench.TtftBenchActivity')) {
+    Add-Result 'S8t' 'First-token timing' 'SKIP' 'this build has no bench.TtftBenchActivity (older than the TTFT bench, or a release build)'; return
+  }
+  $targets = @($TtftEngines -split ',' | ForEach-Object { $_.Trim().ToUpper() } | Where-Object { $_ })
+  $total = $targets.Count * $TtftRuns
+  AdbShell 'input keyevent KEYCODE_WAKEUP' | Out-Null
+  AdbShell "run-as $Pkg rm -f files/ttft-bench.json" | Out-Null
+  $o = AdbShell "am start -W -n $Pkg/.bench.TtftBenchActivity --es engines $($targets -join ',') --ei runs $TtftRuns --ei timeoutSec $TtftTimeoutSec"
+  if (($o -join ' ') -match 'Error') { Add-Result 'S8t' 'First-token timing' 'FAIL' "could not start the bench: $(($o -join ' ').Trim())"; return }
+  Write-Log "TTFT bench started: $($targets -join ', ') x $TtftRuns runs, up to $TtftTimeoutSec s each"
+  $script:StartTtft = Get-Date
+  $deadline = (Get-Date).AddSeconds($total * ($TtftTimeoutSec + 15) + 60)
+  $shots = 0; $json = $null
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Seconds 2
+    # Only the app's own lines, and only targets this run asked for: logcat text never shapes a file name otherwise.
+    $appPid = Get-AppPid
+    $done = @(if ($appPid) {
+      Adb logcat -d --pid=$appPid -s 'LatticeTtft:I' | Where-Object {
+        $mm = [regex]::Match($_, 'LatticeTtft: +([A-Z]+) #(\d{1,2}) '); $mm.Success -and ($targets -ccontains $mm.Groups[1].Value)
+      }
+    })
+    while ($shots -lt $done.Count) {
+      $m = [regex]::Match($done[$shots], 'LatticeTtft: +([A-Z]+) #(\d{1,2}) ')
+      $shots++
+      Save-Screenshot ('ttft-{0:D2}-{1}-{2}' -f $shots, $m.Groups[1].Value.ToLower(), [int]$m.Groups[2].Value) | Out-Null
+      Write-Log "  $(($done[$shots - 1] -replace '^.*LatticeTtft: +', '').Trim())"
+    }
+    $txt = (AdbShell "run-as $Pkg cat files/ttft-bench.json") -join "`n"
+    if ($txt.TrimStart().StartsWith('{')) { $json = $txt; break }
+    if (-not (Get-AppPid)) { break }
+  }
+  Save-Screenshot 'ttft-done' | Out-Null
+  AdbShell 'input keyevent KEYCODE_BACK' | Out-Null
+  if (-not $json) {
+    $why = $(if (-not (Get-AppPid)) { 'the app process died during the bench (see logcat)' } else { "no result after $([int]($deadline - $script:StartTtft).TotalSeconds) s" })
+    Add-Result 'S8t' 'First-token timing' 'FAIL' "$why; $shots of $total runs reported"; return
+  }
+  $utf8 = New-Object System.Text.UTF8Encoding($false)
+  [IO.File]::WriteAllText([IO.Path]::Combine($RunDir, 'ttft.json'), $json, $utf8)
+  $res = @(($json | ConvertFrom-Json).results)
+  $md = New-Object System.Collections.Generic.List[string]
+  $md.Add('| Target | Run | Outcome | Answered by | First token (ms) | Total (ms) | Detail |'); $md.Add('|---|---|---|---|---|---|---|')
+  foreach ($r in $res) {
+    $det = (@($r.detail) + @($r.fallbacks) | Where-Object { $_ }) -join '; '
+    $md.Add("| $($r.target) | $($r.run) | $($r.outcome) | $($r.answeredBy) | $($r.ttftMs) | $($r.totalMs) | $($det -replace '\|', '/') |")
+  }
+  [IO.File]::WriteAllText([IO.Path]::Combine($RunDir, 'ttft.md'), ($md -join "`n") + "`n", $utf8)
+  foreach ($t in $targets) {
+    $runs = @($res | Where-Object { $_.target -eq $t })
+    $ok = @($runs | Where-Object { $_.outcome -eq 'ok' -and $null -ne $_.ttftMs })
+    $ms = @($ok | ForEach-Object { [long]$_.ttftMs } | Sort-Object)
+    $stats = $(if ($ms.Count) { "first token min $($ms[0]) / median $($ms[[int][math]::Floor(($ms.Count - 1) / 2)]) / max $($ms[-1]) ms" } else { 'no first token' })
+    $bad = @($runs | Where-Object { $_.outcome -ne 'ok' } | ForEach-Object { "#$($_.run) $($_.outcome): $($_.detail)" }) -join '; '
+    $by = @($ok | ForEach-Object { $_.answeredBy } | Sort-Object -Unique) -join ','
+    $status = $(if ($runs.Count -eq 0) { 'FAIL' } elseif ($ok.Count -eq $runs.Count) { 'PASS' } elseif ($ok.Count -gt 0) { 'WARN' } else { 'FAIL' })
+    $detail = "$($ok.Count)/$($runs.Count) ok, $stats$(if ($t -eq 'AUTO' -and $by) { ", answered by $by" })$(if ($bad) { "; $bad" })"
+    Add-Result "S8t-$t" "First token: $t" $status $detail
+  }
+}
+
+# Screenshots, report and TTFT table only (never the backup tar or logcat) to a folder on the Desktop.
+function Copy-ToDesktop {
+  if ($NoDesktopCopy) { return }
+  $desk = [Environment]::GetFolderPath('Desktop')
+  if (-not $desk -or -not (Test-Path $desk)) { Write-Log 'No Desktop folder found; nothing copied'; return }
+  $dest = [IO.Path]::Combine($desk, "Lattice Edge E2E $RunId")
+  New-Item -ItemType Directory -Force -Path $dest | Out-Null
+  Get-ChildItem -Path $RunDir -File | Where-Object { $_.Extension -eq '.png' -or $_.Name -in @('report.md', 'ttft.md') } |
+    Copy-Item -Destination $dest -Force
+  Write-Host "Screenshots and report copied to $dest"
+}
+
 function Stage9-Logs {
   $main = [IO.Path]::Combine($RunDir, 'logcat.txt')
   $crash = [IO.Path]::Combine($RunDir, 'logcat-crash.txt')
@@ -634,7 +721,7 @@ $ManualCases = @(
   @('V2', 'Companion ask', 'Val everywhere on: tap the bubble, ask a short question (Gemma, GGUF or Open WebUI; Nano refuses from the overlay). Pass: answer in the panel, Copy works, Back closes the panel.'),
   @('V3', 'Companion hides on password', 'Lattice screen guard on in Accessibility. Focus a password field. Pass: bubble and panel hide, and come back after leaving the field.'),
   # Merged after build 460 (the last full phone run), up to main 74dee78.
-  @('K21', 'Private mode covers the keyboard (#191)', 'Private on (Settings > Consent & data), Open WebUI chosen on the keyboard, a cloud rule for the app. Run Polish. Pass: chip reads Private, the run is on-device, no Open WebUI request; Debug ime_run shows private=on.'),
+  @('K21', 'Private mode covers the keyboard (#191)', 'Private on (Settings > Privacy tab), Open WebUI chosen on the keyboard, a cloud rule for the app. Run Polish. Pass: chip reads Private, the run is on-device, no Open WebUI request; Debug ime_run shows private=on.'),
   @('K22', 'Macro key icons (#192)', 'Open the macro keys. Pass: each of the 12 keys shows a small icon before its label, same order and height; icons follow on/off state in dark and light.'),
   @('K23', 'Library prompt on Open WebUI (#167)', 'Open WebUI chosen, Allow cloud everywhere on (or a LIBRARY PROMPTS rule for the app). Run a Library prompt. Pass: the reply comes from Open WebUI, not Gemma.'),
   @('C1', 'Long chat is trimmed, not refused (#143)', 'Airplane mode, Gemma, a chat longer than the 4096-token window. Send one more turn. Pass: a reply arrives, no crash, and Status > Debug log has a trimmed row: N messages left out or cut.'),
@@ -648,20 +735,22 @@ $ManualCases = @(
   @('R3', 'Lexicon screen (#196)', 'Memory > Reactions: edit a meaning, turn Keep on this phone on for one entry, delete another. Pass: changes stay after restart; a deleted default does not come back.'),
   @('R4', 'Retry effect (#196)', 'React with the retry emoji on the newest reply. Pass: the question is sent again and a new reply appears below; the old reply stays. On an older reply, or while a reply streams, Retry is disabled with a reason.'),
   @('R5', 'Reactions reach the model (#196)', 'Settings: Tell the model about reactions = Lexicon + last (the default). React thumbs-down, send a new turn. Pass: the route chip memory count includes the lexicon; Debug shows counts only, no emoji meaning.'),
-  @('U1', 'Status overview (#187)', 'Status tab. Pass: four tiles (Engines, Voice backend, Network, Last route) with real values; tapping a tile scrolls to its section; Refresh and Copy log sit above the gesture bar.'),
-  @('U2', 'Settings sections (#188)', 'Settings. Pass: sections 1 Consent & data, 2 Models & voice, 3 Limits, then Appearance & device; the Private toggle matches the Chat pill.'),
+  @('U1', 'Status tabs (#187, #248)', 'Status tab. Pass: a tab strip reads Engines, Voice, Network, Route, Companion, Debug (swipe the strip sideways to reach Debug); Engines, Voice, Network and Route each show a one-word state under the label with real values; tapping a tab shows only that pane; Refresh and Copy log sit above the gesture bar.'),
+  @('U2', 'Settings tabs (#188, #248)', 'Settings. Pass: four tabs, Privacy, Models, Voice, System. Privacy holds Private mode, Memory, Use the screen in answers and the tools toggles; Models holds the on-device model cards, Home server, Fallback and Generation; Voice holds the voice card; System holds Limits, the system prompt card, Theme and battery. A newly opened tab starts at its top; the Private toggle matches the Chat pill.'),
   @('U3', 'Hub tab and Aero theme (#193)', 'Open the Hub tab with the theme on Dark, Light and Aero. Pass: route, engine and fallback read correctly after a chat turn; the glimmer and rings scroll without visible stutter.'),
   @('T1', 'TTS engine picker (#127)', 'Settings > Voice: switch the system TTS engine, read a reply aloud. Pass: the new engine speaks.'),
   @('T2', 'Chatterbox start and fallback (#129)', 'Chatterbox reachable: read a long reply aloud. Pass: speech starts within a few seconds; Status Last reply shows chatterbox. Server off: falls back to the system voice and Debug logs tts_fallback.'),
   @('V4', 'Val quick-macro chips (#117)', 'Val panel: tap the Compress chip, ask a short question. Pass: the answer follows the macro; tap the chip again to clear it. A typed ask with no chip is never blocked by the gate.'),
-  @('M3', 'Any .litertlm model (#118)', 'Settings: import a second .litertlm file and pick it. Pass: in the Status engines section, the LITERT-LM tile shows its file name; after a chat turn, the Last route trace reads LITERT-LM (file); a non-gemma file gets no tools.'),
+  @('M3', 'Any .litertlm model (#118)', 'Settings: import a second .litertlm file and pick it. Pass: on the Status Engines tab, the LITERT-LM tile shows its file name; after a chat turn, the Last route trace reads LITERT-LM (file); a non-gemma file gets no tools.'),
   @('T3', 'Speak in Chat and Val (#120)', 'Tap Speak on a Chat reply and in Val''s panel. Pass: it reads aloud; typing, a new turn or closing the panel stops it; nothing plays during a call.'),
   @('T4', 'Chatterbox settings and Status (#122)', 'Settings > Voice: Chatterbox, Save & Initialize, Test connection. Pass: the result reads Online, Offline or Access denied; Status Voice backend panel shows Endpoint, CF Service Token, API Key and Health. Private mode never uses Chatterbox.'),
   @('T5', 'Bad Chatterbox values do not crash (#137, #163)', 'Settings > Voice: set the URL to https://voice example.com (a space in the host), open Status and Settings. Then paste an API key with a hidden character. Pass: both screens show Not configured; no crash.'),
+  @('T6', 'Neural voice loads with a locale (#248)', 'Settings > Voice: choose the neural voice with the Kokoro bundle in models/tts, then Speak a reply in Chat. Repeat with any other neural bundle that is installed. Pass: the app does not close; the voice speaks, or Settings shows the load failure and the system voice speaks; Status > Debug has no crash event.'),
   @('O1', 'Home server down message (#138)', 'Open WebUI chosen, home server or tunnel down: Test connection and send a chat. Pass: the error names an HTTP status (for example Open WebUI HTTP 502), not Access rejected.'),
   @('K24', 'Current Sentence on an unpunctuated last sentence (#165)', 'Type "thanks, see you at 3" with no full stop, cursor inside it, run Tone with Current Sentence scope. Pass: the sentence is taken; no Can''t read the full sentence message.'),
   @('U4', 'Link that no app opens (#180)', 'In a Chat reply, open a link no app can handle. Pass: a short message says No app can open this link.'),
   @('U5', 'Tactile Instrument theme (#169, #179, #185)', 'Walk Chat, Status, Settings, Memory and the keyboard in Dark and Light. Pass: colours, shapes and type follow the theme; touch targets are at least 48dp; nothing unreadable.'),
+  @('U6', 'Chat settings sheet (#248)', 'Chat: the header has two rows (route mode and Private, then the model picker, Decide and Chat settings). Tap Chat settings. Pass: the sheet shows Fallback for this chat and Reply (Think, Sampling); turning Use the app default off shows the fallback controls and the rule applies to this chat only; Think toggles to Think off; Sampling opens the sampling dialog; Done closes the sheet.'),
   @('SP1', 'Scratch pad notes (#208)', 'Memory > Scratch pad: add a note, edit it, search for a word in it, delete it, tap Undo, delete again and restore it from Deleted. Pass: each step shows the result and survives a restart; a deleted note is in Deleted, never gone.'),
   @('SP2', 'Pin a reply (#208)', 'Memory > Reactions: give an emoji the Pin effect, then react with it on an assistant reply. Pass: Chat says Pinned to the scratch pad; the note is there with its source word reading pin. Remove the reaction and react again: Chat says Already on the scratch pad and no second note appears.'),
   @('SP3', 'Private notes stay on the phone (#208)', 'Scratch pad: add a note with Private on and a recognisable phrase of 12 or more characters. Ask Gemma about it: it recalls it. Switch to Open WebUI and ask the same: the reply does not know it, and Open WebUI history shows no trace of the phrase.'),
@@ -670,12 +759,16 @@ $ManualCases = @(
   @('WK3', 'Promote a note to the wiki (#208)', 'Scratch pad: open a note, tap Promote to wiki. Pass: the wiki editor opens prefilled; Save page creates the page and the note stays on the scratch pad.'),
   @('RX1', 'Explain effect (#208)', 'Give an emoji the Explain effect, react with it on the newest reply. Pass: Explain your last answer. is sent as a new turn and a new reply follows; the old reply stays. On an older reply, or while a reply streams, Explain is disabled with a reason.'),
   @('RX2', 'Propose memory effect (#208)', 'Give an emoji the Propose memory effect, react with it on a reply. Pass: the New memory screen opens prefilled and labelled From assistant reply, and says nothing is saved until you tap Check and save; after Check and save the record is in the Memory list.'),
+  @('D1', 'Decision model download and Try it (#253)', 'Settings > Models, Decision model card: tap Download (about 485 MB; stay on Wi-Fi). Pass: progress, then Model file embeddinggemma-2-740m.litertlm with its size; Try it shows JSON with a pick (eat, work or rest), a ranked list and a confidence, the first time within about 30 seconds and later within a few seconds. The chat model in the LiteRT-LM card is unchanged.'),
+  @('D2', 'Decision model import (#253)', 'Delete the decision model, then Import file and pick embeddinggemma-2-740m.litertlm. Pass: Imported the decision model with a size; Try it works again; the LiteRT-LM card still names the same chat model.'),
+  @('D3', 'decide tool from Gemma (#253)', 'Chat on Gemma with On-device tools on: ask Use the decide tool. I am hungry with 20 minutes before a meeting. Options: eat (a snack or sandwich, food) and rest (a nap, sleep). Pass: a decide tool call appears with a JSON result and Gemma reports the pick and its confidence. Delete the model and ask again: the tool answers that the model is not installed and Gemma says so.'),
+  @('D4', 'Decide switch in Chat (#253)', 'Chat: tap Decide so it shows Decide on, then ask Should I take the new job or stay where I am. Pass: the reply lists options, criteria, the downside and one recommendation with a confidence. Tap Decide again: the next reply is a plain answer. A new chat starts with Decide off.'),
   @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash; Status notes sampling settings not applied. If NPU init fails, the next load shows NPU skipped: it failed before on this model and system build, and goes to GPU; choosing NPU again in Settings clears that and retries.'),
-  @('V5', 'Screen context off by default (#197)', 'After the update, Val everywhere on: open Settings and find Use the screen in answers. Pass: it is off; an ask from the panel shows no Using this screen line and Status > Debug log has no screen row.'),
+  @('V5', 'Screen context off by default (#197)', 'After the update, Val everywhere on: open Settings > Privacy tab and find Use the screen in answers. Pass: it is off; an ask from the panel shows no Using this screen line and Status > Debug log has no screen row.'),
   @('V6', 'Screen context stays on the phone (#197)', 'Turn on Use the screen in answers and the Lattice screen guard in Accessibility. Open Chrome on a page with a distinctive sentence. Choose Open WebUI and turn on Allow cloud everywhere. Ask Val what is on the screen. Pass: the panel says Using this screen (Chrome). On-device.; the answer uses the page; no Open WebUI request; Debug log shows screen source=a11y nodes=N chars=M cloud=denied with no page text or app name. Private mode on gives the same result.'),
   @('V7', 'Screen context refused where it must be (#197)', 'Setting still on. Ask Val with a password field focused, then from a password manager or Google Wallet, then with the screen guard turned off. Pass: the panel says Screen context is off while a sensitive field is open, then Screen context is off for this app, then Screen context unavailable. Turn on the screen guard in Accessibility.; each ask still gets an answer, without screen text.'),
-  @('U6', 'Hub telemetry (#198)', 'Aero theme, send a chat turn, read a reply aloud, open the Hub tab. Pass: the Telemetry panel has Route, Voice and Memory channel buttons; Route shows FIRST TOKEN and REPLY TIME in ms or s for that turn, and the trimmed count when C1 trimmed it; Memory STORED ENTRIES matches the Memory screen; edge sheen, globe and scope move without visible stutter (adb shell dumpsys gfxinfo dev.lattice.edge shows the janky frame share).'),
-  @('U7', 'Hub reduced motion and TalkBack (#198)', 'Turn Remove animations on in Accessibility (or Animator duration scale off), reopen the app, open the Hub. Pass: sheen, globe and scope stand still and LIVE or IDLE still shows. With TalkBack: each channel button reads Route channel, Voice channel or Memory channel; each well reads its name and value (none yet before a reply); the scope is skipped.')
+  @('U7', 'Hub telemetry (#198)', 'Aero theme, send a chat turn, read a reply aloud, open the Hub tab. Pass: the Telemetry panel has Route, Voice and Memory channel buttons; Route shows FIRST TOKEN and REPLY TIME in ms or s for that turn, and the trimmed count when C1 trimmed it; Memory STORED ENTRIES matches the Memory screen; edge sheen, globe and scope move without visible stutter (adb shell dumpsys gfxinfo dev.lattice.edge shows the janky frame share).'),
+  @('U8', 'Hub reduced motion and TalkBack (#198)', 'Turn Remove animations on in Accessibility (or Animator duration scale off), reopen the app, open the Hub. Pass: sheen, globe and scope stand still and LIVE or IDLE still shows. With TalkBack: each channel button reads Route channel, Voice channel or Memory channel; each well reads its name and value (none yet before a reply); the scope is skipped.')
 )
 
 function Stage10-Manual {
@@ -730,12 +823,14 @@ try {
   Stage7-Launch
   Stage8-Keyboard
   Stage8b-Overlay
+  Stage8c-Ttft
   Stage9-Logs
   Stage10-Manual
 } catch {
   if ("$_" -ne 'gate') { Add-Result 'ERR' 'Script error' 'FAIL' "$_ at line $($_.InvocationInfo.ScriptLineNumber)" }
 } finally {
   Write-Report
+  Copy-ToDesktop
 }
 if ($script:Stopped) { exit 2 }
 if (@($script:Results | Where-Object { $_.status -eq 'FAIL' }).Count -gt 0) { exit 1 }
