@@ -31,4 +31,9 @@ class ScreenRedactorGroupedCodeTest {
         assertEquals("Security update on 2026-12-11", redactOne("Security update on 2026-12-11"))
         assertEquals("Security deposit 1234.56", redactOne("Security deposit 1234.56"))
     }
+
+    // Deliberate fail-closed trade-off: in a code-word node a dash range such as a
+    // year span looks like a 4-4 code, so it is masked rather than risk leaking a code.
+    @Test fun dash_range_in_a_code_word_node_is_masked_on_purpose_fail_closed() =
+        assertEquals("Security updates ${ScreenRedactor.MASK_CODE}", redactOne("Security updates 2024-2026"))
 }
