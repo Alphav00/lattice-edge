@@ -52,8 +52,12 @@ class MediaPipeDecisionEngine private constructor(private val maker: DecisionMak
         /** Schemas kept prewarmed; the oldest is dropped past this many. */
         private const val MAX_CACHED = 16
 
-        /** Context budget in tokens: the model reads up to 2048, and a decision is a few paragraphs. */
-        private const val MAX_TOKENS = 1024
+        /**
+         * Token window, set to the value every Decision Maker quickstart uses and EmbeddingGemma 2's own
+         * budget. A longer situation is not cut at this size: the task chunks it into overlapping spans
+         * of this many tokens (documented for up to 2,048 tokens).
+         */
+        private const val MAX_TOKENS = 512
 
         /** Opens [file] on the CPU (the documented default delegate). Blocking; throws when the model cannot load. */
         fun open(context: Context, file: File): DecisionEngine {

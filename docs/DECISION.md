@@ -9,6 +9,7 @@ Lattice Edge can pick among options or check one condition on the phone, with no
 - SHA-256: `e7a8a2204b91e0f96e92960e84a09a89212e1633dcb7575a9bf3378b4df77f4c`. The download is checked against this size and hash; an import is checked for size and file type only.
 - Stored in `models/decision/`, so it never becomes the chat model. Settings > Models > Decision model downloads, imports, tries and deletes it.
 - Runs on the CPU (the documented default delegate), loaded on first use and closed after two idle minutes.
+- Created the way the Decision Maker quickstart shows: `DecisionMakerOptions` with the model path and `setMaxNumTokens(512)`, then `prewarm` and `evaluate`. 512 is EmbeddingGemma 2's own token budget; the task chunks a longer situation into overlapping 512-token spans (documented for up to 2,048 tokens), which is why the first facts carry the most weight.
 - The smaller `embeddinggemma-2-text-270m.litertlm` (165 MB) is not wired up. The 740M file also carries vision and audio towers that text decisions do not use.
 
 ## The decide tool
