@@ -32,9 +32,13 @@ import java.io.File
  * back when an utterance ends, fails or is stopped; losing it stops speech) and the saved voice
  * settings. Nothing is spoken during a call.
  *
- * With a [chatterbox] client (#114) the Chatterbox voice is registered too, but since #125 D3
- * routing never picks it for speech (TtsRouting.select). The provider setting applies everywhere,
- * the overlay included (D4); a voice that is not available or fails falls back to the system voice.
+ * With a [chatterbox] client (#114) the Chatterbox voice is registered too and is one of the voices
+ * Settings offers. The provider setting applies everywhere, the overlay included (D4). Routing
+ * (TtsRouting.select) uses Chatterbox only when it was chosen, the phone is online, private mode is
+ * off and the reply may leave the phone; a reply to a screen or image turn never goes to it
+ * (every speak call says so through its onDeviceOnly argument, which has no default on purpose). A
+ * voice that is not available or fails falls back to the neural voice when it can speak, then the
+ * system voice (#125 D3).
  *
  * The neural voice (#125) is always registered. It counts as available only while a model file is
  * in models/tts/ and has not failed to load (NeuralSynthesizer); it loads on first use and is freed
@@ -107,12 +111,17 @@ class SpeechController(
     /** What the neural voice is doing (no model, loading, ready on GPU or CPU, failed). */
     val neuralStatus: StateFlow<NeuralStatus> = neural.status
 
+    /** Chatterbox is registered (and offered in Settings) whenever its client was built; its health is shown on Status. */
+    private val remoteProviders: Set<TtsProvider> =
+        if (chatterbox != null) setOf(TtsProvider.CHATTERBOX) else emptySet()
+
     /**
-     * Providers that can speak now, from [neuralStatus] (the system voice always can). Reads no files,
+     * Providers that can speak now, from [neuralStatus] (the system voice always can) plus Chatterbox
+     * once its client exists (whether the server is up is a per-reply matter). Reads no files,
      * so the UI can follow it in composition; [refreshNeural] brings it up to date with models/tts/.
      */
-    val providers: StateFlow<Set<TtsProvider>> = neural.status.map { it.providers }
-        .stateIn(scope, SharingStarted.Eagerly, setOf(TtsProvider.SYSTEM))
+    val providers: StateFlow<Set<TtsProvider>> = neural.status.map { it.providers + remoteProviders }
+        .stateIn(scope, SharingStarted.Eagerly, setOf(TtsProvider.SYSTEM) + remoteProviders)
 
     /** Re-reads models/tts/ off the main thread (after an import, or when a screen opens). */
     fun refreshNeural() {
@@ -191,8 +200,12 @@ class SpeechController(
      */
     val available: Set<TtsProvider> get() = player.available
 
-    /** Reads [markdown] aloud as [id], replacing anything playing. False (and silent) during a call. */
-    fun speak(id: String, markdown: String): Boolean {
+    /**
+     * Reads [markdown] aloud as [id], replacing anything playing. False (and silent) during a call.
+     * [onDeviceOnly] is true when the text answers a screen or image turn: a remote voice is then not
+     * used (TtsRouting.select). The caller must say, so there is no default.
+     */
+    fun speak(id: String, markdown: String, onDeviceOnly: Boolean): Boolean {
         if (inCall()) { stopAll(); return false }
         val p = prefs
         system.setEngine(p.engine)
@@ -200,14 +213,15 @@ class SpeechController(
             SpeechRequest(
                 id = id, markdown = markdown, preferred = p.provider, options = p.options,
                 privateMode = privateMode, online = runCatching { network.isOnline() }.getOrDefault(false),
+                onDeviceOnly = onDeviceOnly,
             ),
         )
         return true
     }
 
-    /** Speak/Stop button: stops [id] when it is playing, otherwise reads [markdown]. */
-    fun toggle(id: String, markdown: String) {
-        if (state.value.isActive(id)) stop(id) else speak(id, markdown)
+    /** Speak/Stop button: stops [id] when it is playing, otherwise reads [markdown] (see [speak] for [onDeviceOnly]). */
+    fun toggle(id: String, markdown: String, onDeviceOnly: Boolean) {
+        if (state.value.isActive(id)) stop(id) else speak(id, markdown, onDeviceOnly)
     }
 
     /**
@@ -218,7 +232,7 @@ class SpeechController(
     fun autoSpeak(id: String, reply: StoredReply) {
         if (!prefs.autoSpeak || reply.isError || reply.text.isBlank()) return
         if (turnRunning()) return
-        speak(id, reply.text)
+        speak(id, reply.text, onDeviceOnly = reply.onDeviceOnly)
     }
 
     /** Bumped by [stopAll]: a turn followed from before a stop stays quiet. */
@@ -234,27 +248,32 @@ class SpeechController(
      * instead, as [autoSpeak] does, since the stream shown now belongs to the earlier turn.
      * After an engine fallback the new reply is read from its start, so its opening may be heard
      * twice in substance (see [TurnSpeech]).
+     *
+     * Each [StreamedText] says whether the reply it belongs to must stay on the phone (see [speak]);
+     * [TurnSpeech] routes the utterance with the flag of the text that opens it, and with the stored
+     * reply's own flag at the end of the turn.
      */
-    fun followTurn(id: String, texts: Flow<String?>): TurnSpeech {
+    fun followTurn(id: String, texts: Flow<StreamedText?>): TurnSpeech {
         val follow = prefs.autoSpeak && !turnRunning() && !inCall()
         val startEpoch = epoch
         return TurnSpeech(
             scope = scope, id = id, follow = follow, texts = texts,
             stopped = { epoch != startEpoch },
             inCall = ::inCall,
-            open = { uid -> openStream(uid) },
+            open = { uid, onDeviceOnly -> openStream(uid, onDeviceOnly) },
             readAtEnd = { finalId, reply -> autoSpeak(finalId, reply) },
             context = Dispatchers.Default,
         )
     }
 
-    private fun openStream(id: String): SpeechPlayer.SpeechStream {
+    private fun openStream(id: String, onDeviceOnly: Boolean): SpeechPlayer.SpeechStream {
         val p = prefs
         system.setEngine(p.engine)
         return player.open(
             SpeechRequest(
                 id = id, markdown = "", preferred = p.provider, options = p.options,
                 privateMode = privateMode, online = runCatching { network.isOnline() }.getOrDefault(false),
+                onDeviceOnly = onDeviceOnly,
             ),
         )
     }
@@ -269,7 +288,8 @@ class SpeechController(
         finalId: (StoredReply) -> String = { chatId(it.content) },
         send: suspend () -> StoredReply,
     ): StoredReply {
-        val turn = followTurn(id, streaming.map { it?.text })
+        // Each snapshot of the streamed reply carries its own on-device-only flag.
+        val turn = followTurn(id, streaming.map { r -> r?.let { StreamedText(it.text, it.onDeviceOnly) } })
         val reply = try {
             send()
         } catch (e: Throwable) {
@@ -290,7 +310,7 @@ class SpeechController(
     }
 
     /** Settings' Test button. */
-    fun test() { speak(TEST_ID, "Hi, this is how I sound.") }
+    fun test() { speak(TEST_ID, "Hi, this is how I sound.", onDeviceOnly = false) }
 
     private fun inCall(): Boolean {
         if (ScreenGuard.inCall.value) return true

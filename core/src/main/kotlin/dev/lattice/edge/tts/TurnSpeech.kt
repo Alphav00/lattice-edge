@@ -25,20 +25,28 @@ import kotlin.coroutines.EmptyCoroutineContext
  *   new reply is read from its start, so its opening may be heard again in substance. Accepted: the
  *   new reply is a different text and nothing safe to skip can be told apart from it.
  * - [end] with an error reply drops anything still queued; [cancel] (the send threw) is silent.
+ * - Every snapshot of the reply carries whether it must stay on the phone ([StreamedText.onDeviceOnly]),
+ *   and [end] has the stored reply's own flag; whichever text opens the utterance also says how it is
+ *   routed ([open]'s second argument), so a remote voice is never picked on a flag from another
+ *   snapshot. An utterance opened while a remote voice was allowed is dropped and read again from its
+ *   start, on-device, as soon as the reply turns on-device only (the answering engine changed).
  */
 class TurnSpeech(
     scope: CoroutineScope,
     private val id: String,
     private val follow: Boolean,
-    texts: Flow<String?>,
+    texts: Flow<StreamedText?>,
     private val stopped: () -> Boolean,
     private val inCall: () -> Boolean,
-    private val open: (id: String) -> SpeechPlayer.SpeechStream,
+    /** Opens the utterance; the flag is true when no remote voice may read it (see [StreamedText.onDeviceOnly]). */
+    private val open: (id: String, onDeviceOnly: Boolean) -> SpeechPlayer.SpeechStream,
     private val readAtEnd: (finalId: String, reply: StoredReply) -> Unit,
     context: CoroutineContext = EmptyCoroutineContext,
 ) {
-    private val streamer = SentenceStreamer()
+    private var streamer = SentenceStreamer()
     private var handle: SpeechPlayer.SpeechStream? = null
+    /** True when the open [handle] was routed without a remote voice. */
+    private var handleOnDeviceOnly = false
     private var lastText = ""
     private var done = false
 
@@ -51,25 +59,41 @@ class TurnSpeech(
         job?.start()
     }
 
-    @Synchronized private fun feed(text: String) {
+    @Synchronized private fun feed(t: StreamedText) {
         if (done) return
-        lastText = text
-        var u = streamer.update(text)
+        lastText = t.text
+        escalate(t.onDeviceOnly)
+        var u = streamer.update(t.text)
         if (u is SentenceStreamer.Update.Restart) {
             handle?.cancel()
             handle = null
-            u = streamer.update(text)
+            u = streamer.update(t.text)
         }
-        if (u is SentenceStreamer.Update.Emit) say(u.sentences)
+        if (u is SentenceStreamer.Update.Emit) say(u.sentences, t.onDeviceOnly)
     }
 
-    /** Pushes [sentences], opening the utterance on the first. Stays quiet for good once stopped. */
-    private fun say(sentences: List<String>) {
+    /**
+     * The reply is on-device only now: an utterance that was opened while a remote voice was allowed
+     * is cancelled and the reply is read again from its start, so nothing more of it reaches a remote
+     * voice. No effect while no utterance is open or the open one is already on-device.
+     */
+    private fun escalate(onDeviceOnly: Boolean) {
+        if (!onDeviceOnly || handle == null || handleOnDeviceOnly) return
+        handle?.cancel()
+        handle = null
+        streamer = SentenceStreamer()
+    }
+
+    /**
+     * Pushes [sentences], opening the utterance on the first, routed by [onDeviceOnly]. Stays quiet
+     * for good once stopped.
+     */
+    private fun say(sentences: List<String>, onDeviceOnly: Boolean) {
         if (sentences.isEmpty() || done) return
         if (stopped()) { quit(); return }
         val h = handle ?: run {
             if (inCall()) { quit(); return }
-            open(id).also { handle = it }
+            open(id, onDeviceOnly).also { handle = it; handleOnDeviceOnly = onDeviceOnly }
         }
         for (s in sentences) if (!h.push(s)) { quit(); return }
     }
@@ -90,13 +114,15 @@ class TurnSpeech(
         synchronized(this) {
             if (done) return
             if (reply.isError) { handle?.cancel(); quit(); return }
+            // The stored reply's own flag decides how what is left is routed, whatever the last snapshot said.
+            escalate(reply.onDeviceOnly)
             val final = if (lastText.trimEnd() == reply.text.trimEnd()) lastText else reply.text
             when (val u = streamer.update(final)) {
                 is SentenceStreamer.Update.Restart -> { handle?.cancel(); handle = null }
-                is SentenceStreamer.Update.Emit -> say(u.sentences)
+                is SentenceStreamer.Update.Emit -> say(u.sentences, reply.onDeviceOnly)
                 SentenceStreamer.Update.None -> Unit
             }
-            say(streamer.finish(final))
+            say(streamer.finish(final), reply.onDeviceOnly)
             if (!done) {
                 handle?.retag(finalId)
                 handle?.close()
@@ -114,3 +140,9 @@ class TurnSpeech(
         }
     }
 }
+
+/**
+ * One snapshot of a streaming reply: the text so far, and whether the turn must stay on the phone
+ * (it answers screen text or an image: no remote voice may read it). No default, so a caller has to say.
+ */
+data class StreamedText(val text: String, val onDeviceOnly: Boolean)

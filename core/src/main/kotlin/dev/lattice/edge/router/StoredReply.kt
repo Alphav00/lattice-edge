@@ -7,7 +7,15 @@ import dev.lattice.edge.model.ChatEvent
  * as history, so a reply that did not finish must be an error row: whatever text arrived stays
  * visible, followed by [note], and the model never sees it as a complete answer.
  */
-data class StoredReply(val text: String, val note: String?) {
+data class StoredReply(
+    val text: String,
+    val note: String?,
+    /**
+     * The reply answers a turn that must stay on the phone (screen text or an image): its stored row
+     * carries the "on-device only" mark (LocalOnlyRows.taints). A remote voice never reads it aloud.
+     */
+    val onDeviceOnly: Boolean = false,
+) {
     val isError: Boolean get() = note != null
 
     /** What the chat row shows. */

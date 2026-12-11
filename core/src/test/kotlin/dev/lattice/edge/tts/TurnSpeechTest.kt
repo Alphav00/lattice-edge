@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -14,6 +15,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** TurnSpeech (#126): one chat turn read aloud while it streams. */
@@ -38,14 +41,19 @@ class TurnSpeechTest {
         private val bg = CoroutineScope(SupervisorJob() + StandardTestDispatcher(scope.testScheduler)).also { scopes += it }
         val player = SpeechPlayer(bg, mapOf(TtsProvider.SYSTEM to sys))
         val texts = MutableStateFlow<String?>(null)
+        /** The on-device-only flag the next snapshots carry (the flow below pairs it with the text). */
+        var onDeviceOnly = false
         var stopped = false
         var opens = 0
+        /** How each opened utterance was routed: the flag [TurnSpeech] passed to open. */
+        val openedOnDeviceOnly = mutableListOf<Boolean>()
         val atEnd = mutableListOf<Pair<String, String>>()
         val turn = TurnSpeech(
-            scope = bg, id = "turn:1", follow = follow, texts = texts,
+            scope = bg, id = "turn:1", follow = follow,
+            texts = texts.map { t -> t?.let { StreamedText(it, onDeviceOnly) } },
             stopped = { stopped },
             inCall = { call },
-            open = { id -> opens++; player.open(SpeechRequest(id, "")) },
+            open = { id, only -> opens++; openedOnDeviceOnly += only; player.open(SpeechRequest(id, "", onDeviceOnly = only)) },
             readAtEnd = { id, reply -> atEnd += id to reply.text },
         )
 
@@ -155,5 +163,73 @@ class TurnSpeechTest {
         runCurrent()
         advanceUntilIdle()
         assertEquals(true, "A dropped tail" !in r.sys.spoken)
+    }
+
+    // ---- on-device-only routing (Chi's rule: screen and image replies never reach a remote voice) ----
+
+    @Test fun the_flag_of_the_text_that_opens_the_utterance_routes_it() = runTest {
+        val open = Rig(this)
+        open.texts.value = "The first sentence is here. The second"
+        advanceUntilIdle()
+        assertEquals(listOf(false), open.openedOnDeviceOnly)
+
+        val closed = Rig(this).also { it.onDeviceOnly = true }
+        closed.texts.value = "The first sentence is here. The second"
+        advanceUntilIdle()
+        assertEquals(listOf(true), closed.openedOnDeviceOnly)
+    }
+
+    @Test fun a_turn_that_ends_before_any_text_was_seen_is_routed_by_the_stored_reply() = runTest {
+        // A fast reply: the collector never ran, so only the stored reply knows. No stale flag is used.
+        for (stored in listOf(true, false)) {
+            val r = Rig(this)
+            r.onDeviceOnly = !stored // what a stale snapshot would say
+            r.turn.end(StoredReply("A short answer that ends here.", null, onDeviceOnly = stored), "chat:1")
+            advanceUntilIdle()
+            assertEquals(listOf("A short answer that ends here."), r.sys.spoken)
+            assertEquals(listOf(stored), r.openedOnDeviceOnly)
+        }
+    }
+
+    @Test fun an_utterance_opened_with_a_remote_voice_allowed_is_redone_on_device_when_the_reply_turns_on_device_only() = runTest {
+        val r = Rig(this)
+        r.texts.value = "The first sentence is here. The second"
+        advanceUntilIdle()
+        assertEquals(listOf(false), r.openedOnDeviceOnly)
+        // The same text grows, now flagged on-device only (the engine changed): the first sentence is read again.
+        r.onDeviceOnly = true
+        r.texts.value = "The first sentence is here. The second one is longer. A third"
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), r.openedOnDeviceOnly)
+        assertEquals(
+            listOf("The first sentence is here.", "The first sentence is here.", "The second one is longer."),
+            r.sys.spoken,
+        )
+    }
+
+    @Test fun end_with_an_on_device_only_stored_reply_redoes_a_remote_utterance_on_device() = runTest {
+        val r = Rig(this)
+        r.texts.value = "The first sentence is here. The second"
+        advanceUntilIdle()
+        assertEquals(listOf(false), r.openedOnDeviceOnly)
+        r.turn.end(StoredReply("The first sentence is here. The second one ends now.", null, onDeviceOnly = true), "chat:1")
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), r.openedOnDeviceOnly)
+        assertEquals(
+            listOf("The first sentence is here.", "The first sentence is here.", "The second one ends now."),
+            r.sys.spoken,
+        )
+    }
+
+    @Test fun an_on_device_utterance_is_never_redone_when_the_reply_stays_on_device_only() = runTest {
+        val r = Rig(this).also { it.onDeviceOnly = true }
+        r.texts.value = "The first sentence is here. The second"
+        advanceUntilIdle()
+        r.turn.end(StoredReply("The first sentence is here. The second one ends now.", null, onDeviceOnly = true), "chat:1")
+        advanceUntilIdle()
+        assertEquals(listOf(true), r.openedOnDeviceOnly)
+        assertEquals(listOf("The first sentence is here.", "The second one ends now."), r.sys.spoken)
+        assertTrue(r.openedOnDeviceOnly.all { it })
+        assertFalse(r.openedOnDeviceOnly.isEmpty())
     }
 }
