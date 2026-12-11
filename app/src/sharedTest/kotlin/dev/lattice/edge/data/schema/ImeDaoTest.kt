@@ -9,7 +9,7 @@ import dev.lattice.edge.ime.data.ImeDao
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,7 +40,7 @@ class ImeDaoTest {
     }
 
     @Test
-    fun prompts_pinning_ordering_and_search_order() = runTest {
+    fun prompts_pinning_ordering_and_search_order(): Unit = runBlocking {
         val pUnpinned = prompt("p-unpinned", title = "Unpinned", pinned = false, pinnedOrder = 0, lastUsedAt = 500)
         val pPinSecond = prompt("p-pin-2", title = "Second Pin", pinned = true, pinnedOrder = 2, lastUsedAt = 900)
         val pPinFirst = prompt("p-pin-1", title = "First Pin", pinned = true, pinnedOrder = 1, lastUsedAt = 100)
@@ -64,7 +64,7 @@ class ImeDaoTest {
     }
 
     @Test
-    fun prompts_cloud_toggle_and_delete() = runTest {
+    fun prompts_cloud_toggle_and_delete(): Unit = runBlocking {
         val p = prompt("p-cloud", title = "Cloud Prompt", pinnedOrder = 0, allowCloud = true)
         dao.upsertPrompt(p)
 
@@ -76,7 +76,7 @@ class ImeDaoTest {
     }
 
     @Test
-    fun custom_macros_slot_assignment_reordering_and_deletion() = runTest {
+    fun custom_macros_slot_assignment_reordering_and_deletion(): Unit = runBlocking {
         val m1 = macro("m-1", name = "One", gridOrder = 0, gridSlot = 0)
         val m2 = macro("m-2", name = "Two", gridOrder = 1, gridSlot = 1)
         val m3 = macro("m-3", name = "Three", gridOrder = 2, gridSlot = null)
@@ -90,7 +90,7 @@ class ImeDaoTest {
 
         // Invalid slot out of 0..11 range must be rejected.
         assertThrows(IllegalArgumentException::class.java) {
-            kotlinx.coroutines.runBlocking {
+            runBlocking {
                 dao.assignMacroSlot("m-3", slot = 12, at = 3001)
             }
         }
