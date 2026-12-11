@@ -103,6 +103,9 @@ class ImeController(
     private var selStart = -1
     private var selEnd = -1
 
+    /** The absolute selection from onStart/onSelection, or null when the host has reported none. */
+    fun selection(): Pair<Int, Int>? = if (selStart >= 0) selStart to selEnd else null
+
     /** Gate 0, called from both onStartInput and onStartInputView. */
     fun onStart(editorInfo: EditorInfo?) {
         cancelRun(); writer.invalidate(); state.clearFieldData()

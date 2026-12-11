@@ -35,4 +35,24 @@ object RangeWindow {
         offset == 0 -> beforeLength <= window
         else -> beforeLength >= window
     }
+
+    /**
+     * Absolute offset of the selection start inside a surrounding-text read, or null to refuse. [offset] is the
+     * host-reported absolute offset of the window's first char (-1 = unknown); [beforeLength] and [selectedLength]
+     * are the lengths the host returned before and inside the selection; [trackedStart]/[trackedEnd] are the
+     * absolute selection the IME last got from onUpdateSelection (-1 = none).
+     *
+     * A known, [plausible] offset wins, as before. An unknown offset is what Android's default
+     * InputConnection.getSurroundingText always reports (hosts without a real Editable), so the tracked selection
+     * anchors the window instead, but only when its length matches the selection the host returned and it leaves
+     * room for the text before it. The caller still compares the exact text, so a stale anchor refuses rather than
+     * writes.
+     */
+    fun anchor(offset: Int, beforeLength: Int, selectedLength: Int, trackedStart: Int, trackedEnd: Int, window: Int): Int? {
+        if (offset >= 0) return if (plausible(offset, beforeLength, window)) offset + beforeLength else null
+        val a = minOf(trackedStart, trackedEnd)
+        val b = maxOf(trackedStart, trackedEnd)
+        if (a < 0 || b - a != selectedLength || a < beforeLength) return null
+        return a
+    }
 }

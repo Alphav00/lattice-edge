@@ -56,7 +56,7 @@ class LatticeImeService : InputMethodService() {
                 syncWindowTheme(s.themeMode, currentConfig)
             }
         }
-        val port = FieldPortImpl({ currentInputConnection }, { FieldPortImpl.identity(currentInputEditorInfo) })
+        val port = FieldPortImpl({ currentInputConnection }, { FieldPortImpl.identity(currentInputEditorInfo) }, { controller.selection() })
         controller = ImeController(this, graph, scope, port, KeyWriter { currentInputConnection })
     }
 

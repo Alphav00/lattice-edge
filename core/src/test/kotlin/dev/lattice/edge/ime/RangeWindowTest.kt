@@ -42,4 +42,28 @@ class RangeWindowTest {
         assertEquals(false, RangeWindow.plausible(500, 10, 8192)) // cut at start but short before
         assertEquals(false, RangeWindow.plausible(-1, 3, 8192)) // unknown offset
     }
+
+    @Test fun anchor_known_offset_keeps_the_plausible_rule() {
+        assertEquals(4, RangeWindow.anchor(0, 4, 0, -1, -1, 8192)) // field start in window
+        assertEquals(8692, RangeWindow.anchor(500, 8192, 3, -1, -1, 8192)) // cut window, full before
+        assertNull(RangeWindow.anchor(500, 10, 0, 510, 510, 8192)) // implausible offset is refused even with a tracked selection
+    }
+
+    @Test fun anchor_unknown_offset_uses_the_tracked_selection() {
+        assertEquals(6, RangeWindow.anchor(-1, 4, 3, 6, 9, 8192)) // window starts at 2
+        assertEquals(6, RangeWindow.anchor(-1, 4, 3, 9, 6, 8192)) // tracked reported backwards
+        assertEquals(4, RangeWindow.anchor(-1, 4, 0, 4, 4, 8192)) // cursor, window starts at field start
+    }
+
+    @Test fun anchor_unknown_offset_refuses_without_a_consistent_tracked_selection() {
+        assertNull(RangeWindow.anchor(-1, 4, 3, -1, -1, 8192)) // nothing tracked
+        assertNull(RangeWindow.anchor(-1, 4, 3, 6, 8, 8192)) // tracked length differs from the host's selection
+        assertNull(RangeWindow.anchor(-1, 4, 0, 2, 2, 8192)) // more text before than the tracked cursor allows
+    }
+
+    @Test fun anchored_slice_reads_the_same_text_as_a_known_offset() {
+        // Field "0123456789ABCDEF", selection 6..9, host returns before="2345" with offset -1.
+        val start = RangeWindow.anchor(-1, 4, 3, 6, 9, 8192)!!
+        assertEquals("456789", RangeWindow.slice(4, 10, start, start + 3, "2345", "678", "9AB"))
+    }
 }
