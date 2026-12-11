@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.router.RouteDecision
+import dev.lattice.edge.screen.LocalOnlyRows
 import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.ui.components.Led
@@ -316,7 +317,7 @@ fun ChatScreen(
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
         onSend = send,
         playback = playback,
-        onSpeak = { text -> graph.speech.toggle(SpeechController.chatId(text), text) },
+        onSpeak = { text, onDeviceOnly -> graph.speech.toggle(SpeechController.chatId(text), text, onDeviceOnly) },
         onStopSpeech = { graph.speech.stopAll() },
         queuedConfirmations = queuedConfirmations,
         onAnswerConfirmation = { id, allow -> graph.broker.answer(id, allow) },
@@ -433,8 +434,11 @@ fun ChatContent(
     gen: ChatGenUi? = null,
     /** Read-aloud state (#112): the reply being read shows Stop instead of Speak. */
     playback: PlaybackState = PlaybackState.Idle,
-    /** Speak/Stop on an assistant reply, given its text; null hides the control. */
-    onSpeak: ((String) -> Unit)? = null,
+    /**
+     * Speak/Stop on an assistant reply, given its text and whether its row is marked on-device only
+     * (a screen or image turn, which no remote voice may read); null hides the control.
+     */
+    onSpeak: ((String, Boolean) -> Unit)? = null,
     /** Stop on the streaming reply while it is read aloud (#126); null hides the control. */
     onStopSpeech: (() -> Unit)? = null,
     /** Emoji reactions on assistant replies; null hides the react key. */
@@ -796,7 +800,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
 @Composable
 private fun Message(
     m: MessageEntity, onCopy: (String) -> Unit, onSavePrompt: ((String) -> Unit)? = null,
-    speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
+    speaking: Boolean = false, onSpeak: ((String, Boolean) -> Unit)? = null,
     /** This row's reactions, oldest first. */
     reactions: List<String> = emptyList(),
     /** This row's react key; null hides it. */
@@ -823,7 +827,10 @@ private fun Message(
             onSendToInbox = onSendToInbox,
             onRetry = onRetry,
             // Error rows are not read aloud.
-            speaking = speaking, onSpeak = if (m.isError) null else onSpeak,
+            speaking = speaking,
+            onSpeak = if (m.isError) null else onSpeak?.let { speak ->
+                { text: String -> speak(text, LocalOnlyRows.isMarked(m.routeReason)) }
+            },
             reactions = reactions,
             // Error rows take no reactions.
             react = if (m.isError) null else react,

@@ -21,6 +21,11 @@ data class SpeechRequest(
     val options: SpeechOptions = SpeechOptions(),
     val privateMode: Boolean = false,
     val online: Boolean = true,
+    /**
+     * The reply must never leave the phone (it answers a screen or image turn): a remote voice is
+     * not used for it, whatever else is set ([TtsRouting.select]).
+     */
+    val onDeviceOnly: Boolean = false,
 )
 
 /**
@@ -42,8 +47,10 @@ interface PlaybackHooks {
  * The pure playback core behind the app's SpeechController: one utterance at a time, chunked text,
  * provider routing with fallback to [TtsProvider.SYSTEM], and a [state] the UI follows.
  *
- * A new [speak] replaces whatever was playing; [stop] silences it at once. Any other provider that
- * fails mid-reply (the neural voice, #125) hands the rest of the reply to the system voice.
+ * A new [speak] replaces whatever was playing; [stop] silences it at once. A provider that fails
+ * mid-reply hands the rest of the reply on along [TtsRouting.fallback]: a remote voice (Chatterbox,
+ * #114) to the neural voice when it can speak, then to the system voice; the neural voice (#125) to
+ * the system voice.
  */
 class SpeechPlayer(
     private val scope: CoroutineScope,
@@ -178,31 +185,47 @@ class SpeechPlayer(
         if (first == null) { set(gen, PlaybackState.Idle); return }
         val system = synthesizers[TtsProvider.SYSTEM]
         // select() only returns a provider that has a synthesizer, or SYSTEM.
-        var provider = TtsRouting.select(req.preferred, req.privateMode, req.online, available)
+        var provider = TtsRouting.select(req.preferred, req.privateMode, req.online, available, req.onDeviceOnly)
         var synth: SpeechSynthesizer = synthesizers[provider]
             ?: run { set(gen, PlaybackState.Error(stream.id, "No speech engine")); return }
         val opts = req.options.clamped()
-        // A non-system voice that fails hands the rest of the reply to the system voice: the failed chunk
-        // and every later chunk are spoken with it, even when the failure was only that chunk's text.
-        // When the failure says how much of the chunk was not played yet, the system voice starts the
-        // chunk there (step gets it as its second argument; null means the whole step again).
+        // A voice that fails hands the rest of the reply to the next one (TtsRouting.fallback: neural after
+        // a remote voice, else the system voice): the failed chunk and every later chunk are spoken with
+        // it, even when the failure was only that chunk's text. When the failure says how much of the
+        // chunk was not played yet, the next voice starts the chunk there (step gets it as its second
+        // argument; null means the whole step again). A failure of that voice moves on again, ending
+        // at the system voice, whose own failure is the error.
         suspend fun attempt(step: suspend (SpeechSynthesizer, String?) -> Unit) {
-            try {
+            var failure: Exception = try {
                 step(synth, null)
+                return
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (provider == TtsProvider.SYSTEM || system == null) throw e
-                provider = TtsProvider.SYSTEM
-                synth = system
-                active = system
-                system.prepare()
-                val rest = when (e) {
-                    is ChatterboxSpeechException -> e.remaining
-                    is NeuralSpeechException -> e.remaining
+                e
+            }
+            while (true) {
+                if (provider == TtsProvider.SYSTEM || system == null) throw failure
+                val next = TtsRouting.fallback(provider, available).takeIf { synthesizers.containsKey(it) } ?: TtsProvider.SYSTEM
+                val nextSynth = synthesizers.getValue(next)
+                provider = next
+                synth = nextSynth
+                active = nextSynth
+                val rest = when (val f = failure) {
+                    is ChatterboxSpeechException -> f.remaining
+                    is NeuralSpeechException -> f.remaining
                     else -> null
                 }
-                if (rest == null || rest.isNotBlank()) step(system, rest)
+                if (rest != null && rest.isBlank()) return
+                try {
+                    nextSynth.prepare()
+                    step(nextSynth, rest)
+                    return
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                }
             }
         }
         // Only this utterance's own focus is given back, and only once it was granted.

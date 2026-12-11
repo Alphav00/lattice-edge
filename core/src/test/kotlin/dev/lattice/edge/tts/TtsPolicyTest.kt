@@ -2,7 +2,6 @@ package dev.lattice.edge.tts
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,28 +32,66 @@ class TtsPolicyTest {
         }
     }
 
-    @Test fun chatterbox_is_never_chosen_for_speech() {
-        // #125 D3: a Chatterbox choice reads as the neural voice, else the system voice, even when the
-        // Chatterbox synthesizer is registered and the phone is online and public.
+    @Test fun chatterbox_speaks_only_when_chosen_registered_online_and_public() {
+        for (av in listOf(both, all)) {
+            assertEquals(TtsProvider.CHATTERBOX, TtsRouting.select(TtsProvider.CHATTERBOX, privateMode = false, online = true, available = av))
+        }
+        // Private mode keeps text on the phone, and offline there is no server to reach.
+        assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, privateMode = true, online = true, available = both))
+        assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, privateMode = false, online = false, available = both))
+        // Chatterbox not registered (no client built): the system voice.
+        assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, privateMode = false, online = true, available = systemOnly))
+    }
+
+    @Test fun blocked_or_missing_chatterbox_falls_to_the_neural_voice_then_the_system_voice() {
+        // #125 D3 order: remote, then neural, then system.
         for ((p, o) in modes) {
-            assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, p, o, both))
-            assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, p, o, systemOnly))
+            if (!p && o) continue // the one mode where Chatterbox speaks
             assertEquals(TtsProvider.NEURAL, TtsRouting.select(TtsProvider.CHATTERBOX, p, o, all))
             assertEquals(TtsProvider.NEURAL, TtsRouting.select(TtsProvider.CHATTERBOX, p, o, withNeural))
-            for (pref in TtsProvider.entries) for (av in listOf(both, all, systemOnly, withNeural)) {
-                assertNotEquals(TtsProvider.CHATTERBOX, TtsRouting.select(pref, p, o, av))
-            }
+            assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, p, o, both))
+            assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, p, o, systemOnly))
+        }
+        // Not registered but online and public: still the neural voice, not the system voice, when it can speak.
+        assertEquals(TtsProvider.NEURAL, TtsRouting.select(TtsProvider.CHATTERBOX, false, true, withNeural))
+    }
+
+    @Test fun an_on_device_only_reply_never_gets_a_remote_voice() {
+        // Chi's standing rule: a reply to a screen or image turn stays on the phone, whatever else is set.
+        for ((p, o) in modes) for (pref in TtsProvider.entries) for (av in listOf(both, all, systemOnly, withNeural, emptySet())) {
+            val chosen = TtsRouting.select(pref, p, o, av, onDeviceOnly = true)
+            assertFalse("$pref private=$p online=$o available=$av -> $chosen", chosen.remote)
+        }
+        // The open case that would otherwise speak with Chatterbox goes to the neural voice, else the system voice.
+        assertEquals(TtsProvider.NEURAL, TtsRouting.select(TtsProvider.CHATTERBOX, false, true, all, onDeviceOnly = true))
+        assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.CHATTERBOX, false, true, both, onDeviceOnly = true))
+        // The default is not on-device only, so existing callers are unchanged.
+        assertEquals(TtsProvider.CHATTERBOX, TtsRouting.select(TtsProvider.CHATTERBOX, false, true, both))
+    }
+
+    @Test fun on_device_only_leaves_the_on_device_voices_alone() {
+        for ((p, o) in modes) for (flag in listOf(false, true)) {
+            assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.SYSTEM, p, o, all, flag))
+            assertEquals(TtsProvider.NEURAL, TtsRouting.select(TtsProvider.NEURAL, p, o, all, flag))
+            assertEquals(TtsProvider.SYSTEM, TtsRouting.select(TtsProvider.NEURAL, p, o, systemOnly, flag))
         }
     }
 
+    @Test fun fallback_after_a_failure_is_neural_after_remote_else_system() {
+        assertEquals(TtsProvider.NEURAL, TtsRouting.fallback(TtsProvider.CHATTERBOX, all))
+        assertEquals(TtsProvider.SYSTEM, TtsRouting.fallback(TtsProvider.CHATTERBOX, both))
+        assertEquals(TtsProvider.SYSTEM, TtsRouting.fallback(TtsProvider.NEURAL, all))
+        assertEquals(TtsProvider.SYSTEM, TtsRouting.fallback(TtsProvider.SYSTEM, all))
+    }
+
     @Test fun choices_and_stored_names() {
-        assertEquals(listOf(TtsProvider.SYSTEM, TtsProvider.NEURAL), TtsProvider.choices)
-        assertFalse(TtsProvider.CHATTERBOX in TtsProvider.choices)
+        assertEquals(listOf(TtsProvider.SYSTEM, TtsProvider.NEURAL, TtsProvider.CHATTERBOX), TtsProvider.choices)
+        assertTrue(TtsProvider.CHATTERBOX.remote)
         assertFalse(TtsProvider.NEURAL.remote)
         assertEquals(TtsProvider.SYSTEM, TtsProvider.fromStored("SYSTEM"))
         assertEquals(TtsProvider.NEURAL, TtsProvider.fromStored("NEURAL"))
-        // Saved before #125 D3: decodes as the neural voice (system until it is registered).
-        assertEquals(TtsProvider.NEURAL, TtsProvider.fromStored("CHATTERBOX"))
+        // A saved Chatterbox choice is kept (#125 D3 had read it as the neural voice).
+        assertEquals(TtsProvider.CHATTERBOX, TtsProvider.fromStored("CHATTERBOX"))
         // #125 D2/D3: nothing saved is the neural voice (routing falls back to the system voice).
         assertEquals(TtsProvider.NEURAL, TtsProvider.DEFAULT)
         assertEquals(TtsProvider.NEURAL, TtsProvider.fromStored(null))
@@ -73,7 +110,7 @@ class TtsPolicyTest {
 
         val e = TtsPrefs.decode(true, "CHATTERBOX", 9f, "  en-us-x-iol-local ")
         assertTrue(e.autoSpeak)
-        assertEquals(TtsProvider.NEURAL, e.provider) // #125 D3: a saved Chatterbox choice
+        assertEquals(TtsProvider.CHATTERBOX, e.provider)
         assertEquals(TtsPrefs.MAX_RATE, e.rate, 0f)
         assertEquals("en-us-x-iol-local", e.voice)
         assertEquals("", e.engine)

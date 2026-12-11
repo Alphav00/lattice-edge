@@ -318,7 +318,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             failed = failed,
             online = online,
             litertlmFile = litertlmFile,
-            // The voice that will speak (#125 D3): never Chatterbox; neural only once it is registered.
+            // The voice that will speak for a reply that may leave the phone (#125 D3): Chatterbox only when it can, then neural, then system.
             ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, ttsProviders) } ?: TtsProvider.SYSTEM,
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,

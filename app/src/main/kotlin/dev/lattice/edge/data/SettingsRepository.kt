@@ -129,9 +129,9 @@ data class AppSettings(
     val companionName: String = CompanionName.HEXCORE_DEFAULT,
     /** Avatar bubble diameter in dp, EdgeDock.MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps. */
     val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
-    /** Read each finished reply aloud (#112). Off by default everywhere (D1). */
+    /** Read each reply aloud, sentence by sentence as it is written (#112, #126). Off by default everywhere (D1). */
     val ttsAutoSpeak: Boolean = false,
-    /** Voice provider; remote ones fall back to SYSTEM in private mode or offline (D3). */
+    /** Voice provider; a remote one (Chatterbox) falls back to the neural voice, then SYSTEM, in private mode, offline or for an on-device-only reply (D3). */
     val ttsProvider: TtsProvider = TtsProvider.SYSTEM,
     /** Speech rate, TtsPrefs.MIN_RATE..MAX_RATE; 1 = normal. */
     val ttsRate: Float = 1f,
