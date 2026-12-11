@@ -36,6 +36,8 @@ class AndroidToolRunner(
     private val preApprovedTools: Set<String> = emptySet(),
     private val defaultRpcTimeoutMs: Long = 60_000L,
     private val privateMode: suspend () -> Boolean = { false },
+    /** Runs one decide call on the on-device decision model (DecisionService.run); null when the app has none. */
+    private val decide: (suspend (Map<String, String?>) -> String)? = null,
 ) : ToolRunner {
 
     override suspend fun run(name: String, argumentsJson: String): String =
@@ -105,6 +107,7 @@ class AndroidToolRunner(
                 LocalTools.OPEN_URL -> openUrl(args["url"].orEmpty())
                 LocalTools.REMEMBER -> remember(args["note"].orEmpty(), onDevice = context.onDevice)
                 LocalTools.RECALL -> recall(args["query"].orEmpty(), includePrivate = context.onDevice)
+                LocalTools.DECIDE -> decide?.invoke(args) ?: "The on-device decision model is not available in this build."
                 else -> "Unknown tool: $name"
             }
         } catch (e: CancellationException) {
