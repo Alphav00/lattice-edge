@@ -121,7 +121,8 @@ Build 460 (main 914f1dc) was the last full phone run. These cases cover the phon
 | K21 to K24 | Private mode on the keyboard, macro key icons, Library prompt on Open WebUI, Current Sentence on an unpunctuated last sentence | #191, #192, #167, #165 |
 | V4 | Quick-macro chips in Val's panel | #117 |
 | M3 | Any `.litertlm` model in the LiteRT-LM engine | #118 |
-| C1, C2 | Long chats trimmed to the 4096-token window; Gemma conversation reused across turns | #194 (#143, #142) |
+| C1, C2 | Long chats trimmed to the 8192-token window; Gemma conversation reused across turns | #194 (#143, #142) |
+| C3 to C7 | Gemma loads the 8192 window (4096 retry on the same backend), 8000-character rewrite on Gemma, GGUF, Nano (skipped) and Open WebUI | PR 249 |
 | MS1 to MS4 | Memory Store screens, slide-to-purge, memories in chat, identity line | #178, #190, #186, #189 |
 | R1 to R5 | Reactions on replies, first-use meaning sheet, lexicon screen, Retry, reaction lines sent to the model | #196 |
 | SP1 to SP3 | Scratch pad notes, Pin a reply, private notes kept off Open WebUI | #208 |
