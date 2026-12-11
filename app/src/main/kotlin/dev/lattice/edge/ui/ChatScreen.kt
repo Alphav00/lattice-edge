@@ -96,6 +96,7 @@ import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.OwuiModel
+import dev.lattice.edge.model.ChatPreset
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
@@ -164,7 +165,7 @@ fun ChatScreen(
     val currentMessages by rememberUpdatedState(messages)
 
     // App scope: the reply keeps streaming if the user switches tabs.
-    // A new turn stops read-aloud; with auto-speak on (off by default) the finished reply is read.
+    // A new turn stops read-aloud; with auto-speak on (off by default) the reply is read sentence by sentence as it streams (#126).
     // Remembered (like the reaction callbacks below) so streamed tokens do not hand every row a new lambda.
     val send: (String) -> Unit = remember(graph) {
         { text ->
@@ -172,8 +173,7 @@ fun ChatScreen(
             retryGate.beginSend()
             graph.appScope.launch {
                 try {
-                    val reply = graph.chat.send(text)
-                    graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                    graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(text) }
                 } finally {
                     retryGate.end()
                 }
@@ -194,8 +194,7 @@ fun ChatScreen(
                     graph.speech.stopAll()
                     graph.appScope.launch {
                         try {
-                            val reply = graph.chat.send(d.text)
-                            graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                            graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
                             retryGate.end()
                         }
@@ -215,8 +214,7 @@ fun ChatScreen(
                     graph.speech.stopAll()
                     graph.appScope.launch {
                         try {
-                            val reply = graph.chat.send(d.text)
-                            graph.speech.autoSpeak(SpeechController.chatId(reply.content), reply)
+                            graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
                             retryGate.end()
                         }
@@ -320,6 +318,7 @@ fun ChatScreen(
         onSend = send,
         playback = playback,
         onSpeak = { text -> graph.speech.toggle(SpeechController.chatId(text), text) },
+        onStopSpeech = { graph.speech.stopAll() },
         queuedConfirmations = queuedConfirmations,
         onAnswerConfirmation = { id, allow -> graph.broker.answer(id, allow) },
         prefillInput = prefillInput,
@@ -361,6 +360,12 @@ fun ChatScreen(
             }
         },
         reactions = reactionsUi,
+        decideOn = current?.id?.let { settings.chatPresets[it] == ChatPreset.DECISION } == true,
+        onDecide = { on ->
+            current?.id?.let { sid ->
+                scope.launch { graph.settings.setChatPreset(sid, if (on) ChatPreset.DECISION else null) }
+            }
+        },
         decision = decision,
         overlayActive = settings.avatarOverlay,
         companionName = settings.companionName,
@@ -446,8 +451,14 @@ fun ChatContent(
     playback: PlaybackState = PlaybackState.Idle,
     /** Speak/Stop on an assistant reply, given its text; null hides the control. */
     onSpeak: ((String) -> Unit)? = null,
+    /** Stop on the streaming reply while it is read aloud (#126); null hides the control. */
+    onStopSpeech: (() -> Unit)? = null,
     /** Emoji reactions on assistant replies; null hides the react key. */
     reactions: ChatReactionsUi? = null,
+    /** Decision helper switched on for this chat: its instruction joins the system text of every turn. */
+    decideOn: Boolean = false,
+    /** Turns the decision helper on or off for this chat (the Decide pill sits in the Params row). */
+    onDecide: (Boolean) -> Unit = {},
     /** Latest Router telemetry decision (null before first route). */
     decision: RouteDecision? = null,
     /** Whether the floating Val/HexCore overlay is currently enabled. */
@@ -542,6 +553,11 @@ fun ChatContent(
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             ModelPicker(choice, models, onPick)
             Spacer(Modifier.weight(1f))
+            if (gen != null) {
+                // Decision preset for this chat; thinking and sampling live in Chat settings.
+                PillButton(if (decideOn) "Decide on" else "Decide", { onDecide(!decideOn) }, filled = decideOn)
+                Spacer(Modifier.width(8.dp))
+            }
             ChatDeckButton(
                 label = "Chat settings",
                 onClick = { overlay = ChatOverlay.DECK },
@@ -569,6 +585,7 @@ fun ChatContent(
         } else if (messages.isEmpty() && streaming == null) {
             ChatEmptyState(
                 privateMode = privateMode,
+                decideOn = decideOn,
                 onSuggestion = { input = it },
                 modifier = Modifier.weight(1f),
             )
@@ -620,6 +637,9 @@ fun ChatContent(
                             reasoning = s.reasoning.takeIf { it.isNotBlank() },
                             toolCalls = s.toolCalls,
                             switchReason = s.switchReason, onCopy = null,
+                            // The reply read aloud while it streams (#126) can be stopped from here.
+                            speaking = playback.busy,
+                            onSpeak = if (playback.busy && onStopSpeech != null) { _ -> onStopSpeech() } else null,
                         )
                     }
                 }
@@ -1023,10 +1043,10 @@ private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
 /** Empty chat: explains the three engines as the actual routing map, then offers starters. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChatEmptyState(privateMode: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
-        Text("Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
+        Text(if (decideOn) "What are you deciding?" else "Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
         Text(
             "Each reply is tagged with the engine that wrote it.",
             style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
@@ -1037,7 +1057,12 @@ private fun ChatEmptyState(privateMode: Boolean, onSuggestion: (String) -> Unit,
         RouteLine(EngineId.OWUI, "Long chats, cloud models", if (privateMode) "Off while Private is on" else "Your home server", enabled = !privateMode, last = true)
         Spacer(Modifier.padding(top = 22.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Set a 10 minute timer", "Remember my locker is 214", "Explain this error").forEach { s ->
+            val suggestions = if (decideOn) {
+                listOf("Help me choose between two options", "Should I do it now or wait?", "What am I missing about this choice?")
+            } else {
+                listOf("Set a 10 minute timer", "Remember my locker is 214", "Explain this error")
+            }
+            suggestions.forEach { s ->
                 Text(
                     s,
                     style = MaterialTheme.typography.labelLarge,

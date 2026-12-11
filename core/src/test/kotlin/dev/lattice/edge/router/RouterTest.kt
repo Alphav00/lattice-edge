@@ -154,7 +154,7 @@ class RouterTest {
             .run(RouteRequest(user("hello"), mode = RouteMode.REMOTE))
             .toList()
 
-        assertEquals(RouterEvent.Started(EngineId.OWUI, (events[0] as RouterEvent.Started).decision), events[0])
+        assertEquals(EngineId.OWUI, (events[0] as RouterEvent.Started).engine)
         val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
         assertEquals(EngineId.OWUI, fb.from)
         assertTrue(fb.reason.contains("connection reset"))

@@ -22,7 +22,7 @@
     10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V4,
                           chat context C1-C2, memory MS1-MS4, reactions R1-R5 and RX1-RX2, scratch pad SP1-SP3,
                           wiki WK1-WK3, screens U1-U6,
-                          voice T1-T6, Open WebUI O1, NPU N1; asked with -Interactive
+                          voice T1-T6, Open WebUI O1, NPU N1, decision model D1-D4; asked with -Interactive
   Writes report.md, results.json, logcat, screenshots and the backup to one run folder, then
   copies the screenshots, report.md and ttft.md to "Desktop\Lattice Edge E2E <run>" (-NoDesktopCopy to skip).
   Exit code: 0 when no stage FAILED, 1 otherwise, 2 when stopped at a gate.
@@ -750,7 +750,7 @@ $ManualCases = @(
   @('K24', 'Current Sentence on an unpunctuated last sentence (#165)', 'Type "thanks, see you at 3" with no full stop, cursor inside it, run Tone with Current Sentence scope. Pass: the sentence is taken; no Can''t read the full sentence message.'),
   @('U4', 'Link that no app opens (#180)', 'In a Chat reply, open a link no app can handle. Pass: a short message says No app can open this link.'),
   @('U5', 'Tactile Instrument theme (#169, #179, #185)', 'Walk Chat, Status, Settings, Memory and the keyboard in Dark and Light. Pass: colours, shapes and type follow the theme; touch targets are at least 48dp; nothing unreadable.'),
-  @('U6', 'Chat settings sheet (#248)', 'Chat: the header has two rows (route mode and Private, then the model picker and Chat settings). Tap Chat settings. Pass: the sheet shows Fallback for this chat and Reply (Think, Sampling); turning Use the app default off shows the fallback controls and the rule applies to this chat only; Think toggles to Think off; Sampling opens the sampling dialog; Done closes the sheet.'),
+  @('U6', 'Chat settings sheet (#248)', 'Chat: the header has two rows (route mode and Private, then the model picker, Decide and Chat settings). Tap Chat settings. Pass: the sheet shows Fallback for this chat and Reply (Think, Sampling); turning Use the app default off shows the fallback controls and the rule applies to this chat only; Think toggles to Think off; Sampling opens the sampling dialog; Done closes the sheet.'),
   @('SP1', 'Scratch pad notes (#208)', 'Memory > Scratch pad: add a note, edit it, search for a word in it, delete it, tap Undo, delete again and restore it from Deleted. Pass: each step shows the result and survives a restart; a deleted note is in Deleted, never gone.'),
   @('SP2', 'Pin a reply (#208)', 'Memory > Reactions: give an emoji the Pin effect, then react with it on an assistant reply. Pass: Chat says Pinned to the scratch pad; the note is there with its source word reading pin. Remove the reaction and react again: Chat says Already on the scratch pad and no second note appears.'),
   @('SP3', 'Private notes stay on the phone (#208)', 'Scratch pad: add a note with Private on and a recognisable phrase of 12 or more characters. Ask Gemma about it: it recalls it. Switch to Open WebUI and ask the same: the reply does not know it, and Open WebUI history shows no trace of the phrase.'),
@@ -759,6 +759,10 @@ $ManualCases = @(
   @('WK3', 'Promote a note to the wiki (#208)', 'Scratch pad: open a note, tap Promote to wiki. Pass: the wiki editor opens prefilled; Save page creates the page and the note stays on the scratch pad.'),
   @('RX1', 'Explain effect (#208)', 'Give an emoji the Explain effect, react with it on the newest reply. Pass: Explain your last answer. is sent as a new turn and a new reply follows; the old reply stays. On an older reply, or while a reply streams, Explain is disabled with a reason.'),
   @('RX2', 'Propose memory effect (#208)', 'Give an emoji the Propose memory effect, react with it on a reply. Pass: the New memory screen opens prefilled and labelled From assistant reply, and says nothing is saved until you tap Check and save; after Check and save the record is in the Memory list.'),
+  @('D1', 'Decision model download and Try it (#253)', 'Settings > Models, Decision model card: tap Download (about 485 MB; stay on Wi-Fi). Pass: progress, then Model file embeddinggemma-2-740m.litertlm with its size; Try it shows JSON with a pick (eat, work or rest), a ranked list and a confidence, the first time within about 30 seconds and later within a few seconds. The chat model in the LiteRT-LM card is unchanged.'),
+  @('D2', 'Decision model import (#253)', 'Delete the decision model, then Import file and pick embeddinggemma-2-740m.litertlm. Pass: Imported the decision model with a size; Try it works again; the LiteRT-LM card still names the same chat model.'),
+  @('D3', 'decide tool from Gemma (#253)', 'Chat on Gemma with On-device tools on: ask Use the decide tool. I am hungry with 20 minutes before a meeting. Options: eat (a snack or sandwich, food) and rest (a nap, sleep). Pass: a decide tool call appears with a JSON result and Gemma reports the pick and its confidence. Delete the model and ask again: the tool answers that the model is not installed and Gemma says so.'),
+  @('D4', 'Decide switch in Chat (#253)', 'Chat: tap Decide so it shows Decide on, then ask Should I take the new job or stay where I am. Pass: the reply lists options, criteria, the downside and one recommendation with a confidence. Tap Decide again: the next reply is a plain answer. A new chat starts with Decide off.'),
   @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash; Status notes sampling settings not applied. If NPU init fails, the next load shows NPU skipped: it failed before on this model and system build, and goes to GPU; choosing NPU again in Settings clears that and retries.')
 )
 

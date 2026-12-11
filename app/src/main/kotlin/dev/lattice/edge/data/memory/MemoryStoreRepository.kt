@@ -24,6 +24,7 @@ import dev.lattice.edge.memory.MemoryValidationGate
 import dev.lattice.edge.memory.MemoryVerificationReceipt
 import dev.lattice.edge.memory.MemoryVerificationStatus
 import dev.lattice.edge.tools.ConfirmationBroker
+import dev.lattice.edge.tools.ToolCallApprovals
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
@@ -508,6 +509,8 @@ class MemoryStoreRepository(
             summary = "Permanently delete ${ids.size} deleted or expired memories",
             sessionId = sessionId,
             preApproved = inAppConfirmation != null,
+            // The summary shows only a count, so bind the approval to which records go.
+            arguments = ToolCallApprovals.idSetArguments(ids),
         )
         if (!outcome.allowed) {
             return MemoryResult.Failure(
@@ -577,6 +580,7 @@ class MemoryStoreRepository(
             tool = "memory_hard_purge",
             summary = "Permanently delete memory tombstones last changed before $cutoffUtc",
             sessionId = sessionId,
+            arguments = mapOf("retention_cutoff" to cutoffUtc),
         )
         if (!outcome.allowed) {
             return MemoryResult.Failure(
@@ -832,6 +836,7 @@ class MemoryStoreRepository(
             summary = "Roll back memory to bundle version $bundleVersion (${parsed.records.size} records); " +
                 "active records not in it become tombstones",
             sessionId = sessionId,
+            arguments = mapOf("bundle_version" to bundleVersion.toString()),
         )
         if (!outcome.allowed) {
             return MemoryResult.Failure(
