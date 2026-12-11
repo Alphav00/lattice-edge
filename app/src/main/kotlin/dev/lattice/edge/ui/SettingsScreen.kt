@@ -75,6 +75,7 @@ import dev.lattice.edge.engine.GemmaWindow
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LlamaCppJniBackend
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.ModelSwitch
 import dev.lattice.edge.engine.SpeculativeMode
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.memory.ReactionContextMode
@@ -143,6 +144,8 @@ data class SettingsUi(
     val litertlmFile: String? = null,
     /** All .litertlm files in models/, by name, for the picker. */
     val litertlmFiles: List<String> = emptyList(),
+    /** Why the last model switch was undone (#263), or null. */
+    val litertlmSwitchNote: String? = null,
     /** Offline voices of the on-device engine, for the Voice card's picker (#112). */
     val voices: List<TtsVoice> = emptyList(),
     /** Voice providers that can speak now; the others are shown as coming. */
@@ -256,6 +259,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     var modelMb by remember { mutableStateOf<Long?>(null) }
     var litertlmFile by remember { mutableStateOf<String?>(null) }
     var litertlmFiles by remember { mutableStateOf<List<String>>(emptyList()) }
+    var litertlmSwitchNote by remember { mutableStateOf<String?>(null) }
+    var litertlmSwitching by remember { mutableStateOf(false) }
     var ggufFileName by remember { mutableStateOf<String?>(null) }
     var ggufFileMb by remember { mutableStateOf<Long?>(null) }
     var nanoStatus by remember { mutableStateOf("checking") }
@@ -327,7 +332,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, litertlmSwitchNote = litertlmSwitchNote, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
         actions = SettingsActions(
             onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -379,11 +384,30 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                 }
             },
             onSelectLitertlm = { name ->
-                scope.launch {
+                // One switch at a time; a tap while a switch runs is ignored.
+                if (!litertlmSwitching) scope.launch {
                     val f = File(graph.modelsDir, name)
-                    if (f.isFile) {
-                        graph.gemma.release()
-                        graph.settings.setLitertlmModelPath(f.absolutePath)
+                    if (!f.isFile || f.absolutePath == graph.activeLitertlmFile().absolutePath) return@launch
+                    litertlmSwitching = true
+                    litertlmSwitchNote = null
+                    try {
+                        val previous = graph.settings.snapshot().litertlmModelPath
+                        val previousName = graph.activeLitertlmFile().takeIf { it.isFile }?.name
+                        // #263: load the picked file now and go back to the working model if it fails.
+                        val result = ModelSwitch.run(
+                            previousPath = previous,
+                            newPath = f.absolutePath,
+                            wasLoaded = graph.gemma.isLoaded,
+                            release = { graph.gemma.release() },
+                            setPath = { graph.settings.setLitertlmModelPath(it) },
+                            load = { graph.gemma.load() },
+                        )
+                        litertlmSwitchNote = (result as? ModelSwitch.Result.Reverted)?.let { r ->
+                            val kept = previousName?.let { " Kept $it" + if (r.restored) " loaded." else "." } ?: ""
+                            "Couldn't load $name: ${r.reason}.$kept" + (r.restoreError?.let { " Reloading it failed: $it." } ?: "")
+                        }
+                    } finally {
+                        litertlmSwitching = false
                     }
                 }
             },
@@ -809,6 +833,9 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
                 ui.litertlmFiles.forEach { name ->
                     PillButton(name, { actions.onSelectLitertlm(name) }, filled = name == ui.litertlmFile)
                 }
+            }
+            ui.litertlmSwitchNote?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 6.dp))
             }
             Spacer(Modifier.height(12.dp))
         }

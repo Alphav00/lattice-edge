@@ -89,4 +89,24 @@ class LiteRtModelsTest {
         File(dir, "embeddinggemma-2-740m_Google_Tensor_G5.litertlm").writeText("e")
         assertEquals(listOf("gemma.litertlm"), LiteRtModels.list(dir).map { it.name })
     }
+
+    @Test fun list_leaves_out_voice_bundles_so_they_never_become_the_chat_model() {
+        val dir = modelsDir()
+        File(dir, "lfm2.5.litertlm").writeText("l")
+        File(dir, "kokoro_int8_gpu_fp16.litertlm").writeText("k")
+        File(dir, "Phonon_INT8.litertlm").writeText("p")
+        assertEquals(listOf("lfm2.5.litertlm"), LiteRtModels.list(dir).map { it.name })
+    }
+
+    @Test fun a_saved_voice_or_decision_bundle_path_is_not_used_as_the_chat_model() {
+        val dir = modelsDir()
+        val kokoro = File(dir, "kokoro_int8_gpu_fp16.litertlm").apply { writeText("k") }
+        val decision = File(dir, "embeddinggemma-2-740m.litertlm").apply { writeText("e") }
+        assertNull(LiteRtModels.resolve(kokoro.absolutePath, dir))
+        assertNull(LiteRtModels.resolve(decision.absolutePath, dir))
+        val legacy = File(dir, LiteRtModels.LEGACY_NAME).apply { writeText("legacy") }
+        assertEquals(legacy, LiteRtModels.resolve(kokoro.absolutePath, dir))
+        assertTrue(LiteRtModels.isNonChatBundle(kokoro))
+        assertFalse(LiteRtModels.isNonChatBundle(legacy))
+    }
 }

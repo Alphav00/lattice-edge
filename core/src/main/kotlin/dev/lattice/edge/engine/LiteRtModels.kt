@@ -20,10 +20,20 @@ object LiteRtModels {
         val configured = configuredPath.trim()
         if (configured.isNotEmpty()) {
             val f = File(configured)
-            if (f.isFile) return f
+            // A voice or decision bundle saved as the chat model (before #263) is never loaded as one.
+            if (f.isFile && !isNonChatBundle(f)) return f
         }
         return File(modelsDir, LEGACY_NAME).takeIf { it.isFile }
     }
+
+    /**
+     * True for a .litertlm file that is known not to be a chat model: an on-device voice bundle
+     * (#125, Kokoro or Phonon by its published name) or an EmbeddingGemma decision bundle. Loading
+     * one as the chat model fails late (`LlmMetadata not found`), after the working model was released (#263).
+     */
+    fun isNonChatBundle(file: File): Boolean =
+        dev.lattice.edge.tts.NeuralTtsModels.bundleFor(file.name) != null ||
+            dev.lattice.edge.decision.DecisionModels.isDecisionBundle(file.name, file.length())
 
     /** Like [resolve], but never null: the legacy path stands in, so validation reports "not found". */
     fun resolveOrLegacy(configuredPath: String, modelsDir: File): File =
@@ -56,14 +66,13 @@ object LiteRtModels {
         return sanitizeName(decoded)
     }
 
-    /** The .litertlm chat models in [modelsDir], by name. Partial downloads and imports are skipped, and so is any EmbeddingGemma decision bundle. */
+    /**
+     * The .litertlm chat models in [modelsDir], by name. Partial downloads and imports are skipped,
+     * and so are the voice and decision bundles ([isNonChatBundle]).
+     */
     fun list(modelsDir: File): List<File> =
         modelsDir.listFiles()
-            ?.filter {
-                it.isFile && it.name.endsWith(EXTENSION, ignoreCase = true) &&
-                    // An EmbeddingGemma bundle is the decision model, never a chat model.
-                    !dev.lattice.edge.decision.DecisionModels.isDecisionBundle(it.name, it.length())
-            }
+            ?.filter { it.isFile && it.name.endsWith(EXTENSION, ignoreCase = true) && !isNonChatBundle(it) }
             ?.sortedBy { it.name.lowercase() }
             .orEmpty()
 }

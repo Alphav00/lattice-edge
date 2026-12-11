@@ -141,19 +141,30 @@ class GemmaEngine(
 
     /** Loads the model (up to ~10 s) off the main thread so the first reply is fast. */
     suspend fun warmUp() {
+        load()
+    }
+
+    /**
+     * Loads the active model like [warmUp] and returns null when it is loaded, or the reason it is
+     * not (also shown in [state]), so a model switch can go back to the last working model (#263).
+     */
+    suspend fun load(): String? {
         val file = activeModelFile()
         val invalid = validateModelFile(file)
         if (invalid != null) {
             _state.value = if (!file.isFile) "No model file" else "Invalid model: $invalid"
-            return
+            return invalid
         }
-        try {
+        return try {
             runtime.beforeLoad()
             convLock.withLock { lock.withLock { ensureEngine() } }
+            null
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            _state.value = "Load failed: ${friendlyError(t, null)}"
+            val reason = friendlyError(t, null)
+            _state.value = "Load failed: $reason"
+            reason
         }
     }
 
