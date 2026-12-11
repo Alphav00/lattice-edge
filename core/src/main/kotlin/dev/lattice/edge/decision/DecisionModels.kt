@@ -1,0 +1,78 @@
+package dev.lattice.edge.decision
+
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+
+/**
+ * The on-device decision model: EmbeddingGemma 2 740M as a LiteRT-LM bundle for the MediaPipe Decision
+ * Maker. It lives in models/decision/ so it never becomes the chat model, and is found by its published
+ * file name. The download is pinned to the published size and SHA-256 (Hugging Face, Apache-2.0, not gated).
+ */
+object DecisionModels {
+    /** Subfolder of the app's models/ folder that holds the decision model. */
+    const val DIR = "decision"
+
+    const val FILE_NAME = "embeddinggemma-2-740m.litertlm"
+
+    const val URL =
+        "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/main/$FILE_NAME"
+
+    /** Published size of [FILE_NAME]. */
+    const val BYTES = 484_622_336L
+
+    /** Published SHA-256 of [FILE_NAME]. */
+    const val SHA256 = "e7a8a2204b91e0f96e92960e84a09a89212e1633dcb7575a9bf3378b4df77f4c"
+
+    /** Smaller files are truncated downloads or not models at all (the 270M text model is 165 MB). */
+    const val MIN_BYTES = 100_000_000L
+
+    fun dir(modelsDir: File): File = File(modelsDir, DIR)
+
+    /** True for the published file name (case-insensitive, any path dropped). */
+    fun isModelName(fileName: String?): Boolean =
+        fileName?.trim()?.substringAfterLast('/')?.equals(FILE_NAME, ignoreCase = true) == true
+
+    /** The installed model file, or null when none is on the phone. */
+    fun installed(modelsDir: File): File? =
+        File(dir(modelsDir), FILE_NAME).takeIf { it.isFile && it.length() >= MIN_BYTES }
+
+    /**
+     * Why a file cannot be the decision model, or null when it may be. Only the size and the first
+     * byte are checked (an HTML or JSON error page is rejected); the engine checks the rest.
+     */
+    fun invalidReason(length: Long, first: Int): String? = when {
+        length < MIN_BYTES -> "Model file is empty or truncated ($length bytes)"
+        first == '<'.code || first == '{'.code -> "File is not a decision model (looks like HTML or JSON)"
+        else -> null
+    }
+
+    fun validate(file: File): String? {
+        if (!file.isFile) return "Model file not found"
+        val first = runCatching { FileInputStream(file).use { it.read() } }.getOrElse { return "Cannot read model file" }
+        return invalidReason(file.length(), first)
+    }
+
+    /** Lower-case hex SHA-256 of [file], read in blocks. */
+    fun sha256(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Why a downloaded file is not the pinned build, or null when its size and SHA-256 match. */
+    fun checksumProblem(file: File): String? = when {
+        file.length() != BYTES ->
+            "Downloaded ${file.length()} bytes but the published file is $BYTES. Try again, or import the file."
+        !sha256(file).equals(SHA256, ignoreCase = true) ->
+            "The file does not match the published SHA-256. Try again, or import a file you trust."
+        else -> null
+    }
+}

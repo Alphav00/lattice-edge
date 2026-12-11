@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import dev.lattice.edge.data.SettingsRepository
+import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.LiteRtModels
@@ -27,6 +28,8 @@ class ModelImporter(
     private val scope: CoroutineScope,
     /** Called after a neural voice bundle is in models/tts/ (#125), so the voice status updates. */
     private val onNeuralVoiceImported: () -> Unit = {},
+    /** Called after the decision model file is added or replaced, so the loaded engine is dropped. */
+    private val onDecisionModelImported: () -> Unit = {},
 ) {
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
@@ -41,6 +44,7 @@ class ModelImporter(
         scope.launch(Dispatchers.IO) {
             val displayName = resolveDisplayName(uri)
             NeuralTtsModels.bundleFor(displayName)?.let { importNeuralVoice(uri, it); return@launch }
+            if (DecisionModels.isModelName(displayName)) { importDecisionModel(uri); return@launch }
             // Some providers give no display name or one without .litertlm; the header check below
             // still rejects a file that is not a .litertlm model.
             val name = LiteRtModels.sanitizeName(displayName) ?: FALLBACK_LITERTLM_NAME
@@ -109,6 +113,29 @@ class ModelImporter(
             _status.value = "Import failed: ${e.message}"
         }
         onNeuralVoiceImported()
+    }
+
+    /**
+     * Copies the decision model (EmbeddingGemma 2 740M, by its published file name) to models/decision/,
+     * replacing the old file. It never becomes the chat model. Only the size and first byte are checked, so
+     * a build you trust that is not the published one can still be imported.
+     */
+    private fun importDecisionModel(uri: Uri) {
+        val target = File(DecisionModels.dir(File(ctx.filesDir, "models")), DecisionModels.FILE_NAME)
+        target.parentFile?.mkdirs()
+        val part = File(target.parentFile, "${DecisionModels.FILE_NAME}.import")
+        try {
+            _status.value = "Importing the decision model…"
+            copyUriToFile(uri, part)
+            DecisionModels.validate(part)?.let { error(it) }
+            if (target.exists()) target.delete()
+            check(part.renameTo(target)) { "Could not move the decision model into place" }
+            _status.value = "Imported the decision model, ${target.length() / 1_000_000} MB. Agents reach it with the decide tool."
+        } catch (e: Exception) {
+            part.delete()
+            _status.value = "Import failed: ${e.message}"
+        }
+        onDecisionModelImported()
     }
 
     private fun copyUriToFile(uri: Uri, part: File) {

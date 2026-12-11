@@ -43,6 +43,7 @@ private const val DECISION_INSTRUCTION =
         "3. Pick 3 to 5 criteria that matter here. Compare the options on each in plain words, not made-up numbers.\n" +
         "4. Check the downside: the worst realistic outcome, whether it can be undone, and what they might regret in a year.\n" +
         "5. Recommend one option. Give the single reason that tips it, your confidence (low, medium or high), " +
-        "and the one fact that would change your answer.\n" +
+        "and the one fact that would change your answer. If a decide tool is available, call it with the options " +
+        "(each described in a few concrete words) and report its pick and confidence next to your own reasoning.\n" +
         "Keep it short: bullets, under 150 words unless asked for more. Say when you are guessing. " +
         "For high-stakes medical, legal or money choices, say so and suggest asking a professional."
