@@ -1,6 +1,7 @@
 package dev.lattice.edge.engine
 
 import dev.lattice.edge.data.SettingsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,14 +29,29 @@ class LitertlmSwitcher(
     /** Why the last pick was not used, or null. */
     val note: StateFlow<String?> = _note.asStateFlow()
 
-    /** Starts a switch to [name] in models/. False when one is already running (the tap is ignored). */
-    fun pick(name: String): Boolean {
+    /** Starts a switch to [name] in models/. False when a switch or [exclusive] task runs (the tap is ignored). */
+    fun pick(name: String): Boolean = exclusive {
+        _note.value = try {
+            switchTo(name)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A settings-store or file error becomes a note, never an app crash (PR 264 n2).
+            "Couldn't switch to $name: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    /**
+     * Runs [block] in the app's scope unless a switch or another exclusive task (Load, Delete) is
+     * running; returns false then. One flag for all of them, set before anything starts (PR 264 n1).
+     */
+    fun exclusive(block: suspend () -> Unit): Boolean {
         if (!busy.compareAndSet(false, true)) return false
         _switching.value = true
         _note.value = null
         scope.launch {
             try {
-                _note.value = switchTo(name)
+                block()
             } finally {
                 _switching.value = false
                 busy.set(false)

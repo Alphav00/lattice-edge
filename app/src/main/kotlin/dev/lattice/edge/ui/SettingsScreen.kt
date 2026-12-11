@@ -107,6 +107,7 @@ import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.collectLatest
@@ -114,7 +115,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import kotlin.math.roundToInt
 
 /** Gemma model file download, flattened from WorkInfo for the UI. */
@@ -370,19 +370,21 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
                     graph.gemma.release()
                 }
             },
-            onLoadModel = { if (!litertlmSwitching) scope.launch { graph.gemma.warmUp() } },
+            // Load, Delete and a model pick share one exclusive slot (PR 264 m2/n1): none runs during another.
+            onLoadModel = { graph.litertlmSwitcher.exclusive { graph.gemma.warmUp() } },
             onDeleteModel = {
-                // Never delete while a switch may be loading or putting back a model (PR 264 m2).
-                if (!litertlmSwitching) scope.launch {
+                graph.litertlmSwitcher.exclusive {
                     // Deletes only the active file, then falls back to another .litertlm file, if any.
                     val f = graph.activeLitertlmFile()
                     graph.gemma.deleteModel(f)
                     val next = LiteRtModels.list(graph.modelsDir).firstOrNull()
                     graph.settings.setLitertlmModelPath(next?.absolutePath.orEmpty())
                     val now = graph.activeLitertlmFile()
-                    modelMb = if (now.isFile) now.length() / 1_000_000 else null
-                    litertlmFile = if (now.isFile) now.name else null
-                    litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
+                    withContext(Dispatchers.Main) {
+                        modelMb = if (now.isFile) now.length() / 1_000_000 else null
+                        litertlmFile = if (now.isFile) now.name else null
+                        litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
+                    }
                 }
             },
             // #263: the switch runs in the app's scope; taps during a switch are ignored.
