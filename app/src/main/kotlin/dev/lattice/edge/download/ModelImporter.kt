@@ -72,8 +72,8 @@ class ModelImporter(
                     )
                 ) {
                     is ModelArtifactVerifier.VerifyOutcome.Failed -> error(outcome.userMessage)
-                    is ModelArtifactVerifier.VerifyOutcome.Verified -> "Verified (sha256: ${copied.sha256.take(12)}…)"
-                    is ModelArtifactVerifier.VerifyOutcome.Unverified -> "unverified (sha256: ${copied.sha256.take(12)}…)"
+                    is ModelArtifactVerifier.VerifyOutcome.Verified -> "Verified (sha256: ${copied.sha256.take(12)})"
+                    is ModelArtifactVerifier.VerifyOutcome.Unverified -> "unverified (sha256: ${copied.sha256.take(12)})"
                 }
                 gemma.release()
                 if (target.exists()) target.delete()
@@ -110,8 +110,8 @@ class ModelImporter(
                     )
                 ) {
                     is ModelArtifactVerifier.VerifyOutcome.Failed -> error(outcome.userMessage)
-                    is ModelArtifactVerifier.VerifyOutcome.Verified -> "Verified (sha256: ${copied.sha256.take(12)}…)"
-                    is ModelArtifactVerifier.VerifyOutcome.Unverified -> "unverified (sha256: ${copied.sha256.take(12)}…)"
+                    is ModelArtifactVerifier.VerifyOutcome.Verified -> "Verified (sha256: ${copied.sha256.take(12)})"
+                    is ModelArtifactVerifier.VerifyOutcome.Unverified -> "unverified (sha256: ${copied.sha256.take(12)})"
                 }
                 gguf.release()
                 if (target.exists()) target.delete()

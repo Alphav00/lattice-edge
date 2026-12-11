@@ -1055,7 +1055,7 @@ private fun toUi(w: WorkInfo): DownloadUi {
         WorkInfo.State.ENQUEUED -> DownloadUi(true, null, "Waiting for network...")
         WorkInfo.State.SUCCEEDED -> {
             val sha = w.outputData.getString("sha256")?.take(12)
-            val statusText = if (sha != null) "Download complete · Verified (sha256: $sha…)" else "Download complete · Verified"
+            val statusText = if (sha != null) "Download complete · Verified (sha256: $sha)" else "Download complete · Verified"
             DownloadUi(false, 1f, statusText)
         }
         WorkInfo.State.FAILED -> {
