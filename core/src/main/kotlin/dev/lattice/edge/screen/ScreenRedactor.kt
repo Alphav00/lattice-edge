@@ -35,8 +35,8 @@ object ScreenRedactor {
     const val MASK_ID = "[id]"
 
     private val WHITESPACE = Regex("\\s+")
-    /** 13 or more digits, grouped by single spaces or dashes: a card or account number; longer runs are masked too so a cut can't expose them. */
-    private val CARD = Regex("(?<!\\d)\\d(?:[ -]?\\d){12,}(?!\\d)")
+    /** 13 or more digits, grouped by single spaces or dashes: a card or account number; longer runs are masked too so a cut can't expose them; the quantifiers are possessive so a very long run can't overflow the stack. */
+    private val CARD = Regex("(?<!\\d)\\d(?:[ -]?+\\d){12,}+(?!\\d)")
     private val SSN = Regex("(?<!\\d)\\d{3}-\\d{2}-\\d{4}(?!\\d)")
     private val CODE_WORDS = Regex("(?i)\\b(code|otp|pin|passcode|passcodes|verification|one-time|security|2fa|token)\\b")
     /** 4 to 8 digits, or 3+3, in a code-word node: a one-time code; `. , : / -` is a number edge only with a digit beyond it. */

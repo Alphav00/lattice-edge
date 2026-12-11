@@ -46,6 +46,16 @@ class ScreenRedactorTitleTest {
         assertEquals("Account ${ScreenRedactor.MASK_CARD}", r.snapshot.nodes.single().text)
     }
 
+    @Test fun very_long_digit_runs_are_masked_without_overflowing_the_stack() {
+        for (raw in listOf("1".repeat(200_000), "1 ".repeat(100_000))) {
+            val s = ScreenSnapshot(ScreenSource.ACCESSIBILITY, "com.shop.app", "Shop", "Shop", listOf(ScreenNode(raw)))
+            val r = ScreenRedactor.redact(s, emptySet(), "dev.lattice.edge") as ScreenRedaction.Ok
+            val out = r.snapshot.nodes.single().text
+            assertFalse(longRun.containsMatchIn(out))
+            assertEquals(ScreenRedactor.MASK_CARD, out)
+        }
+    }
+
     @Test fun short_title_with_a_card_is_masked() =
         assertEquals("Card [number]", title("Card 4111 1111 1111 1111").snapshot.windowTitle)
 
