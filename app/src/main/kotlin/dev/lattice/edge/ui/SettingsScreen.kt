@@ -63,6 +63,7 @@ import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.decision.DecisionUi
 import dev.lattice.edge.download.ModelDownloadWorker
+import dev.lattice.edge.download.ModelVerificationDecision
 import dev.lattice.edge.ime.CloudRule
 import dev.lattice.edge.ime.SCREEN_RULE_ACTION
 import dev.lattice.edge.ime.ScopeReader
@@ -1051,8 +1052,16 @@ private fun toUi(w: WorkInfo): DownloadUi {
             text = if (done >= 0) "Downloading ${done / 1_000_000} MB" + (if (total > 0) " of ${total / 1_000_000} MB (${done * 100 / total}%)" else "") else "Downloading...",
         )
         WorkInfo.State.ENQUEUED -> DownloadUi(true, null, "Waiting for network...")
-        WorkInfo.State.SUCCEEDED -> DownloadUi(false, 1f, "Download complete")
-        WorkInfo.State.FAILED -> DownloadUi(false, null, "Download failed: " + (w.outputData.getString(ModelDownloadWorker.KEY_ERROR) ?: "unknown"), failed = true)
+        WorkInfo.State.SUCCEEDED -> {
+            val sha = w.outputData.getString(ModelDownloadWorker.KEY_SHA256)
+            val pinned = w.outputData.getBoolean(ModelDownloadWorker.KEY_PINNED, false)
+            val statusText = "Download complete · " + ModelVerificationDecision.label(pinned, sha)
+            DownloadUi(false, 1f, statusText)
+        }
+        WorkInfo.State.FAILED -> {
+            val errMsg = w.outputData.getString(ModelDownloadWorker.KEY_ERROR) ?: "unknown"
+            DownloadUi(false, null, "Download failed: $errMsg", failed = true)
+        }
         WorkInfo.State.CANCELLED -> DownloadUi(false, null, "Download cancelled")
         else -> DownloadUi(false, null, w.state.name)
     }

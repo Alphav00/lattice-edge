@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
@@ -67,6 +68,8 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
+        var computedSha256: String? = null
+        var pinned = false
         val req = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
 
         client.newCall(req).execute().use { r ->
@@ -80,6 +83,10 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             val total = if (len > 0) start + len else -1L
             var done = start
             var lastReport = 0L
+            val hasher = StreamingArtifactHasher()
+            if (append && start > 0L) {
+                FileInputStream(part).use { priorIn -> hasher.seed(priorIn) }
+            }
             FileOutputStream(part, append).use { out ->
                 val input = r.body.byteStream()
                 val buf = ByteArray(1 shl 16)
@@ -88,6 +95,7 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
+                    hasher.update(buf, 0, n)
                     done += n
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 750) {
@@ -100,6 +108,24 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
                 }
             }
             if (total > 0 && done != total) return Result.retry()
+            val sha256Hex = hasher.sha256Hex()
+            computedSha256 = sha256Hex
+            val decisionResult = ModelVerificationDecision.forDownload(
+                load = loadAllowlist(),
+                url = url,
+                name = name,
+                actualSize = part.length(),
+                actualSha256 = sha256Hex,
+                headerSample = hasher.headerSample,
+            )
+            when (decisionResult) {
+                is ModelVerificationDecision.Decision.Reject -> {
+                    part.delete()
+                    return Result.failure(workDataOf(KEY_ERROR to decisionResult.userMessage))
+                }
+                is ModelVerificationDecision.Decision.AcceptPinned -> pinned = true
+                is ModelVerificationDecision.Decision.AcceptUnpinned -> pinned = false
+            }
         }
         if (decision) return finishDecisionModel(graph, part, target)
         if (DecisionModels.isDecisionBundle(null, part.length())) {
@@ -119,7 +145,7 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         if (name != LiteRtModels.LEGACY_NAME) {
             runCatching { File(graph.modelsDir, LiteRtModels.LEGACY_NAME + ".part").delete() }
         }
-        return Result.success(workDataOf(KEY_DONE to target.length(), KEY_TOTAL to target.length()))
+        return Result.success(workDataOf(KEY_DONE to target.length(), KEY_TOTAL to target.length(), KEY_SHA256 to computedSha256, KEY_PINNED to pinned))
     }
 
     /** Checks the downloaded decision model against its published size and SHA-256, then puts it in place. */
@@ -147,6 +173,10 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_ERROR = "error"
+        const val KEY_SHA256 = "sha256"
+
+        /** True only when a pinned allowlist entry matched size and SHA-256. */
+        const val KEY_PINNED = "pinned"
 
         /** Downloads the decision model from its published URL. */
         fun enqueueDecision(ctx: Context) = enqueue(ctx, DecisionModels.URL)
@@ -167,5 +197,9 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         fun cancelDecision(ctx: Context) {
             WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE_DECISION)
         }
+    }
+
+    private fun loadAllowlist(): AllowlistLoad = AllowlistLoad.from {
+        applicationContext.assets.open(ModelAllowlistAsset.PATH).bufferedReader().use { it.readText() }
     }
 }
