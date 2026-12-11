@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +82,8 @@ import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.FallbackControls
 import dev.lattice.edge.ui.components.GroupLabel
+import dev.lattice.edge.ui.components.HubTabRow
+import dev.lattice.edge.ui.components.HubTabSpec
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
@@ -455,18 +458,6 @@ internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pa
     add("Fallback wait" to "$fallbackWaitSeconds s")
 }
 
-/** Numbered section label: a mono index, then the [GroupLabel] style title. */
-@Composable
-private fun SectionLabel(index: Int, title: String) {
-    Row(
-        Modifier.semantics(mergeDescendants = true) { heading() }.padding(start = 22.dp, top = 18.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text("$index", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(10.dp))
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 /** Apps allowed to send screen text to Open WebUI, each with a Remove pill. Nothing shows when there are none. */
 @Composable
 private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Unit) {
@@ -483,134 +474,183 @@ private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Un
     }
 }
 
-/** Stateless settings screen: consent first, then models and voice, then the limits that apply. */
+/**
+ * The tabs of the settings screen. Each key names one pane of [SettingsContent]; the tab strip
+ * replaces the long numbered scroll, so each pane is short enough to read at a glance.
+ */
+enum class SettingsTab(val key: String, val label: String) {
+    /** Shown as "Privacy": private mode, memory, screen text and tools. */
+    CONSENT("consent", "Privacy"),
+    MODELS("models", "Models"),
+    VOICE("voice", "Voice"),
+    SYSTEM("system", "System");
+
+    companion object {
+        /** The tab saved under [key]; an unknown or missing key opens the first tab. */
+        fun fromKey(key: String?): SettingsTab = entries.firstOrNull { it.key == key } ?: CONSENT
+    }
+}
+
+/**
+ * Stateless settings screen: four tabs, so nothing is a long scroll of mixed settings.
+ * [initialTab] is the tab shown first; the snapshot tests use it to open the tab they cover.
+ */
 @Composable
 fun SettingsContent(
     ui: SettingsUi,
     actions: SettingsActions,
     scroll: ScrollState = rememberScrollState(),
-    /** Settings > Learning (dreaming); empty in previews and screenshot tests. */
+    initialTab: SettingsTab = SettingsTab.CONSENT,
+    /** Settings > Learning (dreaming), shown on the Privacy tab; empty in previews and screenshot tests. */
     learning: @Composable () -> Unit = {},
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
+    var tab by rememberSaveable { mutableStateOf(initialTab.key) }
+    val selected = SettingsTab.fromKey(tab)
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
         ScreenHeader("Settings", "Consent, models and limits")
-
-        SectionLabel(1, "Consent & data")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Panel {
-                // Same setting as the Chat screen's Private pill.
-                ToggleRow(
-                    "Private mode", "Chat, keyboard and read-aloud stay on this phone.",
-                    ui.settings.privateMode, actions.onPrivate,
-                )
+        HubTabRow(
+            tabs = SettingsTab.entries.map { HubTabSpec(it.key, it.label) },
+            selectedKey = selected.key,
+            onSelect = { key ->
+                if (key != tab) {
+                    tab = key
+                    // One scroll state serves all four tabs: a newly opened tab starts at its top.
+                    scope.launch { scroll.scrollTo(0) }
+                }
+            },
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
+            when (selected) {
+                SettingsTab.CONSENT -> {
+                    ConsentTab(ui, actions)
+                    learning()
+                }
+                SettingsTab.MODELS -> ModelsTab(ui, actions)
+                SettingsTab.VOICE -> VoiceTab(ui, actions)
+                SettingsTab.SYSTEM -> SystemTab(ui, actions)
             }
-            MemoryEntryCard(
-                actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
-                ui.settings.reactionContext, actions.onReactionContext,
+        }
+    }
+}
+
+/** Privacy tab: what leaves the phone, and what the phone may read. */
+@Composable
+private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Panel {
+            // Same setting as the Chat screen's Private pill.
+            ToggleRow(
+                "Private mode", "Chat, keyboard and read-aloud stay on this phone.",
+                ui.settings.privateMode, actions.onPrivate,
             )
-            Panel {
-                ToggleRow(
-                    "Use the screen in answers",
-                    "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
-                    ui.settings.screenContextEnabled, actions.onScreenContext,
-                )
-                ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
-            }
-            Panel {
-                ToggleRow(
-                    "On-device tools", "Timers, links and notes. Each action asks first.",
-                    ui.settings.toolsEnabled, actions.onTools,
-                )
-                Spacer(Modifier.height(10.dp))
-                ToggleRow(
-                    "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
-                    ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
-                )
-            }
         }
-
-        SectionLabel(2, "Models & voice")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (ui.gguf != null) {
-                ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
-            }
-            GemmaCard(ui, actions)
-            if (ui.gguf != null) {
-                GgufCard(ui.gguf, ui.importStatus, actions)
-            }
-            NanoCard(ui.nanoStatus, actions.onNanoDownload)
-            DecisionCard(ui, actions)
+        MemoryEntryCard(
+            actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
+            ui.settings.reactionContext, actions.onReactionContext,
+        )
+        Panel {
+            ToggleRow(
+                "Use the screen in answers",
+                "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
+                ui.settings.screenContextEnabled, actions.onScreenContext,
+            )
+            ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
         }
-
-        GroupLabel("Fallback")
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Panel {
-                FallbackControls(
-                    ui.settings.fallbackEnabled, ui.settings.fallbackPin, ui.settings.fallbackWaitSeconds,
-                    actions.onFallbackEnabled, actions.onFallbackPin, actions.onFallbackWait,
-                    availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
-                )
-                Spacer(Modifier.height(10.dp))
-                Text("Each chat can override this from its fallback pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        Panel {
+            ToggleRow(
+                "On-device tools", "Timers, links and notes. Each action asks first.",
+                ui.settings.toolsEnabled, actions.onTools,
+            )
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(
+                "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
+                ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
+            )
         }
+    }
+}
 
-        GroupLabel("Generation")
-        Column(Modifier.padding(horizontal = 16.dp)) { GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults) }
-
-        GroupLabel("Voice")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // #125 D3: Chatterbox is no longer a speech voice, so its server card is not shown.
-            VoiceCard(ui, actions)
+/** Models tab: the on-device runtimes, the home server and the fallback chain. */
+@Composable
+private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (ui.gguf != null) {
+            ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
         }
-
+        GemmaCard(ui, actions)
+        if (ui.gguf != null) {
+            GgufCard(ui.gguf, ui.importStatus, actions)
+        }
+        NanoCard(ui.nanoStatus, actions.onNanoDownload)
+        DecisionCard(ui, actions)
         GroupLabel("Home server")
-        Column(Modifier.padding(horizontal = 16.dp)) { ConnectionCard(ui, actions) }
+        ConnectionCard(ui, actions)
+        GroupLabel("Fallback")
+        Panel {
+            FallbackControls(
+                ui.settings.fallbackEnabled, ui.settings.fallbackPin, ui.settings.fallbackWaitSeconds,
+                actions.onFallbackEnabled, actions.onFallbackPin, actions.onFallbackWait,
+                availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("Each chat can override this from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        GroupLabel("Generation")
+        GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults)
+    }
+}
 
-        learning()
+/** Voice tab: the system voice and the on-device neural voice. */
+@Composable
+private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // #125 D3: Chatterbox is no longer a speech voice, so its server card is not shown.
+        VoiceCard(ui, actions)
+    }
+}
 
-        SectionLabel(3, "Limits")
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Panel {
-                settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
-                    Readout(label, value)
-                }
+/** System tab: the limits that apply, the theme and the device settings. */
+@Composable
+private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GroupLabel("Limits", Modifier.semantics { heading() })
+        Panel {
+            settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
+                Readout(label, value)
             }
         }
-
-        GroupLabel("Appearance & device")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PromptAlignmentCard(ui, actions)
-            Panel {
-                Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(10.dp))
-                val themeLabel: (ThemeMode) -> String = {
-                    when (it.canonical()) {
-                        ThemeMode.INSTRUMENT_DARK -> "Dark"
-                        ThemeMode.INSTRUMENT_LIGHT -> "Light"
-                        ThemeMode.AERO_2000 -> "Aero"
-                        else -> "System"
-                    }
+        PromptAlignmentCard(ui, actions)
+        Panel {
+            Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(10.dp))
+            val themeLabel: (ThemeMode) -> String = {
+                when (it.canonical()) {
+                    ThemeMode.INSTRUMENT_DARK -> "Dark"
+                    ThemeMode.INSTRUMENT_LIGHT -> "Light"
+                    ThemeMode.AERO_2000 -> "Aero"
+                    else -> "System"
                 }
-                PillSegments(
-                    listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT, ThemeMode.AERO_2000),
-                    ui.settings.themeMode.canonical(),
-                    themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
+            }
+            PillSegments(
+                listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT, ThemeMode.AERO_2000),
+                ui.settings.themeMode.canonical(),
+                themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
+            )
+        }
+        Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // No route: battery optimization is a device setting. Only the caution mark shows.
+                Led(if (ui.batteryExempt) null else dev.lattice.edge.ui.theme.SignalKind.CAUTION, route = null, size = 8.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (ui.batteryExempt) "Battery optimization is off for this app" else "Android may stop the assistant to save battery",
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // No route: battery optimization is a device setting. Only the caution mark shows.
-                    Led(if (ui.batteryExempt) null else dev.lattice.edge.ui.theme.SignalKind.CAUTION, route = null, size = 8.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        if (ui.batteryExempt) "Battery optimization is off for this app" else "Android may stop the assistant to save battery",
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                PillButton("Open battery settings", actions.onBattery)
-            }
+            Spacer(Modifier.height(12.dp))
+            PillButton("Open battery settings", actions.onBattery)
         }
     }
 }
@@ -1353,14 +1393,14 @@ private fun SpeechRateRow(rate: Float, onRate: (Float) -> Unit) {
     }
 }
 
-/** App-wide sampling defaults (#52); each chat can override them from its Params pill. */
+/** App-wide sampling defaults (#52); each chat can override them from Chat settings. */
 @Composable
 private fun GenerationDefaultsCard(defaults: GenerationOptions, onSave: (GenerationOptions) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     Panel {
         Text("Default sampling: ${defaults.summary()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(6.dp))
-        Text("Each chat can override these from its Params pill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Each chat can override these from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(10.dp))
         PillButton("Edit defaults", { editing = true })
     }

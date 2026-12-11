@@ -127,8 +127,8 @@ Build 460 (main 914f1dc) was the last full phone run. These cases cover the phon
 | SP1 to SP3 | Scratch pad notes, Pin a reply, private notes kept off Open WebUI | #208 |
 | WK1 to WK3 | Wiki pages and links, Use in chat, Promote to wiki | #208 |
 | RX1, RX2 | Explain and Propose memory reaction effects | #208 |
-| U1 to U5 | Status overview, Settings sections, Hub tab and Aero theme, link-open message, Tactile Instrument theme | #187, #188, #193, #180, #169 #179 #185 |
-| T1 to T5 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values | #184 (#127), #129, #120, #122, #137 #163 |
+| U1 to U6 | Status tabs, Settings tabs, Hub tab and Aero theme, link-open message, Tactile Instrument theme, Chat settings sheet | #187 #248, #188 #248, #193, #180, #169 #179 #185, #248 |
+| T1 to T6 | TTS engine picker, Chatterbox first piece and fallback, Speak in Chat and Val, Chatterbox settings and Status, bad Chatterbox values, neural voice loads with a locale | #184 (#127), #129, #120, #122, #137 #163, #248 |
 | O1 | Home server down reported as an HTTP status, not an Access rejection | #138 |
 | N1 | Gemma on NPU at temperature 0.3; NPU failure remembered | #184 (#146) |
 | D1 to D4 | Decision model download, import and Try it; the decide tool from Gemma; the Decide switch in Chat | #253 |
