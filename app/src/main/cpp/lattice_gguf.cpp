@@ -18,7 +18,7 @@
 
 namespace {
 
-constexpr uint32_t kContextTokens = 4096;
+constexpr uint32_t kContextTokens = 8192;
 constexpr uint32_t kBatchTokens = 512;
 
 // Return codes of nativeGenerate below zero; mirrored in LlamaCppJniBackend.
@@ -103,7 +103,11 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeLoad(
     }
 
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = kContextTokens;
+    // n_ctx_train guard (PR 249 m1): a model trained on a shorter context degrades past it, so
+    // never open a window larger than the model's. Mirrored by GgufEngine.contextFor.
+    const int32_t n_ctx_train = llama_model_n_ctx_train(g_model);
+    cparams.n_ctx = (n_ctx_train > 0 && static_cast<uint32_t>(n_ctx_train) < kContextTokens)
+            ? static_cast<uint32_t>(n_ctx_train) : kContextTokens;
     cparams.n_batch = kBatchTokens;
     cparams.n_ubatch = kBatchTokens;
     cparams.n_threads = std::max(1, static_cast<int>(threads));
@@ -114,7 +118,7 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeLoad(
         free_locked();
         return JNI_FALSE;
     }
-    LOGI("loaded %s (n_ctx=%u, threads=%d)", path.c_str(), llama_n_ctx(g_ctx), cparams.n_threads);
+    LOGI("loaded %s (n_ctx=%u, n_ctx_train=%d, threads=%d)", path.c_str(), llama_n_ctx(g_ctx), n_ctx_train, cparams.n_threads);
     return JNI_TRUE;
 }
 
@@ -296,4 +300,11 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeUnload(JNIEnv * /*env*/, jobject /*thiz*/) {
     std::lock_guard<std::mutex> lock(g_mu);
     free_locked();
+}
+
+// n_ctx of the loaded context, or 0 when none is loaded. Read by LlamaCppJniBackend.contextTokens.
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeContextTokens(JNIEnv * /*env*/, jobject /*thiz*/) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    return g_ctx == nullptr ? 0 : static_cast<jint>(llama_n_ctx(g_ctx));
 }

@@ -101,7 +101,7 @@ flowchart LR
 | 5 Translate + Rewrite | 3.6 |
 | 6 Buffer & Engine/Cloud | 3.7 |
 
-**Scope rule (all Refine actions, views 4 and 5):** act on the selection; if none, the whole message (Chi, 2026-12-08, #94), trimmed of blank space at both ends, up to 4000 chars in all (about 1000 tokens, so the reply fits Gemma's 4096-token window). A selection has the same 4000-char cap ("Selection too long. Select up to 4000 characters"). A longer field is refused ("Message too long to rewrite whole. Select the part to rewrite"), never cut. Views 4 and 5 keep their **Current Sentence** pill, which takes the sentence around the cursor, or the sentence(s) around a selection; a sentence over the cap is refused ("Sentence over 4000 characters. Use the Selection pill to rewrite part of it") (sentence bounds from `java.text.BreakIterator.getSentenceInstance` over text read before and after the cursor, 2000 chars each side). A scope note says what a run uses before it starts.
+**Scope rule (all Refine actions, views 4 and 5):** act on the selection; if none, the whole message (Chi, 2026-12-08, #94), trimmed of blank space at both ends, up to 8000 chars in all (about 2000 tokens, so the reply fits Gemma's 8192-token window, or the 4096 window Gemma retries on the same backend when 8192 fails to load). A selection has the same 8000-char cap ("Selection too long. Select up to 8000 characters"). A longer field is refused ("Message too long to rewrite whole. Select the part to rewrite"), never cut. Views 4 and 5 keep their **Current Sentence** pill, which takes the sentence around the cursor, or the sentence(s) around a selection; a sentence over the cap is refused ("Sentence over 8000 characters. Use the Selection pill to rewrite part of it") (sentence bounds from `java.text.BreakIterator.getSentenceInstance` over text read before and after the cursor, 2000 chars each side). A scope note says what a run uses before it starts. Gemini Nano keeps a turn whole only up to `NanoPolicy.MAX_WHOLE_TURN_CHARS` (1989 chars); the Router skips Nano for a longer source, so it is never rewritten from its tail.
 
 ### 3.1 Base: Refine pills over QWERTY (default)
 - Layout: one row of pills over a standard QWERTY (4 rows + space row). Pills: **Tighten**, **Polish**, **Deconstruct**, **Library**.
@@ -258,7 +258,7 @@ The keyboard's own settings (engine choice, Open WebUI model pick, the allow-eve
 | F9 | Host app rebinds (`restarting=true`) mid-stream | `onStartInputView` | Cancel stream, discard candidate, re-run Gate 0. |
 | F10 | Keyboard hidden mid-stream | `onFinishInputView` | Cancel coroutine scope; clear in-memory text. |
 | F11 | Field is SENSITIVE after a type change (e.g. "show password" toggles to visiblePassword) | `onStartInput` / `onStartInputView` re-check | Clear candidates, buffer and Undo, then tear down AI UI. Visible-password is still SENSITIVE. |
-| F12 | Long text (>4000 chars) | length | Truncate to selection or last 4000 chars, warn; never silently drop the middle. |
+| F12 | Long text (>8000 chars) | length | Refuse ("Message too long" / "Selection too long"), never cut; a source over Nano's whole-turn budget skips Nano. |
 
 ## 8. Test plan
 
@@ -270,7 +270,7 @@ The keyboard's own settings (engine choice, Open WebUI model pick, the allow-eve
 | `ImeRouterPolicyTest.rule_allows_cloud_only_for_matching_pkg_and_action` | OWUI in order only for the exact pair. |
 | `PromptBuilderTest.grid_order_not_tap_order` | Two tap orders → byte-identical prompt. |
 | `PromptBuilderTest.placeholder_and_append` | `{{text}}` replaced; without it, text appended once. |
-| `DiffEngineTest` | ≥10 named fixture pairs in `core/src/test/resources/diff/` (empty→text, text→empty, identical, single word swap, insert at start/end, punctuation-only, whitespace runs, Unicode/emoji, repeated words, 4000-char paragraph) → expected span lists; plus one property test: for random pairs, applying spans to original reproduces candidate exactly. |
+| `DiffEngineTest` | ≥10 named fixture pairs in `core/src/test/resources/diff/` (empty→text, text→empty, identical, single word swap, insert at start/end, punctuation-only, whitespace runs, Unicode/emoji, repeated words, 8000-char paragraph) → expected span lists; plus one property test: for random pairs, applying spans to original reproduces candidate exactly. |
 | `FieldWriterTest.no_write_without_approval` | `apply` not callable without `DiffApproval`; approval refused when reused, after Cycle, or with mismatched hash/range/EditorInfo; fake connection records zero writes on Cancel/Cycle. |
 | `ApplyGuardTest` | Fake connection: changed offsets or text → refused, zero writes; match → exactly `setSelection`+`commitText` inside one batch. Undo refused when range ≠ applied candidate, EditorInfo differs, or `UndoApproval` missing/reused. Offsets unresolvable (initialSel* = -1, no `onUpdateSelection`, `getExtractedText` null) → Apply refused, zero writes. |
 | `ImportValidatorTest` | Fixtures: unknown key, `cloud_rules` or `never_ai_packages` present, `allowCloud: true`, oversize file, too many items, schema-invalid YAML/JSON → each rejected (or `allowCloud` forced false) with zero DB writes; valid fixture imports with hashes stored. |
@@ -328,7 +328,7 @@ Release DONE-WHEN: all unit tests green in CI, K1-K12 pass on the Pixel 10, ever
 | U10 | When Nano's `PER_APP_BATTERY_USE_QUOTA_EXCEEDED` resets (docs call it a "long-duration quota", no time given). | Log the timestamp of the error and of the next successful probe in debug builds. |
 | U11 | `ExtractedText.startOffset` + `selectionStart` give absolute offsets in common hosts (reference field text not read in this audit). | Debug overlay compares them with `onUpdateSelection` values in Messages, Chrome, Gmail. |
 | U12 | `onTrimMemory` levels delivered to an IME service in the same process as the app, and which level to unload at (API 34+ deprecates several levels). | Debug log of received levels during K4 stress run with Chrome open. |
-| U9 | Myers word diff latency is under 50 ms for 4000 chars on Pixel 10. | Microbenchmark. |
+| U9 | Myers word diff latency is under 50 ms for 8000 chars on Pixel 10. | Microbenchmark. |
 
 ## 11. Open questions
 | ID | Question |

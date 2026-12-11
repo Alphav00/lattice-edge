@@ -162,4 +162,14 @@ class LocalPromptTest {
         val p = LocalPrompt.nano(listOf(ChatMsg(Role.SYSTEM, "S".repeat(5_000)), ChatMsg(Role.USER, "keep me")), default, 4_000)
         assertTrue(p, p.endsWith("User: keep me\nAssistant:"))
     }
+
+    /** PR 249 M2: a turn at the Router's Nano limit is never cut, even behind very long instructions. */
+    @Test fun turn_at_the_whole_turn_limit_is_kept_whole() {
+        val text = "y".repeat(NanoPolicy.MAX_WHOLE_TURN_CHARS)
+        for (sys in listOf("", "s".repeat(10_000))) {
+            val history = if (sys.isEmpty()) listOf(ChatMsg(Role.USER, text)) else listOf(ChatMsg(Role.SYSTEM, sys), ChatMsg(Role.USER, text))
+            val prompt = LocalPrompt.nano(history, "", NanoPolicy.MAX_PROMPT_CHARS)
+            assertTrue(prompt.contains("User: $text\nAssistant:"))
+        }
+    }
 }

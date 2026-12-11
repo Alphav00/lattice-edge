@@ -19,6 +19,11 @@ data class NanoPolicy(
     companion object {
         const val DEFAULT_SYSTEM = LocalPrompt.DEFAULT_IDENTITY
         const val MAX_PROMPT_CHARS = 4_000
+        /**
+         * Longest turn [LocalPrompt.nano] always keeps whole at [MAX_PROMPT_CHARS]: turns get at least half
+         * the budget, less the longest role prefix. The Router skips Nano for a longer turn (PR 249 M2).
+         */
+        const val MAX_WHOLE_TURN_CHARS = MAX_PROMPT_CHARS / 2 - "Assistant: ".length
     }
 }
 
