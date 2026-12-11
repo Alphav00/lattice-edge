@@ -13,6 +13,7 @@ import dev.lattice.edge.ime.data.CloudRuleEntity
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
