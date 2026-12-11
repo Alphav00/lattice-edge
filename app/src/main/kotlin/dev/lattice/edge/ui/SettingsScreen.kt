@@ -603,12 +603,12 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
     }
 }
 
-/** Voice tab: the system voice and the on-device neural voice. */
+/** Voice tab: the system, neural and Chatterbox voices. */
 @Composable
 private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // #125 D3: Chatterbox is no longer a speech voice, so its server card is not shown.
         VoiceCard(ui, actions)
+        if (TtsProvider.CHATTERBOX in ui.ttsProviders) ChatterboxCard(ui, actions)
     }
 }
 
@@ -1147,8 +1147,10 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
 
 /**
  * Read-aloud settings (#112). The provider applies everywhere, the overlay included. The neural
- * voice (#125) falls back to the system voice while it is not available or when it fails; Chatterbox
- * is not offered (#125 D3).
+ * voice (#125) falls back to the system voice while it is not available or when it fails. Chatterbox
+ * (#114) is a remote voice: it is not used in private mode, offline or for a reply that must stay on
+ * the phone, and the neural voice, then the system voice, speak when it cannot. Its server settings
+ * follow in their own card.
  */
 @Composable
 private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
@@ -1165,8 +1167,10 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Both voices run on the phone, so text never leaves it. The system voice speaks while the neural " +
-                "voice is unavailable, and takes over when it fails.",
+            "The system and neural voices run on the phone, so text stays on it. Chatterbox sends the reply text " +
+                "to your voice server. It is never used in private mode, offline, or for a reply built on screen " +
+                "text or an image. When a voice cannot speak, the neural voice (once its model is imported) and then " +
+                "the system voice take over.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
         when (val n = ui.neuralStatus) {
@@ -1193,10 +1197,16 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         }
         Spacer(Modifier.height(12.dp))
         ToggleRow(
-            "Read replies aloud", "Speak each finished reply in Chat and the overlay. Off by default.",
+            "Read replies aloud", "Speak each reply in Chat and the overlay sentence by sentence as it is written. Off by default.",
             s.ttsAutoSpeak, actions.onTtsAutoSpeak,
         )
         SpeechRateRow(s.ttsRate, actions.onTtsRate)
+        if (s.ttsProvider == TtsProvider.CHATTERBOX) {
+            Text(
+                "Chatterbox ignores the speech rate; it applies when the neural or system voice speaks.",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(6.dp))
@@ -1263,9 +1273,7 @@ private fun TtsEngineRow(active: ActiveTtsEngine?, saved: String, onEngine: (Str
  * Chatterbox server (#114): URL, speech and health paths (D1), voice by name with the server's list
  * when it loads and free text otherwise (D3), and the write-only API key. The Cloudflare service
  * token is the one shared with Open WebUI (D2), so it is only shown here as Saved / Missing.
- * Not shown since #125 D3 retired Chatterbox as a speech voice; the client and its settings remain.
  */
-@Suppress("unused")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {

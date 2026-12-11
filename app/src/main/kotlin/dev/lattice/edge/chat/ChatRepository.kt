@@ -61,6 +61,14 @@ data class StreamingReply(
     val toolNote: String? = null,
     /** Why the router switched engines, e.g. "Gemini Nano failed: no reply within 20 s". */
     val switchReason: String? = null,
+    /**
+     * This turn must stay on the phone (screen text or an image, or on-device rows in its history that
+     * the answering engine saw): the same test as the mark on the stored row ([LocalOnlyRows.taints]).
+     * It starts as `screen != null || historyHadMarked`, the only cases in which the reply can be
+     * marked, and is worked out again once the answering engine is known (a reply Open WebUI answers
+     * saw no marked rows). A remote voice never reads such a reply aloud.
+     */
+    val onDeviceOnly: Boolean = false,
 )
 
 /** Fallback settings for one chat after merging its overrides with the app defaults. */
@@ -195,7 +203,9 @@ class ChatRepository(
             )
         }
         val history = if (systemHeader.isNotEmpty()) listOf(ChatMsg(Role.SYSTEM, systemHeader)) + dbHistory else dbHistory
-        var reply = StreamingReply()
+        // On-device-only until the answering engine is known (then: LocalOnlyRows.taints), so a remote voice
+        // is never picked on an early guess.
+        var reply = StreamingReply(onDeviceOnly = screen != null || historyHadMarked)
         val thinkingOff = s.genDefaults.overriddenBy(s.chatGenOptions[session]).thinking == false
         val tracker = ReplyTracker(hideErrorText = screen != null)
         val turnRecorder = debugLog?.let { TurnRecorder(it, maxErrorChars = if (screen != null) 0 else DebugLog.MAX_DETAIL) }
@@ -221,11 +231,15 @@ class ChatRepository(
                 tracker.on(ev)
                 turnRecorder?.on(ev)
                 reply = when (ev) {
-                    is RouterEvent.Started -> reply.copy(engine = ev.engine, reason = ev.decision.reason)
+                    is RouterEvent.Started -> reply.copy(
+                        engine = ev.engine, reason = ev.decision.reason,
+                        onDeviceOnly = LocalOnlyRows.taints(screen != null, historyHadMarked, ev.engine == EngineId.OWUI),
+                    )
                     is RouterEvent.ContextTrimmed -> { trimmed = ev.turns; reply }
                     is RouterEvent.FellBack -> { trimmed = null; reply.copy(
                         text = tracker.text, reasoning = "", toolCalls = emptyList(),
                         engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
+                        onDeviceOnly = LocalOnlyRows.taints(screen != null, historyHadMarked, ev.to == EngineId.OWUI),
                         switchReason = listOfNotNull(reply.switchReason, ev.reason.takeIf { screen == null }).joinToString(", then ").ifEmpty { null },
                     ) }
                     is RouterEvent.Event -> when (val e = ev.event) {
@@ -266,6 +280,8 @@ class ChatRepository(
                 // gets local-only ones). Not on an error row: there the engine is only the last one tried.
                 val memoryUsed = reply.engine?.let { request?.memory?.forEngine(it) }?.let { it.used + it.lexiconUsed }?.takeIf { it > 0 && !stored.isError }
                 val taint = LocalOnlyRows.taints(screen != null, historyHadMarked, reply.engine == EngineId.OWUI)
+                // Read aloud by a remote voice never when the row is marked (the voice server would get the text).
+                stored = stored.copy(onDeviceOnly = taint)
                 if (taint && screen == null) dao.setRouteReason(userId, LocalOnlyRows.MARKER)
                 dao.insert(
                     MessageEntity(

@@ -32,6 +32,16 @@ class StoredReplyTest {
         return tracker.finish()
     }
 
+    @Test fun reply_is_not_marked_on_device_only_by_default() {
+        // ChatRepository sets the flag from LocalOnlyRows.taints; the tracker alone never claims it.
+        assertFalse(StoredReply("Paris.", null).onDeviceOnly)
+        assertFalse(ReplyTracker().finish().onDeviceOnly)
+        assertTrue(StoredReply("Paris.", null, onDeviceOnly = true).onDeviceOnly)
+        // Equality ignores nothing: a marked and an unmarked reply are different.
+        assertEquals(StoredReply("Paris.", null), StoredReply("Paris.", null, onDeviceOnly = false))
+        assertFalse(StoredReply("Paris.", null) == StoredReply("Paris.", null, onDeviceOnly = true))
+    }
+
     @Test fun complete_reply_is_a_normal_row() = runTest {
         val s = saved(listOf(Fake(EngineId.NANO, listOf(ChatEvent.Token("Paris."), ChatEvent.Done))), FallbackPolicy())
         assertEquals(StoredReply("Paris.", null), s)

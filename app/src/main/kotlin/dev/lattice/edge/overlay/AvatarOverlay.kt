@@ -101,6 +101,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var speechJob: Job? = null
     /** Full text of the current answer for read-aloud; the panel shows only a preview. */
     private var answerText: String? = null
+    /** The shown answer answers a screen or image turn (or built on one): no remote voice reads it aloud. */
+    private var answerOnDeviceOnly = true
     private var hidden = false
     /**
      * Explicit feedback (#116): one judgement per answer, enums and numbers only, to the debug log.
@@ -554,6 +556,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 feedback.begin(++answerSeq, System.currentTimeMillis(), reply.isError, RouteTag.of(watch.engine), macro)
                 // Only a real reply can be read aloud; an error row keeps no speakable text.
                 answerText = if (reply.isError) null else reply.content
+                answerOnDeviceOnly = reply.onDeviceOnly
                 // The pose (talk or error) comes from ChatRepository.finished via the service.
             } catch (e: CancellationException) {
                 panel = panel.copy(busy = false, status = "Cancelled.", answer = null)
@@ -572,7 +575,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private fun toggleSpeech() {
         if (panel.answerIsError) return
         val a = answerText ?: return
-        ctx.graph.speech.toggle(SpeechController.OVERLAY_ID, a)
+        ctx.graph.speech.toggle(SpeechController.OVERLAY_ID, a, answerOnDeviceOnly)
     }
 
     private fun copyAnswer() {
