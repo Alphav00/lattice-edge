@@ -29,4 +29,24 @@ class ImeStateTest {
         assertNull(s.deckText)
         assertNull(s.applyable)
     }
+
+    @Test fun custom_macro_ids_toggle_and_clear_independently_of_built_in_macros() {
+        val s = ImeState()
+        assertEquals(emptySet<String>(), s.customMacroIds)
+
+        s.customMacroIds = s.customMacroIds + "macro-1"
+        s.macros = PromptBuilder.toggle(s.macros, Macro.AUDIT)
+        assertEquals(setOf("macro-1"), s.customMacroIds)
+        assertEquals(setOf(Macro.AUDIT), s.macros)
+
+        s.customMacroIds = s.customMacroIds - "macro-1"
+        assertEquals(emptySet<String>(), s.customMacroIds)
+        assertEquals(setOf(Macro.AUDIT), s.macros)
+
+        s.customMacroIds = setOf("macro-1", "macro-2")
+        s.customMacroIds = emptySet()
+        s.macros = emptySet()
+        assertEquals(emptySet<String>(), s.customMacroIds)
+        assertEquals(emptySet<Macro>(), s.macros)
+    }
 }

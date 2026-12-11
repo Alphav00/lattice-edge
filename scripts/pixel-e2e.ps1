@@ -19,9 +19,9 @@
     8c First token        debug build's TTFT bench: each engine pinned (fallback off) plus one
                           AUTO route, -TtftRuns times each; screenshot per run; ttft.md table
     9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
-    10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V4,
+    10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V7,
                           chat context C1-C2, memory MS1-MS4, reactions R1-R5 and RX1-RX2, scratch pad SP1-SP3,
-                          wiki WK1-WK3, screens U1-U6,
+                          wiki WK1-WK3, screens U1-U8,
                           voice T1-T6, Open WebUI O1, NPU N1, decision model D1-D4; asked with -Interactive
   Writes report.md, results.json, logcat, screenshots and the backup to one run folder, then
   copies the screenshots, report.md and ttft.md to "Desktop\Lattice Edge E2E <run>" (-NoDesktopCopy to skip).
@@ -763,7 +763,12 @@ $ManualCases = @(
   @('D2', 'Decision model import (#253)', 'Delete the decision model, then Import file and pick embeddinggemma-2-740m.litertlm. Pass: Imported the decision model with a size; Try it works again; the LiteRT-LM card still names the same chat model.'),
   @('D3', 'decide tool from Gemma (#253)', 'Chat on Gemma with On-device tools on: ask Use the decide tool. I am hungry with 20 minutes before a meeting. Options: eat (a snack or sandwich, food) and rest (a nap, sleep). Pass: a decide tool call appears with a JSON result and Gemma reports the pick and its confidence. Delete the model and ask again: the tool answers that the model is not installed and Gemma says so.'),
   @('D4', 'Decide switch in Chat (#253)', 'Chat: tap Decide so it shows Decide on, then ask Should I take the new job or stay where I am. Pass: the reply lists options, criteria, the downside and one recommendation with a confidence. Tap Decide again: the next reply is a plain answer. A new chat starts with Decide off.'),
-  @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash; Status notes sampling settings not applied. If NPU init fails, the next load shows NPU skipped: it failed before on this model and system build, and goes to GPU; choosing NPU again in Settings clears that and retries.')
+  @('N1', 'NPU hardening (#146)', 'Gemma on NPU, temperature 0.3: chat a few turns. Pass: replies, no crash; Status notes sampling settings not applied. If NPU init fails, the next load shows NPU skipped: it failed before on this model and system build, and goes to GPU; choosing NPU again in Settings clears that and retries.'),
+  @('V5', 'Screen context off by default (#197)', 'After the update, Val everywhere on: open Settings > Privacy tab and find Use the screen in answers. Pass: it is off; an ask from the panel shows no Using this screen line and Status > Debug log has no screen row.'),
+  @('V6', 'Screen context stays on the phone (#197)', 'Turn on Use the screen in answers and the Lattice screen guard in Accessibility. Open Chrome on a page with a distinctive sentence. Choose Open WebUI and turn on Allow cloud everywhere. Ask Val what is on the screen. Pass: the panel says Using this screen (Chrome). On-device.; the answer uses the page; no Open WebUI request; Debug log shows screen source=a11y nodes=N chars=M cloud=denied with no page text or app name. Private mode on gives the same result.'),
+  @('V7', 'Screen context refused where it must be (#197)', 'Setting still on. Ask Val with a password field focused, then from a password manager or Google Wallet, then with the screen guard turned off. Pass: the panel says Screen context is off while a sensitive field is open, then Screen context is off for this app, then Screen context unavailable. Turn on the screen guard in Accessibility.; each ask still gets an answer, without screen text.'),
+  @('U7', 'Hub telemetry (#198)', 'Aero theme, send a chat turn, read a reply aloud, open the Hub tab. Pass: the Telemetry panel has Route, Voice and Memory channel buttons; Route shows FIRST TOKEN and REPLY TIME in ms or s for that turn, and the trimmed count when C1 trimmed it; Memory STORED ENTRIES matches the Memory screen; edge sheen, globe and scope move without visible stutter (adb shell dumpsys gfxinfo dev.lattice.edge shows the janky frame share).'),
+  @('U8', 'Hub reduced motion and TalkBack (#198)', 'Turn Remove animations on in Accessibility (or Animator duration scale off), reopen the app, open the Hub. Pass: sheen, globe and scope stand still and LIVE or IDLE still shows. With TalkBack: each channel button reads Route channel, Voice channel or Memory channel; each well reads its name and value (none yet before a reply); the scope is skipped.')
 )
 
 function Stage10-Manual {
