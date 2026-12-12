@@ -6,6 +6,7 @@
 #include <android/log.h>
 
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -31,8 +32,12 @@ std::mutex g_mu;
 bool g_backend_ready = false;
 llama_model *g_model = nullptr;
 llama_context *g_ctx = nullptr;
+// Tokens now held in the KV cache for sequence 0, in order. The next turn keeps the part of its prompt
+// that matches this and processes only the rest (the same prefix reuse llama.cpp's own server does).
+std::vector<llama_token> g_cached;
 
 void free_locked() {
+    g_cached.clear();
     if (g_ctx != nullptr) { llama_free(g_ctx); g_ctx = nullptr; }
     if (g_model != nullptr) { llama_model_free(g_model); g_model = nullptr; }
 }
@@ -211,7 +216,20 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
         LOGI("prompt truncated by %zu tokens", drop);
     }
 
-    llama_memory_clear(llama_get_memory(g_ctx), true);
+    // Prefix reuse: keep the cached tokens that match the start of this prompt. The last prompt token is
+    // always processed again so the sampler has logits for it. Anything that fails to trim starts clean.
+    llama_memory_t mem = llama_get_memory(g_ctx);
+    size_t common = 0;
+    {
+        const size_t limit = std::min(g_cached.size(), tokens.size() - 1);
+        while (common < limit && g_cached[common] == tokens[common]) ++common;
+    }
+    if (common > 0) {
+        if (common < g_cached.size() && !llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(common), -1)) common = 0;
+    }
+    if (common == 0) llama_memory_clear(mem, true);
+    g_cached.resize(common);
+    LOGI("prefix reuse: %zu of %zu prompt tokens", common, tokens.size());
     llama_batch_ext *batch = llama_batch_ext_init(g_ctx);
     llama_sampler *smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
     // Sampling settings from GenerationOptions (#52); Kotlin passes the defaults for unset fields.
@@ -231,12 +249,12 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
     }
 
     jint result = 0;
-    llama_pos pos = 0;
+    llama_pos pos = static_cast<llama_pos>(common);
     const size_t batch_cap = llama_n_batch(g_ctx);
 
     // Prefill in batches; logits only for the last prompt token.
-    for (size_t start = 0; start < tokens.size() && result == 0; start += batch_cap) {
-        if (start > 0 && !emit(env, sink, on_bytes, "", 0)) { result = 0; goto done; }
+    for (size_t start = common; start < tokens.size() && result == 0; start += batch_cap) {
+        if (start > common && !emit(env, sink, on_bytes, "", 0)) { result = 0; goto done; }
         llama_batch_ext_clear(batch);
         const size_t end = std::min(tokens.size(), start + batch_cap);
         for (size_t i = start; i < end; ++i) {
@@ -247,6 +265,8 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
             if (i + 1 == tokens.size()) llama_batch_ext_set_output_logits(batch, idx, true);
         }
         if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) { result = kErrDecode; goto done; }
+        g_cached.insert(g_cached.end(), tokens.begin() + static_cast<std::ptrdiff_t>(start),
+                        tokens.begin() + static_cast<std::ptrdiff_t>(end));
     }
 
     {
@@ -283,6 +303,7 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
             ++pos;
             llama_batch_ext_set_output_logits(batch, idx, true);
             if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) { result = kErrDecode; goto done; }
+            g_cached.push_back(tok);
         }
         if (!pending.empty()) emit(env, sink, on_bytes, pending.data(), pending.size());
         for (const auto &[id, text] : tail_log) LOGI("tail token %d piece=\"%s\"", id, text.c_str());
@@ -291,9 +312,85 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
     }
 
 done:
+    if (result < 0) g_cached.clear();  // the cache state is unknown after a failed decode
     llama_sampler_free(smpl);
     llama_batch_ext_free(batch);
     return result;
+}
+
+// Timed speed test with a synthetic prompt (#144), no text in or out. Prefills prefill_tokens in
+// batches, then greedy-decodes decode_tokens. Returns [prefill ms, first-token ms, decode ms, decoded, prefilled],
+// or null when nothing is loaded or a decode fails. The cache is cleared before and after.
+extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeBench(
+        JNIEnv *env, jobject /*thiz*/, jint prefill_tokens, jint decode_tokens) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    if (g_model == nullptr || g_ctx == nullptr) return nullptr;
+    using Clock = std::chrono::steady_clock;
+    const auto ms_since = [](Clock::time_point t) {
+        return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
+    };
+
+    const llama_vocab *vocab = llama_model_get_vocab(g_model);
+    const int32_t n_vocab = llama_vocab_n_tokens(vocab);
+    const int32_t n_ctx = static_cast<int32_t>(llama_n_ctx(g_ctx));
+    const int32_t n_decode = std::clamp(static_cast<int32_t>(decode_tokens), 1, n_ctx / 4);
+    const int32_t n_prefill = std::clamp(static_cast<int32_t>(prefill_tokens), 1, n_ctx - n_decode - 1);
+    const int32_t span = std::max(1, std::min(n_vocab - 100, 1000));
+
+    g_cached.clear();
+    llama_memory_t mem = llama_get_memory(g_ctx);
+    llama_memory_clear(mem, true);
+    llama_batch_ext *batch = llama_batch_ext_init(g_ctx);
+    llama_sampler *smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
+
+    bool ok = true;
+    double prefill_ms = 0.0, first_ms = 0.0, decode_ms = 0.0;
+    int32_t decoded = 0;
+    llama_pos pos = 0;
+    const size_t batch_cap = llama_n_batch(g_ctx);
+    const auto t0 = Clock::now();
+
+    for (int32_t start = 0; start < n_prefill && ok; start += static_cast<int32_t>(batch_cap)) {
+        llama_batch_ext_clear(batch);
+        const int32_t end = std::min(n_prefill, start + static_cast<int32_t>(batch_cap));
+        for (int32_t i = start; i < end; ++i) {
+            const llama_token t = n_vocab > 101 ? static_cast<llama_token>(100 + (i * 31) % span) : 1;
+            const int32_t idx = llama_batch_ext_add_token(batch, 0, t);
+            if (idx < 0) { ok = false; break; }
+            llama_batch_ext_set_pos(batch, idx, &pos);
+            ++pos;
+            if (i + 1 == n_prefill) llama_batch_ext_set_output_logits(batch, idx, true);
+        }
+        if (ok && llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) ok = false;
+    }
+    if (ok) prefill_ms = ms_since(t0);
+
+    const auto t1 = Clock::now();
+    while (ok && decoded < n_decode) {
+        const llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
+        ++decoded;
+        if (decoded == 1) first_ms = ms_since(t0);
+        llama_batch_ext_clear(batch);
+        const int32_t idx = llama_batch_ext_add_token(batch, 0, tok);
+        if (idx < 0) { ok = false; break; }
+        llama_batch_ext_set_pos(batch, idx, &pos);
+        ++pos;
+        llama_batch_ext_set_output_logits(batch, idx, true);
+        if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) ok = false;
+    }
+    if (ok) decode_ms = ms_since(t1);
+
+    llama_sampler_free(smpl);
+    llama_batch_ext_free(batch);
+    llama_memory_clear(mem, true);
+    if (!ok) return nullptr;
+
+    const jdouble out[5] = {prefill_ms, first_ms, decode_ms, static_cast<jdouble>(decoded), static_cast<jdouble>(n_prefill)};
+    jdoubleArray arr = env->NewDoubleArray(5);
+    if (arr != nullptr) env->SetDoubleArrayRegion(arr, 0, 5, out);
+    return arr;
 }
 
 extern "C" JNIEXPORT void JNICALL
