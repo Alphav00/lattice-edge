@@ -24,6 +24,8 @@ class DecisionHost(
     private val idleMillis: Long = DEFAULT_IDLE_MILLIS,
     /** Milliseconds on a monotonic clock; only differences are used, so a wall-clock change cannot matter. */
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
+    /** Told the raw cause when a photo could not be judged; the screen shows only [PHOTO_UNSUPPORTED]. */
+    private val onPhotoError: (Throwable) -> Unit = {},
 ) {
     private val lock = Mutex()
     private var engine: DecisionEngine? = null
@@ -70,19 +72,36 @@ class DecisionHost(
         return lock.withLock {
             withContext(Dispatchers.Default) {
                 try {
-                    val e = engineFor(file)
+                    val e = try {
+                        engineFor(file)
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (t: Throwable) {
+                        closeEngine()
+                        return@withContext ScreenRun.Failed("The decision model failed to load: ${t.message ?: t.javaClass.simpleName}")
+                    }
                     val start = clock()
-                    val answer = if (photo != null) e.decidePhoto(photo, request) else e.decide(request)
-                    ScreenRun.Done(answer, (clock() - start).coerceAtLeast(0L))
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (u: UnsupportedOperationException) {
-                    // The engine itself is fine; only photos are not supported. Keep it loaded.
-                    ScreenRun.Failed(u.message ?: PHOTO_UNSUPPORTED)
-                } catch (t: Throwable) {
-                    closeEngine()
-                    val why = t.message ?: t.javaClass.simpleName
-                    ScreenRun.Failed(if (photo != null) "The photo could not be judged: $why" else "The decision model failed: $why")
+                    if (photo != null) {
+                        // Any failure of the image call (a text-only model, an unreadable answer) leaves the
+                        // engine loaded: text decisions still work. The raw cause goes to the log only.
+                        try {
+                            ScreenRun.Done(e.decidePhoto(photo, request), (clock() - start).coerceAtLeast(0L))
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (t: Throwable) {
+                            onPhotoError(t)
+                            ScreenRun.Failed(PHOTO_UNSUPPORTED)
+                        }
+                    } else {
+                        try {
+                            ScreenRun.Done(e.decide(request), (clock() - start).coerceAtLeast(0L))
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (t: Throwable) {
+                            closeEngine()
+                            ScreenRun.Failed("The decision model failed: ${t.message ?: t.javaClass.simpleName}")
+                        }
+                    }
                 } finally {
                     if (engine != null) lastUsed = clock()
                 }
@@ -144,7 +163,8 @@ class DecisionHost(
         const val SCREEN_NOT_INSTALLED =
             "The decision model is not on this phone yet. Get it in Settings, under Decision model."
 
-        const val PHOTO_UNSUPPORTED = "This decision model cannot read photos."
+        const val PHOTO_UNSUPPORTED =
+            "This decision model could not judge the photo. It may not read photos; text decisions still work."
 
         const val NOT_INSTALLED =
             "Not run: the on-device decision model is not installed. Ask the user to add it in Settings, under Decision model."

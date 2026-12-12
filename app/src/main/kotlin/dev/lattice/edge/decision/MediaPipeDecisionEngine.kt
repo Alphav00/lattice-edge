@@ -23,7 +23,7 @@ import java.io.File
  */
 class MediaPipeDecisionEngine private constructor(private val maker: DecisionMaker) : DecisionEngine {
     private val choices = LinkedHashMap<Map<String, String>, ChoiceQuestion>()
-    private val conditions = LinkedHashMap<Pair<String, Float>, BooleanQuestion>()
+    private val conditions = LinkedHashMap<String, BooleanQuestion>()
     private val prewarmedJson = LinkedHashSet<String>()
 
     override fun decide(request: DecisionRequest): DecisionAnswer = when (request) {
@@ -36,12 +36,14 @@ class MediaPipeDecisionEngine private constructor(private val maker: DecisionMak
             DecisionAnswer.Pick(r.selectedKey, r.confidence, r.probabilities, r.predictionSet)
         }
         is DecisionRequest.YesNo -> {
-            val q = conditions.getOrPut(request.condition to request.threshold) {
-                BooleanQuestion(condition = request.condition, threshold = request.threshold).also { maker.prewarm(it) }
+            // The model gets the task's default threshold, so one prewarmed question serves every slider
+            // position; the verdict is read here at the request's own threshold.
+            val q = conditions.getOrPut(request.condition) {
+                BooleanQuestion(condition = request.condition).also { maker.prewarm(it) }
             }
             if (conditions.size > MAX_CACHED) conditions.remove(conditions.keys.first())
             val r = maker.evaluate(request.situation, q)
-            DecisionAnswer.Verdict(r.value, r.probabilityTrue, r.confidence)
+            DecisionAnswer.Verdict(r.probabilityTrue >= request.threshold, r.probabilityTrue, r.confidence)
         }
         is DecisionRequest.Score -> {
             // No prewarm overload takes a ScoreQuestion in 1.3.0; the rubric is embedded on this call.

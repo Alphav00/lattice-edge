@@ -1056,7 +1056,7 @@ private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
 /** Empty chat: explains the three engines as the actual routing map, then offers starters. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier, onOpenDecide: () -> Unit = {}) {
+private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion: (String) -> Unit, onOpenDecide: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
         Text(if (decideOn) "What are you deciding?" else "Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)

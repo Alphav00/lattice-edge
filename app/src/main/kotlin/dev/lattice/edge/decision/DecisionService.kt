@@ -1,11 +1,14 @@
 package dev.lattice.edge.decision
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -56,6 +59,7 @@ class DecisionService(
     private val host = DecisionHost(
         modelFile = { DecisionModels.installed(modelsDir) },
         open = { file -> MediaPipeDecisionEngine.open(app, file) },
+        onPhotoError = { t -> Log.w(TAG, "Photo decision failed: ${t.javaClass.simpleName}: ${t.message}") },
     )
     private var idleJob: Job? = null
 
@@ -66,18 +70,22 @@ class DecisionService(
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val _screen = MutableStateFlow(DecideUi(draft = DecideDraft.decode(prefs.getString(KEY_DRAFT, null))))
     val screen: StateFlow<DecideUi> = _screen.asStateFlow()
-    private var screenJob: Job? = null
 
     /** An edit on the Decide screen (tab, situation, options, levels, threshold). */
     fun editDraft(change: (DecideDraft) -> DecideDraft) {
-        val next = change(_screen.value.draft)
-        _screen.value = _screen.value.copy(draft = next, error = null)
+        // update{} because a run's result lands from a background thread; a keystroke must never be lost.
+        val next = _screen.updateAndGet { it.copy(draft = change(it.draft), error = null) }.draft
         prefs.edit().putString(KEY_DRAFT, DecideDraft.encode(next)).apply()
     }
 
     /** Sets or clears the photo the next run judges (already downscaled JPEG bytes). */
     fun setPhoto(jpeg: ByteArray?, error: String? = null) {
-        _screen.value = _screen.value.copy(photo = jpeg, error = error)
+        _screen.update { it.copy(photo = jpeg, error = error) }
+    }
+
+    /** The Decide screen was left: drop the photo from memory (drafts stay saved). */
+    fun closeScreen() {
+        _screen.update { it.copy(photo = null, error = null) }
     }
 
     /** Runs the current tab once. The answer replaces that tab's last one. */
@@ -86,22 +94,21 @@ class DecisionService(
         if (ui.running) return
         val request = when (val r = DecideCheck.request(ui.draft, ui.photo != null)) {
             is DecideCheck.Result.Ok -> r.request
-            is DecideCheck.Result.Bad -> { _screen.value = ui.copy(error = r.message); return }
+            is DecideCheck.Result.Bad -> { _screen.update { it.copy(error = r.message) }; return }
         }
         val mode = ui.draft.mode
         val photo = ui.photo
-        _screen.value = ui.copy(running = true, error = null)
-        screenJob = scope.launch {
+        _screen.update { it.copy(running = true, error = null) }
+        scope.launch {
             try {
                 when (val out = host.decide(request, photo)) {
-                    is DecisionHost.ScreenRun.Done -> _screen.value = _screen.value.copy(
-                        running = false,
-                        results = _screen.value.results + (mode to DecideResult(request, out.answer, out.millis, photo != null)),
-                    )
-                    is DecisionHost.ScreenRun.Failed -> _screen.value = _screen.value.copy(running = false, error = out.message)
+                    is DecisionHost.ScreenRun.Done -> _screen.update {
+                        it.copy(running = false, results = it.results + (mode to DecideResult(request, out.answer, out.millis, photo != null)))
+                    }
+                    is DecisionHost.ScreenRun.Failed -> _screen.update { it.copy(running = false, error = out.message) }
                 }
             } finally {
-                if (_screen.value.running) _screen.value = _screen.value.copy(running = false)
+                _screen.update { if (it.running) it.copy(running = false) else it }
                 idleJob?.cancel()
                 idleJob = scope.launch { host.releaseWhenIdle() }
             }
@@ -152,6 +159,7 @@ class DecisionService(
     private fun installedMb(): Long? = DecisionModels.installed(modelsDir)?.let { it.length() / 1_000_000 }
 
     private companion object {
+        const val TAG = "Decide"
         const val PREFS = "lattice_decide"
         const val KEY_DRAFT = "draft"
 
