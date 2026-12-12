@@ -1,0 +1,651 @@
+{
+  "schema": "lattice-edge/project-board@1",
+  "title": "Lattice Edge board",
+  "source": "origin/main @ 409d21e",
+  "columns": [
+    {
+      "id": "backlog",
+      "name": "Backlog",
+      "order": 0,
+      "meaning": "Triaged and real, not started."
+    },
+    {
+      "id": "ready",
+      "name": "Ready",
+      "order": 1,
+      "meaning": "Scoped, with its acceptance written, and ready to pick up."
+    },
+    {
+      "id": "building",
+      "name": "Building",
+      "order": 2,
+      "meaning": "In progress."
+    },
+    {
+      "id": "review",
+      "name": "In review",
+      "order": 3,
+      "meaning": "Built, waiting on an independent auditor."
+    },
+    {
+      "id": "device",
+      "name": "Device verify",
+      "order": 4,
+      "meaning": "Audited, waiting on a Pixel 10 run."
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "order": 5,
+      "meaning": "Landed and closed."
+    }
+  ],
+  "rules": [
+    "One card, one builder, one independent auditor. The auditor is not the builder.",
+    "No card lands without the invariants in docs/IMPLEMENTATION_PLAN.md holding.",
+    "A card that needs the phone waits in Device verify, never in Done."
+  ],
+  "cards": [
+    {
+      "id": "K1",
+      "title": "The per-app cloud switch shows the real permission",
+      "column": "ready",
+      "workstream": "W1",
+      "issues": [],
+      "size": "M",
+      "area": "core",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:core:ime",
+        "pkg:app:ime.views",
+        "gate:cloud_default_deny"
+      ],
+      "acceptance": "An explicit rule for this package and action decides on its own. On opens the cloud; off shuts it against the allow-everywhere flag and against a wildcard rule. The switch reads the same function the policy uses, so the display and the behaviour cannot drift.",
+      "touches": "core/.../ime/ImeRouterPolicy.kt, app/.../ime/views/Drawer.kt"
+    },
+    {
+      "id": "K2",
+      "title": "Open WebUI with no model refuses instead of answering from the phone",
+      "column": "ready",
+      "workstream": "W1",
+      "issues": [],
+      "size": "M",
+      "area": "core",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:core:ime",
+        "pkg:app:ime",
+        "gate:cloud_default_deny"
+      ],
+      "acceptance": "The refine session refuses with a message that names the cause and points at the model picker. No run reaches the router as a silent on-device turn.",
+      "touches": "core/.../ime/RefineSession.kt, core/.../ime/ImeRouterPolicy.kt, app/.../ime/ImeController.kt"
+    },
+    {
+      "id": "K3",
+      "title": "Test the keyboard cloud path",
+      "column": "ready",
+      "workstream": "W1",
+      "issues": [],
+      "size": "M",
+      "area": "core",
+      "depends_on": [
+        "K1",
+        "K2"
+      ],
+      "ontology_nodes": [
+        "pkg:core:ime",
+        "pkg:app:ime"
+      ],
+      "acceptance": "A JVM test covers the policy for both fixes and a Robolectric test covers the switch state. No app test touches the keyboard cloud preferences today.",
+      "touches": "core/src/test, app/src/test"
+    },
+    {
+      "id": "K4",
+      "title": "Apply works right after the keyboard opens",
+      "column": "backlog",
+      "workstream": "W2",
+      "issues": [
+        262
+      ],
+      "size": "M",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:ime",
+        "gate:apply_guard"
+      ],
+      "acceptance": "Apply works on a fresh show when the app's reported start selection can be confirmed, and still refuses when it cannot.",
+      "touches": "app/.../ime/ImeController.kt"
+    },
+    {
+      "id": "K5",
+      "title": "A test that fails if the reported-selection gate is undone",
+      "column": "backlog",
+      "workstream": "W2",
+      "issues": [
+        262
+      ],
+      "size": "S",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:ime",
+        "gate:apply_guard"
+      ],
+      "acceptance": "A JVM test fails if the keyboard ever reports a selection that the app never reported. The rule lives in the app module, so CI is the only guard.",
+      "touches": "app/src/test/.../ime"
+    },
+    {
+      "id": "K6",
+      "title": "A voice or decision bundle can never become the chat model",
+      "column": "backlog",
+      "workstream": "W3",
+      "issues": [
+        263
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:engine",
+        "pkg:app:download"
+      ],
+      "acceptance": "The chat model list leaves out the known bundles, a saved path pointing at one is refused, and the new file loads before the old one is released.",
+      "touches": "app/.../engine/EngineCoordinator.kt"
+    },
+    {
+      "id": "K7",
+      "title": "The decision bundle check gets a real signature",
+      "column": "backlog",
+      "workstream": "W3",
+      "issues": [
+        266
+      ],
+      "size": "M",
+      "area": "core",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:core:download",
+        "pkg:core:decision"
+      ],
+      "acceptance": "The check reads the LiteRT-LM magic and the pinned size, and the import renames the new file before the working model is deleted.",
+      "touches": "core/.../decision/DecisionModels.kt, app/.../download/ModelImporter.kt"
+    },
+    {
+      "id": "K8",
+      "title": "Debug-only adb import",
+      "column": "backlog",
+      "workstream": "W3",
+      "issues": [
+        267
+      ],
+      "size": "S",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:download"
+      ],
+      "acceptance": "A debug build imports a named file from the Download folder through the same code path as the picker, so a phone run needs no taps.",
+      "touches": "app/src/debug, app/.../download/ModelImporter.kt"
+    },
+    {
+      "id": "K9",
+      "title": "R8, ProGuard rules and a signed release smoke test",
+      "column": "backlog",
+      "workstream": "W4",
+      "issues": [
+        136
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:root"
+      ],
+      "acceptance": "The release build is minified, the rules keep the Room entities, the serializers, the native engine and the service components, and a signed release APK is installed and smoke-tested.",
+      "touches": "app/build.gradle.kts"
+    },
+    {
+      "id": "K10",
+      "title": "Encrypt the chat database at rest",
+      "column": "backlog",
+      "workstream": "W5",
+      "issues": [
+        150
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:data",
+        "gate:secret_store"
+      ],
+      "acceptance": "The database is SQLCipher-encrypted with the key in the Android Keystore, the migration exports, verifies the row count and swaps atomically, and the file header is unreadable without the key.",
+      "touches": "app/.../data/AppDatabase.kt"
+    },
+    {
+      "id": "K11",
+      "title": "A faster GGUF on CPU",
+      "column": "backlog",
+      "workstream": "W6",
+      "issues": [
+        147
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:engine"
+      ],
+      "acceptance": "An i8mm build variant is picked at runtime, the thread count follows the big cores, and a follow-up turn reuses the prompt prefix.",
+      "touches": "app/src/main/cpp, app/.../engine/GgufEngine.kt"
+    },
+    {
+      "id": "K12",
+      "title": "Fallback waits from measured first-token times",
+      "column": "backlog",
+      "workstream": "W6",
+      "issues": [
+        274
+      ],
+      "size": "M",
+      "area": "core",
+      "depends_on": [
+        "K14"
+      ],
+      "ontology_nodes": [
+        "pkg:core:router"
+      ],
+      "acceptance": "Medians of first-token time and load time are stored per engine and backend, the waits are derived from them, and a cold load is not counted against a warm engine.",
+      "touches": "core/.../router/FallbackWaits.kt"
+    },
+    {
+      "id": "K13",
+      "title": "Release on memory pressure and unload when idle",
+      "column": "backlog",
+      "workstream": "W6",
+      "issues": [
+        145
+      ],
+      "size": "M",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:engine"
+      ],
+      "acceptance": "A model is released when the phone runs low on memory while it is idle, and a model that is not needed stays out of memory.",
+      "touches": "app/.../engine/EngineCoordinator.kt"
+    },
+    {
+      "id": "K14",
+      "title": "Diagnose the Gemma language drift",
+      "column": "backlog",
+      "workstream": "W6",
+      "issues": [
+        71
+      ],
+      "size": "M",
+      "area": "core",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:engine"
+      ],
+      "acceptance": "The cause of English prompts answering in Portuguese or Spanish is found and fixed, or the model is marked unusable for English.",
+      "touches": "app/.../engine/GemmaEngine.kt"
+    },
+    {
+      "id": "K15",
+      "title": "Wire the MCP portal client",
+      "column": "backlog",
+      "workstream": "W7",
+      "issues": [
+        123
+      ],
+      "size": "L",
+      "area": "core",
+      "depends_on": [
+        "K16"
+      ],
+      "ontology_nodes": [
+        "pkg:core:net",
+        "ext:mcp_portal"
+      ],
+      "acceptance": "The end-to-end path exists with size caps, backpressure and a fail-closed fallback, and the same Cloudflare Access treatment as Open WebUI.",
+      "touches": "core/.../net/McpPortalClient.kt"
+    },
+    {
+      "id": "K16",
+      "title": "Bounded UI interaction with audit receipts",
+      "column": "backlog",
+      "workstream": "W7",
+      "issues": [
+        123
+      ],
+      "size": "M",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "gate:tool_confirmation",
+        "gate:screen_cloud_rule"
+      ],
+      "acceptance": "Every side-effecting UI action waits for the user, carries a receipt, and is refused by default when no screen is visible.",
+      "touches": "app/.../tools/ConfirmationBroker.kt"
+    },
+    {
+      "id": "K17",
+      "title": "A device self-check in Settings",
+      "column": "backlog",
+      "workstream": "W8",
+      "issues": [
+        153
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:ui"
+      ],
+      "acceptance": "One copyable report covers the engines, the NPU and the GPU, the voice, the overlay, the battery and the memory, with pass, warn and fail rows.",
+      "touches": "app/.../ui/SettingsScreen.kt"
+    },
+    {
+      "id": "K18",
+      "title": "The Hub kit screen respects the system bars",
+      "column": "backlog",
+      "workstream": "W8",
+      "issues": [
+        242
+      ],
+      "size": "S",
+      "area": "design",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:ui"
+      ],
+      "acceptance": "The title and the Close button sit below the status bar and clear of the cutout, in portrait and in landscape, and Back closes the screen.",
+      "touches": "app/.../ui/HubShowcaseScreen.kt"
+    },
+    {
+      "id": "K19",
+      "title": "The Hub kit screen shows what it demonstrates",
+      "column": "backlog",
+      "workstream": "W8",
+      "issues": [
+        243
+      ],
+      "size": "S",
+      "area": "design",
+      "depends_on": [
+        "K18"
+      ],
+      "ontology_nodes": [
+        "pkg:app:ui"
+      ],
+      "acceptance": "The accordion and the expandable open on first view, the badge reads as a count, and the copy is real.",
+      "touches": "app/.../ui/components/HubUiState.kt"
+    },
+    {
+      "id": "K20",
+      "title": "A landscape keyboard that fits",
+      "column": "backlog",
+      "workstream": "W8",
+      "issues": [
+        96
+      ],
+      "size": "M",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:ime.views"
+      ],
+      "acceptance": "In landscape the keyboard fits the screen and the drawer handle is always reachable.",
+      "touches": "app/.../ime/views/KeyboardRoot.kt"
+    },
+    {
+      "id": "K21",
+      "title": "Nano: unsupported, or the check failed",
+      "column": "backlog",
+      "workstream": "W8",
+      "issues": [
+        265
+      ],
+      "size": "S",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:engine"
+      ],
+      "acceptance": "Not supported on this phone appears only when the feature itself is unavailable. A failed check shows its reason, is marked as possibly temporary, and can be retried.",
+      "touches": "app/.../engine/NanoEngine.kt"
+    },
+    {
+      "id": "K22",
+      "title": "Close the Pixel E2E checklist",
+      "column": "backlog",
+      "workstream": "W8",
+      "issues": [
+        162
+      ],
+      "size": "M",
+      "area": "device",
+      "depends_on": [
+        "K8"
+      ],
+      "ontology_nodes": [],
+      "acceptance": "The twenty unrun manual cases are run, the password and privacy cases first, and the results are in the issue.",
+      "touches": "docs/E2E_PIXEL.md"
+    },
+    {
+      "id": "K23",
+      "title": "Image input for on-device Gemma in Chat",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        149
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:core:vision",
+        "gate:image_gate"
+      ],
+      "acceptance": "An image can be attached in Chat and goes to the local model when the file supports vision, with a clear note when it does not.",
+      "touches": "app/.../ui/ChatScreen.kt"
+    },
+    {
+      "id": "K24",
+      "title": "An Open WebUI fallback URL",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        156
+      ],
+      "size": "M",
+      "area": "core",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:core:engine",
+        "ext:owui"
+      ],
+      "acceptance": "A connection failure retries once on a LAN or Tailscale address. A 401, a 403, an Access rejection and any 4xx never retry, and the Access token is not sent to the fallback host unless the user asks.",
+      "touches": "core/.../engine/OwuiEngine.kt, app/.../data/SettingsRepository.kt"
+    },
+    {
+      "id": "K25",
+      "title": "An inline // instruction trigger",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        154
+      ],
+      "size": "M",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:ime"
+      ],
+      "acceptance": "Text followed by // and an instruction runs the instruction on the text before the //, and the instruction itself never reaches the target app.",
+      "touches": "app/.../ime/ImeController.kt"
+    },
+    {
+      "id": "K26",
+      "title": "A clipboard AI chip",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        155
+      ],
+      "size": "M",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:ime"
+      ],
+      "acceptance": "A chip runs any refine action on the clipboard text, the clipboard is read only on a tap, and the result offers Insert and Copy.",
+      "touches": "app/.../ime/ImeController.kt"
+    },
+    {
+      "id": "K27",
+      "title": "Spoken-reply captions",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        158
+      ],
+      "size": "M",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:tts"
+      ],
+      "acceptance": "A caption shows the sentence being spoken next to the bubble and disappears when the speech ends.",
+      "touches": "app/.../tts/SpeechController.kt"
+    },
+    {
+      "id": "K28",
+      "title": "Neural voices as a system TTS engine",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        159
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:tts"
+      ],
+      "acceptance": "Lattice Edge can register as a text-to-speech engine, off by default, and other apps can use the downloaded voices.",
+      "touches": "app/.../tts"
+    },
+    {
+      "id": "K29",
+      "title": "Val as the default digital assistant",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        152
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [
+        "K15"
+      ],
+      "ontology_nodes": [
+        "pkg:app:overlay",
+        "ext:accessibility"
+      ],
+      "acceptance": "The user can pick Lattice Edge as the digital assistant, and a long press of the power opens a compact Val panel over the current screen.",
+      "touches": "app/src/main/AndroidManifest.xml"
+    },
+    {
+      "id": "K30",
+      "title": "A LAN server for the on-device model",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        160
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:engine",
+        "gate:secret_store"
+      ],
+      "acceptance": "The server is off by default, bound to the LAN only, guarded by a bearer token from the secret store, serialized through the coordinator, and never forwards to the cloud.",
+      "touches": "app/.../engine/EngineCoordinator.kt"
+    },
+    {
+      "id": "K31",
+      "title": "Quick-reply chips in keyboard chat",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        269
+      ],
+      "size": "S",
+      "area": "app",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:app:ime.views"
+      ],
+      "acceptance": "Up to three reply chips appear above the input, a tap inserts without sending, and nothing appears when there is no suggestion.",
+      "touches": "app/.../ime/views/KeyboardRoot.kt"
+    },
+    {
+      "id": "K33",
+      "title": "Sweep the issue lifecycle labels",
+      "column": "backlog",
+      "workstream": "W10",
+      "issues": [
+        135
+      ],
+      "size": "S",
+      "area": "docs",
+      "depends_on": [],
+      "ontology_nodes": [],
+      "acceptance": "Every open issue carries a lifecycle label and a priority, so priority can be read off the list.",
+      "touches": "the issue list"
+    },
+    {
+      "id": "K34",
+      "title": "Reconcile the documentation",
+      "column": "backlog",
+      "workstream": "W10",
+      "issues": [
+        135
+      ],
+      "size": "M",
+      "area": "docs",
+      "depends_on": [],
+      "ontology_nodes": [],
+      "acceptance": "The handover names the current head, and the drafted view spec says whether it is built or dropped.",
+      "touches": "docs/HANDOVER.md, docs/C03RC_ENG_SPEC.md"
+    },
+    {
+      "id": "K32",
+      "title": "Close the shipped issues with their evidence",
+      "column": "done",
+      "workstream": "W10",
+      "issues": [
+        72,
+        73,
+        86,
+        124,
+        128,
+        130,
+        144,
+        146,
+        157
+      ],
+      "size": "S",
+      "area": "docs",
+      "depends_on": [],
+      "ontology_nodes": [],
+      "acceptance": "Nine issues closed with a file:line comment each.",
+      "touches": "the issue list"
+    }
+  ]
+}
