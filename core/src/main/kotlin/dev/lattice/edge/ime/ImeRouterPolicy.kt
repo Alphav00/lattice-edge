@@ -98,7 +98,7 @@ object ImeRouterPolicy {
      * When several keys are asked at once, the first key that has a rule of its own decides.
      *
      * Screen text is the exception: only a rule for this very app opens it, never the flag and
-     * never a `*` rule (spec 4.3).
+     * never a `*` rule (VAL_OVERLAY.md, Screen context).
      *
      * The switch in the keyboard drawer reads this same function, so the display and the policy
      * cannot drift apart.

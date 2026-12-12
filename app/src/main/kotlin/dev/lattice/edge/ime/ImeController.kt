@@ -309,7 +309,7 @@ class ImeController(
 
     /**
      * When Open WebUI was chosen but the answer comes from the phone, the header says so (spec 4.3).
-     * The router's own reason is the truth: it knows the server was offline or its health check failed.
+     * The router's own reason is the truth: it knows the phone was offline or Open WebUI could not be reached.
      */
     private fun owuiNote(prepared: RouteRequest, ev: RouterEvent.Started): String {
         if (prepared.private || prepared.mode != RouteMode.REMOTE) return ""
@@ -364,7 +364,11 @@ class ImeController(
     }
 
     fun undo() {
-        when (val r = writer.undo(state.undo)) { is WriteResult.Refused -> state.message = r.reason; else -> Unit }
+        when (val r = writer.undo(state.undo)) {
+            // Every refusal is logged, as a word and never as text.
+            is WriteResult.Refused -> { state.message = r.reason; graph.debugLog.add("ime_apply", detail = "undo refused: " + r.reason) }
+            else -> Unit
+        }
         state.undo = null
     }
 
