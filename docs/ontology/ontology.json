@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 113,
-      "lines": 29101
+      "lines": 29105
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 16,
       "files": 53,
-      "lines": 10150
+      "lines": 10154
     },
     "engine": {
       "subsystems": 3,
@@ -283,7 +283,8 @@
       "summary": "Once a day the worker takes the dream lease, picks an engine, runs the dream prompt and stores the proposals it made. A chat started meanwhile preempts the dream.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/dream/DreamWorker.kt",
-        "line": 51
+        "line": 51,
+        "symbol": "override suspend fun doWork("
       },
       "steps": [
         "sym:app:dream:DreamWorker",
@@ -299,7 +300,8 @@
       "summary": "A model is fetched over HTTPS, hashed as it streams, verified against the allowlist and validated before it replaces the active file.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelDownloadWorker.kt",
-        "line": 49
+        "line": 47,
+        "symbol": "override suspend fun doWork("
       },
       "steps": [
         "sym:app:download:ModelDownloadWorker",
@@ -315,7 +317,8 @@
       "summary": "A model file the user picked is copied while it is hashed, checked against the pinned allowlist, and only then replaces the active model.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt",
-        "line": 45
+        "line": 45,
+        "symbol": "fun import("
       },
       "steps": [
         "sym:app:download:ModelImporter",
@@ -331,7 +334,8 @@
       "summary": "A finished turn is spoken. The provider is chosen by the settings, a call in progress stops the speech, and Chatterbox is refused while private mode is on.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt",
-        "line": 47
+        "line": 47,
+        "symbol": "class SpeechController("
       },
       "steps": [
         "sym:app:tts:SpeechController",
@@ -712,7 +716,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt"
       ],
       "file_count": 6,
-      "line_count": 973
+      "line_count": 977
     },
     {
       "id": "pkg:app:ime.ai",
@@ -7137,7 +7141,8 @@
       "summary": "The user answers Val from the notification. The reply is spoken and sent to the chat, which keeps the same routing and privacy rules as any other turn.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/service/AssistantService.kt",
-        "line": 139
+        "line": 139,
+        "symbol": "override fun onStartCommand("
       },
       "steps": [
         "sym:app:service:AssistantService",
@@ -7153,7 +7158,8 @@
       "summary": "After a reboot or an app update the receiver starts the assistant service when the setting says so, and falls back to a notification when the start fails.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/service/BootReceiver.kt",
-        "line": 13
+        "line": 13,
+        "symbol": "override fun onReceive("
       },
       "steps": [
         "sym:app:service:BootReceiver",
@@ -7169,7 +7175,8 @@
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-        "line": 179
+        "line": 179,
+        "symbol": "suspend fun send("
       },
       "steps": [
         "sym:app:ui:ChatScreen",
@@ -7186,7 +7193,8 @@
       "summary": "A photo is analysed by the on-device MediaPipe decision model. The questions, the schema and the draft live in core; the model runs in the app process.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
-        "line": 53
+        "line": 53,
+        "symbol": "class DecisionService("
       },
       "steps": [
         "sym:app:decision:DecisionService",
@@ -7202,7 +7210,8 @@
       "summary": "A signed skill bundle is fetched from the beacon, checked against the pinned Horus keys and only then written into the installed skills file.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/horus/SkillStore.kt",
-        "line": 34
+        "line": 32,
+        "symbol": "fun apply(entry: SkillEntry"
       },
       "steps": [
         "sym:app:horus:SkillStore",
@@ -7218,7 +7227,8 @@
       "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
-        "line": 325
+        "line": 329,
+        "symbol": "fun apply("
       },
       "steps": [
         "sym:app:ime:ImeController",
@@ -7234,7 +7244,8 @@
       "summary": "The user taps a macro or a refinement in the keyboard. Gate 0 runs, the scope is read, the prompt is built, the router picks an engine and the answer streams back as a candidate. Nothing is written to the field until the user applies the diff.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt",
-        "line": 269
+        "line": 269,
+        "symbol": "override fun onRefine("
       },
       "steps": [
         "sym:app:ime:LatticeImeService",
@@ -7253,7 +7264,8 @@
       "summary": "A memory record is staged, validated against the record gate, checked for placeholders, read back for a receipt and only then activated.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/data/memory/MemoryStoreRepository.kt",
-        "line": 60
+        "line": 60,
+        "symbol": "class MemoryStoreRepository("
       },
       "steps": [
         "sym:app:data.memory:MemoryStoreRepository",
@@ -7269,7 +7281,8 @@
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 487
+        "line": 487,
+        "symbol": "private fun ask("
       },
       "steps": [
         "sym:app:overlay:AvatarOverlay",
@@ -7286,7 +7299,8 @@
       "summary": "The Glance widget reads the session and theme settings and renders the current state on the home screen.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/widget/LatticeWidget.kt",
-        "line": 27
+        "line": 27,
+        "symbol": "class LatticeWidget"
       },
       "steps": [
         "sym:app:widget:LatticeWidget",

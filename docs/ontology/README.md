@@ -6,7 +6,7 @@ A whole-system map of Lattice Edge: what the parts are, what they depend on, whe
 - **Diagram:** `docs/ontology/ontology.mmd` (generated)
 - **Generator:** `scripts/build_ontology.py`
 - **Curated overlay:** `docs/ontology/curated.json`
-- **Scope:** `origin/main` at `409d21e` plus the keyboard cloud fix, both Gradle modules, production sources only
+- **Scope:** `origin/main` at `409d21e` plus the keyboard cloud fix at `64115db`, both Gradle modules, production sources only
 
 ## What "holographic" means here
 
@@ -42,7 +42,7 @@ python scripts/build_ontology.py --check    # verify only, write nothing
 python scripts/build_ontology.py --print    # also print a summary
 ```
 
-The generator exits non-zero when a check fails, so it is usable as a CI gate. The `Ontology` workflow runs it on every pull request that touches the sources or this folder, so the artifact cannot go stale behind a merge.
+The generator exits non-zero when a check fails, so it is usable as a CI gate. The `Ontology` workflow runs it on every pull request that touches the sources or this folder, and on every push to `main`, so the artifact cannot go stale behind a merge.
 
 ## Reading the graph
 
@@ -76,7 +76,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
 | 0 | Surface | 9 | 60 | 18951 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 16 | 53 | 10150 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 1 | App orchestration | 16 | 53 | 10154 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 31 | 3287 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 3 | 17 | 3081 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
 | 4 | Domain | 8 | 64 | 8021 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
@@ -113,16 +113,16 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Flow | Entry point | Path |
 | :--- | :--- | :--- |
 | Keyboard refine run | `app/.../ime/LatticeImeService.kt:269` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
-| Keyboard apply write | `app/.../ime/ImeController.kt:325` | Diff against the range that was read, single-use approval, write |
+| Keyboard apply write | `app/.../ime/ImeController.kt:329` | Diff against the range that was read, single-use approval, write |
 | Chat turn | `app/.../chat/ChatRepository.kt:179` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
 | Val overlay ask | `app/.../overlay/AvatarOverlay.kt:487` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
 | Nightly dream | `app/.../dream/DreamWorker.kt:51` | Take the lease, pick an engine, run the dream, store the proposals |
 | Model import | `app/.../download/ModelImporter.kt:45` | Copy while hashing, verify against the allowlist, replace the active model |
-| Model download | `app/.../download/ModelDownloadWorker.kt:49` | Fetch over HTTPS, hash as it streams, verify, replace the active model |
+| Model download | `app/.../download/ModelDownloadWorker.kt:47` | Fetch over HTTPS, hash as it streams, verify, replace the active model |
 | Memory Store edit | `app/.../data/memory/MemoryStoreRepository.kt:60` | Stage, validate, check for placeholders, read back for a receipt, activate |
 | Spoken reply | `app/.../tts/SpeechController.kt:47` | Choose the provider, speak, stop on a call, refuse Chatterbox in private mode |
-| Horus skill update | `app/.../horus/SkillStore.kt:34` | Fetch the signed bundle, check it against the pinned keys, write it |
+| Horus skill update | `app/.../horus/SkillStore.kt:32` | Fetch the signed bundle, check it against the pinned keys, write it |
 | Decide from a photo | `app/.../decision/DecisionService.kt:53` | The on-device decision model answers a schema-checked question set |
 | Start on boot | `app/.../service/BootReceiver.kt:13` | Start the assistant service, or fall back to a notification |
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:27` | Read the session and theme, render the state |

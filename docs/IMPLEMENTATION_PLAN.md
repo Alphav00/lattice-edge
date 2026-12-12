@@ -1,6 +1,6 @@
 # Lattice Edge implementation plan
 
-Scope: `Alphav00/lattice-edge` at `origin/main` = `409d21e`, plus the keyboard cloud fix. Both Gradle modules, production sources, plus the open GitHub backlog.
+Scope: `Alphav00/lattice-edge` at `origin/main` = `409d21e`, plus the keyboard cloud fix at `64115db`. Both Gradle modules, production sources, plus the open GitHub backlog.
 
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
@@ -30,7 +30,7 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 
 | Issue | Verdict | Evidence |
 | --- | :--- | :--- |
-| #16 Prompt Library CRUD and pinning | `PARTIAL` | DAO CRUD, pinning and slot routing exist at `ime/data/ImeDatabase.kt:63-122`; the drawer controls the issue asks for are not all there |
+| #16 Prompt Library CRUD and pinning | `PARTIAL` | DAO CRUD, pinning and slot routing exist in `ime/data/ImeDatabase.kt` (`ImeDao`); the drawer controls the issue asks for are not all there |
 | #71 Gemma drifts into Portuguese or Spanish | `OPEN` | No language handling in `engine/GemmaEngine.kt` |
 | #72 Apply fails when extracted text is null (P0) | `SHIPPED` | `ime/FieldPortImpl.kt:22` falls back to surrounding text; `:36-43` is the fallback |
 | #73 Interactive macro button components | `SHIPPED` | `ime/views/MacroButton.kt:63` press state, `:87-90` semantics, `:121-137` composition badge |

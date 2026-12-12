@@ -672,6 +672,11 @@ def check(graph: dict, curated: dict) -> list[str]:
                 number = int(entry["line"])
                 if number > len(lines) or not lines[number - 1].strip():
                     problems.append(f"flow {flow['id']} entry point moved: {entry['file']}:{number}")
+                else:
+                    # The entry must still hold the symbol it names, so a moved function is caught.
+                    symbol = entry.get("symbol")
+                    if symbol and symbol not in lines[number - 1]:
+                        problems.append(f"flow {flow['id']} entry point moved: {entry['file']}:{number} does not hold {symbol}")
 
     for node in graph["nodes"]:
         if node["kind"] == "subsystem" and node["layer"] == "unassigned":
@@ -714,26 +719,75 @@ def readme_problems(graph: dict) -> list[str]:
         if surface in surfaces and surfaces[surface] != count:
             problems.append(f"the README says {surface} holds {count} keys, the artifact has {surfaces[surface]}")
 
-    # The flow and gate tables quote a file and a line; both must match the artifact.
+    # The gate and flow tables quote a file and a line; both must match the artifact. A row
+    # that names something the artifact does not have, or that does not say where it is, is a
+    # hole in the doc, so those are reported too.
     by_label = {node["label"]: node for node in graph["nodes"]}
-    for row in re.finditer(r"^\|\s*([^|]+?)\s*\|\s*`([^`]*?):(\d+)`\s*\|", text, re.M):
-        label, where, number = row.group(1).strip(), row.group(2), int(row.group(3))
-        node = by_label.get(label)
-        if node is None:
+    by_name: dict[str, dict] = {}
+    for node in graph["nodes"]:
+        for key in ("gate_name", "name"):
+            value = node.get(key)
+            if value and value not in by_name:
+                by_name[value] = node
+
+    def section_rows(heading: str) -> list[list[str]]:
+        """The rows of the table under one heading, as lists of cells."""
+        start = text.find(heading)
+        if start < 0:
+            return []
+        rest = text[start + len(heading):]
+        end = rest.find("\n## ")
+        body = rest if end < 0 else rest[:end]
+        rows: list[list[str]] = []
+        for line in body.splitlines():
+            line = line.strip()
+            if not line.startswith("|"):
+                continue
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            if not cells or cells[0].startswith(":") or cells[0] in ("Gate", "Flow"):
+                continue
+            rows.append(cells)
+        return rows
+
+    for heading, kind in (("## The gates", "gate"), ("## The runtime flows", "flow")):
+        rows = section_rows(heading)
+        if not rows:
+            problems.append(f"the README has no table under {heading}")
             continue
-        if node["kind"] == "gate":
-            expected_file, expected_line = node.get("file"), node.get("line")
-        elif node["kind"] == "flow":
-            entry = node.get("entry") or {}
-            expected_file, expected_line = entry.get("file"), entry.get("line")
-        else:
-            continue
-        if expected_line is None:
-            continue
-        if number != expected_line:
-            problems.append(f"the README puts {label} at line {number}, the artifact has {expected_line}")
-        if expected_file and not where.endswith(expected_file.split("/")[-1]):
-            problems.append(f"the README puts {label} in {where}, the artifact has {expected_file}")
+        listed: set[str] = set()
+        for cells in rows:
+            label = cells[0].strip("`").strip()
+            node = by_label.get(label) or by_name.get(label)
+            if node is None:
+                problems.append(f"the README names {label}, which the artifact does not have")
+                continue
+            if node["kind"] != kind:
+                problems.append(f"the README puts {label} in the {kind} table, but it is a {node['kind']}")
+                continue
+            listed.add(label)
+            where = cells[1].strip("`").strip() if len(cells) > 1 else ""
+            match = re.match(r"^(.*):(\d+)$", where)
+            if not match:
+                problems.append(f"the README does not say where {label} is")
+                continue
+            file_name, number = match.group(1), int(match.group(2))
+            if kind == "gate":
+                expected_file, expected_line = node.get("file"), node.get("line")
+            else:
+                entry = node.get("entry") or {}
+                expected_file, expected_line = entry.get("file"), entry.get("line")
+            if expected_line is None:
+                continue
+            if number != expected_line:
+                problems.append(f"the README puts {label} at line {number}, the artifact has {expected_line}")
+            if expected_file and not file_name.endswith(expected_file.split("/")[-1]):
+                problems.append(f"the README puts {label} in {file_name}, the artifact has {expected_file}")
+        for node in graph["nodes"]:
+            if node["kind"] != kind:
+                continue
+            names = {node["label"], node.get("gate_name"), node.get("name")}
+            if not (names & listed):
+                problems.append(f"the README does not list the {kind} {node['label']}")
 
     match = re.search(r"\*\*(\d+) edges that close a cycle\*\*", text)
     if match:
