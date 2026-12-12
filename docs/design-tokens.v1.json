@@ -1,0 +1,2195 @@
+{
+  "$schema": "https://design-system.local/schemas/design-tokens.v1.schema.json",
+  "$metadata": {
+    "name": "Lattice Edge Dark Aero Design System",
+    "version": "1.0.0",
+    "dtcgVersion": "2025.10",
+    "figmaCollectionOrder": [
+      "primitives",
+      "semantic",
+      "components"
+    ]
+  },
+  "primitives": {
+    "color": {
+      "navy-950": {
+        "$type": "color",
+        "$value": "#0B111A",
+        "$description": "Dark Aero 2000 deep navy base canvas surface.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 5395 C",
+            "uncoated": "PMS 5395 U",
+            "oklch": "oklch(17.62% 0.0210 258.31)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-navy-950)",
+              "ANDROID": "LatticePrimitives.Color.Navy950"
+            }
+          }
+        }
+      },
+      "slate-950": {
+        "$type": "color",
+        "$value": "#0F172A",
+        "$description": "Dark Academic primary surface and Light primary text ink.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 2767 C",
+            "uncoated": "PMS 2767 U",
+            "oklch": "oklch(20.77% 0.0398 265.75)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-slate-950)",
+              "ANDROID": "LatticePrimitives.Color.Slate950"
+            }
+          }
+        }
+      },
+      "slate-800": {
+        "$type": "color",
+        "$value": "#1E293B",
+        "$description": "Dark elevated panel and translucent glassmorphic card fill.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 432 C",
+            "uncoated": "PMS 432 U",
+            "oklch": "oklch(27.95% 0.0368 260.03)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-slate-800)",
+              "ANDROID": "LatticePrimitives.Color.Slate800"
+            }
+          }
+        }
+      },
+      "slate-600": {
+        "$type": "color",
+        "$value": "#475569",
+        "$description": "Light Academic secondary and muted metadata ink.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 431 C",
+            "uncoated": "PMS 431 U",
+            "oklch": "oklch(44.55% 0.0374 257.28)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-slate-600)",
+              "ANDROID": "LatticePrimitives.Color.Slate600"
+            }
+          }
+        }
+      },
+      "slate-500": {
+        "$type": "color",
+        "$value": "#64748B",
+        "$description": "Light Academic normal edge and hairline border stroke.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS Cool Gray 9 C",
+            "uncoated": "PMS Cool Gray 9 U",
+            "oklch": "oklch(55.44% 0.0407 257.42)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-slate-500)",
+              "ANDROID": "LatticePrimitives.Color.Slate500"
+            }
+          }
+        }
+      },
+      "slate-400": {
+        "$type": "color",
+        "$value": "#94A3B8",
+        "$description": "Dark Academic normal edge and subtle structural stroke.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS Cool Gray 6 C",
+            "uncoated": "PMS Cool Gray 6 U",
+            "oklch": "oklch(71.07% 0.0351 256.79)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-slate-400)",
+              "ANDROID": "LatticePrimitives.Color.Slate400"
+            }
+          }
+        }
+      },
+      "slate-300": {
+        "$type": "color",
+        "$value": "#CBD5E1",
+        "$description": "Dark Academic secondary text and muted readout ink.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS Cool Gray 3 C",
+            "uncoated": "PMS Cool Gray 3 U",
+            "oklch": "oklch(86.90% 0.0198 252.89)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-slate-300)",
+              "ANDROID": "LatticePrimitives.Color.Slate300"
+            }
+          }
+        }
+      },
+      "slate-50": {
+        "$type": "color",
+        "$value": "#F8FAFC",
+        "$description": "Light elevated panel fill and Dark Academic primary text.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS Cool Gray 1 C",
+            "uncoated": "PMS Cool Gray 1 U",
+            "oklch": "oklch(98.42% 0.0034 247.86)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-slate-50)",
+              "ANDROID": "LatticePrimitives.Color.Slate50"
+            }
+          }
+        }
+      },
+      "white": {
+        "$type": "color",
+        "$value": "#FFFFFF",
+        "$description": "Pure white primary surface for Light Academic mode.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS White C",
+            "uncoated": "PMS White U",
+            "oklch": "oklch(100.00% 0.0000 0.00)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-white)",
+              "ANDROID": "LatticePrimitives.Color.White"
+            }
+          }
+        }
+      },
+      "cyan-400": {
+        "$type": "color",
+        "$value": "#38BDF8",
+        "$description": "Dark Aero HexCore Idle state accent and interactive cyan.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 298 C",
+            "uncoated": "PMS 298 U",
+            "oklch": "oklch(75.35% 0.1390 232.66)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "SHAPE_FILL",
+              "STROKE_COLOR",
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-cyan-400)",
+              "ANDROID": "LatticePrimitives.Color.Cyan400"
+            }
+          }
+        }
+      },
+      "cyan-300": {
+        "$type": "color",
+        "$value": "#00F0FF",
+        "$description": "Dark Aero HexCore high-contrast cyan bloom accent.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 306 C",
+            "uncoated": "PMS 306 U",
+            "oklch": "oklch(87.00% 0.1481 202.88)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "EFFECT_COLOR",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-cyan-300)",
+              "ANDROID": "LatticePrimitives.Color.Cyan300"
+            }
+          }
+        }
+      },
+      "blue-700": {
+        "$type": "color",
+        "$value": "#1D4ED8",
+        "$description": "Light mode accessible keyboard focus ring indicator.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 2728 C",
+            "uncoated": "PMS 2728 U",
+            "oklch": "oklch(48.82% 0.2172 264.38)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "STROKE_COLOR",
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-blue-700)",
+              "ANDROID": "LatticePrimitives.Color.Blue700"
+            }
+          }
+        }
+      },
+      "blue-400": {
+        "$type": "color",
+        "$value": "#60A5FA",
+        "$description": "Dark mode accessible keyboard focus ring indicator.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 279 C",
+            "uncoated": "PMS 279 U",
+            "oklch": "oklch(71.37% 0.1434 254.62)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "STROKE_COLOR",
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-blue-400)",
+              "ANDROID": "LatticePrimitives.Color.Blue400"
+            }
+          }
+        }
+      },
+      "indigo-400": {
+        "$type": "color",
+        "$value": "#818CF8",
+        "$description": "HexCore RemoteActive Open WebUI telemetry accent.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 2715 C",
+            "uncoated": "PMS 2715 U",
+            "oklch": "oklch(68.01% 0.1583 276.93)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "SHAPE_FILL",
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-indigo-400)",
+              "ANDROID": "LatticePrimitives.Color.Indigo400"
+            }
+          }
+        }
+      },
+      "emerald-500": {
+        "$type": "color",
+        "$value": "#10B981",
+        "$description": "HexCore LocalActive on-device inference accent.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 3395 C",
+            "uncoated": "PMS 3395 U",
+            "oklch": "oklch(69.59% 0.1491 162.48)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "SHAPE_FILL",
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-emerald-500)",
+              "ANDROID": "LatticePrimitives.Color.Emerald500"
+            }
+          }
+        }
+      },
+      "green-800": {
+        "$type": "color",
+        "$value": "#166534",
+        "$description": "Light Academic PASS status foreground text and icon.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 349 C",
+            "uncoated": "PMS 349 U",
+            "oklch": "oklch(44.79% 0.1083 151.33)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-green-800)",
+              "ANDROID": "LatticePrimitives.Color.Green800"
+            }
+          }
+        }
+      },
+      "green-100": {
+        "$type": "color",
+        "$value": "#DCFCE7",
+        "$description": "Light Academic PASS status badge container fill.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 7478 C",
+            "uncoated": "PMS 7478 U",
+            "oklch": "oklch(96.24% 0.0434 156.74)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-green-100)",
+              "ANDROID": "LatticePrimitives.Color.Green100"
+            }
+          }
+        }
+      },
+      "green-300": {
+        "$type": "color",
+        "$value": "#86EFAC",
+        "$description": "Dark Academic PASS status foreground text and icon.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 352 C",
+            "uncoated": "PMS 352 U",
+            "oklch": "oklch(87.12% 0.1363 154.45)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-green-300)",
+              "ANDROID": "LatticePrimitives.Color.Green300"
+            }
+          }
+        }
+      },
+      "green-950": {
+        "$type": "color",
+        "$value": "#052E16",
+        "$description": "Dark Academic PASS status badge container fill.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 5535 C",
+            "uncoated": "PMS 5535 U",
+            "oklch": "oklch(26.64% 0.0628 152.93)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-green-950)",
+              "ANDROID": "LatticePrimitives.Color.Green950"
+            }
+          }
+        }
+      },
+      "amber-500": {
+        "$type": "color",
+        "$value": "#F59E0B",
+        "$description": "HexCore ToolRunning autonomous tool execution accent.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 1375 C",
+            "uncoated": "PMS 1375 U",
+            "oklch": "oklch(76.86% 0.1647 70.08)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "SHAPE_FILL",
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-amber-500)",
+              "ANDROID": "LatticePrimitives.Color.Amber500"
+            }
+          }
+        }
+      },
+      "amber-800": {
+        "$type": "color",
+        "$value": "#854D0E",
+        "$description": "Light Academic WARN status foreground text and icon.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 7558 C",
+            "uncoated": "PMS 7558 U",
+            "oklch": "oklch(47.62% 0.1034 61.91)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-amber-800)",
+              "ANDROID": "LatticePrimitives.Color.Amber800"
+            }
+          }
+        }
+      },
+      "yellow-100": {
+        "$type": "color",
+        "$value": "#FEF9C3",
+        "$description": "Light Academic WARN status badge container fill.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 600 C",
+            "uncoated": "PMS 600 U",
+            "oklch": "oklch(97.29% 0.0693 103.19)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-yellow-100)",
+              "ANDROID": "LatticePrimitives.Color.Yellow100"
+            }
+          }
+        }
+      },
+      "yellow-300": {
+        "$type": "color",
+        "$value": "#FDE047",
+        "$description": "Dark Academic WARN status foreground text and icon.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 107 C",
+            "uncoated": "PMS 107 U",
+            "oklch": "oklch(90.52% 0.1657 98.11)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-yellow-300)",
+              "ANDROID": "LatticePrimitives.Color.Yellow300"
+            }
+          }
+        }
+      },
+      "amber-950": {
+        "$type": "color",
+        "$value": "#422006",
+        "$description": "Dark Academic WARN status badge container fill.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 4695 C",
+            "uncoated": "PMS 4695 U",
+            "oklch": "oklch(28.57% 0.0639 53.81)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-amber-950)",
+              "ANDROID": "LatticePrimitives.Color.Amber950"
+            }
+          }
+        }
+      },
+      "rose-500": {
+        "$type": "color",
+        "$value": "#F43F5E",
+        "$description": "HexCore Error state accent and critical failure glow.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 192 C",
+            "uncoated": "PMS 192 U",
+            "oklch": "oklch(64.50% 0.2154 16.44)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "SHAPE_FILL",
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-rose-500)",
+              "ANDROID": "LatticePrimitives.Color.Rose500"
+            }
+          }
+        }
+      },
+      "red-800": {
+        "$type": "color",
+        "$value": "#991B1B",
+        "$description": "Light Academic FAIL and boundary LEAK foreground text.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 1807 C",
+            "uncoated": "PMS 1807 U",
+            "oklch": "oklch(44.37% 0.1613 26.90)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-red-800)",
+              "ANDROID": "LatticePrimitives.Color.Red800"
+            }
+          }
+        }
+      },
+      "red-100": {
+        "$type": "color",
+        "$value": "#FEE2E2",
+        "$description": "Light Academic FAIL and boundary LEAK badge container fill.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 705 C",
+            "uncoated": "PMS 705 U",
+            "oklch": "oklch(93.56% 0.0309 17.72)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-red-100)",
+              "ANDROID": "LatticePrimitives.Color.Red100"
+            }
+          }
+        }
+      },
+      "red-300": {
+        "$type": "color",
+        "$value": "#FCA5A5",
+        "$description": "Dark Academic FAIL and boundary LEAK foreground text.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 177 C",
+            "uncoated": "PMS 177 U",
+            "oklch": "oklch(80.77% 0.1035 19.57)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-red-300)",
+              "ANDROID": "LatticePrimitives.Color.Red300"
+            }
+          }
+        }
+      },
+      "red-950": {
+        "$type": "color",
+        "$value": "#450A0A",
+        "$description": "Dark Academic FAIL and boundary LEAK badge container fill.",
+        "$extensions": {
+          "com.pantone": {
+            "coated": "PMS 490 C",
+            "uncoated": "PMS 490 U",
+            "oklch": "oklch(25.75% 0.0886 26.04)"
+          },
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-color-red-950)",
+              "ANDROID": "LatticePrimitives.Color.Red950"
+            }
+          }
+        }
+      }
+    },
+    "dimension": {
+      "space-1": {
+        "$type": "dimension",
+        "$value": "4px",
+        "$description": "Base micro spacing unit.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "GAP",
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-space-1)",
+              "ANDROID": "LatticePrimitives.Dim.Space1"
+            }
+          }
+        }
+      },
+      "space-2": {
+        "$type": "dimension",
+        "$value": "8px",
+        "$description": "Compact control padding and inner gap.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "GAP",
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-space-2)",
+              "ANDROID": "LatticePrimitives.Dim.Space2"
+            }
+          }
+        }
+      },
+      "space-3": {
+        "$type": "dimension",
+        "$value": "12px",
+        "$description": "Standard card content padding.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "GAP",
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-space-3)",
+              "ANDROID": "LatticePrimitives.Dim.Space3"
+            }
+          }
+        }
+      },
+      "space-4": {
+        "$type": "dimension",
+        "$value": "16px",
+        "$description": "Standard section spacing and pHi orb docked peek width.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "GAP",
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-space-4)",
+              "ANDROID": "LatticePrimitives.Dim.Space4"
+            }
+          }
+        }
+      },
+      "space-6": {
+        "$type": "dimension",
+        "$value": "24px",
+        "$description": "Intra-module sibling DAG spacing.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "GAP",
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-space-6)",
+              "ANDROID": "LatticePrimitives.Dim.Space6"
+            }
+          }
+        }
+      },
+      "space-12": {
+        "$type": "dimension",
+        "$value": "48px",
+        "$description": "Inter-module DAG cluster swimlane spacing.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "GAP",
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-space-12)",
+              "ANDROID": "LatticePrimitives.Dim.Space12"
+            }
+          }
+        }
+      },
+      "radius-sm": {
+        "$type": "dimension",
+        "$value": "8px",
+        "$description": "Compact chip and badge corner radius.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-radius-sm)",
+              "ANDROID": "LatticePrimitives.Dim.RadiusSm"
+            }
+          }
+        }
+      },
+      "radius-md": {
+        "$type": "dimension",
+        "$value": "12px",
+        "$description": "Standard card and modal input radius.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-radius-md)",
+              "ANDROID": "LatticePrimitives.Dim.RadiusMd"
+            }
+          }
+        }
+      },
+      "radius-lg": {
+        "$type": "dimension",
+        "$value": "16px",
+        "$description": "Elevated panel and sheet corner radius.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-radius-lg)",
+              "ANDROID": "LatticePrimitives.Dim.RadiusLg"
+            }
+          }
+        }
+      },
+      "radius-pill": {
+        "$type": "dimension",
+        "$value": "999px",
+        "$description": "Full pill radius for dual-pill telemetry capsules.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-radius-pill)",
+              "ANDROID": "LatticePrimitives.Dim.RadiusPill"
+            }
+          }
+        }
+      },
+      "font-size-h1": {
+        "$type": "dimension",
+        "$value": "22px",
+        "$description": "Page and report heading font size.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_SIZE"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-font-size-h1)",
+              "ANDROID": "LatticePrimitives.Dim.FontSizeH1"
+            }
+          }
+        }
+      },
+      "font-size-h2": {
+        "$type": "dimension",
+        "$value": "16px",
+        "$description": "Section heading font size.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_SIZE"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-font-size-h2)",
+              "ANDROID": "LatticePrimitives.Dim.FontSizeH2"
+            }
+          }
+        }
+      },
+      "font-size-body": {
+        "$type": "dimension",
+        "$value": "13.5px",
+        "$description": "Body and inspection table font size.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_SIZE"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-font-size-body)",
+              "ANDROID": "LatticePrimitives.Dim.FontSizeBody"
+            }
+          }
+        }
+      },
+      "font-size-micro": {
+        "$type": "dimension",
+        "$value": "12px",
+        "$description": "Node label, badge, and micro-metric font size.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_SIZE"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-font-size-micro)",
+              "ANDROID": "LatticePrimitives.Dim.FontSizeMicro"
+            }
+          }
+        }
+      },
+      "stroke-hairline": {
+        "$type": "dimension",
+        "$value": "1px",
+        "$description": "Elevated panel hairline border stroke.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-stroke-hairline)",
+              "ANDROID": "LatticePrimitives.Dim.StrokeHairline"
+            }
+          }
+        }
+      },
+      "stroke-edge": {
+        "$type": "dimension",
+        "$value": "1.5px",
+        "$description": "Standard DAG dependency edge stroke width.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-stroke-edge)",
+              "ANDROID": "LatticePrimitives.Dim.StrokeEdge"
+            }
+          }
+        }
+      },
+      "stroke-focus": {
+        "$type": "dimension",
+        "$value": "2px",
+        "$description": "Accessible focus ring stroke width.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-stroke-focus)",
+              "ANDROID": "LatticePrimitives.Dim.StrokeFocus"
+            }
+          }
+        }
+      },
+      "stroke-leak": {
+        "$type": "dimension",
+        "$value": "2.25px",
+        "$description": "Boundary leak dashed Bezier edge stroke width.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-primitive-dim-stroke-leak)",
+              "ANDROID": "LatticePrimitives.Dim.StrokeLeak"
+            }
+          }
+        }
+      }
+    },
+    "fontFamily": {
+      "sans": {
+        "$type": "fontFamily",
+        "$value": [
+          "Inter",
+          "Archivo",
+          "system-ui",
+          "-apple-system",
+          "Segoe UI",
+          "Roboto",
+          "sans-serif"
+        ],
+        "$description": "Academic UI and heading sans-serif font stack.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_FAMILY"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-font-family-sans)",
+              "ANDROID": "LatticeTypography.FontSans"
+            }
+          }
+        }
+      },
+      "mono": {
+        "$type": "fontFamily",
+        "$value": [
+          "JetBrains Mono",
+          "Red Hat Mono",
+          "ui-monospace",
+          "SFMono-Regular",
+          "Menlo",
+          "monospace"
+        ],
+        "$description": "Monospace tabular-nums font stack for metrics, SHA-256 receipts, and node badges.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_FAMILY"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-font-family-mono)",
+              "ANDROID": "LatticeTypography.FontMono"
+            }
+          }
+        }
+      }
+    },
+    "fontWeight": {
+      "regular": {
+        "$type": "fontWeight",
+        "$value": 400,
+        "$description": "Body and table regular weight.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_WEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-font-weight-regular)",
+              "ANDROID": "FontWeight.Normal"
+            }
+          }
+        }
+      },
+      "medium": {
+        "$type": "fontWeight",
+        "$value": 500,
+        "$description": "Node label, badge, and micro-metric medium weight.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_WEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-font-weight-medium)",
+              "ANDROID": "FontWeight.Medium"
+            }
+          }
+        }
+      },
+      "semibold": {
+        "$type": "fontWeight",
+        "$value": 600,
+        "$description": "Section heading semibold weight.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_WEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-font-weight-semibold)",
+              "ANDROID": "FontWeight.SemiBold"
+            }
+          }
+        }
+      },
+      "bold": {
+        "$type": "fontWeight",
+        "$value": 700,
+        "$description": "Page title and primary KPI emphasis bold weight.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": true,
+            "scopes": [
+              "FONT_WEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-font-weight-bold)",
+              "ANDROID": "FontWeight.Bold"
+            }
+          }
+        }
+      }
+    },
+    "duration": {
+      "instant": {
+        "$type": "duration",
+        "$value": "0ms",
+        "$description": "Zero-latency state toggle without reflow."
+      },
+      "fast": {
+        "$type": "duration",
+        "$value": "120ms",
+        "$description": "Micro-interaction feedback and chip selection."
+      },
+      "normal": {
+        "$type": "duration",
+        "$value": "200ms",
+        "$description": "Standard popover and bottom-sheet transition."
+      },
+      "retract": {
+        "$type": "duration",
+        "$value": "250ms",
+        "$description": "pHi companion orb auto-retraction to 16dp edge peek."
+      },
+      "slow": {
+        "$type": "duration",
+        "$value": "350ms",
+        "$description": "Horizontal slide-over sub-screen transition."
+      }
+    },
+    "cubicBezier": {
+      "standard": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.2,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "$description": "Material 3 standard easing curve."
+      },
+      "spring-snap": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.22,
+          1.0,
+          0.36,
+          1.0
+        ],
+        "$description": "Velocity-damped edge-snapping curve for pHi orb."
+      }
+    }
+  },
+  "semantic": {
+    "light": {
+      "surface-primary": {
+        "$type": "color",
+        "$value": "{primitives.color.white}",
+        "$description": "Primary background surface in Light Academic mode.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-surface-primary)",
+              "ANDROID": "LatticeColors.SurfacePrimary"
+            }
+          }
+        }
+      },
+      "surface-elevated": {
+        "$type": "color",
+        "$value": "{primitives.color.slate-50}",
+        "$description": "Elevated panel and card surface in Light Academic mode.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-surface-elevated)",
+              "ANDROID": "LatticeColors.SurfaceElevated"
+            }
+          }
+        }
+      },
+      "text-primary": {
+        "$type": "color",
+        "$value": "{primitives.color.slate-950}",
+        "$description": "Primary body and heading text ink (>=17.8:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-text-primary)",
+              "ANDROID": "LatticeColors.TextPrimary"
+            }
+          }
+        }
+      },
+      "text-secondary": {
+        "$type": "color",
+        "$value": "{primitives.color.slate-600}",
+        "$description": "Secondary and metadata text ink (>=7.5:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-text-secondary)",
+              "ANDROID": "LatticeColors.TextSecondary"
+            }
+          }
+        }
+      },
+      "border-default": {
+        "$type": "color",
+        "$value": "{primitives.color.slate-500}",
+        "$description": "Default edge and container hairline stroke (>=4.7:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-border-default)",
+              "ANDROID": "LatticeColors.BorderDefault"
+            }
+          }
+        }
+      },
+      "focus-ring": {
+        "$type": "color",
+        "$value": "{primitives.color.blue-700}",
+        "$description": "Keyboard focus ring indicator (>=6.7:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-focus-ring)",
+              "ANDROID": "LatticeColors.FocusRing"
+            }
+          }
+        }
+      },
+      "accent-idle": {
+        "$type": "color",
+        "$value": "{primitives.color.blue-700}",
+        "$description": "Idle interactive accent in Light mode.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "SHAPE_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-accent-idle)",
+              "ANDROID": "LatticeColors.AccentIdle"
+            }
+          }
+        }
+      },
+      "accent-local": {
+        "$type": "color",
+        "$value": "{primitives.color.green-800}",
+        "$description": "Local on-device active engine accent.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "SHAPE_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-accent-local)",
+              "ANDROID": "LatticeColors.AccentLocal"
+            }
+          }
+        }
+      },
+      "accent-remote": {
+        "$type": "color",
+        "$value": "{primitives.color.indigo-400}",
+        "$description": "Remote Open WebUI active engine accent.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "SHAPE_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-accent-remote)",
+              "ANDROID": "LatticeColors.AccentRemote"
+            }
+          }
+        }
+      },
+      "accent-tool": {
+        "$type": "color",
+        "$value": "{primitives.color.amber-800}",
+        "$description": "Autonomous Decide tool execution accent.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "SHAPE_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-accent-tool)",
+              "ANDROID": "LatticeColors.AccentTool"
+            }
+          }
+        }
+      },
+      "status-pass-fg": {
+        "$type": "color",
+        "$value": "{primitives.color.green-800}",
+        "$description": "PASS status badge text and stroke (>=6.6:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-pass-fg)",
+              "ANDROID": "LatticeColors.StatusPassFg"
+            }
+          }
+        }
+      },
+      "status-pass-bg": {
+        "$type": "color",
+        "$value": "{primitives.color.green-100}",
+        "$description": "PASS status badge background fill.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-pass-bg)",
+              "ANDROID": "LatticeColors.StatusPassBg"
+            }
+          }
+        }
+      },
+      "status-warn-fg": {
+        "$type": "color",
+        "$value": "{primitives.color.amber-800}",
+        "$description": "WARN status badge text and stroke (>=6.6:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-warn-fg)",
+              "ANDROID": "LatticeColors.StatusWarnFg"
+            }
+          }
+        }
+      },
+      "status-warn-bg": {
+        "$type": "color",
+        "$value": "{primitives.color.yellow-100}",
+        "$description": "WARN status badge background fill.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-warn-bg)",
+              "ANDROID": "LatticeColors.StatusWarnBg"
+            }
+          }
+        }
+      },
+      "status-fail-fg": {
+        "$type": "color",
+        "$value": "{primitives.color.red-800}",
+        "$description": "FAIL and LEAK status badge text and stroke (>=6.8:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-fail-fg)",
+              "ANDROID": "LatticeColors.StatusFailFg"
+            }
+          }
+        }
+      },
+      "status-fail-bg": {
+        "$type": "color",
+        "$value": "{primitives.color.red-100}",
+        "$description": "FAIL and LEAK status badge background fill.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-fail-bg)",
+              "ANDROID": "LatticeColors.StatusFailBg"
+            }
+          }
+        }
+      }
+    },
+    "dark": {
+      "surface-primary": {
+        "$type": "color",
+        "$value": "{primitives.color.slate-950}",
+        "$description": "Primary dark background surface (Dark Aero / Academic).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-surface-primary)",
+              "ANDROID": "LatticeColors.SurfacePrimary"
+            }
+          }
+        }
+      },
+      "surface-elevated": {
+        "$type": "color",
+        "$value": "{primitives.color.slate-800}",
+        "$description": "Elevated panel and glassmorphic card surface.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-surface-elevated)",
+              "ANDROID": "LatticeColors.SurfaceElevated"
+            }
+          }
+        }
+      },
+      "text-primary": {
+        "$type": "color",
+        "$value": "{primitives.color.slate-50}",
+        "$description": "Primary body and heading text ink (>=17.8:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-text-primary)",
+              "ANDROID": "LatticeColors.TextPrimary"
+            }
+          }
+        }
+      },
+      "text-secondary": {
+        "$type": "color",
+        "$value": "{primitives.color.slate-300}",
+        "$description": "Secondary and metadata text ink (>=12.6:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-text-secondary)",
+              "ANDROID": "LatticeColors.TextSecondary"
+            }
+          }
+        }
+      },
+      "border-default": {
+        "$type": "color",
+        "$value": "{primitives.color.slate-400}",
+        "$description": "Default edge and container hairline stroke (>=6.8:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-border-default)",
+              "ANDROID": "LatticeColors.BorderDefault"
+            }
+          }
+        }
+      },
+      "focus-ring": {
+        "$type": "color",
+        "$value": "{primitives.color.blue-400}",
+        "$description": "Keyboard focus ring indicator (>=7.4:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-focus-ring)",
+              "ANDROID": "LatticeColors.FocusRing"
+            }
+          }
+        }
+      },
+      "accent-idle": {
+        "$type": "color",
+        "$value": "{primitives.color.cyan-400}",
+        "$description": "Dark Aero HexCore Idle cyan accent.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "SHAPE_FILL",
+              "STROKE_COLOR",
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-accent-idle)",
+              "ANDROID": "LatticeColors.AccentIdle"
+            }
+          }
+        }
+      },
+      "accent-local": {
+        "$type": "color",
+        "$value": "{primitives.color.emerald-500}",
+        "$description": "Dark Aero HexCore LocalActive emerald accent.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "SHAPE_FILL",
+              "STROKE_COLOR",
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-accent-local)",
+              "ANDROID": "LatticeColors.AccentLocal"
+            }
+          }
+        }
+      },
+      "accent-remote": {
+        "$type": "color",
+        "$value": "{primitives.color.indigo-400}",
+        "$description": "Dark Aero HexCore RemoteActive indigo accent.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "SHAPE_FILL",
+              "STROKE_COLOR",
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-accent-remote)",
+              "ANDROID": "LatticeColors.AccentRemote"
+            }
+          }
+        }
+      },
+      "accent-tool": {
+        "$type": "color",
+        "$value": "{primitives.color.amber-500}",
+        "$description": "Dark Aero HexCore ToolRunning amber accent.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "SHAPE_FILL",
+              "STROKE_COLOR",
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-accent-tool)",
+              "ANDROID": "LatticeColors.AccentTool"
+            }
+          }
+        }
+      },
+      "status-pass-fg": {
+        "$type": "color",
+        "$value": "{primitives.color.green-300}",
+        "$description": "PASS status badge text and stroke (>=12.1:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-pass-fg)",
+              "ANDROID": "LatticeColors.StatusPassFg"
+            }
+          }
+        }
+      },
+      "status-pass-bg": {
+        "$type": "color",
+        "$value": "{primitives.color.green-950}",
+        "$description": "PASS status badge background fill.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-pass-bg)",
+              "ANDROID": "LatticeColors.StatusPassBg"
+            }
+          }
+        }
+      },
+      "status-warn-fg": {
+        "$type": "color",
+        "$value": "{primitives.color.yellow-300}",
+        "$description": "WARN status badge text and stroke (>=11.4:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-warn-fg)",
+              "ANDROID": "LatticeColors.StatusWarnFg"
+            }
+          }
+        }
+      },
+      "status-warn-bg": {
+        "$type": "color",
+        "$value": "{primitives.color.amber-950}",
+        "$description": "WARN status badge background fill.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-warn-bg)",
+              "ANDROID": "LatticeColors.StatusWarnBg"
+            }
+          }
+        }
+      },
+      "status-fail-fg": {
+        "$type": "color",
+        "$value": "{primitives.color.red-300}",
+        "$description": "FAIL and LEAK status badge text and stroke (>=8.5:1).",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL",
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-fail-fg)",
+              "ANDROID": "LatticeColors.StatusFailFg"
+            }
+          }
+        }
+      },
+      "status-fail-bg": {
+        "$type": "color",
+        "$value": "{primitives.color.red-950}",
+        "$description": "FAIL and LEAK status badge background fill.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL",
+              "SHAPE_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-status-fail-bg)",
+              "ANDROID": "LatticeColors.StatusFailBg"
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "topbar": {
+      "bg": {
+        "$type": "color",
+        "$value": "{semantic.dark.surface-elevated}",
+        "$description": "Top execution telemetry dual-pill container background.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-topbar-bg)",
+              "ANDROID": "TopBarTokens.Background"
+            }
+          }
+        }
+      },
+      "border": {
+        "$type": "color",
+        "$value": "{semantic.dark.border-default}",
+        "$description": "Top execution telemetry dual-pill border stroke.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-topbar-border)",
+              "ANDROID": "TopBarTokens.Border"
+            }
+          }
+        }
+      },
+      "radius": {
+        "$type": "dimension",
+        "$value": "{primitives.dimension.radius-pill}",
+        "$description": "Full capsule radius for route and readiness pills.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-topbar-radius)",
+              "ANDROID": "TopBarTokens.Radius"
+            }
+          }
+        }
+      },
+      "font-size": {
+        "$type": "dimension",
+        "$value": "{primitives.dimension.font-size-micro}",
+        "$description": "Monospace tabular-nums telemetry readout size.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FONT_SIZE"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-topbar-font-size)",
+              "ANDROID": "TopBarTokens.FontSize"
+            }
+          }
+        }
+      }
+    },
+    "orb": {
+      "glow-idle": {
+        "$type": "color",
+        "$value": "{primitives.color.cyan-300}",
+        "$description": "HexCore pHi Idle state AGSL glow color.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-orb-glow-idle)",
+              "ANDROID": "HexCoreTokens.GlowIdle"
+            }
+          }
+        }
+      },
+      "glow-local": {
+        "$type": "color",
+        "$value": "{semantic.dark.accent-local}",
+        "$description": "HexCore pHi LocalActive state AGSL glow color.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-orb-glow-local)",
+              "ANDROID": "HexCoreTokens.GlowLocal"
+            }
+          }
+        }
+      },
+      "glow-remote": {
+        "$type": "color",
+        "$value": "{semantic.dark.accent-remote}",
+        "$description": "HexCore pHi RemoteActive state AGSL glow color.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-orb-glow-remote)",
+              "ANDROID": "HexCoreTokens.GlowRemote"
+            }
+          }
+        }
+      },
+      "glow-tool": {
+        "$type": "color",
+        "$value": "{semantic.dark.accent-tool}",
+        "$description": "HexCore pHi ToolRunning state AGSL glow color.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-orb-glow-tool)",
+              "ANDROID": "HexCoreTokens.GlowTool"
+            }
+          }
+        }
+      },
+      "glow-error": {
+        "$type": "color",
+        "$value": "{primitives.color.rose-500}",
+        "$description": "HexCore pHi Error state AGSL glow color.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "EFFECT_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-orb-glow-error)",
+              "ANDROID": "HexCoreTokens.GlowError"
+            }
+          }
+        }
+      },
+      "peek-width": {
+        "$type": "dimension",
+        "$value": "{primitives.dimension.space-4}",
+        "$description": "16px/16dp docked edge-tab peek width during auto-retraction.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-orb-peek-width)",
+              "ANDROID": "HexCoreTokens.PeekWidth"
+            }
+          }
+        }
+      }
+    },
+    "popover": {
+      "bg": {
+        "$type": "color",
+        "$value": "{semantic.dark.surface-elevated}",
+        "$description": "Anchored long-press reaction and command popover background.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-popover-bg)",
+              "ANDROID": "PopoverTokens.Background"
+            }
+          }
+        }
+      },
+      "border": {
+        "$type": "color",
+        "$value": "{semantic.dark.border-default}",
+        "$description": "Anchored popover crisp tactile border.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "STROKE_COLOR"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-popover-border)",
+              "ANDROID": "PopoverTokens.Border"
+            }
+          }
+        }
+      },
+      "radius": {
+        "$type": "dimension",
+        "$value": "{primitives.dimension.radius-lg}",
+        "$description": "Popover rounded container radius.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-popover-radius)",
+              "ANDROID": "PopoverTokens.Radius"
+            }
+          }
+        }
+      },
+      "padding": {
+        "$type": "dimension",
+        "$value": "{primitives.dimension.space-3}",
+        "$description": "Popover internal padding.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "GAP"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-popover-padding)",
+              "ANDROID": "PopoverTokens.Padding"
+            }
+          }
+        }
+      }
+    },
+    "card": {
+      "bg": {
+        "$type": "color",
+        "$value": "{semantic.dark.surface-elevated}",
+        "$description": "Memory, Prompt, and Settings card surface.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-card-bg)",
+              "ANDROID": "CardTokens.Background"
+            }
+          }
+        }
+      },
+      "text": {
+        "$type": "color",
+        "$value": "{semantic.dark.text-primary}",
+        "$description": "Card primary body text color.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-card-text)",
+              "ANDROID": "CardTokens.Text"
+            }
+          }
+        }
+      },
+      "radius": {
+        "$type": "dimension",
+        "$value": "{primitives.dimension.radius-md}",
+        "$description": "Standard card corner radius.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-card-radius)",
+              "ANDROID": "CardTokens.Radius"
+            }
+          }
+        }
+      },
+      "border-width": {
+        "$type": "dimension",
+        "$value": "{primitives.dimension.stroke-hairline}",
+        "$description": "Card 1px hairline border stroke.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "WIDTH_HEIGHT"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-card-border-width)",
+              "ANDROID": "CardTokens.BorderWidth"
+            }
+          }
+        }
+      },
+      "title-size": {
+        "$type": "dimension",
+        "$value": "{primitives.dimension.font-size-h2}",
+        "$description": "Card heading font size.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FONT_SIZE"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-card-title-size)",
+              "ANDROID": "CardTokens.TitleSize"
+            }
+          }
+        }
+      }
+    },
+    "badge": {
+      "pass-fg": {
+        "$type": "color",
+        "$value": "{semantic.dark.status-pass-fg}",
+        "$description": "G1-G5 and status PASS badge text.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-badge-pass-fg)",
+              "ANDROID": "BadgeTokens.PassFg"
+            }
+          }
+        }
+      },
+      "pass-bg": {
+        "$type": "color",
+        "$value": "{semantic.dark.status-pass-bg}",
+        "$description": "G1-G5 and status PASS badge background.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-badge-pass-bg)",
+              "ANDROID": "BadgeTokens.PassBg"
+            }
+          }
+        }
+      },
+      "warn-fg": {
+        "$type": "color",
+        "$value": "{semantic.dark.status-warn-fg}",
+        "$description": "WARN status badge text.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-badge-warn-fg)",
+              "ANDROID": "BadgeTokens.WarnFg"
+            }
+          }
+        }
+      },
+      "warn-bg": {
+        "$type": "color",
+        "$value": "{semantic.dark.status-warn-bg}",
+        "$description": "WARN status badge background.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-badge-warn-bg)",
+              "ANDROID": "BadgeTokens.WarnBg"
+            }
+          }
+        }
+      },
+      "fail-fg": {
+        "$type": "color",
+        "$value": "{semantic.dark.status-fail-fg}",
+        "$description": "FAIL and LEAK badge text.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "TEXT_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-badge-fail-fg)",
+              "ANDROID": "BadgeTokens.FailFg"
+            }
+          }
+        }
+      },
+      "fail-bg": {
+        "$type": "color",
+        "$value": "{semantic.dark.status-fail-bg}",
+        "$description": "FAIL and LEAK badge background.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FRAME_FILL"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-badge-fail-bg)",
+              "ANDROID": "BadgeTokens.FailBg"
+            }
+          }
+        }
+      },
+      "font-size": {
+        "$type": "dimension",
+        "$value": "{primitives.dimension.font-size-micro}",
+        "$description": "Badge 12px tabular-nums font size.",
+        "$extensions": {
+          "com.figma": {
+            "hiddenFromPublishing": false,
+            "scopes": [
+              "FONT_SIZE"
+            ],
+            "codeSyntax": {
+              "WEB": "var(--ds-badge-font-size)",
+              "ANDROID": "BadgeTokens.FontSize"
+            }
+          }
+        }
+      }
+    }
+  }
+}

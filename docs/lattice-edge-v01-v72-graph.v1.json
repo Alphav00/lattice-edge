@@ -1,0 +1,842 @@
+{
+  "meta": {
+    "schema_version": "1.0.0",
+    "dataset_hash_16": "af87768aa1181872",
+    "generated_utc": "2026-12-12T13:55:00Z",
+    "source_repo": "Alphav00/lattice-edge"
+  },
+  "nodes": [
+    {
+      "id": "V01",
+      "name": "SessionUiState",
+      "module": "L0.foundation",
+      "layer": "algebraic_seed",
+      "heartbeats": 632,
+      "expr_bytes": 158,
+      "deps": []
+    },
+    {
+      "id": "V02",
+      "name": "ComputePrivacyRouter",
+      "module": "L0.foundation",
+      "layer": "algebraic_seed",
+      "heartbeats": 740,
+      "expr_bytes": 169,
+      "deps": [
+        "V01"
+      ]
+    },
+    {
+      "id": "V03",
+      "name": "Android Keystore",
+      "module": "L0.foundation",
+      "layer": "algebraic_seed",
+      "heartbeats": 652,
+      "expr_bytes": 163,
+      "deps": []
+    },
+    {
+      "id": "V04",
+      "name": "Room Database",
+      "module": "L0.foundation",
+      "layer": "algebraic_seed",
+      "heartbeats": 696,
+      "expr_bytes": 158,
+      "deps": [
+        "V03"
+      ]
+    },
+    {
+      "id": "V05",
+      "name": "Proto DataStore",
+      "module": "L0.foundation",
+      "layer": "algebraic_seed",
+      "heartbeats": 612,
+      "expr_bytes": 153,
+      "deps": []
+    },
+    {
+      "id": "V06",
+      "name": "Coroutine Supervisor",
+      "module": "L0.foundation",
+      "layer": "algebraic_seed",
+      "heartbeats": 612,
+      "expr_bytes": 153,
+      "deps": []
+    },
+    {
+      "id": "V07",
+      "name": "Design Token Registry",
+      "module": "L0.foundation",
+      "layer": "algebraic_seed",
+      "heartbeats": 560,
+      "expr_bytes": 124,
+      "deps": [
+        "V05"
+      ]
+    },
+    {
+      "id": "V08",
+      "name": "Battery Exemption Guard",
+      "module": "L0.foundation",
+      "layer": "algebraic_seed",
+      "heartbeats": 688,
+      "expr_bytes": 172,
+      "deps": []
+    },
+    {
+      "id": "V09",
+      "name": "InferenceEngineRegistry",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 692,
+      "expr_bytes": 141,
+      "deps": [
+        "V01",
+        "V06"
+      ]
+    },
+    {
+      "id": "V10",
+      "name": "Hub Status Bridge",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 628,
+      "expr_bytes": 141,
+      "deps": [
+        "V09"
+      ]
+    },
+    {
+      "id": "V11",
+      "name": "Gemini Nano Engine",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 680,
+      "expr_bytes": 154,
+      "deps": [
+        "V09"
+      ]
+    },
+    {
+      "id": "V12",
+      "name": "LiteRT-LM Loader",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 532,
+      "expr_bytes": 117,
+      "deps": [
+        "V09"
+      ]
+    },
+    {
+      "id": "V13",
+      "name": "LiteRT-LM Delegate",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 672,
+      "expr_bytes": 152,
+      "deps": [
+        "V12"
+      ]
+    },
+    {
+      "id": "V14",
+      "name": "llama.cpp JNI",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 636,
+      "expr_bytes": 143,
+      "deps": [
+        "V09"
+      ]
+    },
+    {
+      "id": "V15",
+      "name": "RAM Watermark Guard",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 748,
+      "expr_bytes": 155,
+      "deps": [
+        "V12",
+        "V14"
+      ]
+    },
+    {
+      "id": "V16",
+      "name": "MediaPipe Decision Maker",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 620,
+      "expr_bytes": 139,
+      "deps": [
+        "V09"
+      ]
+    },
+    {
+      "id": "V17",
+      "name": "Open WebUI Client",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 728,
+      "expr_bytes": 150,
+      "deps": [
+        "V03",
+        "V06"
+      ]
+    },
+    {
+      "id": "V18",
+      "name": "HTTP Error Detector",
+      "module": "L1.inference",
+      "layer": "algebraic_seed",
+      "heartbeats": 720,
+      "expr_bytes": 164,
+      "deps": [
+        "V17"
+      ]
+    },
+    {
+      "id": "V19",
+      "name": "ComputePrivacyRouter",
+      "module": "L2.routing",
+      "layer": "algebraic_seed",
+      "heartbeats": 808,
+      "expr_bytes": 154,
+      "deps": [
+        "V02",
+        "V09",
+        "V17"
+      ]
+    },
+    {
+      "id": "V20",
+      "name": "Local Air-Gap Enforcer",
+      "module": "L2.routing",
+      "layer": "algebraic_seed",
+      "heartbeats": 648,
+      "expr_bytes": 146,
+      "deps": [
+        "V19"
+      ]
+    },
+    {
+      "id": "V21",
+      "name": "Remote Failure Surface",
+      "module": "L2.routing",
+      "layer": "algebraic_seed",
+      "heartbeats": 748,
+      "expr_bytes": 155,
+      "deps": [
+        "V18",
+        "V19"
+      ]
+    },
+    {
+      "id": "V22",
+      "name": "Auto Fallback Chain",
+      "module": "L2.routing",
+      "layer": "algebraic_seed",
+      "heartbeats": 996,
+      "expr_bytes": 153,
+      "deps": [
+        "V10",
+        "V11",
+        "V13",
+        "V14",
+        "V18",
+        "V19"
+      ]
+    },
+    {
+      "id": "V23",
+      "name": "Fallback Preference Sync",
+      "module": "L2.routing",
+      "layer": "algebraic_seed",
+      "heartbeats": 756,
+      "expr_bytes": 157,
+      "deps": [
+        "V05",
+        "V22"
+      ]
+    },
+    {
+      "id": "V24",
+      "name": "Decide Classifier Gate",
+      "module": "L2.routing",
+      "layer": "algebraic_seed",
+      "heartbeats": 692,
+      "expr_bytes": 141,
+      "deps": [
+        "V16",
+        "V19"
+      ]
+    },
+    {
+      "id": "V25",
+      "name": "Tool Confirmation Gate",
+      "module": "L2.routing",
+      "layer": "algebraic_seed",
+      "heartbeats": 644,
+      "expr_bytes": 145,
+      "deps": [
+        "V24"
+      ]
+    },
+    {
+      "id": "V26",
+      "name": "OWUI Tool Bridge",
+      "module": "L2.routing",
+      "layer": "algebraic_seed",
+      "heartbeats": 740,
+      "expr_bytes": 153,
+      "deps": [
+        "V19",
+        "V24"
+      ]
+    },
+    {
+      "id": "V27",
+      "name": "ChatScreen TopBar",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 796,
+      "expr_bytes": 151,
+      "deps": [
+        "V01",
+        "V19",
+        "V22"
+      ]
+    },
+    {
+      "id": "V28",
+      "name": "Telemetry Sheet",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 680,
+      "expr_bytes": 154,
+      "deps": [
+        "V27"
+      ]
+    },
+    {
+      "id": "V29",
+      "name": "Chat Settings Chip",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 644,
+      "expr_bytes": 145,
+      "deps": [
+        "V01"
+      ]
+    },
+    {
+      "id": "V30",
+      "name": "Message Bubble View",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 540,
+      "expr_bytes": 119,
+      "deps": [
+        "V01"
+      ]
+    },
+    {
+      "id": "V31",
+      "name": "Long-Press Gesture Interceptor",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 624,
+      "expr_bytes": 140,
+      "deps": [
+        "V30"
+      ]
+    },
+    {
+      "id": "V32",
+      "name": "LongPressActionSheet Popover",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 688,
+      "expr_bytes": 156,
+      "deps": [
+        "V31"
+      ]
+    },
+    {
+      "id": "V33",
+      "name": "Context Action Row",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 604,
+      "expr_bytes": 135,
+      "deps": [
+        "V32"
+      ]
+    },
+    {
+      "id": "V34",
+      "name": "Streaming Token Buffer",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 732,
+      "expr_bytes": 151,
+      "deps": [
+        "V22",
+        "V30"
+      ]
+    },
+    {
+      "id": "V35",
+      "name": "Session Switcher",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 584,
+      "expr_bytes": 114,
+      "deps": [
+        "V04",
+        "V30"
+      ]
+    },
+    {
+      "id": "V36",
+      "name": "Composer Inset Handler",
+      "module": "L3.chat_ui",
+      "layer": "analytic_wave",
+      "heartbeats": 632,
+      "expr_bytes": 142,
+      "deps": [
+        "V30"
+      ]
+    },
+    {
+      "id": "V37",
+      "name": "CompanionOverlayService",
+      "module": "L4.companion_system",
+      "layer": "analytic_wave",
+      "heartbeats": 632,
+      "expr_bytes": 126,
+      "deps": [
+        "V01",
+        "V06"
+      ]
+    },
+    {
+      "id": "V38",
+      "name": "Edge-Snapping Physics",
+      "module": "L4.companion_system",
+      "layer": "analytic_wave",
+      "heartbeats": 648,
+      "expr_bytes": 146,
+      "deps": [
+        "V37"
+      ]
+    },
+    {
+      "id": "V39",
+      "name": "Dynamic Safe-Area Guard",
+      "module": "L4.companion_system",
+      "layer": "analytic_wave",
+      "heartbeats": 680,
+      "expr_bytes": 154,
+      "deps": [
+        "V38"
+      ]
+    },
+    {
+      "id": "V40",
+      "name": "Auto-Retraction Controller",
+      "module": "L4.companion_system",
+      "layer": "analytic_wave",
+      "heartbeats": 792,
+      "expr_bytes": 150,
+      "deps": [
+        "V32",
+        "V36",
+        "V38"
+      ]
+    },
+    {
+      "id": "V41",
+      "name": "ScreenGuardAccessibility",
+      "module": "L4.companion_system",
+      "layer": "analytic_wave",
+      "heartbeats": 656,
+      "expr_bytes": 132,
+      "deps": [
+        "V01",
+        "V06"
+      ]
+    },
+    {
+      "id": "V42",
+      "name": "Sensitive Context Filter",
+      "module": "L4.companion_system",
+      "layer": "analytic_wave",
+      "heartbeats": 664,
+      "expr_bytes": 150,
+      "deps": [
+        "V41"
+      ]
+    },
+    {
+      "id": "V43",
+      "name": "Screen Egress Allowlist",
+      "module": "L4.companion_system",
+      "layer": "analytic_wave",
+      "heartbeats": 712,
+      "expr_bytes": 146,
+      "deps": [
+        "V05",
+        "V42"
+      ]
+    },
+    {
+      "id": "V44",
+      "name": "Card/Code Redaction Scrubber",
+      "module": "L4.companion_system",
+      "layer": "analytic_wave",
+      "heartbeats": 680,
+      "expr_bytes": 154,
+      "deps": [
+        "V43"
+      ]
+    },
+    {
+      "id": "V45",
+      "name": "ImeKeyboardService",
+      "module": "L4.companion_system",
+      "layer": "analytic_wave",
+      "heartbeats": 684,
+      "expr_bytes": 139,
+      "deps": [
+        "V04",
+        "V06"
+      ]
+    },
+    {
+      "id": "V46",
+      "name": "MemoryCardRenderer",
+      "module": "L5.memory_engine",
+      "layer": "analytic_wave",
+      "heartbeats": 584,
+      "expr_bytes": 130,
+      "deps": [
+        "V04"
+      ]
+    },
+    {
+      "id": "V47",
+      "name": "G1 Schema Gate",
+      "module": "L5.memory_engine",
+      "layer": "analytic_wave",
+      "heartbeats": 568,
+      "expr_bytes": 126,
+      "deps": [
+        "V46"
+      ]
+    },
+    {
+      "id": "V48",
+      "name": "G2 PII Scrub Gate",
+      "module": "L5.memory_engine",
+      "layer": "analytic_wave",
+      "heartbeats": 648,
+      "expr_bytes": 146,
+      "deps": [
+        "V47"
+      ]
+    },
+    {
+      "id": "V49",
+      "name": "G3 Deduplication Gate",
+      "module": "L5.memory_engine",
+      "layer": "analytic_wave",
+      "heartbeats": 512,
+      "expr_bytes": 112,
+      "deps": [
+        "V48"
+      ]
+    },
+    {
+      "id": "V50",
+      "name": "G4 Buffer Cap Gate",
+      "module": "L5.memory_engine",
+      "layer": "analytic_wave",
+      "heartbeats": 636,
+      "expr_bytes": 143,
+      "deps": [
+        "V49"
+      ]
+    },
+    {
+      "id": "V51",
+      "name": "G5 Privacy Tag Gate",
+      "module": "L5.memory_engine",
+      "layer": "analytic_wave",
+      "heartbeats": 700,
+      "expr_bytes": 143,
+      "deps": [
+        "V02",
+        "V50"
+      ]
+    },
+    {
+      "id": "V52",
+      "name": "Gate Audit Modal",
+      "module": "L5.memory_engine",
+      "layer": "analytic_wave",
+      "heartbeats": 868,
+      "expr_bytes": 137,
+      "deps": [
+        "V47",
+        "V48",
+        "V49",
+        "V50",
+        "V51"
+      ]
+    },
+    {
+      "id": "V53",
+      "name": "Bidirectional Wiki Parser",
+      "module": "L5.memory_engine",
+      "layer": "analytic_wave",
+      "heartbeats": 596,
+      "expr_bytes": 133,
+      "deps": [
+        "V04"
+      ]
+    },
+    {
+      "id": "V54",
+      "name": "Reaction Lexicon Viewer",
+      "module": "L5.memory_engine",
+      "layer": "analytic_wave",
+      "heartbeats": 660,
+      "expr_bytes": 149,
+      "deps": [
+        "V04"
+      ]
+    },
+    {
+      "id": "V55",
+      "name": "PromptCardLayout",
+      "module": "L6.prompts_dreaming",
+      "layer": "analytic_wave",
+      "heartbeats": 608,
+      "expr_bytes": 136,
+      "deps": [
+        "V04"
+      ]
+    },
+    {
+      "id": "V56",
+      "name": "Markdown Accordion",
+      "module": "L6.prompts_dreaming",
+      "layer": "analytic_wave",
+      "heartbeats": 560,
+      "expr_bytes": 124,
+      "deps": [
+        "V55"
+      ]
+    },
+    {
+      "id": "V57",
+      "name": "Prompt Import Deduplicator",
+      "module": "L6.prompts_dreaming",
+      "layer": "analytic_wave",
+      "heartbeats": 548,
+      "expr_bytes": 121,
+      "deps": [
+        "V55"
+      ]
+    },
+    {
+      "id": "V58",
+      "name": "Macro Store Reactive Bridge",
+      "module": "L6.prompts_dreaming",
+      "layer": "analytic_wave",
+      "heartbeats": 688,
+      "expr_bytes": 140,
+      "deps": [
+        "V04",
+        "V45"
+      ]
+    },
+    {
+      "id": "V59",
+      "name": "Modal Scrim Enforcer",
+      "module": "L6.prompts_dreaming",
+      "layer": "analytic_wave",
+      "heartbeats": 640,
+      "expr_bytes": 128,
+      "deps": [
+        "V55",
+        "V58"
+      ]
+    },
+    {
+      "id": "V60",
+      "name": "Dreaming WorkManager",
+      "module": "L6.prompts_dreaming",
+      "layer": "analytic_wave",
+      "heartbeats": 620,
+      "expr_bytes": 139,
+      "deps": [
+        "V08"
+      ]
+    },
+    {
+      "id": "V61",
+      "name": "Dream Execution Interlock",
+      "module": "L6.prompts_dreaming",
+      "layer": "analytic_wave",
+      "heartbeats": 796,
+      "expr_bytes": 151,
+      "deps": [
+        "V09",
+        "V15",
+        "V60"
+      ]
+    },
+    {
+      "id": "V62",
+      "name": "Dream Line-Protocol Parser",
+      "module": "L6.prompts_dreaming",
+      "layer": "analytic_wave",
+      "heartbeats": 632,
+      "expr_bytes": 142,
+      "deps": [
+        "V60"
+      ]
+    },
+    {
+      "id": "V63",
+      "name": "Dream Telemetry Banner",
+      "module": "L6.prompts_dreaming",
+      "layer": "analytic_wave",
+      "heartbeats": 652,
+      "expr_bytes": 147,
+      "deps": [
+        "V60"
+      ]
+    },
+    {
+      "id": "V64",
+      "name": "Voice Provider Selector",
+      "module": "L7.settings_verification",
+      "layer": "analytic_wave",
+      "heartbeats": 512,
+      "expr_bytes": 112,
+      "deps": [
+        "V05"
+      ]
+    },
+    {
+      "id": "V65",
+      "name": "Voice View Conditional Gate",
+      "module": "L7.settings_verification",
+      "layer": "analytic_wave",
+      "heartbeats": 644,
+      "expr_bytes": 145,
+      "deps": [
+        "V64"
+      ]
+    },
+    {
+      "id": "V66",
+      "name": "Google TTS Engine Binder",
+      "module": "L7.settings_verification",
+      "layer": "analytic_wave",
+      "heartbeats": 616,
+      "expr_bytes": 138,
+      "deps": [
+        "V64"
+      ]
+    },
+    {
+      "id": "V67",
+      "name": "Neural Kokoro/Phonon Detector",
+      "module": "L7.settings_verification",
+      "layer": "analytic_wave",
+      "heartbeats": 724,
+      "expr_bytes": 149,
+      "deps": [
+        "V12",
+        "V64"
+      ]
+    },
+    {
+      "id": "V68",
+      "name": "Chatterbox Cloudflare Client",
+      "module": "L7.settings_verification",
+      "layer": "analytic_wave",
+      "heartbeats": 856,
+      "expr_bytes": 166,
+      "deps": [
+        "V02",
+        "V03",
+        "V64"
+      ]
+    },
+    {
+      "id": "V69",
+      "name": "Streaming TTS Dispatcher",
+      "module": "L7.settings_verification",
+      "layer": "analytic_wave",
+      "heartbeats": 788,
+      "expr_bytes": 133,
+      "deps": [
+        "V34",
+        "V66",
+        "V67",
+        "V68"
+      ]
+    },
+    {
+      "id": "V70",
+      "name": "Settings Parameter Row Layout",
+      "module": "L7.settings_verification",
+      "layer": "analytic_wave",
+      "heartbeats": 616,
+      "expr_bytes": 138,
+      "deps": [
+        "V07"
+      ]
+    },
+    {
+      "id": "V71",
+      "name": "Prompt Precedence Resolver",
+      "module": "L7.settings_verification",
+      "layer": "analytic_wave",
+      "heartbeats": 772,
+      "expr_bytes": 161,
+      "deps": [
+        "V05",
+        "V19"
+      ]
+    },
+    {
+      "id": "V72",
+      "name": "Terminal Release Gate",
+      "module": "L7.settings_verification",
+      "layer": "analytic_wave",
+      "heartbeats": 1340,
+      "expr_bytes": 159,
+      "deps": [
+        "V20",
+        "V28",
+        "V33",
+        "V40",
+        "V44",
+        "V52",
+        "V57",
+        "V63",
+        "V65",
+        "V70",
+        "V71"
+      ]
+    }
+  ]
+}
