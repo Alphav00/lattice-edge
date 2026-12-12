@@ -254,6 +254,35 @@ class RefineSessionTest {
         assertEquals(RefineOutcome.Refused(RefineSession.CLOUD_OFF_REFUSAL), session.prepare(r))
     }
 
+    @Test fun owui_picked_with_no_model_anywhere_is_refused_instead_of_answering_from_the_phone() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { true }, hasRemoteModel = { false }) { emptyList() }
+        val outcome = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI)
+        )
+        assertEquals(RefineOutcome.Refused(RefineSession.NO_MODEL_REFUSAL), outcome)
+        assertEquals(0, port.selectedCalls)
+        assertEquals(0, owui.calls)
+        assertEquals(0, gemma.calls)
+    }
+
+    @Test fun owui_picked_with_a_model_still_goes_out() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { true }, hasRemoteModel = { true }) { emptyList() }
+        val ready = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)
+                .copy(engine = KeyboardEngine.OWUI, remoteModel = "m1")
+        ) as RefineOutcome.Ready
+        assertFalse(ready.request.private)
+        session.run(ready.request).toList()
+        assertEquals(1, owui.calls)
+        assertEquals(0, gemma.calls)
+    }
+
     @Test fun the_flag_does_not_open_a_sensitive_field() = runTest {
         val port = FakePort(selStart = 0, selEnd = 5)
         val owui = Counting(EngineId.OWUI)

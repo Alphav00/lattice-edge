@@ -53,6 +53,8 @@ class ImeController(
         cloudEverywhere = { cloudPrefs.getBoolean(CLOUD_EVERYWHERE, false) },
         // The app's Private setting, read on every run: when on, nothing the keyboard sends reaches the cloud.
         privateMode = { graph.settings.snapshot().privateMode },
+        // Is there a model to ask? The keyboard's pick, or the app's default when there is no pick.
+        hasRemoteModel = { !effectiveModel().isNullOrBlank() || !graph.settings.snapshot().owuiModel.isNullOrBlank() },
     )
     /** What Cycle reruns. Written only from a Ready outcome, so a refused attempt never changes it. */
     private var lastRun: RefineRun? = null
@@ -172,8 +174,10 @@ class ImeController(
                     if (outcome.reason == RefineSession.CLOUD_OFF_REFUSAL || outcome.reason == RefineSession.SAVED_NO_CLOUD_REFUSAL) {
                         graph.debugLog.add("ime_run", detail = "refused; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
                     }
-                    // The switch is one tap away in the Buffer tab's cloud section.
-                    if (outcome.reason == RefineSession.CLOUD_OFF_REFUSAL) show(DrawerView.BUFFER)
+                    // The switch and the model picker are one tap away in the Buffer tab's cloud section.
+                    if (outcome.reason == RefineSession.CLOUD_OFF_REFUSAL || outcome.reason == RefineSession.NO_MODEL_REFUSAL) {
+                        show(DrawerView.BUFFER)
+                    }
                 }
                 is RefineOutcome.Ready -> {
                     // The field moved on while the gate was read: drop the run before anything is sent.
@@ -233,7 +237,7 @@ class ImeController(
                     if (r.reason == RefineSession.HOST_CHANGED) return@launch
                     state.message = r.reason
                     graph.debugLog.add("ime_run", detail = "refused; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
-                    if (r.reason == RefineSession.CLOUD_OFF_REFUSAL) show(DrawerView.BUFFER)
+                    if (r.reason == RefineSession.CLOUD_OFF_REFUSAL || r.reason == RefineSession.NO_MODEL_REFUSAL) show(DrawerView.BUFFER)
                 }
                 is Rerun.Go -> {
                     // Same field, same app, still not sensitive, and not cancelled while the gate was read.

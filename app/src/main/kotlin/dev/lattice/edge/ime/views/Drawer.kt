@@ -42,11 +42,13 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.ApplyFeedback
+import dev.lattice.edge.ime.CloudRule
 import dev.lattice.edge.ime.CustomMacro
 import dev.lattice.edge.ime.DiffEngine
 import dev.lattice.edge.ime.DiffSpan
 import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
+import dev.lattice.edge.ime.ImeRouterPolicy
 import dev.lattice.edge.ime.ImeState
 import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Length
@@ -450,8 +452,11 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
     CloudSection(state, a, rules)
     val pkg = a.hostPackage ?: return@Column
     Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning)
+    val cloudRules = rules.map { CloudRule(it.hostPackage, it.action, it.enabled) }
     listOf("TIGHTEN", "POLISH", "DECONSTRUCT", "MACRO", "TONE_LENGTH", "TRANSLATE", SAVED_RULE_ACTION).forEach { act ->
-        val on = rules.any { it.hostPackage == pkg && it.action == act && it.enabled }
+        // The switch shows the permission the policy actually gives, so it cannot read off while the
+        // text still goes to the cloud through the global flag or a wildcard rule.
+        val on = ImeRouterPolicy.appRuleAllowed(cloudRules, pkg, listOf(act), state.cloudEverywhere)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (act == SAVED_RULE_ACTION) "LIBRARY PROMPTS" else act, fontSize = 12.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
             Switch(checked = on, onCheckedChange = { a.setCloudRule(act, it) })

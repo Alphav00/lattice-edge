@@ -203,4 +203,34 @@ class ImeRouterPolicyTest {
         assertEquals(KeyboardEngine.DEVICE, KeyboardEngine.decode("junk"))
         assertEquals(KeyboardEngine.OWUI, KeyboardEngine.decode(KeyboardEngine.OWUI.name))
     }
+
+    @Test fun an_explicit_rule_for_this_app_shuts_the_cloud_even_against_the_flag_and_a_wildcard() {
+        val rules = listOf(CloudRule("com.app", "POLISH", false), CloudRule("*", "POLISH", true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", polish, allowEverywhere = true))
+        assertTrue(ImeRouterPolicy.cloudAllowed(rules, "com.other", polish))
+    }
+
+    @Test fun the_switch_reads_the_permission_the_policy_gives() {
+        val rules = listOf(CloudRule("com.app", "POLISH", true))
+        assertTrue(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("POLISH")))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("TIGHTEN")))
+        // The global flag opens an action that has no rule of its own.
+        assertTrue(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("TIGHTEN"), allowEverywhere = true))
+        // A wildcard rule opens an action for every package.
+        assertTrue(ImeRouterPolicy.appRuleAllowed(listOf(CloudRule("*", "POLISH", true)), "com.app", listOf("POLISH")))
+        // An explicit off row shuts it, even against that wildcard.
+        assertFalse(
+            ImeRouterPolicy.appRuleAllowed(
+                listOf(CloudRule("*", "POLISH", true), CloudRule("com.app", "POLISH", false)),
+                "com.app",
+                listOf("POLISH"),
+            )
+        )
+    }
+
+    @Test fun the_saved_wildcard_row_decides_for_every_saved_prompt_of_that_app() {
+        val rules = listOf(CloudRule("com.app", SAVED_RULE_ACTION, true))
+        assertTrue(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf(SAVED_RULE_ACTION)))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.other", listOf(SAVED_RULE_ACTION)))
+    }
 }

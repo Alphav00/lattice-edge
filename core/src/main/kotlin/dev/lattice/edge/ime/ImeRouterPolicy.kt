@@ -62,11 +62,35 @@ object ImeRouterPolicy {
         if (!savedAllowsCloud) return false
         // Screen text is the most personal thing the app reads: only a rule for this very app opens the cloud.
         if (action is ImeAction.Screen) return rules.any { it.enabled && it.hostPackage == pkg && it.action == SCREEN_RULE_ACTION }
+        return appRuleAllowed(rules, pkg, ruleKeysFor(action), allowEverywhere)
+    }
+
+    /** The rule keys that open [action]: its own, and for a saved prompt the SAVED wildcard as well. */
+    fun ruleKeysFor(action: ImeAction): List<String> =
+        if (action is ImeAction.Saved) listOf(action.key, SAVED_RULE_ACTION) else listOf(action.key)
+
+    /**
+     * The per-app, per-action permission the keyboard's switch shows and toggles.
+     *
+     * A rule that names this package and one of [actionKeys] decides on its own: on opens the cloud
+     * for this app, off shuts it even when the allow-everywhere flag or a `*` rule would otherwise
+     * open it. Without such a rule the flag opens the action, and a `*` rule opens it everywhere.
+     *
+     * The switch in the keyboard drawer reads this same function, so the display and the policy
+     * cannot drift apart.
+     */
+    fun appRuleAllowed(
+        rules: List<CloudRule>,
+        pkg: String,
+        actionKeys: List<String>,
+        allowEverywhere: Boolean = false,
+    ): Boolean {
+        val explicit = rules.filter { it.hostPackage == pkg && it.action in actionKeys }
+        // The most specific key wins: a rule for this exact prompt over the SAVED wildcard.
+        val decided = actionKeys.mapNotNull { key -> explicit.firstOrNull { it.action == key } }.firstOrNull()
+        if (decided != null) return decided.enabled
         if (allowEverywhere) return true
-        return rules.any {
-            it.enabled && (it.hostPackage == pkg || it.hostPackage == "*") &&
-                (it.action == action.key || (action is ImeAction.Saved && it.action == SAVED_RULE_ACTION))
-        }
+        return rules.any { it.enabled && it.hostPackage == "*" && it.action in actionKeys }
     }
 
     /** True when some cloud permission is open for [pkg]: the flag, or any enabled rule for it (or `*`). Used to decide whether to contact the server for a model list. SCREEN rules (Val's screen text) do not count. Always false when [privateMode] is on. */

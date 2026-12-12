@@ -120,6 +120,8 @@ class RefineSession(
     private val cloudEverywhere: suspend () -> Boolean = { false },
     /** The app's Private setting. Read on every run, never cached. When on, nothing reaches the cloud. */
     private val privateMode: suspend () -> Boolean = { false },
+    /** Whether there is a model to ask, asked on every run. The host knows its own models. */
+    private val hasRemoteModel: suspend () -> Boolean = { true },
     /** Kept last so existing callers can pass the rules as a trailing lambda. */
     private val cloudRules: suspend () -> List<CloudRule>,
 ) {
@@ -136,8 +138,13 @@ class RefineSession(
         // no-cloud is not refused: it stays on the phone (Chi's rule on #100), and its request is built private.
         // Private on is the user's own choice: Open WebUI picked runs on the phone, not refused.
         val savedOff = req.action is ImeAction.Saved && !req.savedAllowsCloud
-        if (req.engine == KeyboardEngine.OWUI && !savedOff && !privateMode() && !cloudAllowed(req.action, req.savedAllowsCloud)) {
-            return RefineOutcome.Refused(CLOUD_OFF_REFUSAL)
+        if (req.engine == KeyboardEngine.OWUI && !savedOff && !privateMode()) {
+            if (!cloudAllowed(req.action, req.savedAllowsCloud)) return RefineOutcome.Refused(CLOUD_OFF_REFUSAL)
+            // Open WebUI is chosen and the cloud is open, but there is no model to ask. The router
+            // would answer from the phone without saying so, so the run is refused here instead.
+            if (!hasRemoteModel()) {
+                return RefineOutcome.Refused(NO_MODEL_REFUSAL)
+            }
         }
         var fieldChars: Int? = null
         var scopeNote: String? = null
@@ -213,8 +220,9 @@ class RefineSession(
         if (sensitivity == Sensitivity.SENSITIVE) return Rerun.Refused(SENSITIVE_REFUSAL)
         if (port.hostPackage()?.takeIf { it.isNotBlank() } != run.hostPackage) return Rerun.Refused(HOST_CHANGED)
         val savedOff = run.action is ImeAction.Saved && !run.savedAllowsCloud
-        if (engine == KeyboardEngine.OWUI && !savedOff && !privateMode() && !cloudAllowed(run.action, run.savedAllowsCloud)) {
-            return Rerun.Refused(CLOUD_OFF_REFUSAL)
+        if (engine == KeyboardEngine.OWUI && !savedOff && !privateMode()) {
+            if (!cloudAllowed(run.action, run.savedAllowsCloud)) return Rerun.Refused(CLOUD_OFF_REFUSAL)
+            if (!hasRemoteModel()) return Rerun.Refused(NO_MODEL_REFUSAL)
         }
         return Rerun.Go(request(run.spec, run.action, text, run.savedAllowsCloud, engine, remoteModel))
     }
@@ -237,5 +245,8 @@ class RefineSession(
 
         /** Shown when Open WebUI is picked and the saved prompt itself does not allow the cloud. */
         const val SAVED_NO_CLOUD_REFUSAL = "This saved prompt does not allow cloud"
+
+        /** Shown when Open WebUI is picked but no model is set, neither in the keyboard nor as the app's default. */
+        const val NO_MODEL_REFUSAL = "No Open WebUI model is set. Pick one in the model list or in Settings."
     }
 }
