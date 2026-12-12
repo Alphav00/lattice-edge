@@ -51,6 +51,16 @@ class GemmaFailureTest {
         assertFalse(kind("timed out waiting for service").rememberForNpu)
     }
 
+    @Test fun llm_metadata_not_found_maps_to_model_file() {
+        val t = RuntimeException("LlmMetadata not found in .litertlm bundle")
+        assertEquals(GemmaFailure.MODEL_FILE, GemmaFailure.classify(t, GemmaBackend.GPU))
+        assertFalse(GemmaFailure.classify(t, GemmaBackend.NPU).rememberForNpu)
+        assertEquals(
+            "Model file is corrupt or unsupported; re-download or import a valid .litertlm file",
+            GemmaFailure.message(t, GemmaBackend.GPU),
+        )
+    }
+
     @Test fun other_errors_keep_their_message() {
         assertEquals("timed out", GemmaFailure.message(RuntimeException("timed out"), GemmaBackend.NPU))
         assertEquals("RuntimeException", GemmaFailure.message(RuntimeException(), null))

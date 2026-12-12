@@ -54,7 +54,8 @@ enum class GemmaFailure {
                     NPU
                 linkError || "dlopen failed" in lower || "unsatisfiedlinkerror" in lower -> NATIVE_LIBRARY
                 "unsupported or unknown file format" in lower || "invalid_argument" in lower || "flatbuffer" in lower ||
-                    "magic" in lower || "corrupt" in lower || "truncated" in lower ->
+                    "magic" in lower || "corrupt" in lower || "truncated" in lower ||
+                    "llmmetadata" in lower || "metadata not found" in lower ->
                     MODEL_FILE
                 "no such file" in lower || "enoent" in lower -> NOT_FOUND
                 backend == GemmaBackend.NPU && ("unsupported" in lower || "not supported" in lower) -> UNSUPPORTED

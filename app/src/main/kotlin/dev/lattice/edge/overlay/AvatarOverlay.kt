@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.PowerManager
 import android.provider.Settings
@@ -19,12 +20,14 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import dev.lattice.edge.avatar.AvatarMode
@@ -127,6 +130,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var atlas by mutableStateOf<AvatarSprite?>(null)
     // Not "avatarMode": its generated setter would clash with setAvatarMode(AvatarMode) on the JVM.
     private var currentAvatarMode by mutableStateOf(AvatarMode.DEFAULT)
+    private var currentConfig by mutableStateOf(Configuration(ctx.resources.configuration))
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
     private var panel by mutableStateOf(PanelState())
     // Not "name": its generated setter would clash with setName(String) on the JVM.
@@ -218,7 +222,11 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             owner.attachTo(this)
             // The frame around it is the one accessible node (a button); the drawing is decoration.
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            setContent { LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp, avatarMode = currentAvatarMode, mood = moodForPose(pose)) } }
+            setContent {
+                CompositionLocalProvider(LocalConfiguration provides currentConfig) {
+                    LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp, avatarMode = currentAvatarMode, mood = moodForPose(pose)) }
+                }
+            }
         }
         val frameView = BubbleFrame(ctx).apply {
             owner.attachTo(this)
@@ -283,8 +291,9 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         restartClock()
     }
 
-    /** Rotation or a display change: keep the docked edge and the relative height. */
-    fun onConfigurationChanged() {
+    /** Rotation, display, or night-mode change: refresh Compose configuration and keep the docked edge. */
+    fun onConfigurationChanged(newConfig: Configuration? = null) {
+        currentConfig = Configuration(newConfig ?: ctx.resources.configuration)
         val v = bubbleView ?: return
         val p = bubbleParams ?: return
         val (oldW, _, _, _) = lastScreen ?: screen()
@@ -369,6 +378,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         val compose = ComposeView(ctx).apply {
             owner.attachTo(this)
             setContent {
+                CompositionLocalProvider(LocalConfiguration provides currentConfig) {
                 LatticeEdgeTheme(themeMode) {
                     Box {
                         AvatarPanel(
@@ -399,6 +409,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onScreenCloudCancel = { panel = panel.copy(screenCloudConfirm = false) },
                         )
                     }
+                }
                 }
             }
         }

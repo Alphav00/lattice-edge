@@ -121,13 +121,18 @@ class LatticeImeService : InputMethodService() {
     override fun onDestroy() { owner.onDestroy(); scope.cancel(); super.onDestroy() }
 
     private fun syncWindowTheme(mode: ThemeMode, config: Configuration) {
-        val isDark = when (mode.canonical()) {
+        val canonical = mode.canonical()
+        val isDark = when (canonical) {
             ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000 -> true
             ThemeMode.INSTRUMENT_LIGHT -> false
             else -> (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
         val w = window?.window ?: return
-        val bg = if (isDark) 0xFF0F1115.toInt() else 0xFFF7F8FA.toInt()
+        val bg = when {
+            canonical == ThemeMode.AERO_2000 -> 0xFF0B111A.toInt()
+            isDark -> 0xFF0F1115.toInt()
+            else -> 0xFFF7F8FA.toInt()
+        }
         w.setBackgroundDrawable(ColorDrawable(bg))
         WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = !isDark
     }
