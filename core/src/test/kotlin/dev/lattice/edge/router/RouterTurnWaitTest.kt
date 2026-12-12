@@ -1,0 +1,153 @@
+package dev.lattice.edge.router
+
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
+import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.ToolSpec
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** One limit on a turn's first-reply waits, and slow engines moved back for later turns (#68, H8). */
+class RouterTurnWaitTest {
+
+    private class Fake(override val id: EngineId, var delayMs: Long = 0, val fails: Boolean = false) : ChatEngine {
+        var calls = 0
+        override suspend fun available() = true
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+            calls++
+            delay(delayMs)
+            if (fails) { emit(ChatEvent.Error("boom")); return@flow }
+            emit(ChatEvent.Token("hi from ${id.name}"))
+            emit(ChatEvent.Done)
+        }
+    }
+
+    private val hi = listOf(ChatMsg(Role.USER, "hello"))
+    private fun TestScope.router(vararg e: Fake) =
+        Router(e.associateBy { it.id }, { true }, emptyList(), nowMillis = { currentTime })
+    private val sixtyEach = FallbackPolicy(
+        waitMillis = 20_000,
+        engineWaitMillis = mapOf(EngineId.NANO to 60_000L, EngineId.GEMMA to 60_000L),
+    )
+
+    @Test fun two_silent_engines_share_one_turn_limit() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val gemma = Fake(EngineId.GEMMA, 100_000)
+        val events = router(nano, gemma, Fake(EngineId.OWUI)).run(RouteRequest(hi, fallback = sixtyEach)).toList()
+        val fb = events.filterIsInstance<RouterEvent.FellBack>()
+        assertEquals(listOf(EngineId.GEMMA, EngineId.OWUI), fb.map { it.to })
+        assertTrue(fb[0].reason, fb[0].reason.contains("no reply within 60 s"))
+        // 1.5 x 60 s in all: Gemma gets the 30 s that are left, not another 60 s.
+        assertTrue(fb[1].reason, fb[1].reason.contains("no reply within 30 s"))
+        assertEquals(90_000, currentTime)
+        assertEquals(ChatEvent.Done, (events.last() as RouterEvent.Event).event)
+    }
+
+    @Test fun an_engine_with_too_little_wait_left_is_skipped() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val gemma = Fake(EngineId.GEMMA, 100_000)
+        val owui = Fake(EngineId.OWUI)
+        val events = router(nano, gemma, owui)
+            .run(RouteRequest(hi, fallback = sixtyEach.copy(totalWaitMillis = 62_000))).toList()
+        val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
+        assertEquals(EngineId.NANO, fb.from)
+        assertEquals(EngineId.OWUI, fb.to)
+        assertTrue(fb.reason, fb.reason.contains("LiteRT-LM skipped: turn wait used up"))
+        assertEquals(0, gemma.calls)
+        assertEquals(60_000, currentTime)
+    }
+
+    @Test fun a_fast_failure_costs_only_its_own_time() = runTest {
+        val nano = Fake(EngineId.NANO, 10_000, fails = true)
+        val gemma = Fake(EngineId.GEMMA, 100_000)
+        val events = router(nano, gemma, Fake(EngineId.OWUI)).run(RouteRequest(hi, fallback = sixtyEach)).toList()
+        // Nano used 10 s of the 90 s limit, so Gemma keeps its whole 60 s wait.
+        val fb = events.filterIsInstance<RouterEvent.FellBack>()
+        assertTrue(fb[0].reason, fb[0].reason.contains("boom"))
+        assertTrue(fb[1].reason, fb[1].reason.contains("no reply within 60 s"))
+        assertEquals(70_000, currentTime)
+    }
+
+    @Test fun a_short_configured_wait_still_reaches_the_second_engine() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val gemma = Fake(EngineId.GEMMA)
+        val events = router(nano, gemma, Fake(EngineId.OWUI)).run(RouteRequest(hi, fallback = FallbackPolicy(waitMillis = 5_000))).toList()
+        // 7.5 s in all: Gemma gets the 2.5 s left (half its wait), and answers.
+        assertEquals(EngineId.GEMMA, events.filterIsInstance<RouterEvent.FellBack>().single().to)
+        assertEquals(EngineId.GEMMA, (events.last() as RouterEvent.Event).engine)
+    }
+
+    @Test fun the_last_engine_is_never_skipped_or_timed() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val gemma = Fake(EngineId.GEMMA, 200_000)
+        val events = router(nano, gemma)
+            .run(RouteRequest(hi, fallback = sixtyEach.copy(totalWaitMillis = 60_000))).toList()
+        assertEquals(1, gemma.calls)
+        assertEquals(ChatEvent.Done, (events.last() as RouterEvent.Event).event)
+        assertEquals(EngineId.GEMMA, (events.last() as RouterEvent.Event).engine)
+    }
+
+    @Test fun a_slow_engine_goes_behind_the_others_on_the_next_turn() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val gemma = Fake(EngineId.GEMMA)
+        val r = router(nano, gemma, Fake(EngineId.OWUI))
+        val req = RouteRequest(hi, fallback = FallbackPolicy(waitMillis = 5_000), conversationId = "c1")
+        r.run(req).toList()
+        assertEquals(5_000, currentTime)
+        val second = r.run(req).toList()
+        val started = second.first() as RouterEvent.Started
+        assertEquals(EngineId.GEMMA, started.engine)
+        assertEquals(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), started.decision.order)
+        assertTrue(started.decision.reason, started.decision.reason.contains("slow last time: Gemini Nano"))
+        assertEquals(1, nano.calls)
+        assertEquals(5_000, currentTime)
+    }
+
+    @Test fun another_chat_keeps_the_normal_order() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val r = router(nano, Fake(EngineId.GEMMA), Fake(EngineId.OWUI))
+        r.run(RouteRequest(hi, fallback = FallbackPolicy(waitMillis = 5_000), conversationId = "c1")).toList()
+        val other = r.run(RouteRequest(hi, fallback = FallbackPolicy(waitMillis = 5_000), conversationId = "c2")).toList()
+        assertEquals(EngineId.NANO, (other.first() as RouterEvent.Started).engine)
+    }
+
+    @Test fun a_pinned_or_picked_engine_keeps_its_place() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val r = router(nano, Fake(EngineId.GEMMA), Fake(EngineId.OWUI))
+        val pinned = RouteRequest(hi, fallback = FallbackPolicy(waitMillis = 5_000, pin = EngineId.NANO), conversationId = "c1")
+        r.run(pinned).toList()
+        assertEquals(EngineId.NANO, (r.run(pinned).toList().first() as RouterEvent.Started).engine)
+        val picked = RouteRequest(
+            hi, choice = ModelChoice.Local(EngineId.NANO), fallback = FallbackPolicy(waitMillis = 5_000), conversationId = "c2",
+        )
+        r.run(picked).toList()
+        assertEquals(EngineId.NANO, (r.run(picked).toList().first() as RouterEvent.Started).engine)
+    }
+
+    @Test fun an_engine_that_answers_is_no_longer_moved() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val gemma = Fake(EngineId.GEMMA)
+        val r = router(nano, gemma, Fake(EngineId.OWUI))
+        val req = RouteRequest(hi, fallback = FallbackPolicy(waitMillis = 5_000), conversationId = "c1")
+        r.run(req).toList() // Nano times out
+        gemma.delayMs = 100_000
+        nano.delayMs = 0
+        r.run(req).toList() // Gemma first now, times out; Nano answers
+        val third = r.run(req).toList()
+        val started = third.first() as RouterEvent.Started
+        assertEquals(EngineId.NANO, started.engine)
+        assertFalse(started.decision.reason.contains("Gemini Nano"))
+    }
+}
