@@ -221,7 +221,10 @@ class GgufEngine(
     val defaultModelFile: File = File(filesDir, "models/model.gguf")
 
     private val lock = Mutex()
-    private var loadedPath: String? = null
+    @Volatile private var loadedPath: String? = null
+
+    /** True while a model is loaded (read without the engine lock, for the memory coordinator). */
+    val isLoaded: Boolean get() = loadedPath != null
 
     private val _state = MutableStateFlow("Not loaded")
     val state: StateFlow<String> = _state.asStateFlow()

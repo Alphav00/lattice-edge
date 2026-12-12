@@ -2,7 +2,9 @@ package dev.lattice.edge.engine
 
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -194,5 +196,40 @@ class EngineCoordinatorTest {
         coord.onChoiceChanged(ModelChoice.Local(EngineId.GEMMA))
         assertEquals(1, ggufReleased)
         assertEquals(0, gemmaReleased)
+    }
+
+    /** An engine that released itself (a model switch, dreaming) is not resident any more: check again. */
+    @Test fun a_self_released_engine_is_checked_again_on_reload() = runTest {
+        var ggufReleased = 0
+        var gemmaLoaded = true
+        var fits = true
+        val coord = EngineCoordinator(
+            releaseGemma = {}, releaseGguf = { ggufReleased++ }, validateGemma = { null }, validateGguf = { null },
+            fitsAlongside = { fits }, isLoaded = { it != EngineId.GEMMA || gemmaLoaded },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA) // fits: both loaded
+        assertEquals(0, ggufReleased)
+        gemmaLoaded = false              // Gemma released itself (model switch)
+        fits = false                     // and memory is tighter now
+        coord.prepareFor(EngineId.GEMMA) // not resident: the check runs and GGUF goes
+        assertEquals(1, ggufReleased)
+    }
+
+    @Test fun shedding_does_not_hold_the_lock_while_a_release_runs() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val coord = EngineCoordinator(
+            releaseGemma = {}, releaseGguf = { gate.await() }, validateGemma = { null }, validateGguf = { null },
+            fitsAlongside = { true },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA)
+        val shed = launch { coord.shedExtra() }
+        yield()
+        coord.prepareFor(EngineId.GEMMA) // must not wait for the slow GGUF release
+        gate.complete(Unit)
+        shed.join()
     }
 }

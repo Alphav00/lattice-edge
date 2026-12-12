@@ -22,6 +22,11 @@ class EngineCoordinator(
     private val fitsAlongside: suspend (EngineId) -> Boolean = { false },
     /** Called with a short line for the Debug log when both stay loaded or one is shed. */
     private val note: (String) -> Unit = {},
+    /**
+     * Whether [EngineId]'s runtime really holds a model now. Engines also release themselves (a model switch,
+     * a replaced file, dreaming, the keyboard) and a load can be cancelled, so [loaded] alone can drift.
+     */
+    private val isLoaded: (EngineId) -> Boolean = { true },
 ) {
     constructor(
         gemma: GemmaEngine,
@@ -35,6 +40,7 @@ class EngineCoordinator(
         validateGguf = { gguf.validateRuntimeAndModel() },
         fitsAlongside = fitsAlongside,
         note = note,
+        isLoaded = { id -> if (id == EngineId.GEMMA) gemma.isLoaded else gguf.isLoaded },
     )
 
     private val lock = Mutex()
@@ -93,6 +99,8 @@ class EngineCoordinator(
      */
     suspend fun prepareFor(engineId: EngineId) = lock.withLock {
         val heavy = engineId == EngineId.GEMMA || engineId == EngineId.GGUF
+        // Drop what an engine released on its own, so a reload beside the other engine is checked again.
+        loaded.removeAll { !isLoaded(it) }
         val others = (loaded + listOfNotNull(activeHeavyLocal)).filter { it != engineId }.distinct()
         // Already loaded and sharing memory: the budget check would count this engine's file a second time
         // (it is part of the memory in use now), so a pair that fit once would split on the next turn.
@@ -120,11 +128,23 @@ class EngineCoordinator(
         false
     }
 
-    /** Memory pressure: releases every heavy engine but the one used last. */
-    suspend fun shedExtra() = lock.withLock {
-        val keep = activeHeavyLocal
-        val extra = loaded.filter { it != keep }
-        if (extra.isNotEmpty()) note("memory pressure: released ${extra.joinToString { it.name }}")
-        extra.forEach { release(it) }
+    /**
+     * Memory pressure: releases every heavy engine but the one used last. The release itself waits for a
+     * running turn, so it runs outside the coordinator lock: a fallback load must not queue behind it.
+     */
+    suspend fun shedExtra() {
+        val extra = lock.withLock {
+            val keep = activeHeavyLocal
+            loaded.filter { it != keep }.also { loaded.removeAll(it.toSet()) }
+        }
+        if (extra.isEmpty()) return
+        note("memory pressure: released ${extra.joinToString { it.name }}")
+        extra.forEach { id ->
+            when (id) {
+                EngineId.GEMMA -> releaseGemma()
+                EngineId.GGUF -> releaseGguf()
+                else -> Unit
+            }
+        }
     }
 }

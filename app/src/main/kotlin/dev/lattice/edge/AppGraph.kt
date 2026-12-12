@@ -143,7 +143,7 @@ class AppGraph(val app: Application) {
     )
     val coordinator: EngineCoordinator = EngineCoordinator(
         gemma, gguf,
-        // Chi 2026-12-12: keep a small LiteRT-LM and a GGUF side by side when memory allows.
+        // Keep a small LiteRT-LM and a GGUF loaded side by side when memory allows.
         fitsAlongside = { id -> heavyFits(id) },
         note = { line -> debugLog.add("memory", detail = line) },
     )

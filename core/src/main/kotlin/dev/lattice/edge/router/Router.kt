@@ -308,7 +308,7 @@ class Router(
         var previous: EngineId? = null
         var lastError = ""
         // One limit on the first-reply waits of the whole turn (#68, H8): without it, each engine in the
-        // order could use its full wait in turn (60 s + 60 s on the Pixel, build 874).
+        // order could use its full wait in turn (60 s + 60 s for one Auto reply on a Pixel).
         val budget = req.fallback.turnBudget(d.order.dropLast(1))
         var spent = 0L
         // Streams run here, outside this flow's own job, so a slow engine shutdown cannot hold up
@@ -328,14 +328,17 @@ class Router(
                 // The turn's wait is used up: skip to the next engine rather than give this one a wait too
                 // short to matter. Never the first engine, whose wait always fits the budget, and never the
                 // last on-device engine: Open WebUI after it may not be set up, and must not be the only hope.
-                val laterLocal = d.order.drop(d.order.indexOf(id) + 1).any { it.local && engines[it] != null }
-                if (watch && previous != null && left < floor) {
-                    if (laterLocal) {
-                        lastError += "; ${id.label} skipped: turn wait used up"
-                        continue
-                    }
+                val later = d.order.drop(d.order.indexOf(id) + 1).filter { engines[it] != null }
+                val laterLocal = later.any { it.local }
+                // Open WebUI after this engine counts only when it can answer; if it cannot, this engine is the
+                // last hope and keeps its whole wait (the limit exists to reach a fallback sooner).
+                val fallbackAfter = laterLocal || (EngineId.OWUI in later && isAvailable(EngineId.OWUI))
+                if (watch && previous != null && left < floor && laterLocal) {
+                    // Wording avoids "; ", which routeReason splits on.
+                    lastError += " (${id.label} skipped: turn wait used up)"
+                    continue
                 }
-                val waitMs = if (left < floor) floor else minOf(fullWait, left)
+                val waitMs = if (!fallbackAfter) fullWait else if (left < floor) floor else minOf(fullWait, left)
                 // Fitted first so the start event can carry the prompt's size (#144); fitting is pure.
                 val fit = fitFor(engine, historyFor(id, req))
                 // Sizing is for stats only: if it fails, the start event still goes out, without a size.

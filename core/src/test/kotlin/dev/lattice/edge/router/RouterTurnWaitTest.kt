@@ -23,9 +23,11 @@ import org.junit.Test
 /** One limit on a turn's first-reply waits, and slow engines moved back for later turns (#68, H8). */
 class RouterTurnWaitTest {
 
-    private class Fake(override val id: EngineId, var delayMs: Long = 0, val fails: Boolean = false) : ChatEngine {
+    private class Fake(
+        override val id: EngineId, var delayMs: Long = 0, val fails: Boolean = false, val ready: Boolean = true,
+    ) : ChatEngine {
         var calls = 0
-        override suspend fun available() = true
+        override suspend fun available() = ready
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             calls++
             delay(delayMs)
@@ -183,5 +185,23 @@ class RouterTurnWaitTest {
         r.run(req).toList() // Nano 20 s (demoted), Gemma gets the 10 s left (cut short: not demoted), GGUF answers
         val second = r.run(req).toList().first() as RouterEvent.Started
         assertEquals(listOf(EngineId.GEMMA, EngineId.GGUF, EngineId.NANO, EngineId.OWUI), second.decision.order)
+    }
+
+    @Test fun the_last_hope_keeps_its_whole_wait_when_the_cloud_cannot_answer() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val gemma = Fake(EngineId.GEMMA, 100_000)
+        val events = router(nano, gemma, Fake(EngineId.OWUI, ready = false))
+            .run(RouteRequest(hi, fallback = sixtyEach)).toList()
+        val fb = events.filterIsInstance<RouterEvent.FellBack>()
+        // Open WebUI cannot answer, so Gemma is the last hope and keeps its whole 60 s (not the 30 s left).
+        assertTrue(fb.last().reason, fb.last().reason.contains("no reply within 60 s"))
+        assertEquals(1, gemma.calls)
+    }
+
+    @Test fun a_skip_note_never_contains_the_route_reason_separator() = runTest {
+        val events = router(Fake(EngineId.NANO, 100_000), Fake(EngineId.GEMMA, 100_000), Fake(EngineId.GGUF), Fake(EngineId.OWUI))
+            .run(RouteRequest(hi, fallback = sixtyEach.copy(totalWaitMillis = 62_000))).toList()
+        val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
+        assertFalse(fb.reason, fb.reason.contains("; "))
     }
 }
