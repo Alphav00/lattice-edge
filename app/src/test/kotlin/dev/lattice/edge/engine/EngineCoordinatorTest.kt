@@ -102,5 +102,66 @@ class EngineCoordinatorTest {
         assertEquals(0, gemmaReleased)
         assertEquals("Model file not found", coord.localModelError.value)
     }
+
+    @Test fun both_engines_stay_loaded_when_they_fit_and_pressure_sheds_the_older_one() = runTest {
+        var gemmaReleased = 0
+        var ggufReleased = 0
+        val notes = mutableListOf<String>()
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ },
+            releaseGguf = { ggufReleased++ },
+            validateGemma = { null },
+            validateGguf = { null },
+            fitsAlongside = { true },
+            note = { notes += it },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GEMMA)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA)
+        assertEquals(0, gemmaReleased)
+        assertEquals(0, ggufReleased)
+        assertEquals(EngineId.GEMMA, coord.activeHeavy)
+        assertEquals(2, notes.count { it.startsWith("memory:") })
+
+        coord.shedExtra()
+        assertEquals(0, gemmaReleased)
+        assertEquals(1, ggufReleased)
+        // After shedding, a GGUF load that fits keeps Gemma again.
+        coord.prepareFor(EngineId.GGUF)
+        assertEquals(0, gemmaReleased)
+    }
+
+    @Test fun a_failing_budget_check_falls_back_to_one_at_a_time() = runTest {
+        var gemmaReleased = 0
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ },
+            releaseGguf = {},
+            validateGemma = { null },
+            validateGguf = { null },
+            fitsAlongside = { error("no memory info") },
+        )
+        coord.prepareFor(EngineId.GEMMA)
+        coord.prepareFor(EngineId.GGUF)
+        assertEquals(1, gemmaReleased)
+    }
+
+    @Test fun a_choice_change_frees_both_side_by_side_engines_but_the_target() = runTest {
+        var gemmaReleased = 0
+        var ggufReleased = 0
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ },
+            releaseGguf = { ggufReleased++ },
+            validateGemma = { null },
+            validateGguf = { null },
+            fitsAlongside = { true },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GEMMA)
+        coord.prepareFor(EngineId.GGUF)
+        coord.onChoiceChanged(ModelChoice.Remote("m"))
+        assertEquals(1, gemmaReleased)
+        assertEquals(1, ggufReleased)
+    }
 }
 

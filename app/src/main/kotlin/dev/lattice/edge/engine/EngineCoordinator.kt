@@ -9,23 +9,37 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Coordinates heavy local model runtimes ([GemmaEngine] and [GgufEngine]) so switching
- * active engines releases the previously loaded model's native memory before initializing the next.
+ * Coordinates heavy local model runtimes ([GemmaEngine] and [GgufEngine]). Before one loads, the other is
+ * released unless [fitsAlongside] says both fit in memory ([MemoryBudget]); then both stay loaded, so
+ * Auto can hand over without a cold load. Under memory pressure [shedExtra] keeps only the last one.
  */
 class EngineCoordinator(
     private val releaseGemma: suspend () -> Unit,
     private val releaseGguf: suspend () -> Unit,
     private val validateGemma: suspend () -> String?,
     private val validateGguf: suspend () -> String?,
+    /** True when [EngineId] may load while the other heavy engine stays loaded; false keeps one at a time. */
+    private val fitsAlongside: suspend (EngineId) -> Boolean = { false },
+    /** Called with a short line for the Debug log when both stay loaded or one is shed. */
+    private val note: (String) -> Unit = {},
 ) {
-    constructor(gemma: GemmaEngine, gguf: GgufEngine) : this(
+    constructor(
+        gemma: GemmaEngine,
+        gguf: GgufEngine,
+        fitsAlongside: suspend (EngineId) -> Boolean = { false },
+        note: (String) -> Unit = {},
+    ) : this(
         releaseGemma = { gemma.release() },
         releaseGguf = { gguf.release() },
         validateGemma = { GemmaEngine.validateModelFile(gemma.activeModelFile()) },
         validateGguf = { gguf.validateRuntimeAndModel() },
+        fitsAlongside = fitsAlongside,
+        note = note,
     )
 
     private val lock = Mutex()
+    /** Heavy engines this coordinator let load and has not released, oldest first. */
+    private val loaded = LinkedHashSet<EngineId>()
     @Volatile private var activeHeavyLocal: EngineId? = null
 
     /** The heavy local engine loaded or picked last (read only; dreaming refuses when it is not Gemma). */
@@ -34,15 +48,21 @@ class EngineCoordinator(
     private val _localModelError = MutableStateFlow<String?>(null)
     val localModelError: StateFlow<String?> = _localModelError.asStateFlow()
 
+    private suspend fun release(id: EngineId) {
+        when (id) {
+            EngineId.GEMMA -> releaseGemma()
+            EngineId.GGUF -> releaseGguf()
+            else -> Unit
+        }
+        loaded.remove(id)
+    }
+
     /** Called when [ModelChoice] or the configured GGUF or .litertlm model path changes. */
     suspend fun onChoiceChanged(choice: ModelChoice) = lock.withLock {
         val target = (choice as? ModelChoice.Local)?.engine
         if (activeHeavyLocal != null && activeHeavyLocal != target) {
-            when (activeHeavyLocal) {
-                EngineId.GEMMA -> releaseGemma()
-                EngineId.GGUF -> releaseGguf()
-                else -> Unit
-            }
+            // A choice change frees every heavy engine but the target; later loads may share memory again.
+            (loaded + listOfNotNull(activeHeavyLocal)).filter { it != target }.distinct().forEach { release(it) }
         }
         activeHeavyLocal = when (target) {
             EngineId.GEMMA, EngineId.GGUF -> target
@@ -68,19 +88,32 @@ class EngineCoordinator(
     }
 
     /**
-     * Releases any other heavy local engine before [engineId] initializes. The engines call this
-     * before each load (also under Auto and fallback), never while holding their own locks.
+     * Before [engineId] initializes: releases the other heavy local engine unless both fit
+     * ([fitsAlongside]). The engines call this before each load (also under Auto and fallback), never
+     * while holding their own locks.
      */
     suspend fun prepareFor(engineId: EngineId) = lock.withLock {
-        if (activeHeavyLocal != null && activeHeavyLocal != engineId) {
-            when (activeHeavyLocal) {
-                EngineId.GEMMA -> releaseGemma()
-                EngineId.GGUF -> releaseGguf()
-                else -> Unit
+        val heavy = engineId == EngineId.GEMMA || engineId == EngineId.GGUF
+        val others = (loaded + listOfNotNull(activeHeavyLocal)).filter { it != engineId }.distinct()
+        if (others.isNotEmpty()) {
+            if (heavy && runCatching { fitsAlongside(engineId) }.getOrDefault(false)) {
+                note("memory: ${engineId.name} loads alongside ${others.joinToString { it.name }}")
+            } else {
+                others.forEach { release(it) }
             }
         }
-        if (engineId == EngineId.GEMMA || engineId == EngineId.GGUF) {
+        if (heavy) {
+            loaded.remove(engineId)
+            loaded.add(engineId)
             activeHeavyLocal = engineId
         }
+    }
+
+    /** Memory pressure: releases every heavy engine but the one used last. */
+    suspend fun shedExtra() = lock.withLock {
+        val keep = activeHeavyLocal
+        val extra = loaded.filter { it != keep }
+        if (extra.isNotEmpty()) note("memory pressure: released ${extra.joinToString { it.name }}")
+        extra.forEach { release(it) }
     }
 }
