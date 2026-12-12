@@ -258,7 +258,7 @@ private fun ProbabilityBars(bars: List<DecideBar>, threshold: Float?) {
     val track = RoundedCornerShape(3.dp)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         bars.forEach { bar ->
-            val pct = DecideView.pct(bar.p)
+            val pct = bar.percent
             Column(Modifier.clearAndSetSemantics {
                 contentDescription = "${bar.label}${bar.detail?.let { ", $it" } ?: ""}: $pct" + if (bar.chosen) ", the answer" else ""
             }) {

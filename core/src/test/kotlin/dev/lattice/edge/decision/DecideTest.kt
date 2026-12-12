@@ -101,6 +101,24 @@ class DecideTest {
         assertEquals("Turns to Yes if the threshold drops to 30% or lower.", v.change)
     }
 
+    @Test fun the_shown_percent_never_contradicts_the_verdict() {
+        val no = DecideView.of(DecisionAnswer.Verdict(false, 0.697f, 0.4f), yesNo, 0.70f)
+        assertEquals("No", no.headline)
+        assertEquals("69%", no.bars[0].percent)
+        assertEquals("31%", no.bars[1].percent)
+        assertTrue(no.detail.startsWith("69% likely yes"))
+        val yes = DecideView.of(DecisionAnswer.Verdict(true, 0.7f, 0.4f), yesNo, 0.70f)
+        assertEquals("Yes", yes.headline)
+        assertEquals("70%", yes.bars[0].percent)
+    }
+
+    @Test fun gallery_shaped_photo_answers_are_read_too() {
+        val v = DecideSchema.parse("""{"results":{"q":{"selected_key":"yes","probabilities":{"yes":0.8,"no":0.2}}}}""", yesNo) as DecisionAnswer.Verdict
+        assertEquals(0.8f, v.probabilityYes, 1e-6f)
+        val s = DecideSchema.parse("""{"results":{"q":{"probabilities":{"0":0.25,"1":0.75}}}}""", DecisionRequest.Score("s", listOf("lo", "hi"))) as DecisionAnswer.Scored
+        assertEquals(listOf(0.25f, 0.75f), s.probabilities)
+    }
+
     @Test fun choice_view_ranks_bars_and_names_what_is_still_plausible() {
         val req = DecisionRequest.Choice("s", linkedMapOf("bus" to "take the bus", "bike" to "ride the bike", "walk" to "walk there"))
         val a = DecisionAnswer.Pick("bike", 0.5f, mapOf("bus" to 0.3f, "bike" to 0.6f, "walk" to 0.1f), listOf("bike", "bus"))
@@ -138,6 +156,9 @@ class DecideTest {
         val yes = Json.parseToJsonElement(DecideSchema.build(yesNo)).jsonObject["questions"]!!.jsonObject["q"]!!.jsonObject
         assertEquals("boolean", yes["type"]!!.jsonPrimitive.content)
         assertEquals("c", yes["condition"]!!.jsonPrimitive.content)
+        // The slider threshold never reaches the model, so one prewarmed schema serves every position.
+        assertNull(yes["threshold"])
+        assertEquals(DecideSchema.build(yesNo), DecideSchema.build(yesNo.copy(threshold = 0.3f)))
 
         val choice = Json.parseToJsonElement(DecideSchema.build(DecisionRequest.Choice("s", linkedMapOf("a" to "x", "b" to "y"))))
             .jsonObject["questions"]!!.jsonObject["q"]!!.jsonObject
@@ -179,7 +200,8 @@ class DecideTest {
         override fun decide(request: DecisionRequest): DecisionAnswer = DecisionAnswer.Verdict(true, 0.9f, 0.8f)
         override fun decidePhoto(jpeg: ByteArray, request: DecisionRequest): DecisionAnswer {
             photoCalls++
-            if (!photos) return super.decidePhoto(jpeg, request)
+            // The way MediaPipe fails on a text-only model: a native/state error, not UnsupportedOperationException.
+            if (!photos) throw IllegalStateException("Input tensor not found: image")
             return DecisionAnswer.Verdict(false, 0.2f, 0.6f)
         }
         override fun close() { closed = true }
@@ -203,14 +225,43 @@ class DecideTest {
         assertEquals(1, engine.photoCalls)
     }
 
-    @Test fun a_model_without_photos_says_so_and_stays_loaded() = runBlocking {
+    @Test fun a_model_without_photos_says_so_in_one_sentence_and_stays_loaded() = runBlocking {
         val file = tmp.newFile("m.litertlm")
         val engine = PhotoEngine(false)
-        val host = DecisionHost({ file }, { engine })
+        var opened = 0
+        val logged = mutableListOf<Throwable>()
+        val host = DecisionHost({ file }, { opened++; engine }, onPhotoError = { logged += it })
         val r = host.decide(yesNo, byteArrayOf(1))
-        assertTrue(r is DecisionHost.ScreenRun.Failed)
+        assertEquals(DecisionHost.ScreenRun.Failed(DecisionHost.PHOTO_UNSUPPORTED), r)
+        assertFalse((r as DecisionHost.ScreenRun.Failed).message.contains("tensor"))
+        assertEquals("Input tensor not found: image", logged.single().message)
         assertFalse(engine.closed)
         assertNotNull(host.decide(yesNo) as? DecisionHost.ScreenRun.Done)
+        assertEquals(1, opened)
+    }
+
+    @Test fun the_unsupported_default_also_takes_the_one_sentence_path() = runBlocking {
+        val file = tmp.newFile("m.litertlm")
+        val engine = object : DecisionEngine {
+            var closed = false
+            override fun decide(request: DecisionRequest): DecisionAnswer = DecisionAnswer.Verdict(true, 0.9f, 0.8f)
+            override fun close() { closed = true }
+        }
+        val host = DecisionHost({ file }, { engine })
+        assertEquals(DecisionHost.ScreenRun.Failed(DecisionHost.PHOTO_UNSUPPORTED), host.decide(yesNo, byteArrayOf(1)))
+        assertFalse(engine.closed)
+    }
+
+    @Test fun a_text_failure_still_closes_the_engine() = runBlocking {
+        val file = tmp.newFile("m.litertlm")
+        val engine = object : DecisionEngine {
+            var closed = false
+            override fun decide(request: DecisionRequest): DecisionAnswer = throw IllegalStateException("native crash")
+            override fun close() { closed = true }
+        }
+        val host = DecisionHost({ file }, { engine })
+        assertTrue(host.decide(yesNo) is DecisionHost.ScreenRun.Failed)
+        assertTrue(engine.closed)
     }
 
     @Test fun score_json_for_agents_lists_level_probabilities() {

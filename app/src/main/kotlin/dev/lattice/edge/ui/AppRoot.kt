@@ -106,12 +106,14 @@ fun AppRoot(
     }
 
     if (decideOpen) {
-        AppFrame(tab, { tab = it; decideOpen = false }) {
+        // Every way out drops the photo from memory; the draft stays saved.
+        val leave = { graph.decisions.closeScreen(); decideOpen = false }
+        AppFrame(tab, { tab = it; leave() }) {
             DecideScreen(
                 service = graph.decisions,
                 installed = decisionState.installedMb != null,
-                onClose = { decideOpen = false },
-                onOpenSettings = { decideOpen = false; tab = TAB_SETTINGS },
+                onClose = leave,
+                onOpenSettings = { leave(); tab = TAB_SETTINGS },
             )
         }
     } else if (kitOpen) {

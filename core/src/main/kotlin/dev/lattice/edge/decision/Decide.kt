@@ -130,7 +130,7 @@ object DecideSchema {
                         put("type", "boolean")
                         put("condition", request.condition)
                         put("prompt", request.condition)
-                        put("threshold", request.threshold.toDouble())
+                        // No threshold: the verdict is read on the screen, so one prewarmed schema serves every slider position.
                     }
                     is DecisionRequest.Choice -> {
                         put("type", "choice")
@@ -158,7 +158,9 @@ object DecideSchema {
         val q = results[ID] as? JsonObject ?: throw IllegalArgumentException("The decision model's answer has no result.")
         return when (request) {
             is DecisionRequest.YesNo -> {
-                val p = (q.num("probability_true") ?: q.num("probability"))?.coerceIn(0f, 1f)
+                // Google's samples use probability_true; Gallery's Decision Lab reads probabilities.yes.
+                val keyed = q["probabilities"] as? JsonObject
+                val p = (q.num("probability_true") ?: q.num("probability") ?: keyed?.num("yes") ?: keyed?.num("true"))?.coerceIn(0f, 1f)
                     ?: throw IllegalArgumentException("The decision model's answer has no probability.")
                 DecisionAnswer.Verdict(p >= request.threshold, p, q.num("confidence") ?: DecideMath.binaryConfidence(p))
             }
@@ -173,7 +175,9 @@ object DecideSchema {
                 DecisionAnswer.Pick(pick, q.num("confidence") ?: DecideMath.spreadConfidence(ordered.values.toList()), ordered, plausible)
             }
             is DecisionRequest.Score -> {
+                // An array lowest first (mediapipe-samples), or an object keyed by rubric key "0".."n-1" (Gallery).
                 val probs = (q["probabilities"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.floatOrNull }
+                    ?: (q["probabilities"] as? JsonObject)?.let { o -> request.levels.indices.map { i -> o.num(i.toString()) ?: 0f } }
                     ?: throw IllegalArgumentException("The decision model's answer has no level probabilities.")
                 DecideMath.scored(probs, q.num("confidence"))
             }
@@ -211,7 +215,7 @@ object DecideMath {
 }
 
 /** One probability bar. [label] is short; [detail] is the option's description or the level's text. */
-data class DecideBar(val label: String, val detail: String?, val p: Float, val chosen: Boolean)
+data class DecideBar(val label: String, val detail: String?, val p: Float, val chosen: Boolean, val percent: String = DecideView.pct(p))
 
 /**
  * What the result card shows: the verdict first, one line under it, the bars, how sure the model is, and
@@ -235,15 +239,23 @@ data class DecideView(
                 is DecisionAnswer.Verdict -> {
                     val p = answer.probabilityYes.coerceIn(0f, 1f)
                     val yes = p >= threshold
+                    // Whole percents rounded down, so 69.7% never reads as 70% beside a No at a 70% threshold.
+                    // Never let the shown percent contradict the verdict at the threshold's own percent.
+                    val tPct = (threshold.coerceIn(0f, 1f) * 100f).roundToInt()
+                    val yesPct = floorPct(p).let { if (yes) maxOf(it, tPct) else minOf(it, tPct - 1) }
+                    val yesText = "$yesPct%"
                     DecideView(
                         headline = if (yes) "Yes" else "No",
-                        detail = "${pct(p)} likely yes. Yes from ${pct(threshold)}.",
-                        bars = listOf(DecideBar("Yes", null, p, yes), DecideBar("No", null, 1f - p, !yes)),
+                        detail = "$yesText likely yes. Yes from ${pct(threshold)}.",
+                        bars = listOf(
+                            DecideBar("Yes", null, p, yes, yesText),
+                            DecideBar("No", null, 1f - p, !yes, "${100 - yesPct}%"),
+                        ),
                         confidence = answer.confidence,
                         change = if (yes) {
-                            "Turns to No if the threshold goes above ${pct(p)}."
+                            "Turns to No if the threshold goes above $yesText."
                         } else {
-                            "Turns to Yes if the threshold drops to ${(p * 100f).toInt()}% or lower."
+                            "Turns to Yes if the threshold drops to $yesText or lower."
                         },
                         threshold = threshold,
                     )
@@ -285,6 +297,9 @@ data class DecideView(
             }
 
         fun pct(x: Float): String = "${(x.coerceIn(0f, 1f) * 100f).roundToInt()}%"
+
+        /** Whole percent rounded down, with a hair of tolerance so 0.7f reads 70, not 69. */
+        private fun floorPct(x: Float): Int = kotlin.math.floor(x.coerceIn(0f, 1f) * 100.0 + 1e-4).toInt()
 
         private fun points(x: Float): String = "${(x.coerceIn(0f, 1f) * 100f).roundToInt()} points"
     }
