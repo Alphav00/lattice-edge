@@ -78,6 +78,20 @@ class DecisionService(
         prefs.edit().putString(KEY_DRAFT, DecideDraft.encode(next)).apply()
     }
 
+    /** The Decide screen is being opened: the threshold starts at 70% again; the rest of the draft stays. */
+    fun openScreen() {
+        val next = _screen.updateAndGet { it.copy(draft = it.draft.atOpen(), error = null) }.draft
+        prefs.edit().putString(KEY_DRAFT, DecideDraft.encode(next)).apply()
+    }
+
+    /** Reset on the Decide screen: defaults for every input (the tab stays), no photo, no old answers. */
+    fun resetScreen() {
+        val next = _screen.updateAndGet {
+            DecideUi(draft = it.draft.reset(), running = it.running)
+        }.draft
+        prefs.edit().putString(KEY_DRAFT, DecideDraft.encode(next)).apply()
+    }
+
     /** Sets or clears the photo the next run judges (already downscaled JPEG bytes). */
     fun setPhoto(jpeg: ByteArray?, error: String? = null) {
         _screen.update { it.copy(photo = jpeg, error = error) }

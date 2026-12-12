@@ -31,10 +31,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -140,8 +142,23 @@ fun DecideScreen(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 24.dp),
     ) {
+        var confirmReset by rememberSaveable { mutableStateOf(false) }
         ScreenHeader("Decide", "On this phone. Nothing leaves it.") {
+            PillButton("Reset", { confirmReset = true }, enabled = !ui.running)
+            Spacer(Modifier.width(8.dp))
             PillButton("Close", onClose)
+        }
+        if (confirmReset) {
+            AlertDialog(
+                shape = RectangleShape,
+                onDismissRequest = { confirmReset = false },
+                title = { Text("Reset the Decide screen?") },
+                text = { Text("This clears the situation, statement, options and levels you typed, the photo and the answers, and puts the slider back at 70%. The tab stays.") },
+                confirmButton = {
+                    TextButton(onClick = { confirmReset = false; service.resetScreen() }) { Text("Reset", color = cs.error) }
+                },
+                dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+            )
         }
         PillSegments(
             options = DecideMode.entries, selected = draft.mode, label = { it.label },

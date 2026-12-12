@@ -51,6 +51,15 @@ data class DecideDraft(
         "Urgent: needs doing today",
     ),
 ) {
+    /**
+     * The draft as the screen opens: the threshold goes back to 70% (Chi, 2026-12-12), so a slider moved on an
+     * earlier visit never leaves Yes / No starting somewhere else. The tab, situation, options and levels stay.
+     */
+    fun atOpen(): DecideDraft = copy(threshold = DEFAULT_THRESHOLD)
+
+    /** Every input back to its default on the current tab: the Reset button. */
+    fun reset(): DecideDraft = DecideDraft(mode = mode)
+
     companion object {
         const val DEFAULT_THRESHOLD = 0.70f
         const val MIN_THRESHOLD = 0.05f

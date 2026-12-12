@@ -105,6 +105,8 @@ fun AppRoot(
         }
     }
 
+    // Opening the Decide screen puts its slider back at 70%; rotation does not (this is not in the screen itself).
+    val openDecide = { graph.decisions.openScreen(); decideOpen = true }
     if (decideOpen) {
         // Every way out drops the photo from memory; the draft stays saved.
         val leave = { graph.decisions.closeScreen(); decideOpen = false }
@@ -154,7 +156,7 @@ fun AppRoot(
                         proposal = p
                         memoryOpen = true
                     },
-                    onOpenDecide = { decideOpen = true },
+                    onOpenDecide = openDecide,
                 )
                 TAB_PROMPTS -> PromptLibraryScreen(
                     graph = graph,
@@ -166,7 +168,7 @@ fun AppRoot(
                     editMacroId = editMacroId,
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
-                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = { decideOpen = true })
+                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide)
                 TAB_HORUS -> CockpitScreen()
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }

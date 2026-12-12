@@ -34,6 +34,28 @@ class DecideTest {
         assertEquals(d, DecideDraft.decode(DecideDraft.encode(d)))
     }
 
+    @Test fun opening_the_screen_puts_the_slider_back_to_seventy_and_keeps_the_rest() {
+        val moved = DecideDraft(
+            mode = DecideMode.CHOICE, situation = "s", condition = "c", threshold = 0.5f,
+            options = listOf(DecideOption("call", "ring them"), DecideOption("wait", "hold off")),
+            levels = listOf("a", "b", "c", "d"),
+        )
+        val opened = moved.atOpen()
+        assertEquals(0.70f, opened.threshold, 0f)
+        assertEquals(moved.copy(threshold = 0.70f), opened)
+    }
+
+    @Test fun reset_restores_every_input_but_keeps_the_tab() {
+        val edited = DecideDraft(
+            mode = DecideMode.SCORE, situation = "s", condition = "c", threshold = 0.4f,
+            options = listOf(DecideOption("x", "y")), levels = listOf("1", "2", "3", "4", "5", "6", "7"),
+        )
+        val r = edited.reset()
+        assertEquals(DecideDraft(mode = DecideMode.SCORE), r)
+        assertEquals(3, r.levels.size)
+        assertEquals(0.70f, r.threshold, 0f)
+    }
+
     @Test fun an_unreadable_or_missing_draft_gives_the_defaults() {
         assertEquals(DecideDraft(), DecideDraft.decode(null))
         assertEquals(DecideDraft(), DecideDraft.decode("{not json"))
