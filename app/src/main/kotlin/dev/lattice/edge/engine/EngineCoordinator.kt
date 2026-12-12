@@ -46,6 +46,8 @@ class EngineCoordinator(
     private val lock = Mutex()
     /** Heavy engines this coordinator let load and has not released, oldest first. */
     private val loaded = LinkedHashSet<EngineId>()
+    /** Engines seen holding a model at a [prepareFor]; only these can be dropped as "released on its own". */
+    private val seenLoaded = HashSet<EngineId>()
     @Volatile private var activeHeavyLocal: EngineId? = null
 
     /** The heavy local engine loaded or picked last (read only; dreaming refuses when it is not Gemma). */
@@ -61,6 +63,7 @@ class EngineCoordinator(
             else -> Unit
         }
         loaded.remove(id)
+        seenLoaded.remove(id)
     }
 
     /** Called when [ModelChoice] or the configured GGUF or .litertlm model path changes. */
@@ -100,11 +103,16 @@ class EngineCoordinator(
     suspend fun prepareFor(engineId: EngineId) = lock.withLock {
         val heavy = engineId == EngineId.GEMMA || engineId == EngineId.GGUF
         // Drop what an engine released on its own, so a reload beside the other engine is checked again.
-        loaded.removeAll { !isLoaded(it) }
+        // An engine still loading (a cold load the Router stopped waiting for) was never seen loaded yet:
+        // it stays listed, or it could finish untracked and nothing could release it later.
+        for (id in loaded.toList()) {
+            if (isLoaded(id)) seenLoaded.add(id)
+            else if (seenLoaded.remove(id)) loaded.remove(id)
+        }
         val others = (loaded + listOfNotNull(activeHeavyLocal)).filter { it != engineId }.distinct()
         // Already loaded and sharing memory: the budget check would count this engine's file a second time
         // (it is part of the memory in use now), so a pair that fit once would split on the next turn.
-        val resident = heavy && engineId in loaded
+        val resident = heavy && engineId in loaded && isLoaded(engineId)
         if (others.isNotEmpty() && !resident) {
             if (heavy && fits(engineId)) {
                 note("memory: ${engineId.name} loads alongside ${others.joinToString { it.name }}")
@@ -135,7 +143,7 @@ class EngineCoordinator(
     suspend fun shedExtra() {
         val extra = lock.withLock {
             val keep = activeHeavyLocal
-            loaded.filter { it != keep }.also { loaded.removeAll(it.toSet()) }
+            loaded.filter { it != keep }.also { loaded.removeAll(it.toSet()); seenLoaded.removeAll(it.toSet()) }
         }
         if (extra.isEmpty()) return
         note("memory pressure: released ${extra.joinToString { it.name }}")

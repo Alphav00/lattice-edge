@@ -1,7 +1,7 @@
 package dev.lattice.edge.engine
 
 /**
- * Whether a second heavy local model may load while another stays loaded (Chi, 2026-12-12: keep a
+ * Whether a second heavy local model may load while another stays loaded (keep a
  * small LiteRT-LM and a GGUF side by side so Auto stops paying a cold load per engine). Pure numbers,
  * so the rule is unit-tested on the JVM; the app feeds it ActivityManager.MemoryInfo.
  *

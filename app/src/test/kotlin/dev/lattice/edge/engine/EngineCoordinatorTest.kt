@@ -232,4 +232,18 @@ class EngineCoordinatorTest {
         gate.complete(Unit)
         shed.join()
     }
+
+    /** A cold load the Router stopped waiting for is not "released": it may finish later and must stay sheddable. */
+    @Test fun an_engine_still_loading_stays_tracked_and_is_shed_later() = runTest {
+        var gemmaReleased = 0
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ }, releaseGguf = {}, validateGemma = { null }, validateGguf = { null },
+            fitsAlongside = { true }, isLoaded = { false }, // nothing reports loaded yet
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GEMMA) // cold load starts, the wait expires
+        coord.prepareFor(EngineId.GGUF)  // fallback prepares: Gemma must not be forgotten
+        coord.shedExtra()
+        assertEquals(1, gemmaReleased)
+    }
 }
