@@ -235,8 +235,11 @@ class ImeController(
             val sens = if (classify(info)) Sensitivity.SENSITIVE else Sensitivity.NORMAL
             when (val r = session.rerun(run, src.text, state.engine, effectiveModel(), sens)) {
                 is Rerun.Refused -> {
-                    // A moved-on field is dropped silently; the run is not for the user's current field.
-                    if (r.reason == RefineSession.HOST_CHANGED) return@launch
+                    // A moved-on field is dropped silently for the user; the Debug panel still sees it.
+                    if (r.reason == RefineSession.HOST_CHANGED) {
+                        graph.debugLog.add("ime_run", detail = "refused: " + RefineSession.refusalWord(r.reason) + "; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
+                        return@launch
+                    }
                     state.message = r.reason
                     graph.debugLog.add("ime_run", detail = "refused: " + RefineSession.refusalWord(r.reason) + "; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
                     if (r.reason == RefineSession.CLOUD_OFF_REFUSAL || r.reason == RefineSession.NO_MODEL_REFUSAL) show(DrawerView.BUFFER)
@@ -315,7 +318,8 @@ class ImeController(
         if (ev.decision.order.contains(EngineId.OWUI)) return ""
         val why = ev.decision.reason
         return when {
-            why.contains("offline") -> " · OWUI offline"
+            // The router's "offline" is the phone's network, not the server.
+            why.contains("offline") -> " · phone offline"
             why.contains("health check failed") -> " · OWUI not reachable"
             else -> ""
         }

@@ -249,6 +249,12 @@ class ImeRouterPolicyTest {
         assertFalse(ImeRouterPolicy.appRuleAllowed(listOf(CloudRule("com.app", SCREEN_RULE_ACTION, false)), "com.app", listOf(SCREEN_RULE_ACTION)))
     }
 
+    @Test fun a_row_for_another_action_cannot_open_screen_text() {
+        val rules = listOf(CloudRule("com.app", "POLISH", true))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("POLISH", SCREEN_RULE_ACTION), allowEverywhere = true))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf(SCREEN_RULE_ACTION, "POLISH"), allowEverywhere = true))
+    }
+
     @Test fun the_first_key_with_a_row_of_its_own_decides() {
         val rules = listOf(CloudRule("com.app", "SAVED:p1", false), CloudRule("com.app", SAVED_RULE_ACTION, true))
         assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("SAVED:p1", SAVED_RULE_ACTION)))

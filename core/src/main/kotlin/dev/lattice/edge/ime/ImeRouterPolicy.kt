@@ -65,8 +65,9 @@ object ImeRouterPolicy {
     /**
      * Default deny. Cloud is allowed only when a saved prompt (if one is used) allows it AND either
      * [allowEverywhere] (one stored flag, off by default) is on or a rule matches the host package
-     * (or `*`) and the action. The saved prompt's own `allowCloud = false` beats the flag.
-     * [privateMode] (the app's Private setting) beats everything: no cloud at all.
+     * (or `*`) and the action. A rule that names this package and the action decides on its own,
+     * before the flag and before a wildcard rule. The saved prompt's own `allowCloud = false` beats
+     * the flag. [privateMode] (the app's Private setting) beats everything: no cloud at all.
      */
     fun cloudAllowed(
         rules: List<CloudRule>,
@@ -108,11 +109,15 @@ object ImeRouterPolicy {
         actionKeys: List<String>,
         allowEverywhere: Boolean = false,
     ): Boolean {
+        // Screen text is the most personal thing the app reads: only a rule for this very app opens the
+        // cloud, never the flag, never a wildcard and never a row for another action.
+        if (SCREEN_RULE_ACTION in actionKeys) {
+            val screen = rules.firstOrNull { it.hostPackage == pkg && it.action == SCREEN_RULE_ACTION }
+            return screen?.enabled == true
+        }
         val explicit = rules.filter { it.hostPackage == pkg && it.action in actionKeys }
         val decided = actionKeys.mapNotNull { key -> explicit.firstOrNull { it.action == key } }.firstOrNull()
         if (decided != null) return decided.enabled
-        // Screen text is the most personal thing the app reads: only a rule for this very app opens the cloud.
-        if (SCREEN_RULE_ACTION in actionKeys) return false
         if (allowEverywhere) return true
         return rules.any { it.enabled && it.hostPackage == "*" && it.action in actionKeys }
     }
