@@ -200,7 +200,7 @@ None of these are bugs today, because Kotlin tolerates package cycles. They are 
 
 The generator breaks them with one rule that does not depend on the order of the traversal: inside a strongly connected component the canonical order of the package ids decides which direction is kept, and only the edges that point forward in that order stay. Every broken edge is reported with the import lines that close it.
 
-The edge that appears in the most cycles is `app.data` to `app.widget`: the settings repository imports the widget for a theme constant, and the widget imports the settings for the theme mode. It is in 577 of the 691 elementary cycles in the graph. The rule keeps that direction and breaks the other one, `app.widget` to `app.data`, because it points backward in the canonical order.
+The edge that appears in the most cycles is `app.data` to `app.widget`: the settings repository asks the widget to redraw after a theme change (`data/SettingsRepository.kt:291`), and the widget reads the theme mode back from the data package (`widget/LatticeWidget.kt:22`). It is in 577 of the 691 elementary cycles in the graph. The rule keeps that direction and breaks the other one, `app.widget` to `app.data`, because it points backward in the canonical order.
 
 ## What this artifact does not cover
 
