@@ -25,6 +25,7 @@ import dev.lattice.edge.dream.DreamLease
 import dev.lattice.edge.dream.DreamRunner
 import dev.lattice.edge.dream.DreamWorker
 import dev.lattice.edge.dream.RoomDreamStore
+import dev.lattice.edge.engine.EngineBenchmarker
 import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
@@ -169,6 +170,26 @@ class AppGraph(val app: Application) {
     }
     /** Model picks on the LiteRT-LM card (#263), run in [appScope]. */
     val litertlmSwitcher = LitertlmSwitcher(appScope, gemma, settings, modelsDir, ::activeLitertlmFile)
+
+    /** The Benchmark button (#144): times LiteRT-LM, then GGUF, through the card's one-task gate. */
+    val benchmarker = EngineBenchmarker(
+        exclusive = litertlmSwitcher::exclusive,
+        engines = listOf(
+            EngineBenchmarker.Target(
+                label = "LiteRT-LM", logName = EngineId.GEMMA.name,
+                backend = { settings.snapshot().backend.name.lowercase() },
+                modelFile = { gemma.activeModelFile().name },
+                run = { gemma.benchmark() },
+            ),
+            EngineBenchmarker.Target(
+                label = "GGUF", logName = EngineId.GGUF.name,
+                backend = { "cpu" },
+                modelFile = { gguf.activeModelFile().name },
+                run = { gguf.benchmark() },
+            ),
+        ),
+        log = { engine, detail -> debugLog.add("bench", engine, detail = detail) },
+    )
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
         toolRunner = toolRunner,

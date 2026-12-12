@@ -8,9 +8,11 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.benchmark as litertBenchmark
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -170,6 +172,43 @@ class GemmaEngine(
             _state.value = "Load failed: $reason"
             reason
         }
+    }
+
+    /**
+     * Times [runs] runs of LiteRT-LM's own benchmark on the active model and backend (#144). The chat
+     * engine is closed first because the benchmark loads its own copy of the model. Null when the
+     * model file is missing or invalid. Stops early when cancelled; a failed run throws.
+     */
+    @OptIn(ExperimentalApi::class)
+    suspend fun benchmark(
+        runs: Int = EngineBench.DEFAULT_RUNS,
+        prefillTokens: Int = EngineBench.DEFAULT_PREFILL_TOKENS,
+        decodeTokens: Int = EngineBench.DEFAULT_DECODE_TOKENS,
+    ): List<BenchRun>? {
+        val file = activeModelFile()
+        if (validateModelFile(file) != null) return null
+        runtime.beforeLoad()
+        return convLock.withLock { lock.withLock {
+            closeEngine()
+            _state.value = "Not loaded"
+            val backend = backendFor(runtime.backend())
+            val out = mutableListOf<BenchRun>()
+            repeat(runs.coerceAtLeast(1)) {
+                currentCoroutineContext().ensureActive()
+                val info = withContext(Dispatchers.IO) {
+                    litertBenchmark(file.absolutePath, backend, null, null, prefillTokens, decodeTokens, runtime.cacheDir)
+                }
+                out += BenchRun(
+                    initMs = info.initTimeInSecond * 1000.0,
+                    ttftMs = info.timeToFirstTokenInSecond * 1000.0,
+                    prefillTokens = info.lastPrefillTokenCount,
+                    decodeTokens = info.lastDecodeTokenCount,
+                    prefillTps = info.lastPrefillTokensPerSecond,
+                    decodeTps = info.lastDecodeTokensPerSecond,
+                )
+            }
+            out
+        } }
     }
 
     /** Frees native memory; also required before replacing the model file. */

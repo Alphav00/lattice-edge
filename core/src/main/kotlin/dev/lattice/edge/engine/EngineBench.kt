@@ -41,6 +41,25 @@ object EngineBench {
     const val DEFAULT_PREFILL_TOKENS = 256
     const val DEFAULT_DECODE_TOKENS = 128
 
+    /**
+     * A run from raw timings [prefill ms, first-token ms, decode ms, decoded tokens, prompt tokens], as a
+     * native benchmark returns them. Null when the array is short or a time is not positive.
+     */
+    fun fromTimings(t: DoubleArray): BenchRun? {
+        if (t.size < 5) return null
+        val (prefillMs, ttftMs, decodeMs) = Triple(t[0], t[1], t[2])
+        val decoded = t[3].toInt()
+        val prompt = t[4].toInt()
+        if (prefillMs <= 0.0 || ttftMs <= 0.0 || decodeMs <= 0.0 || decoded <= 0 || prompt <= 0) return null
+        return BenchRun(
+            ttftMs = ttftMs,
+            prefillTokens = prompt,
+            decodeTokens = decoded,
+            prefillTps = prompt * 1000.0 / prefillMs,
+            decodeTps = decoded * 1000.0 / decodeMs,
+        )
+    }
+
     /** Quantile by linear interpolation between the two nearest ranks; [q] is 0..1. */
     fun quantile(values: List<Double>, q: Double): Double {
         require(values.isNotEmpty()) { "no values" }

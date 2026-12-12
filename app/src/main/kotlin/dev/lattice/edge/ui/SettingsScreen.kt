@@ -147,6 +147,10 @@ data class SettingsUi(
     val litertlmSwitchNote: String? = null,
     /** True while a model switch runs (#263). */
     val litertlmSwitching: Boolean = false,
+    /** True while the engine benchmark runs (#144). */
+    val benchRunning: Boolean = false,
+    /** The last benchmark readout, one line per engine, or null. */
+    val benchResult: String? = null,
     /** Offline voices of the on-device engine, for the Voice card's picker (#112). */
     val voices: List<TtsVoice> = emptyList(),
     /** Voice providers that can speak now; the others are shown as coming. */
@@ -186,6 +190,9 @@ class SettingsActions(
     val onBackend: (Backend) -> Unit = {},
     val onGemmaSpeculative: (SpeculativeMode) -> Unit = {},
     val onLoadModel: () -> Unit = {},
+    /** Times both local engines (#144). */
+    val onBenchmark: () -> Unit = {},
+    val onCancelBenchmark: () -> Unit = {},
     val onDeleteModel: () -> Unit = {},
     /** Makes models/<name> the active .litertlm file. */
     val onSelectLitertlm: (String) -> Unit = {},
@@ -264,6 +271,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     var litertlmFiles by remember { mutableStateOf<List<String>>(emptyList()) }
     val litertlmSwitchNote by graph.litertlmSwitcher.note.collectAsStateWithLifecycle()
     val litertlmSwitching by graph.litertlmSwitcher.switching.collectAsStateWithLifecycle()
+    val benchRunning by graph.benchmarker.running.collectAsStateWithLifecycle()
+    val benchResult by graph.benchmarker.result.collectAsStateWithLifecycle()
     var ggufFileName by remember { mutableStateOf<String?>(null) }
     var ggufFileMb by remember { mutableStateOf<Long?>(null) }
     var nanoStatus by remember { mutableStateOf("checking") }
@@ -335,7 +344,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
         actions = SettingsActions(
             onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -375,6 +384,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             },
             // Load, Delete and a model pick share one exclusive slot (PR 264 m2/n1): a tap during another is ignored.
             onLoadModel = { graph.litertlmSwitcher.exclusive { graph.gemma.warmUp() } },
+            onBenchmark = { graph.benchmarker.start() },
+            onCancelBenchmark = { graph.benchmarker.cancel() },
             onDeleteModel = {
                 graph.litertlmSwitcher.exclusive {
                     // Deletes only the active file, then falls back to another .litertlm file, if any.
@@ -874,6 +885,17 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
                     )
                 }
             }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Speed test", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        Text(
+            "Times LiteRT-LM, then GGUF, on a fixed test prompt. Chat models unload while it runs.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+        )
+        if (ui.benchRunning) PillButton("Stop speed test", actions.onCancelBenchmark)
+        else PillButton("Run speed test", actions.onBenchmark, enabled = !ui.litertlmSwitching)
+        ui.benchResult?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface, modifier = Modifier.padding(top = 6.dp))
         }
         Spacer(Modifier.height(14.dp))
         Text("Runs on", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)

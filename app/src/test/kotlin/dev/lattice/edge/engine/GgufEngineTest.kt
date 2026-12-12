@@ -59,6 +59,44 @@ class GgufEngineTest {
         }
     }
 
+    @Test fun benchmark_loads_once_and_returns_every_run() = runTest {
+        val dir = tmp.newFolder("app_bench")
+        writeValidGguf(File(dir, "models/model.gguf"), totalBytes = 64)
+        var benchCalls = 0
+        val backend = object : GgufBackend by FakeBackend() {
+            override suspend fun bench(prefillTokens: Int, decodeTokens: Int): DoubleArray {
+                benchCalls++
+                return doubleArrayOf(500.0, 560.0, 4000.0, decodeTokens.toDouble(), prefillTokens.toDouble())
+            }
+        }
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
+
+        val runs = engine.benchmark(runs = 3, prefillTokens = 256, decodeTokens = 128)!!
+        assertEquals(3, runs.size)
+        assertEquals(3, benchCalls)
+        assertEquals(512.0, runs[0].prefillTps, 1e-9)
+        assertEquals(32.0, runs[0].decodeTps, 1e-9)
+        assertTrue(engine.isLoaded)
+    }
+
+    @Test fun benchmark_is_null_when_the_backend_cannot_time() = runTest {
+        val dir = tmp.newFolder("app_bench_none")
+        writeValidGguf(File(dir, "models/model.gguf"), totalBytes = 64)
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = FakeBackend(), minModelBytes = 24L)
+        assertNull(engine.benchmark(runs = 2))
+    }
+
+    @Test fun benchmark_is_null_without_a_model_file() = runTest {
+        val dir = tmp.newFolder("app_bench_missing")
+        var loads = 0
+        val backend = object : GgufBackend by FakeBackend() {
+            override suspend fun load(modelPath: String, threads: Int) { loads++ }
+        }
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
+        assertNull(engine.benchmark(runs = 2))
+        assertEquals(0, loads)
+    }
+
     @Test fun validate_accepts_valid_gguf_magic_and_parses_header() {
         val f = tmp.newFile("valid.gguf")
         writeValidGguf(f, version = 3, tensors = 42L, kvs = 16L, totalBytes = 128)

@@ -11,6 +11,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +53,12 @@ interface GgufBackend {
 
     /** n_ctx of the loaded context, or null when unknown (not loaded, or a backend that cannot tell). */
     fun contextTokens(): Int? = null
+
+    /**
+     * One timed run on a synthetic prompt (#144): [prefill ms, first-token ms, decode ms, decoded tokens, prompt tokens],
+     * or null when the backend cannot benchmark or the run failed.
+     */
+    suspend fun bench(prefillTokens: Int, decodeTokens: Int): DoubleArray? = null
 }
 
 /** Called from native code for each decoded UTF-8 chunk; return false to stop generation. */
@@ -139,6 +147,11 @@ class LlamaCppJniBackend : GgufBackend {
         }
     }
 
+    override suspend fun bench(prefillTokens: Int, decodeTokens: Int): DoubleArray? {
+        if (!nativeLoaded) return null
+        return withContext(Dispatchers.IO) { nativeBench(prefillTokens, decodeTokens) }
+    }
+
     override suspend fun unload() {
         loadedContext = null
         if (nativeLoaded) runCatching { withContext(Dispatchers.IO) { nativeUnload() } }
@@ -153,6 +166,7 @@ class LlamaCppJniBackend : GgufBackend {
     ): Int
     private external fun nativeUnload()
     private external fun nativeContextTokens(): Int
+    private external fun nativeBench(prefillTokens: Int, decodeTokens: Int): DoubleArray?
 
     companion object {
         const val MAX_NEW_TOKENS = 4096
@@ -300,7 +314,7 @@ class GgufEngine(
                 loadedPath = null
             }
             _state.value = "Loading ${file.name}"
-            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+            val threads = CpuTopology.fromSysfs().decodeThreads(Runtime.getRuntime().availableProcessors())
             val loadStart = System.nanoTime()
             backend.load(path, threads)
             turnLoadMs = (System.nanoTime() - loadStart) / 1_000_000
@@ -308,6 +322,31 @@ class GgufEngine(
             _state.value = "Ready (${file.name}, v${header.version})"
         }
         return header
+    }
+
+    /**
+     * Times [runs] synthetic runs on the active model (#144), loading it first if needed. Null when the
+     * model is missing or invalid, or the backend cannot benchmark. Stops early when cancelled.
+     */
+    suspend fun benchmark(
+        runs: Int = EngineBench.DEFAULT_RUNS,
+        prefillTokens: Int = EngineBench.DEFAULT_PREFILL_TOKENS,
+        decodeTokens: Int = EngineBench.DEFAULT_DECODE_TOKENS,
+    ): List<BenchRun>? {
+        if (!backend.isNativeAvailable()) return null
+        val file = activeModelFile()
+        if (validateModelFile(file, minModelBytes) != null) return null
+        beforeLoad()
+        return lock.withLock {
+            ensureLoaded(file)
+            val out = mutableListOf<BenchRun>()
+            repeat(runs.coerceAtLeast(1)) {
+                currentCoroutineContext().ensureActive()
+                val r = backend.bench(prefillTokens, decodeTokens) ?: return@withLock out.takeIf { it.isNotEmpty() }
+                EngineBench.fromTimings(r)?.let(out::add)
+            }
+            out.takeIf { it.isNotEmpty() }
+        }
     }
 
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =

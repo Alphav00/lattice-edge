@@ -83,4 +83,21 @@ class EngineBenchTest {
         val text = EngineBench.readout("GGUF", s)
         assertEquals("GGUF: first token 1.50 s, read 80.0 tok/s, write 12.0 tok/s (1 run)", text)
     }
+
+    @Test
+    fun timings_become_token_rates() {
+        val r = EngineBench.fromTimings(doubleArrayOf(500.0, 560.0, 4000.0, 128.0, 256.0))!!
+        assertEquals(512.0, r.prefillTps, 1e-9)
+        assertEquals(32.0, r.decodeTps, 1e-9)
+        assertEquals(560.0, r.ttftMs, 1e-9)
+        assertEquals(256, r.prefillTokens)
+        assertEquals(128, r.decodeTokens)
+    }
+
+    @Test
+    fun short_or_zero_timings_are_rejected() {
+        assertNull(EngineBench.fromTimings(doubleArrayOf(500.0, 560.0, 4000.0, 128.0)))
+        assertNull(EngineBench.fromTimings(doubleArrayOf(0.0, 560.0, 4000.0, 128.0, 256.0)))
+        assertNull(EngineBench.fromTimings(doubleArrayOf(500.0, 560.0, 4000.0, 0.0, 256.0)))
+    }
 }
