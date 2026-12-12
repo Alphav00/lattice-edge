@@ -111,6 +111,8 @@ class ChatRepository(
     private val memory: ChatMemory? = null,
     /** Cancels a dream that holds Gemma before this turn routes; null in tests that need no dreaming. */
     private val dreamLease: DreamLease? = null,
+    /** The answering engine's model load time for the turn, by engine name (#144 loadMs). */
+    private val loadMsOf: (String) -> Long? = { null },
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -209,7 +211,7 @@ class ChatRepository(
         var reply = StreamingReply(onDeviceOnly = screen != null || historyHadMarked)
         val thinkingOff = s.genDefaults.overriddenBy(s.chatGenOptions[session]).thinking == false
         val tracker = ReplyTracker(hideErrorText = screen != null)
-        val turnRecorder = debugLog?.let { TurnRecorder(it, maxErrorChars = if (screen != null) 0 else DebugLog.MAX_DETAIL) }
+        val turnRecorder = debugLog?.let { TurnRecorder(it, maxErrorChars = if (screen != null) 0 else DebugLog.MAX_DETAIL, loadMsOf = loadMsOf) }
         var thrown: String? = null
         var cancelled = false
         lateinit var stored: StoredReply

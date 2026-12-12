@@ -283,6 +283,10 @@ class GgufEngine(
         deleted && !file.exists()
     }
 
+    /** Load time of the latest turn's model load, or null when the turn reused the loaded model (#144). */
+    @Volatile private var turnLoadMs: Long? = null
+    override val lastLoadMs: Long? get() = turnLoadMs
+
     private suspend fun ensureLoaded(file: File): GgufHeader {
         validateModelFile(file, minModelBytes)?.let { throw IllegalStateException(it) }
         val header = parseHeader(file)
@@ -294,7 +298,9 @@ class GgufEngine(
             }
             _state.value = "Loading ${file.name}"
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+            val loadStart = System.nanoTime()
             backend.load(path, threads)
+            turnLoadMs = (System.nanoTime() - loadStart) / 1_000_000
             loadedPath = path
             _state.value = "Ready (${file.name}, v${header.version})"
         }
@@ -312,6 +318,7 @@ class GgufEngine(
         }
         beforeLoad()
         lock.withLock {
+            turnLoadMs = null
             val file = activeModelFile()
             ensureLoaded(file)
             val sys = LocalPrompt.system(history, identityProvider())

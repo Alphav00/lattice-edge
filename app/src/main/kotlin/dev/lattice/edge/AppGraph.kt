@@ -148,6 +148,13 @@ class AppGraph(val app: Application) {
         note = { line -> debugLog.add("memory", detail = line) },
     )
 
+    /** The load time of [engineName]'s latest turn (#144 loadMs), or null when it did not load. */
+    fun engineLoadMs(engineName: String): Long? = when (engineName) {
+        EngineId.GEMMA.name -> gemma.lastLoadMs
+        EngineId.GGUF.name -> gguf.lastLoadMs
+        else -> null
+    }
+
     /** True when the [id] engine's model file fits in memory next to what is loaded now ([MemoryBudget]). */
     private suspend fun heavyFits(id: EngineId): Boolean {
         val file = when (id) {
@@ -259,6 +266,7 @@ class AppGraph(val app: Application) {
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },
         dreamLease = dreamLease,
+        loadMsOf = ::engineLoadMs,
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },

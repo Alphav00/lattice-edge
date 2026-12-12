@@ -262,7 +262,7 @@ class ImeController(
         // Routed to Open WebUI: show the cloud glyph now, before the router or any engine runs (spec 4.3).
         state.cloudUsed = prepared.mode == RouteMode.REMOTE && !prepared.private
         // Engine error text is cut short here: the keyboard's source text comes from other apps.
-        val recorder = TurnRecorder(graph.debugLog, maxErrorChars = 80)
+        val recorder = TurnRecorder(graph.debugLog, maxErrorChars = 80, loadMsOf = graph::engineLoadMs)
         var cand = Candidate()
         state.candidates.add(cand); state.index = state.candidates.lastIndex
         val slot = state.index
