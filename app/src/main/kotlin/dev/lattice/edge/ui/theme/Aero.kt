@@ -291,3 +291,16 @@ fun BoxScope.PrismaticGlimmer(top: Boolean, drift: State<Float>?, height: Dp = i
             },
     )
 }
+
+/**
+ * Thin-film holographic sheen (FigCraft audit, Chi 2026-12-11: "holographic, not pride month"): pale, low
+ * saturation interference hues (ice, lavender, mint, blush) that drift sideways with [shift] (0..1), laid
+ * over a fill rather than replacing it. Use at low alpha; the hue stays pastel at any alpha.
+ */
+fun thinFilm(width: Float, shift: Float = 0f, alpha: Float = 0.45f): Brush {
+    val stops = listOf(
+        Color(0xFFDDF6FF), Color(0xFFE6DCFF), Color(0xFFD9F7EC), Color(0xFFFBE3EE), Color(0xFFDDF6FF),
+    ).map { it.copy(alpha = alpha) }
+    val dx = shift * width
+    return Brush.linearGradient(stops, start = Offset(-dx, 0f), end = Offset(width * 2f - dx, width * 0.18f), tileMode = TileMode.Mirror)
+}

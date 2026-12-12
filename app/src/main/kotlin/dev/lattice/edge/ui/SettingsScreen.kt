@@ -237,10 +237,12 @@ class SettingsActions(
     /** Runs a sample decision through the same path agents use. */
     val onDecisionTry: () -> Unit = {},
     val onDecisionDelete: () -> Unit = {},
+    /** Opens the Decide screen (yes / no, choice, score, photos). */
+    val onOpenDecide: () -> Unit = {},
 )
 
 @Composable
-fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
+fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
@@ -340,6 +342,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}) {
             onDecisionImport = { picker.launch(arrayOf("*/*")) },
             onDecisionTry = { graph.decisions.tryIt() },
             onDecisionDelete = { graph.decisions.delete() },
+            onOpenDecide = onOpenDecide,
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
                     graph.settings.setOwuiBaseUrl(url)
@@ -938,7 +941,8 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
             else if (installed == null) PillButton("Download", actions.onDecisionDownload, filled = true)
             if (installed == null) PillButton("Import file", actions.onDecisionImport)
             if (installed != null) {
-                PillButton("Try it", actions.onDecisionTry, filled = true, enabled = !ui.decision.testing)
+                PillButton("Open Decide", actions.onOpenDecide, filled = true)
+                PillButton("Try it", actions.onDecisionTry, enabled = !ui.decision.testing)
                 var confirmDelete by remember { mutableStateOf(false) }
                 PillButton("Delete model", { confirmDelete = true })
                 if (confirmDelete) {

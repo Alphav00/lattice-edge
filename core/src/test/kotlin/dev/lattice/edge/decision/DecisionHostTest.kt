@@ -31,6 +31,7 @@ class DecisionHostTest {
             return when (request) {
                 is DecisionRequest.Choice -> DecisionAnswer.Pick(request.options.keys.first(), 0.9f, request.options.keys.associateWith { 0.5f }, emptyList())
                 is DecisionRequest.YesNo -> DecisionAnswer.Verdict(true, 0.8f, 0.7f)
+                is DecisionRequest.Score -> DecideMath.scored(request.levels.map { 1f / request.levels.size })
             }
         }
         override fun close() { closed = true }

@@ -141,6 +141,8 @@ fun ChatScreen(
     onConsumedPrefill: () -> Unit = {},
     /** Propose memory effect: opens the Memory editor prefilled from a reply (AppRoot shows it). */
     onProposeMemory: (MemoryProposal) -> Unit = {},
+    /** Opens the decision helper's own screen (AppRoot shows it). */
+    onOpenDecide: () -> Unit = {},
 ) {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val messages by graph.chat.messages.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -367,6 +369,7 @@ fun ChatScreen(
                 scope.launch { graph.settings.setChatPreset(sid, if (on) ChatPreset.DECISION else null) }
             }
         },
+        onOpenDecide = onOpenDecide,
         decision = decision,
         overlayActive = settings.avatarOverlay,
         companionName = settings.companionName,
@@ -463,6 +466,8 @@ fun ChatContent(
     decideOn: Boolean = false,
     /** Turns the decision helper on or off for this chat (the Decide pill sits in the Params row). */
     onDecide: (Boolean) -> Unit = {},
+    /** Opens the Decide screen; offered on the empty chat while Decide is on. */
+    onOpenDecide: () -> Unit = {},
     /** Latest Router telemetry decision (null before first route). */
     decision: RouteDecision? = null,
     /** Whether the floating Val/HexCore overlay is currently enabled. */
@@ -591,6 +596,7 @@ fun ChatContent(
                 privateMode = privateMode,
                 decideOn = decideOn,
                 onSuggestion = { input = it },
+                onOpenDecide = onOpenDecide,
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -1050,7 +1056,7 @@ private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
 /** Empty chat: explains the three engines as the actual routing map, then offers starters. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier = Modifier, onOpenDecide: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
         Text(if (decideOn) "What are you deciding?" else "Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
@@ -1063,6 +1069,11 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
         RouteLine(EngineId.GEMMA, "Timers, links, notes", "On this phone", enabled = true)
         RouteLine(EngineId.OWUI, "Long chats, cloud models", if (privateMode) "Off while Private is on" else "Your home server", enabled = !privateMode, last = true)
         Spacer(Modifier.padding(top = 22.dp))
+        if (decideOn) {
+            // The decision helper's own screen: tabs, bars, threshold, options and photos.
+            PillButton("Open the Decide screen", onOpenDecide, filled = true)
+            Spacer(Modifier.padding(top = 12.dp))
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val suggestions = if (decideOn) {
                 listOf("Help me choose between two options", "Should I do it now or wait?", "What am I missing about this choice?")

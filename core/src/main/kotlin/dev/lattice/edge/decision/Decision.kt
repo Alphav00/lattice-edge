@@ -21,8 +21,23 @@ sealed interface DecisionRequest {
     /** Pick the best of [options] (key to what it means) for [situation]. */
     data class Choice(override val situation: String, val options: Map<String, String>) : DecisionRequest
 
-    /** Judge whether [condition] holds for [situation]. */
-    data class YesNo(override val situation: String, val condition: String) : DecisionRequest
+    /**
+     * Judge whether [condition] holds for [situation]. [threshold] is the probability at or above which the
+     * answer is yes; the decide tool keeps the task's default, the Decide screen passes its slider.
+     */
+    data class YesNo(
+        override val situation: String,
+        val condition: String,
+        val threshold: Float = DEFAULT_THRESHOLD,
+    ) : DecisionRequest
+
+    /** Rate [situation] on an ordered rubric, lowest level first (the Decide screen's Score tab). */
+    data class Score(override val situation: String, val levels: List<String>) : DecisionRequest
+
+    companion object {
+        /** MediaPipe's own BooleanQuestion default. */
+        const val DEFAULT_THRESHOLD = 0.5f
+    }
 }
 
 /** What the decision model answers. */
@@ -37,11 +52,24 @@ sealed interface DecisionAnswer {
 
     /** Whether the condition holds, with the probability that it does. */
     data class Verdict(val yes: Boolean, val probabilityYes: Float, val confidence: Float) : DecisionAnswer
+
+    /**
+     * A rubric rating: one probability per level, lowest level first, and the expected level on a 0-based
+     * scale (0 = the first level). The most likely level is the largest probability.
+     */
+    data class Scored(val expected: Float, val probabilities: List<Float>, val confidence: Float) : DecisionAnswer
 }
 
-/** One loaded decision model. [decide] blocks, so callers run it off the main thread. */
+/** One loaded decision model. Both calls block, so callers run them off the main thread. */
 interface DecisionEngine : Closeable {
     fun decide(request: DecisionRequest): DecisionAnswer
+
+    /**
+     * Answers [request] about a photo ([jpeg], already downscaled) with the request's situation as text beside
+     * it. Needs a model with a vision tower; throws when the model or the engine cannot read images.
+     */
+    fun decidePhoto(jpeg: ByteArray, request: DecisionRequest): DecisionAnswer =
+        throw UnsupportedOperationException("This decision engine cannot read photos.")
 }
 
 /** Reads the decide tool's arguments (already flattened to strings by the tool runner) into a [DecisionRequest]. */
@@ -100,6 +128,7 @@ object DecisionArgs {
                     "Describe each option in a self-contained phrase with concrete keywords.",
             )
         }
+        is DecisionRequest.Score -> emptyList()
         is DecisionRequest.YesNo ->
             if (negation.containsMatchIn(request.condition)) {
                 listOf("The condition looks negated or has an exception. Use one affirmative statement and ask separate questions for exceptions.")
@@ -180,6 +209,13 @@ object DecisionFormat {
             put("probability_yes", round2(answer.probabilityYes))
             put("confidence", round2(answer.confidence))
             put("summary", "Answer ${if (answer.yes) "yes" else "no"}, ${percent(answer.probabilityYes)} likely yes.")
+            warn(warnings)
+        }.toString()
+        is DecisionAnswer.Scored -> buildJsonObject {
+            put("type", "score")
+            put("expected_level", round2(answer.expected))
+            put("confidence", round2(answer.confidence))
+            putJsonArray("probabilities") { answer.probabilities.forEach { add(round2(it)) } }
             warn(warnings)
         }.toString()
     }
