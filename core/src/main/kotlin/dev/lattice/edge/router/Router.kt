@@ -281,7 +281,9 @@ class Router(
         val auto = req.mode == RouteMode.AUTO && req.choice is ModelChoice.Auto &&
             req.fallback.enabled && req.fallback.pin == null
         if (!auto || d.order.size < 2) return d
-        val (order, moved) = slow.reorder(slowKey(req), d.order)
+        // Tools turns keep Gemma first when it takes tools: Nano and GGUF get none.
+        val keep = if (d.needsTools && EngineId.GEMMA in d.order.take(1)) setOf(EngineId.GEMMA) else emptySet()
+        val (order, moved) = slow.reorder(slowKey(req), d.order, keep)
         if (moved.isEmpty()) return d
         val out = d.copy(order = order, reason = d.reason + "; slow last time: " + moved.joinToString { it.label })
         _last.value = out
@@ -425,7 +427,8 @@ class Router(
                     slow.answered(slowKey(req), id)
                     return@flow
                 }
-                if (timedOut) slow.timedOut(slowKey(req), id)
+                // Only a miss of the engine's whole wait counts; one cut short by the turn limit says little.
+                if (timedOut && waitMs >= fullWait) slow.timedOut(slowKey(req), id)
                 previous = id
                 lastError = "${id.label} failed: $f"
             }

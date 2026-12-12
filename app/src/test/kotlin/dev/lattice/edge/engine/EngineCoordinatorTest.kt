@@ -122,7 +122,7 @@ class EngineCoordinatorTest {
         assertEquals(0, gemmaReleased)
         assertEquals(0, ggufReleased)
         assertEquals(EngineId.GEMMA, coord.activeHeavy)
-        assertEquals(2, notes.count { it.startsWith("memory:") })
+        assertEquals(1, notes.count { it.startsWith("memory:") })
 
         coord.shedExtra()
         assertEquals(0, gemmaReleased)
@@ -163,5 +163,36 @@ class EngineCoordinatorTest {
         assertEquals(1, gemmaReleased)
         assertEquals(1, ggufReleased)
     }
-}
 
+    /** The budget check counts the file being loaded; an engine already resident must not be asked again. */
+    @Test fun a_resident_engine_keeps_its_neighbour_even_when_the_check_would_now_fail() = runTest {
+        var ggufReleased = 0
+        var fits = true
+        val coord = EngineCoordinator(
+            releaseGemma = {}, releaseGguf = { ggufReleased++ }, validateGemma = { null }, validateGguf = { null },
+            fitsAlongside = { fits },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA) // fits: both loaded
+        fits = false                       // its own file now counts as used memory
+        coord.prepareFor(EngineId.GEMMA)
+        coord.prepareFor(EngineId.GEMMA)
+        assertEquals(0, ggufReleased)
+    }
+
+    @Test fun picking_the_active_engine_still_frees_the_one_beside_it() = runTest {
+        var ggufReleased = 0
+        var gemmaReleased = 0
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ }, releaseGguf = { ggufReleased++ }, validateGemma = { null }, validateGguf = { null },
+            fitsAlongside = { true },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA) // Gemma active, GGUF beside it
+        coord.onChoiceChanged(ModelChoice.Local(EngineId.GEMMA))
+        assertEquals(1, ggufReleased)
+        assertEquals(0, gemmaReleased)
+    }
+}

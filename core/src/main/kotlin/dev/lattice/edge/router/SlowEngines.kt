@@ -26,12 +26,17 @@ class SlowEngines(private val turns: Int = DEFAULT_TURNS) {
 
     /**
      * [order] with the demoted on-device engines of chat [key] moved behind the other on-device ones, and
-     * the engines that moved. Counts one turn off every demotion of [key].
+     * the engines that moved. Engines in [keep] stay where they are (for example Gemma on a turn that needs
+     * tools, which Nano and GGUF cannot take). Counts one turn off every demotion of [key].
      */
-    @Synchronized fun reorder(key: String, order: List<EngineId>): Pair<List<EngineId>, List<EngineId>> {
+    @Synchronized fun reorder(
+        key: String,
+        order: List<EngineId>,
+        keep: Set<EngineId> = emptySet(),
+    ): Pair<List<EngineId>, List<EngineId>> {
         val demoted = left[key] ?: return order to emptyList()
         val local = order.filter { it.local }
-        val slow = local.filter { it in demoted }
+        val slow = local.filter { it in demoted && it !in keep }
         val result = if (slow.isEmpty() || slow.size == local.size) order else {
             val moved = (local - slow.toSet()) + slow
             val it = moved.iterator()

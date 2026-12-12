@@ -60,10 +60,9 @@ class EngineCoordinator(
     /** Called when [ModelChoice] or the configured GGUF or .litertlm model path changes. */
     suspend fun onChoiceChanged(choice: ModelChoice) = lock.withLock {
         val target = (choice as? ModelChoice.Local)?.engine
-        if (activeHeavyLocal != null && activeHeavyLocal != target) {
-            // A choice change frees every heavy engine but the target; later loads may share memory again.
-            (loaded + listOfNotNull(activeHeavyLocal)).filter { it != target }.distinct().forEach { release(it) }
-        }
+        // A choice change frees every heavy engine but the target, also when the target was already the
+        // active one and a second engine stayed loaded beside it; later loads may share memory again.
+        (loaded + listOfNotNull(activeHeavyLocal)).filter { it != target }.distinct().forEach { release(it) }
         activeHeavyLocal = when (target) {
             EngineId.GEMMA, EngineId.GGUF -> target
             else -> null
@@ -95,8 +94,11 @@ class EngineCoordinator(
     suspend fun prepareFor(engineId: EngineId) = lock.withLock {
         val heavy = engineId == EngineId.GEMMA || engineId == EngineId.GGUF
         val others = (loaded + listOfNotNull(activeHeavyLocal)).filter { it != engineId }.distinct()
-        if (others.isNotEmpty()) {
-            if (heavy && runCatching { fitsAlongside(engineId) }.getOrDefault(false)) {
+        // Already loaded and sharing memory: the budget check would count this engine's file a second time
+        // (it is part of the memory in use now), so a pair that fit once would split on the next turn.
+        val resident = heavy && engineId in loaded
+        if (others.isNotEmpty() && !resident) {
+            if (heavy && fits(engineId)) {
                 note("memory: ${engineId.name} loads alongside ${others.joinToString { it.name }}")
             } else {
                 others.forEach { release(it) }
@@ -107,6 +109,15 @@ class EngineCoordinator(
             loaded.add(engineId)
             activeHeavyLocal = engineId
         }
+    }
+
+    /** The budget check; an error means "does not fit", but a cancel still cancels. */
+    private suspend fun fits(id: EngineId): Boolean = try {
+        fitsAlongside(id)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
     }
 
     /** Memory pressure: releases every heavy engine but the one used last. */

@@ -151,18 +151,37 @@ class RouterTurnWaitTest {
         assertEquals(EngineId.NANO, (r.run(picked).toList().first() as RouterEvent.Started).engine)
     }
 
-    @Test fun an_engine_that_answers_is_no_longer_moved() = runTest {
+    @Test fun a_demotion_runs_out_after_its_turns() = runTest {
         val nano = Fake(EngineId.NANO, 100_000)
-        val gemma = Fake(EngineId.GEMMA)
-        val r = router(nano, gemma, Fake(EngineId.OWUI))
+        val r = Router(
+            listOf(nano, Fake(EngineId.GEMMA), Fake(EngineId.OWUI)).associateBy { it.id }, { true }, emptyList(),
+            nowMillis = { currentTime }, slow = SlowEngines(turns = 1),
+        )
         val req = RouteRequest(hi, fallback = FallbackPolicy(waitMillis = 5_000), conversationId = "c1")
         r.run(req).toList() // Nano times out
-        gemma.delayMs = 100_000
+        assertEquals(EngineId.GEMMA, (r.run(req).toList().first() as RouterEvent.Started).engine)
         nano.delayMs = 0
-        r.run(req).toList() // Gemma first now, times out; Nano answers
-        val third = r.run(req).toList()
-        val started = third.first() as RouterEvent.Started
-        assertEquals(EngineId.NANO, started.engine)
-        assertFalse(started.decision.reason.contains("Gemini Nano"))
+        assertEquals(EngineId.NANO, (r.run(req).toList().first() as RouterEvent.Started).engine)
+    }
+
+    @Test fun gemma_stays_first_on_a_tools_turn_after_a_timeout() = runTest {
+        val gemma = Fake(EngineId.GEMMA, 100_000)
+        val r = router(Fake(EngineId.NANO), gemma, Fake(EngineId.OWUI))
+        val req = RouteRequest(hi, toolsWanted = true, fallback = FallbackPolicy(waitMillis = 5_000), conversationId = "c1")
+        assertEquals(EngineId.GEMMA, (r.run(req).toList().first() as RouterEvent.Started).engine)
+        val second = r.run(req).toList().first() as RouterEvent.Started
+        assertEquals(EngineId.GEMMA, second.engine)
+        assertFalse(second.decision.reason, second.decision.reason.contains("slow last time"))
+    }
+
+    @Test fun a_wait_cut_short_by_the_turn_limit_does_not_demote() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val gemma = Fake(EngineId.GEMMA, 100_000)
+        val gguf = Fake(EngineId.GGUF)
+        val r = router(nano, gemma, gguf, Fake(EngineId.OWUI))
+        val req = RouteRequest(hi, fallback = FallbackPolicy(waitMillis = 20_000), conversationId = "c1")
+        r.run(req).toList() // Nano 20 s (demoted), Gemma gets the 10 s left (cut short: not demoted), GGUF answers
+        val second = r.run(req).toList().first() as RouterEvent.Started
+        assertEquals(listOf(EngineId.GEMMA, EngineId.GGUF, EngineId.NANO, EngineId.OWUI), second.decision.order)
     }
 }
