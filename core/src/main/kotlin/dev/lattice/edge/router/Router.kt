@@ -308,7 +308,7 @@ class Router(
         var previous: EngineId? = null
         var lastError = ""
         // One limit on the first-reply waits of the whole turn (#68, H8): without it, each engine in the
-        // order could use its full wait in turn (60 s + 60 s for one Auto reply on a Pixel).
+        // order could use its full wait in turn (60 s + 60 s for one Auto reply on a phone).
         val budget = req.fallback.turnBudget(d.order.dropLast(1))
         var spent = 0L
         // Streams run here, outside this flow's own job, so a slow engine shutdown cannot hold up
