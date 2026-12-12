@@ -6,6 +6,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -58,15 +59,28 @@ class RouterTurnWaitTest {
     @Test fun an_engine_with_too_little_wait_left_is_skipped() = runTest {
         val nano = Fake(EngineId.NANO, 100_000)
         val gemma = Fake(EngineId.GEMMA, 100_000)
-        val owui = Fake(EngineId.OWUI)
-        val events = router(nano, gemma, owui)
+        val gguf = Fake(EngineId.GGUF)
+        val events = router(nano, gemma, gguf, Fake(EngineId.OWUI))
             .run(RouteRequest(hi, fallback = sixtyEach.copy(totalWaitMillis = 62_000))).toList()
         val fb = events.filterIsInstance<RouterEvent.FellBack>().single()
         assertEquals(EngineId.NANO, fb.from)
-        assertEquals(EngineId.OWUI, fb.to)
+        assertEquals(EngineId.GGUF, fb.to)
         assertTrue(fb.reason, fb.reason.contains("LiteRT-LM skipped: turn wait used up"))
         assertEquals(0, gemma.calls)
         assertEquals(60_000, currentTime)
+        assertEquals(EngineId.GGUF, (events.last() as RouterEvent.Event).engine)
+    }
+
+    @Test fun the_last_on_device_engine_still_gets_a_short_wait_before_the_cloud() = runTest {
+        val nano = Fake(EngineId.NANO, 100_000)
+        val gemma = Fake(EngineId.GEMMA, 100_000)
+        val events = router(nano, gemma, Fake(EngineId.OWUI))
+            .run(RouteRequest(hi, fallback = sixtyEach.copy(totalWaitMillis = 62_000))).toList()
+        val fb = events.filterIsInstance<RouterEvent.FellBack>()
+        assertEquals(listOf(EngineId.GEMMA, EngineId.OWUI), fb.map { it.to })
+        assertTrue(fb[1].reason, fb[1].reason.contains("no reply within 5 s"))
+        assertEquals(1, gemma.calls)
+        assertEquals(65_000, currentTime)
     }
 
     @Test fun a_fast_failure_costs_only_its_own_time() = runTest {
@@ -93,7 +107,8 @@ class RouterTurnWaitTest {
         val nano = Fake(EngineId.NANO, 100_000)
         val gemma = Fake(EngineId.GEMMA, 200_000)
         val events = router(nano, gemma)
-            .run(RouteRequest(hi, fallback = sixtyEach.copy(totalWaitMillis = 60_000))).toList()
+            // Mode Local keeps Open WebUI out of the order, so Gemma is the last engine.
+            .run(RouteRequest(hi, mode = RouteMode.LOCAL, fallback = sixtyEach.copy(totalWaitMillis = 60_000))).toList()
         assertEquals(1, gemma.calls)
         assertEquals(ChatEvent.Done, (events.last() as RouterEvent.Event).event)
         assertEquals(EngineId.GEMMA, (events.last() as RouterEvent.Event).engine)

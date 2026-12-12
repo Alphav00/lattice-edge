@@ -322,13 +322,18 @@ class Router(
                 val watch = req.fallback.enabled && id != d.order.last()
                 val fullWait = req.fallback.waitFor(id)
                 val left = budget - spent
+                val floor = minOf(FallbackPolicy.MIN_USEFUL_WAIT_MILLIS, fullWait / 2)
                 // The turn's wait is used up: skip to the next engine rather than give this one a wait too
-                // short to matter. Never the first engine, whose wait always fits the budget.
-                if (watch && previous != null && left < minOf(FallbackPolicy.MIN_USEFUL_WAIT_MILLIS, fullWait / 2)) {
-                    lastError += "; ${id.label} skipped: turn wait used up"
-                    continue
+                // short to matter. Never the first engine, whose wait always fits the budget, and never the
+                // last on-device engine: Open WebUI after it may not be set up, and must not be the only hope.
+                val laterLocal = d.order.drop(d.order.indexOf(id) + 1).any { it.local && engines[it] != null }
+                if (watch && previous != null && left < floor) {
+                    if (laterLocal) {
+                        lastError += "; ${id.label} skipped: turn wait used up"
+                        continue
+                    }
                 }
-                val waitMs = minOf(fullWait, left.coerceAtLeast(0))
+                val waitMs = if (left < floor) floor else minOf(fullWait, left)
                 // Fitted first so the start event can carry the prompt's size (#144); fitting is pure.
                 val fit = fitFor(engine, historyFor(id, req))
                 // Sizing is for stats only: if it fails, the start event still goes out, without a size.
