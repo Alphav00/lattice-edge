@@ -132,6 +132,17 @@
                 android:resource="@xml/lattice_widget_info" />
         </receiver>
 
+        <!-- Decide screen: lets the camera app write one photo into the app's cache (DecidePhoto). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.decide"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/decide_photo_paths" />
+        </provider>
+
         <!-- WorkManager's foreground service for the model download. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

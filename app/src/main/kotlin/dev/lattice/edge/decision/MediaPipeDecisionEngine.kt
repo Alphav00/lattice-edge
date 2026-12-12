@@ -3,9 +3,11 @@ package dev.lattice.edge.decision
 import android.content.Context
 import com.google.mediapipe.tasks.decision.BooleanQuestion
 import com.google.mediapipe.tasks.decision.ChoiceQuestion
+import com.google.mediapipe.tasks.decision.DecisionContext
 import com.google.mediapipe.tasks.decision.DecisionMaker
 import com.google.mediapipe.tasks.decision.DecisionMakerDelegate
 import com.google.mediapipe.tasks.decision.DecisionMakerOptions
+import com.google.mediapipe.tasks.decision.ScoreQuestion
 import java.io.File
 
 /**
@@ -21,7 +23,8 @@ import java.io.File
  */
 class MediaPipeDecisionEngine private constructor(private val maker: DecisionMaker) : DecisionEngine {
     private val choices = LinkedHashMap<Map<String, String>, ChoiceQuestion>()
-    private val conditions = LinkedHashMap<String, BooleanQuestion>()
+    private val conditions = LinkedHashMap<Pair<String, Float>, BooleanQuestion>()
+    private val prewarmedJson = LinkedHashSet<String>()
 
     override fun decide(request: DecisionRequest): DecisionAnswer = when (request) {
         is DecisionRequest.Choice -> {
@@ -33,18 +36,38 @@ class MediaPipeDecisionEngine private constructor(private val maker: DecisionMak
             DecisionAnswer.Pick(r.selectedKey, r.confidence, r.probabilities, r.predictionSet)
         }
         is DecisionRequest.YesNo -> {
-            val q = conditions.getOrPut(request.condition) {
-                BooleanQuestion(condition = request.condition).also { maker.prewarm(it) }
+            val q = conditions.getOrPut(request.condition to request.threshold) {
+                BooleanQuestion(condition = request.condition, threshold = request.threshold).also { maker.prewarm(it) }
             }
             if (conditions.size > MAX_CACHED) conditions.remove(conditions.keys.first())
             val r = maker.evaluate(request.situation, q)
             DecisionAnswer.Verdict(r.value, r.probabilityTrue, r.confidence)
         }
+        is DecisionRequest.Score -> {
+            // No prewarm overload takes a ScoreQuestion in 1.3.0; the rubric is embedded on this call.
+            val r = maker.evaluate(request.situation, ScoreQuestion(rubric = request.levels))
+            DecideMath.scored(r.probabilities, r.confidence)
+        }
+    }
+
+    /**
+     * A photo decision: the only call in 1.3.0 that takes an image is `evaluateJson(DecisionContext, schema)`,
+     * as in Google's Photo Check. The schema is built and the answer read in :core ([DecideSchema]).
+     */
+    override fun decidePhoto(jpeg: ByteArray, request: DecisionRequest): DecisionAnswer {
+        val schema = DecideSchema.build(request)
+        if (prewarmedJson.add(schema)) {
+            runCatching { maker.prewarmJson(schema) }
+            if (prewarmedJson.size > MAX_CACHED) prewarmedJson.remove(prewarmedJson.first())
+        }
+        val out = maker.evaluateJson(DecisionContext(text = request.situation, imageBytes = jpeg), schema)
+        return DecideSchema.parse(out, request)
     }
 
     override fun close() {
         choices.clear()
         conditions.clear()
+        prewarmedJson.clear()
         maker.close()
     }
 

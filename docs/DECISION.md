@@ -33,7 +33,20 @@ This follows the Decision Maker best practices for a bi-encoder:
 - Put the most important facts first in the situation.
 - Prior normalization is on for choices, and the temperature is left at its default so the model's own calibration applies. A schema is prewarmed the first time it is seen.
 
-Rubric scoring (`ScoreQuestion`) is not exposed yet.
+Rubric scoring (`ScoreQuestion`) is on the Decide screen only; the decide tool does not offer it yet.
+
+## The Decide screen
+
+The decision helper's own screen. It opens from Settings > Models > Decision model (Open Decide, once the model is on the phone) and from an empty chat with Decide on (Open the Decide screen). It sits over the tabs in the app frame; Close, the back gesture or a dock tab leave it.
+
+- **Tabs:** Yes / No (`BooleanQuestion`), Choice (`ChoiceQuestion`, the same settings as the tool) and Score (`ScoreQuestion`, levels lowest first). The screen opens on the tab used last.
+- **Inputs:** one situation shared by the tabs; the statement to check; options with a name and what each means (2 to 12); score levels (2 to 10). Every edit is saved at once in the app's private preferences (`lattice_decide`), which backup and device transfer exclude.
+- **Answer first:** the verdict or pick, one line under it, then one probability bar per answer in the primary colour (the winner carries the Aero thin-film sheen), the confidence, what would change the answer, and a chip with the run time, CPU and the model. JSON shows the answer as the agent tool would see it.
+- **Threshold:** Yes from 70% by default (Chi, 2026-12-12), in 5% steps from 5% to 95%. It is drawn as a line across the Yes bar. Moving it re-reads the last answer: the verdict is `probability_yes >= threshold`, so no new run is needed.
+- **Photos:** Camera (the system camera app writes one file in the app's cache, read and deleted at once) or Gallery (the system photo picker, no storage permission). The image is decoded with its EXIF rotation, cut to 768 px on the long side and re-encoded as JPEG in memory, as Google's Photo Check does, and the screen shows exactly those bytes. Photos are never saved. A photo goes through `evaluateJson(DecisionContext(text, imageBytes), schema)`, the only image call in `tasks-decision` 1.3.0, with the situation as text beside it. Whether the 740M file on the phone reads images is still to be checked on the Pixel; if it cannot, the screen says so in one sentence and text decisions keep working.
+- **Engine:** the same `DecisionHost` as the tool: one decision at a time, loaded on first use, released after two idle minutes.
+
+Reference: Google's Decision Maker Android sample (tabs, result card, threshold, editors) and AI Edge Gallery's Decision Lab and Photo Check (latency chip, JSON toggle, photo handling), both Apache-2.0. Only the patterns were used; the screen is built from the app's own Kit and Aero components.
 
 ## The Decide switch in Chat
 

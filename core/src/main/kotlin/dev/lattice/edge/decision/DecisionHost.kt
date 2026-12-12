@@ -55,6 +55,41 @@ class DecisionHost(
         }
     }
 
+    /** What one Decide screen run ends with: the answer and how long the model took, or why nothing ran. */
+    sealed interface ScreenRun {
+        data class Done(val answer: DecisionAnswer, val millis: Long) : ScreenRun
+        data class Failed(val message: String) : ScreenRun
+    }
+
+    /**
+     * Runs one request from the Decide screen through the same engine, lock and idle release as [run]. With
+     * [photo] (JPEG bytes) the photo is judged with the situation as text beside it.
+     */
+    suspend fun decide(request: DecisionRequest, photo: ByteArray? = null): ScreenRun {
+        val file = modelFile() ?: return ScreenRun.Failed(SCREEN_NOT_INSTALLED)
+        return lock.withLock {
+            withContext(Dispatchers.Default) {
+                try {
+                    val e = engineFor(file)
+                    val start = clock()
+                    val answer = if (photo != null) e.decidePhoto(photo, request) else e.decide(request)
+                    ScreenRun.Done(answer, (clock() - start).coerceAtLeast(0L))
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (u: UnsupportedOperationException) {
+                    // The engine itself is fine; only photos are not supported. Keep it loaded.
+                    ScreenRun.Failed(u.message ?: PHOTO_UNSUPPORTED)
+                } catch (t: Throwable) {
+                    closeEngine()
+                    val why = t.message ?: t.javaClass.simpleName
+                    ScreenRun.Failed(if (photo != null) "The photo could not be judged: $why" else "The decision model failed: $why")
+                } finally {
+                    if (engine != null) lastUsed = clock()
+                }
+            }
+        }
+    }
+
     /** Closes the engine when it has not been used for the idle time; true when it did. */
     suspend fun releaseIfIdle(): Boolean = lock.withLock {
         if (engine != null && idleLeft() <= 0) { closeEngine(); true } else false
@@ -105,6 +140,11 @@ class DecisionHost(
     companion object {
         /** An engine unused this long is closed (the model holds a few hundred MB). */
         const val DEFAULT_IDLE_MILLIS = 120_000L
+
+        const val SCREEN_NOT_INSTALLED =
+            "The decision model is not on this phone yet. Get it in Settings, under Decision model."
+
+        const val PHOTO_UNSUPPORTED = "This decision model cannot read photos."
 
         const val NOT_INSTALLED =
             "Not run: the on-device decision model is not installed. Ask the user to add it in Settings, under Decision model."

@@ -18,6 +18,31 @@ data class DecisionUi(
     val testing: Boolean = false,
 )
 
+/** One finished Decide screen run, kept per tab so switching tabs shows that tab's last answer. */
+data class DecideResult(
+    val request: DecisionRequest,
+    val answer: DecisionAnswer,
+    val millis: Long,
+    val photo: Boolean,
+)
+
+/** The Decide screen's state. [photo] is the downscaled JPEG that would be judged; it is never written to storage. */
+class DecideUi(
+    val draft: DecideDraft = DecideDraft(),
+    val photo: ByteArray? = null,
+    val running: Boolean = false,
+    val results: Map<DecideMode, DecideResult> = emptyMap(),
+    val error: String? = null,
+) {
+    fun copy(
+        draft: DecideDraft = this.draft,
+        photo: ByteArray? = this.photo,
+        running: Boolean = this.running,
+        results: Map<DecideMode, DecideResult> = this.results,
+        error: String? = this.error,
+    ) = DecideUi(draft, photo, running, results, error)
+}
+
 /**
  * The app's one owner of the on-device decision model (the decide tool). The tool runner and the Settings
  * Try it button both go through [run], so the phone test exercises the same path an agent uses.
@@ -36,6 +61,52 @@ class DecisionService(
 
     private val _state = MutableStateFlow(DecisionUi(installedMb = installedMb()))
     val state: StateFlow<DecisionUi> = _state.asStateFlow()
+
+    // The Decide screen: the draft (last-used tab and every tab's inputs) is saved on each edit.
+    private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val _screen = MutableStateFlow(DecideUi(draft = DecideDraft.decode(prefs.getString(KEY_DRAFT, null))))
+    val screen: StateFlow<DecideUi> = _screen.asStateFlow()
+    private var screenJob: Job? = null
+
+    /** An edit on the Decide screen (tab, situation, options, levels, threshold). */
+    fun editDraft(change: (DecideDraft) -> DecideDraft) {
+        val next = change(_screen.value.draft)
+        _screen.value = _screen.value.copy(draft = next, error = null)
+        prefs.edit().putString(KEY_DRAFT, DecideDraft.encode(next)).apply()
+    }
+
+    /** Sets or clears the photo the next run judges (already downscaled JPEG bytes). */
+    fun setPhoto(jpeg: ByteArray?, error: String? = null) {
+        _screen.value = _screen.value.copy(photo = jpeg, error = error)
+    }
+
+    /** Runs the current tab once. The answer replaces that tab's last one. */
+    fun decideNow() {
+        val ui = _screen.value
+        if (ui.running) return
+        val request = when (val r = DecideCheck.request(ui.draft, ui.photo != null)) {
+            is DecideCheck.Result.Ok -> r.request
+            is DecideCheck.Result.Bad -> { _screen.value = ui.copy(error = r.message); return }
+        }
+        val mode = ui.draft.mode
+        val photo = ui.photo
+        _screen.value = ui.copy(running = true, error = null)
+        screenJob = scope.launch {
+            try {
+                when (val out = host.decide(request, photo)) {
+                    is DecisionHost.ScreenRun.Done -> _screen.value = _screen.value.copy(
+                        running = false,
+                        results = _screen.value.results + (mode to DecideResult(request, out.answer, out.millis, photo != null)),
+                    )
+                    is DecisionHost.ScreenRun.Failed -> _screen.value = _screen.value.copy(running = false, error = out.message)
+                }
+            } finally {
+                if (_screen.value.running) _screen.value = _screen.value.copy(running = false)
+                idleJob?.cancel()
+                idleJob = scope.launch { host.releaseWhenIdle() }
+            }
+        }
+    }
 
     /** Runs one decide call; the text is the answer JSON or one sentence saying why nothing ran. */
     suspend fun run(args: Map<String, String?>): String {
@@ -81,6 +152,9 @@ class DecisionService(
     private fun installedMb(): Long? = DecisionModels.installed(modelsDir)?.let { it.length() / 1_000_000 }
 
     private companion object {
+        const val PREFS = "lattice_decide"
+        const val KEY_DRAFT = "draft"
+
         val SAMPLE: Map<String, String?> = mapOf(
             "situation" to "I have 20 minutes before a meeting, I skipped lunch and I feel tired and hungry.",
             "options" to "eat: grab a quick snack or a sandwich now, food, lunch, hunger\n" +

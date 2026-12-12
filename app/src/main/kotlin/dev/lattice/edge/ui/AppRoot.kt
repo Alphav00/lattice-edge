@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.ui.components.rememberReducedMotion
+import dev.lattice.edge.ui.decide.DecideScreen
 import dev.lattice.edge.ui.memory.MemoryProposal
 import dev.lattice.edge.ui.memory.MemoryStoreScreen
 import dev.lattice.edge.ui.theme.AeroPalette
@@ -90,6 +91,9 @@ fun AppRoot(
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
     // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from the Hub header.
     var kitOpen by rememberSaveable { mutableStateOf(false) }
+    // The decision helper's own screen, full screen over the tabs; opened from Settings or a Decide chat.
+    var decideOpen by rememberSaveable { mutableStateOf(false) }
+    val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
     // A Propose memory tap in Chat: Memory opens on the prefilled editor, then this is cleared.
     var proposal by remember { mutableStateOf<MemoryProposal?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
@@ -101,7 +105,16 @@ fun AppRoot(
         }
     }
 
-    if (kitOpen) {
+    if (decideOpen) {
+        AppFrame(tab, { tab = it; decideOpen = false }) {
+            DecideScreen(
+                service = graph.decisions,
+                installed = decisionState.installedMb != null,
+                onClose = { decideOpen = false },
+                onOpenSettings = { decideOpen = false; tab = TAB_SETTINGS },
+            )
+        }
+    } else if (kitOpen) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             HubShowcaseScreen(onClose = { kitOpen = false })
         }
@@ -139,6 +152,7 @@ fun AppRoot(
                         proposal = p
                         memoryOpen = true
                     },
+                    onOpenDecide = { decideOpen = true },
                 )
                 TAB_PROMPTS -> PromptLibraryScreen(
                     graph = graph,
@@ -150,7 +164,7 @@ fun AppRoot(
                     editMacroId = editMacroId,
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
-                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true })
+                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = { decideOpen = true })
                 TAB_HORUS -> CockpitScreen()
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }

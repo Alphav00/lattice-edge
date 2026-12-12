@@ -133,6 +133,7 @@ Build 460 (main 914f1dc) was the last full phone run. These cases cover the phon
 | O1 | Home server down reported as an HTTP status, not an Access rejection | #138 |
 | N1 | Gemma on NPU at temperature 0.3; NPU failure remembered | #184 (#146) |
 | D1 to D4 | Decision model download, import and Try it; the decide tool from Gemma; the Decide switch in Chat | #253 |
+| D5 to D8 | Decide screen: tabs and bars, threshold slider and saved inputs, photo from camera and gallery, entry from Chat and back | Decide screen PR |
 | V5 to V7 | Val screen context: off by default, kept on the phone even with cloud allowed, refused on sensitive fields, deny-listed apps and without the screen guard | #197 |
 | U7, U8 | Hub telemetry panel with real numbers and smooth motion; reduced motion and TalkBack | #198 |
 
