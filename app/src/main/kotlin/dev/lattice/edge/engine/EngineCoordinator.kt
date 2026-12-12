@@ -56,6 +56,18 @@ class EngineCoordinator(
     }
 
     /**
+     * Called when only a model path changed and [choice] did not: re-checks the chosen engine's
+     * model without releasing anything. A loaded engine reloads the new file on its next use.
+     */
+    suspend fun onPathChanged(choice: ModelChoice) = lock.withLock {
+        _localModelError.value = when ((choice as? ModelChoice.Local)?.engine) {
+            EngineId.GEMMA -> validateGemma()
+            EngineId.GGUF -> validateGguf()
+            else -> null
+        }
+    }
+
+    /**
      * Releases any other heavy local engine before [engineId] initializes. The engines call this
      * before each load (also under Auto and fallback), never while holding their own locks.
      */

@@ -27,6 +27,7 @@ import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.LitertlmSwitcher
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.engine.NanoEngine
 import dev.lattice.edge.engine.NanoPolicy
@@ -34,6 +35,7 @@ import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.net.AndroidNetworkMonitor
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.AndroidToolRunner
@@ -136,6 +138,8 @@ class AppGraph(val app: Application) {
         identityProvider = { identityLineCached },
     )
     val coordinator: EngineCoordinator = EngineCoordinator(gemma, gguf)
+    /** Model picks on the LiteRT-LM card (#263), run in [appScope]. */
+    val litertlmSwitcher = LitertlmSwitcher(appScope, gemma, settings, modelsDir, ::activeLitertlmFile)
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
         toolRunner = toolRunner,
@@ -153,10 +157,16 @@ class AppGraph(val app: Application) {
             identityLineCached = it.identityLine
         }.launchIn(appScope)
 
+        // A path change alone only re-checks the model; releasing here would unload a model that a
+        // switch (#263) has just loaded under Auto (PR 264 M1). A choice change still releases.
+        var lastChoice: ModelChoice? = null
         settings.flow
             .map { Triple(it.choice, it.ggufModelPath, it.litertlmModelPath) }
             .distinctUntilChanged()
-            .onEach { (choice, _, _) -> coordinator.onChoiceChanged(choice) }
+            .onEach { (choice, _, _) ->
+                if (choice != lastChoice) coordinator.onChoiceChanged(choice) else coordinator.onPathChanged(choice)
+                lastChoice = choice
+            }
             .launchIn(appScope)
     }
 
