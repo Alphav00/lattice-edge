@@ -1,6 +1,9 @@
 name: Ontology
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     paths:
       - 'docs/ontology/**'

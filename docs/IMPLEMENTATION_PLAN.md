@@ -51,7 +51,7 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 | #152 Val as the default digital assistant | `OPEN` | No `VoiceInteractionSession`, no `ACTION_ASSIST` |
 | #153 Device self-check in Settings | `OPEN` | Nothing assembles the rows |
 | #154 Keyboard inline `//` instruction | `OPEN` | No trigger in the keyboard |
-| #155 Keyboard clipboard AI chip | `OPEN` | The clipboard is only written, never read back (`ime/ImeController.kt:349-360`) |
+| #155 Keyboard clipboard AI chip | `OPEN` | The clipboard is only written, never read back (`ime/ImeController.kt`, `copyResult`) |
 | #156 OWUI fallback URL | `OPEN` | One base URL in `data/SettingsRepository.kt` |
 | #157 Configurable engine fallback chain | `SHIPPED` | `app/.../ui/SettingsScreen.kt:203-205` exposes enable, pin and wait |
 | #158 Spoken-reply captions | `OPEN` | No caption surface |
@@ -60,7 +60,7 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 | #162 Pixel E2E follow-ups | `OPEN` | A checklist, not a code change; it gates the device-verified cards |
 | #242 Hub UI kit screen under the status bar | `OPEN` | No window insets in `app/.../ui/HubShowcaseScreen.kt` |
 | #243 Hub UI kit screen polish | `PARTIAL` | The badge exists at `app/.../ui/components/HubTabs.kt:53`; the open states and the copy do not |
-| #262 Apply right after the keyboard opens | `OPEN` | `ime/ImeController.kt:119` trusts only a reported selection, and no test covers it |
+| #262 Apply right after the keyboard opens | `OPEN` | `ime/ImeController.kt` (`selection`) trusts only a reported selection, and no test covers it |
 | #263 A voice bundle unloads the chat model | `OPEN` | `app/.../engine/EngineCoordinator.kt:74` releases the other heavy engine before the new one is ready |
 | #265 Nano says unsupported when the check failed | `OPEN` | `app/.../engine/NanoEngine.kt:45-49` maps every failure to `UNAVAILABLE` |
 | #266 Decision import accepts a wrong file | `OPEN` | `core/.../decision/DecisionModels.kt:53-57` checks size and the first byte only |
@@ -79,7 +79,7 @@ Ten workstreams. Each names the DAG nodes it touches, the gates it must not weak
 The keyboard's per-app cloud feature is built and ships upstream. Two defects were found by re-running the earlier review against the current code, and both are fixed now, in the keyboard cloud fix that is in review. The other three of that review's findings were already fixed upstream.
 
 **K1 The per-app switch did not show the real permission. Fixed, in review.**
-`app/.../ime/views/Drawer.kt:459` read only the row for this package and action. The policy in `core/.../ime/ImeRouterPolicy.kt:116-117` also opened the cloud through the allow-everywhere flag and through a `*` rule. So the switch could read OFF while the text went to the cloud, and switching it OFF did not close anything, because a disabled row was never consulted.
+The switch in `app/.../ime/views/Drawer.kt` (the Buffer tab, one row per action) read only the row for this package and action, and the policy in `core/.../ime/ImeRouterPolicy.kt` (`appRuleAllowed`) also opened the cloud through the allow-everywhere flag and through a `*` rule. So the switch could read OFF while the text went to the cloud, and switching it OFF did not close anything, because a disabled row was never consulted.
 *Fix, shipped in the keyboard cloud fix:* an explicit rule for this package and action decides on its own. On opens the cloud; off shuts it even against the flag and a `*` rule. The switch reads that same function, so the display and the policy cannot drift. The HUD chip and the model-list load ask the same question now, and screen text keeps a rule of its own.
 *Touches:* `core/.../ime/ImeRouterPolicy.kt`, `app/.../ime/views/Drawer.kt`, `app/.../ime/ImeController.kt`.
 *Gate:* `cloud_default_deny` must still deny by default.
@@ -97,7 +97,7 @@ No app test runs `ImeController` or touches the `lattice_ime_cloud` preferences.
 ### W2 Apply correctness
 
 **K4 Apply right after the keyboard opens.**
-`ime/ImeController.kt:119` returns a selection only once `onUpdateSelection` has reported it, so Apply refuses in apps that hide the window offset until the cursor moves.
+`ime/ImeController.kt` (`selection`) returns a selection only once `onUpdateSelection` has reported it, so Apply refuses in apps that hide the window offset until the cursor moves.
 *Done when:* Apply works on a fresh show when the reported start selection can be confirmed, and still refuses when it cannot.
 
 **K5 A test that fails if the reported-selection gate is undone.**

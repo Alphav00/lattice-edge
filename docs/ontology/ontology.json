@@ -4,11 +4,11 @@
   "modules": {
     "core": {
       "files": 118,
-      "lines": 15788
+      "lines": 15793
     },
     "app": {
       "files": 113,
-      "lines": 29097
+      "lines": 29101
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 16,
       "files": 53,
-      "lines": 10146
+      "lines": 10150
     },
     "engine": {
       "subsystems": 3,
@@ -79,7 +79,7 @@
     "domain": {
       "subsystems": 8,
       "files": 64,
-      "lines": 8016
+      "lines": 8021
     },
     "gate": {
       "subsystems": 1,
@@ -712,7 +712,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt"
       ],
       "file_count": 6,
-      "line_count": 969
+      "line_count": 973
     },
     {
       "id": "pkg:app:ime.ai",
@@ -2453,7 +2453,7 @@
         "core/src/main/kotlin/dev/lattice/edge/ime/ToneAdjustmentPayload.kt"
       ],
       "file_count": 18,
-      "line_count": 1450
+      "line_count": 1455
     },
     {
       "id": "pkg:core:memory",

@@ -714,6 +714,27 @@ def readme_problems(graph: dict) -> list[str]:
         if surface in surfaces and surfaces[surface] != count:
             problems.append(f"the README says {surface} holds {count} keys, the artifact has {surfaces[surface]}")
 
+    # The flow and gate tables quote a file and a line; both must match the artifact.
+    by_label = {node["label"]: node for node in graph["nodes"]}
+    for row in re.finditer(r"^\|\s*([^|]+?)\s*\|\s*`([^`]*?):(\d+)`\s*\|", text, re.M):
+        label, where, number = row.group(1).strip(), row.group(2), int(row.group(3))
+        node = by_label.get(label)
+        if node is None:
+            continue
+        if node["kind"] == "gate":
+            expected_file, expected_line = node.get("file"), node.get("line")
+        elif node["kind"] == "flow":
+            entry = node.get("entry") or {}
+            expected_file, expected_line = entry.get("file"), entry.get("line")
+        else:
+            continue
+        if expected_line is None:
+            continue
+        if number != expected_line:
+            problems.append(f"the README puts {label} at line {number}, the artifact has {expected_line}")
+        if expected_file and not where.endswith(expected_file.split("/")[-1]):
+            problems.append(f"the README puts {label} in {where}, the artifact has {expected_file}")
+
     match = re.search(r"\*\*(\d+) edges that close a cycle\*\*", text)
     if match:
         broken = len(graph["import_graph"]["cycle_breaking"])
@@ -851,9 +872,12 @@ def main() -> int:
     graph, warnings = build()
     curated = json.loads(CURATED.read_text(encoding="utf-8"))
     problems = check(graph, curated)
-    problems.extend(readme_problems(graph))
+    # The README is written by hand, so a number that drifted there is a warning while the
+    # generator writes its own files, and a failure when the check runs.
+    doc_problems = readme_problems(graph)
 
     if args.check:
+        problems.extend(doc_problems)
         if not OUT.exists():
             problems.append("the artifact is missing: run python3 scripts/build_ontology.py")
         elif json.loads(OUT.read_text(encoding="utf-8")) != graph:
@@ -864,6 +888,9 @@ def main() -> int:
             board = json.loads(BOARD.read_text(encoding="utf-8"))
             if BOARD_MD.read_text(encoding="utf-8") != render_board(board):
                 problems.append("the committed board is stale: run python3 scripts/build_ontology.py")
+    else:
+        for problem in doc_problems:
+            print(f"WARNING {problem}")
 
     for warning in warnings:
         print(f"WARNING {warning}")

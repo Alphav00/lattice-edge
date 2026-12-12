@@ -76,10 +76,10 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
 | 0 | Surface | 9 | 60 | 18951 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 16 | 53 | 10146 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 1 | App orchestration | 16 | 53 | 10150 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 31 | 3287 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 3 | 17 | 3081 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 8 | 64 | 8016 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
+| 4 | Domain | 8 | 64 | 8021 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
 | 5 | Gates | 1 | 1 | 479 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 4 | 5 | 925 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -113,7 +113,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Flow | Entry point | Path |
 | :--- | :--- | :--- |
 | Keyboard refine run | `app/.../ime/LatticeImeService.kt:269` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
-| Keyboard apply write | `app/.../ime/ImeController.kt:302` | Diff against the range that was read, single-use approval, write |
+| Keyboard apply write | `app/.../ime/ImeController.kt:325` | Diff against the range that was read, single-use approval, write |
 | Chat turn | `app/.../chat/ChatRepository.kt:179` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
 | Val overlay ask | `app/.../overlay/AvatarOverlay.kt:487` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
