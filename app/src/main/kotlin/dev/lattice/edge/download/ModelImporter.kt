@@ -60,6 +60,9 @@ class ModelImporter(
                 if (DecisionModels.isDecisionBundle(null, copied.bytes)) {
                     error("that file is the EmbeddingGemma bundle for the Decision card, not a chat model. Import it there")
                 }
+                if (LiteRtModels.isNonChatBundle(part)) {
+                    error("that file is a voice or decision bundle, not a chat model")
+                }
                 GemmaEngine.validateModelFile(part)?.let { error(it) }
                 val verificationBadge = when (
                     val d = ModelVerificationDecision.forImport(

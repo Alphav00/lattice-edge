@@ -645,6 +645,7 @@ class GemmaEngine(
         fun validateModelFile(file: File): String? {
             if (!file.isFile) return "Model file not found"
             if (!file.canRead()) return "Model file is not readable"
+            if (LiteRtModels.isNonChatBundle(file)) return "File is a voice or decision bundle, not a chat model"
             val len = file.length()
             if (len < MIN_MODEL_BYTES) return "Model file is empty or truncated ($len bytes)"
             val header = ByteArray(LITERTLM_MAGIC.size)

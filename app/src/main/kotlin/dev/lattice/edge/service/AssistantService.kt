@@ -133,7 +133,7 @@ class AssistantService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        overlay?.onConfigurationChanged()
+        overlay?.onConfigurationChanged(newConfig)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
