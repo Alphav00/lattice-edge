@@ -6,7 +6,7 @@ A whole-system map of Lattice Edge: what the parts are, what they depend on, whe
 - **Diagram:** `docs/ontology/ontology.mmd` (generated)
 - **Generator:** `scripts/build_ontology.py`
 - **Curated overlay:** `docs/ontology/curated.json`
-- **Scope:** commit `409d21e` of `origin/main`, both Gradle modules, production sources only
+- **Scope:** `origin/main` at `409d21e` plus the keyboard cloud fix, both Gradle modules, production sources only
 
 ## What "holographic" means here
 
@@ -19,7 +19,7 @@ Holographic, not layered, because the point is the projection: one image where t
 Two halves, merged by the generator:
 
 1. **Scanned facts** come from the Kotlin sources: packages, top-level declarations, Room entities, preference keys, the import graph and the manifest components. Nothing here is hand-written, so nothing here can drift from the code.
-2. **Curated semantics** come from `curated.json`: which stratum a package belongs to, what each runtime flow does, which rule is a gate, which external systems are reached and how those pieces connect. A scan cannot infer intent, so this half is written by hand and checked by the generator.
+2. **Curated semantics** come from `curated.json`: which stratum a package belongs to, what each runtime flow does, which rule is a gate, which external systems are reached, which preference keys are written by name, and how those pieces connect. A scan cannot infer intent, so this half is written by hand and checked by the generator.
 
 Every relation the curated half asserts is checked against the scanned half:
 
@@ -30,6 +30,9 @@ Every relation the curated half asserts is checked against the scanned half:
 | Every `depends_on` edge is backed by a real import | an invented dependency |
 | Every flow step resolves to a real symbol | a stale step after a rename |
 | Every package with code has a stratum | an unmapped subsystem |
+| The committed artifact is what the generator produces now | a stale or hand-edited artifact |
+| Every number in this file matches the artifact | a doc that drifted from the code |
+| The committed diagram and board match | a picture or a board that drifted |
 
 Run it:
 
@@ -39,7 +42,7 @@ python scripts/build_ontology.py --check    # verify only, write nothing
 python scripts/build_ontology.py --print    # also print a summary
 ```
 
-The generator exits non-zero when a check fails, so it is usable as a CI gate.
+The generator exits non-zero when a check fails, so it is usable as a CI gate. The `Ontology` workflow runs it on every pull request that touches the sources or this folder, so the artifact cannot go stale behind a merge.
 
 ## Reading the graph
 
@@ -50,7 +53,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate.
 | `subsystem` | 44 | A package, with its files and line count |
 | `symbol` | 996 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
-| `preferences` | 4 | A preference surface and the keys it holds |
+| `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 14 | A runtime entry point and the path it takes |
 | `gate` | 16 | A rule that can refuse something |
 | `external` | 17 | A system outside the app |
@@ -59,26 +62,26 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate.
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1029 | A subsystem holds a symbol, entity or preference set |
-| `depends_on` | 104 | A subsystem imports another subsystem |
+| `contains` | 1036 | A subsystem holds a symbol, entity or preference set |
+| `depends_on` | 158 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 27 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
 | `persists` | 17 | A subsystem writes a table |
 
-**Node ids** are stable and greppable: `pkg:core:ime`, `sym:core:ime:ImeRouterPolicy`, `ent:app:ime.data:cloud_rules`, `flow:keyboard_refine`, `gate:cloud_default_deny`, `ext:owui`.
+**Node ids** are stable and greppable: `pkg:core:ime`, `sym:core:ime:ImeRouterPolicy`, `ent:app:ime.data:cloud_rules`, `prefs:app:ime:lattice_ime_cloud`, `flow:keyboard_refine`, `gate:cloud_default_deny`, `ext:owui`.
 
 ## The seven strata
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 60 | 18098 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 16 | 53 | 9427 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
-| 2 | Engines and routing | 3 | 31 | 2868 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
-| 3 | Integration | 3 | 17 | 2674 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 8 | 64 | 7158 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
-| 5 | Gates | 1 | 1 | 471 | The zero-placeholder gate and the signed macro-bundle validator |
-| 6 | Foundation | 4 | 5 | 852 | The wire model, the hash, the markdown parser, the debug log |
+| 0 | Surface | 9 | 60 | 18951 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 16 | 53 | 10146 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 2 | Engines and routing | 3 | 31 | 3287 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
+| 3 | Integration | 3 | 17 | 3081 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
+| 4 | Domain | 8 | 64 | 8016 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
+| 5 | Gates | 1 | 1 | 479 | The zero-placeholder gate and the signed macro-bundle validator |
+| 6 | Foundation | 4 | 5 | 925 | The wire model, the hash, the markdown parser, the debug log |
 
 Most of the code is in the Surface stratum, because Compose screens are verbose. Most of the *rules* are in the Domain stratum, in the middle of the graph.
 
@@ -89,7 +92,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Gate | Where | What it refuses |
 | :--- | :--- | :--- |
 | Gate 0: sensitive field | `core/.../ime/SensitivityGate.kt:11` | Any read of a field the never-AI list covers. Every field is treated as sensitive until that list has loaded, so a slow load fails closed |
-| Cloud default deny | `core/.../ime/ImeRouterPolicy.kt:46` | Any keyboard text leaving the phone without a rule or the global flag. The saved prompt's own flag beats the flag, and private mode beats everything |
+| Cloud default deny | `core/.../ime/ImeRouterPolicy.kt:49` | Any keyboard text leaving the phone without a rule or the global flag. The saved prompt's own flag beats the flag, and private mode beats everything |
 | Diff and single-use approval | `core/.../ime/ApplyGuard.kt:44` | Any write into another app's field when the text moved, or when the approval was already used |
 | Screen redaction | `core/.../screen/ScreenRedactor.kt:30` | A screen snapshot that still carries sensitive content |
 | Screen text cloud permission | `core/.../screen/ScreenCloud.kt:14` | Screen text going to the cloud on anything but a rule naming this exact package. No wildcard, no global flag |
@@ -138,21 +141,27 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | `memory_staging_buffer` | `MemoryStagingEntity` | `app/.../data/memory/MemoryDatabaseEntities.kt:48` | Edits wait here until they pass the gate |
 | `memory_audit_log` | `MemoryAuditLogEntity` | `app/.../data/memory/MemoryDatabaseEntities.kt:67` | Every state change with its receipt |
 | `memory_bundle_versions` | `MemoryBundleVersionEntity` | `app/.../data/memory/MemoryDatabaseEntities.kt:92` | Import and export snapshots |
-| `saved_prompts` | `SavedPromptEntity` | `app/.../ime/data/ImeDatabase.kt:19` | Holds the per-prompt cloud flag |
-| `macro_presets` | `MacroPresetEntity` | `app/.../ime/data/ImeDatabase.kt:41` | |
-| `cloud_rules` | `CloudRuleEntity` | `app/.../ime/data/ImeDatabase.kt:44` | One row per package and action |
-| `never_ai_packages` | `NeverAiEntity` | `app/.../ime/data/ImeDatabase.kt:47` | Packages that are never read |
-| `custom_macros` | `CustomMacroEntity` | `app/.../ime/data/ImeDatabase.kt:50` | Holds the slot on the 12-key pad |
+| `saved_prompts` | `SavedPromptEntity` | `app/.../ime/data/ImeDatabase.kt:20` | Holds the per-prompt cloud flag |
+| `macro_presets` | `MacroPresetEntity` | `app/.../ime/data/ImeDatabase.kt:42` | |
+| `cloud_rules` | `CloudRuleEntity` | `app/.../ime/data/ImeDatabase.kt:45` | One row per package and action |
+| `never_ai_packages` | `NeverAiEntity` | `app/.../ime/data/ImeDatabase.kt:51` | Packages that are never read |
+| `custom_macros` | `CustomMacroEntity` | `app/.../ime/data/ImeDatabase.kt:54` | Holds the slot on the 12-key pad |
 
 ### Preference surfaces
+
+One node per stored name, not per file: the keyboard keeps its cloud settings and its drawer views in two surfaces of the same file.
 
 | Surface | File | Keys | Holds |
 | :--- | :--- | ---: | :--- |
 | `settings` | `app/.../data/SettingsRepository.kt` | 48 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream |
-| `secrets` | `app/.../data/SecretStore.kt` | 2 | The Cloudflare Access pair, the Open WebUI key and the Chatterbox key, as AEAD ciphertext under a Keystore key |
-| `lattice_ime_cloud` | `app/.../ime/ImeController.kt` | 6 | The keyboard engine choice, the keyboard model pick, the allow-everywhere flag and its timestamp |
-| `lattice_ime_views` | `app/.../ime/ImeController.kt` | 6 | The last drawer view per host package, and the macro set version |
+| `secrets` | `app/.../data/SecretStore.kt` | 4 | The Cloudflare Access pair, the Open WebUI key and the Chatterbox key, written by name and each sealed with Tink under a Keystore key |
+| `lattice_ime_cloud` | `app/.../ime/ImeController.kt` | 4 | The keyboard engine choice, the keyboard model pick, the allow-everywhere flag and its timestamp |
+| `lattice_ime_views` | `app/.../ime/ImeController.kt` | 1 | The macro set version. The last drawer view per host package is written under the package name, so no literal key is in the source |
 | `horus_cockpit` | `app/.../horus/CockpitPrefs.kt` | 2 | The Horus agent and node names |
+| `debug` | `app/.../debug/DebugStore.kt` | 1 | The last exit marker the Debug panel shows |
+| `lattice_decide` | `app/.../decision/DecisionService.kt` | 1 | The decision draft |
+| `lattice_ime_db_upgrades` | `app/.../ime/data/ImeDatabase.kt` | 1 | The one-shot flag for the saved-prompt cloud column |
+| `owui_chat_links` | `app/.../data/PersistentOwuiChatStore.kt` | 0 | One entry per chat session, written under the session id, so no literal key is in the source |
 
 ## The external systems
 
@@ -178,25 +187,32 @@ This is the part of the graph that matters most. Each of these can refuse someth
 
 ## The import graph has real cycles
 
-The raw package import graph is emitted under `import_graph` in the artifact. It has **40 edges that close a cycle**. The generator removes exactly those and keeps every other dependency, which is why the DAG is acyclic while still describing the real structure.
+The raw package import graph is emitted under `import_graph` in the artifact. It has **46 edges that close a cycle**. The generator removes exactly those and keeps every other dependency, which is why the DAG is acyclic while still describing the real structure.
+
+An import is resolved to the module that *declares* the imported symbol, not to the module that writes the import line. Ten package names exist in both modules, so the difference matters: without it the app module would appear to import a `dev.lattice.edge.debug` package that lives in core.
 
 The cycles cluster in two places:
 
-- **The app module.** Seventeen of the twenty-five app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for, so almost every package imports it and it imports most of them back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
-- **The core module.** `core.engine` and `core.tools` import each other, `core.engine` and `core.vision` import each other, `core.screen` and `core.ime` import each other, and `core.router` reaches back into `core.engine` and `core.screen`.
+- **The app module.** Seventeen of the twenty-five app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports nineteen packages and nine packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
+- **The core module.** Seven core packages sit in one strongly connected component: `core.engine` and `core.tools` import each other, `core.engine` and `core.vision` import each other, `core.screen` imports `core.ime`, and `core.router` reaches back into `core.engine` and `core.screen`.
 
-None of these are bugs today, because Kotlin tolerates package cycles. They are the reason a change in one place can surprise another, and they are the reason the ontology has to draw a line. The cleanest single break is `app.data` to `app.widget`: the settings repository imports the widget for a theme constant, and the widget imports the settings for the theme mode.
+None of these are bugs today, because Kotlin tolerates package cycles. They are the reason a change in one place can surprise another, and they are the reason the ontology has to draw a line.
+
+The generator breaks them with one rule that does not depend on the order of the traversal: inside a strongly connected component the canonical order of the package ids decides which direction is kept, and only the edges that point forward in that order stay. Every broken edge is reported with the import lines that close it.
+
+The edge that appears in the most cycles is `app.data` to `app.widget`: the settings repository imports the widget for a theme constant, and the widget imports the settings for the theme mode. It is in 577 of the 691 elementary cycles in the graph. The rule keeps that direction and breaks the other one, `app.widget` to `app.data`, because it points backward in the canonical order.
 
 ## What this artifact does not cover
 
 - **Test sources.** The scan covers `core/src/main` and `app/src/main`. The test layout is in `docs/KEYBOARD_SPEC.md` and the build files.
 - **Resources.** Layouts, drawables and strings are not nodes.
 - **The native engine.** `app/src/main/cpp` is one compiled library, reached through JNI; it is a leaf.
+- **Keys written by name.** A preference key built from a value at runtime, such as a package name or a session id, is not a literal in the source, so the scanner cannot name it. The curated half names the ones that matter.
 - **Intent.** The curated half is a reading of the code, not a proof of it. Every rule in the gate table is quoted from the implementation, but a reading can still miss a path.
 
 ## Related
 
-- `docs/IMPLEMENTATION_PLAN.md` — the plan this ontology feeds
-- `docs/PROJECT_BOARD.md` — the plan as a board
-- `docs/KEYBOARD_SPEC.md` — the keyboard's own specification
-- `docs/C03RC_ENG_SPEC.md` — a different DAG: the twelve macro slots and their dependencies, which this ontology treats as one node
+- `docs/IMPLEMENTATION_PLAN.md` - the plan this ontology feeds
+- `docs/PROJECT_BOARD.md` - the plan as a board
+- `docs/KEYBOARD_SPEC.md` - the keyboard's own specification
+- `docs/C03RC_ENG_SPEC.md` - a different DAG: the twelve macro slots and their dependencies, which this ontology treats as one node

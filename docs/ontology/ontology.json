@@ -4,11 +4,11 @@
   "modules": {
     "core": {
       "files": 118,
-      "lines": 15715
+      "lines": 15788
     },
     "app": {
       "files": 113,
-      "lines": 29059
+      "lines": 29097
     }
   },
   "layers": [
@@ -55,8 +55,45 @@
       "summary": "Types and primitives with no behaviour of their own: the wire model, the hash and the markdown parser."
     }
   ],
-  "node_count": 1106,
-  "edge_count": 1230,
+  "layer_stats": {
+    "surface": {
+      "subsystems": 9,
+      "files": 60,
+      "lines": 18951
+    },
+    "app": {
+      "subsystems": 16,
+      "files": 53,
+      "lines": 10146
+    },
+    "engine": {
+      "subsystems": 3,
+      "files": 31,
+      "lines": 3287
+    },
+    "integration": {
+      "subsystems": 3,
+      "files": 17,
+      "lines": 3081
+    },
+    "domain": {
+      "subsystems": 8,
+      "files": 64,
+      "lines": 8016
+    },
+    "gate": {
+      "subsystems": 1,
+      "files": 1,
+      "lines": 479
+    },
+    "foundation": {
+      "subsystems": 4,
+      "files": 5,
+      "lines": 925
+    }
+  },
+  "node_count": 1111,
+  "edge_count": 1289,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -188,7 +225,7 @@
       "table": "cloud_rules",
       "kotlin_type": "CloudRuleEntity",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 44
+      "line": 45
     },
     {
       "id": "ent:app:ime.data:custom_macros",
@@ -200,7 +237,7 @@
       "table": "custom_macros",
       "kotlin_type": "CustomMacroEntity",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 50
+      "line": 54
     },
     {
       "id": "ent:app:ime.data:macro_presets",
@@ -212,7 +249,7 @@
       "table": "macro_presets",
       "kotlin_type": "MacroPresetEntity",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 41
+      "line": 42
     },
     {
       "id": "ent:app:ime.data:never_ai_packages",
@@ -224,7 +261,7 @@
       "table": "never_ai_packages",
       "kotlin_type": "NeverAiEntity",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 47
+      "line": 51
     },
     {
       "id": "ent:app:ime.data:saved_prompts",
@@ -236,7 +273,7 @@
       "table": "saved_prompts",
       "kotlin_type": "SavedPromptEntity",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 19
+      "line": 20
     },
     {
       "id": "flow:dream_run",
@@ -303,28 +340,48 @@
       ]
     },
     {
-      "id": "prefs:app:data:SecretStore",
+      "id": "prefs:app:data:owui_chat_links",
       "kind": "preferences",
       "layer": "app",
       "module": "app",
       "package": "data",
-      "label": "SecretStore",
+      "label": "owui_chat_links",
+      "surface": "owui_chat_links",
+      "files": [
+        "owui_chat_links"
+      ],
+      "keys": [],
+      "note": "",
+      "file": "app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt"
+    },
+    {
+      "id": "prefs:app:data:secrets",
+      "kind": "preferences",
+      "layer": "app",
+      "module": "app",
+      "package": "data",
+      "label": "secrets",
+      "surface": "secrets",
       "files": [
         "secrets"
       ],
       "keys": [
-        "lattice_edge_keyset",
-        "lattice_edge_keyset_prefs"
+        "CF_CLIENT_ID",
+        "CF_CLIENT_SECRET",
+        "CHATTERBOX_API_KEY",
+        "OWUI_API_KEY"
       ],
+      "note": "One entry per secret, written by name from the SecretKey enum, each value sealed with Tink under a Keystore key.",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SecretStore.kt"
     },
     {
-      "id": "prefs:app:data:SettingsRepository",
+      "id": "prefs:app:data:settings",
       "kind": "preferences",
       "layer": "app",
       "module": "app",
       "package": "data",
-      "label": "SettingsRepository",
+      "label": "settings",
+      "surface": "settings",
       "files": [
         "settings"
       ],
@@ -378,15 +435,51 @@
         "tts_rate",
         "tts_voice"
       ],
+      "note": "",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt"
     },
     {
-      "id": "prefs:app:horus:CockpitPrefs",
+      "id": "prefs:app:debug:debug",
+      "kind": "preferences",
+      "layer": "app",
+      "module": "app",
+      "package": "debug",
+      "label": "debug",
+      "surface": "debug",
+      "files": [
+        "debug"
+      ],
+      "keys": [
+        "last_exit_seen_ms"
+      ],
+      "note": "",
+      "file": "app/src/main/kotlin/dev/lattice/edge/debug/DebugStore.kt"
+    },
+    {
+      "id": "prefs:app:decision:lattice_decide",
+      "kind": "preferences",
+      "layer": "app",
+      "module": "app",
+      "package": "decision",
+      "label": "lattice_decide",
+      "surface": "lattice_decide",
+      "files": [
+        "lattice_decide"
+      ],
+      "keys": [
+        "draft"
+      ],
+      "note": "",
+      "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt"
+    },
+    {
+      "id": "prefs:app:horus:horus_cockpit",
       "kind": "preferences",
       "layer": "app",
       "module": "app",
       "package": "horus",
-      "label": "CockpitPrefs",
+      "label": "horus_cockpit",
+      "surface": "horus_cockpit",
       "files": [
         "horus_cockpit"
       ],
@@ -394,27 +487,61 @@
         "agent",
         "node"
       ],
+      "note": "",
       "file": "app/src/main/kotlin/dev/lattice/edge/horus/CockpitPrefs.kt"
     },
     {
-      "id": "prefs:app:ime:ImeController",
+      "id": "prefs:app:ime.data:lattice_ime_db_upgrades",
+      "kind": "preferences",
+      "layer": "app",
+      "module": "app",
+      "package": "ime.data",
+      "label": "lattice_ime_db_upgrades",
+      "surface": "lattice_ime_db_upgrades",
+      "files": [
+        "lattice_ime_db_upgrades"
+      ],
+      "keys": [
+        "saved_prompts_allow_cloud_v1"
+      ],
+      "note": "",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt"
+    },
+    {
+      "id": "prefs:app:ime:lattice_ime_cloud",
       "kind": "preferences",
       "layer": "app",
       "module": "app",
       "package": "ime",
-      "label": "ImeController",
+      "label": "lattice_ime_cloud",
+      "surface": "lattice_ime_cloud",
       "files": [
-        "lattice_ime_cloud",
-        "lattice_ime_views"
+        "lattice_ime_cloud"
       ],
       "keys": [
-        "Model list unavailable: using the app's default model.",
         "allow_everywhere",
         "allow_everywhere_at",
         "engine",
-        "macroSetVersion",
         "owui_model"
       ],
+      "note": "",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt"
+    },
+    {
+      "id": "prefs:app:ime:lattice_ime_views",
+      "kind": "preferences",
+      "layer": "app",
+      "module": "app",
+      "package": "ime",
+      "label": "lattice_ime_views",
+      "surface": "lattice_ime_views",
+      "files": [
+        "lattice_ime_views"
+      ],
+      "keys": [
+        "macroSetVersion"
+      ],
+      "note": "",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt"
     },
     {
@@ -585,7 +712,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt"
       ],
       "file_count": 6,
-      "line_count": 946
+      "line_count": 969
     },
     {
       "id": "pkg:app:ime.ai",
@@ -614,7 +741,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/data/LibraryEdits.kt"
       ],
       "file_count": 2,
-      "line_count": 205
+      "line_count": 209
     },
     {
       "id": "pkg:app:net",
@@ -1840,9 +1967,9 @@
       "module": "app",
       "package": "ime.data",
       "label": "CloudRuleEntity",
-      "symbol_kind": "class",
+      "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 45
+      "line": 49
     },
     {
       "id": "sym:app:ime.data:CustomMacroEntity",
@@ -1864,7 +1991,7 @@
       "label": "IME_MIGRATIONS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 152
+      "line": 156
     },
     {
       "id": "sym:app:ime.data:IME_MIGRATION_1_2",
@@ -1875,7 +2002,7 @@
       "label": "IME_MIGRATION_1_2",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 141
+      "line": 145
     },
     {
       "id": "sym:app:ime.data:ImeDao",
@@ -1886,7 +2013,7 @@
       "label": "ImeDao",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 64
+      "line": 68
     },
     {
       "id": "sym:app:ime.data:ImeDatabase",
@@ -1897,7 +2024,7 @@
       "label": "ImeDatabase",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 158
+      "line": 162
     },
     {
       "id": "sym:app:ime.data:MacroPresetEntity",
@@ -1908,7 +2035,7 @@
       "label": "MacroPresetEntity",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 42
+      "line": 43
     },
     {
       "id": "sym:app:ime.data:NeverAiEntity",
@@ -1919,7 +2046,7 @@
       "label": "NeverAiEntity",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 48
+      "line": 52
     },
     {
       "id": "sym:app:ime.data:SavedPromptCloudUpgrade",
@@ -1930,7 +2057,7 @@
       "label": "SavedPromptCloudUpgrade",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 178
+      "line": 182
     },
     {
       "id": "sym:app:ime.data:SavedPromptEntity",
@@ -1952,7 +2079,7 @@
       "label": "swapPinnedNeighbour",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 129
+      "line": 133
     },
     {
       "id": "sym:app:ime:DrawerView",
@@ -1985,7 +2112,7 @@
       "label": "ImeController",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
-      "line": 36
+      "line": 38
     },
     {
       "id": "sym:app:ime:ImeLifecycleOwner",
@@ -2326,7 +2453,7 @@
         "core/src/main/kotlin/dev/lattice/edge/ime/ToneAdjustmentPayload.kt"
       ],
       "file_count": 18,
-      "line_count": 1377
+      "line_count": 1450
     },
     {
       "id": "pkg:core:memory",
@@ -3528,7 +3655,7 @@
       "label": "CloudRule",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 30
+      "line": 33
     },
     {
       "id": "sym:core:ime:CustomMacro",
@@ -3671,7 +3798,7 @@
       "label": "KeyboardEngine",
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 36
+      "line": 39
     },
     {
       "id": "sym:core:ime:Length",
@@ -3847,7 +3974,7 @@
       "label": "SAVED_RULE_ACTION",
       "symbol_kind": "val",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 25
+      "line": 28
     },
     {
       "id": "sym:core:ime:SCREEN_RULE_ACTION",
@@ -3858,7 +3985,7 @@
       "label": "SCREEN_RULE_ACTION",
       "symbol_kind": "val",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 28
+      "line": 31
     },
     {
       "id": "sym:core:ime:ScopeNote",
@@ -5862,7 +5989,7 @@
       "label": "ImeRouterPolicy",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 46,
+      "line": 49,
       "gate_id": "cloud_default_deny",
       "gate_name": "Cloud default deny",
       "rule": "The cloud opens only when the app's private mode is off, the saved prompt allows it, and either the allow-everywhere flag is on or a rule names this package and this action. Screen text needs a rule for this exact package; no wildcard and no global flag opens it.",
@@ -7091,7 +7218,7 @@
       "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
-        "line": 302
+        "line": 325
       },
       "steps": [
         "sym:app:ime:ImeController",
@@ -7181,7 +7308,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/views/MacroGlyphs.kt"
       ],
       "file_count": 4,
-      "line_count": 1116
+      "line_count": 1127
     },
     {
       "id": "pkg:app:overlay",
@@ -7363,7 +7490,7 @@
       "label": "BufferView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 441
+      "line": 443
     },
     {
       "id": "sym:app:ime.views:CloudSection",
@@ -7374,7 +7501,7 @@
       "label": "CloudSection",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 464
+      "line": 469
     },
     {
       "id": "sym:app:ime.views:ConfirmDeleteDialog",
@@ -7385,7 +7512,7 @@
       "label": "ConfirmDeleteDialog",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 133
+      "line": 135
     },
     {
       "id": "sym:app:ime.views:DRAWER_MAX",
@@ -7407,7 +7534,7 @@
       "label": "DiffDeck",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 355
+      "line": 357
     },
     {
       "id": "sym:app:ime.views:Drawer",
@@ -7418,7 +7545,7 @@
       "label": "Drawer",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 111
+      "line": 113
     },
     {
       "id": "sym:app:ime.views:DrawerActions",
@@ -7429,7 +7556,7 @@
       "label": "DrawerActions",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 70
+      "line": 72
     },
     {
       "id": "sym:app:ime.views:Gap",
@@ -7473,7 +7600,7 @@
       "label": "LANGS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 419
+      "line": 421
     },
     {
       "id": "sym:app:ime.views:LibraryView",
@@ -7484,7 +7611,7 @@
       "label": "LibraryView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 144
+      "line": 146
     },
     {
       "id": "sym:app:ime.views:MACRO_PAD_COLUMNS",
@@ -7550,7 +7677,7 @@
       "label": "MacroView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 234
+      "line": 236
     },
     {
       "id": "sym:app:ime.views:PIN_DOWN",
@@ -7561,7 +7688,7 @@
       "label": "PIN_DOWN",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 130
+      "line": 132
     },
     {
       "id": "sym:app:ime.views:PIN_UP",
@@ -7572,7 +7699,7 @@
       "label": "PIN_UP",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 129
+      "line": 131
     },
     {
       "id": "sym:app:ime.views:PathBuilder",
@@ -7616,7 +7743,7 @@
       "label": "ScopePills",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 392
+      "line": 394
     },
     {
       "id": "sym:app:ime.views:ToneView",
@@ -7627,7 +7754,7 @@
       "label": "ToneView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 398
+      "line": 400
     },
     {
       "id": "sym:app:ime.views:TranslateView",
@@ -7638,7 +7765,7 @@
       "label": "TranslateView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 422
+      "line": 424
     },
     {
       "id": "sym:app:ime.views:glyph",
@@ -12977,6 +13104,11 @@
     },
     {
       "from": "pkg:app:data",
+      "to": "prefs:app:data:owui_chat_links",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:data",
       "to": "sym:app:data:NoteSource",
       "kind": "contains"
     },
@@ -13007,7 +13139,7 @@
     },
     {
       "from": "pkg:app:data",
-      "to": "prefs:app:data:SecretStore",
+      "to": "prefs:app:data:secrets",
       "kind": "contains"
     },
     {
@@ -13027,7 +13159,7 @@
     },
     {
       "from": "pkg:app:data",
-      "to": "prefs:app:data:SettingsRepository",
+      "to": "prefs:app:data:settings",
       "kind": "contains"
     },
     {
@@ -13186,6 +13318,11 @@
       "kind": "contains"
     },
     {
+      "from": "pkg:app:debug",
+      "to": "prefs:app:debug:debug",
+      "kind": "contains"
+    },
+    {
       "from": "pkg:app:decision",
       "to": "sym:app:decision:DecidePhoto",
       "kind": "contains"
@@ -13208,6 +13345,11 @@
     {
       "from": "pkg:app:decision",
       "to": "sym:app:decision:DecisionService",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:decision",
+      "to": "prefs:app:decision:lattice_decide",
       "kind": "contains"
     },
     {
@@ -13317,7 +13459,7 @@
     },
     {
       "from": "pkg:app:horus",
-      "to": "prefs:app:horus:CockpitPrefs",
+      "to": "prefs:app:horus:horus_cockpit",
       "kind": "contains"
     },
     {
@@ -13347,7 +13489,12 @@
     },
     {
       "from": "pkg:app:ime",
-      "to": "prefs:app:ime:ImeController",
+      "to": "prefs:app:ime:lattice_ime_cloud",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ime",
+      "to": "prefs:app:ime:lattice_ime_views",
       "kind": "contains"
     },
     {
@@ -13473,6 +13620,11 @@
     {
       "from": "pkg:app:ime.data",
       "to": "ent:app:ime.data:custom_macros",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ime.data",
+      "to": "prefs:app:ime.data:lattice_ime_db_upgrades",
       "kind": "contains"
     },
     {
@@ -17902,12 +18054,32 @@
     },
     {
       "from": "pkg:app:chat",
-      "to": "pkg:app:debug",
+      "to": "pkg:core:debug",
       "kind": "depends_on"
     },
     {
       "from": "pkg:app:chat",
-      "to": "pkg:app:dream",
+      "to": "pkg:core:dream",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:chat",
+      "to": "pkg:core:memory",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:chat",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:chat",
+      "to": "pkg:core:router",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:chat",
+      "to": "pkg:core:screen",
       "kind": "depends_on"
     },
     {
@@ -17917,27 +18089,47 @@
     },
     {
       "from": "pkg:app:data",
-      "to": "pkg:app:debug",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:data",
-      "to": "pkg:app:dream",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:data",
-      "to": "pkg:app:engine",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:data",
-      "to": "pkg:app:tts",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:data",
       "to": "pkg:app:widget",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "pkg:core:avatar",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "pkg:core:debug",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "pkg:core:dream",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "pkg:core:engine",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "pkg:core:memory",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "pkg:core:screen",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "pkg:core:tts",
       "kind": "depends_on"
     },
     {
@@ -17946,13 +18138,23 @@
       "kind": "depends_on"
     },
     {
-      "from": "pkg:app:download",
-      "to": "pkg:app:decision",
+      "from": "pkg:app:data.memory",
+      "to": "pkg:core:memory",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:data.memory",
+      "to": "pkg:core:tools",
       "kind": "depends_on"
     },
     {
       "from": "pkg:app:download",
       "to": "pkg:app:engine",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:download",
+      "to": "pkg:app:root",
       "kind": "depends_on"
     },
     {
@@ -17962,12 +18164,17 @@
     },
     {
       "from": "pkg:app:download",
-      "to": "pkg:app:tts",
+      "to": "pkg:core:decision",
       "kind": "depends_on"
     },
     {
-      "from": "pkg:app:dream",
-      "to": "pkg:app:engine",
+      "from": "pkg:app:download",
+      "to": "pkg:core:engine",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:download",
+      "to": "pkg:core:tts",
       "kind": "depends_on"
     },
     {
@@ -17981,18 +18188,43 @@
       "kind": "depends_on"
     },
     {
+      "from": "pkg:app:dream",
+      "to": "pkg:core:engine",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:dream",
+      "to": "pkg:core:memory",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:dream",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:dream",
+      "to": "pkg:core:screen",
+      "kind": "depends_on"
+    },
+    {
       "from": "pkg:app:engine",
       "to": "pkg:app:tools",
       "kind": "depends_on"
     },
     {
-      "from": "pkg:app:ime",
-      "to": "pkg:app:debug",
+      "from": "pkg:app:engine",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:engine",
+      "to": "pkg:core:tools",
       "kind": "depends_on"
     },
     {
       "from": "pkg:app:ime",
-      "to": "pkg:app:engine",
+      "to": "pkg:app:data",
       "kind": "depends_on"
     },
     {
@@ -18012,6 +18244,11 @@
     },
     {
       "from": "pkg:app:ime",
+      "to": "pkg:app:root",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime",
       "to": "pkg:app:ui",
       "kind": "depends_on"
     },
@@ -18021,8 +18258,58 @@
       "kind": "depends_on"
     },
     {
+      "from": "pkg:app:ime",
+      "to": "pkg:core:debug",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime",
+      "to": "pkg:core:engine",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime",
+      "to": "pkg:core:hash",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime",
+      "to": "pkg:core:router",
+      "kind": "depends_on"
+    },
+    {
       "from": "pkg:app:ime.ai",
-      "to": "pkg:app:engine",
+      "to": "pkg:app:root",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime.ai",
+      "to": "pkg:core:engine",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime.ai",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime.ai",
+      "to": "pkg:core:router",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime.data",
+      "to": "pkg:core:hash",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime.data",
+      "to": "pkg:core:ime",
       "kind": "depends_on"
     },
     {
@@ -18036,13 +18323,33 @@
       "kind": "depends_on"
     },
     {
-      "from": "pkg:app:overlay",
-      "to": "pkg:app:ime",
+      "from": "pkg:app:ime.views",
+      "to": "pkg:core:hash",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime.views",
+      "to": "pkg:core:ime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime.views",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ime.views",
+      "to": "pkg:core:router",
       "kind": "depends_on"
     },
     {
       "from": "pkg:app:overlay",
       "to": "pkg:app:ime.data",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "pkg:app:root",
       "kind": "depends_on"
     },
     {
@@ -18066,8 +18373,23 @@
       "kind": "depends_on"
     },
     {
-      "from": "pkg:app:root",
-      "to": "pkg:app:data.memory",
+      "from": "pkg:app:overlay",
+      "to": "pkg:core:avatar",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "pkg:core:gate",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "pkg:core:ime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "pkg:core:screen",
       "kind": "depends_on"
     },
     {
@@ -18078,16 +18400,6 @@
     {
       "from": "pkg:app:root",
       "to": "pkg:app:decision",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:root",
-      "to": "pkg:app:download",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:root",
-      "to": "pkg:app:engine",
       "kind": "depends_on"
     },
     {
@@ -18111,13 +18423,38 @@
       "kind": "depends_on"
     },
     {
-      "from": "pkg:app:service",
-      "to": "pkg:app:overlay",
+      "from": "pkg:app:root",
+      "to": "pkg:core:debug",
       "kind": "depends_on"
     },
     {
-      "from": "pkg:app:service",
-      "to": "pkg:app:tts",
+      "from": "pkg:app:root",
+      "to": "pkg:core:dream",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:root",
+      "to": "pkg:core:engine",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:root",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:root",
+      "to": "pkg:core:router",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:root",
+      "to": "pkg:core:tools",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:root",
+      "to": "pkg:core:tts",
       "kind": "depends_on"
     },
     {
@@ -18131,18 +18468,43 @@
       "kind": "depends_on"
     },
     {
-      "from": "pkg:app:ui",
-      "to": "pkg:app:debug",
+      "from": "pkg:app:service",
+      "to": "pkg:core:avatar",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:service",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:service",
+      "to": "pkg:core:tts",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:tools",
+      "to": "pkg:core:gate",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:tools",
+      "to": "pkg:core:hash",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:tools",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:tts",
+      "to": "pkg:core:router",
       "kind": "depends_on"
     },
     {
       "from": "pkg:app:ui",
       "to": "pkg:app:decision",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "pkg:app:engine",
       "kind": "depends_on"
     },
     {
@@ -18153,16 +18515,6 @@
     {
       "from": "pkg:app:ui",
       "to": "pkg:app:ime.data",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "pkg:app:tools",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "pkg:app:tts",
       "kind": "depends_on"
     },
     {
@@ -18186,8 +18538,88 @@
       "kind": "depends_on"
     },
     {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:avatar",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:debug",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:decision",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:download",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:dream",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:engine",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:hash",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:horus",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:ime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:markdown",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:memory",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:router",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:screen",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "pkg:core:tts",
+      "kind": "depends_on"
+    },
+    {
       "from": "pkg:app:ui.components",
       "to": "pkg:app:ui.theme",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui.components",
+      "to": "pkg:core:model",
       "kind": "depends_on"
     },
     {
@@ -18197,22 +18629,12 @@
     },
     {
       "from": "pkg:app:ui.decide",
-      "to": "pkg:app:ui.components",
+      "to": "pkg:app:ui.theme",
       "kind": "depends_on"
     },
     {
       "from": "pkg:app:ui.decide",
-      "to": "pkg:app:ui.theme",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:ui.memory",
-      "to": "pkg:app:data.memory",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:ui.memory",
-      "to": "pkg:app:ui.components",
+      "to": "pkg:core:decision",
       "kind": "depends_on"
     },
     {
@@ -18221,8 +18643,13 @@
       "kind": "depends_on"
     },
     {
-      "from": "pkg:app:widget",
-      "to": "pkg:app:ui",
+      "from": "pkg:app:ui.memory",
+      "to": "pkg:core:memory",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:ui.theme",
+      "to": "pkg:core:model",
       "kind": "depends_on"
     },
     {
@@ -18307,11 +18734,6 @@
     },
     {
       "from": "pkg:core:ime",
-      "to": "pkg:core:engine",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:core:ime",
       "to": "pkg:core:hash",
       "kind": "depends_on"
     },
@@ -18357,6 +18779,11 @@
     },
     {
       "from": "pkg:core:router",
+      "to": "pkg:core:screen",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:core:router",
       "to": "pkg:core:vision",
       "kind": "depends_on"
     },
@@ -18373,11 +18800,6 @@
     {
       "from": "pkg:core:screen",
       "to": "pkg:core:model",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:core:screen",
-      "to": "pkg:core:router",
       "kind": "depends_on"
     },
     {
@@ -18983,781 +19405,1518 @@
     }
   ],
   "import_graph": {
-    "note": "Raw package import edges from the sources. The depends_on edges of the DAG are this graph minus the back edges listed under cycle_breaking, so no dependency claim is invented.",
+    "note": "Raw package import edges from the sources. An import is resolved to the module that declares the imported symbol, not to the module that writes the import line. The depends_on edges of the DAG are this graph minus the back edges listed under cycle_breaking, so no dependency claim is invented.",
     "edges": [
       {
         "from": "pkg:app:chat",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 12
       },
       {
         "from": "pkg:app:chat",
-        "to": "pkg:app:data.memory"
+        "to": "pkg:app:data.memory",
+        "import_count": 1
       },
       {
         "from": "pkg:app:chat",
-        "to": "pkg:app:debug"
+        "to": "pkg:core:debug",
+        "import_count": 4
       },
       {
         "from": "pkg:app:chat",
-        "to": "pkg:app:dream"
+        "to": "pkg:core:dream",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:chat",
+        "to": "pkg:core:memory",
+        "import_count": 17
+      },
+      {
+        "from": "pkg:app:chat",
+        "to": "pkg:core:model",
+        "import_count": 6
+      },
+      {
+        "from": "pkg:app:chat",
+        "to": "pkg:core:router",
+        "import_count": 8
+      },
+      {
+        "from": "pkg:app:chat",
+        "to": "pkg:core:screen",
+        "import_count": 3
       },
       {
         "from": "pkg:app:data",
-        "to": "pkg:app:data.memory"
+        "to": "pkg:app:data.memory",
+        "import_count": 10
       },
       {
         "from": "pkg:app:data",
-        "to": "pkg:app:debug"
+        "to": "pkg:app:widget",
+        "import_count": 1
       },
       {
         "from": "pkg:app:data",
-        "to": "pkg:app:dream"
+        "to": "pkg:core:avatar",
+        "import_count": 3
       },
       {
         "from": "pkg:app:data",
-        "to": "pkg:app:engine"
+        "to": "pkg:core:debug",
+        "import_count": 1
       },
       {
         "from": "pkg:app:data",
-        "to": "pkg:app:tts"
+        "to": "pkg:core:dream",
+        "import_count": 2
       },
       {
         "from": "pkg:app:data",
-        "to": "pkg:app:widget"
+        "to": "pkg:core:engine",
+        "import_count": 6
+      },
+      {
+        "from": "pkg:app:data",
+        "to": "pkg:core:memory",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:data",
+        "to": "pkg:core:model",
+        "import_count": 4
+      },
+      {
+        "from": "pkg:app:data",
+        "to": "pkg:core:screen",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:data",
+        "to": "pkg:core:tts",
+        "import_count": 5
       },
       {
         "from": "pkg:app:data.memory",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 1
       },
       {
         "from": "pkg:app:data.memory",
-        "to": "pkg:app:tools"
+        "to": "pkg:app:tools",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:data.memory",
+        "to": "pkg:core:memory",
+        "import_count": 30
+      },
+      {
+        "from": "pkg:app:data.memory",
+        "to": "pkg:core:tools",
+        "import_count": 1
       },
       {
         "from": "pkg:app:download",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 1
       },
       {
         "from": "pkg:app:download",
-        "to": "pkg:app:decision"
+        "to": "pkg:app:engine",
+        "import_count": 3
       },
       {
         "from": "pkg:app:download",
-        "to": "pkg:app:engine"
+        "to": "pkg:app:root",
+        "import_count": 2
       },
       {
         "from": "pkg:app:download",
-        "to": "pkg:app:root"
+        "to": "pkg:app:service",
+        "import_count": 1
       },
       {
         "from": "pkg:app:download",
-        "to": "pkg:app:service"
+        "to": "pkg:core:decision",
+        "import_count": 2
       },
       {
         "from": "pkg:app:download",
-        "to": "pkg:app:tts"
+        "to": "pkg:core:engine",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:download",
+        "to": "pkg:core:tts",
+        "import_count": 2
       },
       {
         "from": "pkg:app:dream",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 6
       },
       {
         "from": "pkg:app:dream",
-        "to": "pkg:app:engine"
+        "to": "pkg:app:root",
+        "import_count": 2
       },
       {
         "from": "pkg:app:dream",
-        "to": "pkg:app:root"
+        "to": "pkg:app:service",
+        "import_count": 1
       },
       {
         "from": "pkg:app:dream",
-        "to": "pkg:app:service"
+        "to": "pkg:core:engine",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:dream",
+        "to": "pkg:core:memory",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:dream",
+        "to": "pkg:core:model",
+        "import_count": 3
+      },
+      {
+        "from": "pkg:app:dream",
+        "to": "pkg:core:screen",
+        "import_count": 1
       },
       {
         "from": "pkg:app:engine",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 2
       },
       {
         "from": "pkg:app:engine",
-        "to": "pkg:app:tools"
+        "to": "pkg:app:tools",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:engine",
+        "to": "pkg:core:model",
+        "import_count": 16
+      },
+      {
+        "from": "pkg:app:engine",
+        "to": "pkg:core:tools",
+        "import_count": 3
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 2
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:app:debug"
+        "to": "pkg:app:ime.ai",
+        "import_count": 2
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:app:engine"
+        "to": "pkg:app:ime.data",
+        "import_count": 7
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:app:ime.ai"
+        "to": "pkg:app:ime.views",
+        "import_count": 3
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:app:ime.data"
+        "to": "pkg:app:root",
+        "import_count": 2
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:app:ime.views"
+        "to": "pkg:app:ui",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:app:root"
+        "to": "pkg:app:ui.theme",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:app:ui"
+        "to": "pkg:core:debug",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:app:ui.theme"
+        "to": "pkg:core:engine",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:ime",
+        "to": "pkg:core:hash",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:ime",
+        "to": "pkg:core:model",
+        "import_count": 4
+      },
+      {
+        "from": "pkg:app:ime",
+        "to": "pkg:core:router",
+        "import_count": 3
       },
       {
         "from": "pkg:app:ime.ai",
-        "to": "pkg:app:engine"
+        "to": "pkg:app:root",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ime.ai",
-        "to": "pkg:app:root"
+        "to": "pkg:core:engine",
+        "import_count": 3
+      },
+      {
+        "from": "pkg:app:ime.ai",
+        "to": "pkg:core:model",
+        "import_count": 4
+      },
+      {
+        "from": "pkg:app:ime.ai",
+        "to": "pkg:core:router",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:ime.data",
+        "to": "pkg:core:hash",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:ime.data",
+        "to": "pkg:core:ime",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ime.views",
-        "to": "pkg:app:ime"
+        "to": "pkg:app:ime",
+        "import_count": 5
       },
       {
         "from": "pkg:app:ime.views",
-        "to": "pkg:app:ime.data"
+        "to": "pkg:app:ime.data",
+        "import_count": 5
       },
       {
         "from": "pkg:app:ime.views",
-        "to": "pkg:app:ui.theme"
+        "to": "pkg:app:ui.theme",
+        "import_count": 8
+      },
+      {
+        "from": "pkg:app:ime.views",
+        "to": "pkg:core:hash",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:ime.views",
+        "to": "pkg:core:ime",
+        "import_count": 22
+      },
+      {
+        "from": "pkg:app:ime.views",
+        "to": "pkg:core:model",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:ime.views",
+        "to": "pkg:core:router",
+        "import_count": 1
       },
       {
         "from": "pkg:app:overlay",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 1
       },
       {
         "from": "pkg:app:overlay",
-        "to": "pkg:app:ime"
+        "to": "pkg:app:ime.data",
+        "import_count": 3
       },
       {
         "from": "pkg:app:overlay",
-        "to": "pkg:app:ime.data"
+        "to": "pkg:app:root",
+        "import_count": 2
       },
       {
         "from": "pkg:app:overlay",
-        "to": "pkg:app:root"
+        "to": "pkg:app:tts",
+        "import_count": 1
       },
       {
         "from": "pkg:app:overlay",
-        "to": "pkg:app:tts"
+        "to": "pkg:app:ui",
+        "import_count": 1
       },
       {
         "from": "pkg:app:overlay",
-        "to": "pkg:app:ui"
+        "to": "pkg:app:ui.components",
+        "import_count": 2
       },
       {
         "from": "pkg:app:overlay",
-        "to": "pkg:app:ui.components"
+        "to": "pkg:app:ui.theme",
+        "import_count": 5
       },
       {
         "from": "pkg:app:overlay",
-        "to": "pkg:app:ui.theme"
+        "to": "pkg:core:avatar",
+        "import_count": 19
+      },
+      {
+        "from": "pkg:app:overlay",
+        "to": "pkg:core:gate",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:overlay",
+        "to": "pkg:core:ime",
+        "import_count": 6
+      },
+      {
+        "from": "pkg:app:overlay",
+        "to": "pkg:core:screen",
+        "import_count": 13
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:chat"
+        "to": "pkg:app:chat",
+        "import_count": 3
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 6
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:data.memory"
+        "to": "pkg:app:data.memory",
+        "import_count": 2
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:debug"
+        "to": "pkg:app:debug",
+        "import_count": 2
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:decision"
+        "to": "pkg:app:decision",
+        "import_count": 1
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:download"
+        "to": "pkg:app:download",
+        "import_count": 1
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:dream"
+        "to": "pkg:app:dream",
+        "import_count": 2
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:engine"
+        "to": "pkg:app:engine",
+        "import_count": 6
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:ime.data"
+        "to": "pkg:app:ime.data",
+        "import_count": 1
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:net"
+        "to": "pkg:app:net",
+        "import_count": 1
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:tools"
+        "to": "pkg:app:tools",
+        "import_count": 2
       },
       {
         "from": "pkg:app:root",
-        "to": "pkg:app:tts"
+        "to": "pkg:app:tts",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:core:debug",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:core:dream",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:core:engine",
+        "import_count": 7
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:core:model",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:core:router",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:core:tools",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:core:tts",
+        "import_count": 3
       },
       {
         "from": "pkg:app:service",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 1
       },
       {
         "from": "pkg:app:service",
-        "to": "pkg:app:overlay"
+        "to": "pkg:app:overlay",
+        "import_count": 2
       },
       {
         "from": "pkg:app:service",
-        "to": "pkg:app:root"
+        "to": "pkg:app:root",
+        "import_count": 4
       },
       {
         "from": "pkg:app:service",
-        "to": "pkg:app:tts"
+        "to": "pkg:app:ui",
+        "import_count": 2
       },
       {
         "from": "pkg:app:service",
-        "to": "pkg:app:ui"
+        "to": "pkg:app:widget",
+        "import_count": 1
       },
       {
         "from": "pkg:app:service",
-        "to": "pkg:app:widget"
+        "to": "pkg:core:avatar",
+        "import_count": 5
+      },
+      {
+        "from": "pkg:app:service",
+        "to": "pkg:core:model",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:service",
+        "to": "pkg:core:tts",
+        "import_count": 1
       },
       {
         "from": "pkg:app:tools",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 3
+      },
+      {
+        "from": "pkg:app:tools",
+        "to": "pkg:core:gate",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:tools",
+        "to": "pkg:core:hash",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:tools",
+        "to": "pkg:core:model",
+        "import_count": 1
       },
       {
         "from": "pkg:app:tts",
-        "to": "pkg:app:chat"
+        "to": "pkg:app:chat",
+        "import_count": 1
       },
       {
         "from": "pkg:app:tts",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 1
       },
       {
         "from": "pkg:app:tts",
-        "to": "pkg:app:overlay"
+        "to": "pkg:app:overlay",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:tts",
+        "to": "pkg:core:router",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:chat"
+        "to": "pkg:app:chat",
+        "import_count": 9
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 9
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:debug"
+        "to": "pkg:app:decision",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:decision"
+        "to": "pkg:app:download",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:download"
+        "to": "pkg:app:dream",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:dream"
+        "to": "pkg:app:engine",
+        "import_count": 3
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:engine"
+        "to": "pkg:app:horus",
+        "import_count": 4
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:horus"
+        "to": "pkg:app:ime.data",
+        "import_count": 8
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:ime"
+        "to": "pkg:app:overlay",
+        "import_count": 4
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:ime.data"
+        "to": "pkg:app:root",
+        "import_count": 8
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:overlay"
+        "to": "pkg:app:service",
+        "import_count": 3
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:root"
+        "to": "pkg:app:tools",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:service"
+        "to": "pkg:app:tts",
+        "import_count": 3
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:tools"
+        "to": "pkg:app:ui.components",
+        "import_count": 84
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:tts"
+        "to": "pkg:app:ui.decide",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:ui.components"
+        "to": "pkg:app:ui.memory",
+        "import_count": 6
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:ui.decide"
+        "to": "pkg:app:ui.theme",
+        "import_count": 60
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:ui.memory"
+        "to": "pkg:core:avatar",
+        "import_count": 4
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:ui.theme"
+        "to": "pkg:core:debug",
+        "import_count": 4
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:decision",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:download",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:dream",
+        "import_count": 5
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:engine",
+        "import_count": 10
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:hash",
+        "import_count": 3
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:horus",
+        "import_count": 8
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:ime",
+        "import_count": 4
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:markdown",
+        "import_count": 3
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:memory",
+        "import_count": 9
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:model",
+        "import_count": 13
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:router",
+        "import_count": 4
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:screen",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:core:tts",
+        "import_count": 13
       },
       {
         "from": "pkg:app:ui.components",
-        "to": "pkg:app:ui.theme"
+        "to": "pkg:app:ui.theme",
+        "import_count": 37
+      },
+      {
+        "from": "pkg:app:ui.components",
+        "to": "pkg:core:model",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ui.decide",
-        "to": "pkg:app:decision"
+        "to": "pkg:app:decision",
+        "import_count": 3
       },
       {
         "from": "pkg:app:ui.decide",
-        "to": "pkg:app:ui.components"
+        "to": "pkg:app:ui.components",
+        "import_count": 7
       },
       {
         "from": "pkg:app:ui.decide",
-        "to": "pkg:app:ui.theme"
+        "to": "pkg:app:ui.theme",
+        "import_count": 6
+      },
+      {
+        "from": "pkg:app:ui.decide",
+        "to": "pkg:core:decision",
+        "import_count": 9
       },
       {
         "from": "pkg:app:ui.memory",
-        "to": "pkg:app:chat"
+        "to": "pkg:app:chat",
+        "import_count": 2
       },
       {
         "from": "pkg:app:ui.memory",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 5
       },
       {
         "from": "pkg:app:ui.memory",
-        "to": "pkg:app:data.memory"
+        "to": "pkg:app:data.memory",
+        "import_count": 25
       },
       {
         "from": "pkg:app:ui.memory",
-        "to": "pkg:app:ui"
+        "to": "pkg:app:ui",
+        "import_count": 2
       },
       {
         "from": "pkg:app:ui.memory",
-        "to": "pkg:app:ui.components"
+        "to": "pkg:app:ui.components",
+        "import_count": 14
       },
       {
         "from": "pkg:app:ui.memory",
-        "to": "pkg:app:ui.theme"
+        "to": "pkg:app:ui.theme",
+        "import_count": 7
+      },
+      {
+        "from": "pkg:app:ui.memory",
+        "to": "pkg:core:memory",
+        "import_count": 24
       },
       {
         "from": "pkg:app:ui.theme",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 1
       },
       {
         "from": "pkg:app:ui.theme",
-        "to": "pkg:app:root"
+        "to": "pkg:app:root",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:ui.theme",
+        "to": "pkg:core:model",
+        "import_count": 2
       },
       {
         "from": "pkg:app:widget",
-        "to": "pkg:app:data"
+        "to": "pkg:app:data",
+        "import_count": 1
       },
       {
         "from": "pkg:app:widget",
-        "to": "pkg:app:root"
+        "to": "pkg:app:root",
+        "import_count": 1
       },
       {
         "from": "pkg:app:widget",
-        "to": "pkg:app:ui"
+        "to": "pkg:app:ui",
+        "import_count": 1
       },
       {
         "from": "pkg:core:avatar",
-        "to": "pkg:core:gate"
+        "to": "pkg:core:gate",
+        "import_count": 4
       },
       {
         "from": "pkg:core:avatar",
-        "to": "pkg:core:ime"
+        "to": "pkg:core:ime",
+        "import_count": 3
       },
       {
         "from": "pkg:core:avatar",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 1
       },
       {
         "from": "pkg:core:debug",
-        "to": "pkg:core:engine"
+        "to": "pkg:core:engine",
+        "import_count": 2
       },
       {
         "from": "pkg:core:debug",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 1
       },
       {
         "from": "pkg:core:debug",
-        "to": "pkg:core:router"
+        "to": "pkg:core:router",
+        "import_count": 1
       },
       {
         "from": "pkg:core:dream",
-        "to": "pkg:core:engine"
+        "to": "pkg:core:engine",
+        "import_count": 3
       },
       {
         "from": "pkg:core:dream",
-        "to": "pkg:core:hash"
+        "to": "pkg:core:hash",
+        "import_count": 1
       },
       {
         "from": "pkg:core:dream",
-        "to": "pkg:core:memory"
+        "to": "pkg:core:memory",
+        "import_count": 9
       },
       {
         "from": "pkg:core:dream",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 4
       },
       {
         "from": "pkg:core:dream",
-        "to": "pkg:core:screen"
+        "to": "pkg:core:screen",
+        "import_count": 1
       },
       {
         "from": "pkg:core:engine",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 20
       },
       {
         "from": "pkg:core:engine",
-        "to": "pkg:core:net"
+        "to": "pkg:core:net",
+        "import_count": 2
       },
       {
         "from": "pkg:core:engine",
-        "to": "pkg:core:tools"
+        "to": "pkg:core:tools",
+        "import_count": 3
       },
       {
         "from": "pkg:core:engine",
-        "to": "pkg:core:vision"
+        "to": "pkg:core:vision",
+        "import_count": 1
       },
       {
         "from": "pkg:core:horus",
-        "to": "pkg:core:hash"
+        "to": "pkg:core:hash",
+        "import_count": 1
       },
       {
         "from": "pkg:core:ime",
-        "to": "pkg:core:engine"
+        "to": "pkg:core:engine",
+        "import_count": 2
       },
       {
         "from": "pkg:core:ime",
-        "to": "pkg:core:hash"
+        "to": "pkg:core:hash",
+        "import_count": 3
       },
       {
         "from": "pkg:core:ime",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 5
       },
       {
         "from": "pkg:core:ime",
-        "to": "pkg:core:router"
+        "to": "pkg:core:router",
+        "import_count": 5
       },
       {
         "from": "pkg:core:memory",
-        "to": "pkg:core:gate"
+        "to": "pkg:core:gate",
+        "import_count": 1
       },
       {
         "from": "pkg:core:memory",
-        "to": "pkg:core:hash"
+        "to": "pkg:core:hash",
+        "import_count": 1
       },
       {
         "from": "pkg:core:memory",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 1
       },
       {
         "from": "pkg:core:net",
-        "to": "pkg:core:screen"
+        "to": "pkg:core:screen",
+        "import_count": 4
       },
       {
         "from": "pkg:core:router",
-        "to": "pkg:core:engine"
+        "to": "pkg:core:engine",
+        "import_count": 9
       },
       {
         "from": "pkg:core:router",
-        "to": "pkg:core:memory"
+        "to": "pkg:core:memory",
+        "import_count": 1
       },
       {
         "from": "pkg:core:router",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 10
       },
       {
         "from": "pkg:core:router",
-        "to": "pkg:core:screen"
+        "to": "pkg:core:screen",
+        "import_count": 2
       },
       {
         "from": "pkg:core:router",
-        "to": "pkg:core:vision"
+        "to": "pkg:core:vision",
+        "import_count": 3
       },
       {
         "from": "pkg:core:screen",
-        "to": "pkg:core:hash"
+        "to": "pkg:core:hash",
+        "import_count": 1
       },
       {
         "from": "pkg:core:screen",
-        "to": "pkg:core:ime"
+        "to": "pkg:core:ime",
+        "import_count": 7
       },
       {
         "from": "pkg:core:screen",
-        "to": "pkg:core:memory"
+        "to": "pkg:core:memory",
+        "import_count": 2
       },
       {
         "from": "pkg:core:screen",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 1
       },
       {
         "from": "pkg:core:screen",
-        "to": "pkg:core:router"
+        "to": "pkg:core:router",
+        "import_count": 1
       },
       {
         "from": "pkg:core:tools",
-        "to": "pkg:core:engine"
+        "to": "pkg:core:engine",
+        "import_count": 1
       },
       {
         "from": "pkg:core:tools",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 5
       },
       {
         "from": "pkg:core:tts",
-        "to": "pkg:core:markdown"
+        "to": "pkg:core:markdown",
+        "import_count": 3
       },
       {
         "from": "pkg:core:tts",
-        "to": "pkg:core:net"
+        "to": "pkg:core:net",
+        "import_count": 1
       },
       {
         "from": "pkg:core:tts",
-        "to": "pkg:core:router"
+        "to": "pkg:core:router",
+        "import_count": 2
       },
       {
         "from": "pkg:core:vision",
-        "to": "pkg:core:engine"
+        "to": "pkg:core:engine",
+        "import_count": 1
       },
       {
         "from": "pkg:core:vision",
-        "to": "pkg:core:model"
+        "to": "pkg:core:model",
+        "import_count": 2
       }
     ],
     "cycle_breaking": [
       {
         "from": "pkg:app:data.memory",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/data/memory/MemoryStoreRepository.kt:6 -> dev.lattice.edge.data.AppDatabase"
+        ]
       },
       {
         "from": "pkg:app:download",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
-      },
-      {
-        "from": "pkg:app:download",
-        "to": "pkg:app:root",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt:6 -> dev.lattice.edge.data.SettingsRepository"
+        ]
       },
       {
         "from": "pkg:app:dream",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt:4 -> dev.lattice.edge.data.AppDatabase",
+          "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt:5 -> dev.lattice.edge.data.DreamRunEntity",
+          "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt:6 -> dev.lattice.edge.data.MemoryProposalEntity",
+          "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt:7 -> dev.lattice.edge.data.MessageEntity",
+          "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt:8 -> dev.lattice.edge.data.MessageReactionEntity",
+          "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt:9 -> dev.lattice.edge.data.NoteEntity"
+        ]
       },
       {
         "from": "pkg:app:engine",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
-      },
-      {
-        "from": "pkg:app:ime",
-        "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
-      },
-      {
-        "from": "pkg:app:ime",
-        "to": "pkg:app:root",
-        "reason": "back edge in the depth-first search"
-      },
-      {
-        "from": "pkg:app:ime.ai",
-        "to": "pkg:app:root",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/engine/GgufEngine.kt:4 -> dev.lattice.edge.data.SettingsRepository",
+          "app/src/main/kotlin/dev/lattice/edge/engine/LitertlmSwitcher.kt:3 -> dev.lattice.edge.data.SettingsRepository"
+        ]
       },
       {
         "from": "pkg:app:ime.views",
         "to": "pkg:app:ime",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt:49 -> dev.lattice.edge.ime.DrawerView",
+          "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt:51 -> dev.lattice.edge.ime.ImeState",
+          "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt:57 -> dev.lattice.edge.ime.ScopePick",
+          "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt:42 -> dev.lattice.edge.ime.DrawerView",
+          "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt:43 -> dev.lattice.edge.ime.ImeState"
+        ]
       },
       {
         "from": "pkg:app:overlay",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
-      },
-      {
-        "from": "pkg:app:overlay",
-        "to": "pkg:app:root",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt:47 -> dev.lattice.edge.data.ThemeMode"
+        ]
       },
       {
         "from": "pkg:app:root",
         "to": "pkg:app:chat",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:10 -> dev.lattice.edge.chat.ChatRepository",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:8 -> dev.lattice.edge.chat.ChatMemory",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:9 -> dev.lattice.edge.chat.ChatReactions"
+        ]
       },
       {
         "from": "pkg:app:root",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:11 -> dev.lattice.edge.data.AppDatabase",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:14 -> dev.lattice.edge.data.ScratchPad",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:15 -> dev.lattice.edge.data.PersistentOwuiChatStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:16 -> dev.lattice.edge.data.SecretKey",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:17 -> dev.lattice.edge.data.SecretStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:18 -> dev.lattice.edge.data.SettingsRepository"
+        ]
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:app:data.memory",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:12 -> dev.lattice.edge.data.memory.MemoryStoreRepository",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:13 -> dev.lattice.edge.data.memory.WikiPages"
+        ]
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:app:download",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:23 -> dev.lattice.edge.download.ModelImporter"
+        ]
       },
       {
         "from": "pkg:app:root",
         "to": "pkg:app:dream",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:26 -> dev.lattice.edge.dream.DreamWorker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:27 -> dev.lattice.edge.dream.RoomDreamStore"
+        ]
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:app:engine",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:28 -> dev.lattice.edge.engine.EngineBenchmarker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:29 -> dev.lattice.edge.engine.EngineCoordinator",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:30 -> dev.lattice.edge.engine.GemmaEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:32 -> dev.lattice.edge.engine.GgufEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:35 -> dev.lattice.edge.engine.LitertlmSwitcher",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:37 -> dev.lattice.edge.engine.NanoEngine"
+        ]
       },
       {
         "from": "pkg:app:service",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/service/AssistantService.kt:16 -> dev.lattice.edge.data.ThemeMode"
+        ]
+      },
+      {
+        "from": "pkg:app:service",
+        "to": "pkg:app:overlay",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/service/AssistantService.kt:20 -> dev.lattice.edge.overlay.AvatarOverlay",
+          "app/src/main/kotlin/dev/lattice/edge/service/AssistantService.kt:21 -> dev.lattice.edge.overlay.CallWatcher"
+        ]
       },
       {
         "from": "pkg:app:service",
         "to": "pkg:app:root",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/service/AssistantService.kt:17 -> dev.lattice.edge.graph",
+          "app/src/main/kotlin/dev/lattice/edge/service/AssistantTileService.kt:8 -> dev.lattice.edge.graph",
+          "app/src/main/kotlin/dev/lattice/edge/service/BootReceiver.kt:6 -> dev.lattice.edge.graph",
+          "app/src/main/kotlin/dev/lattice/edge/service/Notifications.kt:12 -> dev.lattice.edge.R"
+        ]
       },
       {
         "from": "pkg:app:tools",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/tools/AndroidToolRunner.kt:10 -> dev.lattice.edge.data.NoteEntity",
+          "app/src/main/kotlin/dev/lattice/edge/tools/AndroidToolRunner.kt:11 -> dev.lattice.edge.data.NoteSource",
+          "app/src/main/kotlin/dev/lattice/edge/tools/AndroidToolRunner.kt:9 -> dev.lattice.edge.data.NoteDao"
+        ]
       },
       {
         "from": "pkg:app:tts",
         "to": "pkg:app:chat",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt:9 -> dev.lattice.edge.chat.StreamingReply"
+        ]
       },
       {
         "from": "pkg:app:tts",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt:10 -> dev.lattice.edge.data.SettingsRepository"
+        ]
       },
       {
         "from": "pkg:app:tts",
         "to": "pkg:app:overlay",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt:11 -> dev.lattice.edge.overlay.ScreenGuard"
+        ]
       },
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:chat",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:105 -> dev.lattice.edge.chat.switchReasonOf",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:106 -> dev.lattice.edge.chat.memoryNoteOf",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:107 -> dev.lattice.edge.chat.ChatReactions",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:108 -> dev.lattice.edge.chat.RetryGate",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:109 -> dev.lattice.edge.chat.gatedEffectKeys",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:110 -> dev.lattice.edge.chat.newestAssistantId",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:111 -> dev.lattice.edge.chat.retryBlockReason",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:91 -> dev.lattice.edge.chat.StreamingReply",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:92 -> dev.lattice.edge.chat.ToolCallRecord"
+        ]
       },
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatPanels.kt:43 -> dev.lattice.edge.data.SessionEntity",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatPanels.kt:44 -> dev.lattice.edge.data.SessionSummary",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:96 -> dev.lattice.edge.data.AppSettings",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:97 -> dev.lattice.edge.data.MessageEntity",
+          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:12 -> dev.lattice.edge.data.AppSettings",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:59 -> dev.lattice.edge.data.AppSettings",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:61 -> dev.lattice.edge.data.SecretKey",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:62 -> dev.lattice.edge.data.ThemeMode",
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:73 -> dev.lattice.edge.data.SecretKey"
+        ]
       },
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:download",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:65 -> dev.lattice.edge.download.ModelDownloadWorker"
+        ]
       },
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:dream",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt:34 -> dev.lattice.edge.dream.DreamWorker"
+        ]
       },
       {
         "from": "pkg:app:ui",
-        "to": "pkg:app:ime",
-        "reason": "back edge in the depth-first search"
+        "to": "pkg:app:engine",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/GenerationOptionsEditor.kt:25 -> dev.lattice.edge.engine.GemmaEngine",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:73 -> dev.lattice.edge.engine.GemmaEngine",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:76 -> dev.lattice.edge.engine.LlamaCppJniBackend"
+        ]
       },
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:overlay",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:81 -> dev.lattice.edge.overlay.AvatarOverlay",
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:80 -> dev.lattice.edge.overlay.AvatarAtlasStore",
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:81 -> dev.lattice.edge.overlay.AvatarOverlay",
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:82 -> dev.lattice.edge.overlay.ScreenGuard"
+        ]
       },
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:root",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/AppRoot.kt:51 -> dev.lattice.edge.AppGraph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:69 -> dev.lattice.edge.AppGraph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt:65 -> dev.lattice.edge.AppGraph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt:28 -> dev.lattice.edge.AppGraph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:13 -> dev.lattice.edge.graph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/PromptLibraryScreen.kt:44 -> dev.lattice.edge.AppGraph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:58 -> dev.lattice.edge.AppGraph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:72 -> dev.lattice.edge.AppGraph"
+        ]
       },
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:service",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:80 -> dev.lattice.edge.service.AssistantService",
+          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:15 -> dev.lattice.edge.service.AssistantService",
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:84 -> dev.lattice.edge.service.AssistantService"
+        ]
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:app:tools",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:93 -> dev.lattice.edge.tools.ConfirmationBroker"
+        ]
+      },
+      {
+        "from": "pkg:app:ui",
+        "to": "pkg:app:tts",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:132 -> dev.lattice.edge.tts.SpeechController",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:101 -> dev.lattice.edge.tts.ActiveTtsEngine",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:109 -> dev.lattice.edge.tts.TtsVoice"
+        ]
+      },
+      {
+        "from": "pkg:app:ui.decide",
+        "to": "pkg:app:ui.components",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt:79 -> dev.lattice.edge.ui.components.InstrumentSlider",
+          "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt:80 -> dev.lattice.edge.ui.components.Panel",
+          "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt:81 -> dev.lattice.edge.ui.components.PillButton",
+          "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt:82 -> dev.lattice.edge.ui.components.PillSegments",
+          "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt:83 -> dev.lattice.edge.ui.components.ProgressPill",
+          "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt:84 -> dev.lattice.edge.ui.components.ScreenHeader",
+          "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt:85 -> dev.lattice.edge.ui.components.wellColor"
+        ]
       },
       {
         "from": "pkg:app:ui.memory",
         "to": "pkg:app:chat",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreScreen.kt:22 -> dev.lattice.edge.chat.ChatReactions",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/ReactionLexiconScreen.kt:49 -> dev.lattice.edge.chat.ChatReactions"
+        ]
       },
       {
         "from": "pkg:app:ui.memory",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreScreen.kt:26 -> dev.lattice.edge.data.NoteEntity",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreScreen.kt:27 -> dev.lattice.edge.data.ScratchPad",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/ScratchPadScreen.kt:56 -> dev.lattice.edge.data.NoteEntity",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/ScratchPadScreen.kt:57 -> dev.lattice.edge.data.NoteSource",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/ScratchPadScreen.kt:58 -> dev.lattice.edge.data.ScratchPad"
+        ]
+      },
+      {
+        "from": "pkg:app:ui.memory",
+        "to": "pkg:app:data.memory",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryDeletedScreen.kt:32 -> dev.lattice.edge.data.memory.MemoryRemovedEntry",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryDeletedScreen.kt:33 -> dev.lattice.edge.data.memory.MemoryRemovedState",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryEditorScreen.kt:49 -> dev.lattice.edge.data.memory.MemoryCheck",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryEditorScreen.kt:50 -> dev.lattice.edge.data.memory.MemoryCheckResult",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryEditorScreen.kt:51 -> dev.lattice.edge.data.memory.MemoryCheckState",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryKit.kt:46 -> dev.lattice.edge.data.memory.MemoryCheck",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryKit.kt:47 -> dev.lattice.edge.data.memory.MemoryCheckResult",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryKit.kt:48 -> dev.lattice.edge.data.memory.MemoryCheckState",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryListScreen.kt:43 -> dev.lattice.edge.data.memory.MemoryExpiry",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryListScreen.kt:44 -> dev.lattice.edge.data.memory.memoryExpiryOf",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryRecordScreen.kt:35 -> dev.lattice.edge.data.memory.MemoryExpiry",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryRecordScreen.kt:36 -> dev.lattice.edge.data.memory.MemoryHistoryEntry",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreScreen.kt:23 -> dev.lattice.edge.data.memory.MemoryExpiry",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreScreen.kt:24 -> dev.lattice.edge.data.memory.MemoryStoreRepository",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreScreen.kt:25 -> dev.lattice.edge.data.memory.WikiPages",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreState.kt:15 -> dev.lattice.edge.data.memory.InAppPurgeConfirmation",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreState.kt:16 -> dev.lattice.edge.data.memory.MemoryCheck",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreState.kt:17 -> dev.lattice.edge.data.memory.MemoryCheckResult",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreState.kt:18 -> dev.lattice.edge.data.memory.MemoryCheckState",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreState.kt:19 -> dev.lattice.edge.data.memory.MemoryExpiry",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreState.kt:20 -> dev.lattice.edge.data.memory.MemoryHistoryEntry",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreState.kt:21 -> dev.lattice.edge.data.memory.MemoryRemovedEntry",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreState.kt:22 -> dev.lattice.edge.data.memory.MemoryRemovedState",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryStoreState.kt:23 -> dev.lattice.edge.data.memory.MemoryStoreRepository",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/WikiScreen.kt:54 -> dev.lattice.edge.data.memory.WikiPages"
+        ]
       },
       {
         "from": "pkg:app:ui.memory",
         "to": "pkg:app:ui",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/ReactionLexiconScreen.kt:55 -> dev.lattice.edge.ui.ReactionEffectPicker",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/WikiScreen.kt:58 -> dev.lattice.edge.ui.MarkdownContent"
+        ]
+      },
+      {
+        "from": "pkg:app:ui.memory",
+        "to": "pkg:app:ui.components",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryBackupSheet.kt:41 -> dev.lattice.edge.ui.components.panelColor",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryDeletedScreen.kt:34 -> dev.lattice.edge.ui.components.InstrumentSlideAction",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryDeletedScreen.kt:35 -> dev.lattice.edge.ui.components.panelColor",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryEditorScreen.kt:53 -> dev.lattice.edge.ui.components.Panel",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryEditorScreen.kt:54 -> dev.lattice.edge.ui.components.wellColor",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryKit.kt:49 -> dev.lattice.edge.ui.components.PillButton",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryKit.kt:50 -> dev.lattice.edge.ui.components.panelColor",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryKit.kt:51 -> dev.lattice.edge.ui.components.wellColor",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryListScreen.kt:47 -> dev.lattice.edge.ui.components.Panel",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryListScreen.kt:48 -> dev.lattice.edge.ui.components.panelColor",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/MemoryRecordScreen.kt:40 -> dev.lattice.edge.ui.components.Panel",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/ReactionLexiconScreen.kt:56 -> dev.lattice.edge.ui.components.panelColor",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/ScratchPadScreen.kt:59 -> dev.lattice.edge.ui.components.panelColor",
+          "app/src/main/kotlin/dev/lattice/edge/ui/memory/WikiScreen.kt:59 -> dev.lattice.edge.ui.components.panelColor"
+        ]
       },
       {
         "from": "pkg:app:ui.theme",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/theme/Theme.kt:17 -> dev.lattice.edge.data.ThemeMode"
+        ]
       },
       {
         "from": "pkg:app:ui.theme",
         "to": "pkg:app:root",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/ui/theme/Type.kt:12 -> dev.lattice.edge.R"
+        ]
       },
       {
         "from": "pkg:app:widget",
         "to": "pkg:app:data",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/widget/LatticeWidget.kt:22 -> dev.lattice.edge.data.ThemeMode"
+        ]
       },
       {
         "from": "pkg:app:widget",
         "to": "pkg:app:root",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/widget/LatticeWidget.kt:23 -> dev.lattice.edge.graph"
+        ]
+      },
+      {
+        "from": "pkg:app:widget",
+        "to": "pkg:app:ui",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "app/src/main/kotlin/dev/lattice/edge/widget/LatticeWidget.kt:24 -> dev.lattice.edge.ui.MainActivity"
+        ]
+      },
+      {
+        "from": "pkg:core:ime",
+        "to": "pkg:core:engine",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "core/src/main/kotlin/dev/lattice/edge/ime/RewriteCap.kt:3 -> dev.lattice.edge.engine.ContextBudget",
+          "core/src/main/kotlin/dev/lattice/edge/ime/RewriteCap.kt:4 -> dev.lattice.edge.engine.GenerationOptions"
+        ]
       },
       {
         "from": "pkg:core:router",
         "to": "pkg:core:engine",
-        "reason": "back edge in the depth-first search"
-      },
-      {
-        "from": "pkg:core:router",
-        "to": "pkg:core:screen",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "core/src/main/kotlin/dev/lattice/edge/router/FallbackWaits.kt:3 -> dev.lattice.edge.engine.GemmaBackend",
+          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:10 -> dev.lattice.edge.engine.TurnStats",
+          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:3 -> dev.lattice.edge.engine.ChatEngine",
+          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:4 -> dev.lattice.edge.engine.ContextBudget",
+          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:5 -> dev.lattice.edge.engine.NanoPolicy",
+          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:6 -> dev.lattice.edge.engine.OwuiEphemeral",
+          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:7 -> dev.lattice.edge.engine.PromptParts",
+          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:8 -> dev.lattice.edge.engine.PromptSized",
+          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:9 -> dev.lattice.edge.engine.TurnContext"
+        ]
       },
       {
         "from": "pkg:core:screen",
         "to": "pkg:core:ime",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenCloud.kt:3 -> dev.lattice.edge.ime.CloudRule",
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenCloud.kt:4 -> dev.lattice.edge.ime.SCREEN_RULE_ACTION",
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenRedactor.kt:3 -> dev.lattice.edge.ime.Sensitivity",
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenRedactor.kt:4 -> dev.lattice.edge.ime.SensitivityGate",
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt:3 -> dev.lattice.edge.ime.CloudRule",
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt:4 -> dev.lattice.edge.ime.ImeAction",
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt:5 -> dev.lattice.edge.ime.ImeRouterPolicy"
+        ]
+      },
+      {
+        "from": "pkg:core:screen",
+        "to": "pkg:core:router",
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt:6 -> dev.lattice.edge.router.RouteRequest"
+        ]
       },
       {
         "from": "pkg:core:tools",
         "to": "pkg:core:engine",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "core/src/main/kotlin/dev/lattice/edge/tools/ToolBinding.kt:3 -> dev.lattice.edge.engine.ContextBudget"
+        ]
       },
       {
         "from": "pkg:core:vision",
         "to": "pkg:core:engine",
-        "reason": "back edge in the depth-first search"
+        "reason": "back edge in the canonical package order",
+        "imports": [
+          "core/src/main/kotlin/dev/lattice/edge/vision/ImageInput.kt:3 -> dev.lattice.edge.engine.ContextBudget"
+        ]
       }
     ]
   },

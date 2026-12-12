@@ -58,10 +58,47 @@ flowchart TD
     pkg_core_markdown["markdown"]
     pkg_core_model["model"]
   end
+  ent_app_data_memory_memory_audit_log{{"memory_audit_log"}}
+  ent_app_data_memory_memory_bundle_versions{{"memory_bundle_versions"}}
+  ent_app_data_memory_memory_records{{"memory_records"}}
+  ent_app_data_memory_memory_staging_buffer{{"memory_staging_buffer"}}
+  ent_app_data_dream_runs{{"dream_runs"}}
+  ent_app_data_memory_proposals{{"memory_proposals"}}
+  ent_app_data_message_reactions{{"message_reactions"}}
+  ent_app_data_messages{{"messages"}}
+  ent_app_data_notes{{"notes"}}
+  ent_app_data_sessions{{"sessions"}}
+  ent_app_ime_data_cloud_rules{{"cloud_rules"}}
+  ent_app_ime_data_custom_macros{{"custom_macros"}}
+  ent_app_ime_data_macro_presets{{"macro_presets"}}
+  ent_app_ime_data_never_ai_packages{{"never_ai_packages"}}
+  ent_app_ime_data_saved_prompts{{"saved_prompts"}}
   flow_dream_run(["Nightly dream"])
   flow_model_download(["Model download"])
   flow_model_import(["Model import"])
   flow_speech_reply(["Spoken reply"])
+  pkg_app_chat["chat"]
+  pkg_app_data["data"]
+  pkg_app_data_memory["data.memory"]
+  pkg_app_decision["decision"]
+  pkg_app_download["download"]
+  pkg_app_dream["dream"]
+  pkg_app_engine["engine"]
+  pkg_app_horus["horus"]
+  pkg_app_ime["ime"]
+  pkg_app_ime_data["ime.data"]
+  pkg_app_tools["tools"]
+  pkg_app_tts["tts"]
+  pkg_core_avatar["avatar"]
+  pkg_core_decision["decision"]
+  pkg_core_download["download"]
+  pkg_core_dream["dream"]
+  pkg_core_ime["ime"]
+  pkg_core_memory["memory"]
+  pkg_core_screen["screen"]
+  pkg_core_engine["engine"]
+  pkg_core_router["router"]
+  pkg_core_vision["vision"]
   sym_app_data_SecretStore{"SecretStore"}
   sym_app_net_AndroidNetworkMonitor{"AndroidNetworkMonitor"}
   sym_app_overlay_ScreenGuard{"ScreenGuard"}
@@ -95,6 +132,9 @@ flowchart TD
   ext_system_services["Android system services and intents"]
   ext_telephony["Telephony and audio mode"]
   ext_workmanager["WorkManager"]
+  pkg_core_horus["horus"]
+  pkg_core_net["net"]
+  pkg_core_tts["tts"]
   flow_assistant_reply(["Notification reply"])
   flow_boot_start(["Start on boot"])
   flow_chat_turn(["Chat turn"])
@@ -105,6 +145,9 @@ flowchart TD
   flow_memory_edit(["Memory Store edit"])
   flow_overlay_ask(["Val overlay ask"])
   flow_widget_render(["Home-screen widget"])
+  pkg_app_overlay["overlay"]
+  pkg_app_service["service"]
+  pkg_app_widget["widget"]
   flow_keyboard_refine --> sym_core_ime_SensitivityGate
   flow_keyboard_refine --> sym_core_ime_ImeRouterPolicy
   flow_keyboard_refine --> sym_core_engine_OwuiEphemeral

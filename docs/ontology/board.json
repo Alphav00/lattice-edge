@@ -49,7 +49,7 @@
     {
       "id": "K1",
       "title": "The per-app cloud switch shows the real permission",
-      "column": "ready",
+      "column": "review",
       "workstream": "W1",
       "issues": [],
       "size": "M",
@@ -66,7 +66,7 @@
     {
       "id": "K2",
       "title": "Open WebUI with no model refuses instead of answering from the phone",
-      "column": "ready",
+      "column": "review",
       "workstream": "W1",
       "issues": [],
       "size": "M",
@@ -83,7 +83,7 @@
     {
       "id": "K3",
       "title": "Test the keyboard cloud path",
-      "column": "ready",
+      "column": "building",
       "workstream": "W1",
       "issues": [],
       "size": "M",
@@ -96,7 +96,7 @@
         "pkg:core:ime",
         "pkg:app:ime"
       ],
-      "acceptance": "A JVM test covers the policy for both fixes and a Robolectric test covers the switch state. No app test touches the keyboard cloud preferences today.",
+      "acceptance": "Done: the policy for both fixes is covered by JVM tests in core, and the stored rule row the drawer reads is covered in the app module. Still open: a Robolectric render test for the drawer switch itself.",
       "touches": "core/src/test, app/src/test"
     },
     {

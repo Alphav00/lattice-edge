@@ -24,10 +24,17 @@ Checks it makes, each one fatal:
      no dependency claim is invented.
   4. Every curated flow step resolves to a real symbol or subsystem node.
   5. Every package that carries code is assigned to a layer.
+  6. The committed artifact is exactly what this script produces now, so a
+     stale or hand-edited artifact cannot pass.
+  7. Every number the ontology README states matches the artifact.
+  8. The committed diagram and the committed board match what is written now.
 
 The raw import graph is emitted alongside the DAG under "import_graph". Its
-cycles are real technical debt in this repository, so they are reported with
-the exact import lines that close them; they never enter the DAG itself.
+cycles are real technical debt in this repository. The generator breaks them
+with one rule that does not depend on the order of the traversal: inside a
+strongly connected component the canonical order of the package ids decides
+which direction is kept. Each broken edge is reported with the import lines
+that close it; they never enter the DAG itself.
 
 Usage:
   python3 scripts/build_ontology.py            # write the artifact
@@ -42,11 +49,15 @@ import json
 import pathlib
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "ontology" / "ontology.json"
 CURATED = ROOT / "docs" / "ontology" / "curated.json"
+README = ROOT / "docs" / "ontology" / "README.md"
+DIAGRAM = ROOT / "docs" / "ontology" / "ontology.mmd"
+BOARD = ROOT / "docs" / "ontology" / "board.json"
+BOARD_MD = ROOT / "docs" / "PROJECT_BOARD.md"
 
 MODULES = ("core", "app")
 PACKAGE_PREFIX = "dev.lattice.edge"
@@ -61,19 +72,25 @@ DECL_RE = re.compile(
 
 TABLE_RE = re.compile(r"tableName\s*=\s*\"([A-Za-z0-9_]+)\"")
 PACKAGE_RE = re.compile(r"^package\s+" + re.escape(PACKAGE_PREFIX) + r"\.([A-Za-z0-9_.]*)", re.M)
-IMPORT_RE = re.compile(r"^import\s+" + re.escape(PACKAGE_PREFIX) + r"\.([A-Za-z0-9_.]*)", re.M)
-PREFS_FILE_RE = re.compile(r"getSharedPreferences\(\s*\"([A-Za-z0-9_]+)\"")
-DATASTORE_FILE_RE = re.compile(r"preferencesDataStore\(\s*name\s*=\s*\"([A-Za-z0-9_]+)\"")
-DATASTORE_FACTORY_RE = re.compile(r"PreferenceDataStoreFactory\.create\(\s*produceFile\s*=\s*\{\s*\"([A-Za-z0-9_]+)\"")
-PREFS_KEY_RE = re.compile(
-    r"\.(?:getString|getBoolean|getInt|getLong|getFloat|putString|putBoolean|putInt|"
-    r"putLong|putFloat|getStringSet|putStringSet)\(\s*\"([A-Za-z0-9_]+)\""
-    r"|\b(?:string|boolean|int|long|float|stringSet)PreferencesKey\(\s*\"([A-Za-z0-9_]+)\""
-)
+IMPORT_LINE_RE = re.compile(r"^import\s+" + re.escape(PACKAGE_PREFIX) + r"\.([A-Za-z0-9_.]+)")
 CONST_RE = re.compile(r"^\s*(?:internal\s+|private\s+)?const\s+val\s+([A-Za-z0-9_]+)\s*=\s*\"([^\"]*)\"")
 MANIFEST_COMPONENT_RE = re.compile(
     r"<(activity|service|receiver|provider)\b[^>]*?android:name\s*=\s*\"([^\"]+)\"", re.S
 )
+
+# One stored preference surface per name, not per file: two surfaces can live in one file.
+SHARED_PREFS_RE = re.compile(
+    r"(\w+)\s*=\s*[^=\n]*?getSharedPreferences\(\s*(?:\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_]*))"
+)
+DATASTORE_RE = re.compile(r"(\w+)\s+by\s+preferencesDataStore\(\s*name\s*=\s*\"([^\"]+)\"")
+DATASTORE_FACTORY_RE = re.compile(
+    r"(\w+)\s*=\s*[^=\n]*?PreferenceDataStoreFactory\.create\(\s*produceFile\s*=\s*\{\s*\"([^\"]+)\""
+)
+PREFS_CALL_ARG_RE = re.compile(
+    r"\.(?:getString|getBoolean|getInt|getLong|getFloat|getStringSet|putString|putBoolean|"
+    r"putInt|putLong|putFloat|putStringSet)\(\s*(?:\"([A-Za-z0-9_]+)\"|([A-Za-z_][A-Za-z0-9_]*))"
+)
+DATASTORE_KEY_RE = re.compile(r"\b(?:string|boolean|int|long|float|stringSet)PreferencesKey\(\s*\"([A-Za-z0-9_]+)\"")
 
 
 def code_lines(text: str) -> list[tuple[int, str]]:
@@ -106,14 +123,6 @@ def code_lines(text: str) -> list[tuple[int, str]]:
     return out
 
 
-def import_package(fqn: str) -> str:
-    """The package an import belongs to: the qualified name without the declaration."""
-    parts = fqn.split(".")
-    if len(parts) < 2:
-        return ""
-    return ".".join(parts[:-1])
-
-
 def package_id(module: str, package: str) -> str:
     return f"pkg:{module}:{package or 'root'}"
 
@@ -130,7 +139,28 @@ def scan_file(module: str, path: pathlib.Path, rel: str) -> dict:
     pkg_match = PACKAGE_RE.search(text)
     package = (pkg_match.group(1) if pkg_match else "").rstrip(".")
 
-    imports = sorted({import_package(m) for m in IMPORT_RE.findall(text)})
+    consts: dict[str, str] = {}
+    for _, line in lines:
+        cmatch = CONST_RE.match(line)
+        if cmatch:
+            consts[cmatch.group(1)] = cmatch.group(2)
+
+    imports = []
+    for number, line in lines:
+        stripped = line.strip()
+        if not stripped.startswith("import "):
+            continue
+        match = IMPORT_LINE_RE.match(stripped)
+        if not match:
+            continue
+        fqn = match.group(1)
+        parts = fqn.split(".")
+        imports.append({
+            "fqn": fqn,
+            "package": ".".join(parts[:-1]),
+            "symbol": parts[-1],
+            "line": number,
+        })
 
     decls = []
     for number, line in lines:
@@ -164,14 +194,50 @@ def scan_file(module: str, path: pathlib.Path, rel: str) -> dict:
         if decl:
             daos.append({"name": decl.group(2), "line": number})
 
-    prefs_files = sorted(set(PREFS_FILE_RE.findall(text)) | set(DATASTORE_FILE_RE.findall(text))
-                         | set(DATASTORE_FACTORY_RE.findall(text)))
-    prefs_keys = sorted({m for pair in PREFS_KEY_RE.findall(text) for m in pair if m})
-    consts = []
-    for _, line in lines:
-        cmatch = CONST_RE.match(line)
-        if cmatch:
-            consts.append({"name": cmatch.group(1), "value": cmatch.group(2)})
+    # Preference surfaces: the stored name decides the surface, not the file.
+    shared_vars: dict[str, str] = {}
+    for match in SHARED_PREFS_RE.finditer(text):
+        literal, named = match.group(2), match.group(3)
+        surface = literal if literal else consts.get(named, named)
+        shared_vars[match.group(1)] = surface
+    store_vars: dict[str, str] = {}
+    for match in DATASTORE_RE.finditer(text):
+        store_vars[match.group(1)] = match.group(2)
+    for match in DATASTORE_FACTORY_RE.finditer(text):
+        store_vars[match.group(1)] = match.group(2).rsplit(".", 1)[0]
+
+    # A call site may be chained (edit().putBoolean(..).putLong(..)), so the owner of a call is
+    # the nearest known preference variable before it, not the text right in front of it.
+    keys_by_surface: dict[str, set[str]] = defaultdict(set)
+    owner_re = None
+    if shared_vars:
+        owner_re = re.compile(r"\b(" + "|".join(re.escape(name) for name in sorted(shared_vars)) + r")\s*\.")
+    if owner_re is not None:
+        names = "|".join(re.escape(name) for name in sorted(shared_vars))
+        direct_re = re.compile(r"\b(" + names + r")\s*$")
+        for match in PREFS_CALL_ARG_RE.finditer(text):
+            prefix = text[: match.start()]
+            # The call may sit straight on the variable (cloudPrefs.getBoolean) or behind a chain.
+            direct = direct_re.search(prefix)
+            if direct:
+                owner = direct.group(1)
+            else:
+                owners = list(owner_re.finditer(prefix))
+                if not owners:
+                    continue
+                owner = owners[-1].group(1)
+            surface = shared_vars[owner]
+            literal, named = match.group(1), match.group(2)
+            if literal:
+                keys_by_surface[surface].add(literal)
+            elif named and named in consts:
+                keys_by_surface[surface].add(consts[named])
+    for match in DATASTORE_KEY_RE.finditer(text):
+        for surface in set(store_vars.values()):
+            keys_by_surface[surface].add(match.group(1))
+
+    surfaces = set(shared_vars.values()) | set(store_vars.values())
+    prefs = [{"surface": surface, "keys": sorted(keys_by_surface.get(surface, set()))} for surface in sorted(surfaces)]
 
     return {
         "module": module,
@@ -181,8 +247,7 @@ def scan_file(module: str, path: pathlib.Path, rel: str) -> dict:
         "decls": decls,
         "entities": entities,
         "daos": daos,
-        "prefs_files": prefs_files,
-        "prefs_keys": prefs_keys,
+        "prefs": prefs,
         "consts": consts,
         "lines": len(raw.splitlines()),
     }
@@ -213,36 +278,72 @@ def scan_manifest() -> list[dict]:
     return out
 
 
-def acyclic_subset(edges: list[tuple[str, str]]) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Split edges into (kept, excluded) so that the kept set has no cycle.
-
-    A depth-first search marks every edge that points back at a node on the
-    current stack. Dropping exactly those back edges leaves a graph with no
-    directed cycle and keeps every other dependency intact.
-    """
-    adjacency: dict[str, list[tuple[str, str]]] = defaultdict(list)
+def strongly_connected_components(edges: list[tuple[str, str]]) -> list[list[str]]:
+    """Tarjan, so a cycle is a cycle whatever order the edges come in."""
+    adjacency: dict[str, list[str]] = defaultdict(list)
     for source, target in edges:
-        adjacency[source].append((target, source))
-    state: dict[str, int] = {}
-    excluded: list[tuple[str, str]] = []
+        adjacency[source].append(target)
+    counter = [0]
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    components: list[list[str]] = []
 
-    def visit(node: str) -> None:
-        state[node] = 1
-        for target, source in adjacency.get(node, []):
-            colour = state.get(target, 0)
-            if colour == 1:
-                excluded.append((source, target))
-            elif colour == 0:
-                visit(target)
-        state[node] = 2
+    def connect(node: str) -> None:
+        index[node] = low[node] = counter[0]
+        counter[0] += 1
+        stack.append(node)
+        on_stack.add(node)
+        for nxt in sorted(adjacency.get(node, [])):
+            if nxt not in index:
+                connect(nxt)
+                low[node] = min(low[node], low[nxt])
+            elif nxt in on_stack:
+                low[node] = min(low[node], index[nxt])
+        if low[node] == index[node]:
+            component = []
+            while True:
+                item = stack.pop()
+                on_stack.discard(item)
+                component.append(item)
+                if item == node:
+                    break
+            components.append(sorted(component))
 
     for node in sorted(adjacency):
-        if state.get(node, 0) == 0:
-            visit(node)
+        if node not in index:
+            connect(node)
+    return components
 
-    excluded_set = set(excluded)
-    kept = [edge for edge in edges if edge not in excluded_set]
-    return kept, sorted(excluded_set)
+
+def break_cycles(edges: dict[tuple[str, str], list[str]]) -> tuple[dict, dict]:
+    """Split the import edges into kept and broken.
+
+    Inside a strongly connected component the canonical order of the package ids
+    decides which direction is kept: only the edges that go forward in that order
+    stay. The rule does not depend on the order of the traversal, so the artifact
+    is the same on every machine.
+    """
+    components = strongly_connected_components(list(edges.keys()))
+    component_of: dict[str, int] = {}
+    order_in_component: dict[str, int] = {}
+    for number, component in enumerate(components):
+        for position, node in enumerate(component):
+            component_of[node] = number
+            order_in_component[node] = position
+    kept: dict[tuple[str, str], list[str]] = {}
+    broken: dict[tuple[str, str], list[str]] = {}
+    for (source, target), lines in edges.items():
+        same_component = (
+            component_of.get(source) is not None
+            and component_of.get(source) == component_of.get(target)
+        )
+        if same_component and order_in_component[target] <= order_in_component[source]:
+            broken[(source, target)] = lines
+        else:
+            kept[(source, target)] = lines
+    return kept, broken
 
 
 def build() -> tuple[dict, list[str]]:
@@ -262,6 +363,9 @@ def build() -> tuple[dict, list[str]]:
         if node_id in nodes:
             merged = dict(nodes[node_id])
             merged.update(fields)
+            if node_id.startswith("prefs:"):
+                merged["keys"] = sorted(set(merged.get("keys", [])) | set(fields.get("keys", [])))
+                merged["files"] = sorted(set(merged.get("files", [])) | set(fields.get("files", [])))
             nodes[node_id] = merged
             return
         nodes[node_id] = {"id": node_id, **fields}
@@ -319,20 +423,22 @@ def build() -> tuple[dict, list[str]]:
                 file=entry["path"],
                 line=entity["line"],
             )
-        if entry["prefs_files"] or entry["prefs_keys"]:
-            keys = sorted(set(entry["prefs_keys"]) | {c["value"] for c in entry["consts"] if c["value"]})
-            if keys:
-                add_node(
-                    f"prefs:{module}:{package or 'root'}:{pathlib.Path(entry['path']).stem}",
-                    kind="preferences",
-                    layer=host_layer,
-                    module=module,
-                    package=package or "root",
-                    label=pathlib.Path(entry["path"]).stem,
-                    files=entry["prefs_files"],
-                    keys=keys,
-                    file=entry["path"],
-                )
+        for surface in entry["prefs"]:
+            # The curated half names the keys a surface writes by name, which a scan cannot see.
+            overlay = curated.get("preferences", {}).get(surface["surface"], {})
+            add_node(
+                f"prefs:{module}:{package or 'root'}:{surface['surface']}",
+                kind="preferences",
+                layer=host_layer,
+                module=module,
+                package=package or "root",
+                label=surface["surface"],
+                surface=surface["surface"],
+                files=[surface["surface"]],
+                keys=sorted(set(surface["keys"]) | set(overlay.get("keys", []))),
+                note=overlay.get("note", ""),
+                file=entry["path"],
+            )
 
     for flow in curated["flows"]:
         add_node(
@@ -385,15 +491,52 @@ def build() -> tuple[dict, list[str]]:
                 edges.append({"from": node["id"], "to": child["id"], "kind": "contains"})
 
     # Dependency edges: computed from the sources, restricted to an acyclic set.
-    raw_imports: list[tuple[str, str]] = []
+    declared: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    package_modules: dict[str, set[str]] = defaultdict(set)
+    for entry in files:
+        package_modules[entry["package"]].add(entry["module"])
+        for decl in entry["decls"]:
+            declared[decl["name"]].add((entry["module"], entry["package"]))
+
+    def resolve_import(source_module: str, imp: dict) -> tuple[str, str] | None:
+        """The module that declares the imported symbol, not the module that writes the import."""
+        symbol = imp["symbol"]
+        package = imp["package"]
+        exact = {where for where in declared.get(symbol, set()) if where[1] == package}
+        if len(exact) == 1:
+            return next(iter(exact))
+        if len(exact) > 1:
+            own = [where for where in exact if where[0] == source_module]
+            return own[0] if own else sorted(exact)[0]
+        candidates = declared.get(symbol, set())
+        if len(candidates) == 1:
+            return next(iter(candidates))
+        if source_module in package_modules.get(package, set()):
+            return (source_module, package)
+        parts = package.split(".")
+        for size in range(len(parts) - 1, 0, -1):
+            prefix = ".".join(parts[:size])
+            modules = package_modules.get(prefix, set())
+            if len(modules) == 1:
+                return (next(iter(modules)), prefix)
+            if source_module in modules:
+                return (source_module, prefix)
+        return None
+
+    raw_imports: dict[tuple[str, str], list[str]] = defaultdict(list)
     for entry in files:
         source = package_id(entry["module"], entry["package"])
-        for target in entry["imports"]:
-            if (entry["module"], target) in by_package:
-                raw_imports.append((source, package_id(entry["module"], target)))
-    raw_imports = sorted(set(raw_imports))
-    kept, excluded = acyclic_subset(raw_imports)
-    for source, target in kept:
+        for imp in entry["imports"]:
+            resolved = resolve_import(entry["module"], imp)
+            if resolved is None:
+                continue
+            target = package_id(resolved[0], resolved[1])
+            if target == source:
+                continue
+            raw_imports[(source, target)].append(f"{entry['path']}:{imp['line']} -> {PACKAGE_PREFIX}.{imp['fqn']}")
+
+    kept, broken = break_cycles(raw_imports)
+    for source, target in sorted(kept):
         edges.append({"from": source, "to": target, "kind": "depends_on"})
 
     # Curated semantic edges.
@@ -410,6 +553,15 @@ def build() -> tuple[dict, list[str]]:
             "note": edge.get("note", ""),
         })
 
+    layer_stats: dict[str, dict] = {layer["id"]: {"subsystems": 0, "files": 0, "lines": 0} for layer in curated["layers"]}
+    for node in nodes.values():
+        if node["kind"] != "subsystem":
+            continue
+        stats = layer_stats.setdefault(node["layer"], {"subsystems": 0, "files": 0, "lines": 0})
+        stats["subsystems"] += 1
+        stats["files"] += node["file_count"]
+        stats["lines"] += node["line_count"]
+
     graph = {
         "schema": "lattice-edge/ontology@1",
         "curated_schema": curated.get("schema", ""),
@@ -421,19 +573,30 @@ def build() -> tuple[dict, list[str]]:
             for module in MODULES
         },
         "layers": curated["layers"],
+        "layer_stats": layer_stats,
         "node_count": len(nodes),
         "edge_count": len(edges),
         "nodes": sorted(nodes.values(), key=lambda n: (n["layer"], n["kind"], n["id"])),
         "edges": edges,
         "import_graph": {
             "note": (
-                "Raw package import edges from the sources. The depends_on edges of the DAG are this "
-                "graph minus the back edges listed under cycle_breaking, so no dependency claim is invented."
+                "Raw package import edges from the sources. An import is resolved to the module that "
+                "declares the imported symbol, not to the module that writes the import line. The "
+                "depends_on edges of the DAG are this graph minus the back edges listed under "
+                "cycle_breaking, so no dependency claim is invented."
             ),
-            "edges": [{"from": s, "to": t} for s, t in raw_imports],
+            "edges": [
+                {"from": s, "to": t, "import_count": len(raw_imports[(s, t)])}
+                for s, t in sorted(raw_imports)
+            ],
             "cycle_breaking": [
-                {"from": s, "to": t, "reason": "back edge in the depth-first search"}
-                for s, t in excluded
+                {
+                    "from": s,
+                    "to": t,
+                    "reason": "back edge in the canonical package order",
+                    "imports": sorted(lines),
+                }
+                for (s, t), lines in sorted(broken.items())
             ],
         },
         "manifest_components": manifest,
@@ -485,11 +648,10 @@ def check(graph: dict, curated: dict) -> list[str]:
         if edge["from"] == edge["to"]:
             problems.append(f"self edge on {edge['from']}")
 
-    cycles = find_cycles(graph["edges"])
-    for cycle in cycles:
+    for cycle in find_cycles(graph["edges"]):
         problems.append("ontology cycle: " + " -> ".join(cycle))
 
-    import_pairs = {(e["from"], e["to"]) for e in graph["import_graph"]["edges"]}
+    import_pairs = {(edge["from"], edge["to"]) for edge in graph["import_graph"]["edges"]}
     for edge in graph["edges"]:
         if edge["kind"] != "depends_on":
             continue
@@ -500,6 +662,16 @@ def check(graph: dict, curated: dict) -> list[str]:
         for step in flow.get("steps", []):
             if step not in ids:
                 problems.append(f"flow {flow['id']} has an unresolved step: {step}")
+        entry = flow.get("entry") or {}
+        if entry.get("file") and entry.get("line"):
+            path = ROOT / entry["file"]
+            if not path.is_file():
+                problems.append(f"flow {flow['id']} names a file that is not there: {entry['file']}")
+            else:
+                lines = path.read_text(encoding="utf-8").splitlines()
+                number = int(entry["line"])
+                if number > len(lines) or not lines[number - 1].strip():
+                    problems.append(f"flow {flow['id']} entry point moved: {entry['file']}:{number}")
 
     for node in graph["nodes"]:
         if node["kind"] == "subsystem" and node["layer"] == "unassigned":
@@ -508,12 +680,65 @@ def check(graph: dict, curated: dict) -> list[str]:
     return problems
 
 
+def readme_problems(graph: dict) -> list[str]:
+    """Every number the README states must match the artifact."""
+    problems: list[str] = []
+    if not README.exists():
+        return ["the ontology README is missing"]
+    text = README.read_text(encoding="utf-8")
+
+    for kind, count in sorted(Counter(node["kind"] for node in graph["nodes"]).items()):
+        match = re.search(r"\|\s*`" + re.escape(kind) + r"`\s*\|\s*(\d+)\s*\|", text)
+        if match and int(match.group(1)) != count:
+            problems.append(f"the README says {kind}={match.group(1)}, the artifact has {count}")
+
+    for kind, count in sorted(Counter(edge["kind"] for edge in graph["edges"]).items()):
+        match = re.search(r"\|\s*`" + re.escape(kind) + r"`\s*\|\s*(\d+)\s*\|", text)
+        if match and int(match.group(1)) != count:
+            problems.append(f"the README says {kind}={match.group(1)}, the artifact has {count}")
+
+    by_name = {layer["name"]: layer["id"] for layer in graph["layers"]}
+    for row in re.finditer(r"^\|\s*\d+\s*\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|", text, re.M):
+        name = row.group(1).strip()
+        layer = by_name.get(name)
+        if layer is None:
+            continue
+        stats = graph.get("layer_stats", {}).get(layer, {})
+        for label, value in (("subsystems", row.group(2)), ("files", row.group(3)), ("lines", row.group(4))):
+            if label in stats and int(value) != stats[label]:
+                problems.append(f"the README says {name} {label}={value}, the artifact has {stats[label]}")
+
+    surfaces = {node["label"]: len(node.get("keys", [])) for node in graph["nodes"] if node["kind"] == "preferences"}
+    for row in re.finditer(r"^\|\s*`([A-Za-z0-9_]+)`\s*\|\s*`[^`]+`\s*\|\s*(\d+)\s*\|", text, re.M):
+        surface, count = row.group(1), int(row.group(2))
+        if surface in surfaces and surfaces[surface] != count:
+            problems.append(f"the README says {surface} holds {count} keys, the artifact has {surfaces[surface]}")
+
+    match = re.search(r"\*\*(\d+) edges that close a cycle\*\*", text)
+    if match:
+        broken = len(graph["import_graph"]["cycle_breaking"])
+        if int(match.group(1)) != broken:
+            problems.append(f"the README says {match.group(1)} edges close a cycle, the artifact has {broken}")
+
+    return problems
+
+
 def mermaid(graph: dict) -> str:
     """A collapsed Mermaid view: the layers, their subsystems, the flows and the gates."""
     by_id = {node["id"]: node for node in graph["nodes"]}
+    anchors: dict[str, str] = {}
 
     def anchor(node_id: str) -> str:
-        return "".join(char if char.isalnum() else "_" for char in node_id)
+        if node_id in anchors:
+            return anchors[node_id]
+        base = "".join(char if char.isalnum() else "_" for char in node_id)
+        name = base
+        number = 1
+        while name in anchors.values():
+            number += 1
+            name = f"{base}_{number}"
+        anchors[node_id] = name
+        return name
 
     layers = sorted(graph["layers"], key=lambda layer: layer["order"])
     lines = ["%% Generated by scripts/build_ontology.py. Do not edit by hand.", "flowchart TD"]
@@ -525,7 +750,16 @@ def mermaid(graph: dict) -> str:
             if node["kind"] == "subsystem":
                 lines.append(f'    {anchor(node["id"])}["{node["label"]}"]')
         lines.append("  end")
+
+    # Every node an edge points at is declared, so Mermaid never invents a box.
+    endpoints = set()
+    for edge in graph["edges"]:
+        if edge["kind"] in ("routes_to", "gates", "talks_to", "persists"):
+            endpoints.add(edge["from"])
+            endpoints.add(edge["to"])
     for node in graph["nodes"]:
+        if node["id"] not in endpoints:
+            continue
         label = node["label"]
         if node["kind"] == "flow":
             lines.append("  %s([\"%s\"])" % (anchor(node["id"]), label))
@@ -533,6 +767,13 @@ def mermaid(graph: dict) -> str:
             lines.append("  %s{\"%s\"}" % (anchor(node["id"]), label))
         elif node["kind"] == "external":
             lines.append("  %s[\"%s\"]" % (anchor(node["id"]), label))
+        elif node["kind"] == "entity":
+            lines.append("  %s{{\"%s\"}}" % (anchor(node["id"]), label))
+        elif node["kind"] == "preferences":
+            lines.append("  %s[/\"%s\"/]" % (anchor(node["id"]), label))
+        else:
+            lines.append("  %s[\"%s\"]" % (anchor(node["id"]), label))
+
     for edge in graph["edges"]:
         if edge["kind"] not in ("routes_to", "gates", "talks_to", "persists"):
             continue
@@ -600,6 +841,7 @@ def render_board(board: dict) -> str:
     out.append("")
     return "\n".join(out)
 
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build the Holographic Ontology DAG.")
     parser.add_argument("--check", action="store_true", help="verify only, write nothing")
@@ -609,6 +851,19 @@ def main() -> int:
     graph, warnings = build()
     curated = json.loads(CURATED.read_text(encoding="utf-8"))
     problems = check(graph, curated)
+    problems.extend(readme_problems(graph))
+
+    if args.check:
+        if not OUT.exists():
+            problems.append("the artifact is missing: run python3 scripts/build_ontology.py")
+        elif json.loads(OUT.read_text(encoding="utf-8")) != graph:
+            problems.append("the committed artifact is stale: run python3 scripts/build_ontology.py")
+        if DIAGRAM.exists() and DIAGRAM.read_text(encoding="utf-8") != mermaid(graph):
+            problems.append("the committed diagram is stale: run python3 scripts/build_ontology.py")
+        if BOARD.exists() and BOARD_MD.exists():
+            board = json.loads(BOARD.read_text(encoding="utf-8"))
+            if BOARD_MD.read_text(encoding="utf-8") != render_board(board):
+                problems.append("the committed board is stale: run python3 scripts/build_ontology.py")
 
     for warning in warnings:
         print(f"WARNING {warning}")
@@ -634,15 +889,12 @@ def main() -> int:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"WROTE {OUT.relative_to(ROOT)}")
-    mermaid_path = OUT.parent / "ontology.mmd"
-    mermaid_path.write_text(mermaid(graph), encoding="utf-8")
-    print(f"WROTE {mermaid_path.relative_to(ROOT)}")
-    board_path = ROOT / "docs" / "ontology" / "board.json"
-    if board_path.exists():
-        board = json.loads(board_path.read_text(encoding="utf-8"))
-        board_md = ROOT / "docs" / "PROJECT_BOARD.md"
-        board_md.write_text(render_board(board), encoding="utf-8")
-        print(f"WROTE {board_md.relative_to(ROOT)}")
+    DIAGRAM.write_text(mermaid(graph), encoding="utf-8")
+    print(f"WROTE {DIAGRAM.relative_to(ROOT)}")
+    if BOARD.exists():
+        board = json.loads(BOARD.read_text(encoding="utf-8"))
+        BOARD_MD.write_text(render_board(board), encoding="utf-8")
+        print(f"WROTE {BOARD_MD.relative_to(ROOT)}")
     return 0
 
 

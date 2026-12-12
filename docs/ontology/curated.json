@@ -91,6 +91,17 @@
     "core.tts": { "layer": "integration", "summary": "Speech synthesis: the provider contract, the player, the sentence streamer and the Chatterbox client." },
     "core.vision": { "layer": "engine", "summary": "The image attachment gate and the vision support flags." }
   },
+  "preferences": {
+    "secrets": {
+      "keys": [
+        "CF_CLIENT_ID",
+        "CF_CLIENT_SECRET",
+        "OWUI_API_KEY",
+        "CHATTERBOX_API_KEY"
+      ],
+      "note": "One entry per secret, written by name from the SecretKey enum, each value sealed with Tink under a Keystore key."
+    }
+  },
   "flows": [
     {
       "id": "keyboard_refine",
@@ -112,7 +123,7 @@
       "name": "Keyboard apply write",
       "layer": "surface",
       "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
-      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt", "line": 302 },
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt", "line": 325 },
       "steps": [
         "sym:app:ime:ImeController",
         "sym:core:ime:FieldWriter",

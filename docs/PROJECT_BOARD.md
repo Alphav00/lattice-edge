@@ -9,9 +9,9 @@ Source: `origin/main @ 409d21e`. Every card below is a real, triaged work item, 
 | Column | Cards | Meaning |
 | :--- | ---: | :--- |
 | Backlog | 30 | Triaged and real, not started. |
-| Ready | 3 | Scoped, with its acceptance written, and ready to pick up. |
-| Building | 0 | In progress. |
-| In review | 0 | Built, waiting on an independent auditor. |
+| Ready | 0 | Scoped, with its acceptance written, and ready to pick up. |
+| Building | 1 | In progress. |
+| In review | 2 | Built, waiting on an independent auditor. |
 | Device verify | 0 | Audited, waiting on a Pixel 10 run. |
 | Done | 1 | Landed and closed. |
 
@@ -320,7 +320,19 @@ Every open issue carries a lifecycle label and a priority, so priority can be re
 
 The handover names the current head, and the drafted view spec says whether it is built or dropped.
 
-## Ready
+## Building
+
+### K3 Test the keyboard cloud path
+
+- **Workstream:** W1  **Size:** M  **Area:** core
+- **Issues:** none
+- **Depends on:** K1, K2
+- **Ontology nodes:** pkg:core:ime, pkg:app:ime
+- **Touches:** core/src/test, app/src/test
+
+Done: the policy for both fixes is covered by JVM tests in core, and the stored rule row the drawer reads is covered in the app module. Still open: a Robolectric render test for the drawer switch itself.
+
+## In review
 
 ### K1 The per-app cloud switch shows the real permission
 
@@ -341,16 +353,6 @@ An explicit rule for this package and action decides on its own. On opens the cl
 - **Touches:** core/.../ime/RefineSession.kt, core/.../ime/ImeRouterPolicy.kt, app/.../ime/ImeController.kt
 
 The refine session refuses with a message that names the cause and points at the model picker. No run reaches the router as a silent on-device turn.
-
-### K3 Test the keyboard cloud path
-
-- **Workstream:** W1  **Size:** M  **Area:** core
-- **Issues:** none
-- **Depends on:** K1, K2
-- **Ontology nodes:** pkg:core:ime, pkg:app:ime
-- **Touches:** core/src/test, app/src/test
-
-A JVM test covers the policy for both fixes and a Robolectric test covers the switch state. No app test touches the keyboard cloud preferences today.
 
 ## Done
 

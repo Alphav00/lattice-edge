@@ -1,6 +1,6 @@
 # Lattice Edge implementation plan
 
-Scope: `Alphav00/lattice-edge` at `origin/main` = `409d21e`. Both Gradle modules, production sources, plus the open GitHub backlog.
+Scope: `Alphav00/lattice-edge` at `origin/main` = `409d21e`, plus the keyboard cloud fix. Both Gradle modules, production sources, plus the open GitHub backlog.
 
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
@@ -33,14 +33,14 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 | #16 Prompt Library CRUD and pinning | `PARTIAL` | DAO CRUD, pinning and slot routing exist at `ime/data/ImeDatabase.kt:63-122`; the drawer controls the issue asks for are not all there |
 | #71 Gemma drifts into Portuguese or Spanish | `OPEN` | No language handling in `engine/GemmaEngine.kt` |
 | #72 Apply fails when extracted text is null (P0) | `SHIPPED` | `ime/FieldPortImpl.kt:22` falls back to surrounding text; `:36-43` is the fallback |
-| #73 Interactive macro button components | `SHIPPED` | `ime/views/MacroButton.kt:62-68` press state, `:26-28` semantics, `:43` composition badge |
+| #73 Interactive macro button components | `SHIPPED` | `ime/views/MacroButton.kt:63` press state, `:87-90` semantics, `:121-137` composition badge |
 | #86 Fallback hand-over waits for the slow engine | `SHIPPED` | `core/.../router/Router.kt:363-372` runs the stream outside `coroutineScope` |
 | #96 Keyboard taller than the screen in landscape | `OPEN` | No landscape layout in `ime/views/KeyboardRoot.kt` |
 | #123 Screen context and bounded UI interaction | `PARTIAL` | Capture, redaction and the broker exist (`overlay/ScreenGuard.kt:37`, `core/.../screen/ScreenRedactor.kt:30`, `app/.../tools/ConfirmationBroker.kt:70`); the MCP transport is never wired |
 | #124 Persistent Memory Store | `SHIPPED` | Staging, audit log and bundles at `app/.../data/memory/MemoryDatabaseEntities.kt:48-106`, gate at `core/.../memory/MemoryValidationGate.kt:15` |
 | #128 Verify downloads against pinned SHA-256 | `SHIPPED` | `app/.../download/ModelDownloadWorker.kt:113-128`, `ModelImporter.kt:68-77` |
 | #130 Avatar frame density and tweening | `SHIPPED` | `core/.../avatar/AvatarPose.kt`, atlas v2 schema with `durationsMs`, `easing`, `substeps` |
-| #135 Backlog triage and doc reconciliation | `PARTIAL` | README lists all four subsystems at `README.md:10-14`; no stale patch left in `docs/`; labels still need a sweep |
+| #135 Backlog triage and doc reconciliation | `PARTIAL` | README lists the subsystems at `README.md:5-15`; no stale patch left in `docs/`; labels still need a sweep |
 | #136 Release build hardening | `OPEN` | `app/build.gradle.kts:106` still `isMinifyEnabled = false`, no rules file |
 | #144 On-device engine stats and benchmark | `SHIPPED` | `app/.../engine/EngineBenchmarker.kt`, `core/.../engine/TurnStats.kt`, `app/.../ui/HubTelemetry.kt:91` |
 | #145 Free-memory check before loading a model | `PARTIAL` | `app/.../AppGraph.kt:169` checks free memory; release on pressure exists; idle unload is not there |
@@ -51,7 +51,7 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 | #152 Val as the default digital assistant | `OPEN` | No `VoiceInteractionSession`, no `ACTION_ASSIST` |
 | #153 Device self-check in Settings | `OPEN` | Nothing assembles the rows |
 | #154 Keyboard inline `//` instruction | `OPEN` | No trigger in the keyboard |
-| #155 Keyboard clipboard AI chip | `OPEN` | The clipboard is only written, never read back (`ime/ImeController.kt:326-337`) |
+| #155 Keyboard clipboard AI chip | `OPEN` | The clipboard is only written, never read back (`ime/ImeController.kt:349-360`) |
 | #156 OWUI fallback URL | `OPEN` | One base URL in `data/SettingsRepository.kt` |
 | #157 Configurable engine fallback chain | `SHIPPED` | `app/.../ui/SettingsScreen.kt:203-205` exposes enable, pin and wait |
 | #158 Spoken-reply captions | `OPEN` | No caption surface |
@@ -60,13 +60,13 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 | #162 Pixel E2E follow-ups | `OPEN` | A checklist, not a code change; it gates the device-verified cards |
 | #242 Hub UI kit screen under the status bar | `OPEN` | No window insets in `app/.../ui/HubShowcaseScreen.kt` |
 | #243 Hub UI kit screen polish | `PARTIAL` | The badge exists at `app/.../ui/components/HubTabs.kt:53`; the open states and the copy do not |
-| #262 Apply right after the keyboard opens | `OPEN` | `ime/ImeController.kt:114` trusts only a reported selection, and no test covers it |
+| #262 Apply right after the keyboard opens | `OPEN` | `ime/ImeController.kt:119` trusts only a reported selection, and no test covers it |
 | #263 A voice bundle unloads the chat model | `OPEN` | `app/.../engine/EngineCoordinator.kt:74` releases the other heavy engine before the new one is ready |
 | #265 Nano says unsupported when the check failed | `OPEN` | `app/.../engine/NanoEngine.kt:45-49` maps every failure to `UNAVAILABLE` |
 | #266 Decision import accepts a wrong file | `OPEN` | `core/.../decision/DecisionModels.kt:53-57` checks size and the first byte only |
 | #267 Debug-only adb import | `OPEN` | No adb import path |
 | #269 Quick-reply chips in keyboard chat | `OPEN` | No smart-reply integration |
-| #274 Fallback waits from measured first-token times | `OPEN` | `core/.../router/FallbackWaits.kt:13` still a constant, marked "first estimate" |
+| #274 Fallback waits from measured first-token times | `OPEN` | `core/.../router/FallbackWaits.kt:12-15` still a constant, marked "first estimate" |
 
 Counts: 9 shipped, 5 partial, 23 open, 0 stale. The nine shipped are closed; the five partial are scoped and stay open. That leaves 28 open issues, and every one of them is real work.
 
@@ -76,27 +76,28 @@ Ten workstreams. Each names the DAG nodes it touches, the gates it must not weak
 
 ### W1 Keyboard cloud correctness
 
-The keyboard's per-app cloud feature is built and ships upstream. Two defects remain, both found by re-running the earlier review against the current code. The other three of that review's findings are already fixed upstream.
+The keyboard's per-app cloud feature is built and ships upstream. Two defects were found by re-running the earlier review against the current code, and both are fixed now, in the keyboard cloud fix that is in review. The other three of that review's findings were already fixed upstream.
 
-**K1 The per-app switch does not show the real permission.**
-`app/.../ime/views/Drawer.kt:454` reads only the row for this package and action. The policy in `core/.../ime/ImeRouterPolicy.kt:66-69` also opens the cloud through the allow-everywhere flag and through a `*` rule. So the switch can read OFF while the text goes to the cloud, and switching it OFF does not close anything, because a disabled row was never consulted.
-*Fix:* an explicit rule for this package and action decides on its own. On opens the cloud; off shuts it even against the flag and a `*` rule. The switch reads that same function, so the display and the policy cannot drift.
-*Touches:* `core/.../ime/ImeRouterPolicy.kt`, `app/.../ime/views/Drawer.kt`.
+**K1 The per-app switch did not show the real permission. Fixed, in review.**
+`app/.../ime/views/Drawer.kt:459` read only the row for this package and action. The policy in `core/.../ime/ImeRouterPolicy.kt:116-117` also opened the cloud through the allow-everywhere flag and through a `*` rule. So the switch could read OFF while the text went to the cloud, and switching it OFF did not close anything, because a disabled row was never consulted.
+*Fix, shipped in the keyboard cloud fix:* an explicit rule for this package and action decides on its own. On opens the cloud; off shuts it even against the flag and a `*` rule. The switch reads that same function, so the display and the policy cannot drift. The HUD chip and the model-list load ask the same question now, and screen text keeps a rule of its own.
+*Touches:* `core/.../ime/ImeRouterPolicy.kt`, `app/.../ime/views/Drawer.kt`, `app/.../ime/ImeController.kt`.
 *Gate:* `cloud_default_deny` must still deny by default.
 
-**K2 "Open WebUI" with no model runs on-device without saying so.**
-The keyboard picks a model, or falls back to the app's default. When neither is set, `core/.../engine/OwuiEngine.kt:121` reports the engine unavailable, `core/.../router/Router.kt:216` answers `localOnly("Remote picked but OWUI health check failed")`, and the user sees a reply from the phone. They asked for the cloud.
-*Fix:* the refine session refuses with a message that names the cause and points at the model picker.
+**K2 "Open WebUI" with no model ran on-device without saying so. Fixed, in review.**
+The keyboard picks a model, or falls back to the app's default. When neither is set, `core/.../engine/OwuiEngine.kt:121` reports the engine unavailable, `core/.../router/Router.kt:216` answers `localOnly("Remote picked but OWUI health check failed")`, and the user saw a reply from the phone. They asked for the cloud.
+*Fix, shipped in the keyboard cloud fix:* the refine session refuses with a message that names the cause and points at the model picker. The refusal never blames a missing model when the model list simply failed to load, and the header says when Open WebUI was chosen but the answer came from the phone.
 *Touches:* `core/.../ime/RefineSession.kt`, `core/.../ime/ImeRouterPolicy.kt`, `app/.../ime/ImeController.kt`.
 
-**K3 Test the keyboard cloud path.**
+**K3 Test the keyboard cloud path. Half done.**
 No app test runs `ImeController` or touches the `lattice_ime_cloud` preferences. The policy is tested in core; the wiring is not.
-*Done when:* a JVM test covers K1 and K2 at the policy level and a Robolectric test covers the switch state.
+*Done so far:* a JVM test covers K1 and K2 at the policy level, and an app test covers the stored rule row the drawer reads.
+*Still open:* a Robolectric render test for the drawer switch itself.
 
 ### W2 Apply correctness
 
 **K4 Apply right after the keyboard opens.**
-`ime/ImeController.kt:114` returns a selection only once `onUpdateSelection` has reported it, so Apply refuses in apps that hide the window offset until the cursor moves.
+`ime/ImeController.kt:119` returns a selection only once `onUpdateSelection` has reported it, so Apply refuses in apps that hide the window offset until the cursor moves.
 *Done when:* Apply works on a fresh show when the reported start selection can be confirmed, and still refuses when it cannot.
 
 **K5 A test that fails if the reported-selection gate is undone.**
@@ -172,7 +173,7 @@ Issue #150. `AppDatabase` holds private conversations, AGENTS.md text and Val as
 
 ## Part 3: sequencing
 
-**Wave 1, now.** K1, K2, K3, K5, K32, K33. These are small, they close the review findings, and they make the rest of the backlog honest.
+**Wave 1, now.** K1, K2, K3, K5, K32, K33. These are small, they close the review findings, and they make the rest of the backlog honest. K1 and K2 are built and in review; K3 is half done.
 **Wave 2, next.** K4, K6, K7, K8, K17, K20, K21, K22. Correctness and operability, all on the phone.
 **Wave 3.** K9, K10, K14, K16, K18, K19, K20, K34. Hardening and polish.
 **Wave 4.** K11, K12, K13, K15, K24, K25, K26, K28.
@@ -201,4 +202,4 @@ These are the rules the ontology lists as gates. A card that cannot hold one of 
 2. **The fallback URL for Open WebUI.** Issue #156 wants a LAN or Tailscale address. Should the Cloudflare Access token be sent to it? The issue says no by default. Confirm.
 3. **The LAN server.** Issue #160 exposes the on-device model to the home network. It is opt-in and token-guarded, but it is the first thing in this app that other devices can reach.
 4. **The keyboard cloud switch.** K1 makes an explicit per-app rule override the global flag. That is a behaviour change for anyone who currently uses "allow everywhere" and expects a per-app switch to be cosmetic.
-5. **Device verification.** No emulator is installed on the build machine, and the Paparazzi route writes no PNGs. Every card in wave 2 needs a real Pixel 10 run, so that machine needs an emulator or a phone in the loop.
+5. **Device verification.** No emulator is installed on the build machine. Paparazzi covers the screens it renders, with 73 committed goldens that CI checks, but it cannot run the keyboard inside another app. Every card in wave 2 needs a real Pixel 10 run, so that machine needs an emulator or a phone in the loop.
