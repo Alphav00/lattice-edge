@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.OverlayMacros
+import dev.lattice.edge.horus.ApprovalRequest
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.screen.ScreenCloud
@@ -94,6 +95,8 @@ fun AvatarFace(
     atlas: AvatarSprite?,
     size: Dp,
     modifier: Modifier = Modifier,
+    onApprove: (String) -> Unit = {},
+    onDeny: (String) -> Unit = {},
     avatarMode: AvatarMode = AvatarMode.DEFAULT,
     mood: InstrumentMood = InstrumentMood.CALM,
 ) {
@@ -482,6 +485,10 @@ data class PanelState(
     val pinnedMacro: Macro? = null,
     /** A question is kept in memory for Retry (#116); false hides the Retry pill. */
     val canRetry: Boolean = false,
+    /** Pending Horus Lighthouse approval handshakes awaiting Chi's decision. */
+    val pendingApprovals: List<ApprovalRequest> = emptyList(),
+    /** Approval ID currently posting a decision. */
+    val approvalBusyId: String? = null,
 )
 
 /** Panel that opens from the bubble: ask the assistant without leaving the current app. */
@@ -540,6 +547,15 @@ fun AvatarPanel(
                 Text(pose.line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             PillButton("Close", onClose)
+        }
+        if (state.pendingApprovals.isNotEmpty()) {
+            HorusApprovalBanner(
+                req = state.pendingApprovals.first(),
+                extraCount = state.pendingApprovals.size - 1,
+                busy = state.approvalBusyId == state.pendingApprovals.first().id,
+                onApprove = { onApprove(state.pendingApprovals.first().id) },
+                onDeny = { onDeny(state.pendingApprovals.first().id) },
+            )
         }
         val answer = state.answer
         if (answer != null) {
@@ -705,3 +721,54 @@ private fun ScreenCloudSwitch(
 
 /** Longest name that still fits in the panel's "Hide <name>" pill. */
 private const val HIDE_LABEL_MAX = 12
+
+@Composable
+private fun HorusApprovalBanner(
+    req: ApprovalRequest,
+    extraCount: Int,
+    busy: Boolean,
+    onApprove: () -> Unit,
+    onDeny: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(cs.surfaceContainerHigh)
+            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.75f), RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val queueTag = if (extraCount > 0) " (+$extraCount)" else ""
+        Text(
+            "HORUS APPROVAL: ${req.repo} #${req.prNumber}$queueTag",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color(0xFFF59E0B),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "${req.requesterSeat} · ${req.sha256x12} — ${req.summary}",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurface,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(
+                if (busy) "Signing\u2026" else "Approve",
+                onApprove,
+                filled = true,
+                enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = "Approve ${req.repo} PR ${req.prNumber}" },
+            )
+            PillButton(
+                "Deny",
+                onDeny,
+                enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = "Deny ${req.repo} PR ${req.prNumber}" },
+            )
+        }
+    }
+}

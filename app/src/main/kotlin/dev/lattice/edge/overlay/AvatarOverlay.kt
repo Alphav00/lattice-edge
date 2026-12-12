@@ -48,6 +48,7 @@ import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.gate.GateResult
 import dev.lattice.edge.gate.ZeroPlaceholderGate
 import dev.lattice.edge.graph
+import dev.lattice.edge.horus.ApprovalRequest
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.Tone
@@ -150,6 +151,22 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     fun setTheme(mode: ThemeMode) { themeMode = mode }
     fun setAvatarMode(mode: AvatarMode) { currentAvatarMode = mode }
+
+    private var onApproveHandler: (String) -> Unit = {}
+    private var onDenyHandler: (String) -> Unit = {}
+
+    fun setApprovalHandlers(onApprove: (String) -> Unit, onDeny: (String) -> Unit) {
+        onApproveHandler = onApprove
+        onDenyHandler = onDeny
+    }
+
+    fun setPendingApprovals(list: List<ApprovalRequest>) {
+        panel = panel.copy(pendingApprovals = list)
+    }
+
+    fun setApprovalBusy(id: String?) {
+        panel = panel.copy(approvalBusyId = id)
+    }
 
     /** The companion's name (#108) for the panel, the TalkBack label and the clipboard label. */
     fun setName(raw: String) {
@@ -407,6 +424,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onScreenCloud = { on -> if (on) panel = panel.copy(screenCloudConfirm = true) else setScreenCloud(false) },
                             onScreenCloudConfirm = { setScreenCloud(true) },
                             onScreenCloudCancel = { panel = panel.copy(screenCloudConfirm = false) },
+                            onApprove = { id -> onApproveHandler(id) },
+                            onDeny = { id -> onDenyHandler(id) },
                         )
                     }
                 }
@@ -731,7 +750,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         AvatarPose.APPROVED -> InstrumentMood.LOCAL_FLOW
         AvatarPose.TUNING -> InstrumentMood.CAUTION
         AvatarPose.WAVE -> InstrumentMood.VFX_CHARGE
-        AvatarPose.IDLE, AvatarPose.STANDBY -> InstrumentMood.CALM
+        AvatarPose.IDLE, AvatarPose.STANDBY -> if (panel.pendingApprovals.isNotEmpty()) InstrumentMood.CAUTION else InstrumentMood.CALM
     }
 
     companion object {

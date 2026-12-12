@@ -15,6 +15,15 @@ import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.graph
+import dev.lattice.edge.horus.ApprovalRequest
+import dev.lattice.edge.horus.ApprovalState
+import dev.lattice.edge.horus.CockpitPrefs
+import dev.lattice.edge.horus.DeviceHorusKey
+import dev.lattice.edge.horus.HorusApprovalClient
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.overlay.AvatarOverlay
@@ -43,6 +52,12 @@ class AssistantService : Service() {
     /** Window work for the avatar overlay must happen on the main thread. */
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var overlay: AvatarOverlay? = null
+    private val approvalClient by lazy { HorusApprovalClient() }
+    private val deviceKey by lazy { DeviceHorusKey(applicationContext) }
+    private val cockpitPrefs by lazy { CockpitPrefs(applicationContext) }
+    private val notifiedApprovalIds = ConcurrentHashMap.newKeySet<String>()
+    private val decidedApprovalIds = ConcurrentHashMap.newKeySet<String>()
+    private val pendingApprovals = MutableStateFlow<List<ApprovalRequest>>(emptyList())
     private var callWatcher: CallWatcher? = null
     /** Notification body and whether Val is shown, so the Hide/Show Val action stays current. */
     @Volatile private var lastText = "Ready. Reply here to ask."
@@ -72,11 +87,19 @@ class AssistantService : Service() {
             if (choice == ModelChoice.Auto || choice == ModelChoice.Local(EngineId.GEMMA)) graph.gemma.warmUp()
         }
         startAvatarOverlay()
+        startHorusApprovalPoller()
     }
 
     /** Shows or hides Val's bubble as the setting changes, and mirrors chat activity into her pose. */
     private fun startAvatarOverlay() {
-        val ov = AvatarOverlay(this, mainScope).also { overlay = it }
+        val ov = AvatarOverlay(this, mainScope).also {
+            it.setApprovalHandlers(
+                onApprove = { id -> submitApprovalDecision(id, ApprovalState.APPROVED) },
+                onDeny = { id -> submitApprovalDecision(id, ApprovalState.DENIED) },
+            )
+            it.setPendingApprovals(pendingApprovals.value)
+            overlay = it
+        }
         mainScope.launch {
             graph.settings.flow.map { OverlayLook(it.avatarOverlay, it.themeMode, it.companionName, it.avatarSizeDp, it.avatarMode) }
                 .distinctUntilChanged()
@@ -157,6 +180,14 @@ class AssistantService : Service() {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifications.KEY_REPLY)?.toString()
                 if (!text.isNullOrBlank()) answer(text.trim())
             }
+            ACTION_APPROVAL_APPROVE -> {
+                val id = intent.getStringExtra(EXTRA_APPROVAL_ID)
+                if (!id.isNullOrBlank()) submitApprovalDecision(id, ApprovalState.APPROVED)
+            }
+            ACTION_APPROVAL_DENY -> {
+                val id = intent.getStringExtra(EXTRA_APPROVAL_ID)
+                if (!id.isNullOrBlank()) submitApprovalDecision(id, ApprovalState.DENIED)
+            }
         }
         return START_STICKY
     }
@@ -185,11 +216,67 @@ class AssistantService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+
+    private fun startHorusApprovalPoller() {
+        scope.launch {
+            while (isActive) {
+                val agent = cockpitPrefs.agent
+                if (agent.isNotBlank()) {
+                    val fresh = runCatching { approvalClient.fetchPending(agent, deviceKey) }.getOrNull()
+                    if (fresh != null) {
+                        val serverIds = fresh.mapTo(mutableSetOf()) { it.id }
+                        decidedApprovalIds.retainAll(serverIds)
+                        val visible = fresh.filterNot { it.id in decidedApprovalIds }
+                        pendingApprovals.value = visible
+                        val activeIds = visible.mapTo(mutableSetOf()) { it.id }
+                        notifiedApprovalIds.retainAll(activeIds)
+                        for (req in visible) {
+                            if (notifiedApprovalIds.add(req.id)) {
+                                Notifications.notifyApproval(this@AssistantService, req)
+                            }
+                        }
+                        withContext(Dispatchers.Main.immediate) {
+                            overlay?.setPendingApprovals(visible)
+                        }
+                    }
+                }
+                delay(APPROVAL_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun submitApprovalDecision(id: String, decision: ApprovalState) {
+        val agent = cockpitPrefs.agent
+        if (agent.isBlank()) return
+        mainScope.launch { overlay?.setApprovalBusy(id) }
+        scope.launch {
+            val res = runCatching { approvalClient.submitDecision(id, decision, agent, deviceKey) }.getOrNull()
+            if (res?.accepted == true) {
+                decidedApprovalIds.add(id)
+                Notifications.cancelApproval(this@AssistantService, id)
+                notifiedApprovalIds.remove(id)
+                val remaining = pendingApprovals.value.filterNot { it.id == id }
+                pendingApprovals.value = remaining
+                withContext(Dispatchers.Main.immediate) {
+                    overlay?.setPendingApprovals(remaining)
+                    overlay?.signal(AvatarSignal.Replied(failed = false))
+                }
+            }
+            withContext(Dispatchers.Main.immediate) {
+                overlay?.setApprovalBusy(null)
+            }
+        }
+    }
+
     companion object {
         const val ACTION_REPLY = "dev.lattice.edge.action.REPLY"
         const val ACTION_STOP = "dev.lattice.edge.action.STOP"
         const val ACTION_REFRESH_OVERLAY = "dev.lattice.edge.action.REFRESH_OVERLAY"
         const val ACTION_TOGGLE_VAL = "dev.lattice.edge.action.TOGGLE_VAL"
+        const val ACTION_APPROVAL_APPROVE = "dev.lattice.edge.action.APPROVAL_APPROVE"
+        const val ACTION_APPROVAL_DENY = "dev.lattice.edge.action.APPROVAL_DENY"
+        const val EXTRA_APPROVAL_ID = "approval_id"
+        private const val APPROVAL_POLL_INTERVAL_MS = 30_000L
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running.asStateFlow()
