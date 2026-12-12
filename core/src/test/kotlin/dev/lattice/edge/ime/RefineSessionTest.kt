@@ -264,6 +264,8 @@ class RefineSessionTest {
         )
         assertEquals(RefineOutcome.Refused(RefineSession.NO_MODEL_REFUSAL), outcome)
         assertEquals(0, port.selectedCalls)
+        assertEquals(0, port.beforeCalls)
+        assertEquals(0, port.afterCalls)
         assertEquals(0, owui.calls)
         assertEquals(0, gemma.calls)
     }
@@ -412,7 +414,8 @@ class RefineSessionTest {
         val owui = Counting(EngineId.OWUI)
         val gemma = Counting(EngineId.GEMMA)
         val rules = listOf(CloudRule("com.test.app", "POLISH", true))
-        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { true }, privateMode = { true }) { rules }
+        // No model either: Private mode keeps the run on the phone, so there is nothing to refuse.
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { true }, privateMode = { true }, hasRemoteModel = { false }) { rules }
         val ready = session.prepare(
             req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI)
         ) as RefineOutcome.Ready
@@ -560,5 +563,50 @@ class RefineSessionTest {
         val session = RefineSession(port, router(Counting(EngineId.GEMMA))) { emptyList() }
         val ready = session.prepare(req(selectionStart = c, selectionEnd = c, scope = RefineScope.SENTENCE)) as RefineOutcome.Ready
         assertEquals("Second thought.", ready.source?.text)
+    }
+
+    @Test fun the_no_model_refusal_does_not_happen_for_a_saved_prompt_that_forbids_the_cloud() = runTest {
+        // The prompt keeps itself on the phone, so no model is needed and nothing is refused.
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(owui, gemma), cloudEverywhere = { true }, hasRemoteModel = { false }) { emptyList() }
+        val ready = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = false)
+                .copy(action = ImeAction.Saved("p"), engine = KeyboardEngine.OWUI)
+        ) as RefineOutcome.Ready
+        assertTrue(ready.request.private)
+        session.run(ready.request).toList()
+        assertEquals(0, owui.calls)
+    }
+
+    @Test fun the_no_model_refusal_does_not_happen_for_the_device_engine() = runTest {
+        // The device engine never asks the server, so no model is needed.
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val gemma = Counting(EngineId.GEMMA)
+        val session = RefineSession(port, router(gemma), cloudEverywhere = { true }, hasRemoteModel = { false }) { emptyList() }
+        val ready = session.prepare(req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true)) as RefineOutcome.Ready
+        assertTrue(ready.request.private)
+    }
+
+    @Test fun the_closed_cloud_keeps_its_own_reason_even_when_no_model_is_set() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val session = RefineSession(port, router(Counting(EngineId.OWUI), Counting(EngineId.GEMMA)), hasRemoteModel = { false }) { emptyList() }
+        val outcome = session.prepare(
+            req(selectionStart = 0, selectionEnd = 5, savedAllowsCloud = true).copy(engine = KeyboardEngine.OWUI)
+        )
+        assertEquals(RefineOutcome.Refused(RefineSession.CLOUD_OFF_REFUSAL), outcome)
+    }
+
+    @Test fun a_rerun_with_no_model_is_refused() = runTest {
+        val port = FakePort(selStart = 0, selEnd = 5)
+        val owui = Counting(EngineId.OWUI)
+        val session = RefineSession(port, router(owui, Counting(EngineId.GEMMA)), cloudEverywhere = { true }, hasRemoteModel = { false }) { emptyList() }
+        val first = readyRun(session, KeyboardEngine.DEVICE)
+        assertEquals(
+            Rerun.Refused(RefineSession.NO_MODEL_REFUSAL),
+            session.rerun(first.run, first.text, KeyboardEngine.OWUI, null, Sensitivity.NORMAL),
+        )
+        assertEquals(0, owui.calls)
     }
 }

@@ -64,10 +64,10 @@ import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.decision.DecisionUi
 import dev.lattice.edge.download.ModelDownloadWorker
 import dev.lattice.edge.download.ModelVerificationDecision
-import dev.lattice.edge.ime.CloudRule
 import dev.lattice.edge.ime.SCREEN_RULE_ACTION
 import dev.lattice.edge.ime.ScopeReader
 import dev.lattice.edge.ime.data.CloudRuleEntity
+import dev.lattice.edge.ime.data.toCloudRule
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.engine.GemmaEngine
@@ -285,7 +285,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     val imeDao = remember { ImeDatabase.get(ctx).dao() }
     val cloudRules by remember { imeDao.cloudRulesFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val screenCloudApps = remember(cloudRules) {
-        ScreenCloud.allowedApps(cloudRules.map { CloudRule(it.hostPackage, it.action, it.enabled) }).map { p ->
+        ScreenCloud.allowedApps(cloudRules.map { it.toCloudRule() }).map { p ->
             val label = runCatching { ctx.packageManager.getApplicationInfo(p, 0).loadLabel(ctx.packageManager).toString() }.getOrNull()
             ScreenCloudApp(p, label?.takeIf { it.isNotBlank() } ?: p)
         }

@@ -243,10 +243,19 @@ class RefineSession(
         /** Shown when Open WebUI is picked but the cloud is closed for this app and action. */
         const val CLOUD_OFF_REFUSAL = "Cloud is off for this app and action"
 
-        /** Shown when Open WebUI is picked and the saved prompt itself does not allow the cloud. */
-        const val SAVED_NO_CLOUD_REFUSAL = "This saved prompt does not allow cloud"
-
         /** Shown when Open WebUI is picked but no model is set, neither in the keyboard nor as the app's default. */
         const val NO_MODEL_REFUSAL = "No Open WebUI model is set. Pick one in the model list or in Settings."
+
+        /**
+         * A short word for the Debug panel: which refusal, never the reason string and never any text.
+         */
+        fun refusalWord(reason: String): String = when (reason) {
+            SENSITIVE_REFUSAL -> "sensitive"
+            NO_FIELD -> "no_field"
+            HOST_CHANGED -> "host_changed"
+            CLOUD_OFF_REFUSAL -> "cloud_off"
+            NO_MODEL_REFUSAL -> "no_model"
+            else -> "refused"
+        }
     }
 }
