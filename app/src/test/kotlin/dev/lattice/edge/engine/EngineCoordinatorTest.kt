@@ -2,7 +2,9 @@ package dev.lattice.edge.engine
 
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -102,5 +104,132 @@ class EngineCoordinatorTest {
         assertEquals(0, gemmaReleased)
         assertEquals("Model file not found", coord.localModelError.value)
     }
-}
 
+    @Test fun both_engines_stay_loaded_when_they_fit_and_pressure_sheds_the_older_one() = runTest {
+        var gemmaReleased = 0
+        var ggufReleased = 0
+        val notes = mutableListOf<String>()
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ },
+            releaseGguf = { ggufReleased++ },
+            validateGemma = { null },
+            validateGguf = { null },
+            fitsAlongside = { true },
+            note = { notes += it },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GEMMA)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA)
+        assertEquals(0, gemmaReleased)
+        assertEquals(0, ggufReleased)
+        assertEquals(EngineId.GEMMA, coord.activeHeavy)
+        assertEquals(1, notes.count { it.startsWith("memory:") })
+
+        coord.shedExtra()
+        assertEquals(0, gemmaReleased)
+        assertEquals(1, ggufReleased)
+        // After shedding, a GGUF load that fits keeps Gemma again.
+        coord.prepareFor(EngineId.GGUF)
+        assertEquals(0, gemmaReleased)
+    }
+
+    @Test fun a_failing_budget_check_falls_back_to_one_at_a_time() = runTest {
+        var gemmaReleased = 0
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ },
+            releaseGguf = {},
+            validateGemma = { null },
+            validateGguf = { null },
+            fitsAlongside = { error("no memory info") },
+        )
+        coord.prepareFor(EngineId.GEMMA)
+        coord.prepareFor(EngineId.GGUF)
+        assertEquals(1, gemmaReleased)
+    }
+
+    @Test fun a_choice_change_frees_both_side_by_side_engines_but_the_target() = runTest {
+        var gemmaReleased = 0
+        var ggufReleased = 0
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ },
+            releaseGguf = { ggufReleased++ },
+            validateGemma = { null },
+            validateGguf = { null },
+            fitsAlongside = { true },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GEMMA)
+        coord.prepareFor(EngineId.GGUF)
+        coord.onChoiceChanged(ModelChoice.Remote("m"))
+        assertEquals(1, gemmaReleased)
+        assertEquals(1, ggufReleased)
+    }
+
+    /** The budget check counts the file being loaded; an engine already resident must not be asked again. */
+    @Test fun a_resident_engine_keeps_its_neighbour_even_when_the_check_would_now_fail() = runTest {
+        var ggufReleased = 0
+        var fits = true
+        val coord = EngineCoordinator(
+            releaseGemma = {}, releaseGguf = { ggufReleased++ }, validateGemma = { null }, validateGguf = { null },
+            fitsAlongside = { fits },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA) // fits: both loaded
+        fits = false                       // its own file now counts as used memory
+        coord.prepareFor(EngineId.GEMMA)
+        coord.prepareFor(EngineId.GEMMA)
+        assertEquals(0, ggufReleased)
+    }
+
+    @Test fun picking_the_active_engine_still_frees_the_one_beside_it() = runTest {
+        var ggufReleased = 0
+        var gemmaReleased = 0
+        val coord = EngineCoordinator(
+            releaseGemma = { gemmaReleased++ }, releaseGguf = { ggufReleased++ }, validateGemma = { null }, validateGguf = { null },
+            fitsAlongside = { true },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA) // Gemma active, GGUF beside it
+        coord.onChoiceChanged(ModelChoice.Local(EngineId.GEMMA))
+        assertEquals(1, ggufReleased)
+        assertEquals(0, gemmaReleased)
+    }
+
+    /** An engine that released itself (a model switch, dreaming) is not resident any more: check again. */
+    @Test fun a_self_released_engine_is_checked_again_on_reload() = runTest {
+        var ggufReleased = 0
+        var gemmaLoaded = true
+        var fits = true
+        val coord = EngineCoordinator(
+            releaseGemma = {}, releaseGguf = { ggufReleased++ }, validateGemma = { null }, validateGguf = { null },
+            fitsAlongside = { fits }, isLoaded = { it != EngineId.GEMMA || gemmaLoaded },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA) // fits: both loaded
+        assertEquals(0, ggufReleased)
+        gemmaLoaded = false              // Gemma released itself (model switch)
+        fits = false                     // and memory is tighter now
+        coord.prepareFor(EngineId.GEMMA) // not resident: the check runs and GGUF goes
+        assertEquals(1, ggufReleased)
+    }
+
+    @Test fun shedding_does_not_hold_the_lock_while_a_release_runs() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val coord = EngineCoordinator(
+            releaseGemma = {}, releaseGguf = { gate.await() }, validateGemma = { null }, validateGguf = { null },
+            fitsAlongside = { true },
+        )
+        coord.onChoiceChanged(ModelChoice.Auto)
+        coord.prepareFor(EngineId.GGUF)
+        coord.prepareFor(EngineId.GEMMA)
+        val shed = launch { coord.shedExtra() }
+        yield()
+        coord.prepareFor(EngineId.GEMMA) // must not wait for the slow GGUF release
+        gate.complete(Unit)
+        shed.join()
+    }
+}

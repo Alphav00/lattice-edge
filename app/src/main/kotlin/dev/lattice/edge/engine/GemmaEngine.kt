@@ -135,6 +135,10 @@ class GemmaEngine(
     /** The window the Router fits history to (#143): the one that actually loaded. */
     override val contextTokens: Int get() = loadedWindow
 
+    /** Load time of the latest turn's model load, or null when the turn reused a loaded engine (#144). */
+    @Volatile private var turnLoadMs: Long? = null
+    override val lastLoadMs: Long? get() = turnLoadMs
+
     override val replyTokens: Int? get() = optionsProvider().clamped().maxTokens
 
     override suspend fun available(): Boolean = isValidModelFile(activeModelFile())
@@ -217,6 +221,7 @@ class GemmaEngine(
         val storedNpuKey = if (npuKey != null) settingsCall { runtime.npuFailedKey() } else null
         val skipNpu = npuKey != null && GemmaNpu.skipNpu(wanted, storedNpuKey, npuKey)
         val first = if (skipNpu) GemmaBackend.GPU else wanted
+        val loadStart = System.nanoTime()
         _state.value = "Loading ${file.name} on $first..."
         var npuFailed = false
         val result = try {
@@ -273,6 +278,7 @@ class GemmaEngine(
         loadedWindow = lastInitWindow
         fallbackReason = result.cpuReason
         _state.value = GemmaNpu.readyState(wanted, result.backend, result.cpuReason, result.note, loadedSpeculative)
+        turnLoadMs = (System.nanoTime() - loadStart) / 1_000_000
         return result.engine
     }
 
@@ -374,6 +380,7 @@ class GemmaEngine(
         // One conversation per native Engine, held through the cleanup below (see [convLock]). A user
         // cancel while waiting here exits before any conversation is touched, so nothing is cancelled twice.
         convLock.withLock {
+            turnLoadMs = null
             val (eng, loadedOn, modelPath) = lock.withLock { Triple(ensureEngine(), engineBackend, loadedPath) }
             val options = optionsProvider().cappedAt(turn.maxTokens).clamped()
             val window = ContextBudget.windowFor(MAX_NUM_TOKENS, options.maxTokens)

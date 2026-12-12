@@ -62,17 +62,30 @@ data class RouterConfig(
  * [waitMillis]: how long to wait for an engine's first output before falling back. Only applies
  * while fallback is on; with fallback off the engine gets as long as it needs.
  * [engineWaitMillis]: per-engine override of [waitMillis] (see [FallbackWaits]); read through [waitFor].
+ * [totalWaitMillis]: the most one turn spends waiting for first replies across all engines it tries (#68, H8);
+ * null means [TOTAL_WAIT_FACTOR] times the longest single wait in the turn's order (see [turnBudget]).
  */
 data class FallbackPolicy(
     val enabled: Boolean = true,
     val pin: EngineId? = null,
     val waitMillis: Long = DEFAULT_WAIT_MILLIS,
     val engineWaitMillis: Map<EngineId, Long> = emptyMap(),
+    val totalWaitMillis: Long? = null,
 ) {
     /** The first-reply wait that applies to [id]. */
     fun waitFor(id: EngineId): Long = engineWaitMillis[id] ?: waitMillis
 
-    companion object { const val DEFAULT_WAIT_MILLIS = 20_000L }
+    /** The total first-reply wait for a turn that watches [watched] (every engine but the last in its order). */
+    fun turnBudget(watched: List<EngineId>): Long =
+        totalWaitMillis ?: ((watched.maxOfOrNull { waitFor(it) } ?: waitMillis) * TOTAL_WAIT_FACTOR).toLong()
+
+    companion object {
+        const val DEFAULT_WAIT_MILLIS = 20_000L
+        /** Default total wait per turn, as a multiple of the longest single wait (#68, H8). */
+        const val TOTAL_WAIT_FACTOR = 1.5
+        /** An engine left with less wait than this (or than half its own wait, if smaller) is skipped. */
+        const val MIN_USEFUL_WAIT_MILLIS = 5_000L
+    }
 }
 
 data class RouteRequest(
@@ -149,6 +162,10 @@ class Router(
     private val gemmaSupportsTools: suspend () -> Boolean = { true },
     /** Whether the active .litertlm file reads images (#149). Only asked for image turns. */
     private val gemmaVision: suspend () -> VisionSupport = { VisionSupport.Supported },
+    /** A monotonic clock in ms, for the per-turn wait limit; tests pass their virtual clock. */
+    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Engines that missed their wait recently, per chat (#68, H8). */
+    private val slow: SlowEngines = SlowEngines(),
 ) {
     private val _last = MutableStateFlow<RouteDecision?>(null)
     val lastDecision: StateFlow<RouteDecision?> = _last.asStateFlow()
@@ -255,8 +272,28 @@ class Router(
         return d.copy(order = order, reason = reason)
     }
 
+    /**
+     * [d] with engines that recently missed their wait in this chat moved behind the other on-device
+     * engines ([SlowEngines]). Only for Auto with fallback on and nothing pinned or picked: an engine the
+     * user chose keeps its place.
+     */
+    private fun demoteSlow(d: RouteDecision, req: RouteRequest): RouteDecision {
+        val auto = req.mode == RouteMode.AUTO && req.choice is ModelChoice.Auto &&
+            req.fallback.enabled && req.fallback.pin == null
+        if (!auto || d.order.size < 2) return d
+        // Tools turns keep Gemma first when it takes tools: Nano and GGUF get none.
+        val keep = if (d.needsTools && EngineId.GEMMA in d.order.take(1)) setOf(EngineId.GEMMA) else emptySet()
+        val (order, moved) = slow.reorder(slowKey(req), d.order, keep)
+        if (moved.isEmpty()) return d
+        val out = d.copy(order = order, reason = d.reason + "; slow last time: " + moved.joinToString { it.label })
+        _last.value = out
+        return out
+    }
+
+    private fun slowKey(req: RouteRequest): String = req.conversationId ?: ""
+
     fun run(req: RouteRequest): Flow<RouterEvent> = flow {
-        val d = decide(req)
+        val d = demoteSlow(decide(req), req)
         if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
             val gate = imageGate(req)
             val msg = if (gate is ImageGate.Blocked) gate.notice
@@ -270,6 +307,10 @@ class Router(
         }
         var previous: EngineId? = null
         var lastError = ""
+        // One limit on the first-reply waits of the whole turn (#68, H8): without it, each engine in the
+        // order could use its full wait in turn (60 s + 60 s for one Auto reply on a Pixel).
+        val budget = req.fallback.turnBudget(d.order.dropLast(1))
+        var spent = 0L
         // Streams run here, outside this flow's own job, so a slow engine shutdown cannot hold up
         // the hand-over. Same dispatcher as the collector; cancelled when this flow ends or is cancelled.
         val streamsJob = SupervisorJob()
@@ -279,6 +320,25 @@ class Router(
                 val engine = engines[id] ?: continue
                 // Defence in depth: decide() never lists Open WebUI for a screen turn that may not leave the phone.
                 if (id == EngineId.OWUI && (screenLocalOnly(req) || ImageInput.isImageTurn(req.history))) continue
+                // The wait only matters when there is somewhere to fall back to.
+                val watch = req.fallback.enabled && id != d.order.last()
+                val fullWait = req.fallback.waitFor(id)
+                val left = budget - spent
+                val floor = minOf(FallbackPolicy.MIN_USEFUL_WAIT_MILLIS, fullWait / 2)
+                // The turn's wait is used up: skip to the next engine rather than give this one a wait too
+                // short to matter. Never the first engine, whose wait always fits the budget, and never the
+                // last on-device engine: Open WebUI after it may not be set up, and must not be the only hope.
+                val later = d.order.drop(d.order.indexOf(id) + 1).filter { engines[it] != null }
+                val laterLocal = later.any { it.local }
+                // Open WebUI after this engine counts only when it can answer; if it cannot, this engine is the
+                // last hope and keeps its whole wait (the limit exists to reach a fallback sooner).
+                val fallbackAfter = laterLocal || (EngineId.OWUI in later && isAvailable(EngineId.OWUI))
+                if (watch && previous != null && left < floor && laterLocal) {
+                    // Wording avoids "; ", which routeReason splits on.
+                    lastError += " (${id.label} skipped: turn wait used up)"
+                    continue
+                }
+                val waitMs = if (!fallbackAfter) fullWait else if (left < floor) floor else minOf(fullWait, left)
                 // Fitted first so the start event can carry the prompt's size (#144); fitting is pure.
                 val fit = fitFor(engine, historyFor(id, req))
                 // Sizing is for stats only: if it fails, the start event still goes out, without a size.
@@ -299,8 +359,7 @@ class Router(
                 if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
                 val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens)
                 var failure: String? = null
-                // The wait only matters when there is somewhere to fall back to.
-                val watch = req.fallback.enabled && id != d.order.last()
+                var timedOut = false
                 // Not coroutineScope: that would wait for the engine to finish, and an engine's shutdown
                 // can sit in non-cancellable native code for tens of seconds (#86). The stream runs in
                 // [streams] instead, which nothing here waits on; it is cancelled in the outer finally.
@@ -333,12 +392,16 @@ class Router(
                 try {
                     var first = true
                     while (true) {
-                        val waitMs = req.fallback.waitFor(id)
                         val r = if (first && watch) {
-                            withTimeoutOrNull(waitMs) { ch.receiveCatching() }
+                            val t0 = nowMillis()
+                            val got = withTimeoutOrNull(waitMs) { ch.receiveCatching() }
+                            // A timeout always costs its whole wait, whatever the clock says.
+                            spent += if (got == null) waitMs else (nowMillis() - t0).coerceIn(0, waitMs)
+                            got
                         } else ch.receiveCatching()
                         if (r == null) {
                             failure = "no reply within ${waitText(waitMs)}"
+                            timedOut = true
                             break
                         }
                         r.exceptionOrNull()?.let { throw it }
@@ -362,7 +425,13 @@ class Router(
                     producer.cancel()
                     ch.cancel()
                 }
-                val f = failure ?: return@flow
+                val f = failure
+                if (f == null) {
+                    slow.answered(slowKey(req), id)
+                    return@flow
+                }
+                // Only a miss of the engine's whole wait counts; one cut short by the turn limit says little.
+                if (timedOut && waitMs >= fullWait) slow.timedOut(slowKey(req), id)
                 previous = id
                 lastError = "${id.label} failed: $f"
             }

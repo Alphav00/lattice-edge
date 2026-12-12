@@ -1,5 +1,8 @@
 package dev.lattice.edge
 
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.app.Application
 import android.os.Build
 import dev.lattice.edge.chat.ChatMemory
@@ -27,6 +30,7 @@ import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.MemoryBudget
 import dev.lattice.edge.engine.LitertlmSwitcher
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.engine.NanoEngine
@@ -137,7 +141,32 @@ class AppGraph(val app: Application) {
         beforeLoad = { coordinator.prepareFor(EngineId.GGUF) },
         identityProvider = { identityLineCached },
     )
-    val coordinator: EngineCoordinator = EngineCoordinator(gemma, gguf)
+    val coordinator: EngineCoordinator = EngineCoordinator(
+        gemma, gguf,
+        // Keep a small LiteRT-LM and a GGUF loaded side by side when memory allows.
+        fitsAlongside = { id -> heavyFits(id) },
+        note = { line -> debugLog.add("memory", detail = line) },
+    )
+
+    /** The load time of [engineName]'s latest turn (#144 loadMs), or null when it did not load. */
+    fun engineLoadMs(engineName: String): Long? = when (engineName) {
+        EngineId.GEMMA.name -> gemma.lastLoadMs
+        EngineId.GGUF.name -> gguf.lastLoadMs
+        else -> null
+    }
+
+    /** True when the [id] engine's model file fits in memory next to what is loaded now ([MemoryBudget]). */
+    private suspend fun heavyFits(id: EngineId): Boolean {
+        val file = when (id) {
+            EngineId.GEMMA -> gemma.activeModelFile()
+            EngineId.GGUF -> gguf.activeModelFile()
+            else -> return false
+        }
+        val am = app.getSystemService(ActivityManager::class.java) ?: return false
+        val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        if (mi.lowMemory) return false
+        return MemoryBudget.fitsAlongside(file.length(), mi.availMem, mi.totalMem, mi.threshold)
+    }
     /** Model picks on the LiteRT-LM card (#263), run in [appScope]. */
     val litertlmSwitcher = LitertlmSwitcher(appScope, gemma, settings, modelsDir, ::activeLitertlmFile)
     val owui = OwuiEngine(
@@ -188,6 +217,26 @@ class AppGraph(val app: Application) {
     val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save)
 
     init {
+        // Memory pressure: keep only the heavy engine used last, so a second model kept alongside
+        // (MemoryBudget) never gets the app killed.
+        app.registerComponentCallbacks(object : ComponentCallbacks2 {
+            @Suppress("DEPRECATION")
+            override fun onTrimMemory(level: Int) {
+                // Running low or critical while visible, or the process is in the background LRU list.
+                // UI_HIDDEN alone does not shed: the keyboard may still be using both engines.
+                val pressure = level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+                if (pressure) appScope.launch { coordinator.shedExtra() }
+            }
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() {
+                appScope.launch { coordinator.shedExtra() }
+            }
+        })
+    }
+
+    init {
         // How the process ended last time: native crash, ANR, low-memory kill.
         ExitReasons.record(app, debugLog)
         // Engine load states (loading, "Ready on GPU", load failures). Download
@@ -217,6 +266,7 @@ class AppGraph(val app: Application) {
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },
         dreamLease = dreamLease,
+        loadMsOf = ::engineLoadMs,
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },
