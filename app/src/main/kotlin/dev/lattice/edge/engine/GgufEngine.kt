@@ -29,6 +29,7 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Parsed GGUF binary header (magic "GGUF", version 1..3, tensor count, metadata KV count). */
 data class GgufHeader(
@@ -116,7 +117,8 @@ class LlamaCppJniBackend : GgufBackend {
         coroutineScope {
             val chunks = Channel<ByteArray>(Channel.UNLIMITED)
             val stop = AtomicBoolean(false)
-            @Volatile var truncatedBy = 0
+            // Set from the native thread before generation returns; read after it returns.
+            val truncatedBy = AtomicInteger(0)
             val sink = object : GgufTokenSink {
                 override fun onBytes(bytes: ByteArray): Boolean {
                     if (stop.get()) return false
@@ -125,7 +127,7 @@ class LlamaCppJniBackend : GgufBackend {
                 }
 
                 override fun onTruncated(droppedTokens: Int) {
-                    truncatedBy = droppedTokens
+                    truncatedBy.set(droppedTokens)
                 }
             }
             launch(Dispatchers.IO) {
@@ -140,7 +142,7 @@ class LlamaCppJniBackend : GgufBackend {
                         o.seed ?: -1,
                         sink,
                     )
-                    chunks.close(if (rc < 0) IllegalStateException(errorText(rc, truncatedBy)) else null)
+                    chunks.close(if (rc < 0) IllegalStateException(errorText(rc, truncatedBy.get())) else null)
                 } catch (t: Throwable) {
                     chunks.close(t)
                 }
