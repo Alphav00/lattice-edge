@@ -2,6 +2,8 @@ package dev.lattice.edge.harness
 
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
+import dev.lattice.edge.engine.OwuiConfig
+import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.memory.MemoryContext
 import dev.lattice.edge.memory.MemoryContextBlock
@@ -34,13 +36,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import org.junit.Assert.fail
 import org.junit.Test
 import java.time.Instant
 
 /**
- * Deterministic, offline SLM behaviour harness. Fake engines and scripted tools only: no model,
- * network or Android runtime. Run with `./gradlew :core:test --tests '*SlmBehaviourHarnessTest*'`.
+ * Deterministic SLM behaviour harness. Fake engines and scripted tools, plus the real [OwuiEngine]
+ * tool loop on a loopback server: no model, external network or Android runtime. Run with
+ * `./gradlew :core:test --tests '*SlmBehaviourHarnessTest*'`.
  */
 class SlmBehaviourHarnessTest {
     private val now = Instant.parse("2026-12-09T12:00:00Z")
@@ -182,11 +187,49 @@ class SlmBehaviourHarnessTest {
     private fun eventErrors(events: List<RouterEvent>): List<String> =
         events.filterIsInstance<RouterEvent.Event>().mapNotNull { (it.event as? ChatEvent.Error)?.message }
 
-    private fun boundedPlan(steps: List<String>): List<String> = steps.take(MAX_PLAN_STEPS)
+    private data class PlanRun(val events: List<ChatEvent>, val requests: Int)
 
-    private companion object {
-        const val MAX_PLAN_STEPS = 3
+    /**
+     * Runs the real [OwuiEngine] tool loop against a loopback server, so the production plan limit is
+     * exercised rather than a copy of it. The server answers in the test process; no external network.
+     */
+    private suspend fun owuiPlan(replies: List<String>): PlanRun {
+        MockWebServer().use { server ->
+            server.start()
+            replies.forEach { server.enqueue(sse(it)) }
+            val engine = OwuiEngine(
+                configProvider = {
+                    OwuiConfig(
+                        baseUrl = server.url("/").toString().trimEnd('/').replace("http://", "https://"),
+                        cfClientId = "test-client-id",
+                        cfClientSecret = "test-client-secret",
+                        apiKey = "test-key",
+                        model = "test-model",
+                    )
+                },
+                toolRunner = { name, _ -> "ok:$name" },
+                sendPhoneToolsToOwui = { true },
+                client = OwuiEngine.defaultClient().newBuilder().addInterceptor { chain ->
+                    val req = chain.request()
+                    chain.proceed(req.newBuilder().url(req.url.newBuilder().scheme("http").build()).build())
+                }.build(),
+            )
+            val events = engine.stream(listOf(ChatMsg(Role.USER, "plan this")), LocalTools.specs).toList()
+            return PlanRun(events, server.requestCount)
+        }
     }
+
+    private fun sse(vararg data: String): MockResponse = MockResponse.Builder()
+        .code(200)
+        .addHeader("Content-Type", "text/event-stream")
+        .body(data.joinToString("") { "data: $it\n\n" } + "data: [DONE]\n\n")
+        .build()
+
+    private fun toolRound(id: Int): String =
+        """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c$id","type":"function","function":{"name":"${LocalTools.GET_TIME}","arguments":"{}"}}]}}]}"""
+
+    private fun answer(text: String): String =
+        """{"choices":[{"delta":{"content":"$text"},"finish_reason":"stop"}]}"""
 
     private fun routingScenarios(): List<Scenario> = listOf(
         Scenario("routing.tool_timer", "a timer request must ask for a tool and prefer Gemma") {
@@ -416,15 +459,25 @@ class SlmBehaviourHarnessTest {
             check(events.any { it is RouterEvent.ContextTrimmed }, "no trim was reported")
             check(gemma.lastHistory.size < history.size, "history was not shortened")
         },
-        Scenario("slm.plan_bounded", "a scripted plan must be limited to three steps") {
+        Scenario("slm.plan_bounded", "a turn plan must stop at the production tool-round limit") {
+            val limit = OwuiEngine.MAX_TOOL_ROUNDS
+            val run = owuiPlan((0..limit).map { toolRound(it) })
+            val steps = run.events.filterIsInstance<ChatEvent.ToolResult>()
+            eq(limit, steps.size, "tool steps in the plan")
+            eq(limit + 1, run.requests, "chat requests sent")
             eq(
-                listOf("a", "b", "c"),
-                boundedPlan(listOf("a", "b", "c", "d")),
-                "bounded plan",
+                ChatEvent.Error("Stopped after $limit tool rounds"),
+                run.events.lastOrNull(),
+                "turn end",
             )
         },
-        Scenario("slm.plan_preserved", "a plan inside the limit must stay unchanged") {
-            eq(listOf("a", "b"), boundedPlan(listOf("a", "b")), "short plan")
+        Scenario("slm.plan_preserved", "a plan inside the limit must run its steps and finish") {
+            val run = owuiPlan(listOf(toolRound(0), answer("done")))
+            eq(1, run.events.filterIsInstance<ChatEvent.ToolResult>().size, "tool steps in the plan")
+            eq(2, run.requests, "chat requests sent")
+            eq("done", run.events.filterIsInstance<ChatEvent.Token>().joinToString("") { it.text }, "answer text")
+            eq(ChatEvent.Done, run.events.lastOrNull(), "turn end")
+            check(run.events.none { it is ChatEvent.Error }, "a short plan reported an error")
         },
         Scenario("slm.default_budget", "the default turn budget must be twelve calls") {
             eq(12, ToolCallBudget().maxCalls, "default max calls")

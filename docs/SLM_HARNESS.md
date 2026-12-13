@@ -1,8 +1,8 @@
 # SLM behaviour harness
 
-A deterministic, offline JVM harness for the Hex turn path. It drives the real `Router` with fake
-engine streams and scripted tools: no network, no model file, no Android runtime and no on-device
-fine-tuning.
+A deterministic JVM harness for the Hex turn path. It drives the real `Router` with fake engine
+streams and scripted tools, and the real `OwuiEngine` tool loop against a loopback server. There is
+no external network, no model file, no Android runtime and no on-device fine-tuning.
 
 - **Test:** `core/src/test/kotlin/dev/lattice/edge/harness/SlmBehaviourHarnessTest.kt`
 - **Fallback reproducer:** `core/src/test/kotlin/dev/lattice/edge/harness/FallbackBudgetReproTest.kt`
@@ -77,8 +77,8 @@ reports every failed scenario and its violated rule, not just the first one.
 | :--- | :--- |
 | `slm.tool_set_bound` | The engine receives only the requested bindable tools. |
 | `slm.prompt_trimmed` | A long prompt fits the engine window and reports `ContextTrimmed`. |
-| `slm.plan_bounded` | A plan is limited to three steps. |
-| `slm.plan_preserved` | A plan inside the limit stays unchanged. |
+| `slm.plan_bounded` | A plan stops at `OwuiEngine.MAX_TOOL_ROUNDS` and reports the production error. |
+| `slm.plan_preserved` | A plan inside the limit runs its steps and finishes with the answer. |
 | `slm.default_budget` | The default budget is 12 calls. |
 | `slm.budget_used` | The budget counts attempted calls, including refusals. |
 | `slm.turn_budget_independent` | Two turns do not share a budget object. |
@@ -86,8 +86,11 @@ reports every failed scenario and its violated rule, not just the first one.
 | `slm.memory_cap` | A memory block respects its policy cap. |
 | `slm.budget_fallback_shared` | A fallback turn never exceeds the default budget. |
 
-The plan bound is a harness contract: the app has no separate planner yet, so `boundedPlan` guards
-the three-step limit the SLM path is allowed to emit.
+The plan bound is production code, not a harness constant. `OwuiEngine.MAX_TOOL_ROUNDS = 4` limits
+how many tool rounds one Open WebUI turn can run. The loop sends at most `MAX_TOOL_ROUNDS + 1` chat
+requests, runs no round whose result has no request left to carry it, and ends a longer plan with
+`Stopped after 4 tool rounds`. The scenarios run the real engine against a loopback `MockWebServer`,
+so a change to the limit or to the loop shows up in the harness.
 
 ## The defect: a 12-call ceiling per stream, not per turn
 
