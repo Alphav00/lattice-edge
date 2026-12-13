@@ -249,7 +249,7 @@ private fun SkillsTab(store: SkillStore) {
         busy = false
     }
 
-    Text("Skill bundles from horus.pathofphi.com. Each file must hash to the sha256 in its URL or it is not kept.")
+    Text("Skill bundles from horus.pathofphi.com. The URL hashes must match, and every file in the bundle must match the manifest, or nothing is kept.")
     Spacer(Modifier.height(8.dp))
     Button(enabled = !busy, onClick = { check() }) { Text(if (busy) "Checking…" else "Check for updates") }
     status?.let { Text(it) }
