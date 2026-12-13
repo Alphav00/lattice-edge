@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -67,7 +68,9 @@ class HandoverTest {
     }
 
     private val hi = listOf(ChatMsg(Role.USER, "hello"))
-    private fun router(vararg e: ChatEngine) = Router(e.associateBy { it.id }, { true }, emptyList())
+    // Keep token counting on the virtual clock: a real dispatcher hop makes the timings above racy on CI.
+    private fun TestScope.router(vararg e: ChatEngine) =
+        Router(e.associateBy { it.id }, { true }, emptyList(), tokenDispatcher = StandardTestDispatcher(testScheduler))
     private val fiveSeconds = RouteRequest(hi, fallback = FallbackPolicy(waitMillis = 5_000))
 
     @Test fun slow_shutdown_after_timeout_does_not_delay_next_engine() = runTest {
@@ -136,8 +139,14 @@ class HandoverTest {
         assertTrue(first.shutdownDone)
     }
 
-    private fun routerWithLate(late: MutableList<Pair<EngineId, String>>, vararg e: ChatEngine) =
-        Router(e.associateBy { it.id }, { true }, emptyList(), onLateFailure = { id, m -> late += id to m })
+    private fun TestScope.routerWithLate(late: MutableList<Pair<EngineId, String>>, vararg e: ChatEngine) =
+        Router(
+            e.associateBy { it.id },
+            { true },
+            emptyList(),
+            onLateFailure = { id, m -> late += id to m },
+            tokenDispatcher = StandardTestDispatcher(testScheduler),
+        )
 
     @Test fun late_callback_fires_for_a_genuine_failure_only() = runTest {
         val late = mutableListOf<Pair<EngineId, String>>()
