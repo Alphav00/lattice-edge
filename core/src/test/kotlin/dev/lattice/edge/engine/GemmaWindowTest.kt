@@ -3,10 +3,23 @@ package dev.lattice.edge.engine
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
 class GemmaWindowTest {
+
+    @Test fun unloaded_window_is_the_reduced_rung() {
+        assertEquals(GemmaWindow.REDUCED, GemmaWindow.UNLOADED)
+    }
+
+    @Test fun turn_budget_follows_the_loaded_window() {
+        val full = GemmaWindow.turnWindow(GemmaWindow.FULL, 1024)
+        val reduced = GemmaWindow.turnWindow(GemmaWindow.UNLOADED, 1024)
+        assertEquals(GemmaWindow.FULL, full.totalTokens)
+        assertEquals(GemmaWindow.REDUCED, reduced.totalTokens)
+        assertTrue(reduced.inputBudget < full.inputBudget)
+    }
 
     @Test fun full_window_loads_first() {
         val tried = mutableListOf<Int>()

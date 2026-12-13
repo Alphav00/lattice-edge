@@ -299,8 +299,17 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 const val TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT = "trg_memory_ns_key_active_insert"
 const val TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE = "trg_memory_ns_key_active_update"
 
+/** Name of the trigger that removes the full copies when a record is deleted for good. */
+const val TRIGGER_MEMORY_DELETE_COPIES = "trg_memory_delete_copies"
+
 /**
- * Creates both (namespace, key, active) uniqueness triggers on memory_records if they are missing.
+ * Creates the memory triggers if they are missing: the two (namespace, key, active) uniqueness
+ * triggers, and the delete cascade that removes the full copies of a purged record.
+ *
+ * A purge is a DELETE on memory_records. The cascade removes that record's staging rows, which
+ * hold a full copy of the value, and every bundle snapshot, because an old snapshot can hold the
+ * value from before the record was deleted. It runs for every hard delete, including the retention
+ * hard purge, so no DELETE path can leave a copy behind.
  *
  * Because of IF NOT EXISTS, a later change to the trigger SQL never reaches an upgraded device on
  * its own: the migration that changes it must DROP TRIGGER first and then call this function.
@@ -332,6 +341,16 @@ fun createMemoryTriggers(db: SupportSQLiteDatabase) {
         )
         BEGIN
             SELECT RAISE(ABORT, 'ERR_DUPLICATE_RECORD_KEY');
+        END
+        """.trimIndent(),
+    )
+    db.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS `$TRIGGER_MEMORY_DELETE_COPIES`
+        AFTER DELETE ON `memory_records`
+        BEGIN
+            DELETE FROM `memory_staging_buffer` WHERE `target_record_id` = OLD.`record_id`;
+            DELETE FROM `memory_bundle_versions`;
         END
         """.trimIndent(),
     )

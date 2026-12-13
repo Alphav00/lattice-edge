@@ -131,8 +131,11 @@ class GemmaEngine(
 
     /** Window the last init used: [GemmaWindow.FULL], or [GemmaWindow.REDUCED] after a retry (PR 249 M1). */
     @Volatile private var lastInitWindow = MAX_NUM_TOKENS
-    /** Window of the loaded engine; [MAX_NUM_TOKENS] before the first load. */
-    @Volatile private var loadedWindow = MAX_NUM_TOKENS
+    /**
+     * Window of the loaded engine. Before the first load, and after every close, it is the smaller rung:
+     * the Router fits the prompt before the load, so it must not assume a window the engine may not hold.
+     */
+    @Volatile private var loadedWindow = GemmaWindow.UNLOADED
 
     /** The window the Router fits history to (#143): the one that actually loaded. */
     override val contextTokens: Int get() = loadedWindow
@@ -241,6 +244,8 @@ class GemmaEngine(
         requestedSpeculative = null
         loadedSpeculative = false
         loadedPath = null
+        // A later load may fall back to the smaller window; until it reports, budget for the smaller one.
+        loadedWindow = GemmaWindow.UNLOADED
         fallbackReason = null
     }
 
@@ -422,7 +427,9 @@ class GemmaEngine(
             turnLoadMs = null
             val (eng, loadedOn, modelPath) = lock.withLock { Triple(ensureEngine(), engineBackend, loadedPath) }
             val options = optionsProvider().cappedAt(turn.maxTokens).clamped()
-            val window = ContextBudget.windowFor(MAX_NUM_TOKENS, options.maxTokens)
+            // The window this engine actually loaded, not the full ladder value: after a 4096 fallback,
+            // the reuse check and the output cap must fit 4096.
+            val window = GemmaWindow.turnWindow(loadedWindow, options.maxTokens)
             val sysText = systemText(history, binding.bound)
             val key = turn.conversationId?.let {
                 ConversationReuse.Key(it, modelPath.orEmpty(), loadedOn?.name ?: "CPU", sysText, binding.bound.map { t -> t.name }, options.toString(), loadedSpeculative)
