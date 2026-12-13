@@ -1,0 +1,68 @@
+package dev.lattice.edge.voice
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HubVoiceTest {
+    private fun pause(
+        granted: Boolean = true, enabled: Boolean = true, visible: Boolean = true, inCall: Boolean = false,
+        recognizer: Boolean = true, speaking: Boolean = false, busy: Boolean = false,
+    ) = HubVoice.pause(granted, enabled, visible, inCall, recognizer, speaking, busy)
+
+    @Test fun listens_only_when_nothing_stops_it() {
+        assertNull(pause())
+        assertEquals(HubVoice.Pause.NO_PERMISSION, pause(granted = false, enabled = false, visible = false))
+        assertEquals(HubVoice.Pause.MUTED, pause(enabled = false, visible = false))
+        assertEquals(HubVoice.Pause.NOT_VISIBLE, pause(visible = false, inCall = true))
+        assertEquals(HubVoice.Pause.IN_CALL, pause(inCall = true, speaking = true))
+        assertEquals(HubVoice.Pause.NO_RECOGNIZER, pause(recognizer = false, speaking = true))
+        assertEquals(HubVoice.Pause.SPEAKING, pause(speaking = true, busy = true))
+        assertEquals(HubVoice.Pause.BUSY, pause(busy = true))
+    }
+
+    @Test fun drops_blank_and_one_character_results() {
+        assertNull(HubVoice.accept(null))
+        assertNull(HubVoice.accept("   "))
+        assertNull(HubVoice.accept("a"))
+        assertNull(HubVoice.accept(" . "))
+        assertEquals("hi", HubVoice.accept(" hi "))
+        assertEquals("what is the time", HubVoice.accept("what  is\nthe time"))
+        assertEquals(HubVoice.MAX_CHARS, HubVoice.accept("ab".repeat(5_000))!!.length)
+    }
+
+    @Test fun mic_level_maps_recognizer_db_to_zero_one() {
+        assertEquals(0f, HubVoice.micLevel(-2f), 0f)
+        assertEquals(0.5f, HubVoice.micLevel(5f), 1e-6f)
+        assertEquals(1f, HubVoice.micLevel(12f), 0f)
+        assertEquals(0f, HubVoice.micLevel(Float.NaN), 0f)
+    }
+
+    @Test fun pcm_level_is_zero_for_silence_and_one_at_full_scale() {
+        assertEquals(0f, HubVoice.pcmLevel(ByteArray(0)), 0f)
+        assertEquals(0f, HubVoice.pcmLevel(ByteArray(400)), 0f)
+        val full = ByteArray(400) { i -> if (i % 2 == 0) 0xFF.toByte() else 0x7F }
+        assertEquals(1f, HubVoice.pcmLevel(full), 1e-3f)
+        // -20 dBFS: 3277 = 0x0CCD.
+        val quiet = ByteArray(400) { i -> if (i % 2 == 0) 0xCD.toByte() else 0x0C }
+        assertEquals(40f / 60f, HubVoice.pcmLevel(quiet), 0.01f)
+        // Slice bounds: out-of-range offsets and odd lengths never throw.
+        assertEquals(0f, HubVoice.pcmLevel(full, off = 500, len = 10), 0f)
+        assertEquals(1f, HubVoice.pcmLevel(full, off = 1, len = 3), 1f)
+    }
+
+    @Test fun system_voice_gets_a_pulse_real_audio_wins() {
+        assertEquals(0.3f, HubVoice.shown(mic = 0.3f, speaker = 0f, speaking = false, pulsePhase = 0f), 0f)
+        assertEquals(0.8f, HubVoice.shown(mic = 0f, speaker = 0.8f, speaking = true, pulsePhase = 0f), 0f)
+        val pulse = HubVoice.shown(mic = 0f, speaker = 0f, speaking = true, pulsePhase = 0f)
+        assertTrue(pulse in 0.09f..0.41f)
+    }
+
+    @Test fun backoff_doubles_to_a_cap() {
+        assertEquals(0L, HubVoice.backoffMs(0))
+        assertEquals(250L, HubVoice.backoffMs(1))
+        assertEquals(500L, HubVoice.backoffMs(2))
+        assertEquals(HubVoice.MAX_BACKOFF_MS, HubVoice.backoffMs(40))
+    }
+}

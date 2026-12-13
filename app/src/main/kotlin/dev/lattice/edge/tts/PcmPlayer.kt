@@ -3,6 +3,8 @@ package dev.lattice.edge.tts
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import dev.lattice.edge.voice.AudioLevels
+import dev.lattice.edge.voice.HubVoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -158,6 +160,7 @@ class AndroidPcmPlayer(private val attrs: AudioAttributes) : PcmSink {
     }
 
     private fun releaseTrack(t: AudioTrack) {
+        AudioLevels.setSpeaker(0f)
         runCatching { t.pause(); t.flush() }
         runCatching { t.stop() }
         runCatching { t.release() }
@@ -170,7 +173,14 @@ class AndroidPcmPlayer(private val attrs: AudioAttributes) : PcmSink {
             currentCoroutineContext().ensureActive()
             val n = t.write(data, off, minOf(WRITE_BYTES, len - off), AudioTrack.WRITE_NON_BLOCKING)
             if (n < 0) throw IllegalStateException("Audio write failed ($n)")
-            if (n == 0) delay(10) else off += n
+            if (n == 0) {
+                delay(10)
+            } else {
+                // The Hub waveform follows Val's voice (level only). Writes are paced by the small track
+                // buffer, so this runs at most a buffer (~100-200 ms) ahead of what is heard.
+                AudioLevels.setSpeaker(HubVoice.pcmLevel(data, off, n))
+                off += n
+            }
         }
     }
 

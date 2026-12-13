@@ -13,6 +13,7 @@ import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.graph
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import dev.lattice.edge.service.AssistantService
+import dev.lattice.edge.voice.AppPresence
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -66,10 +67,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         graph.broker.uiVisible(true)
+        // The floating bubble steps aside while the app is open: Val is docked in the Hub's core here.
+        AppPresence.onStart()
     }
 
     override fun onStop() {
         graph.broker.uiVisible(false)
+        AppPresence.onStop()
         super.onStop()
     }
 

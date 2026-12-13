@@ -249,6 +249,12 @@ class AvatarModelTest {
         assertEquals(HideReason.FULL_SCREEN, OverlayGuard.hideReason(inCall = false, passwordField = false, fullScreen = true))
     }
 
+    @Test fun guard_hides_the_bubble_inside_the_app_after_the_other_reasons() {
+        assertEquals(HideReason.IN_APP, OverlayGuard.hideReason(inCall = false, passwordField = false, fullScreen = false, inApp = true))
+        assertEquals(HideReason.CALL, OverlayGuard.hideReason(inCall = true, passwordField = false, fullScreen = false, inApp = true))
+        assertEquals(null, OverlayGuard.hideReason(inCall = false, passwordField = false, fullScreen = false, inApp = false))
+    }
+
     @Test fun dismissed_goes_quiet_to_idle_never_to_error() {
         for (from in listOf(AvatarSignal.Replied(false), AvatarSignal.Kept, AvatarSignal.Touched, AvatarSignal.Typing)) {
             val m = AvatarMood(0)

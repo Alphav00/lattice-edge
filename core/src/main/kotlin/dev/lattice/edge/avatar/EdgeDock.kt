@@ -127,17 +127,19 @@ object FrameClock {
 }
 
 /** Why Val is hidden for a moment, most important first. Pure, so the rules are tested on the JVM. */
-enum class HideReason { CALL, PASSWORD_FIELD, FULL_SCREEN }
+enum class HideReason { CALL, PASSWORD_FIELD, FULL_SCREEN, IN_APP }
 
 object OverlayGuard {
     /**
      * Reason to hide the overlay right now, or null to show it. A call or a password field hides
-     * Val outright; full-screen video (system bars hidden by the app below) hides her too.
+     * Val outright; full-screen video (system bars hidden by the app below) hides her too. Inside Lattice
+     * Edge itself ([inApp]) the bubble steps aside: Val is docked in the Hub's core there (Chi 2026-12-13).
      */
-    fun hideReason(inCall: Boolean, passwordField: Boolean, fullScreen: Boolean): HideReason? = when {
+    fun hideReason(inCall: Boolean, passwordField: Boolean, fullScreen: Boolean, inApp: Boolean = false): HideReason? = when {
         inCall -> HideReason.CALL
         passwordField -> HideReason.PASSWORD_FIELD
         fullScreen -> HideReason.FULL_SCREEN
+        inApp -> HideReason.IN_APP
         else -> null
     }
 }
