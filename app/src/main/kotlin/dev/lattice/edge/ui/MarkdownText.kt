@@ -3,6 +3,7 @@ package dev.lattice.edge.ui
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
@@ -26,6 +28,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.LinkInteractionListener
@@ -43,11 +46,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.lattice.edge.markdown.Align
 import dev.lattice.edge.markdown.Block
 import dev.lattice.edge.markdown.Markdown
 import dev.lattice.edge.markdown.Span
@@ -221,9 +226,59 @@ private fun BlockView(block: Block, color: Color, bodyStyle: TextStyle) {
             )
             }
         }
+        is Block.Table -> TableView(block, color, bodyStyle)
         Block.Rule -> Box(
             Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(cs.outlineVariant),
         )
+    }
+}
+
+/** Width of a column in dp from its longest cell text: wide enough to read, capped so a long cell wraps. */
+internal fun tableColumnWidthDp(longestChars: Int): Int = longestChars.coerceIn(3, 28) * 8 + 20
+
+/**
+ * A pipe table in a sideways-scrolling grid with a hairline border and a shaded header. Column
+ * widths come from the longest cell, so every row lines up. "Copy CSV" puts the table on the
+ * clipboard; nothing else changes, Copy on the message still copies the original markdown.
+ */
+@Composable
+private fun TableView(t: Block.Table, color: Color, bodyStyle: TextStyle) {
+    val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val widths = remember(t) {
+        t.header.indices.map { c ->
+            val longest = (listOf(t.header[c]) + t.rows.map { it[c] }).maxOf { cell -> cell.sumOf { it.text.length } }
+            tableColumnWidthDp(longest)
+        }
+    }
+    val cellStyle = bodyStyle.copy(fontSize = 14.sp, lineHeight = 19.sp)
+    Column {
+        Column(Modifier.fillMaxWidth().border(1.dp, cs.outlineVariant).horizontalScroll(rememberScrollState())) {
+            @Composable
+            fun RowOf(cells: List<List<Span>>, header: Boolean) {
+                Row(if (header) Modifier.background(cs.surfaceContainerHigh) else Modifier) {
+                    cells.forEachIndexed { c, spans ->
+                        Text(
+                            inlineText(spans),
+                            style = if (header) cellStyle.copy(fontWeight = FontWeight.Bold) else cellStyle,
+                            color = color,
+                            textAlign = when (t.align[c]) { Align.CENTER -> TextAlign.Center; Align.END -> TextAlign.End; else -> TextAlign.Start },
+                            modifier = Modifier.width(widths[c].dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+            RowOf(t.header, header = true)
+            t.rows.forEach { row ->
+                Box(Modifier.fillMaxWidth().height(1.dp).background(cs.outlineVariant))
+                RowOf(row, header = false)
+            }
+        }
+        TextButton(onClick = {
+            clipboard.setText(AnnotatedString(t.toCsv()))
+            Toast.makeText(context, "Table copied as CSV", Toast.LENGTH_SHORT).show()
+        }) { Text("Copy CSV", style = MaterialTheme.typography.labelMedium) }
     }
 }
 

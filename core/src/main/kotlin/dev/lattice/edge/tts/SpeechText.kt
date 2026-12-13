@@ -149,7 +149,7 @@ object SpeechText {
                 is Block.Heading -> out += spans(b.spans).let { endSentence(it) }
                 is Block.ListItem -> out += spans(b.spans).let { endSentence(it) }
                 is Block.Quote -> walk(b.blocks)
-                is Block.CodeBlock, Block.Rule -> Unit
+                is Block.CodeBlock, is Block.Table, Block.Rule -> Unit
             }
         }
         walk(Markdown.parse(markdown))

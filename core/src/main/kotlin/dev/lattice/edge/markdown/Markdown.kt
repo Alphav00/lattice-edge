@@ -21,10 +21,30 @@ sealed interface Block {
     data class ListItem(val depth: Int, val number: Int?, val spans: List<Span>) : Block
     data class Quote(val blocks: List<Block>) : Block
 
-    /** [closed] is false while a streamed fence has not ended yet. Tables arrive as raw lines here. */
+    /**
+     * [closed] is false while a streamed fence has not ended yet. A table that is too big or
+     * ragged for [Table] arrives here as raw lines.
+     */
     data class CodeBlock(val language: String?, val text: String, val closed: Boolean) : Block
+
+    /**
+     * A pipe table. [header] and every row have exactly [align].size cells, each cell a run of
+     * inline spans. Use [toCsv] to copy it out.
+     */
+    data class Table(val header: List<List<Span>>, val rows: List<List<List<Span>>>, val align: List<Align>) : Block {
+        /** RFC 4180 text: header first, comma separated, a cell quoted when it holds a comma, quote or line break. */
+        fun toCsv(): String {
+            fun cell(spans: List<Span>): String {
+                val t = spans.joinToString("") { it.text }
+                return if (t.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + t.replace("\"", "\"\"") + "\"" else t
+            }
+            return (listOf(header) + rows).joinToString("\r\n") { r -> r.joinToString(",") { cell(it) } }
+        }
+    }
     object Rule : Block
 }
+
+enum class Align { START, CENTER, END }
 
 /**
  * Small, pure markdown parser for chat replies. Never throws; unclosed or unknown markers stay
@@ -59,6 +79,8 @@ object Markdown {
 
     private const val MAX_QUOTE_DEPTH = 4
     private const val MAX_LIST_DEPTH = 5
+    private const val MAX_TABLE_COLS = 12
+    private const val MAX_TABLE_ROWS = 200
 
     private fun splitLines(s: String): List<String> {
         val out = ArrayList<String>()
@@ -139,6 +161,47 @@ object Markdown {
         return t.contains('|') && t.contains('-') && t.all { it == '|' || it == '-' || it == ':' || it == ' ' || it == '\t' }
     }
 
+    /** Cells of one table line: outer pipes dropped, `\\|` kept as a literal pipe. */
+    private fun splitCells(line: String): List<String> {
+        var t = line.trim()
+        if (t.startsWith("|")) t = t.substring(1)
+        if (t.endsWith("|") && !t.endsWith("\\|")) t = t.substring(0, t.length - 1)
+        val cells = ArrayList<String>()
+        val sb = StringBuilder()
+        var k = 0
+        while (k < t.length) {
+            val c = t[k]
+            if (c == '\\' && k + 1 < t.length && t[k + 1] == '|') { sb.append('|'); k += 2; continue }
+            if (c == '|') { cells.add(sb.toString().trim()); sb.setLength(0) } else sb.append(c)
+            k++
+        }
+        cells.add(sb.toString().trim())
+        return cells
+    }
+
+    /**
+     * Header line, separator line, then data lines. Null (so the caller keeps the raw lines)
+     * when the header and separator disagree on the column count, there are more than
+     * [MAX_TABLE_COLS] columns or [MAX_TABLE_ROWS] rows, or a row has more cells than the header.
+     */
+    private fun buildTable(raw: List<String>): Block.Table? {
+        val head = splitCells(raw[0])
+        val sep = splitCells(raw[1])
+        if (head.size != sep.size || head.size > MAX_TABLE_COLS || raw.size - 2 > MAX_TABLE_ROWS) return null
+        val align = sep.map {
+            val l = it.startsWith(":")
+            val r = it.endsWith(":")
+            if (l && r) Align.CENTER else if (r) Align.END else Align.START
+        }
+        val rows = ArrayList<List<List<Span>>>()
+        for (n in 2 until raw.size) {
+            val c = splitCells(raw[n])
+            if (c.size > head.size) return null
+            rows.add(List(head.size) { idx -> parseInline(c.getOrElse(idx) { "" }) })
+        }
+        return Block.Table(head.map { parseInline(it) }, rows, align)
+    }
+
     private fun startsBlock(body: String): Boolean {
         return fenceOpen(body) != null || (headingLevel(body) > 0 && body.trim('#', ' ', '\t').isNotEmpty()) || isRule(body) ||
             body.startsWith(">") || isBullet(body) || orderedPrefix(body) > 0
@@ -173,13 +236,14 @@ object Markdown {
 
             if (body.contains('|') && i + 1 < lines.size && isTableSep(lines[i + 1])) {
                 listStack.clear()
-                val sb = StringBuilder(body)
+                val raw = ArrayList<String>()
+                raw.add(body)
                 var j = i + 1
                 while (j < lines.size && lines[j].isNotBlank() && lines[j].contains('|')) {
-                    sb.append('\n').append(lines[j].trim())
+                    raw.add(lines[j].trim())
                     j++
                 }
-                out.add(Block.CodeBlock(null, sb.toString(), true))
+                out.add(buildTable(raw) ?: Block.CodeBlock(null, raw.joinToString("\n"), true))
                 i = j
                 continue
             }
