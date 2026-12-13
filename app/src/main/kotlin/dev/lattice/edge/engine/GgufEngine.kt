@@ -482,9 +482,6 @@ class GgufEngine(
             buf.position(4)
             val version = buf.int
             if (version !in 1..3) return "Unsupported GGUF version: $version"
-            if (minBytes >= MIN_MODEL_BYTES) {
-                GgufMetadata.validateStructure(file)?.let { return it }
-            }
             return null
         }
 

@@ -41,6 +41,11 @@ class ModelImporter(
         val partPath: String,
     )
 
+    init {
+        // A GGUF part file left by a killed import or an unanswered trust prompt (#288).
+        scope.launch(Dispatchers.IO) { cleanupStaleImports(File(ctx.filesDir, "models")) }
+    }
+
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
 
@@ -197,7 +202,8 @@ class ModelImporter(
 
     private fun cleanupStaleImports(modelsDir: File) {
         modelsDir.listFiles()?.forEach { f ->
-            if (f.isFile && f.name.endsWith(".import")) {
+            // Only GGUF part files: a .litertlm, voice or decision import may still be copying.
+            if (f.isFile && f.name.endsWith(".gguf.import", ignoreCase = true)) {
                 runCatching { f.delete() }
             }
         }
