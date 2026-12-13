@@ -1,0 +1,92 @@
+{
+  "$id": "master-blok-generator/schemas/blok_prompt.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Role designer.schema for the Master bloK Generator. It describes the PARSED XML document, not a JSON file: the deliverable stays a .blok.xml file. Its fields are extracted from the parsed document - run_id from the root attribute, agent from the Agent symbol, layers from the three layers present, directive from the Directive text, output_contract from the OutputContract schema_name plus its JSON Schema, and checks from the validator's own check results (each with name, detail, and passed). A generated prompt must return one complete bloK v1.0 prompt document satisfying these fields.",
+  "properties": {
+    "agent": {
+      "pattern": "^@[A-Z0-9_]{2,16}$",
+      "type": "string"
+    },
+    "checks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "detail",
+          "passed"
+        ],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "directive": {
+      "minLength": 1,
+      "pattern": ".*\\{\\{this\\..*\\}\\}.*",
+      "type": "string"
+    },
+    "layers": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "base",
+        "agent",
+        "role"
+      ],
+      "type": "object"
+    },
+    "output_contract": {
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "type": "object"
+        },
+        "schema_name": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_name",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "run_id": {
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "agent",
+    "layers",
+    "directive",
+    "output_contract",
+    "checks"
+  ],
+  "title": "Master bloK Generator blok_prompt v1",
+  "type": "object"
+}
