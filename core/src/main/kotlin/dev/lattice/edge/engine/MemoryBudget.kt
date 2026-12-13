@@ -12,11 +12,23 @@ package dev.lattice.edge.engine
 object MemoryBudget {
     const val RESIDENT_FACTOR = 1.25
     const val OVERHEAD_BYTES = 512L * 1024 * 1024
+    const val BASE_OVERHEAD_BYTES = 256L * 1024 * 1024
+    /** Approximate KV-cache + activation overhead per context token (64 KiB/token -> 512 MiB at 8192). */
+    const val KV_BYTES_PER_TOKEN = 64L * 1024
     /** Share of total memory that must stay free after the load. */
     const val RESERVE_PERCENT = 20
 
     /** Bytes a model file of [fileBytes] is expected to take once loaded. */
     fun residentBytes(fileBytes: Long): Long = (fileBytes * RESIDENT_FACTOR).toLong() + OVERHEAD_BYTES
+
+    /**
+     * Window-aware resident memory estimate: scales KV-cache overhead with [contextTokens]
+     * (when positive) instead of assuming a flat 512 MB overhead.
+     */
+    fun residentBytes(fileBytes: Long, contextTokens: Int?): Long {
+        if (contextTokens == null || contextTokens <= 0) return residentBytes(fileBytes)
+        return (fileBytes * RESIDENT_FACTOR).toLong() + BASE_OVERHEAD_BYTES + contextTokens.toLong() * KV_BYTES_PER_TOKEN
+    }
 
     /** Memory that must stay free: the larger of twice the system's low-memory threshold and [RESERVE_PERCENT] of total. */
     fun reserveBytes(totalBytes: Long, lowMemoryThresholdBytes: Long): Long =
@@ -29,5 +41,17 @@ object MemoryBudget {
     fun fitsAlongside(nextFileBytes: Long, availBytes: Long, totalBytes: Long, lowMemoryThresholdBytes: Long): Boolean {
         if (nextFileBytes <= 0 || availBytes <= 0 || totalBytes <= 0) return false
         return availBytes - residentBytes(nextFileBytes) >= reserveBytes(totalBytes, lowMemoryThresholdBytes)
+    }
+
+    /** Window-aware overload of [fitsAlongside] accounting for [contextTokens] KV-cache overhead. */
+    fun fitsAlongside(
+        nextFileBytes: Long,
+        contextTokens: Int?,
+        availBytes: Long,
+        totalBytes: Long,
+        lowMemoryThresholdBytes: Long,
+    ): Boolean {
+        if (nextFileBytes <= 0 || availBytes <= 0 || totalBytes <= 0) return false
+        return availBytes - residentBytes(nextFileBytes, contextTokens) >= reserveBytes(totalBytes, lowMemoryThresholdBytes)
     }
 }

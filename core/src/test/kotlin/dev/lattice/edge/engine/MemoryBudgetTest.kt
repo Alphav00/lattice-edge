@@ -37,4 +37,20 @@ class MemoryBudgetTest {
         assertTrue(MemoryBudget.fitsAlongside(file, avail, total, 0))
         assertFalse(MemoryBudget.fitsAlongside(file, avail - 1, total, 0))
     }
+
+    @Test fun window_aware_resident_bytes_scales_with_context_tokens() {
+        val file = 1024L * mb
+        val smallWindow = MemoryBudget.residentBytes(file, 2048)
+        val mediumWindow = MemoryBudget.residentBytes(file, 4096)
+        val largeWindow = MemoryBudget.residentBytes(file, 8192)
+        assertEquals(MemoryBudget.residentBytes(file), mediumWindow)
+        assertTrue(smallWindow < mediumWindow)
+        assertTrue(mediumWindow < largeWindow)
+
+        val total = 10 * gb
+        val avail = MemoryBudget.reserveBytes(total, 0) + mediumWindow
+        assertTrue(MemoryBudget.fitsAlongside(file, 2048, avail, total, 0))
+        assertTrue(MemoryBudget.fitsAlongside(file, 4096, avail, total, 0))
+        assertFalse(MemoryBudget.fitsAlongside(file, 8192, avail, total, 0))
+    }
 }
