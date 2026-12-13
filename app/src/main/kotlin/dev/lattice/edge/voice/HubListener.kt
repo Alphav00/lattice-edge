@@ -17,8 +17,9 @@ import android.speech.SpeechRecognizer
  *
  * Main thread only. [start] and [stop] are idempotent; [stop] always releases the recognizer. After a
  * result is handed over the listener stops itself, so the next [start] begins a fresh turn. A recognizer
- * that keeps failing ([MAX_ERRORS] in a row, or a permission or language error) reports [Hearing.FAILED]
- * and stays off until [start] is called again.
+ * that keeps failing ([MAX_ERRORS] in a row, or a permission or language error) calls [onGaveUp] once
+ * and stays off until [start] is called again. Giving up is reported apart from [onState], so a later
+ * [stop] (which reports OFF) never hides it.
  */
 class HubListener(
     private val ctx: Context,
@@ -26,8 +27,9 @@ class HubListener(
     private val onState: (Hearing) -> Unit,
     /** A recognizer error code, for the debug log (never any text). */
     private val onFailure: (Int) -> Unit = {},
+    private val onGaveUp: () -> Unit = {},
 ) {
-    enum class Hearing { OFF, LISTENING, HEARING, FAILED }
+    enum class Hearing { OFF, LISTENING, HEARING }
 
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -42,14 +44,15 @@ class HubListener(
         begin()
     }
 
-    fun stop() = halt(Hearing.OFF)
+    fun stop() = halt(gaveUp = false)
 
-    private fun halt(state: Hearing) {
+    private fun halt(gaveUp: Boolean) {
         wanted = false
         main.removeCallbacks(restart)
         release()
         AudioLevels.setMic(0f)
-        onState(state)
+        onState(Hearing.OFF)
+        if (gaveUp) onGaveUp()
     }
 
     private fun release() {
@@ -62,7 +65,7 @@ class HubListener(
             it.setRecognitionListener(listener)
             recognizer = it
         }
-        if (r == null) { onFailure(SpeechRecognizer.ERROR_CLIENT); halt(Hearing.FAILED); return }
+        if (r == null) { onFailure(SpeechRecognizer.ERROR_CLIENT); halt(gaveUp = true); return }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
@@ -81,7 +84,7 @@ class HubListener(
         if (error) {
             errorsInARow++
             release()
-            if (errorsInARow >= MAX_ERRORS) { halt(Hearing.FAILED); return }
+            if (errorsInARow >= MAX_ERRORS) { halt(gaveUp = true); return }
         } else {
             errorsInARow = 0
         }
@@ -114,7 +117,7 @@ class HubListener(
                 // Nothing said, or nothing understood: just listen again.
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again(error = false)
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
-                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> { onFailure(error); halt(Hearing.FAILED) }
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> { onFailure(error); halt(gaveUp = true) }
                 else -> { onFailure(error); again(error = true) }
             }
         }

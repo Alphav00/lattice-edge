@@ -117,18 +117,18 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
     var lastHeard by remember { mutableStateOf<String?>(null) }
     // Bumped after every voice turn so listening restarts even when the turn ended before a recomposition saw it.
     var turn by remember { mutableIntStateOf(0) }
+    // The recognizer gave up after errors: set only by HubListener.onGaveUp, cleared only when the Hub resumes.
+    var failed by remember { mutableStateOf(false) }
+    // Android will show no permission dialog any more ("Don't ask again", or denied twice).
+    var deniedForGood by remember { mutableStateOf(false) }
     val recognizer = remember { HubListener.available(ctx) }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok
         graph.debugLog.add("hub_listen", detail = if (ok) "mic granted" else "mic denied")
-        // "Don't ask again" (or two denials): Android shows no dialog any more, so open the app's settings page.
-        val activity = ctx as? Activity
-        if (!ok && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)) {
-            runCatching {
-                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)))
-            }
-        }
+        // No rationale after a denial: Android will not ask again, so the next tap opens the app's settings page.
+        val activity = ctx.findActivity()
+        deniedForGood = !ok && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
     }
 
     // Resumed = the Hub tab on screen with the screen on. The grant is re-read here (it can be revoked in Settings).
@@ -136,7 +136,7 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
         granted = hasMic(ctx)
         resumed = true
         // Coming back to the Hub retries a recognizer that gave up.
-        if (hearing == HubListener.Hearing.FAILED) hearing = HubListener.Hearing.OFF
+        failed = false
         onPauseOrDispose { resumed = false }
     }
 
@@ -148,7 +148,7 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
         visible = resumed,
         inCall = inCall,
         recognizer = recognizer,
-        failed = hearing == HubListener.Hearing.FAILED,
+        failed = failed,
         speaking = speaking,
         busy = sending || streaming != null,
     )
@@ -181,6 +181,10 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
             onHeard = { heard(it) },
             onState = { hearing = it },
             onFailure = { code -> graph.debugLog.add("hub_listen", detail = "recognizer error $code") },
+            onGaveUp = {
+                failed = true
+                graph.debugLog.add("hub_listen", detail = "gave up")
+            },
         )
     }
     val listen = pause == null
@@ -206,10 +210,28 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
         lastHeard = lastHeard,
         mic = { mic.value },
         speaker = { speaker.value },
-        onAllow = { ask.launch(Manifest.permission.RECORD_AUDIO) },
+        onAllow = {
+            if (deniedForGood) {
+                runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)))
+                }
+            } else {
+                ask.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        },
         onMute = { muted -> graph.appScope.launch { graph.settings.setHubListen(!muted) } },
         onStopSpeaking = { graph.speech.stopAll() },
     )
+}
+
+/** The activity behind a (possibly wrapped, e.g. themed) context, or null. */
+private fun android.content.Context.findActivity(): Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
 }
 
 private fun hasMic(ctx: android.content.Context): Boolean =
