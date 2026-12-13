@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
@@ -175,6 +176,8 @@ data class SettingsUi(
     val decision: DecisionUi = DecisionUi(),
     /** Progress of the decision model download; null before one has run. */
     val decisionDownload: DownloadUi? = null,
+    /** Apps blocked from AI. A block is reversible here. */
+    val neverAiHosts: List<String> = emptyList(),
 )
 
 /** One app allowed to send its screen text to Open WebUI: [name] is its label, or the package when that is unknown. */
@@ -244,6 +247,10 @@ class SettingsActions(
     val onReactionContext: (ReactionContextMode) -> Unit = {},
     /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
     val onPrivate: (Boolean) -> Unit = {},
+    /** Lets a system agent call the strike-back AppFunctions. Off by default. */
+    val onAppFunctions: (Boolean) -> Unit = {},
+    /** Removes one app from the never-AI list; its text is usable again at the next field. */
+    val onUnblockApp: (String) -> Unit = {},
     /** Downloads the decision model (about 485 MB) from its published address. */
     val onDecisionDownload: () -> Unit = {},
     val onDecisionCancel: () -> Unit = {},
@@ -294,6 +301,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     var chatterboxVoices by remember { mutableStateOf<List<String>?>(null) }
     val imeDao = remember { ImeDatabase.get(ctx).dao() }
     val cloudRules by remember { imeDao.cloudRulesFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val neverAiHosts by remember { imeDao.neverAiFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val screenCloudApps = remember(cloudRules) {
         ScreenCloud.allowedApps(cloudRules.map { it.toCloudRule() }).map { p ->
             val label = runCatching { ctx.packageManager.getApplicationInfo(p, 0).loadLabel(ctx.packageManager).toString() }.getOrNull()
@@ -382,7 +390,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts),
         actions = SettingsActions(
             onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -485,6 +493,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             },
             onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
             onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
+            onAppFunctions = { v -> scope.launch { graph.settings.setAppFunctionsEnabled(v) } },
+            onUnblockApp = { pkg -> scope.launch { imeDao.removeNeverAi(pkg) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
@@ -606,6 +616,7 @@ fun SettingsContent(
 /** Privacy tab: what leaves the phone, and what the phone may read. */
 @Composable
 private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
+    val ctx = LocalContext.current
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Panel {
             // Same setting as the Chat screen's Private pill.
@@ -627,6 +638,46 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
             ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
         }
         Panel {
+            Text("Apps blocked from AI", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "The keyboard and the screen reader never use these apps' text. A block is not permanent: remove one at any time.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (ui.neverAiHosts.isEmpty()) {
+                Text(
+                    "No app is blocked.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            } else {
+                ui.neverAiHosts.forEach { host ->
+                    val name = appLabel(ctx, host)
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                name, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (name != host) {
+                                Text(
+                                    host, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        TextButton(onClick = { actions.onUnblockApp(host) }) { Text("Remove") }
+                    }
+                }
+            }
+        }
+        Panel {
+            ToggleRow(
+                "Strike-back functions for system agents",
+                "A system agent on Android 16 or later can block an app from AI, close cloud access, or stop the keyboard's run. Off by default.",
+                ui.settings.appFunctionsEnabled, actions.onAppFunctions,
+            )
+            Spacer(Modifier.height(10.dp))
             ToggleRow(
                 "On-device tools", "Timers, links and notes. Each action asks first.",
                 ui.settings.toolsEnabled, actions.onTools,
@@ -1562,3 +1613,9 @@ private fun GenerationDefaultsCard(defaults: GenerationOptions, onSave: (Generat
         )
     }
 }
+
+/** The app's label, or its package when it is not installed. */
+private fun appLabel(ctx: Context, hostPackage: String): String =
+    runCatching {
+        ctx.packageManager.getApplicationInfo(hostPackage, 0).loadLabel(ctx.packageManager).toString()
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: hostPackage

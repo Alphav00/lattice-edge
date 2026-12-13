@@ -54,7 +54,7 @@ class ImeController(
     val db = ImeDatabase.get(ctx).dao()
     private val engines = ImeEngines(graph)
     /** Keyboard cloud settings: engine, model pick and the allow-everywhere flag. Cloud is off by default. */
-    private val cloudPrefs = ctx.getSharedPreferences("lattice_ime_cloud", Context.MODE_PRIVATE)
+    private val cloudPrefs = ctx.getSharedPreferences(CLOUD_PREFS, Context.MODE_PRIVATE)
     /** The refine run without a keyboard in it: gate, scope, prompt, engine. */
     private val session = RefineSession(
         port, engines.router,
@@ -95,7 +95,16 @@ class ImeController(
     /** Every field is SENSITIVE until the never-AI list has loaded (fail-closed). */
     private var neverAiLoaded = false
 
-    init { scope.launch { reloadNeverAi() } }
+    init {
+        // One source for the never-AI list: a block or an unblock applies to the next field, also
+        // while the keyboard is open (Settings and the strike-back AppFunctions write the same table).
+        scope.launch {
+            db.neverAiFlow().collect { list ->
+                neverAi = list.toSet(); neverAiLoaded = true
+                if (classify(info) != state.sensitive) onStart(info)
+            }
+        }
+    }
 
     /** Private turning on mid-run stops a run that went out non-private, as a rule or flag change does. */
     init {
@@ -105,12 +114,6 @@ class ImeController(
                 if (private) stopCloudRunIfClosed()
             }
         }
-    }
-
-    /** Call after any never_ai_packages change. Re-runs Gate 0 for the current field. */
-    suspend fun reloadNeverAi() {
-        neverAi = db.neverAi().toSet(); neverAiLoaded = true
-        if (classify(info) != state.sensitive) onStart(info)
     }
 
     private fun classify(e: EditorInfo?): Boolean = !neverAiLoaded || SensitivityGate.classify(
@@ -168,6 +171,12 @@ class ImeController(
     suspend fun releaseModel() { gemma.release(); state.gemmaState = "unloaded" }
 
     private fun cancelRun() { job?.cancel(); job = null; streamOwner.clear(); state.streaming = false }
+
+    /** Stops the run on screen when a system agent calls the strike-back function. Main thread. */
+    fun stopRunByDefense() {
+        cancelRun()
+        state.message = "Stopped: security action"
+    }
 
     /**
      * Run [spec] on the scope (selection, else the whole message; Tone/Translate can pick the current sentence).
@@ -553,6 +562,8 @@ class ImeController(
         const val WHOLE_READ = ScopeReader.WHOLE_MAX + 2
         const val MACRO_SET_VERSION = "macroSetVersion"
         const val MODELS_UNAVAILABLE = "Model list unavailable: the keyboard keeps the model it has."
+        /** The keyboard's own cloud settings file, shared with the strike-back AppFunctions. */
+        const val CLOUD_PREFS = "lattice_ime_cloud"
         const val CLOUD_ENGINE = "engine"
         const val CLOUD_MODEL = "owui_model"
         const val CLOUD_EVERYWHERE = "allow_everywhere"

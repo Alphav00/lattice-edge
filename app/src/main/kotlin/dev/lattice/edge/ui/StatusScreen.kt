@@ -77,6 +77,8 @@ import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.defense.StrikeLog
+import dev.lattice.edge.defense.StrikeRow
 import dev.lattice.edge.debug.JournalStore
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.overlay.AvatarAtlasStore
@@ -126,6 +128,10 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
+    // The most recent strike, from the Debug log. The row shows the threat label and the time only.
+    val lastStrike = remember(debugEvents) {
+        debugEvents.firstOrNull { it.kind == "defense" && StrikeLog.word(it.detail) != null }
+    }
     var journalOn by remember { mutableStateOf(graph.journal.enabled) }
     var journalSummary by remember { mutableStateOf("") }
     // Read off the main thread, and again after each reply, so the line stays current.
@@ -243,6 +249,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         litertlmFile = litertlmFile,
         appVersion = appVersion,
         debugEvents = debugEvents,
+        lastStrike = lastStrike,
         onCopyDebug = {
             val cm = ctx.getSystemService(ClipboardManager::class.java)
             cm?.setPrimaryClip(ClipData.newPlainText("Lattice Edge debug events", "Lattice Edge $appVersion\n" + DebugLog.asText(debugEvents)))
@@ -581,6 +588,8 @@ fun StatusContent(
     ggufState: String? = null,
     appVersion: String? = null,
     debugEvents: List<DebugEvent> = emptyList(),
+    /** The newest strike event; the row shows its threat label, never text or an app name. */
+    lastStrike: DebugEvent? = null,
     onCopyDebug: () -> Unit = {},
     onClearDebug: () -> Unit = {},
     journalOn: Boolean = true,
@@ -631,6 +640,17 @@ fun StatusContent(
                         "Always-on assistant",
                         if (running) "Running. Reply from the notification." else "Standby. Turn on to keep the LiteRT-LM model warm.",
                         running, onService,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val strikeText = remember(lastStrike) { StrikeRow.text(lastStrike) }
+                    Readout(
+                        "Last strike",
+                        strikeText,
+                        valueColor = if (strikeText == StrikeRow.NONE) MaterialTheme.colorScheme.onSurfaceVariant else SignalKind.CAUTION.ink(),
+                    )
+                    Text(
+                        "Kind only: no text and no app name.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
