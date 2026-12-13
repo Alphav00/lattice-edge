@@ -10,7 +10,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.AnnotatedString
-import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import dev.lattice.edge.ui.theme.signalBorder
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -89,6 +88,7 @@ import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.chat.ToolCallRecord
@@ -520,11 +520,11 @@ fun ChatContent(
         }
     }
 
-    val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
+    val useAeroGlass = isAero()
     Box(
         Modifier
             .fillMaxSize()
-            .then(if (useAeroGlass) Modifier.background(AeroDeepGunmetal) else Modifier),
+            .then(if (useAeroGlass) Modifier.background(AeroPalette.deepGunmetal) else Modifier),
     ) {
     Column(Modifier.fillMaxSize().imePadding()) {
         ChatTelemetryStrip(
@@ -871,7 +871,7 @@ private fun UserBubble(
     onSendToInbox: ((String) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
-    val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
+    val useAeroGlass = isAero()
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
         if (onSendToInbox != null && text.isNotBlank()) {
             ActionTagChip("Inbox") { onSendToInbox(text) }
@@ -901,7 +901,7 @@ private fun UserBubble(
             Text(
                 text,
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                color = if (useAeroGlass) AeroIceText else cs.onSurface,
+                color = if (useAeroGlass) AeroPalette.iceText else cs.onSurface,
             )
         }
     }
@@ -936,7 +936,7 @@ private fun AssistantBlock(
             }
             Spacer(Modifier.weight(1f))
             if (onRetry != null) {
-                ActionTagChip("Retry", accent = AeroCyberCyan, onClick = onRetry)
+                ActionTagChip("Retry", accent = if (isAero()) AeroPalette.aqua else cs.primary, onClick = onRetry)
                 Spacer(Modifier.width(4.dp))
             }
             if (onSendToInbox != null && text.isNotBlank()) {
@@ -963,7 +963,7 @@ private fun AssistantBlock(
                 modifier = Modifier.padding(start = 14.dp, top = 4.dp),
             )
         }
-        val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
+        val useAeroGlass = isAero()
         Column(
             Modifier
                 .padding(top = 6.dp)
@@ -974,7 +974,8 @@ private fun AssistantBlock(
                     } else {
                         Modifier
                             .clip(RectangleShape)
-                            .background(if (failed) cs.errorContainer else cs.surfaceContainerLowest)
+                            // Dark themes: Low, not Lowest, so inline code (surfaceContainerLowest in MarkdownText) still stands out.
+                            .background(if (failed) cs.errorContainer else if (LocalInstrumentColors.current.dark) cs.surfaceContainerLow else cs.surfaceContainerLowest)
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1117,7 +1118,7 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
 @Composable
 private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
+    val useAeroGlass = isAero()
     Row(
         Modifier
             .fillMaxWidth()
@@ -1279,14 +1280,6 @@ private fun SavePromptChip(onClick: () -> Unit) {
 }
 
 
-private val AeroDeepGunmetal = Color(0xFF0B111A)
-private val AeroGunmetal = Color(0xFF111927)
-private val AeroPanelTop = Color(0xFF192436)
-private val AeroBorderMetal = Color(0xFF2D3F59)
-private val AeroCyberCyan = Color(0xFF38BDF8)
-private val AeroVioletGlow = Color(0xFFC084FC)
-private val AeroIceText = Color(0xFFF1F5F9)
-
 /** True when an assistant reply contains a retryable failure marker (`OWUI failed` or `[error] no reply`). */
 internal fun isRetryableFailureMessage(m: MessageEntity): Boolean {
     if (m.role == Role.USER.name) return false
@@ -1296,8 +1289,8 @@ internal fun isRetryableFailureMessage(m: MessageEntity): Boolean {
 }
 
 /**
- * Dark Aero 2000 glass card: layered gunmetal gradient (#192436 -> #111927 over #0B111A),
- * restrained #2D3F59 metallic border, and a vertical #38BDF8 -> #C084FC edge glow.
+ * Aero 2000 glass card (Aero theme only; Instrument themes use plain surface tokens): layered
+ * gunmetal gradient, metallic border and a vertical aqua-to-violet edge glow, all from AeroPalette.
  */
 private fun Modifier.aeroGlassCard(
     shape: Shape = AeroPanelShape,
@@ -1307,29 +1300,29 @@ private fun Modifier.aeroGlassCard(
     .clip(shape)
     .drawWithCache {
         val fill = if (failed) {
-            Brush.verticalGradient(listOf(Color(0xFF2B1622), Color(0xFF1B1018)))
+            Brush.verticalGradient(listOf(AeroPalette.failTop, AeroPalette.failBottom))
         } else {
-            Brush.verticalGradient(listOf(AeroPanelTop, AeroGunmetal))
+            Brush.verticalGradient(listOf(AeroPalette.panelTop, AeroPalette.panelBottom))
         }
         val edgeGlow = if (failed) {
-            Brush.verticalGradient(listOf(Color(0xFFFB7185), AeroVioletGlow))
+            Brush.verticalGradient(listOf(AeroPalette.rose, AeroPalette.violet))
         } else {
-            Brush.verticalGradient(listOf(AeroCyberCyan, AeroVioletGlow))
+            Brush.verticalGradient(listOf(AeroPalette.aqua, AeroPalette.violet))
         }
         val stripW = 3.dp.toPx()
         val bloomW = 14.dp.toPx()
         val bloom = if (edgeOnRight) {
             Brush.horizontalGradient(
                 0f to Color.Transparent,
-                0.65f to AeroVioletGlow.copy(alpha = 0.08f),
-                1f to AeroCyberCyan.copy(alpha = 0.22f),
+                0.65f to AeroPalette.violet.copy(alpha = 0.08f),
+                1f to AeroPalette.aqua.copy(alpha = 0.22f),
                 startX = size.width - bloomW,
                 endX = size.width,
             )
         } else {
             Brush.horizontalGradient(
-                0f to AeroCyberCyan.copy(alpha = 0.24f),
-                0.35f to AeroVioletGlow.copy(alpha = 0.08f),
+                0f to AeroPalette.aqua.copy(alpha = 0.24f),
+                0.35f to AeroPalette.violet.copy(alpha = 0.08f),
                 1f to Color.Transparent,
                 startX = 0f,
                 endX = bloomW,
@@ -1345,7 +1338,7 @@ private fun Modifier.aeroGlassCard(
             )
             // Top ice highlight and bottom gunmetal shadow
             drawRect(AeroPalette.ice.copy(alpha = 0.14f), size = Size(size.width, one))
-            drawRect(AeroDeepGunmetal.copy(alpha = 0.75f), topLeft = Offset(0f, size.height - one), size = Size(size.width, one))
+            drawRect(AeroPalette.deepGunmetal.copy(alpha = 0.75f), topLeft = Offset(0f, size.height - one), size = Size(size.width, one))
             // Vertical Cyber Cyan -> Violet Glow edge strip
             drawRect(
                 brush = edgeGlow,
@@ -1354,7 +1347,7 @@ private fun Modifier.aeroGlassCard(
             )
         }
     }
-    .border(1.dp, if (failed) Color(0xFFFB7185).copy(alpha = 0.65f) else AeroBorderMetal, shape)
+    .border(1.dp, if (failed) AeroPalette.rose.copy(alpha = 0.65f) else AeroPalette.borderMetal, shape)
 
 @Composable
 private fun ChatTelemetryStrip(
@@ -1416,7 +1409,7 @@ private fun ChatTelemetryStrip(
         Text(
             text = routeSummary,
             style = CodeStyle,
-            color = if (useAeroGlass) AeroIceText else cs.onSurface,
+            color = if (useAeroGlass) AeroPalette.iceText else cs.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -1425,13 +1418,13 @@ private fun ChatTelemetryStrip(
         Text(
             text = statusBadge,
             style = CodeStyle.copy(fontWeight = FontWeight.Bold),
-            color = if (localModelError != null) cs.error else AeroCyberCyan,
+            color = if (localModelError != null) cs.error else if (useAeroGlass) AeroPalette.aqua else cs.primary,
         )
         if (onToggleOverlay != null) {
             Spacer(Modifier.width(8.dp))
             ActionTagChip(
                 label = if (overlayActive) "$companionName ON" else companionName,
-                accent = if (overlayActive) AeroCyberCyan else cs.onSurfaceVariant,
+                accent = if (overlayActive) (if (useAeroGlass) AeroPalette.aqua else cs.primary) else cs.onSurfaceVariant,
                 onClick = onToggleOverlay,
             )
         }
@@ -1441,12 +1434,12 @@ private fun ChatTelemetryStrip(
 @Composable
 private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
+    val useAeroGlass = isAero()
     Box(
         Modifier
             .clip(AeroTileShape)
-            .background(if (useAeroGlass) AeroGunmetal else cs.surfaceContainerLow)
-            .border(1.dp, if (useAeroGlass) AeroBorderMetal else cs.outline, AeroTileShape)
+            .background(if (useAeroGlass) AeroPalette.panelBottom else cs.surfaceContainerLow)
+            .border(1.dp, if (useAeroGlass) AeroPalette.borderMetal else cs.outline, AeroTileShape)
             .clickable(role = SemRole.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {

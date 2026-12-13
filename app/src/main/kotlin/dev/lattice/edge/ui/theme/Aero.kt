@@ -75,6 +75,13 @@ object AeroPalette {
     val emerald = Color(0xFF34D399)
     val violet = Color(0xFFC084FC)
     val sceneTop = Color(0xFF17253B)
+
+    // Chat glass cards (moved here from ChatScreen so the Aero values live in the theme).
+    val deepGunmetal = Color(0xFF0B111A)
+    val iceText = Color(0xFFF1F5F9)
+    val rose = Color(0xFFFB7185)
+    val failTop = Color(0xFF2B1622)
+    val failBottom = Color(0xFF1B1018)
 }
 
 @Composable
