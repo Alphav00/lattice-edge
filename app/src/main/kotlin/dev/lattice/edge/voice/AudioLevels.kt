@@ -22,12 +22,25 @@ object AudioLevels {
     fun setSpeaker(level: Float) { _speaker.value = level.coerceIn(0f, 1f) }
 }
 
-/** Whether an activity of this app is started (on screen). The overlay bubble hides while it is. */
+/**
+ * Whether an activity of this app is started (on screen). The overlay bubble hides while it is. A stop for a
+ * configuration change (rotation) is not counted, so the bubble does not flash on during the re-creation.
+ * Split screen counts as in the app.
+ */
 object AppPresence {
-    private val started = MutableStateFlow(0)
+    private var started = 0
+    private var restarting = false
     private val _inApp = MutableStateFlow(false)
     val inApp: StateFlow<Boolean> = _inApp.asStateFlow()
 
-    fun onStart() = synchronized(this) { started.value += 1; _inApp.value = started.value > 0 }
-    fun onStop() = synchronized(this) { started.value = (started.value - 1).coerceAtLeast(0); _inApp.value = started.value > 0 }
+    @Synchronized fun onStart() {
+        if (restarting) restarting = false else started++
+        _inApp.value = started > 0
+    }
+
+    @Synchronized fun onStop(changingConfigurations: Boolean) {
+        if (changingConfigurations) { restarting = true; return }
+        started = (started - 1).coerceAtLeast(0)
+        _inApp.value = started > 0
+    }
 }

@@ -8,8 +8,8 @@ import org.junit.Test
 class HubVoiceTest {
     private fun pause(
         granted: Boolean = true, enabled: Boolean = true, visible: Boolean = true, inCall: Boolean = false,
-        recognizer: Boolean = true, speaking: Boolean = false, busy: Boolean = false,
-    ) = HubVoice.pause(granted, enabled, visible, inCall, recognizer, speaking, busy)
+        recognizer: Boolean = true, failed: Boolean = false, speaking: Boolean = false, busy: Boolean = false,
+    ) = HubVoice.pause(granted, enabled, visible, inCall, recognizer, failed, speaking, busy)
 
     @Test fun listens_only_when_nothing_stops_it() {
         assertNull(pause())
@@ -17,7 +17,8 @@ class HubVoiceTest {
         assertEquals(HubVoice.Pause.MUTED, pause(enabled = false, visible = false))
         assertEquals(HubVoice.Pause.NOT_VISIBLE, pause(visible = false, inCall = true))
         assertEquals(HubVoice.Pause.IN_CALL, pause(inCall = true, speaking = true))
-        assertEquals(HubVoice.Pause.NO_RECOGNIZER, pause(recognizer = false, speaking = true))
+        assertEquals(HubVoice.Pause.NO_RECOGNIZER, pause(recognizer = false, failed = true))
+        assertEquals(HubVoice.Pause.RECOGNIZER_FAILED, pause(failed = true, speaking = true))
         assertEquals(HubVoice.Pause.SPEAKING, pause(speaking = true, busy = true))
         assertEquals(HubVoice.Pause.BUSY, pause(busy = true))
     }
@@ -49,7 +50,8 @@ class HubVoiceTest {
         assertEquals(40f / 60f, HubVoice.pcmLevel(quiet), 0.01f)
         // Slice bounds: out-of-range offsets and odd lengths never throw.
         assertEquals(0f, HubVoice.pcmLevel(full, off = 500, len = 10), 0f)
-        assertEquals(1f, HubVoice.pcmLevel(full, off = 1, len = 3), 1f)
+        val odd = HubVoice.pcmLevel(full, off = 1, len = 3)
+        assertTrue(odd in 0f..1f)
     }
 
     @Test fun system_voice_gets_a_pulse_real_audio_wins() {

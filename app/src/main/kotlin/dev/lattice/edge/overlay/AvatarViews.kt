@@ -96,8 +96,11 @@ fun AvatarFace(
     modifier: Modifier = Modifier,
     avatarMode: AvatarMode = AvatarMode.DEFAULT,
     mood: InstrumentMood = InstrumentMood.CALM,
-    /** Live loudness 0..1 (mic, Val's voice) for the HexCore waveform rings; null = rings follow [mood] only. */
-    level: Float? = null,
+    /**
+     * Live loudness 0..1 (mic, Val's voice) for the HexCore waveform rings, read in the draw phase so a level
+     * change only redraws; null = rings follow [mood] only.
+     */
+    level: (() -> Float)? = null,
 ) {
     val effectiveMode = when {
         avatarMode == AvatarMode.SPRITE && atlas != null -> AvatarMode.SPRITE
@@ -140,7 +143,7 @@ private fun HexCoreAvatar(
     mood: InstrumentMood,
     size: Dp,
     modifier: Modifier = Modifier,
-    level: Float? = null,
+    level: (() -> Float)? = null,
 ) {
     val reduced = rememberReducedMotion() || LocalInspectionMode.current
     val moodPalette = mood.palette()
@@ -198,7 +201,7 @@ private fun HexCoreAvatar(
                 wavePhase = wavePhase,
                 floatPhase = floatPhase,
                 reduced = reduced,
-                level = level,
+                level = level?.invoke(),
             )
             drawStatusDot(pose)
         }

@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         graph.broker.uiVisible(false)
-        AppPresence.onStop()
+        AppPresence.onStop(isChangingConfigurations)
         super.onStop()
     }
 

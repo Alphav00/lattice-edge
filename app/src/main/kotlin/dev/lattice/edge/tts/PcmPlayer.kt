@@ -73,6 +73,8 @@ class AndroidPcmPlayer(private val attrs: AudioAttributes) : PcmSink {
             val total = pcm.size - pcm.size % o.frameBytes
             write(o.track, pcm, total)
             o.frames += total / o.frameBytes
+            // Between pieces the next sentence is still being made: the Hub ring goes quiet, not frozen.
+            if (!last) AudioLevels.setSpeaker(0f)
             if (last || stopped) {
                 if (!stopped) drain(o)
                 release(o)

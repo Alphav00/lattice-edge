@@ -9,12 +9,13 @@ import kotlin.math.sqrt
  */
 object HubVoice {
     /** Why the Hub is not listening right now, most important first. Null: listen. */
-    enum class Pause { NO_PERMISSION, MUTED, NOT_VISIBLE, IN_CALL, NO_RECOGNIZER, SPEAKING, BUSY }
+    enum class Pause { NO_PERMISSION, MUTED, NOT_VISIBLE, IN_CALL, NO_RECOGNIZER, RECOGNIZER_FAILED, SPEAKING, BUSY }
 
     /**
      * Whether the Hub's mic may be on. [visible] is the Hub tab being resumed (the app on screen, screen on);
      * [speaking] is Val reading aloud (half-duplex: Val never hears itself); [busy] is a chat turn running,
-     * so a second voice turn never queues behind it.
+     * so a second voice turn never queues behind it. [failed] is the recognizer having given up (errors);
+     * it clears when the Hub is opened again.
      */
     fun pause(
         granted: Boolean,
@@ -22,6 +23,7 @@ object HubVoice {
         visible: Boolean,
         inCall: Boolean,
         recognizer: Boolean,
+        failed: Boolean,
         speaking: Boolean,
         busy: Boolean,
     ): Pause? = when {
@@ -30,6 +32,7 @@ object HubVoice {
         !visible -> Pause.NOT_VISIBLE
         inCall -> Pause.IN_CALL
         !recognizer -> Pause.NO_RECOGNIZER
+        failed -> Pause.RECOGNIZER_FAILED
         speaking -> Pause.SPEAKING
         busy -> Pause.BUSY
         else -> null

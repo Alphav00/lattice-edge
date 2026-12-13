@@ -10,21 +10,24 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 
 /**
- * The Hub's ear (H1): Android's on-device speech recognizer, restarted after every result so the Hub keeps
+ * The Hub's ear (H1): Android's on-device speech recognizer, restarted after every silence so the Hub keeps
  * listening while it is on screen. Audio never leaves the phone (createOnDeviceSpeechRecognizer) and is
  * never stored; only the recognized text is handed to [onHeard], and the mic level goes to [AudioLevels].
  * MediaPipe's transcriber (Parakeet) replaces this once its model can be downloaded (plan slice H2).
  *
  * Main thread only. [start] and [stop] are idempotent; [stop] always releases the recognizer. After a
- * result is handed over the listener stops itself, so the next [start] begins a fresh turn.
+ * result is handed over the listener stops itself, so the next [start] begins a fresh turn. A recognizer
+ * that keeps failing ([MAX_ERRORS] in a row, or a permission or language error) reports [Hearing.FAILED]
+ * and stays off until [start] is called again.
  */
 class HubListener(
     private val ctx: Context,
     private val onHeard: (String) -> Unit,
     private val onState: (Hearing) -> Unit,
-    private val onError: (Int) -> Unit = {},
+    /** A recognizer error code, for the debug log (never any text). */
+    private val onFailure: (Int) -> Unit = {},
 ) {
-    enum class Hearing { OFF, LISTENING, HEARING }
+    enum class Hearing { OFF, LISTENING, HEARING, FAILED }
 
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -39,13 +42,19 @@ class HubListener(
         begin()
     }
 
-    fun stop() {
+    fun stop() = halt(Hearing.OFF)
+
+    private fun halt(state: Hearing) {
         wanted = false
         main.removeCallbacks(restart)
+        release()
+        AudioLevels.setMic(0f)
+        onState(state)
+    }
+
+    private fun release() {
         recognizer?.let { r -> runCatching { r.cancel() }; runCatching { r.destroy() } }
         recognizer = null
-        AudioLevels.setMic(0f)
-        onState(Hearing.OFF)
     }
 
     private fun begin() {
@@ -53,7 +62,7 @@ class HubListener(
             it.setRecognitionListener(listener)
             recognizer = it
         }
-        if (r == null) { stop(); onError(SpeechRecognizer.ERROR_CLIENT); return }
+        if (r == null) { onFailure(SpeechRecognizer.ERROR_CLIENT); halt(Hearing.FAILED); return }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
@@ -61,13 +70,22 @@ class HubListener(
         runCatching { r.startListening(intent) }.onFailure { again(error = true) }
     }
 
-    /** Listen again: at once after a result or silence, after a growing wait after a real error. */
+    /**
+     * Listen again: shortly after silence, after a growing wait after a real error (with a fresh recognizer,
+     * since one that reported busy or a client error tends to keep failing). Too many errors: give up.
+     */
     private fun again(error: Boolean) {
         AudioLevels.setMic(0f)
         if (!wanted) return
-        errorsInARow = if (error) errorsInARow + 1 else 0
         main.removeCallbacks(restart)
-        main.postDelayed(restart, HubVoice.backoffMs(errorsInARow))
+        if (error) {
+            errorsInARow++
+            release()
+            if (errorsInARow >= MAX_ERRORS) { halt(Hearing.FAILED); return }
+        } else {
+            errorsInARow = 0
+        }
+        main.postDelayed(restart, if (error) HubVoice.backoffMs(errorsInARow) else QUIET_RESTART_MS)
     }
 
     private val listener = object : RecognitionListener {
@@ -96,8 +114,8 @@ class HubListener(
                 // Nothing said, or nothing understood: just listen again.
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again(error = false)
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
-                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> { onError(error); stop() }
-                else -> { onError(error); again(error = true) }
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> { onFailure(error); halt(Hearing.FAILED) }
+                else -> { onFailure(error); again(error = true) }
             }
         }
     }
@@ -105,5 +123,11 @@ class HubListener(
     companion object {
         /** Whether this phone has an on-device recognizer at all (API 31+, the app's minSdk). */
         fun available(ctx: Context): Boolean = runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx) }.getOrDefault(false)
+
+        /** Real errors in a row before the Hub stops trying and says so. */
+        const val MAX_ERRORS = 5
+
+        /** Pause before listening again after silence, so back-to-back sessions do not report busy. */
+        const val QUIET_RESTART_MS = 150L
     }
 }
