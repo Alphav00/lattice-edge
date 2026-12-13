@@ -17,8 +17,8 @@ user turn
   -> Router.decide            route by Private, screen, image, local/remote, tools
   -> ChatEngine.stream        LiteRT-LM (Gemma), Nano, GGUF or Open WebUI
   -> ToolBinding              keep only the requested tools the engine can bind
-  -> ToolDispatch             event pair per call, result cap, call budget, schema check
-  -> AndroidToolRunner        seven tools, confirmation for side effects
+  -> ToolDispatch             event pair per call, result cap, call budget
+  -> AndroidToolRunner        schema check, seven tools, confirmation for side effects
   -> ConfirmationBroker       single-use approval bound to tool + arguments, audit receipt
   -> Android intent / Room    timer, browser, notes, battery, clock, decision model
 ```
@@ -32,8 +32,11 @@ Evidence:
 - `ToolBinding` gives Nano no tools and Gemma the full local set; a request binds only the tools it
   asks for (`core/src/main/kotlin/dev/lattice/edge/tools/ToolBinding.kt`).
 - `ToolDispatch` reports one `ToolCall` and one `ToolResult` per call, refuses tools outside the
-  binding, and caps each result at `ContextBudget.TOOL_RESULT_MAX_CHARS` (2000 characters).
-- `AndroidToolRunner` asks `ConfirmationBroker` before `set_timer`, `open_url` and `remember`.
+  binding, caps each result at `ContextBudget.TOOL_RESULT_MAX_CHARS` (2000 characters), and bounds
+  the calls one engine stream may make.
+- `AndroidToolRunner` asks `ConfirmationBroker` before `set_timer`, `open_url` and `remember`. Its
+  `runWithContext` checks every call against the tool's `ToolSpec` before JSON flattening, so the
+  on-device path and the Open WebUI path share one check.
 - `ConfirmationBroker` binds one approval to one call (session, tool and arguments), allows one use,
   expires unused approvals after 300 s, and keeps 200 receipts in memory.
 - `ChatRepository.send` holds `oneAtATime`, so one phone turn runs at a time.
@@ -109,8 +112,9 @@ whole turn on tools. OpenClaw bounds retries and runs; this path did not.
 
 **G2. Arguments were not checked against the tool schema.** `recall` with `{}` reached the runner
 with an empty query; `{"query":3}` was flattened to the string `"3"`. Some tools validate their own
-fields (`seconds`, URL scheme), but the shared path did not. A bad call should return a sentence the
-model can correct, not run with surprising input.
+fields (`seconds`, URL scheme), but the shared path did not. The check now lives in
+`AndroidToolRunner.runWithContext`, before JSON flattening and before any side effect, so the
+on-device and Open WebUI paths get the same sentence the model can correct.
 
 ### Open, in priority order
 
@@ -151,25 +155,29 @@ patch. The Open WebUI client path is the current remote surface.
 `ToolDispatch` now:
 
 - counts offered-tool attempts per turn and stops after `DEFAULT_MAX_CALLS` (12);
-- returns a model-readable refusal after the budget, without running the tool;
-- validates arguments against the bound `ToolSpec` before the runner sees them.
+- returns a model-readable refusal after the budget, without running the tool.
+
+`AndroidToolRunner.runWithContext` now:
+
+- validates arguments against the tool's `ToolSpec` before it flattens the JSON or asks for
+  confirmation;
+- covers both callers: `run` / `runWithContext` from Open WebUI, and `runOnDevice` from the engines.
 
 `ToolArgs.validate` accepts a JSON object, requires every required parameter, and checks JSON
 primitive types. It accepts a numeric string for INTEGER and NUMBER because both engines and Open
 WebUI commonly send numbers as text, and the runner reads arguments as text. Extra arguments are
-allowed. Every failure is a `ToolResult`, not an exception, so the model can correct itself.
+allowed. Every failure is a returned string, not an exception, so the model can correct itself.
 
-Tests: `./gradlew :core:test --tests "dev.lattice.edge.tools.ToolBindingTest" --tests
-"dev.lattice.edge.tools.ToolGuardTest"` passes on Java 21. The new tests cover the budget, a missing
-required argument, a wrong type, invalid JSON, a numeric string for an integer, and an omitted
-optional argument.
+Tests: `./gradlew :core:test` passes on Java 21. It includes the budget test, the direct validator
+tests in `ToolArgsTest`, and the existing tool tests. The app test `AndroidToolRunnerContractTest`
+covers the Open WebUI path and runs in CI.
 
 Limits of the change:
 
 - The budget is per `ToolDispatch`, so it is per engine stream. A fallback engine starts a new
   budget. That is acceptable for a first guard; a turn-wide budget belongs in the Router.
-- Validation covers the on-device path (`GemmaToolSet` -> `ToolDispatch`). The Open WebUI path calls
-  `AndroidToolRunner` directly and still relies on each tool's own checks.
+- The public `execute(name, args: Map)` overload is not checked. The two `ToolRunner` entry points
+  are, and production callers use them.
 - The cap and validator are unit-tested, not run on a phone.
 
 ## 7. Next steps, with acceptance tests
