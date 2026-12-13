@@ -225,9 +225,9 @@ Call sites that must gate before a prompt leaves the app:
 
 | Site | Call | On failure |
 |---|---|---|
-| `OverlayMacros` free text | `validatePreDispatch` | stark stop, nothing sent |
-| `OverlayMacros` macro expand | `validatePreDispatch` | stark stop, nothing sent |
-| `AvatarOverlay` combined and system text | `validatePreDispatch` | stark stop |
+| `OverlayMacros` free text | `validatePreDispatch` | hard stop, nothing sent |
+| `OverlayMacros` macro expand | `validatePreDispatch` | hard stop, nothing sent |
+| `AvatarOverlay` combined and system text | `validatePreDispatch` | hard stop |
 | `MacroBundleValidator` template and label | `scanText` | hard stop, bundle not loaded |
 | `AndroidToolRunner` memory note | `scanText` on trimmed text | hard stop |
 | `MemoryValidationGate` | `scanText` | failure returned |
