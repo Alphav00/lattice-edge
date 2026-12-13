@@ -21,6 +21,40 @@ object GgufMetadata {
     private const val MAX_ARRAY_ELEMENTS = 5_000_000L
     private const val MAX_ARRAY_DEPTH = 8
 
+    /**
+     * Structural GGUF validation (#288): verifies magic, version, non-zero tensor count, bounded KV
+     * metadata table (no truncated keys, strings, or arrays), and trailing payload bytes after the
+     * metadata header. Returns null when valid, or a user-facing error message.
+     */
+    fun validateStructure(file: File): String? {
+        if (!file.isFile || !file.canRead()) return "GGUF model file is not readable"
+        return try {
+            BufferedInputStream(FileInputStream(file), 64 * 1024).use { input ->
+                val reader = Reader(input)
+                if (reader.readAscii(4) != MAGIC) return "Invalid .gguf file header (expected GGUF magic bytes)"
+                val version = reader.readU32()
+                if (version != 2 && version != 3) return "Unsupported GGUF version: $version"
+                val tensorCount = reader.readU64()
+                if (tensorCount <= 0L) return "GGUF file contains no tensors"
+                val kvCount = reader.readU64()
+                if (kvCount < 0L || kvCount > MAX_METADATA_ENTRIES) return "GGUF metadata entry count out of bounds"
+                var i = 0L
+                while (i < kvCount) {
+                    reader.readKey()
+                    val type = reader.readU32()
+                    reader.skipValue(type, 0)
+                    i++
+                }
+                if (input.read() < 0) return "GGUF file is truncated before tensor descriptors"
+                null
+            }
+        } catch (e: EOFException) {
+            "GGUF metadata is truncated"
+        } catch (e: Exception) {
+            "Malformed GGUF structure: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
     /** The trained context length, or null when it cannot be read safely. */
     fun contextLength(file: File): Int? {
         if (!file.isFile || !file.canRead()) return null

@@ -2,11 +2,13 @@ package dev.lattice.edge.download
 
 import android.content.Context
 import android.net.Uri
+import android.os.StatFs
 import android.provider.OpenableColumns
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GgufEngine
+import dev.lattice.edge.engine.GgufMetadata
 import dev.lattice.edge.engine.LiteRtModels
 import dev.lattice.edge.tts.NeuralTtsModel
 import dev.lattice.edge.tts.NeuralTtsModels
@@ -31,8 +33,19 @@ class ModelImporter(
     /** Called after the decision model file is added or replaced, so the loaded engine is dropped. */
     private val onDecisionModelImported: () -> Unit = {},
 ) {
+    data class PendingGgufTrust(
+        val fileName: String,
+        val bytes: Long,
+        val sha256: String,
+        val targetPath: String,
+        val partPath: String,
+    )
+
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
+
+    private val _pendingGgufTrust = MutableStateFlow<PendingGgufTrust?>(null)
+    val pendingGgufTrust: StateFlow<PendingGgufTrust?> = _pendingGgufTrust.asStateFlow()
 
     /**
      * Imports any .litertlm file as models/<sanitized name> and makes it the active LiteRT-LM model
@@ -88,20 +101,30 @@ class ModelImporter(
         }
     }
 
-    fun importGguf(uri: Uri) {
+    fun importGguf(uri: Uri, trustUnpinned: Boolean = false) {
         scope.launch(Dispatchers.IO) {
+            val modelsDir = File(ctx.filesDir, "models")
+            modelsDir.mkdirs()
+            cleanupStaleImports(modelsDir)
+            _pendingGgufTrust.value = null
             val name = resolveDisplayName(uri)
                 ?.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 ?.takeIf { it.endsWith(".gguf", ignoreCase = true) }
                 ?: "model.gguf"
-            val target = File(ctx.filesDir, "models/$name")
-            target.parentFile?.mkdirs()
-            val part = File(target.parentFile, "$name.import")
+            val target = File(modelsDir, name)
+            val part = File(modelsDir, "$name.import")
+            var keepPartForTrust = false
             try {
+                val declaredBytes = resolveDisplaySize(uri)
+                if (declaredBytes != null && declaredBytes > MAX_GGUF_BYTES) {
+                    error("GGUF exceeds ${MAX_GGUF_BYTES / (1024L * 1024 * 1024)} GB import limit")
+                }
+                checkFreeSpace(modelsDir, declaredBytes ?: 0L)
                 _status.value = "Importing GGUF…"
-                val copied = copyUriToFile(uri, part)
+                val copied = copyUriToFile(uri, part, maxBytes = MAX_GGUF_BYTES)
                 GgufEngine.validateModelFile(part)?.let { error(it) }
-                val verificationBadge = when (
+                GgufMetadata.validateStructure(part)?.let { error(it) }
+                when (
                     val d = ModelVerificationDecision.forImport(
                         load = loadAllowlist(),
                         actualSize = copied.bytes,
@@ -110,18 +133,81 @@ class ModelImporter(
                     )
                 ) {
                     is ModelVerificationDecision.Decision.Reject -> error(d.userMessage)
-                    is ModelVerificationDecision.Decision.AcceptPinned -> ModelVerificationDecision.label(true, d.sha256)
-                    is ModelVerificationDecision.Decision.AcceptUnpinned -> ModelVerificationDecision.label(false, d.sha256)
+                    is ModelVerificationDecision.Decision.AcceptPinned -> {
+                        val badge = ModelVerificationDecision.label(true, d.sha256)
+                        activateGgufImport(part, target, badge)
+                    }
+                    is ModelVerificationDecision.Decision.AcceptUnpinned -> {
+                        if (trustUnpinned) {
+                            val badge = ModelVerificationDecision.label(false, d.sha256)
+                            activateGgufImport(part, target, badge)
+                        } else {
+                            keepPartForTrust = true
+                            _pendingGgufTrust.value = PendingGgufTrust(
+                                fileName = name,
+                                bytes = copied.bytes,
+                                sha256 = d.sha256,
+                                targetPath = target.absolutePath,
+                                partPath = part.absolutePath,
+                            )
+                            _status.value = "GGUF awaiting trust confirmation (${d.sha256.take(12)})"
+                        }
+                    }
                 }
-                gguf.release()
-                if (target.exists()) target.delete()
-                check(part.renameTo(target)) { "Could not move GGUF model into place" }
-                settings.setGgufModelPath(target.absolutePath)
-                _status.value = "Imported GGUF ${target.length() / 1_000_000} MB · $verificationBadge"
+            } catch (e: Exception) {
+                if (!keepPartForTrust) part.delete()
+                _status.value = "GGUF import failed: ${e.message}"
+            }
+        }
+    }
+
+    fun confirmPendingGgufImport() {
+        val pending = _pendingGgufTrust.value ?: return
+        _pendingGgufTrust.value = null
+        scope.launch(Dispatchers.IO) {
+            val part = File(pending.partPath)
+            val target = File(pending.targetPath)
+            try {
+                if (!part.isFile) error("Staged GGUF file is missing")
+                val badge = ModelVerificationDecision.label(false, pending.sha256)
+                activateGgufImport(part, target, badge)
             } catch (e: Exception) {
                 part.delete()
                 _status.value = "GGUF import failed: ${e.message}"
             }
+        }
+    }
+
+    fun cancelPendingGgufImport() {
+        val pending = _pendingGgufTrust.value ?: return
+        _pendingGgufTrust.value = null
+        scope.launch(Dispatchers.IO) {
+            File(pending.partPath).delete()
+            _status.value = "GGUF import cancelled"
+        }
+    }
+
+    private suspend fun activateGgufImport(part: File, target: File, verificationBadge: String) {
+        gguf.release()
+        if (target.exists()) target.delete()
+        check(part.renameTo(target)) { "Could not move GGUF model into place" }
+        settings.setGgufModelPath(target.absolutePath)
+        _status.value = "Imported GGUF ${target.length() / 1_000_000} MB · $verificationBadge"
+    }
+
+    private fun cleanupStaleImports(modelsDir: File) {
+        modelsDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.endsWith(".import")) {
+                runCatching { f.delete() }
+            }
+        }
+    }
+
+    private fun checkFreeSpace(dir: File, requiredBytes: Long) {
+        val avail = runCatching { StatFs(dir.absolutePath).availableBytes }.getOrNull() ?: return
+        val needed = requiredBytes.coerceAtLeast(0L) + FREE_SPACE_HEADROOM_BYTES
+        if (avail < needed) {
+            error("Not enough free space (${avail / 1_000_000} MB free, need ${needed / 1_000_000} MB)")
         }
     }
 
@@ -175,7 +261,7 @@ class ModelImporter(
         onDecisionModelImported()
     }
 
-    private fun copyUriToFile(uri: Uri, part: File): CopiedArtifact {
+    private fun copyUriToFile(uri: Uri, part: File, maxBytes: Long = Long.MAX_VALUE): CopiedArtifact {
         val input = ctx.contentResolver.openInputStream(uri) ?: error("Cannot open file")
         val hasher = StreamingArtifactHasher()
         var done = 0L
@@ -186,9 +272,12 @@ class ModelImporter(
                 while (true) {
                     val n = src.read(buf)
                     if (n < 0) break
+                    done += n
+                    if (done > maxBytes) {
+                        error("File exceeds ${maxBytes / (1024L * 1024 * 1024)} GB import limit")
+                    }
                     out.write(buf, 0, n)
                     hasher.update(buf, 0, n)
-                    done += n
                     if (done - last > 50_000_000) {
                         last = done
                         _status.value = "Imported ${done / 1_000_000} MB…"
@@ -209,8 +298,18 @@ class ModelImporter(
         }
     }.getOrNull()
 
+    private fun resolveDisplaySize(uri: Uri): Long? = runCatching {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it > 0L } else null
+        }
+    }.getOrNull()
+
     private companion object {
         /** Import name when the picker gives no usable .litertlm display name. */
         const val FALLBACK_LITERTLM_NAME = "imported.litertlm"
+        /** Hard cap for user-picked GGUF files (#288). */
+        const val MAX_GGUF_BYTES = 16L * 1024 * 1024 * 1024
+        /** Minimum free space headroom required alongside a GGUF import (#288). */
+        const val FREE_SPACE_HEADROOM_BYTES = 512L * 1024 * 1024
     }
 }

@@ -24,7 +24,7 @@ class GgufMetadataTest {
     private fun kv(key: String, type: Int, value: ByteArray): ByteArray =
         string(key) + u32(type) + value
 
-    private fun gguf(version: Int, entries: List<ByteArray>): ByteArray {
+    private fun gguf(version: Int, entries: List<ByteArray>, tensors: Long = 0L): ByteArray {
         val out = ByteArrayOutputStream()
         out.write("GGUF".toByteArray())
         out.write(u32(version))
@@ -84,5 +84,29 @@ class GgufMetadataTest {
         val bytes = gguf(3, listOf(kv("llama.context_length", 4, u32(4096))))
         bytes[0] = 'X'.code.toByte()
         assertNull(parse(bytes))
+    }
+
+    @Test fun validateStructure_accepts_valid_gguf_with_tensor_payload() {
+        val f = File.createTempFile("gguf-valid-", ".gguf")
+        try {
+            val header = gguf(3, listOf(kv("llama.context_length", 4, u32(4096))), tensors = 1L)
+            f.writeBytes(header + byteArrayOf(1, 2, 3, 4))
+            assertNull(GgufMetadata.validateStructure(f))
+        } finally {
+            f.delete()
+        }
+    }
+
+    @Test fun validateStructure_rejects_zero_tensors_or_truncated_payload() {
+        val f = File.createTempFile("gguf-invalid-", ".gguf")
+        try {
+            f.writeBytes(gguf(3, listOf(kv("llama.context_length", 4, u32(4096))), tensors = 0L) + byteArrayOf(1))
+            assertNotNull(GgufMetadata.validateStructure(f))
+
+            f.writeBytes(gguf(3, listOf(kv("llama.context_length", 4, u32(4096))), tensors = 1L))
+            assertNotNull(GgufMetadata.validateStructure(f))
+        } finally {
+            f.delete()
+        }
     }
 }

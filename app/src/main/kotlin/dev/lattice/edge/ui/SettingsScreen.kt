@@ -304,6 +304,29 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     val ggufPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.importGguf(it) }
     }
+    val pendingGgufTrust by graph.importer.pendingGgufTrust.collectAsStateWithLifecycle()
+    pendingGgufTrust?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { graph.importer.cancelPendingGgufImport() },
+            title = { Text("Trust unpinned GGUF model?") },
+            text = {
+                Text(
+                    ""${pending.fileName}" (${pending.bytes / 1_000_000} MB, sha256: ${pending.sha256.take(12)}) " +
+                        "is not in the pinned allowlist. Only load GGUF files from sources you trust.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { graph.importer.confirmPendingGgufImport() }) {
+                    Text("Trust & activate")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { graph.importer.cancelPendingGgufImport() }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     LaunchedEffect(downloads, importStatus, gemmaState, ggufState, settings.ggufModelPath, settings.litertlmModelPath) {
         val f = graph.activeLitertlmFile()
