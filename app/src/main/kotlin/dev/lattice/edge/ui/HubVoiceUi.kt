@@ -165,7 +165,8 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
                 graph.debugLog.add("hub_reply", detail = when {
                     reply.isError -> "error row, not spoken"
                     reply.text.isBlank() -> "empty, not spoken"
-                    else -> "chars=${reply.text.length}"
+                    // The reply was handed to the voice; tts_stop / tts_error say if it was then silenced.
+                    else -> "reply chars=${reply.text.length}"
                 })
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e

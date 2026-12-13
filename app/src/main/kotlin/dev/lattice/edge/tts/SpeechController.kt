@@ -60,6 +60,8 @@ class SpeechController(
     private val chatterboxSession: suspend (block: suspend () -> Unit) -> Unit = { it() },
     /** Each Chatterbox chunk's outcome (first-audio latency or fallback reason; never text), for the Debug panel. */
     private val onRemoteOutcome: (RemoteSpeechOutcome) -> Unit = {},
+    /** Why a reply was silenced (one word: call, focus_loss, turn_stopped; never text), for the Debug panel. */
+    private val onSilenced: (String) -> Unit = {},
 ) {
     private val audio: AudioManager? = ctx.getSystemService(AudioManager::class.java)
     private val attrs: AudioAttributes = AudioAttributes.Builder()
@@ -75,7 +77,10 @@ class SpeechController(
         .setOnAudioFocusChangeListener(
             { change ->
                 // Another app (a call, a navigation prompt, music) took the speaker: stop, don't resume.
-                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stopAll()
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    onSilenced("focus_loss")
+                    stopAll()
+                }
             },
             Handler(Looper.getMainLooper()),
         )
@@ -206,7 +211,7 @@ class SpeechController(
      * used (TtsRouting.select). The caller must say, so there is no default.
      */
     fun speak(id: String, markdown: String, onDeviceOnly: Boolean): Boolean {
-        if (inCall()) { stopAll(); return false }
+        if (inCall()) { onSilenced("call"); stopAll(); return false }
         val p = prefs
         system.setEngine(p.engine)
         player.speak(
@@ -258,8 +263,9 @@ class SpeechController(
         val startEpoch = epoch
         return TurnSpeech(
             scope = scope, id = id, follow = follow, texts = texts,
-            stopped = { epoch != startEpoch },
-            inCall = ::inCall,
+            // Each is read until it first says yes; the turn then stays quiet, so each logs at most once.
+            stopped = { (epoch != startEpoch).also { if (it) onSilenced("turn_stopped") } },
+            inCall = { inCall().also { if (it) onSilenced("call") } },
             open = { uid, onDeviceOnly -> openStream(uid, onDeviceOnly) },
             readAtEnd = { finalId, reply -> if (always) readFinished(finalId, reply) else autoSpeak(finalId, reply) },
             context = Dispatchers.Default,
