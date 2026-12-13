@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +70,24 @@ class MemoryPurgeCopiesTest {
         assertEquals(0, snapshotCopies("purge-me"))
         // The live record and its staged copy are untouched.
         assertEquals(1, countSql("SELECT COUNT(*) FROM memory_staging_buffer WHERE target_record_id = ?", live.recordId))
+        assertEquals(live.recordId, repo.get(live.recordId).ok().recordId)
+    }
+
+    /**
+     * An expired record is still active, so purge writes a fresh snapshot after the trigger removed the
+     * old ones. That new snapshot must not bring the purged value back.
+     */
+    @Test fun purge_of_an_expired_active_record_writes_a_snapshot_without_the_value() = runBlocking<Unit> {
+        // The schema floor is 60 s, so expire it one second after that.
+        val rec = repo.create(createRequest("expired-me", ttlSeconds = 60)).ok()
+        now = T0.plus(Duration.ofSeconds(61))
+
+        assertEquals(1, repo.purge(listOf(rec.recordId), "user", inAppConfirmation = InAppPurgeConfirmation()).ok())
+
+        assertEquals(0, countSql("SELECT COUNT(*) FROM memory_staging_buffer WHERE target_record_id = ?", rec.recordId))
+        assertEquals(0, snapshotCopies("expired-me"))
+        // A fresh bundle was written for the remaining store, not none at all.
+        assertTrue(countSql("SELECT COUNT(*) FROM memory_bundle_versions") >= 1)
     }
 
     @Test fun hard_purge_deletes_staging_and_bundle_copies() = runBlocking<Unit> {
@@ -91,12 +110,12 @@ class MemoryPurgeCopiesTest {
     private fun snapshotCopies(value: String): Int =
         countSql("SELECT COUNT(*) FROM memory_bundle_versions WHERE snapshot_json LIKE ?", "%$value%")
 
-    private fun createRequest(value: String, key: String = "theme") = MemoryCreateRequest(
+    private fun createRequest(value: String, key: String = "theme", ttlSeconds: Int? = null) = MemoryCreateRequest(
         namespace = "user.prefs",
         key = key,
         value = JsonPrimitive(value),
         tags = listOf("ui"),
-        ttlSeconds = null,
+        ttlSeconds = ttlSeconds,
         sourceType = MemorySourceType.EXPLICIT_USER_INPUT,
         sourceRef = "settings_screen",
         actorRole = "user",
