@@ -47,6 +47,7 @@ import dev.lattice.edge.ime.DiffEngine
 import dev.lattice.edge.ime.DiffSpan
 import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
+import dev.lattice.edge.ime.ImeRouterPolicy
 import dev.lattice.edge.ime.ImeState
 import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Length
@@ -58,6 +59,7 @@ import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ime.data.CloudRuleEntity
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.data.toCloudRule
 import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
@@ -450,8 +452,11 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
     CloudSection(state, a, rules)
     val pkg = a.hostPackage ?: return@Column
     Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning)
-    listOf("TIGHTEN", "POLISH", "DECONSTRUCT", "MACRO", "TONE_LENGTH", "TRANSLATE", SAVED_RULE_ACTION).forEach { act ->
-        val on = rules.any { it.hostPackage == pkg && it.action == act && it.enabled }
+    val cloudRules = rules.map { it.toCloudRule() }
+    ImeRouterPolicy.KEYBOARD_RULE_ACTIONS.forEach { act ->
+        // The switch shows the permission the policy actually gives, so it cannot read off while the
+        // text still goes to the cloud through the global flag or a wildcard rule.
+        val on = ImeRouterPolicy.appRuleAllowed(cloudRules, pkg, listOf(act), state.cloudEverywhere)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (act == SAVED_RULE_ACTION) "LIBRARY PROMPTS" else act, fontSize = 12.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
             Switch(checked = on, onCheckedChange = { a.setCloudRule(act, it) })
@@ -489,11 +494,17 @@ private fun CloudSection(state: ImeState, a: DrawerActions, rules: List<CloudRul
         // The controller loads the list only while cloud is open for this app; otherwise it sets a note.
         LaunchedEffect(state.cloudEverywhere, rules, state.engine) { a.refreshModels() }
         val models = state.owuiModels
+        val picked = state.remoteModel
         state.modelsNote?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariant) }
-        if (models != null && !state.owuiModelsFailed) {
+        // The picker stays up when the list could not be loaded: the user still picks the app default
+        // or a model, and sees which one the keyboard will use.
+        if (models != null || state.owuiModelsFailed) {
             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                Pill("App default", state.remoteModel == null) { a.pickModel(null) }
-                models.forEach { m -> Pill(m.name.take(28), state.remoteModel == m.id) { a.pickModel(m.id) } }
+                Pill("App default", picked == null) { a.pickModel(null) }
+                models?.forEach { m -> Pill(m.name.take(28), picked == m.id) { a.pickModel(m.id) } }
+            }
+            if (models == null && picked != null) {
+                Text("Using ${picked.take(28)}", fontSize = 12.sp, color = cs.onSurfaceVariant)
             }
         }
     }

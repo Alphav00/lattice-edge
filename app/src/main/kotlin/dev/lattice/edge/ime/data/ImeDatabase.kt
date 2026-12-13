@@ -14,6 +14,7 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import dev.lattice.edge.ime.CloudRule
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "saved_prompts")
@@ -43,6 +44,9 @@ data class MacroPresetEntity(@PrimaryKey val id: String, val name: String, val m
 
 @Entity(tableName = "cloud_rules")
 data class CloudRuleEntity(@PrimaryKey val id: String, val hostPackage: String, val action: String, val enabled: Boolean, val createdAt: Long)
+
+/** The core rule for this stored row. One mapping, so the keyboard, the app and the policy cannot drift. */
+fun CloudRuleEntity.toCloudRule(): CloudRule = CloudRule(hostPackage, action, enabled)
 
 @Entity(tableName = "never_ai_packages")
 data class NeverAiEntity(@PrimaryKey val hostPackage: String)

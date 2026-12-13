@@ -203,4 +203,77 @@ class ImeRouterPolicyTest {
         assertEquals(KeyboardEngine.DEVICE, KeyboardEngine.decode("junk"))
         assertEquals(KeyboardEngine.OWUI, KeyboardEngine.decode(KeyboardEngine.OWUI.name))
     }
+
+    @Test fun an_explicit_rule_for_this_app_shuts_the_cloud_even_against_the_flag_and_a_wildcard() {
+        val rules = listOf(CloudRule("com.app", "POLISH", false), CloudRule("*", "POLISH", true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.app", polish, allowEverywhere = true))
+        assertTrue(ImeRouterPolicy.cloudAllowed(rules, "com.other", polish))
+    }
+
+    @Test fun the_switch_reads_the_permission_the_policy_gives() {
+        val rules = listOf(CloudRule("com.app", "POLISH", true))
+        assertTrue(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("POLISH")))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("TIGHTEN")))
+        // The global flag opens an action that has no rule of its own.
+        assertTrue(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("TIGHTEN"), allowEverywhere = true))
+        // A wildcard rule opens an action for every package.
+        assertTrue(ImeRouterPolicy.appRuleAllowed(listOf(CloudRule("*", "POLISH", true)), "com.app", listOf("POLISH")))
+        // An explicit off row shuts it, even against that wildcard.
+        assertFalse(
+            ImeRouterPolicy.appRuleAllowed(
+                listOf(CloudRule("*", "POLISH", true), CloudRule("com.app", "POLISH", false)),
+                "com.app",
+                listOf("POLISH"),
+            )
+        )
+    }
+
+    @Test fun the_saved_wildcard_row_decides_for_every_saved_prompt_of_that_app() {
+        val rules = listOf(CloudRule("com.app", SAVED_RULE_ACTION, true))
+        assertTrue(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf(SAVED_RULE_ACTION)))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.other", listOf(SAVED_RULE_ACTION)))
+    }
+
+    @Test fun the_keyboard_actions_are_the_ones_the_switch_shows() {
+        assertEquals(
+            listOf("TIGHTEN", "POLISH", "DECONSTRUCT", "MACRO", "TONE_LENGTH", "TRANSLATE", SAVED_RULE_ACTION),
+            ImeRouterPolicy.KEYBOARD_RULE_ACTIONS,
+        )
+    }
+
+    @Test fun screen_text_is_never_opened_by_the_flag_or_a_wildcard_row() {
+        val wildcard = listOf(CloudRule("*", SCREEN_RULE_ACTION, true))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(wildcard, "com.app", listOf(SCREEN_RULE_ACTION), allowEverywhere = true))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(emptyList(), "com.app", listOf(SCREEN_RULE_ACTION), allowEverywhere = true))
+        assertTrue(ImeRouterPolicy.appRuleAllowed(listOf(CloudRule("com.app", SCREEN_RULE_ACTION, true)), "com.app", listOf(SCREEN_RULE_ACTION)))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(listOf(CloudRule("com.app", SCREEN_RULE_ACTION, false)), "com.app", listOf(SCREEN_RULE_ACTION)))
+    }
+
+    @Test fun a_row_for_another_action_cannot_open_screen_text() {
+        val rules = listOf(CloudRule("com.app", "POLISH", true))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("POLISH", SCREEN_RULE_ACTION), allowEverywhere = true))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf(SCREEN_RULE_ACTION, "POLISH"), allowEverywhere = true))
+    }
+
+    @Test fun the_first_key_with_a_row_of_its_own_decides() {
+        val rules = listOf(CloudRule("com.app", "SAVED:p1", false), CloudRule("com.app", SAVED_RULE_ACTION, true))
+        assertFalse(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf("SAVED:p1", SAVED_RULE_ACTION)))
+        assertTrue(ImeRouterPolicy.appRuleAllowed(rules, "com.app", listOf(SAVED_RULE_ACTION, "SAVED:p1")))
+    }
+
+    @Test fun library_prompts_read_the_one_row_the_switch_writes() {
+        val rules = listOf(CloudRule("com.app", SAVED_RULE_ACTION, true))
+        assertTrue(ImeRouterPolicy.cloudAllowed(rules, "com.app", ImeAction.Saved("p1"), savedAllowsCloud = true))
+        assertFalse(ImeRouterPolicy.cloudAllowed(rules, "com.other", ImeAction.Saved("p1"), savedAllowsCloud = true))
+        // The per-prompt form is written by nobody and read by nobody, so the switch and the policy agree.
+        assertFalse(ImeRouterPolicy.cloudAllowed(listOf(CloudRule("com.app", "SAVED:p1", true)), "com.app", ImeAction.Saved("p1"), savedAllowsCloud = true))
+    }
+
+    @Test fun cloud_open_for_follows_the_explicit_off_row() {
+        val allOff = ImeRouterPolicy.KEYBOARD_RULE_ACTIONS.map { CloudRule("com.app", it, false) }
+        // Every action of that app is off: the cloud is closed for it, flag or not.
+        assertFalse(ImeRouterPolicy.cloudOpenFor(allOff, "com.app", true))
+        // One action off leaves the other actions open while the flag is on.
+        assertTrue(ImeRouterPolicy.cloudOpenFor(listOf(CloudRule("com.app", "POLISH", false)), "com.app", true))
+    }
 }

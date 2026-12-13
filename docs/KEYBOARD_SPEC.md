@@ -201,7 +201,7 @@ Gemma (LiteRT-LM) is in-process and has no documented foreground rule; memory pr
 
 ### 4.3 Gate 2: Cloud rules (default deny)
 OWUI is reachable only when the saved prompt's own "allow cloud" flag does not forbid it (when a saved prompt is used) **and** one of these holds:
-- a `CloudRule` row matches **all** of: host package (exact, or `*`), action (`TIGHTEN`, `POLISH`, `DECONSTRUCT`, `MACRO`, `TONE_LENGTH`, `TRANSLATE`, `SAVED:<id>`), and `enabled = true`; or
+- a `CloudRule` row matches **all** of: host package (exact, or `*`), action (`TIGHTEN`, `POLISH`, `DECONSTRUCT`, `MACRO`, `TONE_LENGTH`, `TRANSLATE`, `SAVED`), and `enabled = true`; or
 - the **allow cloud everywhere** flag is on. It is one explicit stored flag (keyboard settings, off by default, never a set of wildcard rows), so it can be turned off in one tap and read back. It covers every host app and every keyboard action. A saved prompt with `allowCloud = false` still stays private, and a host that does not report its package stays private. Gate 0 (4.1) runs first and is untouched: a sensitive field never runs AI, whatever the flag says.
 
 Not allowed → `private = true` → Router rule 1 keeps it on-device, whatever engine is chosen. Allowed:

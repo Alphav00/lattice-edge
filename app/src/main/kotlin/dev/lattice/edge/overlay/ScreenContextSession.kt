@@ -2,10 +2,10 @@ package dev.lattice.edge.overlay
 
 import android.content.Context
 import dev.lattice.edge.graph
-import dev.lattice.edge.ime.CloudRule
 import dev.lattice.edge.ime.SCREEN_RULE_ACTION
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.ime.data.CloudRuleEntity
+import dev.lattice.edge.ime.data.toCloudRule
 import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.screen.ScreenContextBlocks
 import dev.lattice.edge.screen.ScreenDenyList
@@ -59,7 +59,7 @@ class ScreenContextSession(private val ctx: Context, private val scope: Coroutin
         val s = ctx.graph.settings.snapshot()
         val (neverAi, rules) = withContext(Dispatchers.IO) {
             val dao = ImeDatabase.get(ctx).dao()
-            dao.neverAi().toSet() to dao.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) }
+            dao.neverAi().toSet() to dao.cloudRules().map { it.toCloudRule() }
         }
         val deny = s.screenDenyList?.let { ScreenDenyList.parse(it) } ?: ScreenDenyList.DEFAULT
         return when (val p = ScreenTurn.prepare(snap, neverAi, ctx.packageName, deny, rules, s.privateMode)) {
@@ -87,7 +87,7 @@ class ScreenContextSession(private val ctx: Context, private val scope: Coroutin
         val deny = s.screenDenyList?.let { ScreenDenyList.parse(it) } ?: ScreenDenyList.DEFAULT
         val (neverAi, rules) = withContext(Dispatchers.IO) {
             val dao = ImeDatabase.get(ctx).dao()
-            dao.neverAi().toSet() to dao.cloudRules().map { CloudRule(it.hostPackage, it.action, it.enabled) }
+            dao.neverAi().toSet() to dao.cloudRules().map { it.toCloudRule() }
         }
         if (!ScreenCloud.offerable(host, neverAi, ctx.packageName, deny, s.privateMode)) return null
         val pkg = host.hostPackage.trim()
