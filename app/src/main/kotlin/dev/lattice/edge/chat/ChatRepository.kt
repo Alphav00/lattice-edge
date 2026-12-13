@@ -194,17 +194,16 @@ class ChatRepository(
         // A new chat is named after its first message.
         if (sessionRow != null && sessionRow.title == "New chat") sessions.update(sessionRow.copy(title = text.trim().take(40)))
         sessions.touch(session)
-        // The open decision stays out of the stored rows: it is added to this turn's system text only,
-        // and only when the chat is the Decision helper or the message touches the same words.
+        // The open decision stays out of the stored rows. The Router attaches it to the engines that may
+        // see it: on-device always, Open WebUI only after the user agreed. It goes in only when the chat
+        // is the Decision helper, or the message points at the same decision (two points, not one word).
         val now = System.currentTimeMillis()
-        val frame = DecisionFrame.decode(frameJson())
+        val openFrame = DecisionFrame.decode(frameJson())
             ?.takeIf { it.isFresh(now) && (s.chatPresets[session] == ChatPreset.DECISION || it.relevantTo(text)) }
-            ?.render(now)
         val systemHeader = listOfNotNull(
             s.systemPrompt.trim().takeIf { it.isNotEmpty() },
             s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
             s.chatPresets[session]?.instruction,
-            frame?.let { "Open decision frame:\n$it" },
             systemExtra?.trim()?.takeIf { it.isNotEmpty() },
         ).joinToString("\n\n")
         val rows = dao.recentForHistory(session, HISTORY_LIMIT)
@@ -233,7 +232,8 @@ class ChatRepository(
         var trimmed: Int? = null
         try {
             val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
-                conversationId = "chat:$session", toolsWanted = s.chatPresets[session] == ChatPreset.DECISION)
+                conversationId = "chat:$session", toolsWanted = s.chatPresets[session] == ChatPreset.DECISION,
+                frame = openFrame?.render(now), frameCloudOk = openFrame?.cloudOk == true)
             val withMemory = memory?.attach(base, s.memoryInChat) ?: base
             val req = if (screen == null) withMemory else {
                 debugLog?.add("screen", detail = screen.logWords())
