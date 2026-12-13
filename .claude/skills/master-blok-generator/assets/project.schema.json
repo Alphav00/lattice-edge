@@ -1,0 +1,115 @@
+{
+  "$id": "master-blok-generator/project.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "agents": {
+    "BLOK_GENERATOR": {
+      "role": "Master bloK generator",
+      "seat": "Spark",
+      "soul": "Generate bloK, never plain prompts. Three layers, every time. Placeholders, never literals.",
+      "symbol": "@BLOK_GENERATOR"
+    }
+  },
+  "bindings": {
+    "description": "Injection bindings. Placeholders in prompts are {{this.<key>}} and resolve from bindings/generator-lock.json at render time through the bloK Handlebars compiler. Method, grammar, and output rules live in that file, never hard-coded in a prompt. Render-time inputs are supplied per run and are listed per prompt in the prompts block.",
+    "engine": "render_hbs from scripts/blok/compiler.py (bundled)",
+    "locked_keys": [
+      "this.generator.method",
+      "this.generator.grammar",
+      "this.generator.output_rules",
+      "this.project.name",
+      "this.project.version"
+    ],
+    "render_time_keys": [
+      "this.request.topic",
+      "this.request.role",
+      "this.request.output_format"
+    ],
+    "rule": "A prompt that needs method, grammar, or output rules uses the placeholder. A prompt that pastes them as literal text fails review.",
+    "source": "assets/generator-lock.json"
+  },
+  "contracts": {
+    "blok_prompt": {
+      "file": "assets/blok_prompt.v1.schema.json",
+      "returns": "One complete bloK v1.0 prompt document: run_id, agent, three layers, Directive, OutputContract, checks.",
+      "schema_name": "master-blok-generator.blok_prompt.v1"
+    }
+  },
+  "description": "Root schema for the Master bloK Generator project. It lines up the three bloK layers every prompt in this project must carry. It is a copy of the Out of Order project schema: the project block is renamed, the layers block is unchanged.",
+  "layers": {
+    "agent": {
+      "child_order": [
+        "Role",
+        "Soul",
+        "Directives",
+        "Forbidden"
+      ],
+      "element": "Agent",
+      "name": "agent schema",
+      "note": "The seat doing the work. Role and Soul are text-only and mandatory. Directives and Forbidden hold Rule elements only. One agent per prompt file, one seat per PR, never two seats on the same prompt.",
+      "registry": "this file, agents block",
+      "symbol_pattern": "^@[A-Z0-9_]{2,16}$"
+    },
+    "base": {
+      "child_order": [
+        "Agent",
+        "TravelingContext",
+        "InputPayload",
+        "Directive",
+        "OutputContract"
+      ],
+      "compiler": "scripts/blok/compiler.py",
+      "grammar_version": "1.0",
+      "name": "base blok schema",
+      "note": "The envelope. Root attrs run_id, sprint, grammar_version. No bare text in containers, no DTD/ENTITY, Directive is text-only, OutputContract is text-only JSON.",
+      "root_tag": "bloK_Execution",
+      "validator": "scripts/blok/grammar.py"
+    },
+    "description": "The three layers, in order. Every prompt file carries all three. No layer is optional, no layer is skipped, no prompt ships with a hard-coded style lock.",
+    "role": {
+      "element": "OutputContract",
+      "name": "role designer.schema",
+      "note": "The designer output contract. OutputContract carries a schema_name and text-only JSON Schema. The full JSON Schema file lives in schemas/ under the same name. The contract names what the prompt must return, not how the agent thinks.",
+      "registry": "this file, contracts block",
+      "schema_dir": "assets/ (filed schemas live in assets/; a generated prompt's own schema lives in a schemas/ folder next to the generated file)"
+    }
+  },
+  "project": {
+    "design_doc": "assets/source-master-prompt-generator.txt",
+    "name": "Master bloK Generator",
+    "root": ".",
+    "slug": "master-blok-generator",
+    "status": "DRAFT",
+    "version": "0.1"
+  },
+  "prompts": [
+    {
+      "agent": "@BLOK_GENERATOR",
+      "contract": "master-blok-generator.blok_prompt.v1",
+      "file": "assets/01-master-blok-generator.blok.xml",
+      "requires": [
+        "this.generator.method",
+        "this.generator.grammar",
+        "this.generator.output_rules",
+        "this.request.topic",
+        "this.request.role",
+        "this.request.output_format"
+      ],
+      "run_id": "mbg-01-master"
+    }
+  ],
+  "rules": [
+    "Every prompt is a bloK v1.0 document: base blok schema envelope, agent schema seat, role designer.schema contract. All three, every time.",
+    "Method, grammar, and output rules are injected through {{this.*}} placeholders from bindings/generator-lock.json. Never paste them as literal text in a prompt.",
+    "A new prompt starts by copying the nearest prompt in prompts/ and changing run_id, agent, Directive, and OutputContract. It never starts from a blank page.",
+    "A new agent is registered in this file first, then used. A new contract gets a file in schemas/ first, then a schema_name.",
+    "A new project copies this file to its own root, renames the project block, and keeps the layers block unchanged. Its prompts follow the same three layers.",
+    "Every prompt validates with the bloK grammar validator and renders with zero unresolved {{ placeholders before it is used.",
+    "The generator never executes a prompt it built. The built prompt goes to the user, and the user sends it to another agent of their approval."
+  ],
+  "title": "Master bloK Generator \u2014 bloK Project Schema v1",
+  "validation": {
+    "grammar": "python3 scripts/validate.py [doc.blok.xml [schema.json]]",
+    "inventory": "Every .blok.xml file in assets/ appears in this file's prompts list, and every prompts-list entry exists on disk. No orphan prompt, no missing file.",
+    "render": "Render each prompt with render_hbs from scripts/blok/compiler.py, context = assets/generator-lock.json plus the prompt's render-time inputs, and confirm no '{{' remains and the injected method, grammar, and output rules are present."
+  }
+}
