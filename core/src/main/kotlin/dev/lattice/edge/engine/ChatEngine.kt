@@ -29,6 +29,9 @@ interface ChatEngine {
     /** Input + output tokens the engine's context window holds; null = the Router fits nothing (#143). */
     val contextTokens: Int? get() = null
 
+    /** Exact token count from the engine's real tokenizer, or null to fall back to [ContextBudget.estimate]. */
+    fun countTokens(text: String): Int? = null
+
     /**
      * Reads facts that affect the context fit before the router calls [contextTokens] (#285).
      * The default does nothing. An engine that cannot read its window must leave [contextTokens] as is.

@@ -55,6 +55,9 @@ interface GgufBackend {
     /** n_ctx of the loaded context, or null when unknown (not loaded, or a backend that cannot tell). */
     fun contextTokens(): Int? = null
 
+    /** Exact token count using the loaded model's tokenizer, or null when unavailable. */
+    fun countTokens(text: String): Int? = null
+
     /**
      * One timed run on a synthetic prompt (#144): [prefill ms, first-token ms, decode ms, decoded tokens, prompt tokens],
      * or null when the backend cannot benchmark or the run failed.
@@ -97,6 +100,12 @@ class LlamaCppJniBackend : GgufBackend {
 
     /** The window lattice_gguf.cpp opened: 8192, or the model's n_ctx_train when that is smaller. */
     override fun contextTokens(): Int? = loadedContext
+
+    override fun countTokens(text: String): Int? {
+        if (!nativeLoaded) return null
+        if (text.isEmpty()) return 0
+        return runCatching { nativeCountTokens(text.encodeToByteArray()) }.getOrNull()?.takeIf { it >= 0 }
+    }
 
     override suspend fun formatChat(turns: List<Pair<String, String>>): String? {
         if (!nativeLoaded || turns.isEmpty()) return null
@@ -184,6 +193,7 @@ class LlamaCppJniBackend : GgufBackend {
     ): Int
     private external fun nativeUnload()
     private external fun nativeContextTokens(): Int
+    private external fun nativeCountTokens(textUtf8: ByteArray): Int
     private external fun nativeBench(prefillTokens: Int, decodeTokens: Int): DoubleArray?
 
     companion object {
@@ -257,6 +267,8 @@ class GgufEngine(
     override val contextTokens: Int get() = effectiveContext(
         runCatching { backend.contextTokens() }.getOrNull() ?: contextStamp?.value,
     )
+
+    override fun countTokens(text: String): Int? = runCatching { backend.countTokens(text) }.getOrNull()
 
     override suspend fun prepareContextWindow() {
         if (backend.contextTokens() != null) return

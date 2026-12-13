@@ -136,4 +136,21 @@ class ContextBudgetTest {
         assertEquals(1999, body.length)
         assertFalse(Character.isHighSurrogate(body.last()))
     }
+
+    @Test fun fit_uses_real_token_counter_when_provided_and_falls_back_on_null() {
+        val h = listOf(
+            ChatMsg(Role.USER, "abcd"),
+            ChatMsg(Role.ASSISTANT, "efgh"),
+            ChatMsg(Role.USER, "ijkl"),
+        )
+        val window = ContextBudget.Window(totalTokens = 100, reserveOutput = 20) // inputBudget = 75
+        // Custom tokenizer reports 40 tokens per message (40 + 8 = 48), so 3 messages = 144 > 75.
+        val fit = ContextBudget.fit(h, window, tokenCounter = { 40 })
+        assertTrue(fit.droppedTurns > 0)
+        assertTrue(fit.estTokens <= window.inputBudget)
+
+        // Null from tokenCounter falls back to ContextBudget.estimate, where all 3 fit easily.
+        val fallbackFit = ContextBudget.fit(h, window, tokenCounter = { null })
+        assertEquals(0, fallbackFit.droppedTurns)
+    }
 }

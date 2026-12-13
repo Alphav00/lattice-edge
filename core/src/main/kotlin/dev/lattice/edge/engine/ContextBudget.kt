@@ -20,7 +20,7 @@ import kotlin.math.ceil
  * whole or is dropped whole with them. When the pinned messages and their images still exceed the window,
  * [Fit.overBudget] is true; [dev.lattice.edge.vision.ImageInput.gate] keeps that from happening on a normal run.
  *
- * Sizes are estimates ([estimate]): no tokenizer is reachable from the on-device runtimes.
+ * Sizes are estimates ([estimate]) unless the caller passes a real token counter (GGUF, #301).
  */
 object ContextBudget {
     /** Reply room when the chat sets no max tokens. */
@@ -83,9 +83,17 @@ object ContextBudget {
     }
 
     /** Text, per-message overhead and [IMAGE_TOKENS] for each image the message carries. */
-    fun estimate(m: ChatMsg, overhead: Int = MESSAGE_OVERHEAD): Int = estimate(m.content) + overhead + m.imageCount * IMAGE_TOKENS
+    fun estimate(
+        m: ChatMsg,
+        overhead: Int = MESSAGE_OVERHEAD,
+        tokenCounter: (String) -> Int? = { null },
+    ): Int = (tokenCounter(m.content) ?: estimate(m.content)) + overhead + m.imageCount * IMAGE_TOKENS
 
-    fun estimate(history: List<ChatMsg>, overhead: Int = MESSAGE_OVERHEAD): Int = history.sumOf { estimate(it, overhead) }
+    fun estimate(
+        history: List<ChatMsg>,
+        overhead: Int = MESSAGE_OVERHEAD,
+        tokenCounter: (String) -> Int? = { null },
+    ): Int = history.sumOf { estimate(it, overhead, tokenCounter) }
 
     /** [text] cut to [max] characters plus [TRUNCATED_SUFFIX]; unchanged when it fits. */
     fun capToolResult(text: String, max: Int = TOOL_RESULT_MAX_CHARS): String {
@@ -95,9 +103,17 @@ object ContextBudget {
         return text.substring(0, end) + TRUNCATED_SUFFIX
     }
 
-    fun fit(history: List<ChatMsg>, window: Window, perMessageOverhead: Int = MESSAGE_OVERHEAD): Fit {
+    fun fit(
+        history: List<ChatMsg>,
+        window: Window,
+        perMessageOverhead: Int = MESSAGE_OVERHEAD,
+        tokenCounter: (String) -> Int? = { null },
+    ): Fit {
+        // With a real tokenizer every size below is a token count, not an estimate (#301).
+        fun est(text: String): Int = tokenCounter(text) ?: estimate(text)
+        fun estMsg(m: ChatMsg): Int = estimate(m, perMessageOverhead, tokenCounter)
         val budget = window.inputBudget
-        val total = estimate(history, perMessageOverhead)
+        val total = estimate(history, perMessageOverhead, tokenCounter)
         if (total <= budget) return Fit(history, 0, 0, 0, total)
 
         val lastUser = history.indexOfLast { it.role == Role.USER }
@@ -106,7 +122,7 @@ object ContextBudget {
         val out = history.toMutableList()
         var trimmedTurns = 0
         var trimmedChars = 0
-        var pinnedCost = history.indices.filter { pinned[it] }.sumOf { estimate(history[it], perMessageOverhead) }
+        var pinnedCost = history.indices.filter { pinned[it] }.sumOf { estMsg(history[it]) }
 
         // Pinned messages cut so far (each counts once in trimmedTurns).
         val cut = HashSet<Int>()
@@ -117,18 +133,18 @@ object ContextBudget {
         val screenIdx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && out[it].screen }
         if (screenIdx != null && pinnedCost > budget) {
             val m = out[screenIdx]
-            val est = estimate(m.content)
+            val cost = est(m.content)
             val over = pinnedCost - budget
-            val head = headWithin(m.content, (est - over).coerceAtLeast(0))
+            val head = headWithin(m.content, (cost - over).coerceAtLeast(0))
             if (head.isEmpty()) {
                 // Gone: counted as a dropped message, not a cut one.
                 pinned[screenIdx] = false
-                pinnedCost -= estimate(m, perMessageOverhead)
+                pinnedCost -= estMsg(m)
             } else if (head.length < m.content.length) {
                 cut += screenIdx
                 trimmedChars += m.content.length - head.length
                 out[screenIdx] = m.copy(content = head)
-                pinnedCost += estimate(head) - est
+                pinnedCost += est(head) - cost
             }
         }
 
@@ -138,19 +154,19 @@ object ContextBudget {
             val over = pinnedCost - budget - allowance
             if (over <= 0) return
             val m = out[sysIdx]
-            val est = estimate(m.content)
-            val head = headWithin(m.content, (est - over).coerceAtLeast(0))
+            val cost = est(m.content)
+            val head = headWithin(m.content, (cost - over).coerceAtLeast(0))
             if (head.length < m.content.length) {
                 cut += sysIdx
                 trimmedChars += m.content.length - head.length
                 out[sysIdx] = m.copy(content = head)
-                pinnedCost += estimate(head) - est
+                pinnedCost += est(head) - cost
             }
         }
 
         if (pinnedCost > budget && lastUser >= 0) {
             // The question is guaranteed up to half the budget: a long system prompt gives way first.
-            val userEst = estimate(out[lastUser].content)
+            val userEst = est(out[lastUser].content)
             val userFloor = minOf(userEst, budget / 2)
             cutSystem(allowance = userEst - userFloor)
             if (pinnedCost > budget) {
@@ -163,7 +179,7 @@ object ContextBudget {
                     cut += lastUser
                     trimmedChars += m.content.length - tail.length
                     out[lastUser] = m.copy(content = tail)
-                    pinnedCost += estimate(tail) - userEst
+                    pinnedCost += est(tail) - userEst
                 }
             }
         }
@@ -181,7 +197,7 @@ object ContextBudget {
         for (g in groups.asReversed()) {
             // A group that starts with a reply has lost its USER message: never put it at the front.
             if (out[g.first()].role != Role.USER) break
-            val cost = g.sumOf { estimate(out[it], perMessageOverhead) }
+            val cost = g.sumOf { estMsg(out[it]) }
             if (cost <= room) {
                 g.forEach { keep[it] = true }
                 room -= cost
@@ -196,8 +212,11 @@ object ContextBudget {
                     if (textRoom <= 0) break
                     val t = tailWithin(out[i].content, textRoom)
                     if (t.isEmpty()) break
+                    // tailWithin cuts by the character estimate; a real count can still be larger.
+                    val tCost = est(t)
+                    if (tCost + perMessageOverhead > left) break
                     parts[i] = t
-                    left -= estimate(t) + perMessageOverhead
+                    left -= tCost + perMessageOverhead
                 }
                 if (g.first() in parts) {
                     for ((i, t) in parts) {
@@ -214,7 +233,7 @@ object ContextBudget {
         }
         val result = out.filterIndexed { i, _ -> keep[i] }
         val dropped = out.size - result.size
-        val finalEst = estimate(result, perMessageOverhead)
+        val finalEst = estimate(result, perMessageOverhead, tokenCounter)
         return Fit(result, dropped, trimmedTurns, trimmedChars, finalEst, overBudget = finalEst > budget)
     }
 
