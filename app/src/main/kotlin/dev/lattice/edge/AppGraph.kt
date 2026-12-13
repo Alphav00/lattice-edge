@@ -111,6 +111,7 @@ class AppGraph(val app: Application) {
         // Notes the model saves while Private mode is on are private (read fresh for every call).
         privateMode = { settings.snapshot().privateMode },
         decide = decisions::run,
+        frame = decisions::frameTool,
     )
 
     /** Where imported and downloaded models live. */
