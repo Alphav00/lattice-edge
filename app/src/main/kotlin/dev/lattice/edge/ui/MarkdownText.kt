@@ -52,7 +52,7 @@ import dev.lattice.edge.markdown.Block
 import dev.lattice.edge.markdown.Markdown
 import dev.lattice.edge.markdown.Span
 import dev.lattice.edge.ui.theme.CodeStyle
-import dev.lattice.edge.ui.theme.LocalExtendedColors
+import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -234,7 +234,7 @@ private fun inlineText(spans: List<Span>): AnnotatedString {
     val cs = MaterialTheme.colorScheme
     val link = cs.primary
     // Dark assistant bubbles are surfaceContainerHigh, so inline code goes darker there.
-    val codeBg = if (LocalExtendedColors.current.dark) cs.surfaceContainerLowest else cs.surfaceContainerHigh
+    val codeBg = if (LocalInstrumentColors.current.dark) cs.surfaceContainerLowest else cs.surfaceContainerHigh
     val onLink = LocalLinkOpener.current
     return remember(spans, link, codeBg, onLink) {
         buildAnnotatedString {

@@ -10,6 +10,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.AnnotatedString
+import dev.lattice.edge.ui.theme.LocalInstrumentColors
+import dev.lattice.edge.ui.theme.signalBorder
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -123,10 +125,6 @@ import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.RouteBadge
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.rememberReducedMotion
-import dev.lattice.edge.ui.theme.Halo
-import dev.lattice.edge.ui.theme.LocalExtendedColors
-import dev.lattice.edge.ui.theme.bevel
-import dev.lattice.edge.ui.theme.halo
 import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.tts.PlaybackState
 import dev.lattice.edge.tts.SpeechController
@@ -522,7 +520,7 @@ fun ChatContent(
         }
     }
 
-    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
+    val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
     Box(
         Modifier
             .fillMaxSize()
@@ -730,16 +728,15 @@ fun ChatContent(
 private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val ink = if (on) Halo.EMERALD.ink() else cs.onSurfaceVariant
+    val ink = if (on) SignalKind.LOCAL.ink() else cs.onSurfaceVariant
     Row(
         Modifier
             .heightIn(min = 46.dp)
             .pressFeedback(interaction)
-            .then(if (on) Modifier.halo(Halo.EMERALD, RectangleShape) else Modifier)
+            .then(if (on) Modifier.signalBorder(SignalKind.LOCAL, RectangleShape) else Modifier)
             .clip(RectangleShape)
             .background(if (on) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
             .border(1.dp, if (on) ink else cs.outlineVariant, RectangleShape)
-            .bevel()
             .clickable(interaction, null, role = SemRole.Switch) { onChange(!on) }
             .semantics { contentDescription = if (on) "Private on" else "Private off" }
             .padding(horizontal = 14.dp),
@@ -784,7 +781,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val halo = when (engine) { null -> Halo.AMBER; EngineId.OWUI -> Halo.CYAN; else -> Halo.EMERALD }
+            val halo = when (engine) { null -> SignalKind.CAUTION; EngineId.OWUI -> SignalKind.REMOTE; else -> SignalKind.LOCAL }
             EngineSigil(engine, halo.ink(), 9.dp)
             Spacer(Modifier.width(8.dp))
             Text("Model ", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
@@ -800,7 +797,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
             DropdownMenuItem(text = { Text("Auto (router decides)") }, onClick = { open = false; onPick(ModelChoice.Auto) })
             listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF).forEach { e ->
                 DropdownMenuItem(
-                    leadingIcon = { EngineSigil(e, Halo.EMERALD.ink(), 9.dp) },
+                    leadingIcon = { EngineSigil(e, SignalKind.LOCAL.ink(), 9.dp) },
                     text = { Text("${e.label} (on-device)") }, onClick = { open = false; onPick(ModelChoice.Local(e)) },
                 )
             }
@@ -809,7 +806,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
             }
             models.forEach { m ->
                 DropdownMenuItem(
-                    leadingIcon = { EngineSigil(EngineId.OWUI, Halo.CYAN.ink(), 9.dp) },
+                    leadingIcon = { EngineSigil(EngineId.OWUI, SignalKind.REMOTE.ink(), 9.dp) },
                     text = {
                         Column(Modifier.widthIn(max = 300.dp)) {
                             Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -874,7 +871,7 @@ private fun UserBubble(
     onSendToInbox: ((String) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
-    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
+    val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
         if (onSendToInbox != null && text.isNotBlank()) {
             ActionTagChip("Inbox") { onSendToInbox(text) }
@@ -897,7 +894,6 @@ private fun UserBubble(
                             .clip(RectangleShape)
                             .background(cs.surfaceContainerHigh)
                             .border(1.dp, cs.outlineVariant, RectangleShape)
-                            .bevel()
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 11.dp),
@@ -963,11 +959,11 @@ private fun AssistantBlock(
         switchReason?.let {
             Text(
                 "Switched because $it",
-                style = MaterialTheme.typography.bodySmall, color = Halo.AMBER.ink(),
+                style = MaterialTheme.typography.bodySmall, color = SignalKind.CAUTION.ink(),
                 modifier = Modifier.padding(start = 14.dp, top = 4.dp),
             )
         }
-        val useAeroGlass = isAero() || LocalExtendedColors.current.dark
+        val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
         Column(
             Modifier
                 .padding(top = 6.dp)
@@ -979,7 +975,6 @@ private fun AssistantBlock(
                         Modifier
                             .clip(RectangleShape)
                             .background(if (failed) cs.errorContainer else cs.surfaceContainerLowest)
-                            .bevel()
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1088,7 +1083,6 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
                     modifier = Modifier
                         .clip(RectangleShape)
                         .background(cs.surfaceContainerHigh)
-                        .bevel()
                         .clickable(role = SemRole.Button) { onSuggestion(s) }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
@@ -1101,7 +1095,7 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
 @Composable
 private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Boolean, last: Boolean = false) {
     val cs = MaterialTheme.colorScheme
-    val halo = if (engine.local) Halo.EMERALD else Halo.CYAN
+    val halo = if (engine.local) SignalKind.LOCAL else SignalKind.REMOTE
     Row(Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f), verticalAlignment = Alignment.Top) {
         Column(Modifier.width(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.padding(top = 5.dp)) { EngineSigil(engine, halo.ink(), 12.dp) }
@@ -1123,7 +1117,7 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
 @Composable
 private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
+    val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
     Row(
         Modifier
             .fillMaxWidth()
@@ -1136,7 +1130,6 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
                         .clip(RectangleShape)
                         .background(cs.surfaceContainerHigh)
                         .border(1.dp, cs.outlineVariant, RectangleShape)
-                        .bevel()
                 },
             )
             .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -1158,10 +1151,9 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
             Modifier
                 .size(48.dp)
                 .pressFeedback(interaction)
-                .then(if (canSend) Modifier.halo(Halo.CYAN, RectangleShape) else Modifier)
+                .then(if (canSend) Modifier.signalBorder(SignalKind.REMOTE, RectangleShape) else Modifier)
                 .clip(RectangleShape)
                 .background(if (canSend) cs.primary else cs.surfaceContainerHighest)
-                .bevel(glossy = canSend)
                 .clickable(interaction, null, enabled = canSend, role = SemRole.Button, onClick = onSend)
                 .semantics { contentDescription = "Send" },
             contentAlignment = Alignment.Center,
@@ -1449,7 +1441,7 @@ private fun ChatTelemetryStrip(
 @Composable
 private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val useAeroGlass = isAero() || LocalExtendedColors.current.dark
+    val useAeroGlass = isAero() || LocalInstrumentColors.current.dark
     Box(
         Modifier
             .clip(AeroTileShape)

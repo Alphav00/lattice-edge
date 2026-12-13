@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package dev.lattice.edge.ime
 
 import dev.lattice.edge.engine.ChatEngine
@@ -7,6 +9,7 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow

@@ -1,4 +1,3 @@
-@file:Suppress("DEPRECATION") // Halo: the shared ProgressPill and Panel accents still take it.
 
 package dev.lattice.edge.ui.decide
 
@@ -85,8 +84,8 @@ import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.CodeStyle
-import dev.lattice.edge.ui.theme.Halo
 import dev.lattice.edge.ui.theme.LocalAeroDrift
+import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.thinFilm
 import kotlinx.coroutines.launch
@@ -169,7 +168,7 @@ fun DecideScreen(
 
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!installed) {
-                Panel(accent = Halo.AMBER, title = "Model needed") {
+                Panel(accent = SignalKind.CAUTION, title = "Model needed") {
                     Text(
                         "The decision model (EmbeddingGemma 2, about 485 MB) is not on this phone yet. You can set up a decision now and run it once the model is added.",
                         style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
@@ -181,7 +180,7 @@ fun DecideScreen(
 
             // The answer comes first.
             ui.results[draft.mode]?.let { ResultCard(it, draft.threshold) }
-            if (ui.running) ProgressPill(null, Halo.AMBER)
+            if (ui.running) ProgressPill(null, SignalKind.CAUTION)
             ui.error?.let {
                 Text(
                     it, style = MaterialTheme.typography.bodyMedium, color = cs.error,
