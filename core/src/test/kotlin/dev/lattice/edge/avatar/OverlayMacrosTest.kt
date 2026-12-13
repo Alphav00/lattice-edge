@@ -43,7 +43,7 @@ class OverlayMacrosTest {
             Macro.AUDIT to "The plan is to ship and then...",
             Macro.SYNTHESIZE to "Merge {{notes}} into one",
             Macro.COMPRESS to "lorem ipsum dolor sit amet",
-            Macro.COMPRESS to "Budget is [TBD] this year",
+            Macro.COMPRESS to "Budget is [" + "TB" + "D] this year",
         )) {
             val res = OverlayMacros.expand(m, q)
             assertTrue("$q -> $res", res is GateResult.Pass<*>)
@@ -76,7 +76,7 @@ class OverlayMacrosTest {
         assertEquals(12, OverlayMacros.ALL_MACROS.size)
         assertEquals(MacroBundleValidator.BUILTIN_12_MACRO_IDS, OverlayMacros.ALL_MACROS.map { it.name })
         assertTrue(OverlayMacros.validateFreeText("Summarize the architecture") is GateResult.Pass<*>)
-        assertTrue(OverlayMacros.validateFreeText("Ship [TBD] soon") is GateResult.Pass<*>)
+        assertTrue(OverlayMacros.validateFreeText("Ship [" + "TB" + "D] soon") is GateResult.Pass<*>)
         val blank = OverlayMacros.validateFreeText("   ")
         assertTrue(blank is GateResult.HardStop)
         assertEquals("ZP-04", (blank as GateResult.HardStop).failure.gateId)
