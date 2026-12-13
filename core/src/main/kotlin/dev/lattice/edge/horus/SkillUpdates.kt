@@ -20,7 +20,8 @@ enum class SkillAction { INSTALL, UPDATE, CURRENT }
 data class SkillPlanItem(val entry: SkillEntry, val action: SkillAction, val installed: InstalledSkill?)
 
 /**
- * The index is unsigned (the Worker says so), so trust comes from content addressing. The deployed
+ * HorusClient verifies a detached Ed25519 signature over the exact /skills.json bytes before this
+ * parser sees them. Trust then comes from content addressing. The deployed
  * Worker fixes the two URL shapes: a manifest is `/v1/manifests/<sha256>` and takes no extension
  * (`400 manifests take no extension`), an artifact is `/v1/artifacts/<sha256>.<ext>` and needs one
  * (`400 artifact needs an extension`). Nothing is stored unless the bytes match the sha in the URL.
@@ -36,7 +37,7 @@ object SkillUpdates {
     fun artifactShaFromUrl(url: String): String? = ARTIFACT.find(url)?.groupValues?.get(1)
     fun shaFromUrl(url: String): String? = manifestShaFromUrl(url) ?: artifactShaFromUrl(url)
 
-    fun parseIndex(bytes: ByteArray): List<SkillEntry> {
+    fun parseIndex(bytes: ByteArray, origin: String = HorusTrust.ORIGIN): List<SkillEntry> {
         val root = json.parseToJsonElement(bytes.decodeToString()).jsonObject
         require(root["kind"]?.jsonPrimitive?.content == "horus-skills-index") { "not a horus-skills-index" }
         return root["skills"]!!.jsonArray.mapNotNull { el ->
@@ -47,13 +48,13 @@ object SkillUpdates {
                 manifestUrl = o["manifest"]?.jsonPrimitive?.content ?: return@mapNotNull null,
                 bundleUrl = o["bundle"]?.jsonPrimitive?.content ?: return@mapNotNull null,
             )
-            entry.takeIf { isAcceptable(it) }
+            entry.takeIf { isAcceptable(it, origin) }
         }
     }
 
-    fun isAcceptable(e: SkillEntry): Boolean =
+    fun isAcceptable(e: SkillEntry, origin: String = HorusTrust.ORIGIN): Boolean =
         NAME.matches(e.name) &&
-            e.manifestUrl.startsWith(HorusTrust.ORIGIN + "/") && e.bundleUrl.startsWith(HorusTrust.ORIGIN + "/") &&
+            e.manifestUrl.startsWith(origin + "/") && e.bundleUrl.startsWith(origin + "/") &&
             e.manifestSha != null && e.bundleSha != null
 
     fun plan(index: List<SkillEntry>, installed: List<InstalledSkill>): List<SkillPlanItem> {

@@ -25,6 +25,8 @@ data class BeaconReading(
     val seq: Int? = null,
     val exp: Long? = null,
     val light: String? = null,
+    val range: String? = null,
+    val use: String? = null,
     val periodS: Int? = null,
     /** Seconds until exp; negative once stale. */
     val secondsLeft: Long? = null,
@@ -61,7 +63,8 @@ object HorusTelemetry {
             ?: return BeaconReading(BeaconState.UNREACHABLE, latencyMs = latencyMs, detail = "alias is not a chart")
         val base = BeaconReading(
             state = BeaconState.UNVERIFIED,
-            seq = chart.seq, exp = chart.exp, light = chart.light, periodS = chart.periodS,
+            seq = chart.seq, exp = chart.exp, light = chart.light, range = chart.range, use = chart.use,
+            periodS = chart.periodS,
             secondsLeft = chart.exp - nowS,
             chartSha12 = HorusTrust.sha256x12(aliasBytes),
             latencyMs = latencyMs,
@@ -79,7 +82,14 @@ object HorusTelemetry {
         }
     }
 
-    internal data class Chart(val seq: Int, val exp: Long, val light: String, val periodS: Int)
+    internal data class Chart(
+        val seq: Int,
+        val exp: Long,
+        val light: String,
+        val periodS: Int,
+        val range: String? = null,
+        val use: String? = null,
+    )
 
     internal fun parse(bytes: ByteArray): Chart? = runCatching {
         val root = json.parseToJsonElement(bytes.decodeToString()).jsonObject
@@ -89,6 +99,8 @@ object HorusTelemetry {
             seq = gate["seq"]!!.jsonPrimitive.int,
             exp = gate["exp"]!!.jsonPrimitive.long,
             light = character?.get("light")?.jsonPrimitive?.content ?: "",
+            range = character?.get("range")?.jsonPrimitive?.content,
+            use = character?.get("use")?.jsonPrimitive?.content,
             periodS = character?.get("period_s")?.jsonPrimitive?.int ?: 0,
         )
     }.getOrNull()?.takeIf { it.seq in 1..999_999 }
