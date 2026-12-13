@@ -38,6 +38,8 @@ class AndroidToolRunner(
     private val privateMode: suspend () -> Boolean = { false },
     /** Runs one decide call on the on-device decision model (DecisionService.run); null when the app has none. */
     private val decide: (suspend (Map<String, String?>) -> String)? = null,
+    /** Runs one frame call (open, close, cloud or get); null when the app has no decision store. */
+    private val frame: (suspend (Map<String, String?>) -> String)? = null,
 ) : ToolRunner {
 
     override suspend fun run(name: String, argumentsJson: String): String =
@@ -108,6 +110,12 @@ class AndroidToolRunner(
                 LocalTools.REMEMBER -> remember(args["note"].orEmpty(), onDevice = context.onDevice)
                 LocalTools.RECALL -> recall(args["query"].orEmpty(), includePrivate = context.onDevice)
                 LocalTools.DECIDE -> decide?.invoke(args) ?: "The on-device decision model is not available in this build."
+                // Consent is given on the phone; a cloud model never reads or changes the frame itself.
+                LocalTools.FRAME -> when {
+                    !context.onDevice -> "The decision frame stays on the phone. A cloud model cannot read or change it. Ask in an on-device chat."
+                    frame != null -> frame.invoke(args)
+                    else -> "The decision frame is not available in this build."
+                }
                 else -> "Unknown tool: $name"
             }
         } catch (e: CancellationException) {

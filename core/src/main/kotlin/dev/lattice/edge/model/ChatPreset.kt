@@ -45,5 +45,6 @@ private const val DECISION_INSTRUCTION =
         "5. Recommend one option. Give the single reason that tips it, your confidence (low, medium or high), " +
         "and the one fact that would change your answer. If a decide tool is available, call it with the options " +
         "(each described in a few concrete words) and report its pick and confidence next to your own reasoning.\n" +
+        "6. If a frame tool is available, open a frame when they state a decision, and close it with the outcome they chose.\n" +
         "Keep it short: bullets, under 150 words unless asked for more. Say when you are guessing. " +
         "For high-stakes medical, legal or money choices, say so and suggest asking a professional."
