@@ -7,7 +7,7 @@ The Candy Cockpit userscript (v3.4.0) does its Horus work from a browser tab. Th
 | Telemetry | Reads `/.well-known/horus.json`, fetches epoch `{seq}.json` and `.sig`, checks the bytes match and the signature verifies under golden K1 or K2. Shows FRESH, STALE (now >= exp), DANGER (light FR), UNVERIFIED or UNREACHABLE. Polls once a minute while open. | `GET horus.pathofphi.com` |
 | Sign | Signs a free-text note with this phone's agent key. Output is a `HORUS-SIGNED-NOTE v1` block with `sha256_12`, `byte_count` and `sig`. | nothing |
 | Upload | Turns the latest reading into a sighting and posts it, signed, after a confirm dialog. | `POST /api/horus/sighting` |
-| Skills | Reads `/skills.json`, downloads manifest and bundle, checks each against the sha256 in its URL, requires the manifest's `zip.sha256` to equal the bundle hash, rejects Unix symlink entries from the zip central directory, caps the bundle at 64 MiB and checks every file inside it against the manifest's byte count and sha256. Keeps nothing unless all match. Each attempt writes an `InstallTrace/v1` record under `files/horus-skills/traces/`: the record opens before the bundle write, closes with a pass or fail verdict, and stays open if the attempt halts. | `GET horus.pathofphi.com` |
+| Skills | Reads `/skills.json`, requires its detached `/skills.json.sig` to verify under golden K1/K2, and refuses when the beacon is stale, the light is FR, or the range is not `node`, `mesh` or `18M`. Then downloads manifest and bundle, checks each against the sha256 in its URL, requires the manifest's `zip.sha256` to equal the bundle hash, rejects Unix symlink entries from the zip central directory, caps the bundle at 64 MiB and checks every file inside it against the manifest's byte count and sha256. Keeps nothing unless all match. Each attempt that passes the gates writes an `InstallTrace/v1` record under `files/horus-skills/traces/`: it opens before the bundle write, closes with a pass or fail verdict, and stays open if the attempt halts. | `GET horus.pathofphi.com` |
 | Key | Shows this phone's public key and fingerprint, and the pinned golden public keys. | nothing |
 
 ## Keys
@@ -28,7 +28,7 @@ Until step 2 is done, uploads answer `401 unknown_agent`. The app never writes K
 
 - Beacon lag (the `_horus` TXT record vs the chart) needs a DNS lookup; Telemetry does not check it yet.
 - Skill bundles are stored under `files/horus-skills/` but not unpacked or run.
-- `/skills.json` is unsigned. The manifest's `zip.sha256` binds one manifest to one bundle, so a swapped bundle fails, but a hostile index can still point at another valid manifest and bundle pair. Signing the index needs the golden private keys on bld-golden.
+- Live skill installs fail closed until `Alphav00/horus#14` (`/skills.json.sig` Worker route) is deployed and `HORUS_SIGN_WITH=K1 python3 sign_skills_index.py` is run on bld-golden.
 - `HorusTrust.GOLDEN_PUBKEYS` is still `not_verified`. The host files (`/opt/bld-golden/horus/K1.pub`, `K2.pub`) were not available to compare.
 - `references/graph-contract.yaml` and `references/sources.md` are not in this repository. The frozen-rule wording (symlink handling) cannot be checked against them.
 
