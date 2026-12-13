@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -33,6 +34,31 @@ class GgufEngineTest {
         buf.putLong(tensors)
         buf.putLong(kvs)
         FileOutputStream(file).use { it.write(buf.array()) }
+    }
+
+    private fun writeGgufWithContext(file: File, contextTokens: Int) {
+        file.parentFile?.mkdirs()
+        val archKey = "general.architecture".toByteArray()
+        val arch = "llama".toByteArray()
+        val ctxKey = "llama.context_length".toByteArray()
+        val out = ByteArrayOutputStream()
+        fun u32(value: Int) {
+            out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array())
+        }
+        fun u64(value: Long) {
+            out.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(value).array())
+        }
+        fun str(value: ByteArray) {
+            u64(value.size.toLong())
+            out.write(value)
+        }
+        out.write(GgufEngine.GGUF_MAGIC)
+        u32(3)
+        u64(0)
+        u64(2)
+        str(archKey); u32(8); str(arch)
+        str(ctxKey); u32(4); u32(contextTokens)
+        FileOutputStream(file).use { it.write(out.toByteArray()) }
     }
 
     private class FakeBackend(
@@ -298,7 +324,19 @@ class GgufEngineTest {
             override fun contextTokens(): Int? = 2048
         }
         assertEquals(2048, GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = small, minModelBytes = 24L).contextTokens)
-        assertEquals(8192, GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = FakeBackend(), minModelBytes = 24L).contextTokens)
+        assertEquals(GgufEngine.UNKNOWN_CONTEXT_TOKENS, GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = FakeBackend(), minModelBytes = 24L).contextTokens)
+        assertEquals(GgufEngine.UNKNOWN_CONTEXT_TOKENS, GgufEngine.effectiveContext(null))
         assertEquals(8192, GgufEngine.effectiveContext(65536))
+    }
+
+    @Test fun context_tokens_reads_metadata_before_load() = runTest {
+        val dir = tmp.newFolder("app_metadata")
+        writeGgufWithContext(File(dir, "models/model.gguf"), contextTokens = 4096)
+        val backend = FakeBackend()
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
+        assertEquals(GgufEngine.UNKNOWN_CONTEXT_TOKENS, engine.contextTokens)
+        engine.prepareContextWindow()
+        assertEquals(4096, engine.contextTokens)
+        assertEquals(0, backend.loadCalls)
     }
 }
