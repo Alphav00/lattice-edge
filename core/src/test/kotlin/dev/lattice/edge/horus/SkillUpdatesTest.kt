@@ -49,10 +49,37 @@ class SkillUpdatesTest {
         assertNull(SkillUpdates.shaFromUrl("$base/v1/manifests/${m.uppercase()}"))
     }
 
-    @Test fun rejectsARoleSwapBetweenTheTwoRoutes() {
-        val base = "https://horus.pathofphi.com"
+    @Test fun rejectsPathsThatOnlyLookLikeARoute() {
+        val base = HorusTrust.ORIGIN
+        val smuggled = listOf(
+            "$base/other/route?/v1/manifests/$m",
+            "$base/foo/v1/manifests/$m",
+            "$base/v1/manifests/$m?x=1",
+            "$base/v1/manifests/$m#frag",
+            "$base//v1/manifests/$m",
+            "$base/v1/manifests/$m/extra",
+            "https://horus.pathofphi.com.evil/v1/manifests/$m",
+        )
+        for (url in smuggled) assertNull(url, SkillUpdates.manifestShaFromUrl(url))
+        assertNull(SkillUpdates.artifactShaFromUrl("$base/foo/v1/artifacts/$b.zip"))
+        assertNull(SkillUpdates.artifactShaFromUrl("$base/v1/artifacts/$b.zip?x=1"))
+        assertNull(SkillUpdates.artifactShaFromUrl("$base/v1/artifacts/$b.zip/extra"))
+    }
+
+    @Test fun anEntryCannotUseASmuggledUrlOrSwapRoles() {
+        val base = HorusTrust.ORIGIN
+        assertFalse(SkillUpdates.isAcceptable(SkillEntry("x", "1", "$base/foo/v1/manifests/$m", "$base/v1/artifacts/$b.zip")))
+        assertFalse(SkillUpdates.isAcceptable(SkillEntry("x", "1", "$base/v1/manifests/$m", "$base/foo/v1/artifacts/$b.zip")))
+        assertFalse(SkillUpdates.isAcceptable(SkillEntry("x", "1", "$base/other/route?/v1/manifests/$m", "$base/v1/artifacts/$b.zip")))
         assertFalse(SkillUpdates.isAcceptable(SkillEntry("x", "1", "$base/v1/artifacts/$b.zip", "$base/v1/artifacts/$b.zip")))
         assertFalse(SkillUpdates.isAcceptable(SkillEntry("x", "1", "$base/v1/manifests/$m", "$base/v1/manifests/$m")))
+    }
+
+    @Test fun rejectsAnIndexWithNoSkillsArray() {
+        val e = assertThrows(IllegalArgumentException::class.java) {
+            SkillUpdates.parseIndex("""{"kind":"horus-skills-index"}""".encodeToByteArray())
+        }
+        assertEquals("missing skills array", e.message)
     }
 
     @Test fun rejectsWrongKind() {

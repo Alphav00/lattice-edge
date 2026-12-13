@@ -4,17 +4,24 @@ import android.content.Context
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 
 /**
- * Skill bundles pulled from horus.pathofphi.com/skills.json. The index must carry a detached
- * signature that verifies under the pinned keys, the manifest and bundle are checked against the
- * sha256 in their URLs, and every file inside the bundle is checked against the manifest's byte
- * count and sha256 before anything is written. Files are written to a temp path then renamed, so a
- * half download never replaces a working skill.
+ * Skill bundles pulled from horus.pathofphi.com/skills.json.
  *
- * [apply] reads the beacon first and refuses before any manifest or bundle download when the gate
- * is expired, the light is FR, or the range does not permit a local install. It also refuses when
- * the entry is not in the signed index.
+ * The index must carry a detached Ed25519 signature that verifies under the pinned keys before it
+ * is parsed or acted on. [apply] reads the beacon first and refuses before any manifest or bundle
+ * download when the gate is expired, the light is FR, the beacon is unreachable or unverified, or
+ * the range does not permit a local install. It also refuses when the entry is not in the signed
+ * index.
+ *
+ * The manifest and bundle are checked against the sha256 in their anchored URLs. The manifest must
+ * also bind the bundle hash (`zip.sha256`), and every file inside the bundle is checked against
+ * the manifest's byte count and sha256 before it is stored.
+ *
+ * Both artifacts are named by their own hash. `installed.json` is the single atomic commit point:
+ * it points at one manifest file and one bundle file. A crash before the ledger write leaves only
+ * unreferenced files, never a mixed install. Old files are deleted after the ledger commit.
  */
 class SkillStore(
     private val root: File,
@@ -39,7 +46,7 @@ class SkillStore(
 
     /** Blocking: call from Dispatchers.IO. Verifies the signed index before it is parsed. */
     fun plan(): List<SkillPlanItem> =
-        SkillUpdates.plan(client.skillIndex(verifier, pubkeys), installed())
+        SkillUpdates.plan(client.skillIndex(verifier, pubkeys), installed(), client.origin)
 
     /**
      * Blocking: downloads, verifies and installs one skill. Returns the bundle's sha256_12.
@@ -69,25 +76,56 @@ class SkillStore(
             "skill '${entry.name}' is not in the signed index",
         )
 
+        val manifestSha = SkillUpdates.manifestShaFromUrl(signed.manifestUrl, client.origin)
+            ?: error("manifest URL has no sha256")
+        val bundleSha = SkillUpdates.artifactShaFromUrl(signed.bundleUrl, client.origin)
+            ?: error("bundle URL has no sha256")
+
         // 3. Only now touch the manifest and bundle.
-        val manifestBytes = client.fetchVerified(signed.manifestUrl, 256L * 1024)
-        val bundle = client.fetchVerified(signed.bundleUrl)
-        SkillManifestVerifier.verify(bundle, SkillManifest.parse(manifestBytes))
+        val manifestBytes = client.fetchManifest(signed.manifestUrl)
+        val manifest = SkillManifest.parse(manifestBytes)
+        manifest.requireBundle(bundleSha)
+
+        val bundle = client.fetchArtifact(signed.bundleUrl, SkillManifest.MAX_TOTAL_BYTES)
+        SkillManifestVerifier.verify(bundle, manifest)
+
         val dir = File(root, signed.name).apply { mkdirs() }
-        writeAtomic(File(dir, "manifest.json"), manifestBytes)
-        writeAtomic(File(dir, "bundle.zip"), bundle)
+        val manifestFile = File(dir, "$manifestSha.manifest.json")
+        val bundleFile = File(dir, "$bundleSha.zip")
+        writeAtomic(manifestFile, manifestBytes)
+        writeAtomic(bundleFile, bundle)
+
         val next = rows().filterNot { it.name == signed.name } +
-            Row(signed.name, signed.version, signed.bundleSha!!, signed.manifestSha!!)
+            Row(signed.name, signed.version, bundleSha, manifestSha)
         root.mkdirs()
         writeAtomic(ledger, json.encodeToString(next).encodeToByteArray())
+
+        // The ledger now points at exactly these two files. Remove superseded or partial files.
+        dir.listFiles()?.forEach { file ->
+            if (file != manifestFile && file != bundleFile) file.delete()
+        }
         return HorusTrust.sha256x12(bundle)
     }
 
-    fun bundleFile(name: String): File = File(File(root, name), "bundle.zip")
+    /** The bundle the ledger points at. Falls back to the old fixed name for pre-upgrade installs. */
+    fun bundleFile(name: String): File {
+        val dir = File(root, name)
+        val sha = rows().firstOrNull { it.name == name }?.bundleSha
+        val named = sha?.let { File(dir, "$it.zip") }
+        return if (named != null && named.exists()) named else File(dir, "bundle.zip")
+    }
 
     private fun writeAtomic(target: File, bytes: ByteArray) {
         val tmp = File(target.parentFile, target.name + ".part")
-        tmp.writeBytes(bytes)
-        check(tmp.renameTo(target)) { "could not move ${tmp.name} into place" }
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                out.fd.sync()
+            }
+            check(tmp.renameTo(target)) { "could not move ${tmp.name} into place" }
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
+        }
     }
 }

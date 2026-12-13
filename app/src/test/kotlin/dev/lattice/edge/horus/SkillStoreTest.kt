@@ -64,12 +64,12 @@ class SkillStoreTest {
     private fun fixture(name: String = "test-skill"): Fixture {
         val data = "# Test skill\n".encodeToByteArray()
         val bundle = zip("SKILL.md" to data)
+        val bSha = HorusTrust.sha256Hex(bundle)
         val manifest = (
-            """{"base":"${origin()}","files":[{"path":"SKILL.md","bytes":${data.size},""" +
+            """{"base":"${origin()}","zip":{"sha256":"$bSha"},"files":[{"path":"SKILL.md","bytes":${data.size},""" +
                 """"sha256":"${HorusTrust.sha256Hex(data)}"}]}"""
             ).encodeToByteArray()
         val mSha = HorusTrust.sha256Hex(manifest)
-        val bSha = HorusTrust.sha256Hex(bundle)
         val index = (
             """{"kind":"horus-skills-index","signed":true,"skills":[{"name":"$name","version":"1",""" +
                 """"manifest":"${origin()}/v1/manifests/$mSha","bundle":"${origin()}/v1/artifacts/$bSha.zip"}]}"""
@@ -107,10 +107,13 @@ class SkillStoreTest {
         enqueueInstall(f)
 
         val sha12 = store.apply(f.entry)
+        val bSha = HorusTrust.sha256Hex(f.bundle)
 
         assertEquals(12, sha12.length)
-        assertEquals(listOf(InstalledSkill("test-skill", "1", HorusTrust.sha256Hex(f.bundle))), store.installed())
-        assertTrue(store.bundleFile("test-skill").isFile)
+        assertEquals(listOf(InstalledSkill("test-skill", "1", bSha)), store.installed())
+        val installedBundle = store.bundleFile("test-skill")
+        assertTrue(installedBundle.isFile)
+        assertEquals("$bSha.zip", installedBundle.name)
         assertEquals(7, server.requestCount)
         val p = paths()
         assertTrue(p.any { it.startsWith("/v1/manifests/") })
