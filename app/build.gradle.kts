@@ -160,6 +160,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockwebserver3)
     // Robolectric migration tests (src/sharedTest, issue #131).
     testImplementation(libs.robolectric)
     testImplementation(libs.room.testing)
