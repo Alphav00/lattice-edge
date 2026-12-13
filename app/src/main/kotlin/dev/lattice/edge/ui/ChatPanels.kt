@@ -52,6 +52,7 @@ import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.SignalKind
 import java.text.DateFormat
 import java.util.Date
@@ -105,7 +106,7 @@ internal fun SessionBar(title: String, open: Boolean, onOpen: () -> Unit, onNew:
             Text(if (open) "Close" else "Chats", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
         Box(
-            Modifier.size(44.dp).clip(RectangleShape).background(cs.surfaceContainerHigh)
+            Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape).background(cs.surfaceContainerHigh)
                 .clickable(role = Role.Button, onClick = onNew).semantics { contentDescription = "New chat" },
             contentAlignment = Alignment.Center,
         ) { Text("+", style = MaterialTheme.typography.titleLarge, color = cs.onSurface) }
@@ -212,7 +213,7 @@ private fun SessionRow(s: SessionSummary, current: Boolean, onOpen: () -> Unit, 
         }
         Box {
             Box(
-                Modifier.size(44.dp).clip(RectangleShape).clickable(role = Role.Button) { menu = true }
+                Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape).clickable(role = Role.Button) { menu = true }
                     .semantics { contentDescription = "More for ${s.title}" },
                 contentAlignment = Alignment.Center,
             ) { Text("•••", style = MaterialTheme.typography.labelLarge, color = if (current) cs.onPrimaryContainer else cs.onSurfaceVariant) }

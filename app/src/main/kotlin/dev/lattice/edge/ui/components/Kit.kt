@@ -37,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -578,9 +581,18 @@ fun ProgressPill(fraction: Float?, halo: SignalKind, modifier: Modifier = Modifi
 /** Key/value telemetry line: Jakarta label, mono value. */
 @Composable
 fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
+    // A value that does not fit on one line (an engine error, say) can be tapped to show in full, and tapped again to fold.
+    var clipped by remember(value) { mutableStateOf(false) }
+    var expanded by remember(value) { mutableStateOf(false) }
+    val tappable = clipped || expanded
     Row(
-        modifier.fillMaxWidth().padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier.fillMaxWidth()
+            .then(
+                if (tappable) Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Show less" else "Show full text") { expanded = !expanded }
+                else Modifier,
+            )
+            .padding(vertical = 3.dp),
+        verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
@@ -589,14 +601,17 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             softWrap = false,
+            // The value below already speaks "label value"; this keeps TalkBack from reading the label twice.
+            modifier = Modifier.clearAndSetSemantics {},
         )
         Text(
             value,
             style = CodeStyle.copy(fontSize = 12.sp),
             color = valueColor,
-            maxLines = 1,
+            maxLines = if (expanded) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,
+            onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow },
             modifier = Modifier
                 .weight(1f)
                 .semantics { contentDescription = "$label $value" },

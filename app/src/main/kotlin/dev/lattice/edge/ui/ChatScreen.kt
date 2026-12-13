@@ -89,6 +89,7 @@ import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
+import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.chat.ToolCallRecord
@@ -1024,7 +1025,7 @@ private class ReactTarget(
 private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
-        Modifier.size(40.dp).clip(RectangleShape)
+        Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape)
             .clickable(role = SemRole.Button, onClick = onClick)
             .semantics { contentDescription = if (speaking) "Stop reading aloud" else "Read aloud" },
         contentAlignment = Alignment.Center,
