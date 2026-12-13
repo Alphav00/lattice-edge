@@ -91,6 +91,7 @@ import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.prismEdge
 import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.chat.ToolCallRecord
 import dev.lattice.edge.tools.ConfirmationBroker
@@ -977,6 +978,8 @@ private fun AssistantBlock(
                             .clip(RectangleShape)
                             // Dark themes: Low, not Lowest, so inline code (surfaceContainerLowest in MarkdownText) still stands out.
                             .background(if (failed) cs.errorContainer else if (LocalInstrumentColors.current.dark) cs.surfaceContainerLow else cs.surfaceContainerLowest)
+                            // Instrument Dark: the Prism holographic edge on replies (not on failed ones).
+                            .then(if (failed) Modifier else Modifier.prismEdge())
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),

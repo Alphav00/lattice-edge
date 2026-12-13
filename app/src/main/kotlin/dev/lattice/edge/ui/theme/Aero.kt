@@ -89,8 +89,18 @@ object AeroPalette {
 fun isAero(): Boolean = LocalInstrumentColors.current.aero
 
 /**
+ * The Prism look (Chi 2026-12-13: "Prism on every dark screen"): the holographic panel edge, the screen-edge
+ * glimmer, the thin-film sheen and their shared drift, on Aero 2000 and on Instrument Dark. Gunmetal fills,
+ * bevels, chrome and chat glass stay Aero-only ([isAero]).
+ */
+@Composable
+@ReadOnlyComposable
+fun isPrism(): Boolean = LocalInstrumentColors.current.let { it.aero || it.dark }
+
+/**
  * The screen's shared shimmer clock (0..360, one shared animation for every panel and both glimmers), provided
- * by AppFrame. Null outside Aero, under reduced motion and in screenshots: then everything stands still.
+ * by AppFrame. Null outside the Prism themes ([isPrism]), under reduced motion and in screenshots: then
+ * everything stands still.
  */
 val LocalAeroDrift = staticCompositionLocalOf<State<Float>?> { null }
 
@@ -147,6 +157,51 @@ fun Modifier.aeroPanel(shape: Shape = AeroPanelShape): Modifier {
         }
         .then(Modifier.aeroBorder(AeroPalette.borderPanel, shape, left = AeroPalette.aqua.copy(alpha = 0.55f)))
         // The content's own layer: a sheen frame replays it rather than redrawing it.
+        .graphicsLayer()
+}
+
+/**
+ * The Prism edge for Instrument Dark: the same holographic strip, soft bloom and drifting sheen as [aeroPanel],
+ * drawn down the left edge over the content it wraps, with no fill, border or clip of its own. Put it after the
+ * caller's clip and fill and before any border, so the strip draws over the border as in [aeroPanel]. In Aero it does nothing, because [aeroPanel] draws the edge there;
+ * in light themes it does nothing either. The content gets its own layer, so the sheen redraws only the edge.
+ */
+@Composable
+fun Modifier.prismEdge(): Modifier {
+    val colors = LocalInstrumentColors.current
+    if (colors.aero || !colors.dark) return this
+    val drift = LocalAeroDrift.current
+    return this
+        .drawWithCache {
+            val strip = holoStrip()
+            val stripW = 3.dp.toPx()
+            val bloomW = 16.dp.toPx()
+            val bloom = Brush.horizontalGradient(
+                0f to AeroPalette.aqua.copy(alpha = 0.18f), 0.35f to AeroPalette.violet.copy(alpha = 0.06f), 1f to Color.Transparent,
+                startX = 0f, endX = bloomW,
+            )
+            val sheenH = minOf(size.height * 0.45f, 72.dp.toPx())
+            val sheen = Brush.verticalGradient(
+                0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.95f), 1f to Color.Transparent,
+                startY = 0f, endY = sheenH,
+            )
+            val sheenGlow = Brush.verticalGradient(
+                0f to Color.Transparent, 0.5f to AeroPalette.aquaLight.copy(alpha = 0.45f), 1f to Color.Transparent,
+                startY = 0f, endY = sheenH,
+            )
+            onDrawWithContent {
+                drawRect(bloom, size = Size(bloomW, size.height))
+                drawContent()
+                drawRect(strip, size = Size(stripW, size.height))
+                if (drift != null) {
+                    val t = ((drift.value * 2f) % 360f) / 360f
+                    translate(top = -sheenH + t * (size.height + sheenH)) {
+                        drawRect(sheenGlow, size = Size(stripW * 4f, sheenH))
+                        drawRect(sheen, size = Size(stripW, sheenH))
+                    }
+                }
+            }
+        }
         .graphicsLayer()
 }
 
@@ -266,11 +321,11 @@ fun Modifier.aeroPressScale(interaction: InteractionSource): Modifier {
  * otherwise the line is at the top of the box too, with the fade below it, so the box sits on the dock's top
  * edge and never over content. [drift] slides the spectrum sideways (one shared [rememberSpin] for both
  * edges; null = still, as under reduced motion). The brush is built once; the drift is a translate at draw
- * time. Decorative and untouchable: no pointer input, no semantics. Draws nothing outside Aero.
+ * time. Decorative and untouchable: no pointer input, no semantics. Draws nothing outside the Prism themes.
  */
 @Composable
 fun BoxScope.PrismaticGlimmer(top: Boolean, drift: State<Float>?, height: Dp = if (top) 20.dp else 24.dp) {
-    if (!isAero()) return
+    if (!isPrism()) return
     Box(
         Modifier
             .align(Alignment.TopCenter)

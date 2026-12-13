@@ -58,6 +58,7 @@ import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.LocalAeroDrift
 import dev.lattice.edge.ui.theme.PrismaticGlimmer
+import dev.lattice.edge.ui.theme.isPrism
 import dev.lattice.edge.ui.theme.aeroChrome
 import dev.lattice.edge.ui.theme.aeroScene
 import dev.lattice.edge.ui.theme.aeroWindowChrome
@@ -215,15 +216,15 @@ fun AppRoot(
 }
 
 /**
- * Screen frame: content above the dock. In Aero 2000 the frame paints the scene's radial wash and the
- * prismatic glimmer: one along the screen's top edge (inside the status-bar inset, over nothing) and one on
+ * Screen frame: content above the dock. In Aero 2000 the frame paints the scene's radial wash; in Aero 2000
+ * and Instrument Dark (the Prism themes) it paints the prismatic glimmer: one along the screen's top edge (inside the status-bar inset, over nothing) and one on
  * the dock's top edge, so neither lies over content. Both share one slow drift.
  */
 @Composable
 fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
     val aero = isAero()
-    val drift = rememberSpin(enabled = aero, periodMs = 14_000, label = "glimmer")
-    // One shimmer clock for the frame: the glimmers drift and every Aero panel's holographic sheen runs on it.
+    val drift = rememberSpin(enabled = isPrism(), periodMs = 14_000, label = "glimmer")
+    // One shimmer clock for the frame: the glimmers drift and every Prism panel's holographic sheen runs on it.
     CompositionLocalProvider(LocalAeroDrift provides drift) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(Modifier.fillMaxSize().then(if (aero) Modifier.aeroScene() else Modifier)) {
