@@ -50,6 +50,11 @@ Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agent
   is foreground-only.
 - Full record and the forward trajectory: [ASSISTANT.md](research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).
 
+## 7. Hex roam (2026-12-13)
+- PR #333 adds the opt-in "Roam on screen" switch. `core/.../avatar/Roam.kt` holds the pure rules: a safe box inside the system bars and display cutout, a target at least 25% of the safe width and 96 dp away, a 40-80 dp/s ease-in-out move of 0.9-6 s, and a 2-6 s rest.
+- `AvatarOverlay.restartRoam` runs one job at 30 Hz. It stops when the panel is open, the bubble is hidden, the screen is off, Battery Saver is on, or Remove animations is set. A touch holds it for 30 s; the resting spot is not saved.
+- The switch is off by default in the Status Companion panel. No new permission. The next step is a Pixel 10 run of the touch, cutout and battery-saver cases.
+
 ## Open risks
 - ML Kit Prompt API is beta; background/limits undocumented.
 - Gemma 4 E2B 2.58 GB download + RAM pressure alongside Nano.

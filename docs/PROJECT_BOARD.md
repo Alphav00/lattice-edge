@@ -2,7 +2,7 @@
 
 Generated from `docs/ontology/board.json` by `scripts/build_ontology.py`. Edit the JSON, not this file.
 
-Source: `origin/main @ df8dfdfc`. Every card below is a real, triaged work item, not an idea.
+Source: `origin/main @ 64f2d573`. Every card below is a real, triaged work item, not an idea.
 
 ## Columns
 
@@ -13,7 +13,7 @@ Source: `origin/main @ df8dfdfc`. Every card below is a real, triaged work item,
 | Building | 1 | In progress. |
 | In review | 0 | Built, waiting on an independent auditor. |
 | Device verify | 1 | Built and checked locally, waiting on a Pixel 10 run. |
-| Done | 3 | Landed and closed. |
+| Done | 4 | Landed and closed. |
 
 ## Count reconciliation
 
@@ -21,17 +21,17 @@ The card totals come from `board.json`. The issue totals come from the triage ta
 
 | Measure | Value | Detail |
 | :--- | ---: | :--- |
-| Cards | 35 | 30 Backlog, 1 Building, 1 Device verify, 3 Done |
+| Cards | 36 | 30 Backlog, 1 Building, 1 Device verify, 4 Done |
 | Issue references on cards | 40 | includes the shipped issues on K32 |
 | Unique issues on cards | 36 | board-only issues: none |
 | Plan triage issues | 37 | issue rows in the plan, not cards |
 | Plan verdicts | 9 / 6 / 22 / 0 | shipped / partial / open / stale |
 | Open issues (partial + open) | 28 | the plan's open total |
 | Plan-only issues | 1 | #16 |
-| Cards with no issue | 3 | K1, K2, K3 |
+| Cards with no issue | 4 | K1, K2, K3, K36 |
 | Issues with two cards | 4 | #123, #135, #152, #262 |
 
-The cards cover 36 of 37 plan issues. Plan-only: #16. Cards without an issue: K1, K2, K3. Issues with two cards: #123, #135, #152, #262.
+The cards cover 36 of 37 plan issues. Plan-only: #16. Cards without an issue: K1, K2, K3, K36. Issues with two cards: #123, #135, #152, #262.
 
 ## The rules every card obeys
 
@@ -392,6 +392,16 @@ The refine session refuses with a message that names the cause and points at the
 - **Touches:** the issue list
 
 Closes the shipped issues with a file:line comment each.
+
+### K36 Hex roams the screen on its own
+
+- **Workstream:** W9  **Size:** M  **Area:** core
+- **Issues:** none
+- **Depends on:** none
+- **Ontology nodes:** flow:roam_on_screen, pkg:core:avatar, pkg:app:overlay, pkg:app:data, pkg:app:ui
+- **Touches:** core/.../avatar/Roam.kt, app/.../overlay/AvatarOverlay.kt, app/.../data/SettingsRepository.kt, app/.../ui/StatusScreen.kt
+
+The Status Companion switch Roam on screen is off by default. When it is on, AvatarOverlay moves the shown bubble to a point inside WindowInsets.systemBars() and displayCutout(), at least 25% of the safe width and 96 dp away. The move eases at 40-80 dp/s and lasts 0.9-6 s; then it rests 2-6 s and repeats. A touch cancels and holds it for 30 s. An open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. No new permission and no saved resting spot. Shipped in #333.
 
 ## Dependencies
 

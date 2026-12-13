@@ -6,7 +6,7 @@ A whole-system map of Lattice Edge: what the parts are, what they depend on, whe
 - **Diagram:** `docs/ontology/ontology.mmd` (generated)
 - **Generator:** `scripts/build_ontology.py`
 - **Curated overlay:** `docs/ontology/curated.json`
-- **Scope:** `origin/main` at `df8dfdfc`, both Gradle modules, production sources only
+- **Scope:** `origin/main` at `64f2d573`, both Gradle modules, production sources only
 
 ## What "holographic" means here
 
@@ -56,10 +56,10 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 46 | A package, with its files and line count |
-| `symbol` | 1040 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1041 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
-| `flow` | 15 | A runtime entry point and the path it takes |
+| `flow` | 16 | A runtime entry point and the path it takes |
 | `gate` | 16 | A rule that can refuse something |
 | `external` | 17 | A system outside the app |
 
@@ -67,10 +67,10 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1080 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1081 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 170 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
-| `routes_to` | 28 | A flow dispatches into a subsystem |
+| `routes_to` | 32 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
 | `persists` | 17 | A subsystem writes a table |
 
@@ -80,11 +80,11 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 62 | 19576 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 17 | 56 | 11030 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 0 | Surface | 9 | 62 | 19686 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 17 | 56 | 11036 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 32 | 3745 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 4 | 22 | 3799 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 8 | 70 | 8779 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
+| 4 | Domain | 8 | 71 | 8918 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
 | 5 | Gates | 1 | 1 | 479 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 4 | 7 | 1248 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -120,7 +120,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Keyboard refine run | `app/.../ime/LatticeImeService.kt:269` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
 | Keyboard apply write | `app/.../ime/ImeController.kt:378` | Diff against the range that was read, single-use approval, write |
 | Chat turn | `app/.../chat/ChatRepository.kt:183` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
-| Val overlay ask | `app/.../overlay/AvatarOverlay.kt:488` | Zero-placeholder gate, screen capture and redaction, then the chat |
+| Val overlay ask | `app/.../overlay/AvatarOverlay.kt:583` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
 | Assist invocation | `app/.../ui/MainActivity.kt:24` | ACTION_ASSIST reaches the singleTop activity; AppRoot opens the default Hub. Chat is one tap away. No voice session runs. |
 | Nightly dream | `app/.../dream/DreamWorker.kt:51` | Take the lease, pick an engine, run the dream, store the proposals |
@@ -132,6 +132,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Decide from a photo | `app/.../decision/DecisionService.kt:53` | The on-device decision model answers a schema-checked question set |
 | Start on boot | `app/.../service/BootReceiver.kt:13` | Start the assistant service, or fall back to a notification |
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:27` | Read the session and theme, render the state |
+| Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:404` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |
 
 The assist invocation flow is measured from the local working tree. The `ACTION_ASSIST`
 filter on `MainActivity` is uncommitted at this snapshot; the other flows are on the scope
@@ -163,7 +164,7 @@ One node per stored name, not per file: the keyboard keeps its cloud settings an
 
 | Surface | File | Keys | Holds |
 | :--- | :--- | ---: | :--- |
-| `settings` | `app/.../data/SettingsRepository.kt` | 49 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream |
+| `settings` | `app/.../data/SettingsRepository.kt` | 50 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream |
 | `secrets` | `app/.../data/SecretStore.kt` | 4 | The Cloudflare Access pair, the Open WebUI key and the Chatterbox key, written by name and each sealed with Tink under a Keystore key |
 | `lattice_ime_cloud` | `app/.../ime/ImeController.kt` | 4 | The keyboard engine choice, the keyboard model pick, the allow-everywhere flag and its timestamp |
 | `lattice_ime_views` | `app/.../ime/ImeController.kt` | 1 | The macro set version. The last drawer view per host package is written under the package name, so no literal key is in the source |

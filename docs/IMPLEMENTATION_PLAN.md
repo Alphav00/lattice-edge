@@ -1,6 +1,6 @@
 # Lattice Edge implementation plan
 
-Scope: `Alphav00/lattice-edge` at `origin/main` = `df8dfdfc`. Both Gradle modules, production sources, plus the open GitHub backlog.
+Scope: `Alphav00/lattice-edge` at `origin/main` = `64f2d573`. Both Gradle modules, production sources, plus the open GitHub backlog.
 
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
@@ -72,7 +72,11 @@ The triage table is the `72f28067` snapshot; the verdicts and counts below are t
 
 Counts: 37 issue rows; 9 shipped, 6 partial, 22 open, 0 stale. These are issue rows in the triage table, not board cards. The shipped issues are closed. The partial issues stay open, except #135, which was closed before its label sweep was finished. The plan-only partial issue is #16 (Prompt Library CRUD and pinning); it has no board card. The other partial issues have cards. The open issues at the time of the triage were the partial and open rows, and every one of them is real work.
 
-The board is card-level. Its generated reconciliation in `docs/PROJECT_BOARD.md` prints the card total, the issue total, the plan-only issue, the cards without an issue (K1, K2, K3), and the issues that have two cards (#123, #135, #152, #262). K32 carries the shipped issues. The generator checks the triage counts above against the table.
+The board is card-level. Its generated reconciliation in `docs/PROJECT_BOARD.md` prints the card total, the issue total, the plan-only issue, the cards without an issue (K1, K2, K3, K36), and the issues that have two cards (#123, #135, #152, #262). K32 carries the shipped issues. The generator checks the triage counts above against the table.
+
+## Post-snapshot feature: Hex roam (PR #333)
+
+Current `main` is `64f2d573`. PR #333 adds the opt-in "Roam on screen" switch and the pure `Roam` rules. The bubble picks a target inside the system-bar and display-cutout safe box, eases to it at 40-80 dp/s for 0.9-6 s, rests 2-6 s, and repeats. A touch cancels the move and holds roaming for 30 s; an open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. The resting spot is not saved; a drag still sets the dock. Card K36 records it. It has no GitHub issue row, so the triage counts above do not change.
 
 ## Part 2: the workstreams
 

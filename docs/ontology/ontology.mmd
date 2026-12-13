@@ -147,6 +147,7 @@ flowchart TD
   flow_keyboard_refine(["Keyboard refine run"])
   flow_memory_edit(["Memory Store edit"])
   flow_overlay_ask(["Val overlay ask"])
+  flow_roam_on_screen(["Hex roam on screen"])
   flow_widget_render(["Home-screen widget"])
   pkg_app_overlay["overlay"]
   pkg_app_service["service"]
@@ -177,6 +178,10 @@ flowchart TD
   flow_chat_turn --> pkg_core_router
   flow_overlay_ask --> pkg_app_overlay
   flow_overlay_ask --> pkg_core_screen
+  flow_roam_on_screen --> pkg_app_overlay
+  flow_roam_on_screen --> pkg_core_avatar
+  flow_roam_on_screen --> pkg_app_data
+  flow_roam_on_screen --> pkg_app_ui
   flow_assistant_reply --> pkg_app_service
   flow_assistant_reply --> pkg_app_chat
   flow_assist_invocation --> pkg_app_ui

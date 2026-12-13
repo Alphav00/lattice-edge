@@ -150,12 +150,25 @@
       "name": "Val overlay ask",
       "layer": "surface",
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
-      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt", "line": 488, "symbol": "private fun ask(" },
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt", "line": 583, "symbol": "private fun ask(" },
       "steps": [
         "sym:app:overlay:AvatarOverlay",
         "sym:app:overlay:ScreenContextSession",
         "sym:core:screen:ScreenTurn",
         "sym:app:chat:ChatRepository"
+      ]
+    },
+    {
+      "id": "roam_on_screen",
+      "name": "Hex roam on screen",
+      "layer": "surface",
+      "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. A touch holds it for 30 s; an open panel, a hidden bubble, screen off, Battery Saver or Remove animations stops it.",
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt", "line": 404, "symbol": "private fun restartRoam(" },
+      "steps": [
+        "sym:app:overlay:AvatarOverlay",
+        "sym:core:avatar:Roam",
+        "sym:app:data:SettingsRepository",
+        "sym:app:ui:StatusScreen"
       ]
     },
     {
@@ -615,6 +628,10 @@
     { "from_kind": "flow", "from": "chat_turn", "to_kind": "pkg", "to": "core:router", "kind": "routes_to", "note": "" },
     { "from_kind": "flow", "from": "overlay_ask", "to_kind": "pkg", "to": "app:overlay", "kind": "routes_to", "note": "" },
     { "from_kind": "flow", "from": "overlay_ask", "to_kind": "pkg", "to": "core:screen", "kind": "routes_to", "note": "" },
+    { "from_kind": "flow", "from": "roam_on_screen", "to_kind": "pkg", "to": "app:overlay", "kind": "routes_to", "note": "The overlay owns the roam job and updates the bubble window." },
+    { "from_kind": "flow", "from": "roam_on_screen", "to_kind": "pkg", "to": "core:avatar", "kind": "routes_to", "note": "The pure Roam rules pick the target, duration, path and pause." },
+    { "from_kind": "flow", "from": "roam_on_screen", "to_kind": "pkg", "to": "app:data", "kind": "routes_to", "note": "The avatarRoam setting persists the switch." },
+    { "from_kind": "flow", "from": "roam_on_screen", "to_kind": "pkg", "to": "app:ui", "kind": "routes_to", "note": "The Status Companion panel holds the switch." },
     { "from_kind": "flow", "from": "assistant_reply", "to_kind": "pkg", "to": "app:service", "kind": "routes_to", "note": "" },
     { "from_kind": "flow", "from": "assistant_reply", "to_kind": "pkg", "to": "app:chat", "kind": "routes_to", "note": "" },
     { "from_kind": "flow", "from": "assist_invocation", "to_kind": "pkg", "to": "app:ui", "kind": "routes_to", "note": "ACTION_ASSIST is delivered to the singleTop activity; AppRoot opens the default Hub." },
