@@ -142,8 +142,26 @@ class DecisionService(
         runCatching {
             if (privateMode()) return
             val frame = DecisionFrame.from(request, answer, System.currentTimeMillis()) ?: return
-            prefs.edit().putString(KEY_FRAME, frame.encode()).apply()
+            saveFrame(frame)
         }
+    }
+
+    /**
+     * The frame tool: the companion opens a decision, changes whether it may go to a cloud model, or
+     * closes it with the outcome. The rules live in [FrameTool]; this only stores the result.
+     */
+    suspend fun frameTool(args: Map<String, String?>): String = runCatching {
+        val result = FrameTool.run(args, frameJson(), System.currentTimeMillis())
+        // Private mode: a frame written now would outlive the turn, so it is not saved.
+        if (result.save && privateMode()) return@runCatching "Private mode is on. The decision frame was not saved."
+        if (result.save && result.json != null) {
+            prefs.edit().putString(KEY_FRAME, result.json).apply()
+        }
+        result.text
+    }.getOrElse { "The decision frame is not available: ${it.message ?: it.javaClass.simpleName}" }
+
+    private fun saveFrame(frame: DecisionFrame) {
+        prefs.edit().putString(KEY_FRAME, frame.encode()).apply()
     }
 
     /** The open decision frame as stored JSON, or null. Never blocks: the prefs are already in memory. */
