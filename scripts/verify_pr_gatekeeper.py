@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """Event-Driven PR Gatekeeper for Alphav00/lattice-edge (CHI-90).
 
+The gate computes the sha256_12 receipt of every changed file itself and prints it
+(and writes it to the job summary). A receipt table in the PR body is checked against
+those computed values, but a stale or mismatched row is only a warning: hand-typed
+hashes go stale on every push, and the computed receipt is the authoritative one.
+Pass --strict-receipts to turn a mismatched PR-body row back into a failure.
+
 Enforces hard build-failure (exit 1) on:
-  1. Invalid or mismatched sha256_12 receipts (against original markdown / PR manifest).
+  1. A PR-body receipt path outside the repository (always), or any mismatched
+     receipt when --strict-receipts is set.
   2. Unresolved T-B-D tokens in markdown files, changed files, or PR body.
   3. Non-UTF-8 encoding in scanned or changed text files.
   4. ZP-01..06 static zero-placeholder violations (via verify_zp_gate).
@@ -172,8 +179,10 @@ def run_gatekeeper(
     head_sha: str | None = None,
     pr_body_file: pathlib.Path | None = None,
     run_zp_gate: bool = True,
+    strict_receipts: bool = False,
 ) -> int:
     failures: list[str] = []
+    warnings: list[str] = []
 
     # 1. ZP-01..06 gate
     if run_zp_gate and verify_zp_gate.main() != 0:
@@ -213,14 +222,26 @@ def run_gatekeeper(
                 failures.append(f"PR_BODY_UNRESOLVED_T_B_D line {line_num}: {snippet}")
             receipts = parse_pr_receipts(pr_body)
             for rel_path, expected_bytes, expected_hash in receipts:
-                failures.extend(verify_receipt(repo_root, rel_path, expected_bytes, expected_hash))
+                for err in verify_receipt(repo_root, rel_path, expected_bytes, expected_hash):
+                    # A path outside the repo is never a stale hash: always a failure.
+                    if strict_receipts or err.startswith("RECEIPT_PATH_OUTSIDE_REPO"):
+                        failures.append(err)
+                    else:
+                        warnings.append(err)
 
-    # 4. Print deterministic sha256_12 receipts for changed files
+    # 4. The gate's own sha256_12 receipts for the changed files: these are authoritative.
+    computed: list[tuple[str, int, str]] = []
     for rel in changed:
         target = repo_root / rel
         if target.is_file():
             raw = target.read_bytes()
+            computed.append((rel, len(raw), compute_sha256_12(raw)))
             print(f"RECEIPT {rel} bytes={len(raw)} sha256_12={compute_sha256_12(raw)}")
+    write_step_summary(computed, warnings)
+
+    for warn in warnings:
+        print(f"GATEKEEPER_WARN: {warn} (PR body receipt is stale; the computed RECEIPT line is authoritative)")
+        print(f"::warning title=Stale PR-body receipt::{warn}")
 
     if failures:
         for err in failures:
@@ -231,6 +252,19 @@ def run_gatekeeper(
     print(f"GATEKEEPER_SCANNED_FILES={len(all_paths)}")
     print("GATEKEEPER_STATUS=PASS")
     return 0
+
+
+def write_step_summary(computed: list[tuple[str, int, str]], warnings: list[str]) -> None:
+    """Appends the computed receipts to the GitHub job summary, when the runner gives one."""
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary or not computed:
+        return
+    lines = ["### Computed receipts", "", "| File | Bytes | sha256_12 |", "| --- | ---: | --- |"]
+    lines += [f"| `{rel}` | {size} | `{digest}` |" for rel, size, digest in computed]
+    if warnings:
+        lines += ["", f"{len(warnings)} PR-body receipt row(s) were stale; the table above replaces them."]
+    with open(summary, "a", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
 
 
 def _git(root: pathlib.Path, *args: str) -> str:
@@ -345,6 +379,64 @@ class GatekeeperSelfTests(unittest.TestCase):
         self.assertEqual(rc, 0, out.getvalue())
         self.assertNotIn("old.md:", out.getvalue())
 
+    def _stale_receipt_repo(self) -> tuple[str, str, pathlib.Path]:
+        _git(self.root, "init", "-q")
+        (self.root / "base.md").write_text("base\n", encoding="utf-8")
+        _git(self.root, "add", "base.md")
+        _git(self.root, "commit", "-qm", "base")
+        base = _git(self.root, "rev-parse", "HEAD")
+        (self.root / "doc.md").write_text("second push\n", encoding="utf-8")
+        _git(self.root, "add", "doc.md")
+        _git(self.root, "commit", "-qm", "head")
+        head = _git(self.root, "rev-parse", "HEAD")
+        stale = compute_sha256_12(b"first push\n")
+        body = self.root.parent / (self.root.name + "-body.md")
+        body.write_text(
+            "| File | Bytes | sha256_12 |\n| --- | ---: | --- |\n"
+            f"| `doc.md` | 11 | `{stale}` |\n",
+            encoding="utf-8",
+        )
+        self.addCleanup(body.unlink)
+        return base, head, body
+
+    def test_12_stale_pr_body_receipt_warns_and_gate_computes_its_own(self) -> None:
+        base, head, body = self._stale_receipt_repo()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = run_gatekeeper(self.root, base, head, body, run_zp_gate=False)
+        text = out.getvalue()
+        self.assertEqual(rc, 0, text)
+        self.assertIn("GATEKEEPER_WARN: SHA256_12_MISMATCH doc.md", text)
+        actual = compute_sha256_12(b"second push\n")
+        self.assertIn(f"RECEIPT doc.md bytes=12 sha256_12={actual}", text)
+
+    def test_13_strict_receipts_rejects_a_stale_row(self) -> None:
+        base, head, body = self._stale_receipt_repo()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = run_gatekeeper(self.root, base, head, body, run_zp_gate=False, strict_receipts=True)
+        self.assertEqual(rc, 1, out.getvalue())
+        self.assertIn("GATEKEEPER_REJECT: SHA256_12_MISMATCH doc.md", out.getvalue())
+
+    def test_14_receipt_outside_repo_still_rejects_without_strict(self) -> None:
+        _git(self.root, "init", "-q")
+        (self.root / "a.md").write_text("a\n", encoding="utf-8")
+        _git(self.root, "add", "a.md")
+        _git(self.root, "commit", "-qm", "base")
+        sha = _git(self.root, "rev-parse", "HEAD")
+        body = self.root.parent / (self.root.name + "-out.md")
+        body.write_text(
+            "| File | Bytes | sha256_12 |\n| --- | ---: | --- |\n"
+            "| `../../etc/passwd` | 1 | `0123456789ab` |\n",
+            encoding="utf-8",
+        )
+        self.addCleanup(body.unlink)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = run_gatekeeper(self.root, sha, sha, body, run_zp_gate=False)
+        self.assertEqual(rc, 1, out.getvalue())
+        self.assertIn("RECEIPT_PATH_OUTSIDE_REPO", out.getvalue())
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Event-Driven PR Gatekeeper (CHI-90)")
@@ -352,6 +444,11 @@ def main() -> int:
     parser.add_argument("--base-sha", default=None, help="PR base commit SHA")
     parser.add_argument("--head-sha", default=None, help="PR head commit SHA")
     parser.add_argument("--pr-body-file", type=pathlib.Path, default=None, help="Path to PR body markdown")
+    parser.add_argument(
+        "--strict-receipts",
+        action="store_true",
+        help="Fail on a stale PR-body sha256_12 row instead of warning",
+    )
     args = parser.parse_args()
 
     if args.self_test:
@@ -364,6 +461,7 @@ def main() -> int:
         base_sha=args.base_sha,
         head_sha=args.head_sha,
         pr_body_file=args.pr_body_file,
+        strict_receipts=args.strict_receipts,
     )
 
 
