@@ -6,9 +6,10 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
- * Skill bundles pulled from horus.pathofphi.com/skills.json. Every file is checked against the
- * sha256 in its URL before it is written, and written to a temp file then renamed, so a half
- * download never replaces a working skill.
+ * Skill bundles pulled from horus.pathofphi.com/skills.json. The manifest and bundle are checked
+ * against the sha256 in their URLs, and every file inside the bundle is checked against the
+ * manifest's byte count and sha256 before anything is written. Files are written to a temp path then
+ * renamed, so a half download never replaces a working skill.
  */
 class SkillStore(ctx: Context, private val client: HorusClient) {
     private val root = File(ctx.filesDir, "horus-skills")
@@ -31,10 +32,11 @@ class SkillStore(ctx: Context, private val client: HorusClient) {
     @Synchronized
     fun apply(entry: SkillEntry): String {
         require(SkillUpdates.isAcceptable(entry)) { "skill entry is not content-addressed on the Horus origin" }
-        val manifest = client.fetchVerified(entry.manifestUrl, 256L * 1024)
+        val manifestBytes = client.fetchVerified(entry.manifestUrl, 256L * 1024)
         val bundle = client.fetchVerified(entry.bundleUrl)
+        SkillManifestVerifier.verify(bundle, SkillManifest.parse(manifestBytes))
         val dir = File(root, entry.name).apply { mkdirs() }
-        writeAtomic(File(dir, "manifest.json"), manifest)
+        writeAtomic(File(dir, "manifest.json"), manifestBytes)
         writeAtomic(File(dir, "bundle.zip"), bundle)
         val next = rows().filterNot { it.name == entry.name } +
             Row(entry.name, entry.version, entry.bundleSha!!, entry.manifestSha!!)

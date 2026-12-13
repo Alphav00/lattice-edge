@@ -7,7 +7,7 @@ The Candy Cockpit userscript (v3.4.0) does its Horus work from a browser tab. Th
 | Telemetry | Reads `/.well-known/horus.json`, fetches epoch `{seq}.json` and `.sig`, checks the bytes match and the signature verifies under golden K1 or K2. Shows FRESH, STALE (now >= exp), DANGER (light FR), UNVERIFIED or UNREACHABLE. Polls once a minute while open. | `GET horus.pathofphi.com` |
 | Sign | Signs a free-text note with this phone's agent key. Output is a `HORUS-SIGNED-NOTE v1` block with `sha256_12`, `byte_count` and `sig`. | nothing |
 | Upload | Turns the latest reading into a sighting and posts it, signed, after a confirm dialog. | `POST /api/horus/sighting` |
-| Skills | Reads `/skills.json`, downloads manifest and bundle, keeps them only if each hashes to the sha256 in its URL. | `GET horus.pathofphi.com` |
+| Skills | Reads `/skills.json`, downloads manifest and bundle, checks each against the sha256 in its URL and every file inside the bundle against the manifest's byte count and sha256, and keeps nothing unless all match. | `GET horus.pathofphi.com` |
 | Key | Shows this phone's public key and fingerprint, and the pinned golden public keys. | nothing |
 
 ## Keys
