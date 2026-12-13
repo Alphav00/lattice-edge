@@ -21,8 +21,6 @@ class FieldTurnTest {
         appLabel = "Gmail",
         inputType = inputType,
         fieldText = fieldText,
-        selectionStart = 20,
-        selectionEnd = 29,
         selectedText = selected,
     )
 
@@ -59,6 +57,10 @@ class FieldTurnTest {
         val other = listOf(CloudRule("com.example.other", SCREEN_RULE_ACTION, true))
         assertTrue(ready(prepare(rules = other)).cloud.isEmpty)
 
+        // A rule for this app but another action opens nothing.
+        val otherAction = listOf(CloudRule(host, "MACRO", true))
+        assertTrue(ready(prepare(rules = otherAction)).cloud.isEmpty)
+
         val own = listOf(CloudRule(host, SCREEN_RULE_ACTION, true))
         val allowed = ready(prepare(rules = own))
         assertTrue(allowed.cloudAllowed)
@@ -72,6 +74,19 @@ class FieldTurnTest {
         assertEquals(ScreenPrep.Refused(ScreenRefusal.NEVER_AI), prepare(neverAi = setOf(host)))
         assertEquals(ScreenPrep.Refused(ScreenRefusal.DENY_LIST), prepare(snapshot(pkg = "com.chase.sig.android")))
         assertEquals(ScreenPrep.Refused(ScreenRefusal.NO_HOST), prepare(snapshot(pkg = null)))
+        assertEquals(ScreenPrep.Refused(ScreenRefusal.NO_HOST), prepare(snapshot(pkg = "")))
+    }
+
+    @Test fun a_field_that_is_only_the_selected_text_is_shown_once() {
+        val blocks = ready(prepare(snapshot(fieldText = "the files", selected = "the files")))
+        assertEquals(1, blocks.local.nodes)
+        assertFalse(blocks.local.text, "Field:" in blocks.local.text)
+    }
+
+    @Test fun a_long_selection_does_not_push_the_field_line_out() {
+        val blocks = ready(prepare(snapshot(fieldText = "the whole draft", selected = "s".repeat(5_000))))
+        assertEquals(2, blocks.local.nodes)
+        assertTrue(blocks.local.text, "Field: the whole draft" in blocks.local.text)
     }
 
     @Test fun a_password_field_or_an_unknown_editor_is_refused() {
