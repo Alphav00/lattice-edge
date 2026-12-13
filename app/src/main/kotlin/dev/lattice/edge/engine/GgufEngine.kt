@@ -68,6 +68,10 @@ interface GgufTokenSink {
     fun onTruncated(droppedTokens: Int) {}
 }
 
+/** The prompt was [droppedTokens] tokens over the native window; nothing was generated (#297). */
+class GgufPromptTooLong(val droppedTokens: Int) :
+    IllegalStateException(LlamaCppJniBackend.errorText(LlamaCppJniBackend.ERR_PROMPT_TOO_LONG, droppedTokens))
+
 /**
  * Default JNI bridge to `liblattice_gguf.so` (llama.cpp).
  * Fails cleanly with a diagnostic message if the native `.so` is not packaged for the current ABI.
@@ -142,7 +146,13 @@ class LlamaCppJniBackend : GgufBackend {
                         o.seed ?: -1,
                         sink,
                     )
-                    chunks.close(if (rc < 0) IllegalStateException(errorText(rc, truncatedBy.get())) else null)
+                    chunks.close(
+                        when {
+                            rc == ERR_PROMPT_TOO_LONG -> GgufPromptTooLong(truncatedBy.get())
+                            rc < 0 -> IllegalStateException(errorText(rc))
+                            else -> null
+                        },
+                    )
                 } catch (t: Throwable) {
                     chunks.close(t)
                 }
@@ -181,6 +191,9 @@ class LlamaCppJniBackend : GgufBackend {
         const val DEFAULT_TEMPERATURE = 0.7
         const val DEFAULT_TOP_P = 0.95
         const val DEFAULT_TOP_K = 40
+
+        /** kErrPromptTooLong in lattice_gguf.cpp: the prompt did not fit; nothing was generated. */
+        const val ERR_PROMPT_TOO_LONG = -5
 
         /** Mirrors the kErr* codes in app/src/main/cpp/lattice_gguf.cpp. */
         fun errorText(rc: Int, truncatedBy: Int = 0): String = when (rc) {
@@ -399,19 +412,31 @@ class GgufEngine(
             val file = activeModelFile()
             ensureLoaded(file)
             val sys = LocalPrompt.system(history, identityProvider())
-            val prompt = backend.formatChat(chatTurns(sys, history)) ?: buildPrompt(sys, history)
             val options = optionsProvider().cappedAt(turn.maxTokens)
             val filter = TurnMarkerFilter(TurnMarkerFilter.DEFAULT_MARKERS + options.clamped().stop)
             val thinkStripper = if (options.thinking == false) ThinkBlockStripper() else null
-            try {
-                backend.generate(prompt, options) { raw ->
-                    val token = thinkStripper?.push(raw) ?: raw
-                    val text = filter.push(token)
-                    if (text.isNotEmpty()) emit(ChatEvent.Token(text))
-                    if (filter.reachedMarker) throw TurnMarkerReached()
+            var turns = history
+            var attempt = 0
+            while (true) {
+                val prompt = backend.formatChat(chatTurns(sys, turns)) ?: buildPrompt(sys, turns)
+                try {
+                    backend.generate(prompt, options) { raw ->
+                        val token = thinkStripper?.push(raw) ?: raw
+                        val text = filter.push(token)
+                        if (text.isNotEmpty()) emit(ChatEvent.Token(text))
+                        if (filter.reachedMarker) throw TurnMarkerReached()
+                    }
+                } catch (_: TurnMarkerReached) {
+                    // The model wrote a turn marker as text: the reply is complete (#47).
+                } catch (e: GgufPromptTooLong) {
+                    // The Router's estimate undershot the real token count. The system prompt is
+                    // already in [sys]; drop the oldest turns and try again rather than fail (#297).
+                    val shorter = dropOldestTurns(turns, e.droppedTokens)
+                    if (shorter == null || ++attempt > MAX_FIT_RETRIES) throw e
+                    turns = shorter
+                    continue
                 }
-            } catch (_: TurnMarkerReached) {
-                // The model wrote a turn marker as text: the reply is complete (#47).
+                break
             }
             val held = thinkStripper?.finish().orEmpty()
             if (held.isNotEmpty() && !filter.reachedMarker) {
@@ -426,6 +451,36 @@ class GgufEngine(
         if (e is CancellationException) throw e
         emit(ChatEvent.Error("GGUF: ${friendlyError(e)}", e))
     }.flowOn(Dispatchers.Default)
+
+    /**
+     * [history] without its oldest user/assistant turns, enough to remove about [overTokens]
+     * tokens (counted as [CHARS_PER_DROPPED_TOKEN] characters each, so dense text drops more than
+     * needed rather than less). A dropped user turn takes its assistant reply with it. SYSTEM
+     * messages and the last user message stay. Null when there is nothing left to drop.
+     */
+    private fun dropOldestTurns(history: List<ChatMsg>, overTokens: Int): List<ChatMsg>? {
+        val lastUser = history.indexOfLast { it.role == Role.USER }
+        val target = overTokens.coerceAtLeast(1).toLong() * CHARS_PER_DROPPED_TOKEN
+        val drop = mutableSetOf<Int>()
+        var removed = 0L
+        var i = 0
+        while (i < lastUser && removed < target) {
+            val msg = history[i]
+            if (msg.role == Role.USER || msg.role == Role.ASSISTANT) {
+                drop += i
+                removed += msg.content.length
+                val next = i + 1
+                if (msg.role == Role.USER && next < lastUser && history[next].role == Role.ASSISTANT) {
+                    drop += next
+                    removed += history[next].content.length
+                    i = next
+                }
+            }
+            i++
+        }
+        if (drop.isEmpty()) return null
+        return history.filterIndexed { index, _ -> index !in drop }
+    }
 
     /**
      * System turn first, then user/assistant turns in order, as (role, content) for the model's chat template.
@@ -452,6 +507,10 @@ class GgufEngine(
     companion object {
         const val NATIVE_UNAVAILABLE_MSG = "GGUF native runtime (liblattice_gguf.so) is not available on this device"
         const val MIN_MODEL_BYTES = 1_000_000L
+        /** Re-fits after a too-long prompt before the turn fails (#297). */
+        private const val MAX_FIT_RETRIES = 3
+        /** Characters counted per token when dropping turns; high, so a retry rarely falls short. */
+        private const val CHARS_PER_DROPPED_TOKEN = 5L
         /** Must match kContextTokens in lattice_gguf.cpp. */
         const val CONTEXT_TOKENS = 8192
         /** Window used until the real one is known. Keeps a first turn from losing its system prompt. */
