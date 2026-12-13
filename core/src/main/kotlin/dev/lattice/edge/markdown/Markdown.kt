@@ -84,6 +84,7 @@ object Markdown {
     private const val MAX_LIST_DEPTH = 5
     private const val MAX_TABLE_COLS = 12
     private const val MAX_TABLE_ROWS = 200
+    private val SEP_CELL = Regex(":?-+:?")
 
     private fun splitLines(s: String): List<String> {
         val out = ArrayList<String>()
@@ -185,12 +186,13 @@ object Markdown {
     /**
      * Header line, separator line, then data lines. Null (so the caller keeps the raw lines)
      * when the header and separator disagree on the column count, there are more than
-     * [MAX_TABLE_COLS] columns or [MAX_TABLE_ROWS] rows, or a row has more cells than the header.
+     * [MAX_TABLE_COLS] columns or [MAX_TABLE_ROWS] rows, or a row has a non-empty cell past the last header column (empty extra cells are dropped).
      */
     private fun buildTable(raw: List<String>): Block.Table? {
         val head = splitCells(raw[0])
         val sep = splitCells(raw[1])
         if (head.size != sep.size || head.size > MAX_TABLE_COLS || raw.size - 2 > MAX_TABLE_ROWS) return null
+        if (!sep.all { SEP_CELL.matches(it) }) return null
         val align = sep.map {
             val l = it.startsWith(":")
             val r = it.endsWith(":")
@@ -199,7 +201,7 @@ object Markdown {
         val rows = ArrayList<List<List<Span>>>()
         for (n in 2 until raw.size) {
             val c = splitCells(raw[n])
-            if (c.size > head.size) return null
+            if (c.size > head.size && c.drop(head.size).any { it.isNotEmpty() }) return null
             rows.add(List(head.size) { idx -> parseInline(c.getOrElse(idx) { "" }) })
         }
         return Block.Table(head.map { parseInline(it) }, rows, align)

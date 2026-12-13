@@ -33,6 +33,8 @@ class ChartSpecTest {
             """{"type":"bar","labels":["a"],"series":[{"values":[null]}]}""",
             """{"type":"bar","labels":["a"],"series":[]}""",
             """{"type":"bar","labels":[["a"]],"series":[{"values":[1]}]}""",
+            """{"type":"bar","labels":[null],"series":[{"values":[1]}]}""",
+            """{"type":"line","labels":["a","b"],"series":[{"values":[-1e300,1e300]}]}""",
         )) assertNull(bad, ChartSpec.parse(bad))
     }
 

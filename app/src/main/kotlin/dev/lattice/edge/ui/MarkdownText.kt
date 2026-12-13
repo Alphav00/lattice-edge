@@ -2,11 +2,12 @@ package dev.lattice.edge.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -255,7 +256,7 @@ private fun TableView(t: Block.Table, color: Color, bodyStyle: TextStyle) {
     }
     val cellStyle = bodyStyle.copy(fontSize = 14.sp, lineHeight = 19.sp)
     Column {
-        Column(Modifier.fillMaxWidth().border(1.dp, cs.outlineVariant).horizontalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().border(1.dp, cs.outlineVariant).horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max)) {
             @Composable
             fun RowOf(cells: List<List<Span>>, header: Boolean) {
                 Row(if (header) Modifier.background(cs.surfaceContainerHigh) else Modifier) {

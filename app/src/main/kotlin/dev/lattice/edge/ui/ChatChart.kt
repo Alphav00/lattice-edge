@@ -38,7 +38,7 @@ import kotlin.math.min
 /** Shows a number without trailing zeros: 3.0 -> "3", 4.5 -> "4.5", 12345.678 -> "12345.68". */
 internal fun chartNumber(v: Double): String {
     if (v == Math.rint(v) && kotlin.math.abs(v) < 1e15) return v.toLong().toString()
-    return String.format(Locale.ROOT, "%.2f", v).trimEnd('0').trimEnd('.')
+    return String.format(Locale.ROOT, "%.2f", v).trimEnd('0').trimEnd('.').ifEmpty { "0" }.let { if (it == "-0") "0" else it }
 }
 
 /** One line a screen reader gets in place of the drawing: type, title and every value. */
@@ -130,7 +130,7 @@ private fun DrawScope.drawBars(spec: ChartSpec, palette: List<Color>, grid: Colo
         s.values.forEachIndexed { li, v ->
             val h = (size.height * (kotlin.math.abs(v) / range)).toFloat()
             val x = li * groupW + groupW * 0.1f + si * barW
-            drawRect(palette[si % palette.size], Offset(x, if (v >= 0) zeroY - h else zeroY), Size(barW, max(h, 1f)))
+            if (h > 0f) drawRect(palette[si % palette.size], Offset(x, if (v >= 0) zeroY - h else zeroY), Size(barW, max(h, 1f)))
         }
     }
 }

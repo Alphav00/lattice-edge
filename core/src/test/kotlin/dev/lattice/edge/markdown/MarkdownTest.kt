@@ -160,6 +160,16 @@ class MarkdownTest {
         assertEquals(listOf(Block.CodeBlock(null, src, true)), Markdown.parse(src))
     }
 
+    @Test fun tableRowWithEmptyExtraCellStaysTable() {
+        val t = Markdown.parse("| a | b |\n|---|---|\n| 1 | 2 | |").single() as Block.Table
+        assertEquals(cell("2"), t.rows[0][1])
+    }
+
+    @Test fun tableBadSeparatorStaysRawCode() {
+        val src = "| a | b |\n|-| |\n| 1 | 2 |"
+        assertTrue(Markdown.parse(src).single() is Block.CodeBlock)
+    }
+
     @Test fun tableTooWideOrTooLongStaysRawCode() {
         val wide = (1..13).joinToString("|", "|", "|") { "h$it" } + "\n" + (1..13).joinToString("|", "|", "|") { "---" }
         assertTrue(Markdown.parse(wide).single() is Block.CodeBlock)
@@ -182,13 +192,16 @@ class MarkdownTest {
     }
 
     @Test fun streamedTablePrefixesNeverLoseText() {
-        val src = "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n"
-        for (end in 1..src.length) {
+        for (src in listOf(
+            "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n",
+            "| n | v |\n|---|---|\n| x \\| y | z |\n| only |\n| 5 | 6 | |\n",
+        )) for (end in 1..src.length) {
             val cut = src.substring(0, end)
             val stable = Markdown.stableLength(cut)
             val blocks = Markdown.withPlainTail(Markdown.parse(cut.substring(0, stable)), cut.substring(stable))
-            val shown = strip(visible(blocks))
-            assertTrue("lost text at $end", strip(cut.filter { it.isLetterOrDigit() }).all { it in shown })
+            val want = cut.filter { it.isLetterOrDigit() }
+            val got = visible(blocks).filter { it.isLetterOrDigit() }
+            assertEquals("changed text at $end of $src", want, got)
         }
     }
 
