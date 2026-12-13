@@ -2,7 +2,15 @@ package dev.lattice.edge.tools
 
 import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ParamType
+import dev.lattice.edge.model.ToolParamSpec
 import dev.lattice.edge.model.ToolSpec
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -47,11 +55,12 @@ data class ToolBinding(
 
 /**
  * Runs the tools of one [ToolBinding] for one engine stream. Every call goes through [runner]
- * (in the app: AndroidToolRunner, which asks ConfirmationBroker before any side-effect tool) and is
- * reported to [onEvent] as a [ChatEvent.ToolCall] followed by its [ChatEvent.ToolResult] with the
- * same id. Only on-device engines use it, so every call goes through [ToolRunner.runOnDevice].
- * A call to a tool outside the binding is refused without reaching [runner]. A call made
- * after the stream stopped ([isActive] false) throws [CancellationException] and runs nothing.
+ * (in the app: AndroidToolRunner, which checks the arguments and asks ConfirmationBroker before any
+ * side-effect tool) and is reported to [onEvent] as a [ChatEvent.ToolCall] followed by its
+ * [ChatEvent.ToolResult] with the same id. Only on-device engines use it, so every call goes through
+ * [ToolRunner.runOnDevice]. A call to a tool outside the binding is refused without reaching
+ * [runner]. A call made after the stream stopped ([isActive] false) throws [CancellationException]
+ * and runs nothing.
  */
 class ToolDispatch(
     binding: ToolBinding,
@@ -59,22 +68,141 @@ class ToolDispatch(
     private val onEvent: suspend (ChatEvent) -> Unit,
     private val idPrefix: String = "call",
     private val isActive: () -> Boolean = { true },
+    /** The most tool calls one turn may make. Small models can loop on a tool; this stops the loop. */
+    private val maxCalls: Int = DEFAULT_MAX_CALLS,
 ) {
-    private val allowed = binding.names
+    private val specsByName = binding.bound.associateBy { it.name }
     private val seq = AtomicInteger()
+    private val calls = AtomicInteger()
+
+    init {
+        require(maxCalls >= 1) { "maxCalls must be at least 1" }
+    }
 
     suspend fun call(name: String, argumentsJson: String): String {
         val id = "${idPrefix}_${seq.incrementAndGet()}"
         val args = argumentsJson.ifBlank { "{}" }
         onEvent(ChatEvent.ToolCall(id, name, args))
-        val result = if (name in allowed) {
-            if (!isActive()) throw CancellationException("Stream stopped; $name was not run")
-            runner.runOnDevice(name, args)
-        } else {
-            "Tool $name was not offered for this request. It was NOT run."
+        val result = when {
+            name !in specsByName -> "Tool $name was not offered for this request. It was NOT run."
+            else -> {
+                if (!isActive()) throw CancellationException("Stream stopped; $name was not run")
+                // Count every attempt, including bad arguments, so a model cannot spin on corrections.
+                val attempt = calls.incrementAndGet()
+                if (attempt > maxCalls) {
+                    "Tool call limit ($maxCalls) reached for this turn; $name was NOT run. Answer the user with the results you have."
+                } else {
+                    // The runner checks the arguments against the spec, so the Open WebUI path gets
+                    // the same check. Keeping it there also covers direct callers of the runner.
+                    runner.runOnDevice(name, args)
+                }
+            }
         }
         onEvent(ChatEvent.ToolResult(id, name, result))
         // The model gets at most ContextBudget.TOOL_RESULT_MAX_CHARS of it, so one result cannot fill the window (#143).
         return ContextBudget.capToolResult(result)
+    }
+
+    companion object {
+        /** Enough for a normal multi-step turn, small enough to stop a tool loop well inside a phone's budget. */
+        const val DEFAULT_MAX_CALLS = 12
+    }
+}
+
+/**
+ * Reads a model's tool arguments against the [ToolSpec] before anything runs, and turns them into
+ * the flat text arguments the on-device tools take. It is one parse, so a call cannot pass the check
+ * with one shape and then run with another.
+ *
+ * A bad call is a failed tool result, not a crashed turn: every refusal is a sentence the model can
+ * correct. Extra arguments are allowed (models add them) and pass through as text. A JSON null
+ * counts as missing, never as the string "null".
+ *
+ * Leniency is limited to shapes real models send. A STRING argument may be a JSON array or object:
+ * models send `decide` options as a list or a map, and one option per line is what [DecisionArgs]
+ * reads. A whole number may be a number (300 or 300.0) or a numeric string ("300"), because both
+ * engines and Open WebUI screen numbers as text.
+ */
+object ToolArgs {
+    sealed interface Parsed {
+        /** [args] is what a tool reads: present arguments as text, missing optional ones left out. */
+        data class Ok(val args: Map<String, String?>) : Parsed
+        data class Bad(val message: String) : Parsed
+    }
+
+    /** The checked, flattened arguments for [argumentsJson], or the refusal to return to the model. */
+    fun parse(spec: ToolSpec, argumentsJson: String): Parsed {
+        val element = runCatching { Json.parseToJsonElement(argumentsJson.ifBlank { "{}" }) }
+            .getOrNull() ?: return Parsed.Bad("Invalid arguments for ${spec.name}: not valid JSON.")
+        val obj = element as? JsonObject
+            ?: return Parsed.Bad("Invalid arguments for ${spec.name}: expected a JSON object.")
+        val args = LinkedHashMap<String, String?>()
+        for (p in spec.params) {
+            val v = obj[p.name]
+            if (v == null || v is JsonNull) {
+                if (p.required) return Parsed.Bad("Invalid arguments for ${spec.name}: ${p.name} is required.")
+                continue
+            }
+            val text = text(p, v)
+                ?: return Parsed.Bad("Invalid arguments for ${spec.name}: ${p.name} must be ${typeName(p.type)}.")
+            args[p.name] = text
+        }
+        for ((key, value) in obj) if (key !in args) args[key] = flatten(value)
+        return Parsed.Ok(args)
+    }
+
+    /** Null when [argumentsJson] is acceptable for [spec], else the sentence [parse] refuses with. */
+    fun validate(spec: ToolSpec, argumentsJson: String): String? =
+        (parse(spec, argumentsJson) as? Parsed.Bad)?.message
+
+    /** The text a tool reads for one argument; null when the value does not fit [p]'s type. */
+    private fun text(p: ToolParamSpec, v: JsonElement): String? = when (p.type) {
+        ParamType.STRING -> when (v) {
+            is JsonPrimitive -> if (v.isString) v.content else null
+            is JsonArray -> {
+                val lines = ArrayList<String>(v.size)
+                for (element in v) {
+                    val item = element as? JsonPrimitive ?: return null
+                    if (item is JsonNull) return null
+                    lines += item.content
+                }
+                lines.joinToString("\n")
+            }
+            is JsonObject -> v.entries.joinToString("\n") { (key, value) ->
+                if (value is JsonPrimitive && value !is JsonNull) "$key: ${value.content}" else key
+            }
+        }
+        ParamType.INTEGER -> whole(v)?.toString()
+        ParamType.NUMBER -> {
+            val prim = v as? JsonPrimitive ?: return null
+            if (prim is JsonNull || prim.content.toDoubleOrNull() == null) null else prim.content
+        }
+        ParamType.BOOLEAN -> {
+            val prim = v as? JsonPrimitive ?: return null
+            if (prim is JsonNull) null else prim.content.toBooleanStrictOrNull()?.toString()
+        }
+    }
+
+    /** A whole number as a number or a numeric string; null for a fraction, a word, or another shape. */
+    private fun whole(v: JsonElement): Long? {
+        val prim = v as? JsonPrimitive ?: return null
+        if (prim is JsonNull) return null
+        val d = prim.content.toDoubleOrNull() ?: return null
+        if (d % 1.0 != 0.0) return null
+        return d.toLong()
+    }
+
+    /** An argument the spec does not name: kept as text so a tool can still read it. */
+    private fun flatten(v: JsonElement): String? = when (v) {
+        is JsonNull -> null
+        is JsonPrimitive -> v.content
+        else -> v.toString()
+    }
+
+    private fun typeName(type: ParamType): String = when (type) {
+        ParamType.STRING -> "a string"
+        ParamType.INTEGER -> "an integer"
+        ParamType.NUMBER -> "a number"
+        ParamType.BOOLEAN -> "a boolean"
     }
 }
