@@ -110,7 +110,12 @@ class AndroidToolRunner(
                 LocalTools.REMEMBER -> remember(args["note"].orEmpty(), onDevice = context.onDevice)
                 LocalTools.RECALL -> recall(args["query"].orEmpty(), includePrivate = context.onDevice)
                 LocalTools.DECIDE -> decide?.invoke(args) ?: "The on-device decision model is not available in this build."
-                LocalTools.FRAME -> frame?.invoke(args) ?: "The decision frame is not available in this build."
+                // Consent is given on the phone; a cloud model never reads or changes the frame itself.
+                LocalTools.FRAME -> when {
+                    !context.onDevice -> "The decision frame stays on the phone. A cloud model cannot read or change it. Ask in an on-device chat."
+                    frame != null -> frame.invoke(args)
+                    else -> "The decision frame is not available in this build."
+                }
                 else -> "Unknown tool: $name"
             }
         } catch (e: CancellationException) {

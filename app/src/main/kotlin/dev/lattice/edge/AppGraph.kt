@@ -165,15 +165,18 @@ class AppGraph(val app: Application) {
 
     /** True when the [id] engine's model file fits in memory next to what is loaded now ([MemoryBudget]). */
     private suspend fun heavyFits(id: EngineId): Boolean {
-        val file = when (id) {
-            EngineId.GEMMA -> gemma.activeModelFile()
-            EngineId.GGUF -> gguf.activeModelFile()
+        val (file, ctxTokens) = when (id) {
+            EngineId.GEMMA -> gemma.activeModelFile() to gemma.contextTokens
+            EngineId.GGUF -> {
+                gguf.prepareContextWindow()
+                gguf.activeModelFile() to gguf.contextTokens
+            }
             else -> return false
         }
         val am = app.getSystemService(ActivityManager::class.java) ?: return false
         val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         if (mi.lowMemory) return false
-        return MemoryBudget.fitsAlongside(file.length(), mi.availMem, mi.totalMem, mi.threshold)
+        return MemoryBudget.fitsAlongside(file.length(), ctxTokens, mi.availMem, mi.totalMem, mi.threshold)
     }
     /** Model picks on the LiteRT-LM card (#263), run in [appScope]. */
     val litertlmSwitcher = LitertlmSwitcher(appScope, gemma, settings, modelsDir, ::activeLitertlmFile)
