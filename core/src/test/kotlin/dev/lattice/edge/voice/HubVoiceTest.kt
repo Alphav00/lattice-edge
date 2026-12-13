@@ -1,6 +1,7 @@
 package dev.lattice.edge.voice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -66,5 +67,30 @@ class HubVoiceTest {
         assertEquals(250L, HubVoice.backoffMs(1))
         assertEquals(500L, HubVoice.backoffMs(2))
         assertEquals(HubVoice.MAX_BACKOFF_MS, HubVoice.backoffMs(40))
+    }
+
+    @Test fun vals_own_reply_heard_back_is_an_echo() {
+        val reply = "The weather today is sunny with a high of 21 degrees. Bring sunglasses."
+        // Shorter than ECHO_RUN: too short to judge here (the tail stops it).
+        assertFalse(HubVoice.isEcho("bring sunglasses", reply))
+        assertTrue(HubVoice.isEcho("with a high of 21 degrees bring sunglasses", reply))
+        // The recognizer mishears a word or two: still an echo.
+        assertTrue(HubVoice.isEcho("with a high of 21 degrees bring sun glasses", reply))
+    }
+
+    @Test fun a_real_question_is_not_an_echo() {
+        val reply = "The weather today is sunny with a high of 21 degrees."
+        assertFalse(HubVoice.isEcho("what about tomorrow in Paris", reply))
+        assertFalse(HubVoice.isEcho("is it sunny tomorrow too", reply))
+        assertFalse(HubVoice.isEcho("thanks", reply))
+        // Every word is in the reply, but not as Val said it: a real question, kept.
+        assertFalse(HubVoice.isEcho("is the weather today sunny", reply))
+        assertFalse(HubVoice.isEcho("what is the weather today", null))
+        assertFalse(HubVoice.isEcho(null, reply))
+    }
+
+    @Test fun the_tail_is_a_short_pause_and_speaking_pauses_the_mic() {
+        assertTrue(HubVoice.ECHO_TAIL_MS in 300L..1_500L)
+        assertEquals(HubVoice.Pause.SPEAKING, HubVoice.pause(true, true, true, false, true, false, speaking = true, busy = false))
     }
 }
