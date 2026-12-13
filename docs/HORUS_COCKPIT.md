@@ -7,7 +7,7 @@ The Candy Cockpit userscript (v3.4.0) does its Horus work from a browser tab. Th
 | Telemetry | Reads `/.well-known/horus.json`, fetches epoch `{seq}.json` and `.sig`, checks the bytes match and the signature verifies under golden K1 or K2. Shows FRESH, STALE (now >= exp), DANGER (light FR), UNVERIFIED or UNREACHABLE. Polls once a minute while open. | `GET horus.pathofphi.com` |
 | Sign | Signs a free-text note with this phone's agent key. Output is a `HORUS-SIGNED-NOTE v1` block with `sha256_12`, `byte_count` and `sig`. | nothing |
 | Upload | Turns the latest reading into a sighting and posts it, signed, after a confirm dialog. | `POST /api/horus/sighting` |
-| Skills | Reads `/skills.json`, downloads manifest and bundle, checks each against the sha256 in its URL and every file inside the bundle against the manifest's byte count and sha256, and keeps nothing unless all match. | `GET horus.pathofphi.com` |
+| Skills | Reads `/skills.json`, downloads manifest and bundle, checks each against the sha256 in its URL, requires the manifest's `zip.sha256` to equal the bundle hash, rejects Unix symlink entries from the zip central directory, caps the bundle at 64 MiB and checks every file inside it against the manifest's byte count and sha256. Keeps nothing unless all match. | `GET horus.pathofphi.com` |
 | Key | Shows this phone's public key and fingerprint, and the pinned golden public keys. | nothing |
 
 ## Keys
@@ -28,5 +28,8 @@ Until step 2 is done, uploads answer `401 unknown_agent`. The app never writes K
 
 - Beacon lag (the `_horus` TXT record vs the chart) needs a DNS lookup; Telemetry does not check it yet.
 - Skill bundles are stored under `files/horus-skills/` but not unpacked or run.
+- `/skills.json` is unsigned. The manifest's `zip.sha256` binds one manifest to one bundle, so a swapped bundle fails, but a hostile index can still point at another valid manifest and bundle pair. Signing the index needs the golden private keys on bld-golden.
+- `HorusTrust.GOLDEN_PUBKEYS` is still `not_verified`. The host files (`/opt/bld-golden/horus/K1.pub`, `K2.pub`) were not available to compare.
+- An install trace is not written yet. `installed.json` records the version and both hashes, but not a per-attempt verdict.
 
 Code: `core/.../horus/` (pure Kotlin, unit-tested on the JVM) and `app/.../horus/`, `ui/CockpitScreen.kt`.
