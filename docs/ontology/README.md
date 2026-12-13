@@ -33,6 +33,8 @@ Every relation the curated half asserts is checked against the scanned half:
 | The committed artifact is what the generator produces now | a stale or hand-edited artifact |
 | Every number in this file matches the artifact | a doc that drifted from the code |
 | The committed diagram and board match | a picture or a board that drifted |
+| The scope commit is the same in the README, the plan and the board | a snapshot that names two different commits |
+| Every number the cycle section states matches the artifact | a number that drifted from the code |
 
 Run it:
 
@@ -189,12 +191,12 @@ One node per stored name, not per file: the keyboard keeps its cloud settings an
 
 The raw package import graph is emitted under `import_graph` in the artifact. It has **46 edges that close a cycle**. The generator removes exactly those and keeps every other dependency, which is why the DAG is acyclic while still describing the real structure.
 
-An import is resolved to the module that *declares* the imported symbol, not to the module that writes the import line. Ten package names exist in both modules, so the difference matters: without it the app module would appear to import a `dev.lattice.edge.debug` package that lives in core.
+An import is resolved to the module that *declares* the imported symbol, not to the module that writes the import line. 11 package names exist in both modules, so the difference matters: without it the app module would appear to import a `dev.lattice.edge.debug` package that lives in core.
 
 The cycles cluster in two places:
 
-- **The app module.** Seventeen of the twenty-five app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports nineteen packages and nine packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
-- **The core module.** Seven core packages sit in one strongly connected component: `core.engine` and `core.tools` import each other, `core.engine` and `core.vision` import each other, `core.screen` imports `core.ime`, and `core.router` reaches back into `core.engine` and `core.screen`.
+- **The app module.** 17 of the 26 app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports 19 packages and 9 packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
+- **The core module.** 7 core packages sit in one strongly connected component: `core.engine` and `core.tools` import each other, `core.engine` and `core.vision` import each other, `core.screen` imports `core.ime`, and `core.router` reaches back into `core.engine` and `core.screen`.
 
 None of these are bugs today, because Kotlin tolerates package cycles. They are the reason a change in one place can surprise another, and they are the reason the ontology has to draw a line.
 

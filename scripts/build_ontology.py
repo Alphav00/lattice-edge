@@ -28,6 +28,10 @@ Checks it makes, each one fatal:
      stale or hand-edited artifact cannot pass.
   7. Every number the ontology README states matches the artifact.
   8. The committed diagram and the committed board match what is written now.
+  9. The README, the plan and the board name the same commit, and that commit
+     is in this branch's own history.
+ 10. Every number the README writes about the import graph matches the
+     artifact, so a number written in prose cannot drift either.
 
 The raw import graph is emitted alongside the DAG under "import_graph". Its
 cycles are real technical debt in this repository. The generator breaks them
@@ -48,6 +52,7 @@ import argparse
 import json
 import pathlib
 import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 
@@ -58,6 +63,7 @@ README = ROOT / "docs" / "ontology" / "README.md"
 DIAGRAM = ROOT / "docs" / "ontology" / "ontology.mmd"
 BOARD = ROOT / "docs" / "ontology" / "board.json"
 BOARD_MD = ROOT / "docs" / "PROJECT_BOARD.md"
+PLAN = ROOT / "docs" / "IMPLEMENTATION_PLAN.md"
 
 MODULES = ("core", "app")
 PACKAGE_PREFIX = "dev.lattice.edge"
@@ -91,6 +97,7 @@ PREFS_CALL_ARG_RE = re.compile(
     r"putInt|putLong|putFloat|putStringSet)\(\s*(?:\"([A-Za-z0-9_]+)\"|([A-Za-z_][A-Za-z0-9_]*))"
 )
 DATASTORE_KEY_RE = re.compile(r"\b(?:string|boolean|int|long|float|stringSet)PreferencesKey\(\s*\"([A-Za-z0-9_]+)\"")
+SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
 
 
 def code_lines(text: str) -> list[tuple[int, str]]:
@@ -798,6 +805,122 @@ def readme_problems(graph: dict) -> list[str]:
     return problems
 
 
+def commit_is_in_history(sha: str) -> bool:
+    """True when the commit exists and is an ancestor of HEAD.
+
+    A shallow clone cannot answer the question, and a missing git cannot either.
+    Neither is proof that the named commit is wrong, so neither is reported.
+    """
+    try:
+        done = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+    except OSError:
+        return True
+    if done.returncode == 0:
+        return True
+    stderr = (done.stderr or "").lower()
+    if "shallow" in stderr or "not a git repository" in stderr:
+        return True
+    return False
+
+
+def scope_problems() -> list[str]:
+    """The three documents must name the same commit, and it must be real history.
+
+    The README, the plan and the board each say which commit the snapshot was
+    taken from. When they disagree, one of them describes a different codebase
+    than the other two, and the reader cannot tell which one is right.
+    """
+    problems: list[str] = []
+
+    def scope_line(path: pathlib.Path, prefix: str) -> str:
+        if not path.exists():
+            return ""
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith(prefix):
+                return line
+        return ""
+
+    board_source = ""
+    if BOARD.exists():
+        board_source = json.loads(BOARD.read_text(encoding="utf-8")).get("source", "")
+
+    named = {
+        "README": scope_line(README, "- **Scope:**"),
+        "plan": scope_line(PLAN, "Scope:"),
+        "board": board_source,
+    }
+    shas: dict[str, str] = {}
+    for name, text in named.items():
+        match = SHA_RE.search(text)
+        if not match:
+            problems.append(f"the {name} does not name the commit the snapshot was taken from")
+            continue
+        shas[name] = match.group(1)
+    if len(shas) == len(named) and len(set(shas.values())) > 1:
+        stated = ", ".join(f"the {name} says {sha}" for name, sha in sorted(shas.items()))
+        problems.append("the scope commit differs between the documents: " + stated)
+    for name, sha in sorted(shas.items()):
+        if not commit_is_in_history(sha):
+            problems.append(f"the {name} names commit {sha}, which is not in this branch's history")
+    return problems
+
+
+def prose_problems(graph: dict) -> list[str]:
+    """The numbers the README writes in prose must match the artifact.
+
+    A number spelled in words cannot be checked, so these are written in digits
+    and each one is held to the graph here.
+    """
+    problems: list[str] = []
+    if not README.exists():
+        return ["the ontology README is missing"]
+    text = README.read_text(encoding="utf-8")
+
+    subsystems = [node for node in graph["nodes"] if node["kind"] == "subsystem"]
+    app_packages = {node["package"] for node in subsystems if node["module"] == "app"}
+    core_packages = {node["package"] for node in subsystems if node["module"] == "core"}
+
+    import_edges = [(edge["from"], edge["to"]) for edge in graph["import_graph"]["edges"]]
+    components = strongly_connected_components(import_edges)
+    app_cycle = max(
+        (len([n for n in component if n.startswith("pkg:app")]) for component in components if len(component) > 1),
+        default=0,
+    )
+    core_cycle = max(
+        (len([n for n in component if n.startswith("pkg:core")]) for component in components if len(component) > 1),
+        default=0,
+    )
+    root_out = sum(1 for source, _ in import_edges if source == "pkg:app:root")
+    root_in = sum(1 for _, target in import_edges if target == "pkg:app:root")
+    cycles = find_cycles([{"from": source, "to": target} for source, target in import_edges])
+    widget = ("pkg:app:data", "pkg:app:widget")
+    through_widget = sum(1 for cycle in cycles if widget in list(zip(cycle, cycle[1:])))
+
+    claims = [
+        (r"(\d+) of the (\d+) app packages sit in one strongly connected component",
+         (app_cycle, len(app_packages)), "the app packages in one cycle"),
+        (r"(\d+) core packages sit in one strongly connected component",
+         (core_cycle,), "the core packages in one cycle"),
+        (r"(\d+) package names exist in both modules",
+         (len(app_packages & core_packages),), "the package names in both modules"),
+        (r"it imports (\d+) packages and (\d+) packages import it back",
+         (root_out, root_in), "the app.root imports"),
+        (r"in (\d+) of the (\d+) elementary cycles",
+         (through_widget, len(cycles)), "the cycles through app.data to app.widget"),
+    ]
+    for pattern, expected, label in claims:
+        match = re.search(pattern, text)
+        if not match:
+            problems.append(f"the README does not say {label}")
+            continue
+        stated = tuple(int(group) for group in match.groups())
+        if stated != expected:
+            problems.append(f"the README says {label} {stated}, the artifact has {expected}")
+    return problems
+
 def mermaid(graph: dict) -> str:
     """A collapsed Mermaid view: the layers, their subsystems, the flows and the gates."""
     by_id = {node["id"]: node for node in graph["nodes"]}
@@ -929,6 +1052,8 @@ def main() -> int:
     # The README is written by hand, so a number that drifted there is a warning while the
     # generator writes its own files, and a failure when the check runs.
     doc_problems = readme_problems(graph)
+    doc_problems.extend(prose_problems(graph))
+    doc_problems.extend(scope_problems())
 
     if args.check:
         problems.extend(doc_problems)

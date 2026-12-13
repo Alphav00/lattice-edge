@@ -1,7 +1,7 @@
 {
   "schema": "lattice-edge/project-board@1",
   "title": "Lattice Edge board",
-  "source": "origin/main @ 409d21e",
+  "source": "origin/main @ 72f28067",
   "columns": [
     {
       "id": "backlog",
@@ -49,7 +49,7 @@
     {
       "id": "K1",
       "title": "The per-app cloud switch shows the real permission",
-      "column": "review",
+      "column": "done",
       "workstream": "W1",
       "issues": [],
       "size": "M",
@@ -60,13 +60,13 @@
         "pkg:app:ime.views",
         "gate:cloud_default_deny"
       ],
-      "acceptance": "An explicit rule for this package and action decides on its own. On opens the cloud; off shuts it against the allow-everywhere flag and against a wildcard rule. The switch reads the same function the policy uses, so the display and the behaviour cannot drift.",
+      "acceptance": "An explicit rule for this package and action decides on its own. On opens the cloud; off shuts it against the allow-everywhere flag and against a wildcard rule. The switch reads the same function the policy uses, so the display and the behaviour cannot drift. Shipped in #280.",
       "touches": "core/.../ime/ImeRouterPolicy.kt, app/.../ime/views/Drawer.kt"
     },
     {
       "id": "K2",
       "title": "Open WebUI with no model refuses instead of answering from the phone",
-      "column": "review",
+      "column": "done",
       "workstream": "W1",
       "issues": [],
       "size": "M",
@@ -77,7 +77,7 @@
         "pkg:app:ime",
         "gate:cloud_default_deny"
       ],
-      "acceptance": "The refine session refuses with a message that names the cause and points at the model picker. No run reaches the router as a silent on-device turn.",
+      "acceptance": "The refine session refuses with a message that names the cause and points at the model picker. No run reaches the router as a silent on-device turn. Shipped in #280.",
       "touches": "core/.../ime/RefineSession.kt, core/.../ime/ImeRouterPolicy.kt, app/.../ime/ImeController.kt"
     },
     {
@@ -606,7 +606,7 @@
       "area": "docs",
       "depends_on": [],
       "ontology_nodes": [],
-      "acceptance": "Every open issue carries a lifecycle label and a priority, so priority can be read off the list.",
+      "acceptance": "Every open issue carries a lifecycle label and a priority, so priority can be read off the list. Issue #135 was closed before the sweep was finished, so this card is still open.",
       "touches": "the issue list"
     },
     {

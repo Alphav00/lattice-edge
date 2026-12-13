@@ -2,7 +2,7 @@
 
 Generated from `docs/ontology/board.json` by `scripts/build_ontology.py`. Edit the JSON, not this file.
 
-Source: `origin/main @ 409d21e`. Every card below is a real, triaged work item, not an idea.
+Source: `origin/main @ 72f28067`. Every card below is a real, triaged work item, not an idea.
 
 ## Columns
 
@@ -11,9 +11,9 @@ Source: `origin/main @ 409d21e`. Every card below is a real, triaged work item, 
 | Backlog | 30 | Triaged and real, not started. |
 | Ready | 0 | Scoped, with its acceptance written, and ready to pick up. |
 | Building | 1 | In progress. |
-| In review | 2 | Built, waiting on an independent auditor. |
+| In review | 0 | Built, waiting on an independent auditor. |
 | Device verify | 0 | Audited, waiting on a Pixel 10 run. |
-| Done | 1 | Landed and closed. |
+| Done | 3 | Landed and closed. |
 
 ## The rules every card obeys
 
@@ -309,7 +309,7 @@ Up to three reply chips appear above the input, a tap inserts without sending, a
 - **Depends on:** none
 - **Touches:** the issue list
 
-Every open issue carries a lifecycle label and a priority, so priority can be read off the list.
+Every open issue carries a lifecycle label and a priority, so priority can be read off the list. Issue #135 was closed before the sweep was finished, so this card is still open.
 
 ### K34 Reconcile the documentation
 
@@ -332,7 +332,7 @@ The handover names the current head, and the drafted view spec says whether it i
 
 Done: the policy for both fixes is covered by JVM tests in core, and the stored rule row the drawer reads is covered in the app module. Still open: a Robolectric render test for the drawer switch itself.
 
-## In review
+## Done
 
 ### K1 The per-app cloud switch shows the real permission
 
@@ -342,7 +342,7 @@ Done: the policy for both fixes is covered by JVM tests in core, and the stored 
 - **Ontology nodes:** pkg:core:ime, pkg:app:ime.views, gate:cloud_default_deny
 - **Touches:** core/.../ime/ImeRouterPolicy.kt, app/.../ime/views/Drawer.kt
 
-An explicit rule for this package and action decides on its own. On opens the cloud; off shuts it against the allow-everywhere flag and against a wildcard rule. The switch reads the same function the policy uses, so the display and the behaviour cannot drift.
+An explicit rule for this package and action decides on its own. On opens the cloud; off shuts it against the allow-everywhere flag and against a wildcard rule. The switch reads the same function the policy uses, so the display and the behaviour cannot drift. Shipped in #280.
 
 ### K2 Open WebUI with no model refuses instead of answering from the phone
 
@@ -352,9 +352,7 @@ An explicit rule for this package and action decides on its own. On opens the cl
 - **Ontology nodes:** pkg:core:ime, pkg:app:ime, gate:cloud_default_deny
 - **Touches:** core/.../ime/RefineSession.kt, core/.../ime/ImeRouterPolicy.kt, app/.../ime/ImeController.kt
 
-The refine session refuses with a message that names the cause and points at the model picker. No run reaches the router as a silent on-device turn.
-
-## Done
+The refine session refuses with a message that names the cause and points at the model picker. No run reaches the router as a silent on-device turn. Shipped in #280.
 
 ### K32 Close the shipped issues with their evidence
 

@@ -1,6 +1,6 @@
 # Lattice Edge implementation plan
 
-Scope: `Alphav00/lattice-edge` at `origin/main` = `409d21e`, plus the keyboard cloud fix at `64115db`. Both Gradle modules, production sources, plus the open GitHub backlog.
+Scope: `Alphav00/lattice-edge` at `origin/main` = `72f28067`. Both Gradle modules, production sources, plus the open GitHub backlog.
 
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
@@ -26,6 +26,8 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 
 ## Part 1: the triage
 
+This triage ran against the commit in the scope line above. The verdicts and the counts below are that snapshot, not a live count of the backlog.
+
 **Nine of these were already built and are now closed**, each with the `file:line` that proves it. Five more were half built and now carry a comment that names exactly what is left.
 
 | Issue | Verdict | Evidence |
@@ -40,7 +42,7 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 | #124 Persistent Memory Store | `SHIPPED` | Staging, audit log and bundles at `app/.../data/memory/MemoryDatabaseEntities.kt:48-106`, gate at `core/.../memory/MemoryValidationGate.kt:15` |
 | #128 Verify downloads against pinned SHA-256 | `SHIPPED` | `app/.../download/ModelDownloadWorker.kt:113-128`, `ModelImporter.kt:68-77` |
 | #130 Avatar frame density and tweening | `SHIPPED` | `core/.../avatar/AvatarPose.kt`, atlas v2 schema with `durationsMs`, `easing`, `substeps` |
-| #135 Backlog triage and doc reconciliation | `PARTIAL` | README lists the subsystems at `README.md:5-15`; no stale patch left in `docs/`; labels still need a sweep |
+| #135 Backlog triage and doc reconciliation | `PARTIAL` | README lists the subsystems at `README.md:5-15`; no stale patch left in `docs/`; labels still need a sweep. The issue was closed before the sweep was done |
 | #136 Release build hardening | `OPEN` | `app/build.gradle.kts:106` still `isMinifyEnabled = false`, no rules file |
 | #144 On-device engine stats and benchmark | `SHIPPED` | `app/.../engine/EngineBenchmarker.kt`, `core/.../engine/TurnStats.kt`, `app/.../ui/HubTelemetry.kt:91` |
 | #145 Free-memory check before loading a model | `PARTIAL` | `app/.../AppGraph.kt:169` checks free memory; release on pressure exists; idle unload is not there |
@@ -68,7 +70,7 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 | #269 Quick-reply chips in keyboard chat | `OPEN` | No smart-reply integration |
 | #274 Fallback waits from measured first-token times | `OPEN` | `core/.../router/FallbackWaits.kt:12-15` still a constant, marked "first estimate" |
 
-Counts: 9 shipped, 5 partial, 23 open, 0 stale. The nine shipped are closed; the five partial are scoped and stay open. That leaves 28 open issues, and every one of them is real work.
+Counts: 9 shipped, 5 partial, 23 open, 0 stale. The nine shipped are closed; the five partial are scoped, and they stay open, except #135, which was closed before its label sweep was finished. That left 28 open issues at the time of the triage, and every one of them is real work.
 
 ## Part 2: the workstreams
 
@@ -76,17 +78,17 @@ Ten workstreams. Each names the DAG nodes it touches, the gates it must not weak
 
 ### W1 Keyboard cloud correctness
 
-The keyboard's per-app cloud feature is built and ships upstream. Two defects were found by re-running the earlier review against the current code, and both are fixed now, in the keyboard cloud fix that is in review. The other three of that review's findings were already fixed upstream.
+The keyboard's per-app cloud feature is built and ships upstream. Two defects were found by re-running the earlier review against the current code, and both are fixed now, in the keyboard cloud fix that shipped in #280. The other three of that review's findings were already fixed upstream.
 
-**K1 The per-app switch did not show the real permission. Fixed, in review.**
+**K1 The per-app switch did not show the real permission. Fixed, shipped.**
 The switch in `app/.../ime/views/Drawer.kt` (the Buffer tab, one row per action) read only the row for this package and action, and the policy in `core/.../ime/ImeRouterPolicy.kt` (`appRuleAllowed`) also opened the cloud through the allow-everywhere flag and through a `*` rule. So the switch could read OFF while the text went to the cloud, and switching it OFF did not close anything, because a disabled row was never consulted.
-*Fix, shipped in the keyboard cloud fix:* an explicit rule for this package and action decides on its own. On opens the cloud; off shuts it even against the flag and a `*` rule. The switch reads that same function, so the display and the policy cannot drift. The HUD chip and the model-list load ask the same question now, and screen text keeps a rule of its own.
+*Fix, shipped in #280:* an explicit rule for this package and action decides on its own. On opens the cloud; off shuts it even against the flag and a `*` rule. The switch reads that same function, so the display and the policy cannot drift. The HUD chip and the model-list load ask the same question now, and screen text keeps a rule of its own.
 *Touches:* `core/.../ime/ImeRouterPolicy.kt`, `app/.../ime/views/Drawer.kt`, `app/.../ime/ImeController.kt`.
 *Gate:* `cloud_default_deny` must still deny by default.
 
-**K2 "Open WebUI" with no model ran on-device without saying so. Fixed, in review.**
+**K2 "Open WebUI" with no model ran on-device without saying so. Fixed, shipped.**
 The keyboard picks a model, or falls back to the app's default. When neither is set, `core/.../engine/OwuiEngine.kt:121` reports the engine unavailable, `core/.../router/Router.kt:216` answers `localOnly("Remote picked but OWUI health check failed")`, and the user saw a reply from the phone. They asked for the cloud.
-*Fix, shipped in the keyboard cloud fix:* the refine session refuses with a message that names the cause and points at the model picker. The refusal never blames a missing model when the model list simply failed to load, and the header says when Open WebUI was chosen but the answer came from the phone.
+*Fix, shipped in #280:* the refine session refuses with a message that names the cause and points at the model picker. The refusal never blames a missing model when the model list simply failed to load, and the header says when Open WebUI was chosen but the answer came from the phone.
 *Touches:* `core/.../ime/RefineSession.kt`, `core/.../ime/ImeRouterPolicy.kt`, `app/.../ime/ImeController.kt`.
 
 **K3 Test the keyboard cloud path. Half done.**
@@ -167,13 +169,13 @@ Issue #150. `AppDatabase` holds private conversations, AGENTS.md text and Val as
 
 ### W10 Backlog hygiene
 
-**K32 Close the shipped issues with evidence. Done.** Nine issues closed with their evidence: #72, #73, #86, #124, #128, #130, #144, #146, #157. Five partial issues now carry a scoping comment that names the remaining work: #16, #123, #135, #145, #243.
+**K32 Close the shipped issues with evidence. Done.** Nine issues closed with their evidence: #72, #73, #86, #124, #128, #130, #144, #146, #157. Five partial issues carried a scoping comment that named the remaining work: #16, #123, #135, #145, #243. #135 was closed before its label sweep was finished, so K33 is still open.
 **K33 Sweep the labels.** Issue #135. Several issues carry no labels at all, so priority ordering cannot be read off the list.
 **K34 Reconcile the documentation.** `docs/HANDOVER.md` still claims an older head, and `docs/C03RC_ENG_SPEC.md` is a draft that describes a view nobody built.
 
 ## Part 3: sequencing
 
-**Wave 1, now.** K1, K2, K3, K5, K32, K33. These are small, they close the review findings, and they make the rest of the backlog honest. K1 and K2 are built and in review; K3 is half done.
+**Wave 1, now.** K1, K2, K3, K5, K32, K33. These are small, they close the review findings, and they make the rest of the backlog honest. K1 and K2 shipped in #280; K3 is half done.
 **Wave 2, next.** K4, K6, K7, K8, K17, K20, K21, K22. Correctness and operability, all on the phone.
 **Wave 3.** K9, K10, K14, K16, K18, K19, K20, K34. Hardening and polish.
 **Wave 4.** K11, K12, K13, K15, K24, K25, K26, K28.
