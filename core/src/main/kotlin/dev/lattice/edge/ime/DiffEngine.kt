@@ -13,7 +13,10 @@ sealed interface DiffSpan {
  * delete+insert for the middle (valid but not minimal).
  */
 object DiffEngine {
-    fun tokenize(s: String): List<String> = Regex("\\s+|\\S+").findAll(s).map { it.value }.toList()
+    /** Compiled once: [diff] runs on the UI thread and must not rebuild the pattern on every call (#290). */
+    private val TOKEN = Regex("\\s+|\\S+")
+
+    fun tokenize(s: String): List<String> = TOKEN.findAll(s).map { it.value }.toList()
 
     /**
      * Largest LCS table (cells) [diff] builds. A long selection would otherwise allocate n*m ints on the
