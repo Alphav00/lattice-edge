@@ -32,6 +32,22 @@ class RouterContextFitTest {
         }
     }
 
+    private class LateWindow(override val id: EngineId) : ChatEngine {
+        var prepared = false
+        var window: Int? = null
+        var history: List<ChatMsg> = emptyList()
+        override suspend fun available() = true
+        override suspend fun prepareContextWindow() {
+            prepared = true
+            window = 1024
+        }
+        override val contextTokens: Int? get() = window
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+            this@LateWindow.history = history
+            emit(ChatEvent.Token("ok")); emit(ChatEvent.Done)
+        }
+    }
+
     private val longChat: List<ChatMsg> = listOf(ChatMsg(Role.SYSTEM, "sys")) + (0 until 30).flatMap { i ->
         listOf(ChatMsg(Role.USER, "u$i " + "a".repeat(600)), ChatMsg(Role.ASSISTANT, "r$i " + "b".repeat(600)))
     } + ChatMsg(Role.USER, "last")
@@ -57,5 +73,16 @@ class RouterContextFitTest {
         assertEquals(longChat, owui.history)
         assertFalse(owui.turn!!.trimmed)
         assertNull(owui.turn!!.conversationId)
+    }
+
+    @Test fun prepared_window_is_used_by_the_fit() = runTest {
+        val gguf = LateWindow(EngineId.GGUF)
+        val events = Router(mapOf(EngineId.GGUF to gguf), network = { false }, tools = emptyList())
+            .run(RouteRequest(longChat, private = true)).toList()
+        assertTrue(gguf.prepared)
+        assertTrue(events.any { it is RouterEvent.ContextTrimmed })
+        assertTrue(gguf.history.size < longChat.size)
+        assertEquals(Role.SYSTEM, gguf.history.first().role)
+        assertEquals("last", gguf.history.last().content)
     }
 }

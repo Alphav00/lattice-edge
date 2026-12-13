@@ -210,7 +210,16 @@ class Router(
             imageTurn -> RouteDecision(local.filter { it == EngineId.GEMMA }, "image: on-device only", needsTools)
             req.private -> localOnly("private: on-device only")
             screenLocalOnly -> localOnly("screen context: on-device only")
-            localOverride -> localOnly("user override: Local")
+            localOverride -> localOnly(
+                if (needsTools && gemmaForTools) {
+                    "tools needed: Gemma" +
+                        if (preferredLocal != null && preferredLocal != EngineId.GEMMA) {
+                            " (picked ${preferredLocal.label} cannot use tools)"
+                        } else ""
+                } else {
+                    "user override: Local"
+                },
+            )
             req.mode == RouteMode.REMOTE ->
                 if (!online) localOnly("Remote picked but offline")
                 else if (!owuiHealthy()) localOnly("Remote picked but OWUI health check failed")
@@ -339,7 +348,9 @@ class Router(
                     continue
                 }
                 val waitMs = if (!fallbackAfter) fullWait else if (left < floor) floor else minOf(fullWait, left)
-                // Fitted first so the start event can carry the prompt's size (#144); fitting is pure.
+                // Let the engine read its real window before the fit (#285), then size the prompt for
+                // the start event (#144).
+                engine.prepareContextWindow()
                 val fit = fitFor(engine, historyFor(id, req))
                 // Sizing is for stats only: if it fails, the start event still goes out, without a size.
                 val sized = runCatching { promptSized(engine, fit) }.getOrNull()
@@ -530,8 +541,10 @@ class Router(
         val gemmaOk = isAvailable(EngineId.GEMMA)
         val ggufOk = isAvailable(EngineId.GGUF)
         val base = when {
+            // A tool turn belongs to the only local engine that can call tools. A picked Nano or
+            // GGUF must not take it, and neither may answer after Gemma fails (#282).
+            gemmaForTools -> listOf(EngineId.GEMMA)
             preferred != null -> listOf(preferred) + listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF).filter { it != preferred }
-            gemmaForTools -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
             tokens <= config.nanoTokenLimit -> listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF)
             else -> listOf(EngineId.GEMMA, EngineId.NANO, EngineId.GGUF)
         }

@@ -29,6 +29,12 @@ interface ChatEngine {
     /** Input + output tokens the engine's context window holds; null = the Router fits nothing (#143). */
     val contextTokens: Int? get() = null
 
+    /**
+     * Reads facts that affect the context fit before the router calls [contextTokens] (#285).
+     * The default does nothing. An engine that cannot read its window must leave [contextTokens] as is.
+     */
+    suspend fun prepareContextWindow() {}
+
     /** The reply length the engine asks for (Generation > Max tokens), or null for the default reserve. */
     val replyTokens: Int? get() = null
 

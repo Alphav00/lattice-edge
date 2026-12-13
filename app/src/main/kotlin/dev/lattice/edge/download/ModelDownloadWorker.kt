@@ -136,10 +136,14 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             part.delete()
             return Result.failure(workDataOf(KEY_ERROR to err))
         }
-        gemma.release()
+        // A recommended-model download keeps the working model (#288 review); a first model, a typed URL
+        // and a re-download of the active file still become the active one.
+        val activate = inputData.getBoolean(KEY_ACTIVATE, true) || !graph.activeLitertlmFile().isFile
+        val replacesActive = graph.activeLitertlmFile().absolutePath == target.absolutePath
+        if (activate || replacesActive) gemma.release()
         if (target.exists() && !target.delete()) return Result.failure(workDataOf(KEY_ERROR to "Could not replace old model"))
         if (!part.renameTo(target)) return Result.failure(workDataOf(KEY_ERROR to "Could not move model into place"))
-        graph.settings.setLitertlmModelPath(target.absolutePath)
+        if (activate) graph.settings.setLitertlmModelPath(target.absolutePath)
         // A download interrupted before #113 left models/gemma.litertlm.part; a download under
         // another name never resumes it, so drop it. The legacy gemma.litertlm itself is kept.
         if (name != LiteRtModels.LEGACY_NAME) {
@@ -173,6 +177,8 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_ERROR = "error"
+        /** False for a recommended-model download: the file is added but the working model stays active. */
+        const val KEY_ACTIVATE = "activate"
         const val KEY_SHA256 = "sha256"
 
         /** True only when a pinned allowlist entry matched size and SHA-256. */
@@ -181,10 +187,10 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         /** Downloads the decision model from its published URL. */
         fun enqueueDecision(ctx: Context) = enqueue(ctx, DecisionModels.URL)
 
-        fun enqueue(ctx: Context, url: String) {
+        fun enqueue(ctx: Context, url: String, activate: Boolean = true) {
             val unique = if (DecisionModels.isDecisionBundle(LiteRtModels.nameFromUrl(url))) UNIQUE_DECISION else UNIQUE
             val req = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
-                .setInputData(workDataOf(KEY_URL to url))
+                .setInputData(workDataOf(KEY_URL to url, KEY_ACTIVATE to activate))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(unique, ExistingWorkPolicy.KEEP, req)
