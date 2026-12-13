@@ -52,8 +52,7 @@ import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.CodeStyle
-import dev.lattice.edge.ui.theme.Halo
-import dev.lattice.edge.ui.theme.bevel
+import dev.lattice.edge.ui.theme.SignalKind
 import java.text.DateFormat
 import java.util.Date
 
@@ -106,7 +105,7 @@ internal fun SessionBar(title: String, open: Boolean, onOpen: () -> Unit, onNew:
             Text(if (open) "Close" else "Chats", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
         Box(
-            Modifier.size(44.dp).clip(RectangleShape).background(cs.surfaceContainerHigh).bevel()
+            Modifier.size(44.dp).clip(RectangleShape).background(cs.surfaceContainerHigh)
                 .clickable(role = Role.Button, onClick = onNew).semantics { contentDescription = "New chat" },
             contentAlignment = Alignment.Center,
         ) { Text("+", style = MaterialTheme.typography.titleLarge, color = cs.onSurface) }
@@ -200,7 +199,6 @@ private fun SessionRow(s: SessionSummary, current: Boolean, onOpen: () -> Unit, 
         Modifier.fillMaxWidth().clip(shape)
             .background(if (current) cs.primaryContainer else panelColor())
             .border(1.dp, if (current) cs.primary.copy(alpha = 0.6f) else cs.outlineVariant.copy(alpha = 0.7f), shape)
-            .bevel()
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(start = 18.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -245,7 +243,7 @@ internal fun ChatDeckPanel(
     val o = ui.override
     val thinkingOff = gen?.thinkingOff() == true
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Panel(accent = Halo.CYAN) {
+        Panel(accent = SignalKind.REMOTE) {
             Text("Fallback for this chat", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
             Spacer(Modifier.height(10.dp))
             ToggleRow(

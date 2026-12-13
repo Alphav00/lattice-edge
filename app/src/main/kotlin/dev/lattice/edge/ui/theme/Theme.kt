@@ -58,7 +58,6 @@ fun LatticeEdgeTheme(
     CompositionLocalProvider(
         LocalInstrumentColors provides extended,
         LocalExtendedColors provides extended.toLegacyExtended(),
-        LocalControlStyle provides RoundControls,
     ) {
         MaterialTheme(
             colorScheme = colors,
@@ -73,13 +72,4 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
-}
-
-@Deprecated(
-    message = "Use LatticeEdgeTheme",
-    replaceWith = ReplaceWith("LatticeEdgeTheme(themeMode = mode, content = content)"),
-)
-@Composable
-fun LatticeTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
-    LatticeEdgeTheme(themeMode = mode, content = content)
 }

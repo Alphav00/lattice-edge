@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.CustomMacro
@@ -47,7 +46,6 @@ import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
 import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ime.data.CustomMacroEntity
-import dev.lattice.edge.ui.theme.LocalControlStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -297,17 +295,19 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
     }
 }
 
+/** The fully rounded shape of keyboard pills and drawer buttons. */
+private val PillShape = RoundedCornerShape(50)
+
 @Composable
 fun Pill(label: String, on: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val style = LocalControlStyle.current
     Box(
         modifier
             .alpha(if (enabled) 1f else 0.4f)
             .padding(DrawerMetrics.PILL_MARGIN.dp)
-            .clip(style.pill)
+            .clip(PillShape)
             .background(if (on) cs.primary else cs.surfaceContainer)
-            .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
+            .border(1.dp, cs.outlineVariant, PillShape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
         contentAlignment = Alignment.Center,
@@ -316,7 +316,6 @@ fun Pill(label: String, on: Boolean, enabled: Boolean = true, modifier: Modifier
             label,
             color = if (on) cs.onPrimary else cs.onSurface,
             fontSize = 13.sp,
-            lineHeight = if (style.outlined) DrawerMetrics.PILL_LINE.sp else TextUnit.Unspecified,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -328,11 +327,10 @@ fun Pill(label: String, on: Boolean, enabled: Boolean = true, modifier: Modifier
 @Composable
 fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val style = LocalControlStyle.current
     Box(
-        modifier.heightIn(min = DrawerMetrics.BUTTON.dp).clip(style.pill)
-            .background(if (primary) cs.primary else if (style.outlined) cs.surface else cs.surfaceContainer)
-            .border(1.dp, if (style.outlined) cs.outline else cs.outlineVariant, style.pill)
+        modifier.heightIn(min = DrawerMetrics.BUTTON.dp).clip(PillShape)
+            .background(if (primary) cs.primary else cs.surfaceContainer)
+            .border(1.dp, cs.outlineVariant, PillShape)
             .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {

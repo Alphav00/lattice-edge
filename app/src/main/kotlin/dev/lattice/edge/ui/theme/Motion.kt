@@ -1,7 +1,6 @@
 package dev.lattice.edge.ui.theme
 
 import android.provider.Settings
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
@@ -135,40 +134,3 @@ private class PressFeedbackNode(
         }
     }
 }
-
-// Legacy Effects.kt compatibility wrappers retained for Wave 2-3 incremental migration.
-
-@Deprecated("Use SignalKind")
-enum class Halo { EMERALD, CYAN, AMBER, CORAL }
-
-@Suppress("DEPRECATION")
-@Deprecated("Use signalFor")
-fun haloFor(engine: EngineId?, fellBack: Boolean, failed: Boolean): Halo = when (signalFor(engine, fellBack, failed)) {
-    SignalKind.FAULT -> Halo.CORAL
-    SignalKind.CAUTION -> Halo.AMBER
-    SignalKind.REMOTE -> Halo.CYAN
-    SignalKind.LOCAL -> Halo.EMERALD
-}
-
-@Suppress("DEPRECATION")
-@Composable
-@ReadOnlyComposable
-@Deprecated("Use SignalKind.color")
-fun Halo.color(): Color = when (this) {
-    Halo.EMERALD -> SignalKind.LOCAL.color()
-    Halo.CYAN -> SignalKind.REMOTE.color()
-    Halo.AMBER -> SignalKind.CAUTION.color()
-    Halo.CORAL -> SignalKind.FAULT.color()
-}
-
-@Suppress("DEPRECATION")
-@Composable
-@Deprecated("Use Modifier.signalBorder")
-fun Modifier.halo(halo: Halo, shape: Shape): Modifier = this.border(1.dp, halo.color(), shape)
-
-@Composable
-@Deprecated("Removed in Tactile Instrument; use tonal surfaceContainer and 1dp outlineVariant")
-fun Modifier.bevel(glossy: Boolean = false): Modifier = this
-
-@Deprecated("Use InstrumentMotion.spatialFast")
-val SpringBounce = CubicBezierEasing(0.2f, 0f, 0f, 1f)

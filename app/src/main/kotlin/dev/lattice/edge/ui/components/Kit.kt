@@ -63,16 +63,15 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.CodeStyle
-import dev.lattice.edge.ui.theme.Halo
 import dev.lattice.edge.ui.theme.InstrumentSpacing
-import dev.lattice.edge.ui.theme.LocalExtendedColors
+import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.aeroPanel
 import dev.lattice.edge.ui.theme.aeroPanelHead
 import dev.lattice.edge.ui.theme.color
-import dev.lattice.edge.ui.theme.halo
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.pressFeedback
+import dev.lattice.edge.ui.theme.signalBorder
 import kotlin.math.PI
 
 // Shared building blocks for the Obsidian / Plaza screens. Colors come only from the theme tokens.
@@ -87,11 +86,11 @@ fun rememberReducedMotion(): Boolean =
 
 /** Raised card body: container in Obsidian, the white pill base in Plaza. */
 @Composable
-fun panelColor(): Color = if (LocalExtendedColors.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLowest
+fun panelColor(): Color = if (LocalInstrumentColors.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLowest
 
 /** Recessed well inside a card (fields, segment tracks): lowest in Obsidian, sky tint in Plaza. */
 @Composable
-fun wellColor(): Color = if (LocalExtendedColors.current.dark) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerLow
+fun wellColor(): Color = if (LocalInstrumentColors.current.dark) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerLow
 
 /** Short engine name used on badges: Nano, Gemma, OWUI. */
 val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "Gemma"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "OWUI" }
@@ -101,14 +100,14 @@ val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; Engine
  * cyan and amber glows fall under 4.5:1, so text switches to the deeper token of the same hue.
  */
 @Composable
-fun Halo.ink(): Color {
-    val x = LocalExtendedColors.current
+fun SignalKind.ink(): Color {
+    val x = LocalInstrumentColors.current
     val cs = MaterialTheme.colorScheme
     return if (x.dark) color() else when (this) {
-        Halo.EMERALD -> cs.secondary
-        Halo.CYAN -> cs.primary
-        Halo.AMBER -> x.warning
-        Halo.CORAL -> cs.error
+        SignalKind.LOCAL -> cs.secondary
+        SignalKind.REMOTE -> cs.primary
+        SignalKind.CAUTION -> x.signalCaution
+        SignalKind.FAULT -> cs.error
     }
 }
 
@@ -214,9 +213,9 @@ private fun SignalGlyph(
 @Composable
 private fun stateMarkFor(tint: Color): SignalKind? {
     val fault = SignalKind.FAULT.color()
-    val faultInk = Halo.CORAL.ink()
+    val faultInk = SignalKind.FAULT.ink()
     val caution = SignalKind.CAUTION.color()
-    val cautionInk = Halo.AMBER.ink()
+    val cautionInk = SignalKind.CAUTION.ink()
     return when (tint) {
         fault, faultInk -> SignalKind.FAULT
         caution, cautionInk -> SignalKind.CAUTION
@@ -231,7 +230,7 @@ private fun stateMarkFor(tint: Color): SignalKind? {
  *
  * The shape is always drawn in its route's signal colour (`signal-local`, `signal-remote`, or
  * `outline` for idle), so colour and shape never disagree. [tint] never recolours the shape: if it is
- * a caution or fault colour (the caution / fault tokens or `Halo.AMBER` / `Halo.CORAL` ink), the
+ * a caution or fault colour (the caution / fault tokens or `SignalKind.CAUTION` / `SignalKind.FAULT` ink), the
  * sigil adds that state's mark (diamond, square) after the shape in the state colour; any other tint
  * (route colours, neutral ink) is ignored. [pulse] fades it (700ms) while streaming or routing, read
  * in the draw phase, never under reduced motion.
@@ -268,7 +267,7 @@ fun RouteBadge(
     val cs = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.small
     val routing = engine == null && !failed
-    val halo = dev.lattice.edge.ui.theme.haloFor(engine, fallbackFrom != null, failed)
+    val halo = dev.lattice.edge.ui.theme.signalFor(engine, fallbackFrom != null, failed)
     val ink = if (routing) cs.onSurfaceVariant else halo.ink()
     val edge = if (routing) cs.outline else halo.color()
     // No engine answered: no route to show, only the fault mark.
@@ -309,14 +308,6 @@ fun RouteBadge(
     }
 }
 
-/** The signal a legacy [Halo] stands for. */
-private val Halo.signal: SignalKind get() = when (this) {
-    Halo.EMERALD -> SignalKind.LOCAL
-    Halo.CYAN -> SignalKind.REMOTE
-    Halo.AMBER -> SignalKind.CAUTION
-    Halo.CORAL -> SignalKind.FAULT
-}
-
 /**
  * Status light: route shape plus state mark, so it never relies on colour alone. The caller always
  * states the [route]; it is never inferred from a colour. [route] draws its shape in its own colour
@@ -343,16 +334,6 @@ fun Led(signal: SignalKind?, route: SignalRoute?, busy: Boolean = false, size: D
     )
 }
 
-/**
- * Legacy status light. The [halo] gives only the state mark (amber = caution diamond, coral = fault
- * square); the shape comes from [route] alone and is never inferred from the colour, so an emerald
- * or cyan halo with no [route] draws nothing.
- */
-@Deprecated("State the route explicitly: Led(signal, route, busy, size)")
-@Composable
-fun Led(halo: Halo, busy: Boolean = false, size: Dp = 10.dp, route: SignalRoute? = null) =
-    Led(halo.signal, route, busy, size)
-
 /** Screen title block: one big Jakarta Black line and a quiet sentence under it. */
 @Composable
 fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
@@ -375,7 +356,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
-    accent: Halo? = null,
+    accent: SignalKind? = null,
     title: String? = null,
     meta: String? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -573,7 +554,7 @@ fun PillSwitch(checked: Boolean) {
  * a sliding segment otherwise).
  */
 @Composable
-fun ProgressPill(fraction: Float?, halo: Halo, modifier: Modifier = Modifier) {
+fun ProgressPill(fraction: Float?, halo: SignalKind, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val reduced = rememberReducedMotion()
     val c = halo.color()
@@ -654,13 +635,13 @@ fun CopiedToast(visible: Boolean, modifier: Modifier = Modifier) {
     ) {
         val cs = MaterialTheme.colorScheme
         Row(
-            Modifier.halo(Halo.EMERALD, MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small).background(cs.surfaceContainerHighest)
+            Modifier.signalBorder(SignalKind.LOCAL, MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small).background(cs.surfaceContainerHighest)
                 .semantics { contentDescription = "Copied to clipboard" }
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Local-signal dot (done, on the device); the word "Copied" carries the meaning.
-            Box(Modifier.size(8.dp).clip(CircleShape).background(Halo.EMERALD.ink()))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(SignalKind.LOCAL.ink()))
             Spacer(Modifier.width(8.dp))
             Text("Copied", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
         }

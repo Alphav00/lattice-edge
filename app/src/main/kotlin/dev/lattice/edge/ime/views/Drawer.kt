@@ -65,8 +65,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.ui.theme.CodeStyle
-import dev.lattice.edge.ui.theme.LocalControlStyle
-import dev.lattice.edge.ui.theme.LocalExtendedColors
+import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import kotlinx.coroutines.flow.Flow
 
 interface DrawerActions {
@@ -252,23 +251,18 @@ private fun MacroView(state: ImeState, a: DrawerActions) {
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = DrawerMetrics.CONTENT_VPAD.dp),
         verticalArrangement = Arrangement.spacedBy(DrawerMetrics.GAP.dp),
     ) {
-        // One height for every theme (84 dp, was 70 + 14). Horus: ink border, surface fill, mono 12sp.
-        // Other themes keep the old fill, no border and 11sp body text.
-        val horus = LocalControlStyle.current.outlined
-        val boxBase = Modifier.fillMaxWidth()
-        Column((if (horus) boxBase.background(cs.surface).border(1.dp, cs.outline) else boxBase.background(cs.surfaceContainer)).padding(8.dp)) {
+        // One height for every theme (84 dp, was 70 + 14): container fill, no border, 11sp body text.
+        Column(Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(8.dp)) {
             Text(
                 preview, color = cs.onSurface,
-                style = if (horus) CodeStyle else LocalTextStyle.current,
-                fontSize = if (horus) 12.sp else 11.sp, lineHeight = 16.sp,
+                fontSize = 11.sp, lineHeight = 16.sp,
                 modifier = Modifier.fillMaxWidth().height(48.dp).verticalScroll(rememberScrollState()),
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "~${Router.estimateTokens(listOf(ChatMsg(Role.SYSTEM, preview)))} tokens · ${sha256(preview).take(12)}",
                 color = cs.onSurfaceVariant,
-                style = if (horus) CodeStyle else LocalTextStyle.current,
-                fontSize = if (horus) 12.sp else 11.sp, lineHeight = 16.sp, maxLines = 1,
+                fontSize = 11.sp, lineHeight = 16.sp, maxLines = 1,
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(DrawerMetrics.TILE_GAP.dp)) {
@@ -451,7 +445,7 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
     Text("Gemma: ${state.gemmaState} · Nano: ${state.nano.name.lowercase()} (retries next session)", fontSize = 12.sp, color = cs.onSurfaceVariant)
     CloudSection(state, a, rules)
     val pkg = a.hostPackage ?: return@Column
-    Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning)
+    Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalInstrumentColors.current.signalCaution)
     val cloudRules = rules.map { it.toCloudRule() }
     ImeRouterPolicy.KEYBOARD_RULE_ACTIONS.forEach { act ->
         // The switch shows the permission the policy actually gives, so it cannot read off while the
@@ -470,7 +464,7 @@ private fun CloudSection(state: ImeState, a: DrawerActions, rules: List<CloudRul
     val cs = MaterialTheme.colorScheme
     var confirm by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Allow cloud everywhere (default off)", fontSize = 12.sp, color = LocalExtendedColors.current.warning, modifier = Modifier.weight(1f))
+        Text("Allow cloud everywhere (default off)", fontSize = 12.sp, color = LocalInstrumentColors.current.signalCaution, modifier = Modifier.weight(1f))
         Switch(checked = state.cloudEverywhere, onCheckedChange = { if (it) confirm = true else { confirm = false; a.setCloudEverywhere(false) } })
     }
     if (confirm) {
