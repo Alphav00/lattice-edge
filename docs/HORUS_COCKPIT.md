@@ -4,7 +4,7 @@ The Candy Cockpit userscript (v3.4.0) does its Horus work from a browser tab. Th
 
 | Tab | What it does | Talks to |
 |---|---|---|
-| Telemetry | Reads `/.well-known/horus.json`, fetches epoch `{seq}.json` and `.sig`, checks the bytes match and the signature verifies under golden K1 or K2. Shows FRESH, STALE (now >= exp), DANGER (light FR), UNVERIFIED or UNREACHABLE. Polls once a minute while open. | `GET horus.pathofphi.com` |
+| Telemetry | Reads `/.well-known/horus.json`, fetches epoch `{seq}.json` and `.sig`, checks the bytes match and the signature verifies under golden K1 or K2. Then reads the signed `_horus.pathofphi.com` TXT record, verifies its Ed25519 signature, and compares its `h` with the chart bytes. Shows FRESH, STALE (now >= exp), DANGER (light FR), UNVERIFIED or UNREACHABLE. Polls once a minute while open. | `GET horus.pathofphi.com`, DoH `cloudflare-dns.com` |
 | Sign | Signs a free-text note with this phone's agent key. Output is a `HORUS-SIGNED-NOTE v1` block with `sha256_12`, `byte_count` and `sig`. | nothing |
 | Upload | Turns the latest reading into a sighting and posts it, signed, after a confirm dialog. | `POST /api/horus/sighting` |
 | Skills | Reads `/skills.json`, requires its detached `/skills.json.sig` to verify under golden K1/K2, and refuses when the beacon is stale, the light is FR, or the range is not `node`, `mesh` or `18M`. Then downloads manifest and bundle, checks each against the sha256 in its URL, requires the manifest's `zip.sha256` to equal the bundle hash, rejects Unix symlink entries from the zip central directory, caps the bundle at 64 MiB and checks every file inside it against the manifest's byte count and sha256. Keeps nothing unless all match. | `GET horus.pathofphi.com` |
@@ -24,11 +24,23 @@ The Candy Cockpit userscript (v3.4.0) does its Horus work from a browser tab. Th
 
 Until step 2 is done, uploads answer `401 unknown_agent`. The app never writes KV.
 
+## Deploy order for signed skills
+
+The live chart says `range=read`. The client permits installs only for `node`, `mesh` or `18M`, so installs still fail after the Worker deploy and the index signature. Run these steps in order:
+
+1. Sign and publish a chart with `character.range` set to `node` (or `mesh`/`18M`). Do not use `read`.
+2. Publish the signed `_horus.pathofphi.com` TXT record for that chart. Its `seq`, `exp`, `light`, `range` and `h` must match the chart; the client refuses a mismatch.
+3. Deploy the Horus Worker from `Alphav00/horus#14` so `GET /skills.json.sig` exists.
+4. On bld-golden, run `HORUS_SIGN_WITH=K1 python3 sign_skills_index.py`. This writes only `skills:sig`.
+5. Check that `/skills.json.sig` returns 200 and that the cockpit shows FRESH with a matching DNS beacon.
+
+Until steps 1 and 2 are done, the phone refuses every install with `range 'read' does not permit install`, even after the Worker deploy and the index signature.
+
 ## Not yet covered
 
-- Beacon lag (the `_horus` TXT record vs the chart) needs a DNS lookup; Telemetry does not check it yet.
+- The TXT check uses Cloudflare DNS over HTTPS. A network that blocks `cloudflare-dns.com` shows UNVERIFIED and blocks installs.
 - Skill bundles are stored under `files/horus-skills/` but not unpacked or run.
-- Live skill installs fail closed until `Alphav00/horus#14` (`/skills.json.sig` Worker route) is deployed and `HORUS_SIGN_WITH=K1 python3 sign_skills_index.py` is run on bld-golden.
+- Live skill installs fail closed until the chart is republished with `range=node` or higher, its signed TXT record is published, `Alphav00/horus#14` is deployed and the index is signed on bld-golden.
 - `HorusTrust.GOLDEN_PUBKEYS` is still `not_verified`. The host files (`/opt/bld-golden/horus/K1.pub`, `K2.pub`) were not available to compare.
 - An install trace is not written yet. `installed.json` records the version and both hashes, but not a per-attempt verdict.
 

@@ -12,14 +12,17 @@ data class UploadResult(val httpCode: Int, val status: String) {
 }
 
 /**
- * Blocking HTTP client for the Horus origin. Call it off the main thread. It talks only to
- * [origin]; redirects are not followed, so a moved or hijacked path fails instead of being chased.
- * It sends no Cloudflare Access headers and no secret: uploads are authorised by signature alone.
+ * Blocking HTTP client for the Horus origin. Call it off the main thread. It talks to [origin] and
+ * to one DNS-over-HTTPS endpoint for the signed _horus TXT record; redirects are not followed, so a
+ * moved or hijacked path fails instead of being chased. It sends no Cloudflare Access headers and
+ * no secret: uploads are authorised by signature alone.
  */
 class HorusClient(
     val origin: String = HorusTrust.ORIGIN,
     private val http: OkHttpClient = defaultClient(),
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val txt: TxtLookup = DohTxtLookup(http),
+    private val txtName: String = HorusTrust.TXT_NAME,
 ) {
     private class Fetched(val code: Int, val bytes: ByteArray)
 
@@ -37,7 +40,11 @@ class HorusClient(
         }
     }
 
-    /** Fetches alias + epoch + signature and grades them against the golden keys. */
+    /**
+     * Fetches alias + epoch + signature, grades them against the golden keys, then checks the
+     * signed _horus TXT record against the chart. A FRESH chart with no matching DNS record is
+     * UNVERIFIED, so the skill gate fails closed.
+     */
     fun readBeacon(verifier: Ed25519Verifier, pubkeys: List<String> = HorusTrust.GOLDEN_PUBKEYS): BeaconReading {
         val t0 = clock()
         val alias = runCatching { get("/.well-known/horus.json", 64 * 1024) }.getOrElse {
@@ -51,15 +58,30 @@ class HorusClient(
             ?: return BeaconReading(BeaconState.UNREACHABLE, latencyMs = latency, detail = "alias is not a chart")
         val epoch = runCatching { get("/.well-known/horus/$seq.json", 64 * 1024) }.getOrNull()?.takeIf { it.code == 200 }
         val sig = runCatching { get("/.well-known/horus/$seq.json.sig", 1024) }.getOrNull()?.takeIf { it.code == 200 }
-        return HorusTelemetry.grade(
+        val nowS = clock() / 1000
+        val reading = HorusTelemetry.grade(
             aliasBytes = alias.bytes,
             epochBytes = epoch?.bytes,
             sigText = sig?.bytes?.decodeToString()?.trim(),
-            nowS = clock() / 1000,
+            nowS = nowS,
             verifier = verifier,
             latencyMs = latency,
             pubkeys = pubkeys,
         )
+        // Only FRESH permits an install; the other states already refuse for a stronger reason.
+        if (reading.state != BeaconState.FRESH) return reading
+        val text = runCatching { txt.lookup(txtName).single() }.getOrElse {
+            return reading.copy(
+                state = BeaconState.UNVERIFIED,
+                detail = "DNS beacon unavailable: ${it.javaClass.simpleName}",
+            )
+        }
+        val bad = HorusDnsBeacon.verify(text, alias.bytes, nowS, verifier, pubkeys)
+        return if (bad == null) {
+            reading.copy(detail = "signed by golden; DNS beacon matches")
+        } else {
+            reading.copy(state = BeaconState.UNVERIFIED, detail = "DNS beacon: $bad")
+        }
     }
 
     /** POSTs a signed sighting. The Worker rejects it unless agent:<name> holds the device public key. */
