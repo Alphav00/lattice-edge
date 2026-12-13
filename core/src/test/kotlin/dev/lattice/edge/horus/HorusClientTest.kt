@@ -58,6 +58,18 @@ class HorusClientTest {
         assertEquals("unknown_agent", res.status)
     }
 
+    @Test fun fetchesTheDeployedManifestShapeAndRefusesAnExtension() {
+        val bytes = "manifest".encodeToByteArray()
+        val sha = HorusTrust.sha256Hex(bytes)
+        server.enqueue(MockResponse.Builder().body("manifest").build())
+        assertEquals("manifest", client().fetchVerified("${origin()}/v1/manifests/$sha").decodeToString())
+        // The live Worker answers this with 400 "manifests take no extension".
+        server.enqueue(MockResponse.Builder().code(400).body("manifests take no extension").build())
+        assertThrows(IllegalArgumentException::class.java) {
+            client().fetchVerified("${origin()}/v1/manifests/$sha.json")
+        }
+    }
+
     @Test fun skillBytesMustMatchTheShaInTheUrl() {
         val bytes = "bundle".encodeToByteArray()
         val sha = HorusTrust.sha256Hex(bytes)
