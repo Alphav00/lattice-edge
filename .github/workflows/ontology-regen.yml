@@ -17,6 +17,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
+          import pathlib
+
+          for name in ['docs/ontology/README.md', 'docs/ontology/board.json', 'docs/IMPLEMENTATION_PLAN.md']:
+              p = pathlib.Path(name)
+              p.write_text(p.read_text(encoding='utf-8').replace('64f2d573', '8a3385b'), encoding='utf-8')
 
           p = 'docs/ontology/curated.json'
           d = json.load(open(p))
