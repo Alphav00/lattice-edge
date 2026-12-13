@@ -13,17 +13,11 @@ import dev.lattice.edge.gate.ZeroPlaceholderGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 /**
  * Executes [LocalTools] on the phone. Side-effect tools go through [ConfirmationBroker] first.
- * Arguments are checked against the tool's [dev.lattice.edge.model.ToolSpec] before anything runs,
- * so the Open WebUI path and the on-device path share one check.
  *
  * Scratch pad privacy: remember marks a note private while [privateMode] is on. recall never returns
  * a deleted note, and returns private notes only for an on-device model: [runOnDevice] (Gemma through
@@ -61,25 +55,21 @@ class AndroidToolRunner(
         argumentsJson: String,
         context: ToolExecutionContext,
     ): String {
-        // Check the schema before any JSON flattening or side effect. Both callers land here:
-        // Open WebUI through runWithContext, and the on-device engines through runOnDevice.
+        // This is the one funnel for every caller: run and runWithContext (Open WebUI) and
+        // runOnDevice (the on-device engines). Check the schema and flatten the arguments here,
+        // before any side effect, and keep execute private so no path can skip the check.
         val spec = LocalTools.spec(name) ?: return "Unknown tool: $name"
-        ToolArgs.validate(spec, argumentsJson)?.let { return it }
-        val obj = runCatching { Json.parseToJsonElement(argumentsJson.ifBlank { "{}" }) as? JsonObject }.getOrNull()
-        val args = obj?.mapValues { (_, v) ->
-            when (v) {
-                is JsonNull -> null
-                is JsonPrimitive -> v.content
-                else -> v.toString()
-            }
-        } ?: emptyMap()
+        val args = when (val parsed = ToolArgs.parse(spec, argumentsJson)) {
+            is ToolArgs.Parsed.Bad -> return parsed.message
+            is ToolArgs.Parsed.Ok -> parsed.args
+        }
         return execute(name, args, context)
     }
 
-    suspend fun execute(
+    private suspend fun execute(
         name: String,
         args: Map<String, String?>,
-        context: ToolExecutionContext = ToolExecutionContext(sessionId = sessionIdProvider()),
+        context: ToolExecutionContext,
     ): String {
         val spec = LocalTools.spec(name) ?: return "Unknown tool: $name"
         if (spec.sideEffect) {
