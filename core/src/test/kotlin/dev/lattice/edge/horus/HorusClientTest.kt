@@ -2,6 +2,7 @@ package dev.lattice.edge.horus
 
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,18 +19,74 @@ class HorusClientTest {
     @After fun tearDown() { server.close() }
 
     private fun origin() = server.url("/").toString().trimEnd('/')
-    private fun client(nowMs: Long = 1_000_000L) = HorusClient(origin(), clock = { nowMs })
+    private fun client(
+        nowMs: Long = 1_000_000L,
+        txt: TxtLookup = TxtLookup { error("unexpected TXT lookup") },
+    ) = HorusClient(origin(), clock = { nowMs }, txt = txt, txtName = "_horus.test")
 
-    @Test fun readsAndVerifiesTheBeacon() {
-        val chart = """{"gate":{"seq":3,"exp":2000},"character":{"light":"GpFl3W","period_s":120}}""".encodeToByteArray()
+    private fun chart(seq: Int = 3, exp: Long = 2000, light: String = "GpFl3W") =
+        """{"gate":{"seq":$seq,"exp":$exp},"character":{"light":"$light","period_s":120}}"""
+            .encodeToByteArray()
+
+    private fun txtRecord(
+        chart: ByteArray,
+        seq: Int = 3,
+        exp: Long = 2000,
+        light: String = "GpFl3W",
+    ): String {
+        val h = HorusTrust.b64u(HorusTrust.sha256(chart).copyOf(16))
+        val body = "v=h3; seq=$seq; exp=$exp; light=$light; period=120s; h=$h"
+        return body + "; sig=" + HorusTrust.b64u(golden.sign(body.encodeToByteArray()))
+    }
+
+    private fun enqueueEpoch(chart: ByteArray) {
         server.enqueue(MockResponse.Builder().body(chart.decodeToString()).build())
         server.enqueue(MockResponse.Builder().body(chart.decodeToString()).build())
         server.enqueue(MockResponse.Builder().body(HorusTrust.b64u(golden.sign(chart)) + "\n").build())
-        val r = client().readBeacon(JdkEd25519, listOf(golden.publicKeyB64u))
+    }
+
+    @Test fun readsAndVerifiesTheBeaconAndItsDnsRecord() {
+        val chart = chart()
+        var seen: String? = null
+        enqueueEpoch(chart)
+        val r = client(txt = { name -> seen = name; listOf(txtRecord(chart)) })
+            .readBeacon(JdkEd25519, listOf(golden.publicKeyB64u))
         assertEquals(BeaconState.FRESH, r.state)
+        assertTrue(r.detail.contains("DNS beacon"))
+        assertEquals("_horus.test", seen)
         assertEquals("/.well-known/horus.json", server.takeRequest().target)
         assertEquals("/.well-known/horus/3.json", server.takeRequest().target)
         assertEquals("/.well-known/horus/3.json.sig", server.takeRequest().target)
+    }
+
+    @Test fun aDnsRecordForOtherChartBytesIsUnverified() {
+        enqueueEpoch(chart())
+        val r = client(txt = { listOf(txtRecord("other-chart".encodeToByteArray())) })
+            .readBeacon(JdkEd25519, listOf(golden.publicKeyB64u))
+        assertEquals(BeaconState.UNVERIFIED, r.state)
+        assertTrue(r.detail.contains("h does not match"))
+    }
+
+    @Test fun aMissingDnsRecordFailsClosed() {
+        enqueueEpoch(chart())
+        val r = client(txt = { throw IllegalStateException("blocked") })
+            .readBeacon(JdkEd25519, listOf(golden.publicKeyB64u))
+        assertEquals(BeaconState.UNVERIFIED, r.state)
+        assertTrue(r.detail.contains("DNS beacon unavailable"))
+    }
+
+    @Test fun dohReadsOneQuotedTxtRecord() {
+        server.enqueue(
+            MockResponse.Builder()
+                .body("""{"Status":0,"Answer":[{"type":16,"data":"\"v=h3; a=b\""}]}""")
+                .build(),
+        )
+        val lookup = DohTxtLookup(OkHttpClient(), server.url("/dns-query").toString())
+        assertEquals(listOf("v=h3; a=b"), lookup.lookup("_horus.example"))
+        val target = server.takeRequest().target
+        assertTrue(target.startsWith("/dns-query?"))
+        assertTrue(target.contains("name=_horus.example"))
+        assertTrue(target.contains("type=TXT"))
     }
 
     @Test fun aliasErrorIsUnreachable() {
