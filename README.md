@@ -14,7 +14,7 @@ Always-on personal AI for one person on a Google Pixel 10. It answers from on-de
 - **Memory Store:** Settings > Memory lists, adds, edits, deletes and restores saved memories behind a validation gate, with backup and import.
 - **Decision model:** MediaPipe Decision Maker with EmbeddingGemma 2 740M (about 485 MB, downloaded or imported in Settings > Models) picks the best of several options or checks one yes or no condition, on the phone, in a single pass. Agents reach it with the `decide` tool; Chat has a Decide switch that adds a decision-helper instruction. See [docs/DECISION.md](docs/DECISION.md).
 
-Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks).
+Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks) · [Android Edge AI knowledge base](docs/research/android-edge-ai-kb-2026-12-13/README.md) (versions, sources, and GGUF notes).
 
 ## Setup
 
