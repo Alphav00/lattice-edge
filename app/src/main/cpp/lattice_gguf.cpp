@@ -405,3 +405,18 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeContextTokens(JNIEnv * /*e
     std::lock_guard<std::mutex> lock(g_mu);
     return g_ctx == nullptr ? 0 : static_cast<jint>(llama_n_ctx(g_ctx));
 }
+
+// Exact token count using the loaded model's vocabulary, or -1 when no model is loaded.
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeCountTokens(
+        JNIEnv *env, jobject /*thiz*/, jbyteArray text_utf8) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    if (g_model == nullptr) return -1;
+    const std::string text = bytes_to_string(env, text_utf8);
+    if (text.empty()) return 0;
+    const llama_vocab *vocab = llama_model_get_vocab(g_model);
+    if (vocab == nullptr) return -1;
+    const int32_t rc = llama_tokenize(
+            vocab, text.data(), static_cast<int32_t>(text.size()), nullptr, 0, false, true);
+    return rc < 0 ? static_cast<jint>(-rc) : static_cast<jint>(rc);
+}
