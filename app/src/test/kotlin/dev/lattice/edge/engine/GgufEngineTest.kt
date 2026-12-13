@@ -339,4 +339,30 @@ class GgufEngineTest {
         assertEquals(4096, engine.contextTokens)
         assertEquals(0, backend.loadCalls)
     }
+
+    @Test fun prompt_truncation_error_surfaces_dropped_token_count() = runTest {
+        assertEquals(
+            "GGUF prompt exceeds context window (truncated by 42 tokens)",
+            LlamaCppJniBackend.errorText(-5, truncatedBy = 42),
+        )
+        assertEquals(
+            "GGUF prompt exceeds context window",
+            LlamaCppJniBackend.errorText(-5),
+        )
+
+        val dir = tmp.newFolder("app_trunc")
+        writeValidGguf(File(dir, "models/model.gguf"), totalBytes = 64)
+        val backend = object : GgufBackend {
+            override fun isNativeAvailable() = true
+            override suspend fun load(modelPath: String, threads: Int) {}
+            override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) {
+                throw IllegalStateException(LlamaCppJniBackend.errorText(-5, truncatedBy = 17))
+            }
+            override suspend fun unload() {}
+        }
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
+        val events = engine.stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        val err = events.single() as ChatEvent.Error
+        assertTrue(err.message.contains("truncated by 17 tokens"))
+    }
 }
