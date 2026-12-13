@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.decision.DecisionFrame
 import dev.lattice.edge.dream.DreamLease
 import dev.lattice.edge.debug.TurnRecorder
 import dev.lattice.edge.model.ChatPreset
@@ -113,6 +114,8 @@ class ChatRepository(
     private val dreamLease: DreamLease? = null,
     /** The answering engine's model load time for the turn, by engine name (#144 loadMs). */
     private val loadMsOf: (String) -> Long? = { null },
+    /** The open decision frame as stored JSON, or null; read fresh on every turn. */
+    private val frameJson: suspend () -> String? = { null },
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -191,10 +194,17 @@ class ChatRepository(
         // A new chat is named after its first message.
         if (sessionRow != null && sessionRow.title == "New chat") sessions.update(sessionRow.copy(title = text.trim().take(40)))
         sessions.touch(session)
+        // The open decision stays out of the stored rows: it is added to this turn's system text only,
+        // and only when the chat is the Decision helper or the message touches the same words.
+        val now = System.currentTimeMillis()
+        val frame = DecisionFrame.decode(frameJson())
+            ?.takeIf { it.isFresh(now) && (s.chatPresets[session] == ChatPreset.DECISION || it.relevantTo(text)) }
+            ?.render(now)
         val systemHeader = listOfNotNull(
             s.systemPrompt.trim().takeIf { it.isNotEmpty() },
             s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
             s.chatPresets[session]?.instruction,
+            frame?.let { "Open decision frame:\n$it" },
             systemExtra?.trim()?.takeIf { it.isNotEmpty() },
         ).joinToString("\n\n")
         val rows = dao.recentForHistory(session, HISTORY_LIMIT)
