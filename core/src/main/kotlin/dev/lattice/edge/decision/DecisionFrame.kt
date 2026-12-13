@@ -46,37 +46,43 @@ data class DecisionFrame(
     /** The block the companion reads, or null when the frame is closed or stale. */
     fun render(now: Long): String? {
         if (!isOpen || !isFresh(now)) return null
-        val sb = StringBuilder("Open decision (")
-        sb.append(age(now)).append("), not closed:\n")
-        sb.append("Goal: ").append(goal).append('\n')
-        sb.append("Must: ").append(constraints.joinToString("; ").ifBlank { "not recorded" }).append('\n')
-        check?.let { sb.append("Check: ").append(it).append('\n') }
-        if (options.isNotEmpty()) sb.append("Options: ").append(options.joinToString(" | ")).append('\n')
+        // The outcome and the closing rule are reserved first, so a long frame never cuts them off.
+        val tail = "Outcome: " +
+            (outcome ?: "not recorded. Ask what the user chose when it fits.") +
+            "\nUse this only when it fits the turn. Do not repeat it unprompted."
+        val head = StringBuilder("Open decision (")
+        head.append(age(now)).append("), not closed:\n")
+        head.append("Goal: ").append(goal).append('\n')
+        head.append("Must: ").append(constraints.joinToString("; ").ifBlank { "not recorded" }).append('\n')
+        check?.let { head.append("Check: ").append(it).append('\n') }
+        if (options.isNotEmpty()) head.append("Options: ").append(options.joinToString(" | ")).append('\n')
         pick?.let {
-            sb.append("Model leaned: ").append(it)
-            score?.let { p -> sb.append(" (score ").append(percent(p)).append(')') }
-            sb.append(". It scores text; it does not reason.\n")
+            head.append("Model leaned: ").append(it)
+            score?.let { p -> head.append(" (score ").append(percent(p)).append(')') }
+            head.append(". It scores text; it does not reason.\n")
         }
-        if (plausible.isNotEmpty()) sb.append("Also plausible: ").append(plausible.joinToString(", ")).append('\n')
-        sb.append("Outcome: ").append(outcome ?: "not recorded. Ask what the user chose when it fits.").append('\n')
-        sb.append("Use this only when it fits the turn. Do not repeat it unprompted.")
-        return sb.toString().take(MAX_RENDER_CHARS)
+        if (plausible.isNotEmpty()) head.append("Also plausible: ").append(plausible.joinToString(", ")).append('\n')
+        val room = (MAX_RENDER_CHARS - tail.length - 1).coerceAtLeast(0)
+        val body = if (head.length <= room) head.toString() else head.take(room).toString().trimEnd() + "\n"
+        return body + tail
     }
 
     /**
-     * How strongly [text] points at this frame. A word in the options or the pick is worth two
-     * points; a word in the goal, the limits or the check is worth one. Common words are worth
-     * nothing. A frame needs two points, so one common word cannot pull it into a chat.
+     * How strongly [text] points at this frame. A word from an option key or the pick is worth two.
+     * A word from an option description, the goal, the limits or the check is worth one. Common
+     * words count zero. A frame needs two points, so one word cannot pull it into a chat.
      */
     fun relevance(text: String): Int {
         // Three letters here, so a short option key such as "eat" or "bus" can still match.
         val words = contentWords(text, minLength = 3)
         if (words.isEmpty()) return 0
-        // Option keys and the pick may be short ("eat", "bus"); descriptions and the rest need four letters.
+        // Keys and the pick name one choice (two points); a description word is only detail (one).
         val keys = options.joinToString(" ") { it.substringBefore(':') } + " " + pick.orEmpty()
-        val strong = contentWords(keys, minLength = 3) + contentWords(options.joinToString(" "), minLength = 4)
-        val weak = contentWords(listOf(goal, check.orEmpty()).plus(constraints).joinToString(" "))
-        return 2 * words.count { it in strong } + words.count { it in weak }
+        val strong = contentWords(keys, minLength = 3)
+        val weak = contentWords(
+            listOf(goal, check.orEmpty(), options.joinToString(" ")).plus(constraints).joinToString(" "),
+        )
+        return words.sumOf { if (it in strong) 2 else if (it in weak) 1 else 0 }
     }
 
     fun relevantTo(text: String): Boolean = relevance(text) >= 2

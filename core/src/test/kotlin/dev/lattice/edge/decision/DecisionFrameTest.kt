@@ -65,14 +65,15 @@ class DecisionFrameTest {
         assertFalse("work alone", frame.relevantTo("Work starts at nine"))
         assertFalse("time alone", frame.relevantTo("I have no time today"))
         assertFalse("unrelated", frame.relevantTo("Write a poem about the sea"))
+        assertFalse("one description word", frame.relevantTo("That was quick"))
     }
 
     @Test fun a_related_message_pulls_the_frame_in() {
         val frame = DecisionFrame.from(choice, pick, now)!!
         assertTrue("an option word", frame.relevantTo("Should I eat before the meeting?"))
         assertTrue("two goal words", frame.relevantTo("I skipped lunch"))
-        assertTrue("an option detail", frame.relevantTo("Grab a snack now"))
-        assertTrue("a specific noun", frame.relevantTo("The report is due at noon"))
+        assertTrue("two option details", frame.relevantTo("Grab a snack or a sandwich"))
+        assertFalse("one option detail", frame.relevantTo("The report is due at noon"))
     }
 
     @Test fun an_option_word_alone_is_enough() {
@@ -120,6 +121,9 @@ class DecisionFrameTest {
         assertTrue(frame.goal.length <= DecisionFrame.MAX_GOAL_CHARS)
         assertFalse(frame.goal.contains('\n'))
         assertTrue(frame.options.first().length <= DecisionFrame.MAX_PICK_CHARS + 2 + DecisionFrame.MAX_OPTION_CHARS)
-        assertTrue(frame.render(now)!!.length <= DecisionFrame.MAX_RENDER_CHARS)
+        val text = frame.render(now)!!
+        assertTrue(text.length <= DecisionFrame.MAX_RENDER_CHARS)
+        assertTrue(text, text.contains("Outcome:"))
+        assertTrue(text, text.endsWith("Do not repeat it unprompted."))
     }
 }
