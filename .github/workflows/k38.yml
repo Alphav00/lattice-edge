@@ -1,0 +1,32 @@
+name: k38
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Renumber the card and regenerate
+        run: |
+          python3 - <<'PY'
+          import json
+          p = 'docs/ontology/board.json'
+          d = json.load(open(p))
+          for c in d['cards']:
+              if c['id'] == 'K37':
+                  c['id'] = 'K38'
+          json.dump(d, open(p, 'w'), indent=2)
+          open(p, 'a').write('\n')
+          PY
+          python3 scripts/build_ontology.py
+          rm .github/workflows/k38.yml
+          git config user.name 'Alphav00'
+          git config user.email 'alphav00@gmail.com'
+          git add docs .github/workflows/k38.yml
+          git commit -m 'docs: renumber the harness card to K38 and regenerate ontology'
+          git push
