@@ -74,6 +74,7 @@ import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.Readout
+import dev.lattice.edge.ui.components.LatticeCoreMark
 import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.rememberReducedMotion
@@ -340,13 +341,15 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenHeader("Hub", "Everything in one place. Tap a node to open it.") {
+            LatticeCoreMark(size = 36.dp)
+            Spacer(Modifier.width(8.dp))
             val word = hubRouteWord(ui.routeMode, ui.privateMode)
             HubKitChip(onClick = { onOpen(HubTarget.KIT) })
             Row(
                 Modifier
                     .clip(MaterialTheme.shapes.small)
                     .then(if (isAero()) Modifier.aeroChrome(AeroChipShape) else Modifier)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp))
                     .clearAndSetSemantics { contentDescription = "Default route: $word" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -368,7 +371,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                     route = hubRouteShape(ui.routeMode, ui.privateMode),
                     model = ui.litertlmFile?.removeSuffix(".litertlm") ?: "No model file",
                     mood = mood,
-                    lastTurn = when {
+                    lastTurn= when {
                         ui.decision == null -> ""
                         ui.failed -> "Last reply failed"
                         ui.fellBack -> "Last reply fell back"
@@ -476,7 +479,7 @@ private fun SignalReadout(label: String, value: String, route: SignalRoute?, sig
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.width(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Led(signal = signal, route = route, size = 9.dp)
             Spacer(Modifier.width(6.dp))
             Text(
@@ -494,7 +497,7 @@ private fun SignalReadout(label: String, value: String, route: SignalRoute?, sig
  * invalidate only that layer. Rings stand still under reduced motion. Spokes are hairlines to each tile.
  */
 @Composable
-fun HubStage(nodes: List<HubNode>, core: @Composable (coreSize: Dp) -> Unit, onOpen: (HubTarget) -> Unit, modifier: Modifier = Modifier) {
+private fun HubStage(nodes: List<HubNode>, core: @Composable (coreSize: Dp) -> Unit, onOpen: (HubTarget) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
     val reduced = rememberReducedMotion()
@@ -514,7 +517,7 @@ fun HubStage(nodes: List<HubNode>, core: @Composable (coreSize: Dp) -> Unit, onO
         val coreSize = maxOf(124.dp, side * CORE_FRACTION)
         Layout(
             content = {
-                Box(Modifier.layoutId("core")) { core(coreSize) }
+                Box(Modifier.layoutId "core") { core(coreSize) }
                 nodes.forEach { n -> HubNodeTile(n, onOpen, Modifier.layoutId(n.target.name), maxWidth = side * TILE_MAX_FRACTION) }
             },
             modifier = Modifier
