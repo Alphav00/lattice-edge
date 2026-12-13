@@ -16,6 +16,7 @@ import dev.lattice.edge.data.MIGRATION_4_5
 import dev.lattice.edge.data.MIGRATION_5_6
 import dev.lattice.edge.data.MIGRATION_6_7
 import dev.lattice.edge.data.memory.MIGRATION_3_4
+import dev.lattice.edge.data.memory.TRIGGER_MEMORY_DELETE_COPIES
 import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT
 import dev.lattice.edge.data.memory.TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE
 import org.junit.Assert.assertEquals
@@ -315,6 +316,10 @@ class AppDatabaseMigrationTest {
         /** The newest version any registered migration reaches. */
         val LATEST: Int = ALL_MIGRATIONS.maxOf { it.endVersion }
 
-        val MEMORY_TRIGGERS = setOf(TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT, TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE)
+        val MEMORY_TRIGGERS = setOf(
+            TRIGGER_MEMORY_NS_KEY_ACTIVE_INSERT,
+            TRIGGER_MEMORY_NS_KEY_ACTIVE_UPDATE,
+            TRIGGER_MEMORY_DELETE_COPIES,
+        )
     }
 }
