@@ -28,10 +28,10 @@ The card totals come from `board.json`. The issue totals come from the triage ta
 | Plan verdicts | 9 / 6 / 22 / 0 | shipped / partial / open / stale |
 | Open issues (partial + open) | 28 | the plan's open total |
 | Plan-only issues | 1 | #16 |
-| Cards with no issue | 5 | K1, K2, K3, K36, K37 |
+| Cards with no issue | 5 | K1, K2, K3, K36, K38 |
 | Issues with two cards | 4 | #123, #135, #152, #262 |
 
-The cards cover 36 of 37 plan issues. Plan-only: #16. Cards without an issue: K1, K2, K3, K36, K37. Issues with two cards: #123, #135, #152, #262.
+The cards cover 36 of 37 plan issues. Plan-only: #16. Cards without an issue: K1, K2, K3, K36, K38. Issues with two cards: #123, #135, #152, #262.
 
 ## The rules every card obeys
 
@@ -352,7 +352,7 @@ Done: the policy for both fixes is covered by JVM tests in core, and the stored 
 
 ## In review
 
-### K37 An offline SLM behaviour harness and a turn-wide tool budget
+### K38 An offline SLM behaviour harness and a turn-wide tool budget
 
 - **Workstream:** W10  **Size:** M  **Area:** core
 - **Issues:** none
