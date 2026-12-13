@@ -23,6 +23,7 @@ object LocalTools {
     const val REMEMBER = "remember"
     const val RECALL = "recall"
     const val DECIDE = "decide"
+    const val FRAME = "frame"
 
     val specs: List<ToolSpec> = listOf(
         ToolSpec(GET_TIME, "Get the current local date, time and time zone of the phone."),
@@ -74,6 +75,20 @@ object LocalTools {
                         "No negatives and no 'unless'; ask separate questions for exceptions.",
                     required = false,
                 ),
+            ),
+        ),
+        ToolSpec(
+            FRAME,
+            "Keep the user's open decision for later turns. Use open to record the goal, the limits and the options. " +
+                "Use close when the user says what they chose, so the outcome is kept. Use cloud only when the user " +
+                "agrees or refuses that the decision may go to a cloud model. The frame stays on the phone until then.",
+            listOf(
+                ToolParamSpec("action", ParamType.STRING, "open, close, cloud or get."),
+                ToolParamSpec("goal", ParamType.STRING, "One sentence: what the user is deciding. Needed for open.", required = false),
+                ToolParamSpec("must", ParamType.STRING, "Hard limits, one per line. Optional for open.", required = false),
+                ToolParamSpec("options", ParamType.STRING, "Choices, one per line as key: description. Optional for open.", required = false),
+                ToolParamSpec("outcome", ParamType.STRING, "What the user chose or did. Needed for close.", required = false),
+                ToolParamSpec("cloud_ok", ParamType.BOOLEAN, "True only when the user agrees that the decision may go to a cloud model.", required = false),
             ),
         ),
     )

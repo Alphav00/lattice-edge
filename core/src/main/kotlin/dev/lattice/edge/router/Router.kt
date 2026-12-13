@@ -108,6 +108,14 @@ data class RouteRequest(
      * on-device only, like [private]: Open WebUI is kept out of the run, fallbacks included.
      */
     val screen: ScreenContextBlocks? = null,
+    /**
+     * The open decision frame for this turn, or null. Not part of [history]: [Router.run] attaches it
+     * for each engine it streams to, fallbacks included. Open WebUI gets it only when [frameCloudOk]
+     * is true, so a frame the user has not agreed to share never leaves the phone.
+     */
+    val frame: String? = null,
+    /** The user agreed that this frame may go to a cloud model. */
+    val frameCloudOk: Boolean = false,
     /** The chat this turn belongs to, so an engine may keep its conversation (#142); null never reuses. */
     val conversationId: String? = null,
     /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
@@ -148,6 +156,13 @@ sealed interface RouterEvent {
  * If an engine fails (before or mid-stream), the next engine in the order answers and the
  * reply is marked with the engine that actually answered.
  */
+/**
+ * The frame [id] may see, or null. On-device engines always get it; Open WebUI gets it only after the
+ * user agreed. A blank frame is never attached.
+ */
+internal fun frameBlockFor(id: EngineId, frame: String?, cloudOk: Boolean): String? =
+    frame?.takeIf { it.isNotBlank() && (id != EngineId.OWUI || cloudOk) }
+
 class Router(
     private val engines: Map<EngineId, ChatEngine>,
     private val network: NetworkMonitor,
@@ -189,7 +204,9 @@ class Router(
         // The memory block counts only toward the Nano-or-Gemma choice, never toward localTokenLimit:
         // memory alone must not send a chat to Open WebUI. That choice is whether Nano can take the
         // turn, so it counts the block Nano would get. Each engine's window is fitted later, in [fitFor].
-        val memoryTokens = (req.memory?.let { it.nano.text.length / 4 } ?: 0) + (req.screen?.let { it.nano.text.length / 4 } ?: 0)
+        val memoryTokens = (req.memory?.let { it.nano.text.length / 4 } ?: 0) +
+            (req.screen?.let { it.nano.text.length / 4 } ?: 0) +
+            ((req.frame?.length ?: 0) / 4)
         val screenLocalOnly = screenLocalOnly(req)
         val imageTurn = ImageInput.isImageTurn(req.history)
         val blocked = if (imageTurn) imageGate(req) as? ImageGate.Blocked else null
@@ -463,8 +480,8 @@ class Router(
     }
 
     /**
-     * [req]'s history with the memory block for [id] as a SYSTEM message after the leading ones;
-     * unchanged without memory. For Open WebUI every message first has the turn's local-only values
+     * [req]'s history with the memory, screen and decision frame blocks for [id] as SYSTEM messages
+     * after the leading ones; unchanged without them. For Open WebUI every message first has the turn's local-only values
      * masked ([MemoryContextBlocks.redact]), so an earlier on-device reply that quoted one does not
      * carry it there. Only this per-engine copy changes; the stored rows and [RouteRequest.history] do not.
      */
@@ -481,6 +498,7 @@ class Router(
         val blocks = listOfNotNull(
             mem?.forEngine(id)?.takeIf { !it.isEmpty }?.let { ChatMsg(Role.SYSTEM, it.text, memory = true) },
             screenBlockFor(id, req)?.let { ChatMsg(Role.SYSTEM, it.text, screen = true) },
+            frameBlockFor(id, req.frame, req.frameCloudOk)?.let { ChatMsg(Role.SYSTEM, it) },
         )
         if (blocks.isEmpty()) return history
         val at = history.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) history.size else it }
