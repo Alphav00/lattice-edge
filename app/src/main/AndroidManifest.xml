@@ -16,12 +16,18 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Optional: hide Val during calls. Asked for only from the Status screen. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Hub listening (H1): asked from the Hub, used only while the Hub is on screen, by Android's on-device recognizer. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Read-aloud (#112): TextToSpeech binds the system speech engine; with package visibility
          (targetSdk 30+) it cannot see the engine without this query, and fails silently. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- Hub listening (H1): the speech recognizer service is invisible to the app without this query. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 

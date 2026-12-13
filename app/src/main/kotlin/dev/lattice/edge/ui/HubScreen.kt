@@ -163,6 +163,8 @@ data class HubUi(
     val companionName: String = "",
     /** Timings and live state for the Telemetry panel, read from the debug log. */
     val telemetry: HubTelemetry = HubTelemetry(),
+    /** Val docked in the core and the Hub's ear (H1); null keeps the plain globe core (screenshots). */
+    val voice: HubVoiceUi? = null,
 )
 
 /** Whole-message cap for refine runs and the on-device context budget (decision #94): the scope reader's whole-message cap. */
@@ -303,6 +305,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     }
 
     val (fellBack, failed) = hubOutcome(decision, debugEvents)
+    val voice = rememberHubVoice(graph)
     val s = settings
     HubContent(
         HubUi(
@@ -324,6 +327,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
             telemetry = hubTelemetry(decision, debugEvents, streaming = streamingReply != null),
+            voice = voice,
         ),
         onOpen = onOpen,
     )
@@ -355,13 +359,15 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
         HubStage(
             nodes = nodes,
             core = { coreSize ->
-                HubCore(
+                val mood = moodFor(engine, streaming = ui.telemetry.streaming, fellBack = ui.fellBack, failed = ui.failed)
+                val voice = ui.voice
+                if (voice != null) DockedVal(diameter = coreSize, voice = voice, mood = mood) else HubCore(
                     diameter = coreSize,
                     name = "Lattice Edge",
                     routeWord = hubRouteWord(ui.routeMode, ui.privateMode),
                     route = hubRouteShape(ui.routeMode, ui.privateMode),
                     model = ui.litertlmFile?.removeSuffix(".litertlm") ?: "No model file",
-                    mood = moodFor(engine, streaming = ui.telemetry.streaming, fellBack = ui.fellBack, failed = ui.failed),
+                    mood = mood,
                     lastTurn = when {
                         ui.decision == null -> ""
                         ui.failed -> "Last reply failed"
@@ -373,6 +379,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             onOpen = onOpen,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
+        ui.voice?.let { HubVoiceStrip(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
 
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Panel(title = "Telemetry", meta = if (ui.telemetry.streaming) "live" else "signals") {

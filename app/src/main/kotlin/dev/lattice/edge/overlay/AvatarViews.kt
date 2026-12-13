@@ -96,6 +96,11 @@ fun AvatarFace(
     modifier: Modifier = Modifier,
     avatarMode: AvatarMode = AvatarMode.DEFAULT,
     mood: InstrumentMood = InstrumentMood.CALM,
+    /**
+     * Live loudness 0..1 (mic, Val's voice) for the HexCore waveform rings, read in the draw phase so a level
+     * change only redraws; null = rings follow [mood] only.
+     */
+    level: (() -> Float)? = null,
 ) {
     val effectiveMode = when {
         avatarMode == AvatarMode.SPRITE && atlas != null -> AvatarMode.SPRITE
@@ -106,7 +111,7 @@ fun AvatarFace(
     }
 
     if (effectiveMode == AvatarMode.HEXCORE) {
-        HexCoreAvatar(name = name, pose = pose, mood = mood, size = size, modifier = modifier)
+        HexCoreAvatar(name = name, pose = pose, mood = mood, size = size, modifier = modifier, level = level)
         return
     }
 
@@ -138,6 +143,7 @@ private fun HexCoreAvatar(
     mood: InstrumentMood,
     size: Dp,
     modifier: Modifier = Modifier,
+    level: (() -> Float)? = null,
 ) {
     val reduced = rememberReducedMotion() || LocalInspectionMode.current
     val moodPalette = mood.palette()
@@ -195,6 +201,7 @@ private fun HexCoreAvatar(
                 wavePhase = wavePhase,
                 floatPhase = floatPhase,
                 reduced = reduced,
+                level = level?.invoke(),
             )
             drawStatusDot(pose)
         }
@@ -210,6 +217,7 @@ private fun DrawScope.drawHexCore(
     wavePhase: Float,
     floatPhase: Float,
     reduced: Boolean,
+    level: Float? = null,
 ) {
     val d = size.minDimension
     val bobY = if (reduced) 0f else sin(floatPhase) * d * 0.028f
@@ -235,6 +243,8 @@ private fun DrawScope.drawHexCore(
     )
     val outerWaveAmp = when {
         reduced -> 0f
+        // Live audio: a whisper of movement in silence, up to twice the fault swing at full voice.
+        level != null -> d * (0.006f + 0.046f * level.coerceIn(0f, 1f))
         mood == InstrumentMood.FAULT || mood == InstrumentMood.VFX_CHARGE -> d * 0.026f
         mood == InstrumentMood.CALM -> d * 0.010f
         else -> d * 0.018f
