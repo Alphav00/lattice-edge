@@ -82,12 +82,20 @@ class HorusClient(
         return SkillUpdates.parseIndex(f.bytes)
     }
 
-    /** Downloads [url] (must be on the origin) and returns the bytes only if they match the sha in its path. */
-    fun fetchVerified(url: String, maxBytes: Long = 32L * 1024 * 1024): ByteArray {
+    /** Fetches a manifest by its exact manifest path. A bundle-shaped URL is refused before any request. */
+    fun fetchManifest(url: String, maxBytes: Long = 256L * 1024): ByteArray =
+        fetchVerified(url, maxBytes) { SkillUpdates.manifestShaFromUrl(it, origin) }
+
+    /** Fetches a bundle by its exact artifact path, up to the manifest's total byte cap. */
+    fun fetchArtifact(url: String, maxBytes: Long = SkillManifest.MAX_TOTAL_BYTES): ByteArray =
+        fetchVerified(url, maxBytes) { SkillUpdates.artifactShaFromUrl(it, origin) }
+
+    private fun fetchVerified(url: String, maxBytes: Long, shaFrom: (String) -> String?): ByteArray {
         require(url.startsWith("$origin/")) { "refusing a URL off the Horus origin" }
+        val expected = shaFrom(url) ?: throw IllegalArgumentException("wrong Horus URL shape for this role")
         val f = get(url.removePrefix(origin), maxBytes)
         require(f.code == 200) { "HTTP ${f.code}" }
-        require(SkillUpdates.matches(url, f.bytes)) { "bytes do not match the sha256 in the URL" }
+        require(expected == HorusTrust.sha256Hex(f.bytes)) { "bytes do not match the sha256 in the URL" }
         return f.bytes
     }
 
