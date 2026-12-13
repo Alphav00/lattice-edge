@@ -8,11 +8,14 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * One decision the companion keeps in view after the Decide screen runs.
+ * One decision the companion keeps in view after the Decide screen runs or the frame tool opens one.
  *
  * The frame lives in the Decide store, not in a message row. [render] is the only text a model
  * sees: it is short, it names the pick as a score over descriptions, and it says what is still
  * unknown. The companion can ask for a missing fact on a later turn instead of starting over.
+ *
+ * A frame is local until the user agrees otherwise: [cloudOk] is false by default, and the router
+ * keeps the frame out of Open WebUI turns until it is true.
  */
 @Serializable
 data class DecisionFrame(
@@ -31,6 +34,10 @@ data class DecisionFrame(
     val expiresAt: Long,
     /** What the user did, once known. Null while the decision is open. */
     val outcome: String? = null,
+    /** When the outcome was recorded; null while the decision is open. */
+    val closedAt: Long? = null,
+    /** True only when the user agreed that this frame may go to a cloud model. */
+    val cloudOk: Boolean = false,
 ) {
     val isOpen: Boolean get() = outcome == null
 
@@ -56,20 +63,32 @@ data class DecisionFrame(
         return sb.toString().take(MAX_RENDER_CHARS)
     }
 
-    /** True when [text] shares a word of four or more letters with the frame. */
-    fun relevantTo(text: String): Boolean {
-        val words = wordsOf(text)
-        if (words.isEmpty()) return false
-        val frameWords = wordsOf(
-            listOf(goal, check.orEmpty(), pick.orEmpty()).plus(options).plus(constraints).joinToString(" "),
-        )
-        return frameWords.any { it in words }
+    /**
+     * How strongly [text] points at this frame. A word in the options or the pick is worth two
+     * points; a word in the goal, the limits or the check is worth one. Common words are worth
+     * nothing. A frame needs two points, so one common word cannot pull it into a chat.
+     */
+    fun relevance(text: String): Int {
+        // Three letters here, so a short option key such as "eat" or "bus" can still match.
+        val words = contentWords(text, minLength = 3)
+        if (words.isEmpty()) return 0
+        // Option keys and the pick may be short ("eat", "bus"); descriptions and the rest need four letters.
+        val keys = options.joinToString(" ") { it.substringBefore(':') } + " " + pick.orEmpty()
+        val strong = contentWords(keys, minLength = 3) + contentWords(options.joinToString(" "), minLength = 4)
+        val weak = contentWords(listOf(goal, check.orEmpty()).plus(constraints).joinToString(" "))
+        return 2 * words.count { it in strong } + words.count { it in weak }
     }
 
-    fun encode(): String = json.encodeToString(this)
+    fun relevantTo(text: String): Boolean = relevance(text) >= 2
 
-    private fun wordsOf(s: String): Set<String> =
-        Regex("[a-z0-9]{4,}").findAll(s.lowercase(Locale.ROOT)).map { it.value }.toSet()
+    /** Records what the user did and closes the frame. */
+    fun close(outcome: String, now: Long): DecisionFrame =
+        copy(outcome = oneLine(outcome).take(MAX_OUTCOME_CHARS), closedAt = now)
+
+    /** The user agreed, or withdrew agreement, that this frame may go to a cloud model. */
+    fun withCloudOk(ok: Boolean): DecisionFrame = copy(cloudOk = ok)
+
+    fun encode(): String = json.encodeToString(this)
 
     private fun age(now: Long): String {
         val mins = (now - createdAt).coerceAtLeast(0L) / 60_000L
@@ -86,15 +105,62 @@ data class DecisionFrame(
     companion object {
         const val MAX_GOAL_CHARS = 180
         const val MAX_CONSTRAINT_CHARS = 80
+        const val MAX_CONSTRAINTS = 5
         const val MAX_OPTION_CHARS = 40
         const val MAX_OPTIONS = 5
         const val MAX_PICK_CHARS = 32
+        const val MAX_OUTCOME_CHARS = 120
         const val MAX_RENDER_CHARS = 700
         const val TTL_MS = 24L * 60L * 60L * 1000L
+
+        /**
+         * Words too common to point at one decision. They never count toward [relevance], so a chat
+         * about a meeting, work or the time does not pull in an old frame. Keep this list short and
+         * about everyday words, not topics.
+         */
+        internal val GENERIC_WORDS: Set<String> = setOf(
+            "about", "after", "again", "against", "almost", "along", "already", "also", "although",
+            "always", "among", "another", "around", "back", "before", "behind", "being", "below",
+            "best", "better", "between", "both", "call", "came", "can", "come", "could", "day",
+            "days", "did", "does", "done", "down", "during", "each", "early", "even", "ever",
+            "every", "first", "from", "get", "give", "good", "great", "had", "has", "have", "help",
+            "here", "into", "just", "keep", "last", "late", "less", "like", "long", "made", "make",
+            "many", "maybe", "meet", "meeting", "might", "more", "most", "much", "must", "need",
+            "next", "only", "other", "over", "part", "put", "rest", "same", "should", "short",
+            "some", "soon", "start", "stay", "still", "stop", "such", "sure", "take", "than",
+            "that", "their", "them", "then", "there", "these", "they", "thing", "think", "this",
+            "those", "through", "time", "today", "tomorrow", "under", "until", "very", "want",
+            "week", "well", "were", "what", "when", "where", "which", "while", "will", "with",
+            "work", "would", "your",
+        )
 
         private val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
+        }
+
+        /** A frame the companion opened from chat, or null when the goal is blank. */
+        fun open(
+            goal: String,
+            must: List<String> = emptyList(),
+            options: List<String> = emptyList(),
+            now: Long,
+            cloudOk: Boolean = false,
+        ): DecisionFrame? {
+            val line = oneLine(goal).take(MAX_GOAL_CHARS)
+            if (line.isEmpty()) return null
+            return DecisionFrame(
+                goal = line,
+                constraints = must.map { oneLine(it).take(MAX_CONSTRAINT_CHARS) }
+                    .filter { it.isNotEmpty() }
+                    .take(MAX_CONSTRAINTS),
+                options = options.map { oneLine(it).take(MAX_OPTION_CHARS) }
+                    .filter { it.isNotEmpty() }
+                    .take(MAX_OPTIONS),
+                cloudOk = cloudOk,
+                createdAt = now,
+                expiresAt = now + TTL_MS,
+            )
         }
 
         /** A frame from a finished screen run, or null when the situation is blank. */
@@ -151,7 +217,14 @@ data class DecisionFrame(
             return frame
         }
 
-        private fun oneLine(s: String): String =
-            s.replace('\n', ' ').replace('\r', ' ').trim().replace(Regex("\\s+"), " ")
+        /** Words that can point at a decision: [minLength] or more letters, not in [GENERIC_WORDS]. */
+        internal fun contentWords(s: String, minLength: Int = 4): Set<String> =
+            Regex("[a-z0-9]{$minLength,}").findAll(s.lowercase(Locale.ROOT))
+                .map { it.value }
+                .filterTo(mutableSetOf()) { it !in GENERIC_WORDS }
     }
 }
+
+/** One line, single spaces, trimmed. */
+private fun oneLine(s: String): String =
+    s.replace('\n', ' ').replace('\r', ' ').trim().replace(Regex("\\s+"), " ")
