@@ -78,7 +78,8 @@ class ImeController(
     private val gemma = graph.gemma
     val writer = FieldWriter(port)
     private val prefs = ctx.getSharedPreferences("lattice_ime_views", Context.MODE_PRIVATE)
-    private var job: Job? = null
+    /** The current run. Written on the UI thread and read by the stream's finally, so it is volatile. */
+    @Volatile private var job: Job? = null
     private var info: EditorInfo? = null
     private var neverAi: Set<String> = emptySet()
     /** Every field is SENSITIVE until the never-AI list has loaded (fail-closed). */
