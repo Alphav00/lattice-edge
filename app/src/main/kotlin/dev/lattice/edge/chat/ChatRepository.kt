@@ -26,6 +26,7 @@ import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.screen.LocalOnlyRows
 import dev.lattice.edge.screen.ScreenContextBlocks
 import dev.lattice.edge.screen.ScreenTurn
+import dev.lattice.edge.tools.LocalTools
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
 import dev.lattice.edge.router.ReplyTracker
@@ -310,7 +311,11 @@ class ChatRepository(
                         isError = stored.isError,
                         sessionId = session,
                         reasoning = reply.reasoning.takeIf { it.isNotBlank() },
-                        toolCallsJson = reply.toolCalls.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
+                        // The frame holds the user's own words and lives in the Decide store with its own
+                        // TTL (#300). It is never copied into a message row: the tool name stays, the text does not.
+                        toolCallsJson = reply.toolCalls.takeIf { it.isNotEmpty() }
+                            ?.map { if (it.name == LocalTools.FRAME) it.copy(arguments = "", result = null) else it }
+                            ?.let { Json.encodeToString(it) },
                         isPrivate = turnPrivate,
                     ),
                 )

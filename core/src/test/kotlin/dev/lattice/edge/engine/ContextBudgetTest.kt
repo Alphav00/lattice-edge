@@ -153,4 +153,68 @@ class ContextBudgetTest {
         val fallbackFit = ContextBudget.fit(h, window, tokenCounter = { null })
         assertEquals(0, fallbackFit.droppedTurns)
     }
+
+    /**
+     * The trim path, not only the fit path: a counter that counts more than the character estimate
+     * decides what fits, and the cut is sized with that same counter. With the estimate alone the old
+     * turn fits whole; with the real counter it is trimmed to the room that is left.
+     */
+    @Test fun fit_trims_the_old_turn_with_the_same_counter_as_the_budget() {
+        // One token per character: far above the 3.5 characters per token the estimate assumes.
+        val counter: (String) -> Int? = { it.length }
+        val old = ChatMsg(Role.USER, "x".repeat(900))
+        val reply = ChatMsg(Role.ASSISTANT, "ok")
+        val question = ChatMsg(Role.USER, "q")
+        val history = listOf(old, reply, question)
+        val window = ContextBudget.Window(totalTokens = 1000, reserveOutput = 100) // inputBudget = 850
+
+        val fit = ContextBudget.fit(history, window, tokenCounter = counter)
+        // The old turn does not fit whole, so it is cut to the room that is left, not dropped.
+        assertEquals(0, fit.droppedTurns)
+        assertTrue(fit.trimmedTurns > 0)
+        assertTrue(fit.estTokens <= window.inputBudget)
+        assertFalse(fit.overBudget)
+
+        // The same history with the estimate alone fits easily: the counter is what changed it.
+        val estimated = ContextBudget.fit(history, window)
+        assertEquals(0, estimated.droppedTurns)
+    }
+
+    /**
+     * The review's trim case: about four characters per token. The old turn must be trimmed to the
+     * room that is left, not dropped, and the kept history must fit the budget in the same currency.
+     */
+    @Test fun fit_trims_with_the_real_counter_instead_of_dropping_the_turn() {
+        val counter: (String) -> Int? = { (it.length + 3) / 4 }
+        val history = listOf(
+            ChatMsg(Role.USER, "u".repeat(400)),
+            ChatMsg(Role.ASSISTANT, "a".repeat(2000)),
+            ChatMsg(Role.USER, "q"),
+        )
+        val window = ContextBudget.Window(totalTokens = 400, reserveOutput = 80) // inputBudget = 300
+
+        val fit = ContextBudget.fit(history, window, tokenCounter = counter)
+        assertEquals(0, fit.droppedTurns)
+        assertTrue(fit.trimmedTurns > 0)
+        assertTrue(fit.estTokens <= window.inputBudget)
+        assertFalse(fit.overBudget)
+    }
+
+    /**
+     * The cut must be sized with the counter as well. When the tokenizer counts more than the estimate
+     * (emoji, base64), a cut sized by the estimate is too long: the fit keeps a history that is over the
+     * budget, and only an image turn has a gate to stop it (#305).
+     */
+    @Test fun fit_cuts_a_message_the_estimate_was_optimistic_about() {
+        // Two tokens per character: the estimate is far too low for this text.
+        val counter: (String) -> Int? = { it.length * 2 }
+        val system = ChatMsg(Role.SYSTEM, "s".repeat(2000))
+        val question = ChatMsg(Role.USER, "q")
+        val window = ContextBudget.Window(totalTokens = 1000, reserveOutput = 100) // inputBudget = 850
+
+        val fit = ContextBudget.fit(listOf(system, question), window, tokenCounter = counter)
+        assertEquals(1, fit.trimmedTurns)
+        assertTrue(fit.estTokens <= window.inputBudget)
+        assertFalse(fit.overBudget)
+    }
 }

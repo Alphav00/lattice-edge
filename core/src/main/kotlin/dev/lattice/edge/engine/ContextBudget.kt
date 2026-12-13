@@ -135,7 +135,7 @@ object ContextBudget {
             val m = out[screenIdx]
             val cost = est(m.content)
             val over = pinnedCost - budget
-            val head = headWithin(m.content, (cost - over).coerceAtLeast(0))
+            val head = headWithin(m.content, (cost - over).coerceAtLeast(0), tokenCounter)
             if (head.isEmpty()) {
                 // Gone: counted as a dropped message, not a cut one.
                 pinned[screenIdx] = false
@@ -155,7 +155,7 @@ object ContextBudget {
             if (over <= 0) return
             val m = out[sysIdx]
             val cost = est(m.content)
-            val head = headWithin(m.content, (cost - over).coerceAtLeast(0))
+            val head = headWithin(m.content, (cost - over).coerceAtLeast(0), tokenCounter)
             if (head.length < m.content.length) {
                 cut += sysIdx
                 trimmedChars += m.content.length - head.length
@@ -174,7 +174,7 @@ object ContextBudget {
                 val over = pinnedCost - budget
                 // Never an empty question: at least [MIN_USER_TOKENS] of its tail stay.
                 val keep = (userEst - over).coerceAtLeast(minOf(userEst, MIN_USER_TOKENS))
-                val tail = tailWithin(m.content, keep)
+                val tail = tailWithin(m.content, keep, tokenCounter)
                 if (tail.length < m.content.length) {
                     cut += lastUser
                     trimmedChars += m.content.length - tail.length
@@ -210,9 +210,9 @@ object ContextBudget {
                 for (i in g.asReversed()) {
                     val textRoom = left - perMessageOverhead
                     if (textRoom <= 0) break
-                    val t = tailWithin(out[i].content, textRoom)
+                    val t = tailWithin(out[i].content, textRoom, tokenCounter)
                     if (t.isEmpty()) break
-                    // tailWithin cuts by the character estimate; a real count can still be larger.
+                    // The cut is sized with the counter; this is the last guard.
                     val tCost = est(t)
                     if (tCost + perMessageOverhead > left) break
                     parts[i] = t
@@ -270,6 +270,68 @@ object ContextBudget {
             dense = d; other = o; end += Character.charCount(cp)
         }
         return text.substring(0, end)
+    }
+
+    /**
+     * The longest tail of [text] the counter accepts for [allowance] tokens.
+     *
+     * The character estimate proposes the cut and the counter decides (#305). When the tokenizer
+     * counts more than the estimate (emoji, base64), the estimate's cut is too long, so the tail is
+     * shortened until the counter says it fits: a fit that measured its budget in tokens must not
+     * keep text that budget cannot hold. The estimate's cut is kept when the counter cannot answer.
+     */
+    internal fun tailWithin(text: String, allowance: Int, tokenCounter: (String) -> Int?): String {
+        val proposed = tailWithin(text, allowance)
+        val counter = tokenCounter
+        val real = counter(proposed) ?: return proposed
+        if (real <= allowance) return proposed
+        // The longest suffix the counter accepts. An empty suffix always fits.
+        var lo = 0
+        var hi = proposed.length
+        while (hi - lo > 1) {
+            val mid = lo + (hi - lo) / 2
+            val suffix = proposed.substring(cutAfter(proposed, proposed.length - mid))
+            val count = counter(suffix) ?: return proposed
+            if (count <= allowance) lo = mid else hi = mid
+        }
+        return proposed.substring(cutAfter(proposed, proposed.length - lo))
+    }
+
+    /**
+     * The longest head of [text] the counter accepts for [allowance] tokens. The counter decides,
+     * like [tailWithin]: the character estimate only proposes the cut (#305).
+     */
+    internal fun headWithin(text: String, allowance: Int, tokenCounter: (String) -> Int?): String {
+        val proposed = headWithin(text, allowance)
+        val counter = tokenCounter
+        val real = counter(proposed) ?: return proposed
+        if (real <= allowance) return proposed
+        // The longest prefix the counter accepts. An empty prefix always fits.
+        var lo = 0
+        var hi = proposed.length
+        while (hi - lo > 1) {
+            val mid = lo + (hi - lo) / 2
+            val cut = cutBefore(proposed, mid)
+            if (cut <= lo) {
+                hi = mid
+                continue
+            }
+            val count = counter(proposed.substring(0, cut)) ?: return proposed
+            if (count <= allowance) lo = cut else hi = cut
+        }
+        return proposed.substring(0, lo)
+    }
+
+    /** [length] moved back so it never splits a surrogate pair. */
+    private fun cutBefore(text: String, length: Int): Int {
+        if (length <= 0 || length >= text.length) return length
+        return if (Character.isHighSurrogate(text[length - 1])) length - 1 else length
+    }
+
+    /** [index] moved forward so it never splits a surrogate pair. */
+    private fun cutAfter(text: String, index: Int): Int {
+        if (index <= 0 || index >= text.length) return index
+        return if (Character.isLowSurrogate(text[index])) index + 1 else index
     }
 
     private fun isDense(cp: Int): Boolean {

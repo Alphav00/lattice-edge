@@ -74,6 +74,11 @@ class AndroidToolRunner(
         context: ToolExecutionContext,
     ): String {
         val spec = LocalTools.spec(name) ?: return "Unknown tool: $name"
+        // The frame stays on the phone: a cloud model never reads or changes it, so it is refused
+        // before the user is asked to approve anything.
+        if (name == LocalTools.FRAME && !context.onDevice) {
+            return "The decision frame stays on the phone. A cloud model cannot read or change it. Ask in an on-device chat."
+        }
         if (spec.sideEffect) {
             // Never trust raw model JSON args for bypass; only trusted caller/config policy may pre-approve.
             val preApproved = context.preApproved || name in preApprovedTools
@@ -125,6 +130,12 @@ class AndroidToolRunner(
         LocalTools.SET_TIMER -> "Start a ${a["seconds"]}-second timer" + (a["label"]?.takeIf { it.isNotBlank() }?.let { " \"$it\"" } ?: "")
         LocalTools.OPEN_URL -> "Open ${a["url"]}"
         LocalTools.REMEMBER -> "Save note: ${a["note"]}"
+        LocalTools.FRAME -> when (a["action"]?.trim()?.lowercase()) {
+            "open" -> "Record the open decision" + (a["goal"]?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+            "close" -> "Close the decision with: ${a["outcome"]}"
+            "cloud" -> if (a["cloud_ok"]?.trim() == "true") "Let the open decision go to a cloud model" else "Keep the open decision on the phone"
+            else -> "Read the open decision"
+        }
         else -> "$name $a"
     }
 
