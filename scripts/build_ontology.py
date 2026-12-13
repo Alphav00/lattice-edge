@@ -32,6 +32,8 @@ Checks it makes, each one fatal:
      is in this branch's own history.
  10. Every number the README writes about the import graph matches the
      artifact, so a number written in prose cannot drift either.
+ 11. The README's external-systems table lists exactly the externals the
+     artifact has, so a renamed or dropped system cannot hide in one of them.
 
 The raw import graph is emitted alongside the DAG under "import_graph". Its
 cycles are real technical debt in this repository. The generator breaks them
@@ -921,6 +923,39 @@ def prose_problems(graph: dict) -> list[str]:
             problems.append(f"the README says {label} {stated}, the artifact has {expected}")
     return problems
 
+def external_table_problems(graph: dict) -> list[str]:
+    """The external-systems table must list exactly the externals the artifact has.
+
+    A renamed or dropped external would otherwise sit in the table and in the graph
+    under two different names, and a reader would not know which one to trust.
+    """
+    problems: list[str] = []
+    if not README.exists():
+        return ["the ontology README is missing"]
+    text = README.read_text(encoding="utf-8")
+    labels = {node["label"] for node in graph["nodes"] if node["kind"] == "external"}
+    section = ""
+    if "## The external systems" in text:
+        section = text.split("## The external systems", 1)[1].split("\n## ", 1)[0]
+    listed: list[str] = []
+    for line in section.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) != 4:
+            continue
+        name = cells[0].strip("`")
+        if name == "System" or not name or set(name) <= set("-: "):
+            continue
+        listed.append(name)
+    for name in sorted(labels - set(listed)):
+        problems.append(f"the README does not list the external {name}")
+    for name in sorted(set(listed) - labels):
+        problems.append(f"the README lists the external {name}, which the artifact does not have")
+    return problems
+
+
 def mermaid(graph: dict) -> str:
     """A collapsed Mermaid view: the layers, their subsystems, the flows and the gates."""
     by_id = {node["id"]: node for node in graph["nodes"]}
@@ -1053,6 +1088,7 @@ def main() -> int:
     # generator writes its own files, and a failure when the check runs.
     doc_problems = readme_problems(graph)
     doc_problems.extend(prose_problems(graph))
+    doc_problems.extend(external_table_problems(graph))
     doc_problems.extend(scope_problems())
 
     if args.check:

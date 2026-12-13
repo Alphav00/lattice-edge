@@ -35,6 +35,7 @@ Every relation the curated half asserts is checked against the scanned half:
 | The committed diagram and board match | a picture or a board that drifted |
 | The scope commit is the same in the README, the plan and the board | a snapshot that names two different commits |
 | Every number the cycle section states matches the artifact | a number that drifted from the code |
+| The external-systems table lists exactly the externals the artifact has | a renamed or dropped external |
 
 Run it:
 
@@ -180,10 +181,10 @@ One node per stored name, not per file: the keyboard keeps its cloud settings an
 | GGUF over llama.cpp | JNI | A model file | `app.engine` |
 | Android text to speech | System binder | none | `app.tts` |
 | Android IME framework | InputMethodService | none | `app.ime` |
-| Accessibility service | AccessibilityService | user enabled | `app.overlay` |
+| Android accessibility service | AccessibilityService binding, user enabled | none | `app.overlay` |
 | System overlay window | WindowManager | `SYSTEM_ALERT_WINDOW` | `app.overlay` |
 | Telephony and audio mode | TelephonyCallback, AudioManager | `READ_PHONE_STATE` | `app.overlay` |
-| Android system services | AlarmManager, intents | `SET_ALARM` | `app.tools` |
+| Android system services and intents | AlarmManager, browser intents, battery state | `SET_ALARM` | `app.tools` |
 | WorkManager | System scheduler | none | `app.dream`, `app.download` |
 | Model download host | HTTPS with resume | the pinned allowlist | `app.download` |
 
