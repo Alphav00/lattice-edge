@@ -3,7 +3,6 @@ package dev.lattice.edge.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -82,7 +81,6 @@ import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.theme.SignalKind
-import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.AeroPanelShape
