@@ -245,11 +245,11 @@ private fun SkillsTab(store: SkillStore) {
         busy = true
         runCatching { withContext(Dispatchers.IO) { store.plan() } }
             .onSuccess { plan = it; status = null }
-            .onFailure { status = "Could not read skills.json: ${it.message}" }
+            .onFailure { status = "Skills index rejected: ${it.message}" }
         busy = false
     }
 
-    Text("Skill bundles from horus.pathofphi.com. The URL hashes must match, and every file in the bundle must match the manifest, or nothing is kept.")
+    Text("Skill bundles from horus.pathofphi.com. The index needs a valid golden signature, and the URL hashes and every file in the bundle must match, or nothing is kept.")
     Spacer(Modifier.height(8.dp))
     Button(enabled = !busy, onClick = { check() }) { Text(if (busy) "Checking…" else "Check for updates") }
     status?.let { Text(it) }
