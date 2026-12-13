@@ -54,6 +54,8 @@ class DecisionService(
     context: Context,
     private val modelsDir: File,
     private val scope: CoroutineScope,
+    /** True in Private mode: a frame written then would outlive the turn, so it is not saved. */
+    private val privateMode: suspend () -> Boolean = { false },
 ) {
     private val app = context.applicationContext
     private val host = DecisionHost(
@@ -116,8 +118,11 @@ class DecisionService(
         scope.launch {
             try {
                 when (val out = host.decide(request, photo)) {
-                    is DecisionHost.ScreenRun.Done -> _screen.update {
-                        it.copy(running = false, results = it.results + (mode to DecideResult(request, out.answer, out.millis, photo != null)))
+                    is DecisionHost.ScreenRun.Done -> {
+                        rememberFrame(request, out.answer)
+                        _screen.update {
+                            it.copy(running = false, results = it.results + (mode to DecideResult(request, out.answer, out.millis, photo != null)))
+                        }
                     }
                     is DecisionHost.ScreenRun.Failed -> _screen.update { it.copy(running = false, error = out.message) }
                 }
@@ -128,6 +133,21 @@ class DecisionService(
             }
         }
     }
+
+    /**
+     * Keeps the finished decision for later turns. The frame has no long situation text and never
+     * holds a decision made in Private mode. A failed save never fails the run.
+     */
+    private suspend fun rememberFrame(request: DecisionRequest, answer: DecisionAnswer) {
+        runCatching {
+            if (privateMode()) return
+            val frame = DecisionFrame.from(request, answer, System.currentTimeMillis()) ?: return
+            prefs.edit().putString(KEY_FRAME, frame.encode()).apply()
+        }
+    }
+
+    /** The open decision frame as stored JSON, or null. Never blocks: the prefs are already in memory. */
+    fun frameJson(): String? = prefs.getString(KEY_FRAME, null)
 
     /** Runs one decide call; the text is the answer JSON or one sentence saying why nothing ran. */
     suspend fun run(args: Map<String, String?>): String {
@@ -176,6 +196,7 @@ class DecisionService(
         const val TAG = "Decide"
         const val PREFS = "lattice_decide"
         const val KEY_DRAFT = "draft"
+        const val KEY_FRAME = "frame"
 
         val SAMPLE: Map<String, String?> = mapOf(
             "situation" to "I have 20 minutes before a meeting, I skipped lunch and I feel tired and hungry.",
