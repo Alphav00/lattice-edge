@@ -43,12 +43,10 @@ import androidx.compose.ui.unit.dp
 import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.model.EngineId
-import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.FallbackControls
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.ToggleRow
-import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.CodeStyle

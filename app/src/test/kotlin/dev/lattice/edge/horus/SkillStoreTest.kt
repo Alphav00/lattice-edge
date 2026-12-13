@@ -1,5 +1,10 @@
 package dev.lattice.edge.horus
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okio.Buffer
@@ -26,11 +31,17 @@ class SkillStoreTest {
     private lateinit var store: SkillStore
     private val signer = TestSigner()
     private var nowMs = 1_000_000L
+    private var txtRecord: String? = null
 
     @Before fun setUp() {
         server = MockWebServer()
         server.start()
-        val client = HorusClient(origin(), clock = { nowMs })
+        val client = HorusClient(
+            origin(),
+            clock = { nowMs },
+            txt = { listOf(txtRecord ?: error("no TXT record for this test")) },
+            txtName = "_horus.test",
+        )
         store = SkillStore(tmp.newFolder("skills"), client, TestVerifier, listOf(signer.publicKeyB64u))
     }
 
@@ -52,6 +63,18 @@ class SkillStoreTest {
         val body = chart.decodeToString()
         repeat(2) { server.enqueue(MockResponse.Builder().body(body).build()) }
         server.enqueue(MockResponse.Builder().body(HorusTrust.b64u(signer.sign(chart)) + "\n").build())
+        txtRecord = txtRecord(chart)
+    }
+
+    private fun txtRecord(chart: ByteArray): String {
+        val root = Json.parseToJsonElement(chart.decodeToString()).jsonObject
+        val gate = root["gate"]!!.jsonObject
+        val character = root["character"]!!.jsonObject
+        val h = HorusTrust.b64u(HorusTrust.sha256(chart).copyOf(16))
+        val body = "v=h3; seq=${gate["seq"]!!.jsonPrimitive.int}; exp=${gate["exp"]!!.jsonPrimitive.long}; " +
+            "light=${character["light"]!!.jsonPrimitive.content}; period=120s; " +
+            "range=${character["range"]!!.jsonPrimitive.content}; h=$h"
+        return body + "; sig=" + HorusTrust.b64u(signer.sign(body.encodeToByteArray()))
     }
 
     private data class Fixture(

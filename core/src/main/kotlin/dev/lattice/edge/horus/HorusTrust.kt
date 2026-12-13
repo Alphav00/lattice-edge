@@ -14,6 +14,9 @@ import java.util.Base64
 object HorusTrust {
     const val ORIGIN = "https://horus.pathofphi.com"
 
+    /** The signed DNS beacon for [ORIGIN]. It sits at the zone apex, not under the host. */
+    const val TXT_NAME = "_horus.pathofphi.com"
+
     /** base64url, no padding, 32 raw bytes each. verification_state: not_verified. */
     val GOLDEN_PUBKEYS: List<String> = listOf(
         "Tn7w4tMXqhckbiOp3zi24sXqwgK9lWunXQJcnJLNeAc", // K1

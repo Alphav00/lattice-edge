@@ -81,7 +81,7 @@ object LocalTools {
             FRAME,
             "Keep the user's open decision for later turns. Use open to record the goal, the limits and the options. " +
                 "Use close when the user says what they chose, so the outcome is kept. Use cloud only when the user " +
-                "agrees or refuses that the decision may go to a cloud model. The frame stays on the phone until then.",
+                "agrees or refuses that the decision may go to a cloud model. The frame stays on the phone until then. Needs user confirmation.",
             listOf(
                 ToolParamSpec("action", ParamType.STRING, "open, close, cloud or get."),
                 ToolParamSpec("goal", ParamType.STRING, "One sentence: what the user is deciding. Needed for open.", required = false),
@@ -90,6 +90,9 @@ object LocalTools {
                 ToolParamSpec("outcome", ParamType.STRING, "What the user chose or did. Needed for close.", required = false),
                 ToolParamSpec("cloud_ok", ParamType.BOOLEAN, "True only when the user agrees that the decision may go to a cloud model.", required = false),
             ),
+            // The frame writes (open, close, cloud) and its consent decides what may leave the phone:
+            // the user confirms it in the app first, like every other side-effect tool.
+            sideEffect = true,
         ),
     )
 

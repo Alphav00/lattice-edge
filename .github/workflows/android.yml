@@ -88,6 +88,7 @@ jobs:
             core/build/reports/tests/
             app/build/reports/tests/
           if-no-files-found: ignore
+          retention-days: 14
 
       # Room schemas (issue #131). KSP writes app/schemas/<database>/<version>.json during the build
       # above. Uploaded even when a later step fails, so a red run still hands over the JSON to
@@ -100,6 +101,7 @@ jobs:
           name: room-schemas
           path: app/schemas/
           if-no-files-found: ignore
+          retention-days: 14
 
       # Fails when the build changed or added a schema file: a version bump without its N.json
       # committed, or an entity change without a version bump. Then the static check: every
@@ -130,6 +132,7 @@ jobs:
           name: room-migration-test-reports
           path: app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: ignore
+          retention-days: 14
 
       - name: Paparazzi visual regression check
         id: paparazzi-verify
@@ -144,6 +147,7 @@ jobs:
             app/build/reports/paparazzi/
             app/build/paparazzi/
           if-no-files-found: ignore
+          retention-days: 14
 
       - name: Verify liblattice_gguf.so is packaged for arm64-v8a only
         run: |
@@ -170,6 +174,7 @@ jobs:
           name: lattice-edge-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
 
   # Signed release APK: main only, after `build` is green, so the release key never reaches
   # pull request builds.
@@ -219,3 +224,4 @@ jobs:
           name: lattice-edge-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 14
