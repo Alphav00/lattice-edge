@@ -12,6 +12,16 @@ object GemmaWindow {
     const val REDUCED = 4096
     val LADDER: List<Int> = listOf(FULL, REDUCED)
 
+    /** The window before a load proves the real one: the smaller rung, so the first fit never overflows. */
+    const val UNLOADED = REDUCED
+
+    /**
+     * The turn budget for [loadedWindow]. The engine passes the window it actually got, not [FULL]:
+     * after a reduced load, a budget built on [FULL] can exceed the model's real context.
+     */
+    fun turnWindow(loadedWindow: Int, maxTokens: Int?): ContextBudget.Window =
+        ContextBudget.windowFor(loadedWindow, maxTokens)
+
     /** What loaded and at which window. */
     data class Loaded<T>(val value: T, val window: Int)
 
