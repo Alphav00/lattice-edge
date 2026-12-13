@@ -2,6 +2,7 @@ package dev.lattice.edge.hex
 
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.avatar.FrameClock
+import dev.lattice.edge.avatar.CompanionSounds
 import dev.lattice.edge.avatar.Roam
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.decision.DecisionArgs
@@ -70,6 +71,7 @@ object HexBaseline {
         "overlay.bubble" to 60L,
         "overlay.bubble_min" to 48L,
         "overlay.bubble_max" to 120L,
+        "overlay.sounds" to 0L,
         "debug.log_capacity" to 100L,
     )
 
@@ -85,7 +87,7 @@ object HexBaseline {
 
 object SystemConstants {
     /** The constants that live in this module, each read from its owner. */
-    fun core(bubbleDp: Int? = null): List<SystemConstant> = listOf(
+    fun core(bubbleDp: Int? = null, companionSounds: Boolean? = null): List<SystemConstant> = listOf(
         SystemConstant("keyboard.rewrite_cap", "Keyboard rewrite cap", ScopeReader.WHOLE_MAX.toLong(), "characters", ConstantKind.FIXED),
         SystemConstant("litert.window_full", "LiteRT-LM window", GemmaWindow.FULL.toLong(), "tokens", ConstantKind.FIXED),
         SystemConstant("litert.window_reduced", "LiteRT-LM window after a failed load", GemmaWindow.REDUCED.toLong(), "tokens", ConstantKind.FIXED),
@@ -101,6 +103,7 @@ object SystemConstants {
         SystemConstant("overlay.bubble", "Companion bubble size", EdgeDock.BUBBLE_DP.toLong(), "dp", ConstantKind.DEFAULT, current = bubbleDp?.toLong()),
         SystemConstant("overlay.bubble_min", "Smallest bubble", EdgeDock.MIN_BUBBLE_DP.toLong(), "dp", ConstantKind.FIXED),
         SystemConstant("overlay.bubble_max", "Largest bubble", EdgeDock.MAX_BUBBLE_DP.toLong(), "dp", ConstantKind.FIXED),
+        SystemConstant("overlay.sounds", "Companion sounds", if (CompanionSounds.DEFAULT_ENABLED) 1L else 0L, "flag (0 off, 1 on)", ConstantKind.DEFAULT, current = companionSounds?.let { if (it) 1L else 0L }),
         SystemConstant("debug.log_capacity", "Debug events kept", DebugLog.DEFAULT_CAPACITY.toLong(), "events", ConstantKind.FIXED),
     )
 
