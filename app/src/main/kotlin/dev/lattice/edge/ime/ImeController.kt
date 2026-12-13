@@ -156,7 +156,7 @@ class ImeController(
 
     suspend fun releaseModel() { gemma.release(); state.gemmaState = "unloaded" }
 
-    private fun cancelRun() { job?.cancel(); job = null }
+    private fun cancelRun() { job?.cancel(); job = null; state.streaming = false }
 
     /**
      * Run [spec] on the scope (selection, else the whole message; Tone/Translate can pick the current sentence).
@@ -227,7 +227,8 @@ class ImeController(
         writer.invalidate()
         val infoAtTap = info
         val pkgAtTap = hostPackage
-        job?.cancel()
+        // cancelRun also clears streaming: the old run's finally must not speak for the new one.
+        cancelRun()
         lateinit var next: Job
         next = scope.launch(start = CoroutineStart.LAZY) {
             // The engine and model are the ones selected now; the run only supplies prompt, action and saved flag.
@@ -300,7 +301,9 @@ class ImeController(
             }
         } finally {
             graph.dreamLease.chatEnded()
-            state.streaming = false
+            // Only the run that owns `job` may clear the flag; a cancelled run can finish after the next
+            // run has started, and clearing it then would put the deck back on a per-token diff (#290).
+            if (job === me) state.streaming = false
             if (cloudJob === me) cloudJob = null
             state.nano = engines.nano.state
             if (state.bufferMode && cand.done && cand.text.isNotEmpty()) { state.buffer = cand.text }
