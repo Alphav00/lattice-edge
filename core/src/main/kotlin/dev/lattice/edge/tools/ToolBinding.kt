@@ -88,12 +88,13 @@ class ToolDispatch(
                 if (!isActive()) throw CancellationException("Stream stopped; $name was not run")
                 // Count every attempt, including bad arguments, so a model cannot spin on corrections.
                 val attempt = calls.incrementAndGet()
-                val refusal = when {
-                    attempt > maxCalls ->
-                        "Tool call limit ($maxCalls) reached for this turn; $name was NOT run. Answer the user with the results you have."
-                    else -> ToolArgs.validate(specsByName.getValue(name), args)
+                if (attempt > maxCalls) {
+                    "Tool call limit ($maxCalls) reached for this turn; $name was NOT run. Answer the user with the results you have."
+                } else {
+                    // The runner checks the arguments against the spec, so the Open WebUI path gets
+                    // the same check. Keeping it there also covers direct callers of the runner.
+                    runner.runOnDevice(name, args)
                 }
-                if (refusal != null) refusal else runner.runOnDevice(name, args)
             }
         }
         onEvent(ChatEvent.ToolResult(id, name, result))
