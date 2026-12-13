@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.ApplyFeedback
 import dev.lattice.edge.ime.CustomMacro
-import dev.lattice.edge.ime.DiffEngine
+import dev.lattice.edge.ime.DeckDiff
 import dev.lattice.edge.ime.DiffSpan
 import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
@@ -358,13 +358,19 @@ private fun DiffDeck(state: ImeState, a: DrawerActions) {
                 modifier = Modifier.clickable { if (state.candidates.isNotEmpty()) state.index = (state.index + 1) % state.candidates.size })
         }
         val old = state.source?.text.orEmpty()
-        val spans = if (cand == null) emptyList() else DiffEngine.diff(old, cand)
+        val deckDiff = remember { DeckDiff() }
+        val spans = remember(deckDiff, old, cand, state.streaming) { deckDiff.spans(old, cand, state.streaming) }
         val text = buildAnnotatedString {
-            spans.forEach { s ->
-                when (s) {
-                    is DiffSpan.Equal -> append(s.text)
-                    is DiffSpan.Delete -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, background = cs.error.copy(alpha = 0.24f))) { append(s.text) }
-                    is DiffSpan.Insert -> withStyle(SpanStyle(background = cs.tertiary, color = cs.onTertiary)) { append(s.text) }
+            if (state.streaming) {
+                // One diff per token would block the UI thread (#290). Stream plain text; diff at Done.
+                append(cand.orEmpty())
+            } else {
+                spans.forEach { s ->
+                    when (s) {
+                        is DiffSpan.Equal -> append(s.text)
+                        is DiffSpan.Delete -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, background = cs.error.copy(alpha = 0.24f))) { append(s.text) }
+                        is DiffSpan.Insert -> withStyle(SpanStyle(background = cs.tertiary, color = cs.onTertiary)) { append(s.text) }
+                    }
                 }
             }
         }
