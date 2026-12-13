@@ -71,6 +71,7 @@
     "app.ui.memory": { "layer": "surface", "summary": "The Memory Store screens: list, record, editor, wiki, lexicon and deleted." },
     "app.ui.theme": { "layer": "surface", "summary": "Theme, colour, type, shape and motion tokens, including the Aero holographic strip." },
     "app.widget": { "layer": "surface", "summary": "The Glance home-screen widget and its receiver." },
+    "app.voice": { "layer": "app", "summary": "The phone side of the voice hub: the audio level meter and the listener that hands a turn to the voice service." },
     "core.avatar": { "layer": "domain", "summary": "Avatar poses, motion, mood, the edge dock and the feedback ledger." },
     "core.decision": { "layer": "domain", "summary": "The decision model contract, its question schema and the draft that survives a restart." },
     "core.debug": { "layer": "foundation", "summary": "The debug event log and the turn recorder that the app, the keyboard and the dream all write to." },
@@ -89,7 +90,8 @@
     "core.screen": { "layer": "domain", "summary": "Screen context: capture, redaction, the deny list, the cloud permission for screen text and the payload schema." },
     "core.tools": { "layer": "domain", "summary": "The tool contract, the tool runner, the local tool set and the approval ledger." },
     "core.tts": { "layer": "integration", "summary": "Speech synthesis: the provider contract, the player, the sentence streamer and the Chatterbox client." },
-    "core.vision": { "layer": "engine", "summary": "The image attachment gate and the vision support flags." }
+    "core.vision": { "layer": "engine", "summary": "The image attachment gate and the vision support flags." },
+    "core.voice": { "layer": "integration", "summary": "The voice hub contract: the request, the turn and the reply the voice service speaks back." }
   },
   "preferences": {
     "secrets": {
@@ -123,7 +125,7 @@
       "name": "Keyboard apply write",
       "layer": "surface",
       "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
-      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt", "line": 329, "symbol": "fun apply(" },
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt", "line": 378, "symbol": "fun apply(" },
       "steps": [
         "sym:app:ime:ImeController",
         "sym:core:ime:FieldWriter",
@@ -135,7 +137,7 @@
       "name": "Chat turn",
       "layer": "surface",
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
-      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt", "line": 179, "symbol": "suspend fun send(" },
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt", "line": 182, "symbol": "suspend fun send(" },
       "steps": [
         "sym:app:ui:ChatScreen",
         "sym:app:chat:ChatRepository",
@@ -148,7 +150,7 @@
       "name": "Val overlay ask",
       "layer": "surface",
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
-      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt", "line": 487, "symbol": "private fun ask(" },
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt", "line": 488, "symbol": "private fun ask(" },
       "steps": [
         "sym:app:overlay:AvatarOverlay",
         "sym:app:overlay:ScreenContextSession",
@@ -185,7 +187,7 @@
       "name": "Model import",
       "layer": "app",
       "summary": "A model file the user picked is copied while it is hashed, checked against the pinned allowlist, and only then replaces the active model.",
-      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt", "line": 45, "symbol": "fun import(" },
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt", "line": 63, "symbol": "fun import(" },
       "steps": [
         "sym:app:download:ModelImporter",
         "sym:core:download:ModelVerificationDecision",
@@ -233,7 +235,7 @@
       "name": "Horus skill update",
       "layer": "surface",
       "summary": "A signed skill bundle is fetched from the beacon, checked against the pinned Horus keys and only then written into the installed skills file.",
-      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/horus/SkillStore.kt", "line": 32, "symbol": "fun apply(entry: SkillEntry" },
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/horus/SkillStore.kt", "line": 60, "symbol": "fun apply(entry: SkillEntry" },
       "steps": [
         "sym:app:horus:SkillStore",
         "sym:core:horus:HorusClient",
