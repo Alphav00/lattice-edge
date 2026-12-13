@@ -8,8 +8,8 @@ import kotlinx.serialization.json.jsonPrimitive
 /** One entry of https://horus.pathofphi.com/skills.json. */
 data class SkillEntry(val name: String, val version: String, val manifestUrl: String, val bundleUrl: String) {
     /** The sha256 hex the URL path promises for the manifest bytes. */
-    val manifestSha: String? get() = SkillUpdates.shaFromUrl(manifestUrl)
-    val bundleSha: String? get() = SkillUpdates.shaFromUrl(bundleUrl)
+    val manifestSha: String? get() = SkillUpdates.manifestShaFromUrl(manifestUrl)
+    val bundleSha: String? get() = SkillUpdates.artifactShaFromUrl(bundleUrl)
 }
 
 /** What is on the phone now, one per skill name. */
@@ -20,16 +20,21 @@ enum class SkillAction { INSTALL, UPDATE, CURRENT }
 data class SkillPlanItem(val entry: SkillEntry, val action: SkillAction, val installed: InstalledSkill?)
 
 /**
- * The index is unsigned (the Worker says so), so trust comes from content addressing: every manifest
- * and bundle URL ends in the sha256 of its bytes, and nothing is stored unless the bytes match.
+ * The index is unsigned (the Worker says so), so trust comes from content addressing. The deployed
+ * Worker fixes the two URL shapes: a manifest is `/v1/manifests/<sha256>` and takes no extension
+ * (`400 manifests take no extension`), an artifact is `/v1/artifacts/<sha256>.<ext>` and needs one
+ * (`400 artifact needs an extension`). Nothing is stored unless the bytes match the sha in the URL.
  * Only URLs on the Horus origin are accepted.
  */
 object SkillUpdates {
     private val json = Json { ignoreUnknownKeys = true }
-    private val SHA_IN_PATH = Regex("/([0-9a-f]{64})(?:\\.zip)?$")
+    private val MANIFEST = Regex("/v1/manifests/([0-9a-f]{64})$")
+    private val ARTIFACT = Regex("/v1/artifacts/([0-9a-f]{64})\\.[A-Za-z0-9]{1,16}$")
     private val NAME = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
 
-    fun shaFromUrl(url: String): String? = SHA_IN_PATH.find(url)?.groupValues?.get(1)
+    fun manifestShaFromUrl(url: String): String? = MANIFEST.find(url)?.groupValues?.get(1)
+    fun artifactShaFromUrl(url: String): String? = ARTIFACT.find(url)?.groupValues?.get(1)
+    fun shaFromUrl(url: String): String? = manifestShaFromUrl(url) ?: artifactShaFromUrl(url)
 
     fun parseIndex(bytes: ByteArray): List<SkillEntry> {
         val root = json.parseToJsonElement(bytes.decodeToString()).jsonObject
