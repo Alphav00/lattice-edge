@@ -2,7 +2,15 @@ package dev.lattice.edge.tools
 
 import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ParamType
 import dev.lattice.edge.model.ToolSpec
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -59,22 +67,84 @@ class ToolDispatch(
     private val onEvent: suspend (ChatEvent) -> Unit,
     private val idPrefix: String = "call",
     private val isActive: () -> Boolean = { true },
+    /** The most tool calls one turn may make. Small models can loop on a tool; this stops the loop. */
+    private val maxCalls: Int = DEFAULT_MAX_CALLS,
 ) {
-    private val allowed = binding.names
+    private val specsByName = binding.bound.associateBy { it.name }
     private val seq = AtomicInteger()
+    private val calls = AtomicInteger()
+
+    init {
+        require(maxCalls >= 1) { "maxCalls must be at least 1" }
+    }
 
     suspend fun call(name: String, argumentsJson: String): String {
         val id = "${idPrefix}_${seq.incrementAndGet()}"
         val args = argumentsJson.ifBlank { "{}" }
         onEvent(ChatEvent.ToolCall(id, name, args))
-        val result = if (name in allowed) {
-            if (!isActive()) throw CancellationException("Stream stopped; $name was not run")
-            runner.runOnDevice(name, args)
-        } else {
-            "Tool $name was not offered for this request. It was NOT run."
+        val result = when {
+            name !in specsByName -> "Tool $name was not offered for this request. It was NOT run."
+            else -> {
+                if (!isActive()) throw CancellationException("Stream stopped; $name was not run")
+                // Count every attempt, including bad arguments, so a model cannot spin on corrections.
+                val attempt = calls.incrementAndGet()
+                val refusal = when {
+                    attempt > maxCalls ->
+                        "Tool call limit ($maxCalls) reached for this turn; $name was NOT run. Answer the user with the results you have."
+                    else -> ToolArgs.validate(specsByName.getValue(name), args)
+                }
+                if (refusal != null) refusal else runner.runOnDevice(name, args)
+            }
         }
         onEvent(ChatEvent.ToolResult(id, name, result))
         // The model gets at most ContextBudget.TOOL_RESULT_MAX_CHARS of it, so one result cannot fill the window (#143).
         return ContextBudget.capToolResult(result)
+    }
+
+    companion object {
+        /** Enough for a normal multi-step turn, small enough to stop a tool loop well inside a phone's budget. */
+        const val DEFAULT_MAX_CALLS = 12
+    }
+}
+
+/**
+ * Checks a model's tool arguments against the [ToolSpec] before anything runs. The result is a
+ * sentence the model can correct, not an exception: a bad call is a failed tool result, never a
+ * crashed turn. Extra arguments are allowed (models add them); required ones and their JSON types
+ * are not. A numeric string is accepted for INTEGER/NUMBER because both engines and Open WebUI
+ * commonly send numbers as strings, and [dev.lattice.edge.tools.AndroidToolRunner] reads them as text.
+ */
+object ToolArgs {
+    /** Null when [argumentsJson] is acceptable for [spec], else a message that says what to fix. */
+    fun validate(spec: ToolSpec, argumentsJson: String): String? {
+        val element = runCatching { Json.parseToJsonElement(argumentsJson.ifBlank { "{}" }) }
+            .getOrNull() ?: return "Invalid arguments for ${spec.name}: not valid JSON."
+        val obj = element as? JsonObject
+            ?: return "Invalid arguments for ${spec.name}: expected a JSON object."
+        for (p in spec.params) {
+            val v = obj[p.name]
+            if (v == null || v is JsonNull) {
+                if (p.required) return "Invalid arguments for ${spec.name}: ${p.name} is required."
+                continue
+            }
+            if (v !is JsonPrimitive) {
+                return "Invalid arguments for ${spec.name}: ${p.name} must be ${typeName(p.type)}."
+            }
+            val ok = when (p.type) {
+                ParamType.STRING -> v.isString
+                ParamType.INTEGER -> if (v.isString) v.content.toLongOrNull() != null else v.longOrNull != null
+                ParamType.NUMBER -> v.doubleOrNull != null
+                ParamType.BOOLEAN -> v.booleanOrNull != null
+            }
+            if (!ok) return "Invalid arguments for ${spec.name}: ${p.name} must be ${typeName(p.type)}."
+        }
+        return null
+    }
+
+    private fun typeName(type: ParamType): String = when (type) {
+        ParamType.STRING -> "a string"
+        ParamType.INTEGER -> "an integer"
+        ParamType.NUMBER -> "a number"
+        ParamType.BOOLEAN -> "a boolean"
     }
 }
