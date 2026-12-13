@@ -63,6 +63,20 @@ class BlockedAppsReloadTest {
         assertEquals(listOf("com.example.chat"), db.dao().neverAi())
         assertEquals(Sensitivity.NORMAL, classify("com.example.bank", db.dao()))
         assertEquals(Sensitivity.SENSITIVE, classify("com.example.chat", db.dao()))
+
+        // Removal is not a one-way tombstone: the user can block the same app again later.
+        db.dao().addNeverAi(NeverAiEntity("com.example.bank"))
+        assertEquals(
+            setOf("com.example.bank", "com.example.chat"),
+            db.dao().neverAiFlow().first().toSet(),
+        )
+        assertEquals(Sensitivity.SENSITIVE, classify("com.example.bank", db.dao()))
+
+        // The re-applied block is on disk too, not only in the open database object.
+        db.close()
+        db = open()
+        assertEquals(setOf("com.example.bank", "com.example.chat"), db.dao().neverAi().toSet())
+        assertEquals(Sensitivity.SENSITIVE, classify("com.example.bank", db.dao()))
     }
 
     /** The same call the keyboard makes in `ImeController.classify`. */
