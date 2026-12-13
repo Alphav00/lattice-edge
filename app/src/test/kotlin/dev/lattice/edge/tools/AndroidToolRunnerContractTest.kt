@@ -83,7 +83,7 @@ class AndroidToolRunnerContractTest {
 
     @Test fun json_null_argument_is_missing_not_the_string_null() = runTest {
         val out = runner.runWithContext(LocalTools.REMEMBER, """{"note":null}""", ToolExecutionContext(preApproved = true))
-        assertEquals("Nothing to remember", out)
+        assertEquals("Invalid arguments for remember: note is required.", out)
         assertTrue(notes.saved.isEmpty())
     }
 
@@ -168,10 +168,10 @@ class AndroidToolRunnerContractTest {
             unusedContext(), notes, broker, sessionIdProvider = { "s-app" },
             decide = { args -> seen = args; """{"pick":"a"}""" },
         )
-        val out = withModel.run(LocalTools.DECIDE, """{"situation":"hungry","options":{"a":"eat","b":"rest"}}""")
+        val out = withModel.run(LocalTools.DECIDE, """{"situation":"hungry","options":"a: eat\nb: rest"}""")
         assertEquals("""{"pick":"a"}""", out)
         assertEquals("hungry", seen?.get("situation"))
-        assertEquals("""{"a":"eat","b":"rest"}""", seen?.get("options"))
+        assertEquals("a: eat\nb: rest", seen?.get("options"))
         assertTrue(broker.auditLog.value.isEmpty())
     }
 
@@ -181,7 +181,16 @@ class AndroidToolRunnerContractTest {
 
     @Test fun unknown_tool_and_bad_json_return_text_instead_of_throwing() = runTest {
         assertEquals("Unknown tool: web_search", runner.run("web_search", "{}"))
-        assertEquals("No matching notes", runner.run(LocalTools.RECALL, "not json"))
+        val bad = runner.run(LocalTools.RECALL, "not json")
+        assertTrue(bad, "not valid JSON" in bad)
+    }
+
+    @Test fun the_open_webui_path_checks_arguments_before_a_tool_runs() = runTest {
+        val missing = runner.runWithContext(LocalTools.RECALL, "{}", ToolExecutionContext(sessionId = "s-1"))
+        assertTrue(missing, "query is required" in missing)
+        val wrong = runner.run(LocalTools.SET_TIMER, """{"seconds":"soon"}""")
+        assertTrue(wrong, "seconds must be an integer" in wrong)
+        assertTrue(broker.auditLog.value.isEmpty())
     }
 
     /**
