@@ -58,7 +58,8 @@ object AssistNodes {
         var seen = 0
         fun find(v: AssistView, depth: Int): AssistView? {
             if (++seen > MAX_NODES * 4 || depth > MAX_DEPTH || !v.visible) return null
-            if (v.focused && v.inputType != 0) return v
+            // A focused web password box often has input type 0 but is marked sensitive.
+            if (v.focused && (v.inputType != 0 || v.sensitive)) return v
             for (c in v.children) find(c, depth + 1)?.let { return it }
             return null
         }

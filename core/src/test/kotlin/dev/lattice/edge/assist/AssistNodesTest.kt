@@ -59,4 +59,14 @@ class AssistNodesTest {
         assertTrue(AssistNodes.focusedField(listOf(tree))!!.password)
         assertNull(AssistNodes.focusedField(listOf(V(text = "plain"))))
     }
+
+    @Test fun focusedSensitiveWebFieldIsReported() {
+        val tree = V(children = listOf(V(text = "pw", inputType = 0, focused = true, sensitive = true)))
+        assertTrue(AssistNodes.focusedField(listOf(tree))!!.password)
+    }
+
+    @Test fun focusWalkIsCapped() {
+        val tree = V(children = List(AssistNodes.MAX_NODES * 5) { V(text = "n$it") } + V(text = "f", inputType = 1, focused = true))
+        assertNull(AssistNodes.focusedField(listOf(tree)))
+    }
 }

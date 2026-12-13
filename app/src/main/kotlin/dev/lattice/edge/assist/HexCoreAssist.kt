@@ -75,7 +75,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         if (handled || !state.isFocused) return
         main.removeCallbacks(noAssist)
         handled = true
-        val structure = state.assistStructure ?: run { open(ScreenAsk(null, "Screen context unavailable here.")); return }
+        val structure = state.assistStructure ?: run { open(ScreenAsk(null, "No screen text came with this. \"Use text from screen\" may be off in the assistant settings.")); return }
         val snap = snapshot(structure)
         val graph = context.graph
         val shown = showing
