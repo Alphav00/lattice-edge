@@ -92,8 +92,8 @@
       "lines": 1248
     }
   },
-  "node_count": 1155,
-  "edge_count": 1342,
+  "node_count": 1156,
+  "edge_count": 1343,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -7605,6 +7605,22 @@
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/voice/HubVoice.kt",
       "line": 10
+    },
+    {
+      "id": "flow:assist_invocation",
+      "kind": "flow",
+      "layer": "surface",
+      "label": "Assist invocation",
+      "summary": "The system delivers ACTION_ASSIST to MainActivity. The activity is singleTop, so an existing task comes forward; it renders AppRoot at its default Hub tab. Chat is one tap away, and an existing Chat tab can remain selected. This is the activity-only route: no VoiceInteractionSession runs and the assistant stays in the foreground.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt",
+        "line": 24,
+        "symbol": "override fun onCreate("
+      },
+      "steps": [
+        "sym:app:ui:MainActivity",
+        "sym:app:ui:AppRoot"
+      ]
     },
     {
       "id": "flow:assistant_reply",
@@ -19777,6 +19793,12 @@
       "note": ""
     },
     {
+      "from": "flow:assist_invocation",
+      "to": "pkg:app:ui",
+      "kind": "routes_to",
+      "note": "ACTION_ASSIST is delivered to the singleTop activity; AppRoot opens the default Hub."
+    },
+    {
       "from": "flow:dream_run",
       "to": "pkg:app:dream",
       "kind": "routes_to",
@@ -21782,57 +21804,57 @@
     {
       "component": "service",
       "name": ".service.AssistantService",
-      "line": 70
+      "line": 74
     },
     {
       "component": "service",
       "name": ".service.AssistantTileService",
-      "line": 79
+      "line": 83
     },
     {
       "component": "receiver",
       "name": ".service.BootReceiver",
-      "line": 93
+      "line": 97
     },
     {
       "component": "service",
       "name": ".ime.LatticeImeService",
-      "line": 103
+      "line": 107
     },
     {
       "component": "service",
       "name": ".overlay.ValGuardService",
-      "line": 117
+      "line": 121
     },
     {
       "component": "receiver",
       "name": ".widget.LatticeWidgetReceiver",
-      "line": 130
+      "line": 134
     },
     {
       "component": "provider",
       "name": "androidx.core.content.FileProvider",
-      "line": 142
+      "line": 146
     },
     {
       "component": "service",
       "name": "androidx.work.impl.foreground.SystemForegroundService",
-      "line": 153
+      "line": 157
     },
     {
       "component": "service",
       "name": "com.google.android.datatransport.runtime.backends.TransportBackendDiscovery",
-      "line": 163
+      "line": 167
     },
     {
       "component": "service",
       "name": "com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService",
-      "line": 166
+      "line": 170
     },
     {
       "component": "receiver",
       "name": "com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver",
-      "line": 169
+      "line": 173
     }
   ]
 }

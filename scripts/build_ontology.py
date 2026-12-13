@@ -34,7 +34,10 @@ Checks it makes, each one fatal:
      artifact, so a number written in prose cannot drift either.
  11. The README's external-systems table lists exactly the externals the
      artifact has, so a renamed or dropped system cannot hide in one of them.
- 12. Every node id the README quotes is an id the artifact has.
+   12. Every node id the README quotes is an id the artifact has.
+  13. The research ONTOLOGY.md catalog matches its ontology.json.
+  14. The plan's triage counts match its table, and the board reconciliation
+     matches both source files.
 
 The raw import graph is emitted alongside the DAG under "import_graph". Its
 cycles are real technical debt in this repository. The generator breaks them
@@ -58,6 +61,8 @@ import re
 import subprocess
 import sys
 from collections import Counter, defaultdict
+
+import research_ontology
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "ontology" / "ontology.json"
@@ -101,6 +106,12 @@ PREFS_CALL_ARG_RE = re.compile(
 )
 DATASTORE_KEY_RE = re.compile(r"\b(?:string|boolean|int|long|float|stringSet)PreferencesKey\(\s*\"([A-Za-z0-9_]+)\"")
 SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
+TRIAGE_ROW_RE = re.compile(
+    r"^\|\s*#(\d+)\s+([^|]+?)\s*\|\s*`?(SHIPPED|PARTIAL|OPEN|STALE)`?\s*\|", re.M
+)
+PLAN_COUNTS_RE = re.compile(
+    r"Counts:\s*(\d+)\s+issue rows;\s*(\d+)\s+shipped,\s*(\d+)\s+partial,\s*(\d+)\s+open,\s*(\d+)\s+stale", re.I
+)
 
 
 def code_lines(text: str) -> list[tuple[int, str]]:
@@ -871,6 +882,156 @@ def scope_problems() -> list[str]:
     return problems
 
 
+def plan_triage() -> tuple[list[dict], list[str]]:
+    """The issue rows in the plan, and the counts the plan states for them."""
+    problems: list[str] = []
+    if not PLAN.exists():
+        return [], ["the plan is missing"]
+    text = PLAN.read_text(encoding="utf-8")
+    rows: list[dict] = []
+    seen: set[int] = set()
+    for match in TRIAGE_ROW_RE.finditer(text):
+        issue = int(match.group(1))
+        if issue in seen:
+            problems.append(f"the plan triages #{issue} more than once")
+            continue
+        seen.add(issue)
+        rows.append({"issue": issue, "title": match.group(2).strip(), "verdict": match.group(3)})
+    if not rows:
+        return [], ["the plan has no triage rows"]
+
+    counts = Counter(row["verdict"] for row in rows)
+    stated = PLAN_COUNTS_RE.search(text)
+    if stated is None:
+        problems.append("the plan does not state its triage counts")
+    else:
+        expected = {
+            "ROWS": int(stated.group(1)),
+            "SHIPPED": int(stated.group(2)),
+            "PARTIAL": int(stated.group(3)),
+            "OPEN": int(stated.group(4)),
+            "STALE": int(stated.group(5)),
+        }
+        if expected["ROWS"] != len(rows):
+            problems.append(f"the plan says {expected['ROWS']} issue rows, its triage table has {len(rows)}")
+        for verdict in ("SHIPPED", "PARTIAL", "OPEN", "STALE"):
+            if counts.get(verdict, 0) != expected[verdict]:
+                problems.append(
+                    f"the plan says {expected[verdict]} {verdict.lower()}, its triage table has {counts.get(verdict, 0)}"
+                )
+    return rows, problems
+
+
+def board_reconciliation(board: dict, rows: list[dict]) -> dict:
+    """The card and issue totals, each from its own source file."""
+    plan = {row["issue"]: row for row in rows}
+    by_issue: dict[int, list[str]] = defaultdict(list)
+    slots = 0
+    no_issue: list[str] = []
+    for card in board["cards"]:
+        issues = card.get("issues", [])
+        if not issues:
+            no_issue.append(card["id"])
+        for issue in issues:
+            by_issue[issue].append(card["id"])
+            slots += 1
+    verdicts = Counter(row["verdict"] for row in rows)
+    columns = sorted(board["columns"], key=lambda column: column["order"])
+    column_counts = Counter(card["column"] for card in board["cards"])
+    return {
+        "cards": len(board["cards"]),
+        "slots": slots,
+        "unique": len(by_issue),
+        "plan": len(rows),
+        "covered": sum(1 for issue in plan if issue in by_issue),
+        "plan_only": sorted(issue for issue in plan if issue not in by_issue),
+        "board_only": sorted(issue for issue in by_issue if issue not in plan),
+        "no_issue": no_issue,
+        "two": sorted(issue for issue, cards in by_issue.items() if len(cards) > 1),
+        "verdicts": verdicts,
+        "open_total": verdicts.get("PARTIAL", 0) + verdicts.get("OPEN", 0),
+        "columns": [(column["name"], column_counts[column["id"]]) for column in columns if column_counts[column["id"]]],
+    }
+
+
+def board_count_problems(board: dict, rows: list[dict]) -> list[str]:
+    """The board's cards and issues must line up with the plan's triage rows."""
+    problems: list[str] = []
+    valid_columns = {column["id"] for column in board["columns"]}
+    card_ids: set[str] = set()
+    for card in board["cards"]:
+        card_id = card["id"]
+        if card_id in card_ids:
+            problems.append(f"the board has more than one card {card_id}")
+        card_ids.add(card_id)
+        if card["column"] not in valid_columns:
+            problems.append(f"the board card {card_id} uses column {card['column']}, which the board does not define")
+    for card in board["cards"]:
+        for parent in card.get("depends_on", []):
+            if parent not in card_ids:
+                problems.append(f"the board card {card['id']} depends on {parent}, which is not a card")
+
+    plan = {row["issue"]: row for row in rows}
+    by_issue: dict[int, list[str]] = defaultdict(list)
+    for card in board["cards"]:
+        for issue in card.get("issues", []):
+            by_issue[issue].append(card["id"])
+    for issue in sorted(set(by_issue) - set(plan)):
+        problems.append(f"the board cites #{issue}, which the plan does not triage")
+    for card in board["cards"]:
+        if card["column"] != "done":
+            continue
+        for issue in card.get("issues", []):
+            verdict = plan.get(issue, {}).get("verdict")
+            if verdict != "SHIPPED":
+                problems.append(f"the board puts #{issue} in Done, but the plan says {verdict or 'missing'}")
+    shipped = {issue for issue, row in plan.items() if row["verdict"] == "SHIPPED"}
+    for issue in sorted(shipped):
+        if issue not in by_issue:
+            problems.append(f"the plan says #{issue} shipped, but no card references it")
+    k32 = next((card for card in board["cards"] if card["id"] == "K32"), None)
+    if k32 is None:
+        problems.append("the board has no K32 card for the shipped issues")
+    elif set(k32.get("issues", [])) != shipped:
+        problems.append("K32 does not carry exactly the plan's shipped issues")
+    return problems
+
+
+def count_reconciliation_lines(board: dict) -> list[str]:
+    """A generated bridge between the card count and the plan's issue count."""
+    rows, _ = plan_triage()
+    rec = board_reconciliation(board, rows)
+    verdicts = rec["verdicts"]
+    plan_only = ", ".join("#" + str(issue) for issue in rec["plan_only"]) or "none"
+    no_issue = ", ".join(rec["no_issue"]) or "none"
+    two = ", ".join("#" + str(issue) for issue in rec["two"]) or "none"
+    column_detail = ", ".join(f"{count} {name}" for name, count in rec["columns"]) or "none"
+    out = [
+        "## Count reconciliation",
+        "",
+        "The card totals come from `board.json`. The issue totals come from the triage table in "
+        "`docs/IMPLEMENTATION_PLAN.md`. They measure different units, so both are shown.",
+        "",
+        "| Measure | Value | Detail |",
+        "| :--- | ---: | :--- |",
+        f"| Cards | {rec['cards']} | {column_detail} |",
+        f"| Issue references on cards | {rec['slots']} | includes the shipped issues on K32 |",
+        f"| Unique issues on cards | {rec['unique']} | board-only issues: {', '.join('#' + str(i) for i in rec['board_only']) or 'none'} |",
+        f"| Plan triage issues | {rec['plan']} | issue rows in the plan, not cards |",
+        f"| Plan verdicts | {verdicts.get('SHIPPED', 0)} / {verdicts.get('PARTIAL', 0)} / {verdicts.get('OPEN', 0)} / {verdicts.get('STALE', 0)} | shipped / partial / open / stale |",
+        f"| Open issues (partial + open) | {rec['open_total']} | the plan's open total |",
+        f"| Plan-only issues | {len(rec['plan_only'])} | {plan_only} |",
+        f"| Cards with no issue | {len(rec['no_issue'])} | {no_issue} |",
+        f"| Issues with two cards | {len(rec['two'])} | {two} |",
+        "",
+        f"The cards cover {rec['covered']} of {rec['plan']} plan issues. "
+        f"Plan-only: {plan_only}. Cards without an issue: {no_issue}. "
+        f"Issues with two cards: {two}.",
+        "",
+    ]
+    return out
+
+
 def prose_problems(graph: dict) -> list[str]:
     """The numbers the README writes in prose must match the artifact.
 
@@ -1049,7 +1210,7 @@ def mermaid(graph: dict) -> str:
 
 
 def render_board(board: dict) -> str:
-    """The human-readable board, rendered from board.json so the two cannot drift."""
+    """The human-readable board, rendered from board.json and the plan's triage table so the totals cannot drift."""
     columns = sorted(board["columns"], key=lambda column: column["order"])
     by_id = {card["id"]: card for card in board["cards"]}
     out = []
@@ -1067,6 +1228,7 @@ def render_board(board: dict) -> str:
         count = sum(1 for card in board["cards"] if card["column"] == column["id"])
         out.append("| " + column["name"] + " | " + str(count) + " | " + column["meaning"] + " |")
     out.append("")
+    out.extend(count_reconciliation_lines(board))
     out.append("## The rules every card obeys")
     out.append("")
     for rule in board["rules"]:
@@ -1113,7 +1275,13 @@ def main() -> int:
 
     graph, warnings = build()
     curated = json.loads(CURATED.read_text(encoding="utf-8"))
+    board = json.loads(BOARD.read_text(encoding="utf-8")) if BOARD.exists() else None
+    triage_rows, triage_problems = plan_triage()
     problems = check(graph, curated)
+    # The research ontology's catalog is generated from its JSON. Regenerate it before
+    # the check, so a hand edit cannot pass silently.
+    if not args.check:
+        research_ontology.write()
     # The README is written by hand, so a number that drifted there is a warning while the
     # generator writes its own files, and a failure when the check runs.
     doc_problems = readme_problems(graph)
@@ -1121,6 +1289,12 @@ def main() -> int:
     doc_problems.extend(external_table_problems(graph))
     doc_problems.extend(node_id_problems(graph))
     doc_problems.extend(scope_problems())
+    doc_problems.extend(research_ontology.problems())
+    doc_problems.extend(triage_problems)
+    if board is None:
+        doc_problems.append("the board is missing")
+    else:
+        doc_problems.extend(board_count_problems(board, triage_rows))
 
     if args.check:
         problems.extend(doc_problems)
@@ -1130,8 +1304,7 @@ def main() -> int:
             problems.append("the committed artifact is stale: run python3 scripts/build_ontology.py")
         if DIAGRAM.exists() and DIAGRAM.read_text(encoding="utf-8") != mermaid(graph):
             problems.append("the committed diagram is stale: run python3 scripts/build_ontology.py")
-        if BOARD.exists() and BOARD_MD.exists():
-            board = json.loads(BOARD.read_text(encoding="utf-8"))
+        if board is not None and BOARD_MD.exists():
             if BOARD_MD.read_text(encoding="utf-8") != render_board(board):
                 problems.append("the committed board is stale: run python3 scripts/build_ontology.py")
     else:
@@ -1164,8 +1337,7 @@ def main() -> int:
     print(f"WROTE {OUT.relative_to(ROOT)}")
     DIAGRAM.write_text(mermaid(graph), encoding="utf-8")
     print(f"WROTE {DIAGRAM.relative_to(ROOT)}")
-    if BOARD.exists():
-        board = json.loads(BOARD.read_text(encoding="utf-8"))
+    if board is not None:
         BOARD_MD.write_text(render_board(board), encoding="utf-8")
         print(f"WROTE {BOARD_MD.relative_to(ROOT)}")
     return 0

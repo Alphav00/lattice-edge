@@ -44,6 +44,25 @@ flowchart LR
 
 Code map: `core/` holds the pure-Kotlin parts (models, `ChatEngine`, `Router`, `OwuiEngine`, tool schemas) and its tests. `app/` holds the Android parts (Nano and Gemma engines, tools, Room, secrets, service, UI).
 
+## Digital assistant entry point
+
+`MainActivity` declares `android.intent.action.ASSIST` with `CATEGORY_DEFAULT`, and it is
+`singleTop` and exported. This is the activity-only route: the system can hand an assist
+request to the app, and it opens at its default Hub tab; Chat is one tap away. There is no
+`VoiceInteractionService` or `VoiceInteractionSession`. `AssistantService` remains the always-on foreground service; it is
+not a voice-interaction service.
+
+The switch is the system role `android.app.role.ASSISTANT`, not an app permission. The user
+grants it at **Settings > Apps > Default apps > Digital assistant app** (the Pixel path; it
+was not exercised on a phone). A test shell can grant it with
+`cmd role add-role-holder --user 0 android.app.role.ASSISTANT dev.lattice.edge`.
+
+Measured on an API 34 AVD: role holders `dev.lattice.edge`,
+`assistant=[dev.lattice.edge/.ui.MainActivity]`, an empty `voice_interaction_service`, and
+`input keyevent 219` focused `MainActivity`. The focus check proves the activity, not the
+visible tab; `AppRoot` starts on the Hub. Pixel 10 hardware is unverified. See
+[ASSISTANT.md](research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).
+
 ## Routing table
 
 Steps are checked from top to bottom. "Local chain" means the on-device engines that are ready, in the order listed.

@@ -137,6 +137,7 @@ flowchart TD
   pkg_core_horus["horus"]
   pkg_core_net["net"]
   pkg_core_tts["tts"]
+  flow_assist_invocation(["Assist invocation"])
   flow_assistant_reply(["Notification reply"])
   flow_boot_start(["Start on boot"])
   flow_chat_turn(["Chat turn"])
@@ -149,6 +150,7 @@ flowchart TD
   flow_widget_render(["Home-screen widget"])
   pkg_app_overlay["overlay"]
   pkg_app_service["service"]
+  pkg_app_ui["ui"]
   pkg_app_widget["widget"]
   flow_keyboard_refine --> sym_core_ime_SensitivityGate
   flow_keyboard_refine --> sym_core_ime_ImeRouterPolicy
@@ -177,6 +179,7 @@ flowchart TD
   flow_overlay_ask --> pkg_core_screen
   flow_assistant_reply --> pkg_app_service
   flow_assistant_reply --> pkg_app_chat
+  flow_assist_invocation --> pkg_app_ui
   flow_dream_run --> pkg_app_dream
   flow_dream_run --> pkg_core_dream
   flow_model_import --> pkg_app_download

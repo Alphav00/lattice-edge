@@ -7,7 +7,7 @@ Scope: `Alphav00/lattice-edge` at `origin/main` = `72f28067`. Both Gradle module
 
 ## What this plan is
 
-The open backlog said 37 issues. Nine of them were already built, and nine more were half built. This plan starts from the code, triages every open issue against it, and schedules only what is genuinely missing.
+The triage table below records which issues were already built, which were half built, and which are open. This plan starts from the code, triages every open issue against it, and schedules only what is genuinely missing.
 
 The triage is not a formality. Issue #135 itself reported that 9 of the 21 then-open issues already had merged implementation PRs, and the code has moved on since. Scheduling #72 or #86 again would send engineers to rebuild working code.
 
@@ -28,7 +28,7 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 
 This triage ran against the commit in the scope line above. The verdicts and the counts below are that snapshot, not a live count of the backlog.
 
-**Nine of these were already built and are now closed**, each with the `file:line` that proves it. Five more were half built and now carry a comment that names exactly what is left.
+**The shipped issues are already built and are now closed**, each with the `file:line` that proves it. The partial issues were half built and now carry a comment that names exactly what is left.
 
 | Issue | Verdict | Evidence |
 | --- | :--- | :--- |
@@ -50,7 +50,7 @@ This triage ran against the commit in the scope line above. The verdicts and the
 | #147 Faster GGUF on CPU | `OPEN` | No i8mm variant, threads capped at 8, no prefix reuse |
 | #149 Image input for on-device Gemma in Chat | `OPEN` | `app/.../ui/ChatScreen.kt` has no image attach |
 | #150 Encrypt the chat database | `OPEN` | No `sqlcipher` anywhere in the repo |
-| #152 Val as the default digital assistant | `OPEN` | No `VoiceInteractionSession`, no `ACTION_ASSIST` |
+| #152 Val as the default digital assistant | `PARTIAL` | `ACTION_ASSIST` + `DEFAULT` on `MainActivity` at `app/src/main/AndroidManifest.xml:58`; the activity route is in place. No `VoiceInteractionService` or `VoiceInteractionSession` |
 | #153 Device self-check in Settings | `OPEN` | Nothing assembles the rows |
 | #154 Keyboard inline `//` instruction | `OPEN` | No trigger in the keyboard |
 | #155 Keyboard clipboard AI chip | `OPEN` | The clipboard is only written, never read back (`ime/ImeController.kt`, `copyResult`) |
@@ -70,7 +70,9 @@ This triage ran against the commit in the scope line above. The verdicts and the
 | #269 Quick-reply chips in keyboard chat | `OPEN` | No smart-reply integration |
 | #274 Fallback waits from measured first-token times | `OPEN` | `core/.../router/FallbackWaits.kt:12-15` still a constant, marked "first estimate" |
 
-Counts: 9 shipped, 5 partial, 23 open, 0 stale. The nine shipped are closed; the five partial are scoped, and they stay open, except #135, which was closed before its label sweep was finished. That left 28 open issues at the time of the triage, and every one of them is real work.
+Counts: 37 issue rows; 9 shipped, 6 partial, 22 open, 0 stale. These are issue rows in the triage table, not board cards. The shipped issues are closed. The partial issues stay open, except #135, which was closed before its label sweep was finished. The plan-only partial issue is #16 (Prompt Library CRUD and pinning); it has no board card. The other partial issues have cards. The open issues at the time of the triage were the partial and open rows, and every one of them is real work.
+
+The board is card-level. Its generated reconciliation in `docs/PROJECT_BOARD.md` prints the card total, the issue total, the plan-only issue, the cards without an issue (K1, K2, K3), and the issues that have two cards (#123, #135, #152, #262). K32 carries the shipped issues. The generator checks the triage counts above against the table.
 
 ## Part 2: the workstreams
 
@@ -163,23 +165,25 @@ Issue #150. `AppDatabase` holds private conversations, AGENTS.md text and Val as
 **K26 A clipboard AI chip.** Issue #155. Read the clipboard only on a tap.
 **K27 Spoken-reply captions.** Issue #158.
 **K28 Neural voices as a system TTS engine.** Issue #159.
-**K29 Val as the default digital assistant.** Issue #152.
+**K29 Assistant role: activity entry.** Issue #152. The activity route is built: `MainActivity` carries `ACTION_ASSIST`, the role `android.app.role.ASSISTANT` was granted in the API 34 AVD check, the app opens at its default Hub and Chat is one tap away. The Pixel 10 install, picker, physical gesture and focus check are still pending.
+
+**K35 Voice assistant route (VoiceInteractionService).** Issue #152. Not built: no `VoiceInteractionService`, no `VoiceInteractionSession`, no voice surface. It depends on the Val overlay work in K15; the K29 activity route is the fallback.
 **K30 A LAN server for the on-device model.** Issue #160. LAN only, bearer token from the SecretStore, serialized through the coordinator, never forwarding to the cloud.
 **K31 Quick-reply chips in keyboard chat.** Issue #269.
 
 ### W10 Backlog hygiene
 
-**K32 Close the shipped issues with evidence. Done.** Nine issues closed with their evidence: #72, #73, #86, #124, #128, #130, #144, #146, #157. Five partial issues carried a scoping comment that named the remaining work: #16, #123, #135, #145, #243. #135 was closed before its label sweep was finished, so K33 is still open.
+**K32 Close the shipped issues with evidence. Done.** The shipped issues are closed with their evidence: #72, #73, #86, #124, #128, #130, #144, #146, #157. The partial issues carried a scoping comment that named the remaining work: #16, #123, #135, #145, #152, #243. #135 was closed before its label sweep was finished, so K33 is still open.
 **K33 Sweep the labels.** Issue #135. Several issues carry no labels at all, so priority ordering cannot be read off the list.
-**K34 Reconcile the documentation.** `docs/HANDOVER.md` still claims an older head, and `docs/C03RC_ENG_SPEC.md` is a draft that describes a view nobody built.
+**K34 Reconcile the documentation.** `docs/HANDOVER.md` records the 2026-11-30 head as history and now carries a 2026-12-13 pointer; `docs/C03RC_ENG_SPEC.md` is a draft that describes a view nobody built.
 
 ## Part 3: sequencing
 
 **Wave 1, now.** K1, K2, K3, K5, K32, K33. These are small, they close the review findings, and they make the rest of the backlog honest. K1 and K2 shipped in #280; K3 is half done.
-**Wave 2, next.** K4, K6, K7, K8, K17, K20, K21, K22. Correctness and operability, all on the phone.
+**Wave 2, next.** K4, K6, K7, K8, K17, K20, K21, K22, K29. Correctness and operability, all on the phone.
 **Wave 3.** K9, K10, K14, K16, K18, K19, K20, K34. Hardening and polish.
 **Wave 4.** K11, K12, K13, K15, K24, K25, K26, K28.
-**Wave 5.** K23, K27, K29, K30, K31. The large new surfaces.
+**Wave 5.** K23, K27, K35, K30, K31. The large new surfaces.
 
 The waves are ordered by what unblocks the most. K17 and K8 unblock every device-verified card; K32 to K34 make the next plan cheaper.
 

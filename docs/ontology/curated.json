@@ -171,6 +171,17 @@
       ]
     },
     {
+      "id": "assist_invocation",
+      "name": "Assist invocation",
+      "layer": "surface",
+      "summary": "The system delivers ACTION_ASSIST to MainActivity. The activity is singleTop, so an existing task comes forward; it renders AppRoot at its default Hub tab. Chat is one tap away, and an existing Chat tab can remain selected. This is the activity-only route: no VoiceInteractionSession runs and the assistant stays in the foreground.",
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt", "line": 24, "symbol": "override fun onCreate(" },
+      "steps": [
+        "sym:app:ui:MainActivity",
+        "sym:app:ui:AppRoot"
+      ]
+    },
+    {
       "id": "dream_run",
       "name": "Nightly dream",
       "layer": "app",
@@ -606,6 +617,7 @@
     { "from_kind": "flow", "from": "overlay_ask", "to_kind": "pkg", "to": "core:screen", "kind": "routes_to", "note": "" },
     { "from_kind": "flow", "from": "assistant_reply", "to_kind": "pkg", "to": "app:service", "kind": "routes_to", "note": "" },
     { "from_kind": "flow", "from": "assistant_reply", "to_kind": "pkg", "to": "app:chat", "kind": "routes_to", "note": "" },
+    { "from_kind": "flow", "from": "assist_invocation", "to_kind": "pkg", "to": "app:ui", "kind": "routes_to", "note": "ACTION_ASSIST is delivered to the singleTop activity; AppRoot opens the default Hub." },
     { "from_kind": "flow", "from": "dream_run", "to_kind": "pkg", "to": "app:dream", "kind": "routes_to", "note": "" },
     { "from_kind": "flow", "from": "dream_run", "to_kind": "pkg", "to": "core:dream", "kind": "routes_to", "note": "" },
     { "from_kind": "flow", "from": "model_import", "to_kind": "pkg", "to": "app:download", "kind": "routes_to", "note": "" },

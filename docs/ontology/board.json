@@ -31,7 +31,7 @@
       "id": "device",
       "name": "Device verify",
       "order": 4,
-      "meaning": "Audited, waiting on a Pixel 10 run."
+      "meaning": "Built and checked locally, waiting on a Pixel 10 run."
     },
     {
       "id": "done",
@@ -541,23 +541,21 @@
     },
     {
       "id": "K29",
-      "title": "Val as the default digital assistant",
-      "column": "backlog",
+      "title": "Assistant role: activity entry",
+      "column": "device",
       "workstream": "W9",
       "issues": [
         152
       ],
-      "size": "L",
+      "size": "M",
       "area": "app",
-      "depends_on": [
-        "K15"
-      ],
+      "depends_on": [],
       "ontology_nodes": [
-        "pkg:app:overlay",
-        "ext:accessibility"
+        "pkg:app:ui",
+        "flow:assist_invocation"
       ],
-      "acceptance": "The user can pick Lattice Edge as the digital assistant, and a long press of the power opens a compact Val panel over the current screen.",
-      "touches": "app/src/main/AndroidManifest.xml"
+      "acceptance": "ACTION_ASSIST opens MainActivity; AppRoot renders the default Hub; Chat is one tap away. The API 34 AVD check passed for the role and focus. The Pixel 10 install, picker, physical gesture and focus check are still pending.",
+      "touches": "app/src/main/AndroidManifest.xml, app/.../ui/MainActivity.kt"
     },
     {
       "id": "K30",
@@ -625,6 +623,26 @@
       "touches": "docs/HANDOVER.md, docs/C03RC_ENG_SPEC.md"
     },
     {
+      "id": "K35",
+      "title": "Voice assistant route (VoiceInteractionService)",
+      "column": "backlog",
+      "workstream": "W9",
+      "issues": [
+        152
+      ],
+      "size": "L",
+      "area": "app",
+      "depends_on": [
+        "K15"
+      ],
+      "ontology_nodes": [
+        "pkg:app:service",
+        "pkg:app:overlay"
+      ],
+      "acceptance": "A VoiceInteractionService and a VoiceInteractionSession provide the voice route over the activity fallback. Not built: no service, no session, no voice surface. The Val overlay work in K15 is a prerequisite.",
+      "touches": "app/src/main/AndroidManifest.xml, app/.../service"
+    },
+    {
       "id": "K32",
       "title": "Close the shipped issues with their evidence",
       "column": "done",
@@ -644,7 +662,7 @@
       "area": "docs",
       "depends_on": [],
       "ontology_nodes": [],
-      "acceptance": "Nine issues closed with a file:line comment each.",
+      "acceptance": "Closes the shipped issues with a file:line comment each.",
       "touches": "the issue list"
     }
   ]

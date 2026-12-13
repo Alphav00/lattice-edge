@@ -33,6 +33,7 @@ Every relation the curated half asserts is checked against the scanned half:
 | The committed artifact is what the generator produces now | a stale or hand-edited artifact |
 | Every number in this file matches the artifact | a doc that drifted from the code |
 | The committed diagram and board match | a picture or a board that drifted |
+| The board's card and issue totals match the plan's triage table | two totals that cannot be reconciled |
 | The scope commit is the same in the README, the plan and the board | a snapshot that names two different commits |
 | Every number the cycle section states matches the artifact | a number that drifted from the code |
 | The external-systems table lists exactly the externals the artifact has | a renamed or dropped external |
@@ -58,7 +59,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | `symbol` | 1038 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
-| `flow` | 14 | A runtime entry point and the path it takes |
+| `flow` | 15 | A runtime entry point and the path it takes |
 | `gate` | 16 | A rule that can refuse something |
 | `external` | 17 | A system outside the app |
 
@@ -69,7 +70,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | `contains` | 1078 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 169 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
-| `routes_to` | 27 | A flow dispatches into a subsystem |
+| `routes_to` | 28 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
 | `persists` | 17 | A subsystem writes a table |
 
@@ -121,6 +122,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Chat turn | `app/.../chat/ChatRepository.kt:182` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
 | Val overlay ask | `app/.../overlay/AvatarOverlay.kt:488` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
+| Assist invocation | `app/.../ui/MainActivity.kt:24` | ACTION_ASSIST reaches the singleTop activity; AppRoot opens the default Hub. Chat is one tap away. No voice session runs. |
 | Nightly dream | `app/.../dream/DreamWorker.kt:51` | Take the lease, pick an engine, run the dream, store the proposals |
 | Model import | `app/.../download/ModelImporter.kt:63` | Copy while hashing, verify against the allowlist, replace the active model |
 | Model download | `app/.../download/ModelDownloadWorker.kt:47` | Fetch over HTTPS, hash as it streams, verify, replace the active model |
@@ -130,6 +132,10 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Decide from a photo | `app/.../decision/DecisionService.kt:53` | The on-device decision model answers a schema-checked question set |
 | Start on boot | `app/.../service/BootReceiver.kt:13` | Start the assistant service, or fall back to a notification |
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:27` | Read the session and theme, render the state |
+
+The assist invocation flow is measured from the local working tree. The `ACTION_ASSIST`
+filter on `MainActivity` is uncommitted at this snapshot; the other flows are on the scope
+commit.
 
 ## What the app persists
 
@@ -220,3 +226,4 @@ The edge that appears in the most cycles is `app.data` to `app.widget`: the sett
 - `docs/PROJECT_BOARD.md` - the plan as a board
 - `docs/KEYBOARD_SPEC.md` - the keyboard's own specification
 - `docs/C03RC_ENG_SPEC.md` - a different DAG: the twelve macro slots and their dependencies, which this ontology treats as one node
+- `docs/research/android-edge-ai-kb-2026-12-13/ASSISTANT.md` - the assistant route, the AVD evidence, and the unproven Pixel 10 path

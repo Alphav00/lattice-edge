@@ -32,6 +32,24 @@ Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agent
 | Build host | Windows bld: JDK 17, no Android SDK → build in GitHub Actions |
 | Pending (needs Chi) | mint `lattice-edge-pixel` service token → Golden Keys → add to non_identity policy |
 
+## 6. Digital assistant role (2026-12-13)
+- The activity-only route is in place: `MainActivity` carries `ACTION_ASSIST` + `DEFAULT`,
+  is exported and singleTop. The system can hand an assist request to the app and it opens at
+  its default Hub; Chat is one tap away. **Measured on an API 34 AVD.** The AVD focus check
+  proves the activity, not the visible tab.
+- The role is `android.app.role.ASSISTANT`, not a runtime permission. The shell grant
+  (`cmd role add-role-holder --user 0 android.app.role.ASSISTANT dev.lattice.edge`) exited 0;
+  the holders were `dev.lattice.edge`; `assistant` was
+  `[dev.lattice.edge/.ui.MainActivity]`; `voice_interaction_service` was empty.
+- `input keyevent 219` moved focus from `QuickstepLauncher` to
+  `dev.lattice.edge/.ui.MainActivity`. Logcat showed `START ... act=android.intent.action.ASSIST`.
+- The Pixel 10 Settings picker, role grant, physical gesture and focus were **never**
+  exercised. The AVD is not a Pixel. The AVD artifact is versionName `1.0.3`; the local
+  Windows APK is `0.1.0` and was not installed on a phone.
+- The voice route is not built: no `VoiceInteractionService`, no session. The activity route
+  is foreground-only.
+- Full record and the forward trajectory: [ASSISTANT.md](research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).
+
 ## Open risks
 - ML Kit Prompt API is beta; background/limits undocumented.
 - Gemma 4 E2B 2.58 GB download + RAM pressure alongside Nano.

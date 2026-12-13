@@ -10,6 +10,7 @@
 
 - `README.md` — the map, the main conclusions, and the recommended defaults.
 - `ONTOLOGY.md` — the detailed research network: nodes, links, and capabilities.
+- `ASSISTANT.md` — the Hexcore ASSIST route, the role and Settings path, the AVD evidence, and the open Pixel 10 voice path.
 - `VERSIONS.md` — exact libraries, versions, models, and resources.
 - `SOURCES.md` — the evidence register with source IDs and dates.
 - `VERIFICATION.md` — the critical review: conflicts, unknowns, harmful-content limits, and update rules.
@@ -17,7 +18,7 @@
 - `TOPOLOGY.md` — library layers, sequential and concurrent patterns, and the phone-plus-PC design.
 - `GGUF.md` — the GGUF container, llama.cpp on Android, quantization, memory, security, and the Lattice Edge GGUF lane.
 - `GLOSSARY.md` — short definitions of the technical terms.
-- `ontology.json` — a machine-readable version of the network.
+- `ontology.json` — the source of truth for the node and edge catalogs; the tables in `ONTOLOGY.md` are generated from it by `scripts/build_ontology.py`.
 
 ## 1. What this base answers
 
@@ -346,4 +347,4 @@ Read `VERIFICATION.md` before using this base for a product decision.
 7. `VERIFICATION.md` — conflicts, unknowns, and safety limits.
 8. `SOURCES.md` — the evidence.
 9. `GLOSSARY.md` — term definitions.
-10. `ontology.json` — machine-readable graph.
+10. `ontology.json` — the source of truth for the generated node and edge catalogs.

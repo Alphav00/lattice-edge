@@ -12,8 +12,26 @@ Source: `origin/main @ 72f28067`. Every card below is a real, triaged work item,
 | Ready | 0 | Scoped, with its acceptance written, and ready to pick up. |
 | Building | 1 | In progress. |
 | In review | 0 | Built, waiting on an independent auditor. |
-| Device verify | 0 | Audited, waiting on a Pixel 10 run. |
+| Device verify | 1 | Built and checked locally, waiting on a Pixel 10 run. |
 | Done | 3 | Landed and closed. |
+
+## Count reconciliation
+
+The card totals come from `board.json`. The issue totals come from the triage table in `docs/IMPLEMENTATION_PLAN.md`. They measure different units, so both are shown.
+
+| Measure | Value | Detail |
+| :--- | ---: | :--- |
+| Cards | 35 | 30 Backlog, 1 Building, 1 Device verify, 3 Done |
+| Issue references on cards | 40 | includes the shipped issues on K32 |
+| Unique issues on cards | 36 | board-only issues: none |
+| Plan triage issues | 37 | issue rows in the plan, not cards |
+| Plan verdicts | 9 / 6 / 22 / 0 | shipped / partial / open / stale |
+| Open issues (partial + open) | 28 | the plan's open total |
+| Plan-only issues | 1 | #16 |
+| Cards with no issue | 3 | K1, K2, K3 |
+| Issues with two cards | 4 | #123, #135, #152, #262 |
+
+The cards cover 36 of 37 plan issues. Plan-only: #16. Cards without an issue: K1, K2, K3. Issues with two cards: #123, #135, #152, #262.
 
 ## The rules every card obeys
 
@@ -272,16 +290,6 @@ A caption shows the sentence being spoken next to the bubble and disappears when
 
 Lattice Edge can register as a text-to-speech engine, off by default, and other apps can use the downloaded voices.
 
-### K29 Val as the default digital assistant
-
-- **Workstream:** W9  **Size:** L  **Area:** app
-- **Issues:** #152
-- **Depends on:** K15
-- **Ontology nodes:** pkg:app:overlay, ext:accessibility
-- **Touches:** app/src/main/AndroidManifest.xml
-
-The user can pick Lattice Edge as the digital assistant, and a long press of the power opens a compact Val panel over the current screen.
-
 ### K30 A LAN server for the on-device model
 
 - **Workstream:** W9  **Size:** L  **Area:** app
@@ -320,6 +328,16 @@ Every open issue carries a lifecycle label and a priority, so priority can be re
 
 The handover names the current head, and the drafted view spec says whether it is built or dropped.
 
+### K35 Voice assistant route (VoiceInteractionService)
+
+- **Workstream:** W9  **Size:** L  **Area:** app
+- **Issues:** #152
+- **Depends on:** K15
+- **Ontology nodes:** pkg:app:service, pkg:app:overlay
+- **Touches:** app/src/main/AndroidManifest.xml, app/.../service
+
+A VoiceInteractionService and a VoiceInteractionSession provide the voice route over the activity fallback. Not built: no service, no session, no voice surface. The Val overlay work in K15 is a prerequisite.
+
 ## Building
 
 ### K3 Test the keyboard cloud path
@@ -331,6 +349,18 @@ The handover names the current head, and the drafted view spec says whether it i
 - **Touches:** core/src/test, app/src/test
 
 Done: the policy for both fixes is covered by JVM tests in core, and the stored rule row the drawer reads is covered in the app module. Still open: a Robolectric render test for the drawer switch itself.
+
+## Device verify
+
+### K29 Assistant role: activity entry
+
+- **Workstream:** W9  **Size:** M  **Area:** app
+- **Issues:** #152
+- **Depends on:** none
+- **Ontology nodes:** pkg:app:ui, flow:assist_invocation
+- **Touches:** app/src/main/AndroidManifest.xml, app/.../ui/MainActivity.kt
+
+ACTION_ASSIST opens MainActivity; AppRoot renders the default Hub; Chat is one tap away. The API 34 AVD check passed for the role and focus. The Pixel 10 install, picker, physical gesture and focus check are still pending.
 
 ## Done
 
@@ -361,7 +391,7 @@ The refine session refuses with a message that names the cause and points at the
 - **Depends on:** none
 - **Touches:** the issue list
 
-Nine issues closed with a file:line comment each.
+Closes the shipped issues with a file:line comment each.
 
 ## Dependencies
 
@@ -373,5 +403,5 @@ flowchart LR
   K16 --> K15
   K18 --> K19
   K8 --> K22
-  K15 --> K29
+  K15 --> K35
 ```
