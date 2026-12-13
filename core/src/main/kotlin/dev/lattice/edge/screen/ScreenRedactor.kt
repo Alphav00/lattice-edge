@@ -51,14 +51,10 @@ object ScreenRedactor {
         denyList: Set<String> = ScreenDenyList.DEFAULT,
     ): ScreenRedaction {
         val host = snapshot.hostPackage?.trim()
-        if (host.isNullOrEmpty()) return ScreenRedaction.Refused(ScreenRefusal.NO_HOST)
-        if (host == ownPackage) return ScreenRedaction.Refused(ScreenRefusal.OWN_APP)
-        if (host in neverAi) return ScreenRedaction.Refused(ScreenRefusal.NEVER_AI)
-        if (ScreenDenyList.matches(denyList, host)) return ScreenRedaction.Refused(ScreenRefusal.DENY_LIST)
-        snapshot.focusedField?.let { f ->
-            val sensitive = f.password || SensitivityGate.classify(f.inputType, f.imeOptions, true, host, neverAi) == Sensitivity.SENSITIVE
-            if (sensitive) return ScreenRedaction.Refused(ScreenRefusal.SENSITIVE_FIELD)
-        }
+        val sensitive = snapshot.focusedField?.let { f ->
+            f.password || SensitivityGate.classify(f.inputType, f.imeOptions, true, host, neverAi) == Sensitivity.SENSITIVE
+        } ?: false
+        refusal(host, neverAi, ownPackage, denyList, sensitive).let { if (it != null) return ScreenRedaction.Refused(it) }
 
         var dropped = 0
         var masked = 0
@@ -82,6 +78,27 @@ object ScreenRedactor {
             nodes = kept,
         )
         return ScreenRedaction.Ok(out, dropped, masked)
+    }
+
+    /**
+     * The one refusal rule for screen text and the keyboard field ([dev.lattice.edge.screen.FieldTurn]): the
+     * host must be known, must not be this app, must not be on the never-AI list or the deny list, and the
+     * focused field must not be sensitive. Null means the text may be used.
+     */
+    fun refusal(
+        hostPackage: String?,
+        neverAi: Set<String>,
+        ownPackage: String,
+        denyList: Set<String>,
+        sensitiveField: Boolean = false,
+    ): ScreenRefusal? {
+        val host = hostPackage?.trim()
+        if (host.isNullOrEmpty()) return ScreenRefusal.NO_HOST
+        if (host == ownPackage) return ScreenRefusal.OWN_APP
+        if (host in neverAi) return ScreenRefusal.NEVER_AI
+        if (ScreenDenyList.matches(denyList, host)) return ScreenRefusal.DENY_LIST
+        if (sensitiveField) return ScreenRefusal.SENSITIVE_FIELD
+        return null
     }
 
     /** [text] with card numbers, SSN-shaped IDs and one-time codes replaced. */

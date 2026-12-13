@@ -22,6 +22,13 @@ import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.router.FallbackWaits
 import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.RouterEvent
+import dev.lattice.edge.screen.FieldSnapshot
+import dev.lattice.edge.screen.FieldTurn
+import dev.lattice.edge.screen.ScreenContextBlocks
+import dev.lattice.edge.screen.ScreenDenyList
+import dev.lattice.edge.screen.ScreenPrep
+import dev.lattice.edge.screen.rewritesWholeField
+import dev.lattice.edge.screen.withFieldContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -175,6 +182,8 @@ class ImeController(
         lateinit var nextJob: Job
         nextJob = scope.launch(start = CoroutineStart.LAZY) {
             refreshPrivateMode()
+            // A protected field gets no context block: no read, no block. Gate 0 again, as for any other read.
+            if (classify(info)) { onStart(info); return@launch }
             when (val outcome = session.prepare(req)) {
                 is RefineOutcome.Refused -> {
                     state.message = outcome.reason
@@ -188,6 +197,9 @@ class ImeController(
                 is RefineOutcome.Ready -> {
                     // The field moved on while the gate was read: drop the run before anything is sent.
                     if (info !== infoAtTap || classify(info)) return@launch
+                    // Read the field only once the run will start, and not for a whole-field rewrite: the
+                    // block would only repeat the text.
+                    val field = if (req.rewritesWholeField()) null else fieldContext()
                     writer.invalidate()
                     val src = outcome.source
                     lastRun = outcome.run
@@ -197,12 +209,41 @@ class ImeController(
                     // Say how much text this run uses (#94); a buffer run never replaces field text, so it gets no note.
                     if (!state.bufferMode) outcome.scopeNote?.let { state.notice(it) }
                     if (!state.bufferMode) show(DrawerView.DIFF)
-                    stream(outcome.request)
+                    stream(outcome.request.withFieldContext(field))
                 }
             }
         }
         job = nextJob
         nextJob.start()
+    }
+
+    /**
+     * The focused field and the selection as a context block, or null when the field is empty or the
+     * screen rules refuse it. Same rules as screen text: the never-AI list, this app, the deny list, a
+     * sensitive field, the per-app SCREEN rule for the cloud, and Private mode.
+     */
+    private suspend fun fieldContext(): ScreenContextBlocks? {
+        if (!neverAiLoaded) return null // fail closed until the never-AI list is loaded
+        val e = info ?: return null
+        val selected = port.selected()
+        val field = port.before(FIELD_READ).orEmpty() + selected.orEmpty() + port.after(FIELD_READ).orEmpty()
+        if (field.isBlank()) return null
+        val s = graph.settings.snapshot()
+        val deny = s.screenDenyList?.let { ScreenDenyList.parse(it) } ?: ScreenDenyList.DEFAULT
+        val snapshot = FieldSnapshot(
+            hostPackage = e.packageName,
+            inputType = e.inputType,
+            imeOptions = e.imeOptions,
+            fieldText = field,
+            selectedText = selected,
+        )
+        return when (val p = FieldTurn.prepare(snapshot, neverAi, ctx.packageName, deny, rulesCache, s.privateMode)) {
+            is ScreenPrep.Refused -> {
+                graph.debugLog.add("ime_context", detail = "refused: " + p.reason.logWord)
+                null
+            }
+            is ScreenPrep.Ready -> p.blocks.takeIf { !it.local.isEmpty }
+        }
     }
 
     /** The run the keyboard asks for. The scope and the gate are decided here, the read is not. */
@@ -506,6 +547,8 @@ class ImeController(
 
     companion object {
         const val READ = 2000
+        /** Characters read on each side of the cursor for the context block; a window, not the whole field. */
+        const val FIELD_READ = 1200
         /** Each side of the cursor for a whole-message run; over ScopeReader.WHOLE_MAX in all is refused, never cut (#94). */
         const val WHOLE_READ = ScopeReader.WHOLE_MAX + 2
         const val MACRO_SET_VERSION = "macroSetVersion"
