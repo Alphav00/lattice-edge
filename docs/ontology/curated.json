@@ -137,7 +137,7 @@
       "name": "Chat turn",
       "layer": "surface",
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
-      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt", "line": 182, "symbol": "suspend fun send(" },
+      "entry": { "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt", "line": 183, "symbol": "suspend fun send(" },
       "steps": [
         "sym:app:ui:ChatScreen",
         "sym:app:chat:ChatRepository",

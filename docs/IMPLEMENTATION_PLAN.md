@@ -1,6 +1,6 @@
 # Lattice Edge implementation plan
 
-Scope: `Alphav00/lattice-edge` at `origin/main` = `72f28067`. Both Gradle modules, production sources, plus the open GitHub backlog.
+Scope: `Alphav00/lattice-edge` at `origin/main` = `df8dfdfc`. Both Gradle modules, production sources, plus the open GitHub backlog.
 
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
@@ -26,7 +26,7 @@ Verdicts carry their evidence in the board, so nothing here has to be taken on t
 
 ## Part 1: the triage
 
-This triage ran against the commit in the scope line above. The verdicts and the counts below are that snapshot, not a live count of the backlog.
+The triage table is the `72f28067` snapshot; the verdicts and counts below are that snapshot, not a live count of the backlog. It was re-checked against the merged source in the scope line above. The three main commits (#324, #325, #326) change no verdict or count.
 
 **The shipped issues are already built and are now closed**, each with the `file:line` that proves it. The partial issues were half built and now carry a comment that names exactly what is left.
 

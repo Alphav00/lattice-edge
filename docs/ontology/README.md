@@ -6,7 +6,7 @@ A whole-system map of Lattice Edge: what the parts are, what they depend on, whe
 - **Diagram:** `docs/ontology/ontology.mmd` (generated)
 - **Generator:** `scripts/build_ontology.py`
 - **Curated overlay:** `docs/ontology/curated.json`
-- **Scope:** `origin/main` at `72f28067`, both Gradle modules, production sources only
+- **Scope:** `origin/main` at `df8dfdfc`, both Gradle modules, production sources only
 
 ## What "holographic" means here
 
@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 46 | A package, with its files and line count |
-| `symbol` | 1038 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1040 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 15 | A runtime entry point and the path it takes |
@@ -67,8 +67,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1078 | A subsystem holds a symbol, entity or preference set |
-| `depends_on` | 169 | A subsystem imports another subsystem |
+| `contains` | 1080 | A subsystem holds a symbol, entity or preference set |
+| `depends_on` | 170 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 28 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
@@ -80,11 +80,11 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 62 | 19598 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 17 | 56 | 11012 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
-| 2 | Engines and routing | 3 | 32 | 3684 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
-| 3 | Integration | 4 | 21 | 3649 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 8 | 70 | 8778 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
+| 0 | Surface | 9 | 62 | 19576 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 17 | 56 | 11030 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 2 | Engines and routing | 3 | 32 | 3745 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
+| 3 | Integration | 4 | 22 | 3799 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
+| 4 | Domain | 8 | 70 | 8779 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
 | 5 | Gates | 1 | 1 | 479 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 4 | 7 | 1248 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -119,7 +119,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | :--- | :--- | :--- |
 | Keyboard refine run | `app/.../ime/LatticeImeService.kt:269` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
 | Keyboard apply write | `app/.../ime/ImeController.kt:378` | Diff against the range that was read, single-use approval, write |
-| Chat turn | `app/.../chat/ChatRepository.kt:182` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
+| Chat turn | `app/.../chat/ChatRepository.kt:183` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
 | Val overlay ask | `app/.../overlay/AvatarOverlay.kt:488` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
 | Assist invocation | `app/.../ui/MainActivity.kt:24` | ACTION_ASSIST reaches the singleTop activity; AppRoot opens the default Hub. Chat is one tap away. No voice session runs. |
