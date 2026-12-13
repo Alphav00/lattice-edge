@@ -35,6 +35,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +77,7 @@ import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.debug.JournalStore
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.overlay.AvatarAtlasStore
 import dev.lattice.edge.overlay.AvatarOverlay
@@ -124,6 +126,12 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
+    var journalOn by remember { mutableStateOf(graph.journal.enabled) }
+    var journalSummary by remember { mutableStateOf("") }
+    // Read off the main thread, and again after each reply, so the line stays current.
+    LaunchedEffect(debugEvents.firstOrNull()?.atMillis, journalOn) {
+        journalSummary = withContext(Dispatchers.IO) { runCatching { graph.journal.summary() }.getOrDefault("") }
+    }
     var refresh by remember { mutableIntStateOf(0) }
     var engines by remember { mutableStateOf<Map<EngineId, Boolean>>(emptyMap()) }
 
@@ -240,6 +248,10 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
             cm?.setPrimaryClip(ClipData.newPlainText("Lattice Edge debug events", "Lattice Edge $appVersion\n" + DebugLog.asText(debugEvents)))
         },
         onClearDebug = { graph.debugLog.clear() },
+        journalOn = journalOn,
+        journalSummary = journalSummary,
+        onJournalOn = { on -> graph.journal.enabled = on; journalOn = on },
+        onClearJournal = { graph.journal.clear(); journalSummary = JournalStore.NOTHING_SAVED },
         online = online,
         decision = decision,
         onService = { on ->
@@ -571,6 +583,10 @@ fun StatusContent(
     debugEvents: List<DebugEvent> = emptyList(),
     onCopyDebug: () -> Unit = {},
     onClearDebug: () -> Unit = {},
+    journalOn: Boolean = true,
+    journalSummary: String = "",
+    onJournalOn: (Boolean) -> Unit = {},
+    onClearJournal: () -> Unit = {},
     avatar: AvatarOverlayUi? = null,
     /** Active .litertlm file name (#113), shown on the LiteRT-LM tile and in the last route. */
     litertlmFile: String? = null,
@@ -633,7 +649,7 @@ fun StatusContent(
                 StatusTab.NETWORK -> StatusNetworkPane(online)
                 StatusTab.ROUTE -> StatusRoutePane(decision, engines, litertlmFile, cs)
                 StatusTab.COMPANION -> StatusCompanionPane(avatar)
-                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, auditFormat, cs)
+                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs)
             }
         }
 
@@ -778,6 +794,10 @@ private fun StatusDebugPane(
     debugEvents: List<DebugEvent>,
     onCopyDebug: () -> Unit,
     onClearDebug: () -> Unit,
+    journalOn: Boolean,
+    journalSummary: String,
+    onJournalOn: (Boolean) -> Unit,
+    onClearJournal: () -> Unit,
     auditFormat: DateFormat,
     cs: ColorScheme,
 ) {
@@ -805,6 +825,22 @@ private fun StatusDebugPane(
                 )
             }
             debugEvents.forEach { e -> AuditRow(e, auditFormat) }
+        }
+        // The journal keeps the same events for days, in a folder `adb pull` can copy (scripts/pull-journal.ps1).
+        Panel(Modifier.padding(top = 8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Keep a journal for backup", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
+                Switch(checked = journalOn, onCheckedChange = onJournalOn)
+            }
+            Text(
+                "Timings, engine names, counts, error text, and memory, battery and heat after each reply. Chat, memory and screen text are never logged, but an engine's error text can rarely echo a fragment of input. Stays on this phone until you copy it with the PC script. Kept 14 days, at most 8 MB. $journalSummary".trim(),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+            )
+            PillButton("Clear journal", onClearJournal, enabled = journalSummary.isNotEmpty() && journalSummary != JournalStore.NOTHING_SAVED)
         }
     }
 }

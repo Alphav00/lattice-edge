@@ -19,6 +19,7 @@ import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.debug.DebugStore
 import dev.lattice.edge.debug.ExitReasons
+import dev.lattice.edge.debug.JournalStore
 import dev.lattice.edge.decision.DecisionService
 import dev.lattice.edge.download.ModelImporter
 import dev.lattice.edge.dream.DreamLease
@@ -235,7 +236,9 @@ class AppGraph(val app: Application) {
     )
     /** Debug panel events (#61): persisted, so they are still there after a crash. */
     private val debugStore = DebugStore(app)
-    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save)
+    /** The same events, kept for days in a folder `adb pull` can reach (scripts/pull-journal.ps1). */
+    val journal = JournalStore(app, session = java.lang.Long.toString(System.currentTimeMillis(), 36))
+    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save, sink = journal::append)
 
     init {
         // Memory pressure: keep only the heavy engine used last, so a second model kept alongside
@@ -259,6 +262,7 @@ class AppGraph(val app: Application) {
 
     init {
         // How the process ended last time: native crash, ANR, low-memory kill.
+        journal.start()
         ExitReasons.record(app, debugLog)
         // Engine load states (loading, "Ready on GPU", load failures). Download
         // progress lines carry a percent sign and would flood the list, so they are skipped.
