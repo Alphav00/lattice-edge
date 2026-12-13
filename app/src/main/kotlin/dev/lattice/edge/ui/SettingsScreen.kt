@@ -824,7 +824,7 @@ private fun RecommendedModels(ui: SettingsUi, actions: SettingsActions, running:
             Text(marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             when (stage) {
-                ModelCatalog.Stage.ACTIVE -> Text("In use", style = MaterialTheme.typography.labelLarge, color = Halo.EMERALD.ink())
+                ModelCatalog.Stage.ACTIVE -> Text("In use", style = MaterialTheme.typography.labelLarge, color = SignalKind.LOCAL.ink())
                 ModelCatalog.Stage.INSTALLED ->
                     PillButton("Use this one", { actions.onSelectLitertlm(ui.litertlmFiles.first { it.equals(m.file, ignoreCase = true) }) }, enabled = !ui.litertlmSwitching && !running)
                 ModelCatalog.Stage.NOT_INSTALLED ->
