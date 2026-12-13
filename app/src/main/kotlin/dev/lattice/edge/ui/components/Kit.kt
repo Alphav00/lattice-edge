@@ -71,6 +71,7 @@ import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.aeroPanel
 import dev.lattice.edge.ui.theme.aeroPanelHead
+import dev.lattice.edge.ui.theme.prismEdge
 import dev.lattice.edge.ui.theme.color
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.pressFeedback
@@ -373,7 +374,8 @@ fun Panel(
         .then(
             if (aero) Modifier.aeroPanel(shape).then(
                 if (accent != null) Modifier.border(1.dp, edge, shape) else Modifier,
-            ) else Modifier.clip(shape).background(panelColor()).border(1.dp, edge, shape),
+            // Instrument Dark: the plain panel plus the Prism holographic edge.
+            ) else Modifier.clip(shape).background(panelColor()).prismEdge().border(1.dp, edge, shape),
         )
     if (title == null) {
         Column(frame.padding(InstrumentSpacing.lg), content = content)

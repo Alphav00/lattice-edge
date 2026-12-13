@@ -85,6 +85,7 @@ import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.LocalAeroDrift
+import dev.lattice.edge.ui.theme.isPrism
 import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.thinFilm
@@ -270,6 +271,8 @@ private fun ResultCard(result: DecideResult, threshold: Float) {
 private fun ProbabilityBars(bars: List<DecideBar>, threshold: Float?) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
+    // The winner's thin-film sheen is part of the Prism look: Aero 2000 and Instrument Dark.
+    val prism = isPrism()
     val drift = LocalAeroDrift.current
     val track = RoundedCornerShape(3.dp)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -311,7 +314,7 @@ private fun ProbabilityBars(bars: List<DecideBar>, threshold: Float?) {
                             .drawWithCache {
                                 onDrawBehind {
                                     drawRect(primary)
-                                    if (aero && bar.chosen && size.width > 0f) {
+                                    if (prism && bar.chosen && size.width > 0f) {
                                         val shift = ((drift?.value ?: 0f) / 360f)
                                         drawRect(thinFilm(size.width.coerceAtLeast(1f), shift, 0.55f))
                                         // Specular line along the top, like light on a film.
