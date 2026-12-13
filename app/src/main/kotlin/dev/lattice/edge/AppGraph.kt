@@ -97,7 +97,12 @@ class AppGraph(val app: Application) {
     val memoryStore = MemoryStoreRepository(db, broker)
 
     /** The on-device decision model (MediaPipe Decision Maker) behind the decide tool. */
-    val decisions = DecisionService(app, File(app.filesDir, "models"), appScope)
+    val decisions = DecisionService(
+        app,
+        File(app.filesDir, "models"),
+        appScope,
+        privateMode = { settings.snapshot().privateMode },
+    )
     val toolRunner = AndroidToolRunner(
         ctx = app,
         notes = db.noteDao(),
@@ -292,6 +297,7 @@ class AppGraph(val app: Application) {
         gemmaOnCpuFallback = { gemma.onCpuFallback },
         dreamLease = dreamLease,
         loadMsOf = ::engineLoadMs,
+        frameJson = { decisions.frameJson() },
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },
