@@ -27,6 +27,8 @@ import dev.lattice.edge.screen.FieldTurn
 import dev.lattice.edge.screen.ScreenContextBlocks
 import dev.lattice.edge.screen.ScreenDenyList
 import dev.lattice.edge.screen.ScreenPrep
+import dev.lattice.edge.screen.rewritesWholeField
+import dev.lattice.edge.screen.withFieldContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -182,8 +184,6 @@ class ImeController(
             refreshPrivateMode()
             // A protected field gets no context block: no read, no block. Gate 0 again, as for any other read.
             if (classify(info)) { onStart(info); return@launch }
-            // A whole-field rewrite already sends the whole field: the block would only repeat it.
-            val field = if (rewritesWholeField(req)) null else fieldContext()
             when (val outcome = session.prepare(req)) {
                 is RefineOutcome.Refused -> {
                     state.message = outcome.reason
@@ -197,6 +197,9 @@ class ImeController(
                 is RefineOutcome.Ready -> {
                     // The field moved on while the gate was read: drop the run before anything is sent.
                     if (info !== infoAtTap || classify(info)) return@launch
+                    // Read the field only once the run will start, and not for a whole-field rewrite: the
+                    // block would only repeat the text.
+                    val field = if (req.rewritesWholeField()) null else fieldContext()
                     writer.invalidate()
                     val src = outcome.source
                     lastRun = outcome.run
@@ -206,7 +209,7 @@ class ImeController(
                     // Say how much text this run uses (#94); a buffer run never replaces field text, so it gets no note.
                     if (!state.bufferMode) outcome.scopeNote?.let { state.notice(it) }
                     if (!state.bufferMode) show(DrawerView.DIFF)
-                    stream(withFieldContext(outcome.request, field))
+                    stream(outcome.request.withFieldContext(field))
                 }
             }
         }
@@ -214,24 +217,12 @@ class ImeController(
         nextJob.start()
     }
 
-    /** True when the run's own text is the whole field, so a field block adds tokens but no context. */
-    private fun rewritesWholeField(req: RefineRequest): Boolean =
-        req.input == null && req.selectionStart == req.selectionEnd && req.scope == RefineScope.AUTO
-
-    /**
-     * The field block goes on the request only when it cannot change the route: a run that may reach the
-     * cloud gets it only when the same rule lets the cloud see the field; every other run is already on
-     * the device. The block never widens what the cloud sees and never turns a cloud run local.
-     */
-    private fun withFieldContext(request: RouteRequest, blocks: ScreenContextBlocks?): RouteRequest =
-        if (blocks != null && (blocks.cloudAllowed || request.private)) request.copy(screen = blocks) else request
-
     /**
      * The focused field and the selection as a context block, or null when the field is empty or the
      * screen rules refuse it. Same rules as screen text: the never-AI list, this app, the deny list, a
      * sensitive field, the per-app SCREEN rule for the cloud, and Private mode.
      */
-    private fun fieldContext(): ScreenContextBlocks? {
+    private suspend fun fieldContext(): ScreenContextBlocks? {
         if (!neverAiLoaded) return null // fail closed until the never-AI list is loaded
         val e = info ?: return null
         val selected = port.selected()
@@ -244,10 +235,7 @@ class ImeController(
             inputType = e.inputType,
             imeOptions = e.imeOptions,
             fieldText = field,
-            selectionStart = selStart,
-            selectionEnd = selEnd,
             selectedText = selected,
-            capturedAtMillis = System.currentTimeMillis(),
         )
         return when (val p = FieldTurn.prepare(snapshot, neverAi, ctx.packageName, deny, rulesCache, s.privateMode)) {
             is ScreenPrep.Refused -> {
