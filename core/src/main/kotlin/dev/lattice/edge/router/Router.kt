@@ -339,7 +339,9 @@ class Router(
                     continue
                 }
                 val waitMs = if (!fallbackAfter) fullWait else if (left < floor) floor else minOf(fullWait, left)
-                // Fitted first so the start event can carry the prompt's size (#144); fitting is pure.
+                // Let the engine read its real window before the fit (#285), then size the prompt for
+                // the start event (#144).
+                engine.prepareContextWindow()
                 val fit = fitFor(engine, historyFor(id, req))
                 // Sizing is for stats only: if it fails, the start event still goes out, without a size.
                 val sized = runCatching { promptSized(engine, fit) }.getOrNull()
