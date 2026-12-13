@@ -18,8 +18,8 @@ import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.debug.DebugStore
-import dev.lattice.edge.debug.JournalStore
 import dev.lattice.edge.debug.ExitReasons
+import dev.lattice.edge.debug.JournalStore
 import dev.lattice.edge.decision.DecisionService
 import dev.lattice.edge.download.ModelImporter
 import dev.lattice.edge.dream.DreamLease

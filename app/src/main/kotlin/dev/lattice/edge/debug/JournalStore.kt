@@ -32,6 +32,7 @@ class JournalStore(
     private val prefs = ctx.getSharedPreferences("debug", Context.MODE_PRIVATE)
     private val io = Executors.newSingleThreadExecutor()
     private var lastFile: String? = null
+    private var fullMarked: String? = null
 
     @Volatile
     private var on = prefs.getBoolean(KEY_ON, true)
@@ -63,7 +64,7 @@ class JournalStore(
     fun summary(): String {
         val files = journalFiles()
         val kb = files.sumOf { it.length() } / 1024
-        return if (files.isEmpty()) "Nothing saved yet." else "${files.size} day file(s), $kb KB, newest ${files.last().name.removePrefix(JournalFormat.FILE_PREFIX).removeSuffix(JournalFormat.FILE_SUFFIX)}."
+        return if (files.isEmpty()) NOTHING_SAVED else "${files.size} day file(s), $kb KB, newest ${files.last().name.removePrefix(JournalFormat.FILE_PREFIX).removeSuffix(JournalFormat.FILE_SUFFIX)}."
     }
 
     /** Deletes every journal file. */
@@ -71,21 +72,33 @@ class JournalStore(
         io.execute { runCatching { journalFiles().forEach { it.delete() }; lastFile = null } }
     }
 
-    private fun dir(): File = (ctx.getExternalFilesDir(DIR_NAME) ?: File(ctx.filesDir, DIR_NAME)).also { it.mkdirs() }
+    private fun dirPath(): File = ctx.getExternalFilesDir(DIR_NAME) ?: File(ctx.filesDir, DIR_NAME)
+
+    private fun dir(): File = dirPath().also { it.mkdirs() }
 
     private fun journalFiles(): List<File> =
-        dir().listFiles().orEmpty().filter { JournalFormat.dayOf(it.name) != null }.sortedBy { it.name }
+        dirPath().listFiles().orEmpty().filter { JournalFormat.dayOf(it.name) != null }.sortedBy { it.name }
 
     private fun write(e: DebugEvent) {
         val line = JournalFormat.encode(session, e) + "\n"
         val bytes = line.toByteArray(Charsets.UTF_8)
-        val name = JournalFormat.fileName(e.atMillis)
+        // Today's file, by the time of writing: an exit reason dated days ago (ExitReasons) still lands in today's
+        // file with its own `t`, so files stay in order and an old day is never recreated after pruning.
+        val name = JournalFormat.fileName(maxOf(e.atMillis, clock()))
         val file = File(dir(), name)
         if (name != lastFile) {
             prune(name)
             lastFile = name
         }
-        if (!JournalPolicy.canAppend(file.length(), bytes.size)) return
+        if (!JournalPolicy.canAppend(file.length(), bytes.size)) {
+            // One marker per file, so the gap is visible; it may pass the cap by one short line.
+            if (fullMarked != name) {
+                fullMarked = name
+                val mark = (JournalFormat.encode(session, DebugEvent(clock(), "journal_full", detail = "day file full; later events not kept")) + "\n").toByteArray(Charsets.UTF_8)
+                FileOutputStream(file, true).use { it.write(mark) }
+            }
+            return
+        }
         FileOutputStream(file, true).use { it.write(bytes) }
     }
 
@@ -115,7 +128,10 @@ class JournalStore(
             }
             runCatching {
                 val bm = ctx.getSystemService(BatteryManager::class.java)
-                if (bm != null) parts += "battery ${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}%${if (bm.isCharging) " charging" else ""}"
+                if (bm != null) {
+                    val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    if (pct in 0..100) parts += "battery $pct%${if (bm.isCharging) " charging" else ""}"
+                }
             }
             runCatching {
                 val pm = ctx.getSystemService(PowerManager::class.java)
@@ -132,6 +148,7 @@ class JournalStore(
 
     companion object {
         const val DIR_NAME = "telemetry"
+        const val NOTHING_SAVED = "Nothing saved yet."
         private const val KEY_ON = "journal_on"
     }
 }

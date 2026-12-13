@@ -77,6 +77,7 @@ import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.debug.JournalStore
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.overlay.AvatarAtlasStore
 import dev.lattice.edge.overlay.AvatarOverlay
@@ -127,7 +128,11 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
     var journalOn by remember { mutableStateOf(graph.journal.enabled) }
-    var journalSummary by remember { mutableStateOf(graph.journal.summary()) }
+    var journalSummary by remember { mutableStateOf("") }
+    // Read off the main thread, and again after each reply, so the line stays current.
+    LaunchedEffect(debugEvents.firstOrNull()?.atMillis, journalOn) {
+        journalSummary = withContext(Dispatchers.IO) { runCatching { graph.journal.summary() }.getOrDefault("") }
+    }
     var refresh by remember { mutableIntStateOf(0) }
     var engines by remember { mutableStateOf<Map<EngineId, Boolean>>(emptyMap()) }
 
@@ -246,8 +251,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         onClearDebug = { graph.debugLog.clear() },
         journalOn = journalOn,
         journalSummary = journalSummary,
-        onJournalOn = { on -> graph.journal.enabled = on; journalOn = on; journalSummary = graph.journal.summary() },
-        onClearJournal = { graph.journal.clear(); journalSummary = "Cleared." },
+        onJournalOn = { on -> graph.journal.enabled = on; journalOn = on },
+        onClearJournal = { graph.journal.clear(); journalSummary = JournalStore.NOTHING_SAVED },
         online = online,
         decision = decision,
         onService = { on ->
@@ -833,10 +838,10 @@ private fun StatusDebugPane(
                 Switch(checked = journalOn, onCheckedChange = onJournalOn)
             }
             Text(
-                "Timings, engine names, counts and errors, plus memory, battery and heat after each reply: never message text. Stays on this phone until you copy it with the PC script. Kept 14 days, at most 8 MB. $journalSummary".trim(),
+                "Timings, engine names, counts, error text, and memory, battery and heat after each reply. Chat, memory and screen text are never logged, but an engine's error text can rarely echo a fragment of input. Stays on this phone until you copy it with the PC script. Kept 14 days, at most 8 MB. $journalSummary".trim(),
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
             )
-            PillButton("Clear journal", onClearJournal, enabled = journalSummary != "Nothing saved yet.")
+            PillButton("Clear journal", onClearJournal, enabled = journalSummary.isNotEmpty() && journalSummary != JournalStore.NOTHING_SAVED)
         }
     }
 }

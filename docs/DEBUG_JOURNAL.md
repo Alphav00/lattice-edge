@@ -22,9 +22,11 @@ One JSON object per line:
 `session_start` carries the app build, phone model and Android version. A `device` line follows every
 `turn_stats` line: free memory, battery level and temperature, charging, thermal status.
 
-**Never written:** prompt, reply, memory or screen text. The events already hold none; as a second fence
-the journal masks card, ID and code-like digit runs, e-mail addresses, and URL passwords and query strings
-(`JournalFormat`, built on `ScreenRedactor.mask`).
+**Not written on purpose:** prompt, reply, memory or screen text. The events hold timings, names and
+counts; engine **error text** is kept (cut to 300 characters) and can rarely echo a fragment of input,
+for example from a native or JSON error. As a second fence the journal masks card, ID and code-like digit
+runs, e-mail addresses, and URL passwords and query strings (`JournalFormat`, built on `ScreenRedactor.mask`).
+When a day's file reaches 1 MB a `journal_full` line marks the gap.
 
 ## Limits
 
@@ -44,7 +46,10 @@ Needs adb on PATH and one phone with USB debugging authorized. It copies into
 `%USERPROFILE%\lattice-edge-backups\journal\` (change with `-BackupRoot`), never deletes or shortens a
 backed-up day, appends the sha256 of each copied file to `pull-log.tsv`, and writes `summary.txt`
 (events per kind, app starts, reply times, errors, fallbacks and process exits). `-WithCrashInfo` adds
-`dumpsys activity exit-info` for the app. Without a debug build nothing else is needed: the folder is
-readable by adb on Pixel phones through Android 15; if a future Android blocks it, the script says no files were found.
+`dumpsys activity exit-info` for the app. A copy of a day that does not extend the backed-up one (after a
+reinstall or Clear on the same day) is saved beside it as `events-DAY.jsonl.<time>`, never over it.
+Without a debug build nothing else is needed: adb's shell can read an app's `Android/data` folder on
+Android 13 to 15. **Not yet checked on Android 16 (the Pixel 10)**: if the script reports no files after
+the app has run, adb is blocked there and the app needs to write somewhere else; that is the first thing to test.
 
 **The journal is private.** The repository is public: keep the backup folder out of issues and pull requests.

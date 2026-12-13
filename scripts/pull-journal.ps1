@@ -30,21 +30,22 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-function Adb {
-  if ($Serial) { & adb -s $Serial @args } else { & adb @args }
+# Not named Adb: a function called Adb would shadow adb and call itself.
+function Invoke-Adb {
+  if ($Serial) { & adb.exe -s $Serial @args } else { & adb.exe @args }
 }
 
-if (-not (Get-Command adb -ErrorAction SilentlyContinue)) { throw 'adb is not on PATH. Install Android platform-tools first.' }
+if (-not (Get-Command adb.exe -CommandType Application -ErrorAction SilentlyContinue)) { throw 'adb is not on PATH. Install Android platform-tools first.' }
 
-$devices = @((& adb devices) | Select-Object -Skip 1 | Where-Object { $_ -match '\tdevice$' })
+$devices = @((& adb.exe devices) | Select-Object -Skip 1 | Where-Object { $_ -match '\tdevice$' })
 if (-not $Serial -and $devices.Count -ne 1) {
   throw "Expected exactly one phone in the 'device' state, found $($devices.Count). Plug in one phone, accept the USB debugging prompt, or pass -Serial."
 }
 
 $remote = "/sdcard/Android/data/$Package/files/telemetry"
-$listing = @(Adb shell "ls $remote 2>/dev/null") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^events-\d{4}-\d{2}-\d{2}\.jsonl$' }
+$listing = @(Invoke-Adb shell "ls $remote 2>/dev/null") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^events-\d{4}-\d{2}-\d{2}\.jsonl$' }
 if ($listing.Count -eq 0) {
-  throw "No journal files in $remote . Open the app once on the phone (Status > Debug: 'Keep a journal for backup' must be on), use it, then run this again."
+  throw "No journal files in $remote . Either the app has not written any yet (open it, check Status > Debug: 'Keep a journal for backup' is on, send a message, run this again), or this Android version does not let adb read Android/data (not yet checked on Android 16). In that case tell Claude: the app can write somewhere else."
 }
 
 $journalDir = Join-Path $BackupRoot 'journal'
@@ -56,12 +57,19 @@ $copied = 0
 foreach ($name in $listing) {
   $dest = Join-Path $journalDir $name
   $tmp = "$dest.part"
-  Adb pull "$remote/$name" $tmp | Out-Null
+  Invoke-Adb pull "$remote/$name" $tmp | Out-Null
   if (-not (Test-Path $tmp)) { throw "adb pull did not produce $name" }
-  # A day file only grows, so a copy that is longer than the backup's is the newer one. Never replace with a shorter file.
-  if ((Test-Path $dest) -and ((Get-Item $tmp).Length -lt (Get-Item $dest).Length)) {
-    Remove-Item $tmp
-    continue
+  # A day file only grows, so a pulled copy that starts with every byte of the backup's copy is the newer one.
+  # Anything else (the phone's file is shorter, or was restarted by a reinstall or Clear) is kept beside it, never over it.
+  if (Test-Path $dest) {
+    $old = [IO.File]::ReadAllBytes($dest)
+    $new = [IO.File]::ReadAllBytes($tmp)
+    $isPrefix = $new.Length -ge $old.Length
+    if ($isPrefix) { for ($i = 0; $i -lt $old.Length; $i++) { if ($old[$i] -ne $new[$i]) { $isPrefix = $false; break } } }
+    if ($isPrefix -and $new.Length -eq $old.Length) { Remove-Item $tmp; continue }
+    if (-not $isPrefix) {
+      $dest = Join-Path $journalDir ($name + '.' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'))
+    }
   }
   Move-Item -Force $tmp $dest
   $hash = (Get-FileHash -Algorithm SHA256 $dest).Hash.ToLower()
@@ -73,7 +81,7 @@ if ($WithCrashInfo) {
   $crashDir = Join-Path $BackupRoot 'crash-info'
   New-Item -ItemType Directory -Force -Path $crashDir | Out-Null
   $file = Join-Path $crashDir ("exit-info-" + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') + '.txt')
-  Adb shell "dumpsys activity exit-info $Package" | Set-Content -Path $file -Encoding UTF8
+  Invoke-Adb shell "dumpsys activity exit-info $Package" | Set-Content -Path $file -Encoding UTF8
 }
 
 # Summary of everything in the backup: events per kind, sessions, errors and fallbacks, turn times.
