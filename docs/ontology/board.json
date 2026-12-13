@@ -683,6 +683,24 @@
       ],
       "acceptance": "The Status Companion switch Roam on screen is off by default. When it is on, AvatarOverlay moves the shown bubble to a point inside WindowInsets.systemBars() and displayCutout(), at least 25% of the safe width and 96 dp away. The move eases at 40-80 dp/s and lasts 0.9-6 s; then it rests 2-6 s and repeats. A touch cancels and holds it for 30 s. An open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. No new permission and no saved resting spot. Shipped in #333.",
       "touches": "core/.../avatar/Roam.kt, app/.../overlay/AvatarOverlay.kt, app/.../data/SettingsRepository.kt, app/.../ui/StatusScreen.kt"
+    },
+    {
+      "id": "K37",
+      "title": "An offline SLM behaviour harness and a turn-wide tool budget",
+      "column": "review",
+      "workstream": "W10",
+      "issues": [],
+      "size": "M",
+      "area": "core",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:core:engine",
+        "pkg:core:memory",
+        "pkg:core:router",
+        "pkg:core:tools"
+      ],
+      "acceptance": "A deterministic JVM harness of 36 named scenarios drives Router with fake engines and scripted tools: routing, memory injection, refusal and recovery, and the SLM limits. The 12-call tool budget is one object per turn, shared by every fallback stream; the fallback scenario fails on the old per-stream budget with 13 calls and passes after the fix. Run ./gradlew :core:test --tests '*SlmBehaviourHarnessTest*'.",
+      "touches": "core/.../router/Router.kt, core/.../tools/ToolBinding.kt, core/.../engine/ChatEngine.kt, core/src/test/.../harness"
     }
   ]
 }

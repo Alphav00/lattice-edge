@@ -15,7 +15,7 @@ Always-on personal AI for one person on a Google Pixel 10. It answers from on-de
 - **Memory Store:** Settings > Memory lists, adds, edits, deletes and restores saved memories behind a validation gate, with backup and import.
 - **Decision model:** MediaPipe Decision Maker with EmbeddingGemma 2 740M (about 485 MB, downloaded or imported in Settings > Models) picks the best of several options or checks one yes or no condition, on the phone, in a single pass. Agents reach it with the `decide` tool; Chat has a Decide switch that adds a decision-helper instruction. See [docs/DECISION.md](docs/DECISION.md).
 
-Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks) · [Android Edge AI knowledge base](docs/research/android-edge-ai-kb-2026-12-13/README.md) (versions, sources, and GGUF notes).
+Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/SLM_HARNESS.md](docs/SLM_HARNESS.md) (offline behaviour harness) � [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks) · [Android Edge AI knowledge base](docs/research/android-edge-ai-kb-2026-12-13/README.md) (versions, sources, and GGUF notes).
 
 ## Setup
 
@@ -115,8 +115,8 @@ GitHub Actions tags (`checkout@v4`, `setup-java@v4`, `gradle/actions/setup-gradl
 
 ## Build status (honest)
 
-- `:core` (router, OWUI client, tool schemas): compiled and all **18 unit tests pass** locally with Gradle 9.9.3 and JDK 21.
-- `:app` (Android): **not compiled locally**. The build sandbox had no Android SDK, and installing one needed a license acceptance that was not given. The first real compile happens in CI. API names were checked against the published AARs with `javap`, but whether everything compiles together, and how it behaves on a device, are unverified. See "Unverified" in [docs/DESIGN.md](docs/DESIGN.md#unverified).
+- `:core` (router, OWUI client, tool schemas): compiled locally and all unit tests pass, including the 36-scenario offline harness in [docs/SLM_HARNESS.md](docs/SLM_HARNESS.md).
+- `:app` (Android): compiled locally and the JVM unit tests pass. Device behaviour, native model loading and the Pixel 10 checks are still unverified. See "Unverified" in [docs/DESIGN.md](docs/DESIGN.md#unverified).
 
 ## Design tokens and fonts
 
