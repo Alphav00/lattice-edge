@@ -168,7 +168,12 @@ class AndroidToolRunnerContractTest {
             unusedContext(), notes, broker, sessionIdProvider = { "s-app" },
             decide = { args -> seen = args; """{"pick":"a"}""" },
         )
-        val out = withModel.run(LocalTools.DECIDE, """{"situation":"hungry","options":"a: eat\nb: rest"}""")
+        // The Open WebUI shape: options as a JSON list. It must reach the model one option per line.
+        val out = withModel.runWithContext(
+            LocalTools.DECIDE,
+            """{"situation":"hungry","options":["a: eat","b: rest"]}""",
+            ToolExecutionContext(sessionId = "s-1"),
+        )
         assertEquals("""{"pick":"a"}""", out)
         assertEquals("hungry", seen?.get("situation"))
         assertEquals("a: eat\nb: rest", seen?.get("options"))
