@@ -509,8 +509,11 @@ class Router(
      * (Open WebUI, Nano with its own character budget) get it unchanged.
      */
     private fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
-        val window = engine.contextTokens ?: return ContextBudget.Fit(history, 0, 0, 0, ContextBudget.estimate(history))
-        return ContextBudget.fit(history, ContextBudget.windowFor(window, engine.replyTokens))
+        val counter: (String) -> Int? = { text -> engine.countTokens(text) }
+        val window = engine.contextTokens ?: return ContextBudget.Fit(
+            history, 0, 0, 0, ContextBudget.estimate(history, tokenCounter = counter),
+        )
+        return ContextBudget.fit(history, ContextBudget.windowFor(window, engine.replyTokens), tokenCounter = counter)
     }
 
     /** [fit]'s size by part (#144). Numbers only; reading the backend word must not fail the turn. */

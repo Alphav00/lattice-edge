@@ -83,9 +83,17 @@ object ContextBudget {
     }
 
     /** Text, per-message overhead and [IMAGE_TOKENS] for each image the message carries. */
-    fun estimate(m: ChatMsg, overhead: Int = MESSAGE_OVERHEAD): Int = estimate(m.content) + overhead + m.imageCount * IMAGE_TOKENS
+    fun estimate(
+        m: ChatMsg,
+        overhead: Int = MESSAGE_OVERHEAD,
+        tokenCounter: (String) -> Int? = { null },
+    ): Int = (tokenCounter(m.content) ?: estimate(m.content)) + overhead + m.imageCount * IMAGE_TOKENS
 
-    fun estimate(history: List<ChatMsg>, overhead: Int = MESSAGE_OVERHEAD): Int = history.sumOf { estimate(it, overhead) }
+    fun estimate(
+        history: List<ChatMsg>,
+        overhead: Int = MESSAGE_OVERHEAD,
+        tokenCounter: (String) -> Int? = { null },
+    ): Int = history.sumOf { estimate(it, overhead, tokenCounter) }
 
     /** [text] cut to [max] characters plus [TRUNCATED_SUFFIX]; unchanged when it fits. */
     fun capToolResult(text: String, max: Int = TOOL_RESULT_MAX_CHARS): String {
@@ -95,9 +103,14 @@ object ContextBudget {
         return text.substring(0, end) + TRUNCATED_SUFFIX
     }
 
-    fun fit(history: List<ChatMsg>, window: Window, perMessageOverhead: Int = MESSAGE_OVERHEAD): Fit {
+    fun fit(
+        history: List<ChatMsg>,
+        window: Window,
+        perMessageOverhead: Int = MESSAGE_OVERHEAD,
+        tokenCounter: (String) -> Int? = { null },
+    ): Fit {
         val budget = window.inputBudget
-        val total = estimate(history, perMessageOverhead)
+        val total = estimate(history, perMessageOverhead, tokenCounter)
         if (total <= budget) return Fit(history, 0, 0, 0, total)
 
         val lastUser = history.indexOfLast { it.role == Role.USER }
@@ -106,7 +119,7 @@ object ContextBudget {
         val out = history.toMutableList()
         var trimmedTurns = 0
         var trimmedChars = 0
-        var pinnedCost = history.indices.filter { pinned[it] }.sumOf { estimate(history[it], perMessageOverhead) }
+        var pinnedCost = history.indices.filter { pinned[it] }.sumOf { estimate(history[it], perMessageOverhead, tokenCounter) }
 
         // Pinned messages cut so far (each counts once in trimmedTurns).
         val cut = HashSet<Int>()
