@@ -16,11 +16,9 @@ fun interface TxtLookup {
 }
 
 /**
- * The signed DNS beacon at `_horus.pathofphi.com`. The record is one TXT string:
- *
- * `v=h3; seq=...; exp=...; light=...; period=120s; range=...; use=...; map=...; h=...`
- *
- * followed by `; sig=<base64url Ed25519 over the exact body>`. `h` is the first 16 bytes of the
+ * The signed DNS beacon at `_horus.pathofphi.com`. The record is one TXT string with the fields
+ * `v`, `seq`, `exp`, `light`, `period`, `range`, `use`, `map` and `h`. It ends with `; sig=` and a
+ * base64url Ed25519 signature over the exact body before it. `h` is the first 16 bytes of the
  * SHA-256 of the exact chart bytes, base64url without padding. The signature is checked over the
  * bytes before `; sig=`, so the resolver cannot forge a beacon. It can only deny service.
  */
