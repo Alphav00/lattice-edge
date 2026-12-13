@@ -253,17 +253,24 @@ class SpeechController(
      * [TurnSpeech] routes the utterance with the flag of the text that opens it, and with the stored
      * reply's own flag at the end of the turn.
      */
-    fun followTurn(id: String, texts: Flow<StreamedText?>): TurnSpeech {
-        val follow = prefs.autoSpeak && !turnRunning() && !inCall()
+    fun followTurn(id: String, texts: Flow<StreamedText?>, always: Boolean = false): TurnSpeech {
+        val follow = (always || prefs.autoSpeak) && !turnRunning() && !inCall()
         val startEpoch = epoch
         return TurnSpeech(
             scope = scope, id = id, follow = follow, texts = texts,
             stopped = { epoch != startEpoch },
             inCall = ::inCall,
             open = { uid, onDeviceOnly -> openStream(uid, onDeviceOnly) },
-            readAtEnd = { finalId, reply -> autoSpeak(finalId, reply) },
+            readAtEnd = { finalId, reply -> if (always) readFinished(finalId, reply) else autoSpeak(finalId, reply) },
             context = Dispatchers.Default,
         )
+    }
+
+    /** [autoSpeak] without the setting: a voice turn is always answered aloud. */
+    private fun readFinished(id: String, reply: StoredReply) {
+        if (reply.isError || reply.text.isBlank()) return
+        if (turnRunning()) return
+        speak(id, reply.text, onDeviceOnly = reply.onDeviceOnly)
     }
 
     private fun openStream(id: String, onDeviceOnly: Boolean): SpeechPlayer.SpeechStream {
@@ -279,17 +286,25 @@ class SpeechController(
     }
 
     /**
-     * Runs [send] (a ChatRepository.send call) as a followed turn: [followTurn] on [streaming] before
-     * it starts, [TurnSpeech.end] with its reply shown as [finalId], [TurnSpeech.cancel] when it throws.
+     * Runs [send] (a ChatRepository.send call) as a followed turn: stops any reply still being read
+     * aloud (a new turn silences the last one), then [followTurn] on [streaming] before it starts,
+     * [TurnSpeech.end] with its reply shown as [finalId], [TurnSpeech.cancel] when it throws.
+     * [always] reads this turn aloud even with auto-speak off (a spoken Hub turn).
+     *
+     * The stop happens here, before the turn's epoch is taken, and never once the turn has started:
+     * a stop after [followTurn] would silence this very turn for good (the bug behind "Read replies
+     * aloud" never speaking, 2026-12-13).
      */
     suspend fun sendSpoken(
         streaming: Flow<StreamingReply?>,
         id: String = turnId(),
         finalId: (StoredReply) -> String = { chatId(it.content) },
+        always: Boolean = false,
         send: suspend () -> StoredReply,
     ): StoredReply {
+        stopAll()
         // Each snapshot of the streamed reply carries its own on-device-only flag.
-        val turn = followTurn(id, streaming.map { r -> r?.let { StreamedText(it.text, it.onDeviceOnly) } })
+        val turn = followTurn(id, streaming.map { r -> r?.let { StreamedText(it.text, it.onDeviceOnly) } }, always)
         val reply = try {
             send()
         } catch (e: Throwable) {

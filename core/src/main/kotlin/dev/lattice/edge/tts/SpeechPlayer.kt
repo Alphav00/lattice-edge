@@ -13,6 +13,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 
+/** [PlaybackState.Error] text when audio focus was refused (a call or another app holds the speaker). */
+const val AUDIO_BUSY = "Audio is busy"
+
 /** One request to read text aloud. */
 data class SpeechRequest(
     val id: String,
@@ -241,7 +244,7 @@ class SpeechPlayer(
             // Focus only once the engine is ready: binding can take seconds, and other audio should
             // not be ducked meanwhile.
             attempt { s, _ -> s.prepare() }
-            if (!hooks.acquire()) { set(gen, PlaybackState.Error(stream.id, "Audio is busy")); return }
+            if (!hooks.acquire()) { set(gen, PlaybackState.Error(stream.id, AUDIO_BUSY)); return }
             focused = true
             set(gen, PlaybackState.Speaking(stream.id))
             // Once the voice has fallen back to the system voice, later text stays on it.

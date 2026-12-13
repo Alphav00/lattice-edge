@@ -50,7 +50,6 @@ import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.overlay.AvatarFace
 import dev.lattice.edge.overlay.ScreenGuard
-import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.CodeStyle
@@ -158,14 +157,16 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
         graph.debugLog.add("hub_heard", detail = "chars=${text.length}")
         lastHeard = text
         sending = true
-        graph.speech.stopAll()
         graph.appScope.launch {
             try {
-                // A voice turn gets a voice answer: streamed when auto-speak is on, read at the end otherwise.
-                val reply = graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(text) }
-                if (!graph.settings.snapshot().tts.autoSpeak && !reply.isError && reply.text.isNotBlank()) {
-                    graph.speech.speak(SpeechController.chatId(reply.content), reply.text, onDeviceOnly = reply.onDeviceOnly)
-                }
+                // A voice turn gets a voice answer, read sentence by sentence as it is written, whatever
+                // "Read replies aloud" says (sendSpoken also stops anything still being read).
+                val reply = graph.speech.sendSpoken(graph.chat.streaming, always = true) { graph.chat.send(text) }
+                graph.debugLog.add("hub_reply", detail = when {
+                    reply.isError -> "error row, not spoken"
+                    reply.text.isBlank() -> "empty, not spoken"
+                    else -> "chars=${reply.text.length}"
+                })
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 graph.debugLog.add("hub_heard", detail = "send failed: ${e::class.simpleName}")
