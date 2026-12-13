@@ -1,5 +1,42 @@
 {
   "schemaVersion": 1,
   "appVersion": "1.0.3",
-  "models": []
+  "models": [
+    {
+      "name": "gemma-4-E2B-it.litertlm",
+      "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/0cf3bf1bda4b23e529296ca85ea8ba97807e027c/gemma-4-E2B-it.litertlm",
+      "sha256": "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
+      "size": 2588147712,
+      "kind": "llm",
+      "minDeviceMemoryInGb": 8,
+      "llmSupportImage": true,
+      "llmSupportAudio": true,
+      "llmSupportThinking": true,
+      "commitHash": "0cf3bf1bda4b23e529296ca85ea8ba97807e027c"
+    },
+    {
+      "name": "gemma-4-E4B-it.litertlm",
+      "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/f254b5ba6e36f7d89cc7892e268e9877bc20f0a0/gemma-4-E4B-it.litertlm",
+      "sha256": "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0",
+      "size": 3659530240,
+      "kind": "llm",
+      "minDeviceMemoryInGb": 12,
+      "llmSupportImage": true,
+      "llmSupportAudio": true,
+      "llmSupportThinking": true,
+      "commitHash": "f254b5ba6e36f7d89cc7892e268e9877bc20f0a0"
+    },
+    {
+      "name": "Qwen3.5-4B_mixed_int4_gpu_composite_v0200.litertlm",
+      "url": "https://huggingface.co/litert-community/Qwen3.5-4B/resolve/fbb2224ddec0ae5e4c834547c2e2fc326736477a/Qwen3.5-4B_mixed_int4_gpu_composite_v0200.litertlm",
+      "sha256": "50bdbc9196d24b427e8b36175bec357dcb5200986f331f5ecd77ded009c187ef",
+      "size": 2698231808,
+      "kind": "llm",
+      "minDeviceMemoryInGb": 8,
+      "llmSupportImage": false,
+      "llmSupportAudio": false,
+      "llmSupportThinking": true,
+      "commitHash": "fbb2224ddec0ae5e4c834547c2e2fc326736477a"
+    }
+  ]
 }
