@@ -31,6 +31,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -78,7 +79,10 @@ class ImeController(
     private val gemma = graph.gemma
     val writer = FieldWriter(port)
     private val prefs = ctx.getSharedPreferences("lattice_ime_views", Context.MODE_PRIVATE)
-    private var job: Job? = null
+    /** The current run; cleared when a run is replaced. */
+    @Volatile private var job: Job? = null
+    /** Decides which run may clear `state.streaming` (#290). */
+    private val streamOwner = StreamingOwner()
     private var info: EditorInfo? = null
     private var neverAi: Set<String> = emptySet()
     /** Every field is SENSITIVE until the never-AI list has loaded (fail-closed). */
@@ -156,7 +160,7 @@ class ImeController(
 
     suspend fun releaseModel() { gemma.release(); state.gemmaState = "unloaded" }
 
-    private fun cancelRun() { job?.cancel(); job = null }
+    private fun cancelRun() { job?.cancel(); job = null; streamOwner.clear(); state.streaming = false }
 
     /**
      * Run [spec] on the scope (selection, else the whole message; Tone/Translate can pick the current sentence).
@@ -227,7 +231,8 @@ class ImeController(
         writer.invalidate()
         val infoAtTap = info
         val pkgAtTap = hostPackage
-        job?.cancel()
+        // cancelRun also clears streaming: the old run's finally must not speak for the new one.
+        cancelRun()
         lateinit var next: Job
         next = scope.launch(start = CoroutineStart.LAZY) {
             // The engine and model are the ones selected now; the run only supplies prompt, action and saved flag.
@@ -259,7 +264,8 @@ class ImeController(
 
     private suspend fun stream(prepared: RouteRequest) {
         state.streaming = true
-        val me = currentCoroutineContext()[Job]
+        val me = currentCoroutineContext().job
+        streamOwner.begin(me)
         if (!prepared.private) cloudJob = me
         // Debug panel (#83): timings and errors of the keyboard run; sizes only, never the text.
         graph.debugLog.add(
@@ -300,7 +306,9 @@ class ImeController(
             }
         } finally {
             graph.dreamLease.chatEnded()
-            state.streaming = false
+            // Only the run that still owns the flag may clear it; a cancelled run can finish after the
+            // next run started, and clearing it then would put the deck back on a per-token diff (#290).
+            if (streamOwner.end(me)) state.streaming = false
             if (cloudJob === me) cloudJob = null
             state.nano = engines.nano.state
             if (state.bufferMode && cand.done && cand.text.isNotEmpty()) { state.buffer = cand.text }
