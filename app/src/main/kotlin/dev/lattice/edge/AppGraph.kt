@@ -127,6 +127,8 @@ class AppGraph(val app: Application) {
     val nano = NanoEngine(
         policyProvider = { NanoPolicy(defaultSystem = identityLineCached) },
         optionsProvider = { genOptionsCached },
+        // #265: a failed AICore check goes to the Debug log as its type and a short message.
+        onCheckFailed = { reason -> debugLog.add("nano_check", EngineId.NANO.name, detail = reason) },
     )
     // Explicit types: the beforeLoad lambdas read [coordinator], which is built from gemma and gguf.
     val gemma: GemmaEngine = GemmaEngine(
