@@ -23,7 +23,9 @@ import dev.lattice.edge.vision.ImageInput
 import dev.lattice.edge.vision.VisionSupport
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -174,6 +177,8 @@ class Router(
     private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
     /** Engines that missed their wait recently, per chat (#68, H8). */
     private val slow: SlowEngines = SlowEngines(),
+    /** Where the context fit and its token counting run (#329); never the caller's UI thread. */
+    private val tokenDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val _last = MutableStateFlow<RouteDecision?>(null)
     val lastDecision: StateFlow<RouteDecision?> = _last.asStateFlow()
@@ -367,7 +372,9 @@ class Router(
                     throw e
                 } catch (_: Exception) {
                 }
-                val fit = fitFor(engine, historyFor(id, req))
+                val history = historyFor(id, req)
+                // The engine's tokenizer is native and can block; the fit must not run on the UI thread (#329).
+                val fit = withContext(tokenDispatcher) { fitFor(engine, history) }
                 // Sizing is for stats only: if it fails, the start event still goes out, without a size.
                 val sized = runCatching { promptSized(engine, fit) }.getOrNull()
                 if (previous == null) emit(RouterEvent.Started(id, d, sized))
