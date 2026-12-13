@@ -149,6 +149,31 @@
                 android:resource="@xml/decide_photo_paths" />
         </provider>
 
+        <!--
+             System-agent strike-back (docs/REVERSE_RED_TEAM.md). Only Android 16+ binds it, and
+             only with BIND_APP_FUNCTION_SERVICE. Every call is off until the user turns on
+             Settings > Consent > Strike-back functions; until then the call throws Disabled.
+        -->
+        <service
+            android:name="dev.lattice.edge.defense.DefenseAppFunctionService"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            android:exported="true"
+            tools:targetApi="36">
+            <property
+                android:name="android.app.appfunctions.schema"
+                android:value="app_functions_schema.xsd" />
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="defense_app_function_service.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+
+        <property
+            android:name="android.app.appfunctions.app_metadata"
+            android:resource="@xml/app_metadata" />
+
         <!-- WorkManager's foreground service for the model download. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
