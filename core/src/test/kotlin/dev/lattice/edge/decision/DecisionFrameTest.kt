@@ -22,6 +22,19 @@ class DecisionFrameTest {
         probabilities = mapOf("eat" to 0.58f, "work" to 0.42f, "rest" to 0.11f),
         plausible = listOf("eat", "work"),
     )
+    private val trip = DecisionRequest.Choice(
+        "Get to the station by 08:45 with a small bag.",
+        linkedMapOf(
+            "taxi" to "door to door, costs 24 EUR",
+            "bus" to "leaves every 10 minutes, costs 3 EUR",
+        ),
+    )
+    private val tripPick = DecisionAnswer.Pick(
+        key = "taxi",
+        confidence = 0.4f,
+        probabilities = mapOf("taxi" to 0.6f, "bus" to 0.4f),
+        plausible = listOf("taxi", "bus"),
+    )
 
     @Test fun a_choice_run_becomes_a_short_frame() {
         val frame = DecisionFrame.from(choice, pick, now)!!
@@ -42,14 +55,57 @@ class DecisionFrameTest {
     @Test fun a_stale_or_closed_frame_is_not_shown() {
         val frame = DecisionFrame.from(choice, pick, now)!!
         assertNull(frame.render(now + DecisionFrame.TTL_MS + 1))
-        assertNull(frame.copy(outcome = "bus").render(now))
+        assertNull(frame.copy(outcome = "bus", closedAt = now).render(now))
         assertNull(DecisionFrame.decode(frame.copy(expiresAt = frame.createdAt).encode()))
     }
 
-    @Test fun unrelated_text_does_not_pull_the_frame_in() {
+    @Test fun one_common_word_does_not_pull_the_frame_in() {
         val frame = DecisionFrame.from(choice, pick, now)!!
-        assertTrue(frame.relevantTo("Should I eat before the meeting?"))
-        assertFalse(frame.relevantTo("Write a poem about the sea"))
+        assertFalse("meeting alone", frame.relevantTo("Team meeting notes"))
+        assertFalse("work alone", frame.relevantTo("Work starts at nine"))
+        assertFalse("time alone", frame.relevantTo("I have no time today"))
+        assertFalse("unrelated", frame.relevantTo("Write a poem about the sea"))
+    }
+
+    @Test fun a_related_message_pulls_the_frame_in() {
+        val frame = DecisionFrame.from(choice, pick, now)!!
+        assertTrue("an option word", frame.relevantTo("Should I eat before the meeting?"))
+        assertTrue("two goal words", frame.relevantTo("I skipped lunch"))
+        assertTrue("an option detail", frame.relevantTo("Grab a snack now"))
+        assertTrue("a specific noun", frame.relevantTo("The report is due at noon"))
+    }
+
+    @Test fun an_option_word_alone_is_enough() {
+        val frame = DecisionFrame.from(trip, tripPick, now)!!
+        assertTrue(frame.relevantTo("Call a taxi"))
+        assertTrue(frame.relevantTo("Take the bus"))
+        assertFalse(frame.relevantTo("The station is far"))
+        assertFalse(frame.relevantTo("I need to go home"))
+    }
+
+    @Test fun cloud_consent_is_off_until_it_is_given() {
+        val frame = DecisionFrame.open("Pick a lunch place", now = now)!!
+        assertFalse(frame.cloudOk)
+        assertTrue(frame.withCloudOk(true).cloudOk)
+    }
+
+    @Test fun open_and_close_record_the_outcome() {
+        val frame = DecisionFrame.open(
+            goal = "Choose the route to the station",
+            must = listOf("arrive by 08:45"),
+            options = listOf("taxi: 24 EUR", "bus: 3 EUR"),
+            now = now,
+        )!!
+        assertTrue(frame.isOpen)
+        assertNull(frame.pick)
+        val closed = frame.close("took the bus", now + 1_000)
+        assertEquals("took the bus", closed.outcome)
+        assertEquals(now + 1_000, closed.closedAt)
+        assertNull(closed.render(now + 1_000))
+    }
+
+    @Test fun a_blank_goal_makes_no_frame() {
+        assertNull(DecisionFrame.open("   ", now = now))
     }
 
     @Test fun bad_json_is_ignored() {
