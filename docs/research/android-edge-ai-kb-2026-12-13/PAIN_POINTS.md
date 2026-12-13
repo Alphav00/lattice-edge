@@ -366,7 +366,7 @@ These links support the reports above. A GitHub issue is one team’s report, no
 - [googlesamples/mlkit #985: feature 636 not available on Pixel 8 Pro](https://github.com/googlesamples/mlkit/issues/985) — 2025-11-07.
 - [googlesamples/mlkit #1081: Lenovo tablet returns `FEATURE_NOT_FOUND` for every feature](https://github.com/googlesamples/mlkit/issues/1081) — 2026-10-19.
 - [googlesamples/mlkit #1070: about 36–41 rapid calls then `BUSY`](https://github.com/googlesamples/mlkit/issues/1070) — 2026-08-09.
-- [googlesamples/mlkit #1080: download stuck after low-storage error on Pixel 10](https://github.com/googlesamples/mlkit/issues/1080) — 2025-10-12.
+- [googlesamples/mlkit #1080: download stuck after low-storage error on Pixel 10](https://github.com/googlesamples/mlkit/issues/1080) — 2026-10-12.
 - [Stack Overflow: no Android emulator supports AICore for Gemini Nano](https://stackoverflow.com/questions/79540811/which-android-emulator-supports-android-aicore-for-gemini-nano) — 2025-03-28.
 - [Android Developers blog: Decisions alpha constraints](https://developer.android.com/blog/posts/fast-calibrated-on-device-decisions-ml-kit-decisions-api) — 2026-12-08.
 - [ML Kit release notes: Prompt API GA and source-breaking changes](https://developers.google.com/ml-kit/release-notes) — 2026-12-08.
