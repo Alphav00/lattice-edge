@@ -282,6 +282,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onName = { v -> scope.launch { graph.settings.setCompanionName(v) } },
                 onSize = { v -> scope.launch { graph.settings.setAvatarSizeDp(v) } },
                 onAvatarMode = { m -> scope.launch { graph.settings.setAvatarMode(m) } },
+                roam = s.avatarRoam,
+                onRoam = { v -> scope.launch { graph.settings.setAvatarRoam(v) } },
                 onToggle = { on ->
                     // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
                     if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -428,6 +430,9 @@ data class AvatarOverlayUi(
     val onSize: (Int) -> Unit = {},
     val avatarMode: AvatarMode = AvatarMode.DEFAULT,
     val onAvatarMode: (AvatarMode) -> Unit = {},
+    /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
+    val roam: Boolean = false,
+    val onRoam: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -473,6 +478,15 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
                 if (ui.guardOn) null else "Open" to ui.onGuard,
             )
         }
+        ToggleRow(
+            "Roam on screen",
+            when {
+                !ui.on -> "Off. Turn on \"${ui.name} everywhere\" first."
+                !ui.roam -> "Off. ${ui.name} stays docked to one edge."
+                else -> "On. ${ui.name} wanders inside the safe area and rests between moves."
+            },
+            ui.roam, ui.onRoam,
+        )
     }
 }
 

@@ -122,6 +122,8 @@ data class AppSettings(
     val chatPresets: Map<Long, ChatPreset> = emptyMap(),
     /** "<name> everywhere": the avatar overlay over other apps. Opt-in: off until the user turns it on in Status (and grants draw-over-apps). */
     val avatarOverlay: Boolean = false,
+    /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
+    val avatarRoam: Boolean = false,
     /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
@@ -203,6 +205,7 @@ class SettingsRepository(private val ctx: Context) {
         val chatGen = stringPreferencesKey("gen_options_per_chat")
         val chatPreset = stringPreferencesKey("chat_preset_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
+        val avatarRoam = booleanPreferencesKey("avatar_roam")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
         val avatarMode = stringPreferencesKey("avatar_mode")
@@ -261,6 +264,7 @@ class SettingsRepository(private val ctx: Context) {
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             chatPresets = ChatPreset.decodeMap(this[K.chatPreset]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
+            avatarRoam = this[K.avatarRoam] ?: d.avatarRoam,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
             avatarMode = resolvedAvatarMode,
@@ -381,6 +385,8 @@ class SettingsRepository(private val ctx: Context) {
         raw?.let { runCatching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
 
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
+    /** "Roam on screen": the roaming clock follows this switch while the bubble is shown. */
+    suspend fun setAvatarRoam(v: Boolean) = ctx.settingsStore.edit { it[K.avatarRoam] = v }
     suspend fun setHubListen(v: Boolean) = ctx.settingsStore.edit { it[K.hubListen] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
