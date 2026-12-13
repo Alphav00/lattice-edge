@@ -1,5 +1,8 @@
 package dev.lattice.edge.overlay
 
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -30,20 +33,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -80,6 +88,72 @@ private val HexGunmetal = Color(0xFF111927)
 private val HexCyan = AeroPalette.aqua
 private val HexViolet = AeroPalette.violet
 private val HexIce = AeroPalette.ice
+
+/** Hard Dark Aero 2000 bloom alpha ceiling (<= 0.26f). */
+private const val HEXCORE_BLOOM_ALPHA_CAP = 0.26f
+
+/**
+ * Five semantic chromatic states for the full-spectrum holographic HexCore avatar.
+ */
+internal enum class HexCoreState(val primary: Color, val accent: Color) {
+    IDLE(primary = Color(0xFF38BDF8), accent = Color(0xFF00F0FF)),
+    LOCAL_ACTIVE(primary = Color(0xFF10B981), accent = Color(0xFF34D399)),
+    REMOTE_ACTIVE(primary = Color(0xFF818CF8), accent = Color(0xFF38BDF8)),
+    TOOL_RUNNING(primary = Color(0xFFF59E0B), accent = Color(0xFFFBBF24)),
+    ERROR(primary = Color(0xFFF43F5E), accent = Color(0xFFFB7185)),
+}
+
+internal fun resolveHexCoreState(pose: AvatarPose, mood: InstrumentMood): HexCoreState = when {
+    pose == AvatarPose.ERROR || mood == InstrumentMood.FAULT -> HexCoreState.ERROR
+    pose == AvatarPose.GENERATING || pose == AvatarPose.TUNING ||
+        mood == InstrumentMood.CAUTION || mood == InstrumentMood.VFX_CHARGE -> HexCoreState.TOOL_RUNNING
+    mood == InstrumentMood.LOCAL_FLOW -> HexCoreState.LOCAL_ACTIVE
+    mood == InstrumentMood.REMOTE_LINK || mood == InstrumentMood.FOCUSED ||
+        pose == AvatarPose.TALK || pose == AvatarPose.WAVE -> HexCoreState.REMOTE_ACTIVE
+    else -> HexCoreState.IDLE
+}
+
+private const val HEXCORE_HOLOGRAPHIC_AGSL = """
+uniform float2 uResolution;
+uniform float uTime;
+uniform float3 uPrimary;
+uniform float3 uAccent;
+uniform float uLevel;
+uniform float uBloomCap;
+
+half4 main(float2 fragCoord) {
+    float minDim = max(min(uResolution.x, uResolution.y), 1.0);
+    float2 uv = (fragCoord - 0.5 * uResolution) / minDim;
+    float r = length(uv) * 2.0;
+
+    // Dark Aero 2000 (#0B111A) obsidian-gunmetal base
+    float3 baseWell = float3(0.043137, 0.066667, 0.101961);
+    float3 midWell = float3(0.066667, 0.098039, 0.152941);
+    float3 well = mix(midWell, baseWell, clamp(r, 0.0, 1.0));
+
+    // Full-spectrum thin-film holographic interference
+    float angle = atan(uv.y, uv.x);
+    float phase = r * 2.2 - uTime * 0.25 + sin(angle * 3.0 + uTime * 0.4) * 0.12;
+    float3 spectrum = 0.5 + 0.5 * cos(6.28318 * (phase + float3(0.0, 0.33, 0.67)));
+    float3 holo = mix(uPrimary, spectrum, 0.45);
+    holo = mix(holo, uAccent, 0.30);
+
+    // Hexagonal lattice field + harmonic pulse
+    float2 p = abs(uv);
+    float hexDist = max(p.x * 0.8660254 + p.y * 0.5, p.y) * 2.0;
+    float hexBand = exp(-abs(hexDist - 0.48) * 14.0);
+    float coreHalo = exp(-r * r * 3.2) * (0.65 + 0.35 * uLevel);
+
+    float rawBloom = (coreHalo * 0.55 + hexBand * 0.45) * clamp(1.0 - r * 0.72, 0.0, 1.0);
+    float cappedBloom = min(rawBloom, uBloomCap);
+    float3 rgb = well + holo * cappedBloom;
+    float edgeMask = smoothstep(0.98, 0.90, r);
+    return half4(rgb * edgeMask, edgeMask);
+}
+"""
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun createHexCoreShader(): RuntimeShader = RuntimeShader(HEXCORE_HOLOGRAPHIC_AGSL)
 
 /**
  * The avatar face at [size]. Renders the procedural Lattice HexCore in [AvatarMode.HEXCORE],
@@ -132,8 +206,9 @@ fun AvatarFace(
 }
 
 /**
- * Procedural Canvas/vector Lattice HexCore geometric avatar inside concentric cyan-to-violet
- * waveform rings driven by [mood]. Uses a deterministic static fallback when
+ * Full-spectrum holographic Lattice HexCore avatar inside concentric waveform rings driven by
+ * [mood] and [pose]. Uses an AGSL [RuntimeShader] on API 33+ with a cached [Brush.radialGradient]
+ * fallback on API 31-32, zero per-frame DrawScope allocations, and 0% idle CPU when
  * [rememberReducedMotion] or [LocalInspectionMode] is active.
  */
 @Composable
@@ -147,227 +222,239 @@ private fun HexCoreAvatar(
 ) {
     val reduced = rememberReducedMotion() || LocalInspectionMode.current
     val moodPalette = mood.palette()
+    val coreState = resolveHexCoreState(pose, mood)
 
-    val spinDeg: Float
-    val wavePhase: Float
-    val floatPhase: Float
+    val spinState: State<Float>?
+    val waveState: State<Float>?
+    val floatState: State<Float>?
     if (reduced) {
-        spinDeg = 0f
-        wavePhase = 0f
-        floatPhase = 0f
+        spinState = null
+        waveState = null
+        floatState = null
     } else {
         val transition = rememberInfiniteTransition(label = "hexCore")
-        val spinPeriodMs = when (mood) {
-            InstrumentMood.VFX_CHARGE, InstrumentMood.FAULT -> 4200
-            InstrumentMood.FOCUSED, InstrumentMood.LOCAL_FLOW, InstrumentMood.REMOTE_LINK -> 5800
-            InstrumentMood.CAUTION -> 6800
-            InstrumentMood.CALM -> 9200
+        val spinPeriodMs = when (coreState) {
+            HexCoreState.ERROR, HexCoreState.TOOL_RUNNING -> 4200
+            HexCoreState.LOCAL_ACTIVE, HexCoreState.REMOTE_ACTIVE -> 5800
+            HexCoreState.IDLE -> 9200
         }
-        val spin by transition.animateFloat(
+        spinState = transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(spinPeriodMs, easing = LinearEasing), RepeatMode.Restart),
             label = "hexSpin",
         )
-        val wave by transition.animateFloat(
+        waveState = transition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
             label = "hexWave",
         )
-        val bob by transition.animateFloat(
+        floatState = transition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
             label = "hexFloat",
         )
-        spinDeg = spin
-        wavePhase = wave
-        floatPhase = bob
     }
+
+    val ring1Path = remember { Path() }
+    val ring2Path = remember { Path() }
+    val outerHexPath = remember { Path() }
+    val innerHexPath = remember { Path() }
+    val outerVerts = remember { FloatArray(12) }
+    val innerVerts = remember { FloatArray(12) }
 
     Box(
         modifier
             .size(size)
-            .semantics { contentDescription = "$name, ${pose.label}" },
-    ) {
-        Canvas(Modifier.size(size)) {
-            drawHexCore(
-                pose = pose,
-                mood = mood,
-                moodLead = moodPalette.lead,
-                moodMid = moodPalette.mid,
-                spinDeg = spinDeg,
-                wavePhase = wavePhase,
-                floatPhase = floatPhase,
-                reduced = reduced,
-                level = level?.invoke(),
-            )
-            drawStatusDot(pose)
-        }
-    }
+            .semantics { contentDescription = "$name, ${pose.label}" }
+            .drawWithCache {
+                val d = this.size.minDimension
+                val baseCenter = Offset(this.size.width / 2f, this.size.height / 2f)
+                val outerR = d * 0.46f
+                val hexR = outerR * 0.56f
+                val innerHexR = hexR * 0.52f
+
+                val statePrimary = coreState.primary
+                val stateAccent = coreState.accent
+
+                val agslShader = if (!reduced && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    createHexCoreShader()
+                } else {
+                    null
+                }
+                val agslBrush = agslShader?.let { ShaderBrush(it) }
+
+                val wellBrush = Brush.radialGradient(
+                    colors = listOf(HexGunmetal, HexDeepGunmetal),
+                    center = baseCenter,
+                    radius = outerR * 1.15f,
+                )
+                val fallbackBloomBrush = Brush.radialGradient(
+                    colors = listOf(
+                        statePrimary.copy(alpha = HEXCORE_BLOOM_ALPHA_CAP),
+                        stateAccent.copy(alpha = HEXCORE_BLOOM_ALPHA_CAP * 0.5f),
+                        Color.Transparent,
+                    ),
+                    center = baseCenter,
+                    radius = outerR * 0.95f,
+                )
+                val ring1Brush = Brush.linearGradient(
+                    colors = listOf(statePrimary, moodPalette.lead, HexViolet),
+                    start = Offset(baseCenter.x - outerR, baseCenter.y - outerR),
+                    end = Offset(baseCenter.x + outerR, baseCenter.y + outerR),
+                )
+                val ring2Brush = Brush.linearGradient(
+                    colors = listOf(HexViolet, moodPalette.mid, stateAccent),
+                    start = Offset(baseCenter.x + outerR, baseCenter.y - outerR),
+                    end = Offset(baseCenter.x - outerR, baseCenter.y + outerR),
+                )
+                val latticeBrush = Brush.verticalGradient(
+                    colors = listOf(stateAccent, statePrimary, HexViolet),
+                    startY = baseCenter.y - hexR,
+                    endY = baseCenter.y + hexR,
+                )
+                val coreColor = if (coreState == HexCoreState.ERROR) statePrimary else HexIce
+                val coreGlowBrush = Brush.radialGradient(
+                    colors = listOf(
+                        coreColor.copy(alpha = HEXCORE_BLOOM_ALPHA_CAP),
+                        statePrimary.copy(alpha = HEXCORE_BLOOM_ALPHA_CAP * 0.65f),
+                        Color.Transparent,
+                    ),
+                    center = baseCenter,
+                    radius = innerHexR * 0.72f,
+                )
+
+                val ring1Stroke = Stroke(width = (d * 0.024f).coerceAtLeast(1.2f), join = StrokeJoin.Round)
+                val ring2Stroke = Stroke(width = (d * 0.018f).coerceAtLeast(1f), join = StrokeJoin.Round)
+                val spokeWidth = (d * 0.018f).coerceAtLeast(1f)
+                val crossWidth = spokeWidth * 0.8f
+                val outerHexStroke = Stroke(width = (d * 0.032f).coerceAtLeast(1.5f), join = StrokeJoin.Round)
+                val innerHexStroke = Stroke(width = (d * 0.020f).coerceAtLeast(1f), join = StrokeJoin.Round)
+                val nodeR = (d * 0.028f).coerceAtLeast(1.4f)
+                val coreDotR = (d * 0.055f).coerceAtLeast(2.2f)
+
+                onDrawBehind {
+                    val spinDeg = spinState?.value ?: 0f
+                    val wavePhase = waveState?.value ?: 0f
+                    val floatPhase = floatState?.value ?: 0f
+                    val liveLevel = level?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                    val bobY = if (reduced) 0f else sin(floatPhase) * d * 0.028f
+
+                    if (agslShader != null && agslBrush != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        agslShader.setFloatUniform("uResolution", this.size.width, this.size.height)
+                        agslShader.setFloatUniform("uTime", wavePhase)
+                        agslShader.setFloatUniform("uPrimary", statePrimary.red, statePrimary.green, statePrimary.blue)
+                        agslShader.setFloatUniform("uAccent", stateAccent.red, stateAccent.green, stateAccent.blue)
+                        agslShader.setFloatUniform("uLevel", liveLevel)
+                        agslShader.setFloatUniform("uBloomCap", HEXCORE_BLOOM_ALPHA_CAP)
+                        drawCircle(brush = agslBrush, radius = outerR, center = baseCenter)
+                    } else {
+                        drawCircle(brush = wellBrush, radius = outerR, center = baseCenter)
+                        drawCircle(brush = fallbackBloomBrush, radius = outerR * 0.95f, center = baseCenter)
+                    }
+
+                    val outerWaveAmp = when {
+                        reduced -> 0f
+                        level != null -> d * (0.006f + 0.046f * liveLevel)
+                        coreState == HexCoreState.ERROR || coreState == HexCoreState.TOOL_RUNNING -> d * 0.026f
+                        coreState == HexCoreState.IDLE -> d * 0.010f
+                        else -> d * 0.018f
+                    }
+                    val innerWaveAmp = outerWaveAmp * 0.72f
+
+                    populateWaveformRing(ring1Path, baseCenter, outerR * 0.92f, outerWaveAmp, harmonics = 6, phase = wavePhase)
+                    populateWaveformRing(ring2Path, baseCenter, outerR * 0.74f, innerWaveAmp, harmonics = 4, phase = -wavePhase * 1.3f)
+
+                    val outerRad = (spinDeg * PI / 180.0).toFloat()
+                    val innerRad = ((-spinDeg * 0.65f + 30f) * PI / 180.0).toFloat()
+                    populateHexVertices(outerVerts, baseCenter, hexR, outerRad)
+                    populateHexVertices(innerVerts, baseCenter, innerHexR, innerRad)
+                    populatePolygonPath(outerHexPath, outerVerts)
+                    populatePolygonPath(innerHexPath, innerVerts)
+
+                    withTransform({ translate(top = bobY) }) {
+                        drawPath(path = ring1Path, brush = ring1Brush, alpha = 0.85f, style = ring1Stroke)
+                        drawPath(path = ring2Path, brush = ring2Brush, alpha = 0.65f, style = ring2Stroke)
+
+                        for (i in 0 until 6) {
+                            val vx = outerVerts[i * 2]
+                            val vy = outerVerts[i * 2 + 1]
+                            val nextIdx = ((i + 2) % 6) * 2
+                            drawLine(
+                                brush = latticeBrush,
+                                start = baseCenter,
+                                end = Offset(vx, vy),
+                                strokeWidth = spokeWidth,
+                                alpha = 0.65f,
+                                cap = StrokeCap.Round,
+                            )
+                            drawLine(
+                                color = statePrimary.copy(alpha = 0.45f),
+                                start = Offset(vx, vy),
+                                end = Offset(outerVerts[nextIdx], outerVerts[nextIdx + 1]),
+                                strokeWidth = crossWidth,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+
+                        drawPath(path = outerHexPath, brush = latticeBrush, style = outerHexStroke)
+                        drawPath(path = innerHexPath, color = HexIce.copy(alpha = 0.85f), style = innerHexStroke)
+
+                        for (i in 0 until 6) {
+                            drawCircle(
+                                color = stateAccent,
+                                radius = nodeR,
+                                center = Offset(outerVerts[i * 2], outerVerts[i * 2 + 1]),
+                            )
+                        }
+
+                        drawCircle(brush = coreGlowBrush, radius = innerHexR * 0.72f, center = baseCenter)
+                        drawCircle(color = coreColor, radius = coreDotR, center = baseCenter)
+                    }
+
+                    drawStatusDot(pose)
+                }
+            },
+    )
 }
 
-private fun DrawScope.drawHexCore(
-    pose: AvatarPose,
-    mood: InstrumentMood,
-    moodLead: Color,
-    moodMid: Color,
-    spinDeg: Float,
-    wavePhase: Float,
-    floatPhase: Float,
-    reduced: Boolean,
-    level: Float? = null,
-) {
-    val d = size.minDimension
-    val bobY = if (reduced) 0f else sin(floatPhase) * d * 0.028f
-    val center = Offset(size.width / 2f, size.height / 2f + bobY)
-    val outerR = d * 0.46f
-
-    // Layered Dark Aero gunmetal well
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(HexGunmetal, HexDeepGunmetal),
-            center = center,
-            radius = outerR * 1.15f,
-        ),
-        radius = outerR,
-        center = Offset(size.width / 2f, size.height / 2f),
-    )
-
-    // Concentric cyan-to-violet waveform rings driven by InstrumentMood
-    val ringBrush = Brush.linearGradient(
-        colors = listOf(HexCyan, moodLead, HexViolet),
-        start = Offset(center.x - outerR, center.y - outerR),
-        end = Offset(center.x + outerR, center.y + outerR),
-    )
-    val outerWaveAmp = when {
-        reduced -> 0f
-        // Live audio: a whisper of movement in silence, up to twice the fault swing at full voice.
-        level != null -> d * (0.006f + 0.046f * level.coerceIn(0f, 1f))
-        mood == InstrumentMood.FAULT || mood == InstrumentMood.VFX_CHARGE -> d * 0.026f
-        mood == InstrumentMood.CALM -> d * 0.010f
-        else -> d * 0.018f
-    }
-    val innerWaveAmp = outerWaveAmp * 0.72f
-    val ring1 = buildWaveformRing(center, outerR * 0.92f, outerWaveAmp, harmonics = 6, phase = wavePhase)
-    val ring2 = buildWaveformRing(center, outerR * 0.74f, innerWaveAmp, harmonics = 4, phase = -wavePhase * 1.3f)
-
-    drawPath(
-        path = ring1,
-        brush = ringBrush,
-        alpha = 0.85f,
-        style = Stroke(width = (d * 0.024f).coerceAtLeast(1.2f), join = StrokeJoin.Round),
-    )
-    drawPath(
-        path = ring2,
-        brush = Brush.linearGradient(
-            colors = listOf(HexViolet, moodMid, HexCyan),
-            start = Offset(center.x + outerR, center.y - outerR),
-            end = Offset(center.x - outerR, center.y + outerR),
-        ),
-        alpha = 0.65f,
-        style = Stroke(width = (d * 0.018f).coerceAtLeast(1f), join = StrokeJoin.Round),
-    )
-
-    // Geometric Lattice HexCore (outer spinning hexagon + counter-spinning inner lattice + spokes)
-    val hexR = outerR * 0.56f
-    val innerHexR = hexR * 0.52f
-    val outerRad = (spinDeg * PI / 180.0).toFloat()
-    val innerRad = ((-spinDeg * 0.65f + 30f) * PI / 180.0).toFloat()
-
-    val outerVertices = hexVertices(center, hexR, outerRad)
-    val innerVertices = hexVertices(center, innerHexR, innerRad)
-
-    val latticeBrush = Brush.verticalGradient(
-        colors = listOf(HexCyan, HexViolet),
-        startY = center.y - hexR,
-        endY = center.y + hexR,
-    )
-
-    // Lattice spokes: center -> outer vertices and cross-chords between alternating vertices
-    val spokeStroke = (d * 0.018f).coerceAtLeast(1f)
+private fun populateHexVertices(out: FloatArray, center: Offset, radius: Float, angleOffsetRad: Float) {
     for (i in 0 until 6) {
-        drawLine(
-            brush = latticeBrush,
-            start = center,
-            end = outerVertices[i],
-            strokeWidth = spokeStroke,
-            alpha = 0.65f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = HexCyan.copy(alpha = 0.45f),
-            start = outerVertices[i],
-            end = outerVertices[(i + 2) % 6],
-            strokeWidth = spokeStroke * 0.8f,
-            cap = StrokeCap.Round,
-        )
-    }
-
-    // Outer hexagon frame
-    val outerHexPath = polygonPath(outerVertices)
-    drawPath(
-        path = outerHexPath,
-        brush = latticeBrush,
-        style = Stroke(width = (d * 0.032f).coerceAtLeast(1.5f), join = StrokeJoin.Round),
-    )
-
-    // Inner counter-rotated hexagon frame
-    val innerHexPath = polygonPath(innerVertices)
-    drawPath(
-        path = innerHexPath,
-        color = HexIce.copy(alpha = 0.85f),
-        style = Stroke(width = (d * 0.020f).coerceAtLeast(1f), join = StrokeJoin.Round),
-    )
-
-    // Vertex nodes + central core
-    val nodeR = (d * 0.028f).coerceAtLeast(1.4f)
-    for (v in outerVertices) {
-        drawCircle(color = HexCyan, radius = nodeR, center = v)
-    }
-    val coreColor = if (pose == AvatarPose.ERROR) Color(pose.dot) else HexIce
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(coreColor, HexCyan.copy(alpha = 0.85f), HexViolet.copy(alpha = 0.0f)),
-            center = center,
-            radius = innerHexR * 0.72f,
-        ),
-        radius = innerHexR * 0.72f,
-        center = center,
-    )
-    drawCircle(color = coreColor, radius = (d * 0.055f).coerceAtLeast(2.2f), center = center)
-}
-
-private fun hexVertices(center: Offset, radius: Float, angleOffsetRad: Float): List<Offset> =
-    List(6) { i ->
         val a = angleOffsetRad + (i * PI / 3.0).toFloat()
-        Offset(center.x + radius * cos(a), center.y + radius * sin(a))
+        out[i * 2] = center.x + radius * cos(a)
+        out[i * 2 + 1] = center.y + radius * sin(a)
     }
-
-private fun polygonPath(vertices: List<Offset>): Path = Path().apply {
-    if (vertices.isEmpty()) return@apply
-    moveTo(vertices[0].x, vertices[0].y)
-    for (i in 1 until vertices.size) lineTo(vertices[i].x, vertices[i].y)
-    close()
 }
 
-private fun buildWaveformRing(
+private fun populatePolygonPath(path: Path, vertices: FloatArray) {
+    path.rewind()
+    path.moveTo(vertices[0], vertices[1])
+    for (i in 1 until 6) {
+        path.lineTo(vertices[i * 2], vertices[i * 2 + 1])
+    }
+    path.close()
+}
+
+private fun populateWaveformRing(
+    path: Path,
     center: Offset,
     baseRadius: Float,
     amplitude: Float,
     harmonics: Int,
     phase: Float,
     steps: Int = 48,
-): Path = Path().apply {
+) {
+    path.rewind()
     for (i in 0 until steps) {
         val theta = (2.0 * PI * i / steps).toFloat()
         val r = baseRadius + amplitude * sin(harmonics * theta + phase)
         val x = center.x + r * cos(theta)
         val y = center.y + r * sin(theta)
-        if (i == 0) moveTo(x, y) else lineTo(x, y)
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
-    close()
+    path.close()
 }
 
 private fun DrawScope.drawStatusDot(pose: AvatarPose) {
