@@ -156,13 +156,6 @@ sealed interface RouterEvent {
  * If an engine fails (before or mid-stream), the next engine in the order answers and the
  * reply is marked with the engine that actually answered.
  */
-/**
- * The frame [id] may see, or null. On-device engines always get it; Open WebUI gets it only after the
- * user agreed. A blank frame is never attached.
- */
-internal fun frameBlockFor(id: EngineId, frame: String?, cloudOk: Boolean): String? =
-    frame?.takeIf { it.isNotBlank() && (id != EngineId.OWUI || cloudOk) }
-
 class Router(
     private val engines: Map<EngineId, ChatEngine>,
     private val network: NetworkMonitor,
@@ -578,3 +571,10 @@ class Router(
         fun estimateTokens(history: List<ChatMsg>): Int = history.sumOf { it.content.length } / 4 + 1
     }
 }
+
+/**
+ * The frame [id] may see, or null. On-device engines always get it; Open WebUI gets it only after the
+ * user agreed. A blank frame is never attached.
+ */
+internal fun frameBlockFor(id: EngineId, frame: String?, cloudOk: Boolean): String? =
+    frame?.takeIf { it.isNotBlank() && (id != EngineId.OWUI || cloudOk) }
