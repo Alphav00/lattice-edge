@@ -227,6 +227,7 @@ private fun BlockView(block: Block, color: Color, bodyStyle: TextStyle) {
             }
         }
         is Block.Table -> TableView(block, color, bodyStyle)
+        is Block.Chart -> ChartView(block.spec)
         Block.Rule -> Box(
             Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(cs.outlineVariant),
         )

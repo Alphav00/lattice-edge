@@ -29,6 +29,7 @@ class MarkdownTest {
             is Block.Quote -> append(visible(b.blocks))
             is Block.CodeBlock -> { append(b.language ?: ""); append(b.text) }
             is Block.Table -> for (r in listOf(b.header) + b.rows) for (c in r) append(vs(c))
+            is Block.Chart -> append(b.spec.labels.joinToString(""))
             Block.Rule -> {}
         }
     }

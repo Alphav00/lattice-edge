@@ -41,6 +41,9 @@ sealed interface Block {
             return (listOf(header) + rows).joinToString("\r\n") { r -> r.joinToString(",") { cell(it) } }
         }
     }
+
+    /** A valid ```chart fence. An invalid or still-streaming one stays a [CodeBlock]. */
+    data class Chart(val spec: ChartSpec) : Block
     object Rule : Block
 }
 
@@ -229,7 +232,8 @@ object Markdown {
                     sb.append(stripIndent(l, indent))
                     j++
                 }
-                out.add(Block.CodeBlock(fence.lang, sb.toString(), closed))
+                val chart = if (closed && fence.lang.equals("chart", ignoreCase = true)) ChartSpec.parse(sb.toString()) else null
+                out.add(if (chart != null) Block.Chart(chart) else Block.CodeBlock(fence.lang, sb.toString(), closed))
                 i = j
                 continue
             }
