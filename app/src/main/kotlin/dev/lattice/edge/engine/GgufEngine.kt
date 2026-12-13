@@ -64,6 +64,7 @@ interface GgufBackend {
 /** Called from native code for each decoded UTF-8 chunk; return false to stop generation. */
 interface GgufTokenSink {
     fun onBytes(bytes: ByteArray): Boolean
+    fun onTruncated(droppedTokens: Int) {}
 }
 
 /**
@@ -115,11 +116,16 @@ class LlamaCppJniBackend : GgufBackend {
         coroutineScope {
             val chunks = Channel<ByteArray>(Channel.UNLIMITED)
             val stop = AtomicBoolean(false)
+            @Volatile var truncatedBy = 0
             val sink = object : GgufTokenSink {
                 override fun onBytes(bytes: ByteArray): Boolean {
                     if (stop.get()) return false
                     if (bytes.isNotEmpty()) chunks.trySend(bytes)
                     return true
+                }
+
+                override fun onTruncated(droppedTokens: Int) {
+                    truncatedBy = droppedTokens
                 }
             }
             launch(Dispatchers.IO) {
@@ -134,7 +140,7 @@ class LlamaCppJniBackend : GgufBackend {
                         o.seed ?: -1,
                         sink,
                     )
-                    chunks.close(if (rc < 0) IllegalStateException(errorText(rc)) else null)
+                    chunks.close(if (rc < 0) IllegalStateException(errorText(rc, truncatedBy)) else null)
                 } catch (t: Throwable) {
                     chunks.close(t)
                 }
@@ -175,11 +181,16 @@ class LlamaCppJniBackend : GgufBackend {
         const val DEFAULT_TOP_K = 40
 
         /** Mirrors the kErr* codes in app/src/main/cpp/lattice_gguf.cpp. */
-        fun errorText(rc: Int): String = when (rc) {
+        fun errorText(rc: Int, truncatedBy: Int = 0): String = when (rc) {
             -1 -> "GGUF model is not loaded"
             -2 -> "GGUF prompt could not be tokenized"
             -3 -> "GGUF decode failed (context full or out of memory)"
             -4 -> "GGUF native token callback is missing"
+            -5 -> if (truncatedBy > 0) {
+                "GGUF prompt exceeds context window (truncated by $truncatedBy tokens)"
+            } else {
+                "GGUF prompt exceeds context window"
+            }
             else -> "GGUF generation failed (code $rc)"
         }
     }
