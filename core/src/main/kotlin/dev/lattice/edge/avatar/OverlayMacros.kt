@@ -2,7 +2,11 @@ package dev.lattice.edge.avatar
 
 import dev.lattice.edge.gate.GateFailure
 import dev.lattice.edge.gate.GateResult
+import dev.lattice.edge.gate.MacroBundle
+import dev.lattice.edge.gate.MacroBundleLoader
 import dev.lattice.edge.gate.MacroBundleValidator
+import dev.lattice.edge.gate.MacroSlot
+import dev.lattice.edge.gate.PinnedEd25519Keys
 import dev.lattice.edge.gate.ZeroPlaceholderGate
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
@@ -30,6 +34,28 @@ object OverlayMacros {
 
     /** System instruction for one macro: the neutral header plus the macro's fragment. */
     fun instruction(macro: Macro): String = PromptBuilder.system(PromptBuilder.Spec(macros = setOf(macro)))
+
+    /** Loads and verifies a signed 12-key macro bundle before any slot is exposed to the overlay. */
+    fun loadBundle(
+        rawJson: String,
+        keyMap: Map<String, ByteArray> = PinnedEd25519Keys.KEYS,
+    ): GateResult<MacroBundle> = MacroBundleLoader.loadAndVerify(rawJson, keyMap)
+
+    /** Expands a verified [MacroSlot] with [question] and runs [ZeroPlaceholderGate.validatePreDispatch]. */
+    fun expandSlot(slot: MacroSlot, question: String): GateResult<Expanded> {
+        val q = question.trim()
+        if (q.isEmpty()) {
+            return GateResult.HardStop(
+                GateFailure("ZP-04", "ERR_EMPTY_DISPATCH", "Question for ${slot.macroId} is blank", listOf(slot.macroId))
+            )
+        }
+        val sys = PromptBuilder.HEADER + "\n" + slot.promptTemplate
+        val expanded = Expanded(slot.macroId, sys, q)
+        return when (val r = ZeroPlaceholderGate.validatePreDispatch(expanded.prompt, slot.macroId)) {
+            is GateResult.Pass -> GateResult.Pass(expanded)
+            is GateResult.HardStop -> GateResult.HardStop(r.failure)
+        }
+    }
 
     /** Validates a plain free-text ask through [ZeroPlaceholderGate.validatePreDispatch]. */
     fun validateFreeText(question: String, targetId: String = "OVERLAY_FREE_TEXT"): GateResult<String> {

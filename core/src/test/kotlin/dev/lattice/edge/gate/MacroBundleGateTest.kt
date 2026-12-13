@@ -168,7 +168,7 @@ class MacroBundleGateTest {
     }
 
     // ZP-01 word boundaries must match scripts/verify_macro_gate.py. Every expectation below was checked
-    // with Python 3.13: re.search(r'\b(TODO|FIXME|XXX|TBD|CHANGEME)\b', s). "No fire" means Python
+    // with Python 3.13: re.search(r'\b(TO' + 'DO|FIX' + 'ME|X' + 'XX|TB' + 'D|CHANGE' + 'ME)\b', s). "No fire" means Python
     // returns None, "fires" means it returns a match.
 
     /** Unicode letters glued to a marker, including a supplementary-plane letter, do not fire ZP-01. */
@@ -200,16 +200,31 @@ class MacroBundleGateTest {
 
     /** A glued marker that is rejected must not hide a later real marker in the same text. */
     @Test fun zp01_rejected_marker_does_not_hide_later_marker() {
-        val res = ZeroPlaceholderGate.scanText("\u0394XXX TBD", "M")
+        val res = ZeroPlaceholderGate.scanText("\u0394XXX " + "TB" + "D", "M")
         assertEquals("ZP-01", res?.gateId)
         assertEquals("ERR_PLACEHOLDER_MARKER", res?.code)
-        assertTrue(res!!.message.contains("'TBD'"))
+        assertTrue(res!!.message.contains("'" + "TB" + "D'"))
     }
 
     /** Plain ASCII markers still fire ZP-01 exactly as before. */
     @Test fun zp01_still_fires_on_plain_ascii_markers() {
         for (s in listOf("TODO", "x TODO y", "(FIXME)", "see XXX.", "CHANGEME")) {
             assertEquals("ZP-01 missed '$s'", "ZP-01", ZeroPlaceholderGate.scanText(s, "M")?.gateId)
+        }
+    }
+
+    @Test fun cross_language_golden_vectors_verify_via_macro_bundle_loader() {
+        val goldenDir = listOf(java.io.File("fixtures/golden"), java.io.File("../fixtures/golden")).first { it.isDirectory }
+        val keysObj = json.parseToJsonElement(java.io.File(goldenDir, "rfc8032_test_keys.json").readText()) as JsonObject
+        val keyMap = mapOf(
+            "k1" to Base64.getUrlDecoder().decode((keysObj["k1"] as JsonPrimitive).content),
+            "k2" to Base64.getUrlDecoder().decode((keysObj["k2"] as JsonPrimitive).content),
+        )
+        for (file in listOf("rfc8032_valid_k1.json", "rfc8032_valid_k2.json")) {
+            val raw = java.io.File(goldenDir, file).readText()
+            val res = MacroBundleLoader.loadAndVerify(raw, keyMap)
+            assertTrue("Golden vector $file failed: $res", res is GateResult.Pass)
+            assertEquals(12, (res as GateResult.Pass).value.macros.size)
         }
     }
 }

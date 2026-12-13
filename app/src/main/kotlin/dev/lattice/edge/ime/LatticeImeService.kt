@@ -19,6 +19,10 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.gate.GateResult
+import dev.lattice.edge.gate.MacroBundle
+import dev.lattice.edge.gate.MacroBundleLoader
+import dev.lattice.edge.gate.ZeroPlaceholderGate
 import dev.lattice.edge.graph
 import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.ime.data.CustomMacroEntity
@@ -151,6 +155,16 @@ class LatticeImeService : InputMethodService() {
         override fun cloudRules() = db.cloudRulesFlow()
         override fun runSaved(p: SavedPromptEntity) { touchIdle(); controller.runSaved(p) }
         override fun newCustomPrompt(title: String, body: String) {
+            val titleGate = ZeroPlaceholderGate.validatePreDispatch(title, "ime.custom_prompt.title")
+            if (titleGate is GateResult.HardStop) {
+                controller.state.notice("Blocked by ${titleGate.failure.gateId}: ${titleGate.failure.message}")
+                return
+            }
+            val bodyGate = ZeroPlaceholderGate.validatePreDispatch(body, "ime.custom_prompt.body")
+            if (bodyGate is GateResult.HardStop) {
+                controller.state.notice("Blocked by ${bodyGate.failure.gateId}: ${bodyGate.failure.message}")
+                return
+            }
             val now = System.currentTimeMillis()
             scope.launch {
                 db.upsertPrompt(
@@ -258,6 +272,10 @@ class LatticeImeService : InputMethodService() {
         override val hostPackage get() = controller.hostPackage
     }
     private var useBufferNext = false
+
+    /** Runtime entry point for loading signed 12-key macro bundles into the IME. */
+    fun loadVerifiedMacroBundle(rawJson: String): GateResult<MacroBundle> =
+        MacroBundleLoader.loadAndVerify(rawJson)
 
     private val actions = object : KeyboardActions {
         override fun onSwitchIme() {

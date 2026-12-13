@@ -1,9 +1,13 @@
 package dev.lattice.edge.horus
 
 import android.content.Context
+import dev.lattice.edge.gate.GateResult
+import dev.lattice.edge.gate.MacroBundleLoader
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.zip.ZipInputStream
 
 /**
  * Skill bundles pulled from horus.pathofphi.com/skills.json. The manifest and bundle are checked
@@ -35,6 +39,7 @@ class SkillStore(ctx: Context, private val client: HorusClient) {
         val manifestBytes = client.fetchVerified(entry.manifestUrl, 256L * 1024)
         val bundle = client.fetchVerified(entry.bundleUrl)
         SkillManifestVerifier.verify(bundle, SkillManifest.parse(manifestBytes))
+        verifyEmbeddedMacroBundles(bundle)
         val dir = File(root, entry.name).apply { mkdirs() }
         writeAtomic(File(dir, "manifest.json"), manifestBytes)
         writeAtomic(File(dir, "bundle.zip"), bundle)
@@ -46,6 +51,25 @@ class SkillStore(ctx: Context, private val client: HorusClient) {
     }
 
     fun bundleFile(name: String): File = File(File(root, name), "bundle.zip")
+
+    private fun verifyEmbeddedMacroBundles(bundle: ByteArray) {
+        ZipInputStream(ByteArrayInputStream(bundle)).use { zin ->
+            while (true) {
+                val zipEntry = zin.nextEntry ?: break
+                if (zipEntry.isDirectory) continue
+                val fileName = zipEntry.name.substringAfterLast('/')
+                if (fileName == "macro-bundle.json") {
+                    val rawJson = zin.readBytes().decodeToString()
+                    when (val res = MacroBundleLoader.loadAndVerify(rawJson)) {
+                        is GateResult.Pass -> Unit
+                        is GateResult.HardStop -> throw IllegalArgumentException(
+                            "MacroBundleGate rejected ${zipEntry.name} (${res.failure.gateId}/${res.failure.code}): ${res.failure.message}"
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     private fun writeAtomic(target: File, bytes: ByteArray) {
         val tmp = File(target.parentFile, target.name + ".part")

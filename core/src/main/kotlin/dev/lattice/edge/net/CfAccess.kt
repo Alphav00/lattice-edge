@@ -1,5 +1,8 @@
 package dev.lattice.edge.net
 
+import dev.lattice.edge.gate.GateFailure
+import dev.lattice.edge.gate.GateResult
+import dev.lattice.edge.gate.ZeroPlaceholderGate
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -13,11 +16,38 @@ object CfAccess {
     const val HEADER_CF_ID = "CF-Access-Client-Id"
     const val HEADER_CF_SECRET = "CF-Access-Client-Secret"
 
-    /** Adds the service-token headers to [builder]. */
-    fun applyHeaders(builder: Request.Builder, clientId: String, clientSecret: String): Request.Builder =
-        builder
-            .header(HEADER_CF_ID, clientId)
-            .header(HEADER_CF_SECRET, clientSecret)
+    /**
+     * Enforces [ZeroPlaceholderGate] (ZP-01..06) on Cloudflare Access service token credentials
+     * so blank or placeholder secrets fail closed.
+     */
+    fun validateCredentials(clientId: String?, clientSecret: String?): GateResult<Pair<String, String>> {
+        val id = clientId?.trim().orEmpty()
+        val secret = clientSecret?.trim().orEmpty()
+        if (id.isEmpty()) {
+            return GateResult.HardStop(
+                GateFailure("ZP-04", "ERR_EMPTY_DISPATCH", "Missing Cloudflare Access client ID", listOf("cf_access.client_id"))
+            )
+        }
+        if (secret.isEmpty()) {
+            return GateResult.HardStop(
+                GateFailure("ZP-04", "ERR_EMPTY_DISPATCH", "Missing Cloudflare Access client secret", listOf("cf_access.client_secret"))
+            )
+        }
+        ZeroPlaceholderGate.scanText(id, "cf_access.client_id")?.let { return GateResult.HardStop(it) }
+        ZeroPlaceholderGate.scanText(secret, "cf_access.client_secret")?.let { return GateResult.HardStop(it) }
+        return GateResult.Pass(id to secret)
+    }
+
+    /** Adds validated service-token headers to [builder]. */
+    fun applyHeaders(builder: Request.Builder, clientId: String, clientSecret: String): Request.Builder {
+        val (id, secret) = when (val res = validateCredentials(clientId, clientSecret)) {
+            is GateResult.Pass -> res.value
+            is GateResult.HardStop -> throw IllegalArgumentException("${res.failure.gateId}/${res.failure.code}: ${res.failure.message}")
+        }
+        return builder
+            .header(HEADER_CF_ID, id)
+            .header(HEADER_CF_SECRET, secret)
+    }
 
     /**
      * Cloudflare Access answers a request it does not accept with a 302 to its login host

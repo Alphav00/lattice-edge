@@ -14,6 +14,10 @@ kotlin {
     compilerOptions { jvmTarget = JvmTarget.JVM_17 }
 }
 
+tasks.named<Copy>("processResources") {
+    from(rootProject.file("docs/zp-patterns.json"))
+}
+
 dependencies {
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)

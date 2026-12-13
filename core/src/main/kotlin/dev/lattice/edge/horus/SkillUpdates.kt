@@ -1,5 +1,6 @@
 package dev.lattice.edge.horus
 
+import dev.lattice.edge.gate.ZeroPlaceholderGate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -54,7 +55,11 @@ object SkillUpdates {
     fun isAcceptable(e: SkillEntry): Boolean =
         NAME.matches(e.name) &&
             e.manifestUrl.startsWith(HorusTrust.ORIGIN + "/") && e.bundleUrl.startsWith(HorusTrust.ORIGIN + "/") &&
-            e.manifestSha != null && e.bundleSha != null
+            e.manifestSha != null && e.bundleSha != null &&
+            ZeroPlaceholderGate.scanText(e.name, "skill.name") == null &&
+            ZeroPlaceholderGate.scanText(e.version, "skill.version") == null &&
+            ZeroPlaceholderGate.scanText(e.manifestUrl, "skill.manifestUrl") == null &&
+            ZeroPlaceholderGate.scanText(e.bundleUrl, "skill.bundleUrl") == null
 
     fun plan(index: List<SkillEntry>, installed: List<InstalledSkill>): List<SkillPlanItem> {
         val byName = installed.associateBy { it.name }

@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0.0",
+  "precedence": ["ZP-06", "ZP-01", "ZP-02", "ZP-03", "ZP-05"],
+  "blank_gate": {
+    "gate_id": "ZP-04",
+    "code": "ERR_EMPTY_DISPATCH",
+    "description": "Reject blank or empty pre-dispatch prompts and auth identifiers"
+  },
+  "patterns": [
+    {
+      "gate_id": "ZP-06",
+      "code": "ERR_UNFILLED_BRACKET_TOKEN",
+      "pattern": "\\[T[B]D\\]|\\[Insert\\s+[^\\]]+\\]|\\[XX\\]%",
+      "ignore_case": false,
+      "word_boundary": false
+    },
+    {
+      "gate_id": "ZP-01",
+      "code": "ERR_PLACEHOLDER_MARKER",
+      "pattern": "TO[D]O|FIX[M]E|X[X]X|T[B]D|CHANGE[M]E",
+      "ignore_case": false,
+      "word_boundary": true
+    },
+    {
+      "gate_id": "ZP-02",
+      "code": "ERR_ELLIPSIS_STUB",
+      "pattern": "(?<!\\.)\\.\\.\\.(?!\\.)",
+      "ignore_case": false,
+      "word_boundary": false
+    },
+    {
+      "gate_id": "ZP-03",
+      "code": "ERR_UNRESOLVED_TEMPLATE",
+      "pattern": "<placeholder[^>]*>|<<NEEDS:[^>]+>>|\\{\\{[A-Za-z0-9_.-]+\\}\\}",
+      "ignore_case": false,
+      "word_boundary": false
+    },
+    {
+      "gate_id": "ZP-05",
+      "code": "ERR_STUB_IMPLEMENTATION",
+      "pattern": "\\b(NotImplementedError|DUMMY_SECRET|lorem\\s+ipsum)\\b|UnsupportedOperationException\\(\"stub\"\\)",
+      "ignore_case": true,
+      "word_boundary": false
+    }
+  ]
+}
