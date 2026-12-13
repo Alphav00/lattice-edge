@@ -309,7 +309,9 @@ const val TRIGGER_MEMORY_DELETE_COPIES = "trg_memory_delete_copies"
  * A purge is a DELETE on memory_records. The cascade removes that record's staging rows, which
  * hold a full copy of the value, and every bundle snapshot, because an old snapshot can hold the
  * value from before the record was deleted. It runs for every hard delete, including the retention
- * hard purge, so no DELETE path can leave a copy behind.
+ * hard purge, so no DELETE path can leave a copy of that record behind. A quarantined staging row with
+ * no target record (a failed import keeps the whole imported payload) belongs to no record, so a
+ * purge cannot reach it.
  *
  * Because of IF NOT EXISTS, a later change to the trigger SQL never reaches an upgraded device on
  * its own: the migration that changes it must DROP TRIGGER first and then call this function.
