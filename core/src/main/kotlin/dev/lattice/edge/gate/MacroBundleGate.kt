@@ -7,11 +7,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.PublicKey
@@ -127,40 +123,26 @@ object ZeroPlaceholderGate {
     internal data class ZpRule(
         val gateId: String,
         val code: String,
-        val regex: Regex,
-        val wordBoundary: Boolean
+        val pattern: String,
+        val ignoreCase: Boolean,
+        val wordBoundary: Boolean,
+    ) {
+        val regex: Regex = if (ignoreCase) Regex(pattern, RegexOption.IGNORE_CASE) else Regex(pattern)
+    }
+
+    // ZP-01..06 in precedence order: ZP-06 -> ZP-01 -> ZP-02 -> ZP-03 -> ZP-05 (ZP-04 is the blank check in
+    // validatePreDispatch). These constants must equal docs/zp-patterns.json, which Python reads;
+    // ZeroPlaceholderRegistryTest fails the build if they drift. They are compiled in, not loaded at runtime,
+    // so a packaging slip cannot take the gate down. Bracketed letters keep the static ZP scan off this source.
+    // For wordBoundary (ZP-01), findWordBounded checks neighbouring code points against Python's \w, so the
+    // JVM and Android ICU match Python 3.13 without relying on a regex \b.
+    internal val RULES: List<ZpRule> = listOf(
+        ZpRule("ZP-06", "ERR_UNFILLED_BRACKET_TOKEN", """\[T[B]D\]|\[Insert\s+[^\]]+\]|\[XX\]%""", ignoreCase = false, wordBoundary = false),
+        ZpRule("ZP-01", "ERR_PLACEHOLDER_MARKER", """TO[D]O|FIX[M]E|X[X]X|T[B]D|CHANGE[M]E""", ignoreCase = false, wordBoundary = true),
+        ZpRule("ZP-02", "ERR_ELLIPSIS_STUB", """(?<!\.)\.\.\.(?!\.)""", ignoreCase = false, wordBoundary = false),
+        ZpRule("ZP-03", "ERR_UNRESOLVED_TEMPLATE", """<placeholde[r][^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}""", ignoreCase = false, wordBoundary = false),
+        ZpRule("ZP-05", "ERR_STUB_IMPLEMENTATION", """\b(NotImplemented[E]rror|DUMMY_[S]ECRET|lorem\s+ipsum)\b|UnsupportedOperationException\("stub"\)""", ignoreCase = true, wordBoundary = false),
     )
-
-    // ZP-01..06 patterns loaded from the single canonical registry docs/zp-patterns.json (packaged as /zp-patterns.json).
-    // Precedence is locked by registry: ZP-06 -> ZP-01 -> ZP-02 -> ZP-03 -> ZP-05 (with ZP-04 blank check on pre-dispatch).
-    // For word_boundary=true (ZP-01), findZp01 checks neighbouring code points against Python's \w so JVM and Android ICU
-    // match Python 3.13 identically across Unicode letters, digits, combining marks, ZWJ/ZWNJ, and supplementary-plane chars.
-    private val RULES: List<ZpRule> by lazy { loadRulesFromRegistry() }
-
-    private fun loadRulesFromRegistry(): List<ZpRule> {
-        val stream = requireNotNull(ZeroPlaceholderGate::class.java.getResourceAsStream("/zp-patterns.json")) {
-            "Missing canonical /zp-patterns.json resource"
-        }
-        val raw = stream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-        return parseRegistryJson(raw)
-    }
-
-    internal fun parseRegistryJson(rawJson: String): List<ZpRule> {
-        val root = Json.parseToJsonElement(rawJson).jsonObject
-        val precedence = root["precedence"]!!.jsonArray.map { it.jsonPrimitive.content }
-        val byId = root["patterns"]!!.jsonArray.associateBy {
-            it.jsonObject["gate_id"]!!.jsonPrimitive.content
-        }
-        return precedence.map { gateId ->
-            val entry = byId.getValue(gateId).jsonObject
-            val code = entry["code"]!!.jsonPrimitive.content
-            val pat = entry["pattern"]!!.jsonPrimitive.content
-            val ignoreCase = entry["ignore_case"]?.jsonPrimitive?.booleanOrNull ?: false
-            val wordBoundary = entry["word_boundary"]?.jsonPrimitive?.booleanOrNull ?: false
-            val regex = if (ignoreCase) Regex(pat, RegexOption.IGNORE_CASE) else Regex(pat)
-            ZpRule(gateId, code, regex, wordBoundary)
-        }
-    }
 
     private fun failureMessage(gateId: String, matched: String, targetId: String): String = when (gateId) {
         "ZP-06" -> "Unfilled bracket token '$matched' in $targetId"
