@@ -27,6 +27,7 @@ constexpr jint kErrNotLoaded = -1;
 constexpr jint kErrTokenize = -2;
 constexpr jint kErrDecode = -3;
 constexpr jint kErrSink = -4;
+constexpr jint kErrPromptTooLong = -5;
 
 std::mutex g_mu;
 bool g_backend_ready = false;
@@ -188,9 +189,10 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
 
     jclass sink_cls = env->GetObjectClass(sink);
     jmethodID on_bytes = env->GetMethodID(sink_cls, "onBytes", "([B)Z");
+    jmethodID on_truncated = env->GetMethodID(sink_cls, "onTruncated", "(I)V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(sink_cls);
     if (on_bytes == nullptr) {
-        env->ExceptionClear();
         return kErrSink;
     }
 
@@ -210,10 +212,14 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeGenerate(
     const int32_t budget = std::clamp(static_cast<int32_t>(max_tokens), 1, n_ctx / 2);
     const auto max_prompt = static_cast<size_t>(n_ctx - budget);
     if (tokens.size() > max_prompt) {
-        // Keep the first token (BOS for most models) and the most recent context.
         const size_t drop = tokens.size() - max_prompt;
-        tokens.erase(tokens.begin() + 1, tokens.begin() + 1 + static_cast<std::ptrdiff_t>(drop));
-        LOGI("prompt truncated by %zu tokens", drop);
+        LOGE("prompt exceeds context window: %zu tokens > %zu max_prompt (would truncate by %zu)",
+             tokens.size(), max_prompt, drop);
+        if (on_truncated != nullptr) {
+            env->CallVoidMethod(sink, on_truncated, static_cast<jint>(drop));
+            if (env->ExceptionCheck()) env->ExceptionClear();
+        }
+        return kErrPromptTooLong;
     }
 
     // Prefix reuse: keep the cached tokens that match the start of this prompt. The last prompt token is

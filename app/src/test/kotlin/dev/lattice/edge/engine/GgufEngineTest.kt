@@ -339,4 +339,78 @@ class GgufEngineTest {
         assertEquals(4096, engine.contextTokens)
         assertEquals(0, backend.loadCalls)
     }
+
+    @Test fun prompt_truncation_error_surfaces_dropped_token_count() = runTest {
+        assertEquals(
+            "GGUF prompt exceeds context window (truncated by 42 tokens)",
+            LlamaCppJniBackend.errorText(-5, truncatedBy = 42),
+        )
+        assertEquals(
+            "GGUF prompt exceeds context window",
+            LlamaCppJniBackend.errorText(-5),
+        )
+
+        val dir = tmp.newFolder("app_trunc")
+        writeValidGguf(File(dir, "models/model.gguf"), totalBytes = 64)
+        val backend = object : GgufBackend {
+            override fun isNativeAvailable() = true
+            override suspend fun load(modelPath: String, threads: Int) {}
+            override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) {
+                throw IllegalStateException(LlamaCppJniBackend.errorText(-5, truncatedBy = 17))
+            }
+            override suspend fun unload() {}
+        }
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
+        val events = engine.stream(listOf(ChatMsg(Role.USER, "hi")), emptyList()).toList()
+        val err = events.single() as ChatEvent.Error
+        assertTrue(err.message.contains("truncated by 17 tokens"))
+    }
+
+    /** A backend that reports a too-long prompt [failures] times, then answers "ok". */
+    private class TooLongBackend(private var failures: Int, private val dropped: Int = 10) : GgufBackend {
+        val prompts = mutableListOf<String>()
+        override fun isNativeAvailable() = true
+        override suspend fun load(modelPath: String, threads: Int) {}
+        override suspend fun generate(prompt: String, onToken: suspend (String) -> Unit) {
+            prompts += prompt
+            if (failures-- > 0) throw GgufPromptTooLong(dropped)
+            onToken("ok")
+        }
+        override suspend fun unload() {}
+    }
+
+    @Test fun too_long_prompt_drops_oldest_turns_and_retries() = runTest {
+        val dir = tmp.newFolder("app_refit")
+        writeValidGguf(File(dir, "models/model.gguf"), totalBytes = 64)
+        val backend = TooLongBackend(failures = 1)
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
+        val history = listOf(
+            ChatMsg(Role.SYSTEM, "be brief"),
+            ChatMsg(Role.USER, "oldest question"),
+            ChatMsg(Role.ASSISTANT, "oldest answer"),
+            ChatMsg(Role.USER, "newer question"),
+            ChatMsg(Role.ASSISTANT, "newer answer"),
+            ChatMsg(Role.USER, "last question"),
+        )
+        val events = engine.stream(history, emptyList()).toList()
+        assertTrue(events.none { it is ChatEvent.Error })
+        assertEquals("ok", events.filterIsInstance<ChatEvent.Token>().joinToString("") { it.text })
+        assertEquals(2, backend.prompts.size)
+        val retry = backend.prompts[1]
+        assertFalse(retry.contains("oldest question"))
+        assertFalse(retry.contains("oldest answer"))
+        assertTrue(retry.contains("be brief"))
+        assertTrue(retry.contains("last question"))
+    }
+
+    @Test fun too_long_prompt_with_nothing_to_drop_fails_the_turn() = runTest {
+        val dir = tmp.newFolder("app_refit_none")
+        writeValidGguf(File(dir, "models/model.gguf"), totalBytes = 64)
+        val backend = TooLongBackend(failures = 5)
+        val engine = GgufEngine(filesDir = dir, modelPathProvider = { "" }, backend = backend, minModelBytes = 24L)
+        val events = engine.stream(listOf(ChatMsg(Role.USER, "only question")), emptyList()).toList()
+        val err = events.single() as ChatEvent.Error
+        assertTrue(err.message.contains("exceeds context window"))
+        assertEquals(1, backend.prompts.size)
+    }
 }
