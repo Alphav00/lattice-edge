@@ -290,7 +290,7 @@ private fun isWebUrl(u: String) = u.startsWith("https://", ignoreCase = true) ||
 private fun inlineText(spans: List<Span>): AnnotatedString {
     val cs = MaterialTheme.colorScheme
     val link = cs.primary
-    // Dark assistant bubbles are surfaceContainerHigh, so inline code goes darker there.
+    // Dark assistant cards are surfaceContainerLow (or Aero glass), so inline code goes darker there.
     val codeBg = if (LocalInstrumentColors.current.dark) cs.surfaceContainerLowest else cs.surfaceContainerHigh
     val onLink = LocalLinkOpener.current
     return remember(spans, link, codeBg, onLink) {
