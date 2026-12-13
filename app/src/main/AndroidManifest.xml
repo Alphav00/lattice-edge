@@ -36,7 +36,8 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:supportsRtl="true"
@@ -118,56 +119,8 @@
             android:name=".overlay.ValGuardService"
             android:exported="true"
             android:label="@string/guard_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/val_screen_guard" />
-        </service>
-
-        <receiver
-            android:name=".widget.LatticeWidgetReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/lattice_widget_info" />
-        </receiver>
-
-        <!-- Decide screen: lets the camera app write one photo into the app's cache (DecidePhoto). -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.decide"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/decide_photo_paths" />
-        </provider>
-
-        <!-- WorkManager's foreground service for the model download. -->
-        <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
-
-        <!-- Private/offline mode (#125): Google datatransport (transport-runtime and
-             transport-backend-cct 3.1.0, pulled in by MediaPipe tasks-core 1.3.0 and by ML Kit) uploads
-             library telemetry. Without its backend discovery service no backend is registered, so
-             events are dropped before they are stored or scheduled; the upload job service and the
-             alarm receiver go too. The classes stay; a library that logs gets "backend not registered". -->
-        <service
-            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
-            tools:node="remove" />
-        <service
-            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService"
-            tools:node="remove" />
-        <receiver
-            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
-            tools:node="remove" />
-    </application>
-</manifest>
+            android:permissioH˜[™›ÚYœ\›Z\ÜÚ[Û‹’S‘ÐPÐÑTÔÒP’SUWÔÑT•’PÑH‚ˆ[[Yš[\‚ˆXÝ[Ûˆ[™›ÚY›˜[YOH˜[™›ÚY˜XØÙ\ÜÚXš[]\Ù\šXÙKXØÙ\ÜÚXš[]TÙ\šXÙHˆÏ‚ˆÚ[[Yš[\‚ˆY]KY]Bˆ[™›ÚY›˜[YOH˜[™›ÚY˜XØÙ\ÜÚXš[]\Ù\šXÙH‚ˆ[™›ÚYœ™\ÛÝ\˜ÙOH[Ý˜[ÜØÜ™Y[—ÙÝX\™ˆÏ‚ˆÜÙ\šXÙO‚‚ˆ™XÙZ]™\‚ˆ[™›ÚY›˜[YOH‹ÚYÙ]“]XÙUÚYÙ]™XÙZ]™\ˆ‚ˆ[™›ÚY™^ÜYH™˜[ÙH‚ˆ[[Yš[\‚ˆXÝ[Ûˆ[™›ÚY›˜[YOH˜[™›ÚY˜\ÚYÙ]˜XÝ[Û‹TÒQÑUÕTUHˆÏ‚ˆÚ[[Yš[\‚ˆY]KY]Bˆ[™›ÚY›˜[YOH˜[™›ÚY˜\ÚYÙ]œ›ÝšY\ˆ‚ˆ[™›ÚYœ™\ÛÝ\˜ÙOH[Û]XÙWÝÚYÙ]Ú[™›ÈˆÏ‚ˆÜ™XÙZ]™\‚‚ˆKKHXÚYHØÜ™Y[Žˆ]ÈHØ[Y\˜H\Üš]HÛ™HÝÈ[ÈH\	ÜÈØXÚH
+XÚYTÝÊKˆKO‚ˆ›ÝšY\‚ˆ[™›ÚY›˜[YOH˜[™›ÚY˜ÛÜ™K˜ÛÛ[‘š[T›ÝšY\ˆ‚ˆ[™›ÚY˜]]Üš]Y\ÏH‰Ø\XØ][Û’YK™XÚYH‚ˆ[™›ÚY™^ÜYH™˜[ÙH‚ˆ[™›ÚY™Ü˜[\šT\›Z\ÜÚ[ÛœÏHYH‚ˆY]KY]Bˆ[™›ÚY›˜[YOH˜[™›ÚYœÝ\Ü‘’SWÔ“Õ’QT—ÔUÈ‚ˆ[™›ÚYœ™\ÛÝ\˜ÙOH[ÙXÚYWÜÝ×Ü]ÈˆÏ‚ˆÜ›ÝšY\‚‚ˆKKHÛÜšÓX[˜YÙ\‰ÜÈ›Ü™YÜ›Ý[™Ù\šXÙH›ÜˆH[Ù[ÝÛ›ØYˆKO‚ˆÙ\šXÙBˆ[™›ÚY›˜[YOH˜[™›ÚYÛÜšËš[\™›Ü™YÜ›Ý[™”Þ\Ý[Q›Ü™YÜ›Ý[™Ù\šXÙH‚ˆ[™›ÚY™›Ü™YÜ›Ý[™Ù\šXÙU\OH™]TÞ[˜È‚ˆÛÛÎ››ÙOH›Y\™ÙHˆÏ‚‚ˆKKHš]˜]KÛÙ™›[™H[ÙH
+ÌLJNˆÛÛÙÛH]]˜[œÜÜ
+˜[œÜÜ\[[YH[™ˆ˜[œÜÜX˜XÚÙ[™XØÝËŒKŒ[Y[ˆžHYYXT\H\ÚÜËXÛÜ™HKŒËŒ[™žHSÚ]
+H\ØYÂˆXœ˜\žH[[Y]žKˆÚ]Ý]]È˜XÚÙ[™\ØÛÝ™\žHÙ\šXÙH›È˜XÚÙ[™\È™YÚ\Ý\™YÛÂˆ]™[È\™H›ÜY™Y›Ü™H^H\™HÝÜ™YÜˆØÚY[YÈH\ØY›ØˆÙ\šXÙH[™Bˆ[\›H™XÙZ]™\ˆÛÈÛËˆHÛ\ÜÙ\ÈÝ^NÈHXœ˜\žH]ÙÜÈÙ]È˜˜XÚÙ[™›Ý™YÚ\Ý\™Y‹ˆKO‚ˆÙ\šXÙBˆ[™›ÚY›˜[YOH˜ÛÛK™ÛÛÙÛK˜[™›ÚY™]]˜[œÜÜœ[[YK˜˜XÚÙ[™Ë•˜[œÜÜ˜XÚÙ[™\ØÛÝ™\žH‚ˆÛÛÎ››ÙOHœ™[[Ý™HˆÏ‚ˆÙ\šXÙBˆ[™›ÚY›˜[YOH˜ÛÛK™ÛÛÙÛK˜[™›ÚY™]]˜[œÜÜœ[[YKœØÚY[[™Ëš›ØœØÚY[[™Ë’›Ø’[™›ÔØÚY[\”Ù\šXÙH‚ˆÛÛÎ››ÙOHœ™[[Ý™HˆÏ‚ˆ™XÙZ]™\‚ˆ[™›ÚY›˜[YOH˜ÛÛK™ÛÛÙÛK˜[™›ÚY™]]˜[œÜÜœ[[YKœØÚY[[™Ëš›ØœØÚY[[™Ë[\›SX[˜YÙ\”ØÚY[\œ›ØYØ\Ý™XÙZ]™\ˆ‚ˆÛÛÎ››ÙOHœ™[[Ý™HˆÏ‚ˆØ\XØ][Û‚ÛX[šY™\Ý‚

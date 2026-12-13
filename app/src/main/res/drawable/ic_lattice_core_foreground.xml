@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Geometry strictly constrained within 66dp inner safe-zone (x/y in 21..87) -->
+    <!-- Outer isometric hexagonal lattice frame -->
+    <path
+        android:fillColor="#111927"
+        android:fillAlpha="0.92"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,23 L80.85,38.5 L80.85,69.5 L54,85 L27.15,69.5 L27.15,38.5 Z">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="27.15"
+                android:startY="23"
+                android:endX="80.85"
+                android:endY="85">
+                <item android:offset="0.0" android:color="#38BDF8" />
+                <item android:offset="0.55" android:color="#8B5CF6" />
+                <item android:offset="1.0" android:color="#C084FC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Isometric cube internal ribs (1.5 viewport-unit crisp structural edges) -->
+    <path
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,23 L54,54 M54,54 L80.85,69.5 M54,54 L27.15,69.5 M27.15,38.5 L54,54 L80.85,38.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="27.15"
+                android:startY="38.5"
+                android:endX="80.85"
+                android:endY="69.5">
+                <item android:offset="0.0" android:color="#00F0FF" />
+                <item android:offset="0.5" android:color="#8B5CF6" />
+                <item android:offset="1.0" android:color="#C084FC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner counter-rotated diamond lattice core -->
+    <path
+        android:fillColor="#0B111A"
+        android:fillAlpha="0.85"
+        android:strokeWidth="1.5"
+        android:strokeColor="#38BDF8"
+        android:strokeLineJoin="round"
+        android:pathData="M54,39 L67,46.5 L67,61.5 L54,69 L41,61.5 L41,46.5 Z" />
+
+    <!-- Central luminous core node -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M54,50.5 a3.5,3.5 0 1,0 0,7 a3.5,3.5 0 1,0 0,-7 z" />
+</vector>
