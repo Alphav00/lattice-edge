@@ -28,6 +28,8 @@ class MarkdownTest {
             }
             is Block.Quote -> append(visible(b.blocks))
             is Block.CodeBlock -> { append(b.language ?: ""); append(b.text) }
+            is Block.Table -> for (r in listOf(b.header) + b.rows) for (c in r) append(vs(c))
+            is Block.Chart -> append(b.spec.labels.joinToString(""))
             Block.Rule -> {}
         }
     }
@@ -122,9 +124,85 @@ class MarkdownTest {
         assertEquals(listOf(Block.CodeBlock(null, "a", true)), Markdown.parse("~~~\na\n~~~"))
     }
 
-    @Test fun tableBecomesCodeBlock() {
-        val src = "| a | b |\n|---|---|\n| 1 | 2 |"
+    private fun cell(s: String) = listOf(Span(s))
+
+    @Test fun tableBecomesTable() {
+        val b = Markdown.parse("| a | b |\n|:--|--:|\n| 1 | 2 |\n| 3 |")
+        assertEquals(
+            listOf(Block.Table(listOf(cell("a"), cell("b")), listOf(listOf(cell("1"), cell("2")), listOf(cell("3"), emptyList())), listOf(Align.START, Align.END))),
+            b,
+        )
+    }
+
+    @Test fun tableWithoutOuterPipesAndCenterAlign() {
+        val t = Markdown.parse("a | b\n:-:|---\nx | y").single() as Block.Table
+        assertEquals(listOf(Align.CENTER, Align.START), t.align)
+        assertEquals(cell("y"), t.rows[0][1])
+    }
+
+    @Test fun tableEscapedPipeStaysInCell() {
+        val t = Markdown.parse("| a | b |\n|---|---|\n| x \\| y | z |").single() as Block.Table
+        assertEquals(cell("x | y"), t.rows[0][0])
+    }
+
+    @Test fun tableInlineMarkupInCells() {
+        val t = Markdown.parse("| a |\n|---|\n| **b** |").single() as Block.Table
+        assertEquals(listOf(Span("b", bold = true)), t.rows[0][0])
+    }
+
+    @Test fun tableColumnMismatchStaysRawCode() {
+        val src = "| a | b |\n|---|\n| 1 | 2 |"
         assertEquals(listOf(Block.CodeBlock(null, src, true)), Markdown.parse(src))
+    }
+
+    @Test fun tableRowWithTooManyCellsStaysRawCode() {
+        val src = "| a |\n|---|\n| 1 | 2 |"
+        assertEquals(listOf(Block.CodeBlock(null, src, true)), Markdown.parse(src))
+    }
+
+    @Test fun tableRowWithEmptyExtraCellStaysTable() {
+        val t = Markdown.parse("| a | b |\n|---|---|\n| 1 | 2 | |").single() as Block.Table
+        assertEquals(cell("2"), t.rows[0][1])
+    }
+
+    @Test fun tableBadSeparatorStaysRawCode() {
+        val src = "| a | b |\n|-| |\n| 1 | 2 |"
+        assertTrue(Markdown.parse(src).single() is Block.CodeBlock)
+    }
+
+    @Test fun tableTooWideOrTooLongStaysRawCode() {
+        val wide = (1..13).joinToString("|", "|", "|") { "h$it" } + "\n" + (1..13).joinToString("|", "|", "|") { "---" }
+        assertTrue(Markdown.parse(wide).single() is Block.CodeBlock)
+        val long = "|a|\n|-|\n" + (1..201).joinToString("\n") { "|$it|" }
+        assertTrue(Markdown.parse(long).single() is Block.CodeBlock)
+        val ok = "|a|\n|-|\n" + (1..200).joinToString("\n") { "|$it|" }
+        assertTrue(Markdown.parse(ok).single() is Block.Table)
+    }
+
+    @Test fun tableEndsAtBlankLineAndTextFollows() {
+        val b = Markdown.parse("| a |\n|---|\n| 1 |\n\nafter")
+        assertEquals(2, b.size)
+        assertTrue(b[0] is Block.Table)
+        assertTrue(b[1] is Block.Paragraph)
+    }
+
+    @Test fun tableCsvQuotesCommasQuotesAndNewlines() {
+        val t = Markdown.parse("| name | note |\n|---|---|\n| a,b | say \"hi\" |\n| c | d |").single() as Block.Table
+        assertEquals("name,note\r\n\"a,b\",\"say \"\"hi\"\"\"\r\nc,d", t.toCsv())
+    }
+
+    @Test fun streamedTablePrefixesNeverLoseText() {
+        for (src in listOf(
+            "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n",
+            "| n | v |\n|---|---|\n| x \\| y | z |\n| only |\n| 5 | 6 | |\n",
+        )) for (end in 1..src.length) {
+            val cut = src.substring(0, end)
+            val stable = Markdown.stableLength(cut)
+            val blocks = Markdown.withPlainTail(Markdown.parse(cut.substring(0, stable)), cut.substring(stable))
+            val want = cut.filter { it.isLetterOrDigit() }
+            val got = visible(blocks).filter { it.isLetterOrDigit() }
+            assertEquals("changed text at $end of $src", want, got)
+        }
     }
 
     @Test fun codeInsideBoldStaysLiteral() {
