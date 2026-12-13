@@ -509,11 +509,38 @@ class Router(
      * (Open WebUI, Nano with its own character budget) get it unchanged.
      */
     private fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
-        val counter: (String) -> Int? = { text -> engine.countTokens(text) }
-        val window = engine.contextTokens ?: return ContextBudget.Fit(
-            history, 0, 0, 0, ContextBudget.estimate(history, tokenCounter = counter),
-        )
-        return ContextBudget.fit(history, ContextBudget.windowFor(window, engine.replyTokens), tokenCounter = counter)
+        val counter = RealTokenCounter(engine)
+        val window = engine.contextTokens
+        if (window == null) {
+            val total = ContextBudget.estimate(history, tokenCounter = counter::count)
+            return ContextBudget.Fit(history, 0, 0, 0, if (counter.failed) ContextBudget.estimate(history) else total)
+        }
+        val w = ContextBudget.windowFor(window, engine.replyTokens)
+        val fit = ContextBudget.fit(history, w, tokenCounter = counter::count)
+        // One fit never mixes real counts with estimates: if the counter gave out part way, size it all again.
+        return if (counter.failed) ContextBudget.fit(history, w) else fit
+    }
+
+    /**
+     * The engine's real token count (#301), each text counted once. After the first null (no model
+     * loaded, or the native runtime busy with another turn) it answers null for the rest of the fit.
+     */
+    private class RealTokenCounter(private val engine: ChatEngine) {
+        private val seen = HashMap<String, Int>()
+        var failed = false
+            private set
+
+        fun count(text: String): Int? {
+            if (failed) return null
+            seen[text]?.let { return it }
+            val n = runCatching { engine.countTokens(text) }.getOrNull()
+            if (n == null) {
+                failed = true
+                return null
+            }
+            seen[text] = n
+            return n
+        }
     }
 
     /** [fit]'s size by part (#144). Numbers only; reading the backend word must not fail the turn. */

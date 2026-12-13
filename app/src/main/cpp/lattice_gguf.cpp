@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -416,7 +417,10 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeContextTokens(JNIEnv * /*e
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeCountTokens(
         JNIEnv *env, jobject /*thiz*/, jbyteArray text_utf8) {
-    std::lock_guard<std::mutex> lock(g_mu);
+    // Never wait: g_mu is held for a whole generation or load, and the keyboard calls this from
+    // the UI thread. Busy means -1, and the caller falls back to the estimate.
+    std::unique_lock<std::mutex> lock(g_mu, std::try_to_lock);
+    if (!lock.owns_lock()) return -1;
     if (g_model == nullptr) return -1;
     const std::string text = bytes_to_string(env, text_utf8);
     if (text.empty()) return 0;
@@ -424,5 +428,6 @@ Java_dev_lattice_edge_engine_LlamaCppJniBackend_nativeCountTokens(
     if (vocab == nullptr) return -1;
     const int32_t rc = llama_tokenize(
             vocab, text.data(), static_cast<int32_t>(text.size()), nullptr, 0, false, true);
+    if (rc == INT32_MIN) return -1;
     return rc < 0 ? static_cast<jint>(-rc) : static_cast<jint>(rc);
 }

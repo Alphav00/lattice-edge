@@ -20,7 +20,7 @@ import kotlin.math.ceil
  * whole or is dropped whole with them. When the pinned messages and their images still exceed the window,
  * [Fit.overBudget] is true; [dev.lattice.edge.vision.ImageInput.gate] keeps that from happening on a normal run.
  *
- * Sizes are estimates ([estimate]): no tokenizer is reachable from the on-device runtimes.
+ * Sizes are estimates ([estimate]) unless the caller passes a real token counter (GGUF, #301).
  */
 object ContextBudget {
     /** Reply room when the chat sets no max tokens. */
@@ -133,9 +133,9 @@ object ContextBudget {
         val screenIdx = out.indices.firstOrNull { out[it].role == Role.SYSTEM && out[it].screen }
         if (screenIdx != null && pinnedCost > budget) {
             val m = out[screenIdx]
-            val est = est(m.content)
+            val cost = est(m.content)
             val over = pinnedCost - budget
-            val head = headWithin(m.content, (est - over).coerceAtLeast(0))
+            val head = headWithin(m.content, (cost - over).coerceAtLeast(0))
             if (head.isEmpty()) {
                 // Gone: counted as a dropped message, not a cut one.
                 pinned[screenIdx] = false
@@ -144,7 +144,7 @@ object ContextBudget {
                 cut += screenIdx
                 trimmedChars += m.content.length - head.length
                 out[screenIdx] = m.copy(content = head)
-                pinnedCost += est(head) - est
+                pinnedCost += est(head) - cost
             }
         }
 
@@ -154,13 +154,13 @@ object ContextBudget {
             val over = pinnedCost - budget - allowance
             if (over <= 0) return
             val m = out[sysIdx]
-            val est = est(m.content)
-            val head = headWithin(m.content, (est - over).coerceAtLeast(0))
+            val cost = est(m.content)
+            val head = headWithin(m.content, (cost - over).coerceAtLeast(0))
             if (head.length < m.content.length) {
                 cut += sysIdx
                 trimmedChars += m.content.length - head.length
                 out[sysIdx] = m.copy(content = head)
-                pinnedCost += est(head) - est
+                pinnedCost += est(head) - cost
             }
         }
 
@@ -213,9 +213,10 @@ object ContextBudget {
                     val t = tailWithin(out[i].content, textRoom)
                     if (t.isEmpty()) break
                     // tailWithin cuts by the character estimate; a real count can still be larger.
-                    if (est(t) + perMessageOverhead > left) break
+                    val tCost = est(t)
+                    if (tCost + perMessageOverhead > left) break
                     parts[i] = t
-                    left -= est(t) + perMessageOverhead
+                    left -= tCost + perMessageOverhead
                 }
                 if (g.first() in parts) {
                     for ((i, t) in parts) {
