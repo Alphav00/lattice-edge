@@ -19,6 +19,9 @@ class GemmaWindowTest {
         assertEquals(GemmaWindow.FULL, full.totalTokens)
         assertEquals(GemmaWindow.REDUCED, reduced.totalTokens)
         assertTrue(reduced.inputBudget < full.inputBudget)
+        // The engine caps the reply at half the loaded window, not half of the 8192 ladder value.
+        assertEquals(4096, ContextBudget.outputCap(8192, full.totalTokens))
+        assertEquals(2048, ContextBudget.outputCap(8192, reduced.totalTokens))
     }
 
     @Test fun full_window_loads_first() {
