@@ -31,7 +31,8 @@ jobs:
       - name: Run PR Gatekeeper Self-Tests
         run: python3 scripts/verify_pr_gatekeeper.py --self-test
 
-      - name: Enforce PR Gatekeeper (sha256_12, Zero-Placeholder, UTF-8, ZP-01..06)
+      # The gate computes the sha256_12 receipts itself; a stale PR-body table only warns.
+      - name: Enforce PR Gatekeeper (computed sha256_12, Zero-Placeholder, UTF-8, ZP-01..06)
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
