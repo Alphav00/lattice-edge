@@ -22,6 +22,8 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Executes [LocalTools] on the phone. Side-effect tools go through [ConfirmationBroker] first.
+ * Arguments are checked against the tool's [dev.lattice.edge.model.ToolSpec] before anything runs,
+ * so the Open WebUI path and the on-device path share one check.
  *
  * Scratch pad privacy: remember marks a note private while [privateMode] is on. recall never returns
  * a deleted note, and returns private notes only for an on-device model: [runOnDevice] (Gemma through
@@ -59,6 +61,10 @@ class AndroidToolRunner(
         argumentsJson: String,
         context: ToolExecutionContext,
     ): String {
+        // Check the schema before any JSON flattening or side effect. Both callers land here:
+        // Open WebUI through runWithContext, and the on-device engines through runOnDevice.
+        val spec = LocalTools.spec(name) ?: return "Unknown tool: $name"
+        ToolArgs.validate(spec, argumentsJson)?.let { return it }
         val obj = runCatching { Json.parseToJsonElement(argumentsJson.ifBlank { "{}" }) as? JsonObject }.getOrNull()
         val args = obj?.mapValues { (_, v) ->
             when (v) {
