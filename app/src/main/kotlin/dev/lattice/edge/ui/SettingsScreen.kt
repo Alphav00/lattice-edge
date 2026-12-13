@@ -62,6 +62,8 @@ import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.decision.DecisionUi
+import dev.lattice.edge.download.CatalogModel
+import dev.lattice.edge.download.ModelCatalog
 import dev.lattice.edge.download.ModelDownloadWorker
 import dev.lattice.edge.download.ModelVerificationDecision
 import dev.lattice.edge.ime.SCREEN_RULE_ACTION
@@ -143,6 +145,8 @@ data class SettingsUi(
     val litertlmFile: String? = null,
     /** All .litertlm files in models/, by name, for the picker. */
     val litertlmFiles: List<String> = emptyList(),
+    /** Free bytes where models/ lives, for the recommended list; null = unknown. */
+    val modelsFreeBytes: Long? = null,
     /** Why the last model switch was undone (#263), or null. */
     val litertlmSwitchNote: String? = null,
     /** True while a model switch runs (#263). */
@@ -185,6 +189,8 @@ class SettingsActions(
     val onSaveConnection: (baseUrl: String, cfId: String, cfSecret: String, owuiKey: String) -> Unit = { _, _, _, _ -> },
     val onTestConnection: () -> Unit = {},
     val onDownload: (String) -> Unit = {},
+    /** Downloads a recommended model by its pinned link; the working model stays active. */
+    val onDownloadCatalog: (CatalogModel) -> Unit = {},
     val onCancelDownload: () -> Unit = {},
     val onImport: () -> Unit = {},
     val onBackend: (Backend) -> Unit = {},
@@ -269,6 +275,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     var modelMb by remember { mutableStateOf<Long?>(null) }
     var litertlmFile by remember { mutableStateOf<String?>(null) }
     var litertlmFiles by remember { mutableStateOf<List<String>>(emptyList()) }
+    var modelsFreeBytes by remember { mutableStateOf<Long?>(null) }
     val litertlmSwitchNote by graph.litertlmSwitcher.note.collectAsStateWithLifecycle()
     val litertlmSwitching by graph.litertlmSwitcher.switching.collectAsStateWithLifecycle()
     val benchRunning by graph.benchmarker.running.collectAsStateWithLifecycle()
@@ -303,6 +310,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
         modelMb = if (f.isFile) f.length() / 1_000_000 else null
         litertlmFile = if (f.isFile) f.name else null
         litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
+        modelsFreeBytes = runCatching { graph.modelsDir.apply { mkdirs() }.usableSpace }.getOrNull()
         val gf = graph.gguf.activeModelFile()
         ggufFileName = if (gf.isFile) gf.name else null
         ggufFileMb = if (gf.isFile) gf.length() / 1_000_000 else null
@@ -344,7 +352,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
         actions = SettingsActions(
             onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -372,6 +380,10 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onDownload = { url ->
                 scope.launch { graph.settings.setModelUrl(url) }
                 ModelDownloadWorker.enqueue(ctx, url.trim())
+            },
+            onDownloadCatalog = { m ->
+                scope.launch { graph.settings.setModelUrl(m.url) }
+                ModelDownloadWorker.enqueue(ctx, m.url, activate = false)
             },
             onCancelDownload = { ModelDownloadWorker.cancel(ctx) },
             onImport = { picker.launch(arrayOf("*/*")) },
@@ -785,6 +797,51 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
     }
 }
 
+/**
+ * The three ready-made models: size, what each can do, and one button that downloads it from
+ * Hugging Face, switches to it, or shows it is in use. Switching never deletes another model.
+ */
+@Composable
+private fun RecommendedModels(ui: SettingsUi, actions: SettingsActions, running: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    Text("Recommended models", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+    Text(
+        "Downloaded from Hugging Face and checked against a fixed hash. Several can stay on the phone; use the buttons to switch.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+    )
+    ModelCatalog.models.forEach { m ->
+        val stage = ModelCatalog.stage(m, ui.litertlmFiles, ui.litertlmFile)
+        val space = if (stage == ModelCatalog.Stage.NOT_INSTALLED) ModelCatalog.spaceProblem(m, ui.modelsFreeBytes) else null
+        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Text("${m.title}, ${ModelCatalog.sizeLabel(m)}", style = MaterialTheme.typography.titleSmall)
+            Text(m.blurb, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            val marks = buildList {
+                add(if (m.vision) "reads images" else "text only")
+                if (m.thinking) add("thinks")
+                add(if (m.tools) "phone tools" else "no phone tools")
+                add("${m.minRamGb} GB RAM")
+            }
+            Text(marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            when (stage) {
+                ModelCatalog.Stage.ACTIVE -> Text("In use", style = MaterialTheme.typography.labelLarge, color = Halo.EMERALD.ink())
+                ModelCatalog.Stage.INSTALLED ->
+                    PillButton("Use this one", { actions.onSelectLitertlm(ui.litertlmFiles.first { it.equals(m.file, ignoreCase = true) }) }, enabled = !ui.litertlmSwitching && !running)
+                ModelCatalog.Stage.NOT_INSTALLED ->
+                    {
+                        // Warn but never hide the button: a half-finished .part resumes and needs less than the full size.
+                        if (space != null) Text(space, style = MaterialTheme.typography.bodySmall, color = cs.error)
+                        PillButton("Download", { actions.onDownloadCatalog(m) }, filled = true, enabled = !running)
+                    }
+            }
+        }
+    }
+    Text(
+        "Or paste a link below, or import a file of your own.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
@@ -818,6 +875,7 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             Readout("Engine", ui.gemmaState, valueColor = if (ready) Halo.EMERALD.ink() else cs.onSurface)
             Spacer(Modifier.height(10.dp))
         }
+        RecommendedModels(ui, actions, running = running || importing)
         if (ui.litertlmFiles.size > 1) {
             Text("Models on this phone", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
