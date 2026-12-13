@@ -177,8 +177,8 @@ class ConfirmationBrokerTest {
             outcomes += runBlocking { broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L) }
         }
         broker.answer(asked.requestId!!, true)
-        broker.answer(asked.requestId!!, true)
-        broker.answer(asked.requestId!!, false)
+        broker.answer(asked.requestId, true)
+        broker.answer(asked.requestId, false)
         repeat(2) { outcomes += broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L) }
 
         assertEquals(1, outcomes.count { it.allowed })
@@ -200,10 +200,10 @@ class ConfirmationBrokerTest {
         hook = { second = runBlocking { broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L) } }
         broker.answer(first.requestId!!, true)
         assertEquals(ConfirmationStatus.PENDING_QUEUED, second!!.status)
-        assertTrue(second!!.requestId != first.requestId)
+        assertTrue(second.requestId != first.requestId)
 
         // The user denies the same call on the second prompt: the approval from the first goes too.
-        broker.answer(second!!.requestId!!, false)
+        broker.answer(second.requestId!!, false)
         val after = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
         assertFalse(after.allowed)
         assertEquals(ConfirmationStatus.PENDING_QUEUED, after.status)

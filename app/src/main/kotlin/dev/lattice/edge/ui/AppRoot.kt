@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -57,14 +58,12 @@ import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.LocalAeroDrift
 import dev.lattice.edge.ui.theme.PrismaticGlimmer
-import dev.lattice.edge.ui.theme.SpringBounce
 import dev.lattice.edge.ui.theme.aeroChrome
 import dev.lattice.edge.ui.theme.aeroScene
 import dev.lattice.edge.ui.theme.aeroWindowChrome
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.rememberSpin
 import androidx.compose.ui.text.style.TextOverflow
-import dev.lattice.edge.ui.theme.bevel
 import dev.lattice.edge.ui.theme.pressFeedback
 
 /** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. Horus is last. */
@@ -264,18 +263,17 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                         .clip(RectangleShape)
                         .background(cs.surfaceContainerLow)
                         .border(1.dp, cs.outlineVariant, RectangleShape)
-                        .bevel()
                         .padding(5.dp)
                 },
             ),
     ) {
         val slot = maxWidth / tabs.size
         // The highlight slides to the chosen tab with the token's spring; it jumps under reduced motion.
-        val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = SpringBounce), label = "dock")
+        val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = DockEasing), label = "dock")
         Box(
             Modifier.offset(x = x).width(slot).fillMaxHeight().then(
                 if (aero) Modifier.padding(horizontal = 2.dp).aeroChrome(AeroTileShape, selected = true)
-                else Modifier.clip(RectangleShape).background(cs.primaryContainer).bevel(glossy = true),
+                else Modifier.clip(RectangleShape).background(cs.primaryContainer),
             ),
         )
         Row(Modifier.fillMaxSize().selectableGroup()) {
@@ -305,3 +303,6 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
         }
     }
 }
+
+/** Easing of the dock highlight's slide: a fast start that settles gently. */
+private val DockEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)

@@ -97,7 +97,6 @@ import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.memory.MemoryKeptCopy
-import dev.lattice.edge.ui.theme.Halo
 import dev.lattice.edge.tts.ActiveTtsEngine
 import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.ChatterboxSettings
@@ -107,6 +106,7 @@ import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsVoice
+import dev.lattice.edge.ui.theme.SignalKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -665,7 +665,7 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
                 themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
             )
         }
-        Panel(accent = if (ui.batteryExempt) null else Halo.AMBER) {
+        Panel(accent = if (ui.batteryExempt) null else SignalKind.CAUTION) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // No route: battery optimization is a device setting. Only the caution mark shows.
                 Led(if (ui.batteryExempt) null else dev.lattice.edge.ui.theme.SignalKind.CAUTION, route = null, size = 8.dp)
@@ -795,16 +795,16 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
     val importing = ui.importStatus?.startsWith("Import") == true && ui.importStatus.endsWith("...")
     val ready = ui.gemmaState.startsWith("Ready")
     val halo = when {
-        dl?.failed == true || ui.gemmaState.startsWith("Load failed") -> Halo.CORAL
-        running || importing || ui.gemmaState.startsWith("Loading") -> Halo.AMBER
-        ui.modelFileMb != null -> Halo.EMERALD
+        dl?.failed == true || ui.gemmaState.startsWith("Load failed") -> SignalKind.FAULT
+        running || importing || ui.gemmaState.startsWith("Loading") -> SignalKind.CAUTION
+        ui.modelFileMb != null -> SignalKind.LOCAL
         else -> null
     }
     Panel(accent = halo) {
         CardTitle(
             EngineId.GEMMA, "LiteRT-LM model",
             ui.litertlmFile?.let { if (LiteRtModels.supportsTools(it)) "$it, handles tools" else "$it, no tools" } ?: "Any .litertlm file",
-            halo ?: Halo.AMBER,
+            halo ?: SignalKind.CAUTION,
         )
         Spacer(Modifier.height(12.dp))
         if (ui.modelFileMb == null && !running && !importing) {
@@ -815,7 +815,7 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             Spacer(Modifier.height(12.dp))
         } else {
             Readout("Model file", ui.modelFileMb?.let { mb -> ui.litertlmFile?.let { "$it, $mb MB" } ?: "$mb MB" } ?: "none yet")
-            Readout("Engine", ui.gemmaState, valueColor = if (ready) Halo.EMERALD.ink() else cs.onSurface)
+            Readout("Engine", ui.gemmaState, valueColor = if (ready) SignalKind.LOCAL.ink() else cs.onSurface)
             Spacer(Modifier.height(10.dp))
         }
         if (ui.litertlmFiles.size > 1) {
@@ -835,12 +835,12 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             Spacer(Modifier.height(12.dp))
         }
         if (dl != null) {
-            if (dl.running) ProgressPill(dl.fraction, Halo.CYAN)
+            if (dl.running) ProgressPill(dl.fraction, SignalKind.REMOTE)
             Text(dl.text, style = MaterialTheme.typography.bodySmall,
                 color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
         }
         if (importing) {
-            ProgressPill(null, Halo.AMBER)
+            ProgressPill(null, SignalKind.CAUTION)
             Spacer(Modifier.height(6.dp))
         }
         ui.importStatus?.takeIf { "GGUF" !in it && "decision model" !in it }?.let {
@@ -920,9 +920,9 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
     val running = dl?.running == true
     val installed = ui.decision.installedMb
     val halo = when {
-        dl?.failed == true && installed == null -> Halo.CORAL
-        running || ui.decision.testing -> Halo.AMBER
-        installed != null -> Halo.EMERALD
+        dl?.failed == true && installed == null -> SignalKind.FAULT
+        running || ui.decision.testing -> SignalKind.CAUTION
+        installed != null -> SignalKind.LOCAL
         else -> null
     }
     Panel(accent = halo) {
@@ -939,11 +939,11 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
             )
             Spacer(Modifier.height(12.dp))
         } else if (installed != null) {
-            Readout("Model file", "${DecisionModels.FILE_NAME}, $installed MB", valueColor = Halo.EMERALD.ink())
+            Readout("Model file", "${DecisionModels.FILE_NAME}, $installed MB", valueColor = SignalKind.LOCAL.ink())
             Spacer(Modifier.height(10.dp))
         }
         if (dl != null && (running || dl.failed)) {
-            if (running) ProgressPill(dl.fraction, Halo.CYAN)
+            if (running) ProgressPill(dl.fraction, SignalKind.REMOTE)
             Text(dl.text, style = MaterialTheme.typography.bodySmall,
                 color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
         }
@@ -952,7 +952,7 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
                 color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
         }
         if (ui.decision.testing) {
-            ProgressPill(null, Halo.AMBER)
+            ProgressPill(null, SignalKind.CAUTION)
             Spacer(Modifier.height(6.dp))
         }
         ui.decision.note?.let {
@@ -987,18 +987,18 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
 @Composable
 private fun NanoCard(status: String, onDownload: () -> Unit) {
     val (halo, text) = when (status) {
-        "AVAILABLE" -> Halo.EMERALD to "Ready"
-        "DOWNLOADING" -> Halo.AMBER to "Downloading through AICore"
-        "DOWNLOADABLE" -> Halo.AMBER to "Ready to download"
-        "UNAVAILABLE" -> Halo.CORAL to "Not supported on this phone"
-        "checking" -> Halo.AMBER to "Checking"
-        else -> Halo.AMBER to status
+        "AVAILABLE" -> SignalKind.LOCAL to "Ready"
+        "DOWNLOADING" -> SignalKind.CAUTION to "Downloading through AICore"
+        "DOWNLOADABLE" -> SignalKind.CAUTION to "Ready to download"
+        "UNAVAILABLE" -> SignalKind.FAULT to "Not supported on this phone"
+        "checking" -> SignalKind.CAUTION to "Checking"
+        else -> SignalKind.CAUTION to status
     }
     Panel(accent = halo) {
         CardTitle(EngineId.NANO, "Gemini Nano", "AICore, ML Kit Prompt API beta", halo)
         Spacer(Modifier.height(10.dp))
         Readout("Status", text, valueColor = halo.ink())
-        if (status == "DOWNLOADING") { Spacer(Modifier.height(8.dp)); ProgressPill(null, Halo.AMBER) }
+        if (status == "DOWNLOADING") { Spacer(Modifier.height(8.dp)); ProgressPill(null, SignalKind.CAUTION) }
         if (status != "AVAILABLE" && status != "UNAVAILABLE") {
             Spacer(Modifier.height(12.dp))
             PillButton(if (status == "DOWNLOADING") "Check again" else "Download Gemini Nano", onDownload, filled = status == "DOWNLOADABLE")
@@ -1007,7 +1007,7 @@ private fun NanoCard(status: String, onDownload: () -> Unit) {
 }
 
 @Composable
-private fun CardTitle(engine: EngineId, title: String, detail: String, halo: Halo) {
+private fun CardTitle(engine: EngineId, title: String, detail: String, halo: SignalKind) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         EngineSigil(engine, halo.ink(), 14.dp)
         Spacer(Modifier.width(12.dp))
@@ -1028,8 +1028,8 @@ private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
     var cfSecret by remember { mutableStateOf("") }
     var owuiKey by remember { mutableStateOf("") }
     val allSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET, SecretKey.OWUI_API_KEY))
-    Panel(accent = if (allSaved) Halo.CYAN else Halo.AMBER) {
-        CardTitle(EngineId.OWUI, "Open WebUI", "Through Cloudflare Access", if (allSaved) Halo.CYAN else Halo.AMBER)
+    Panel(accent = if (allSaved) SignalKind.REMOTE else SignalKind.CAUTION) {
+        CardTitle(EngineId.OWUI, "Open WebUI", "Through Cloudflare Access", if (allSaved) SignalKind.REMOTE else SignalKind.CAUTION)
         Spacer(Modifier.height(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
@@ -1077,7 +1077,7 @@ private fun SecretField(label: String, value: String, isSaved: Boolean, onChange
         value, onChange, Modifier.fillMaxWidth(),
         label = { Text(label) },
         placeholder = { Text(if (isSaved) "saved (type to replace)" else "not set") },
-        supportingText = if (isSaved && value.isEmpty()) ({ Text("Saved", color = Halo.EMERALD.ink()) }) else null,
+        supportingText = if (isSaved && value.isEmpty()) ({ Text("Saved", color = SignalKind.LOCAL.ink()) }) else null,
         singleLine = true, shape = MaterialTheme.shapes.medium,
         colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
         visualTransformation = PasswordVisualTransformation(),
@@ -1125,7 +1125,7 @@ private fun ModelSwitcherCard(
         ModelChoice.Local(EngineId.GGUF),
     )
     val selected = if (choice is ModelChoice.Remote) ModelChoice.Auto else choice
-    Panel(accent = if (modelError != null) Halo.CORAL else Halo.EMERALD) {
+    Panel(accent = if (modelError != null) SignalKind.FAULT else SignalKind.LOCAL) {
         Text("Active runtime", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
         Text("Switching local engines releases prior native memory automatically.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         Spacer(Modifier.height(10.dp))
@@ -1155,13 +1155,13 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
     val cs = MaterialTheme.colorScheme
     val ready = gguf.state.startsWith("Ready")
     val halo = when {
-        gguf.state.startsWith("Load failed") || gguf.state.startsWith("Invalid") -> Halo.CORAL
-        gguf.state.startsWith("Loading") -> Halo.AMBER
-        gguf.fileMb != null -> Halo.EMERALD
+        gguf.state.startsWith("Load failed") || gguf.state.startsWith("Invalid") -> SignalKind.FAULT
+        gguf.state.startsWith("Loading") -> SignalKind.CAUTION
+        gguf.fileMb != null -> SignalKind.LOCAL
         else -> null
     }
     Panel(accent = halo) {
-        CardTitle(EngineId.GGUF, "GGUF Local", "llama.cpp quantized weights (.gguf)", halo ?: Halo.AMBER)
+        CardTitle(EngineId.GGUF, "GGUF Local", "llama.cpp quantized weights (.gguf)", halo ?: SignalKind.CAUTION)
         Spacer(Modifier.height(12.dp))
         if (gguf.fileMb == null) {
             Text(
@@ -1171,7 +1171,7 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
             Spacer(Modifier.height(12.dp))
         } else {
             Readout("Model file", "${gguf.fileName ?: "model.gguf"} (${gguf.fileMb} MB)")
-            Readout("Engine", gguf.state, valueColor = if (ready) Halo.EMERALD.ink() else cs.onSurface)
+            Readout("Engine", gguf.state, valueColor = if (ready) SignalKind.LOCAL.ink() else cs.onSurface)
             Spacer(Modifier.height(10.dp))
         }
         importStatus?.takeIf { "GGUF" in it }?.let {
@@ -1333,9 +1333,9 @@ private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
     val status = ui.chatterboxStatus
     val statusOk = status is ChatterboxCheck.Done && status.status.ok
     val halo = when {
-        status !is ChatterboxCheck.Done -> if (cfSaved && keySaved) Halo.CYAN else Halo.AMBER
-        statusOk -> Halo.EMERALD
-        else -> Halo.CORAL
+        status !is ChatterboxCheck.Done -> if (cfSaved && keySaved) SignalKind.REMOTE else SignalKind.CAUTION
+        statusOk -> SignalKind.LOCAL
+        else -> SignalKind.FAULT
     }
     val fieldColors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor())
     Panel(accent = halo) {
@@ -1401,8 +1401,8 @@ private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
             SecretField("Chatterbox API key", apiKey, keySaved) { apiKey = it }
         }
         Spacer(Modifier.height(8.dp))
-        Readout("CF service token", if (cfSaved) "Saved" else "Missing", valueColor = if (cfSaved) Halo.EMERALD.ink() else Halo.AMBER.ink())
-        Readout("API key", if (keySaved) "Saved" else "Missing", valueColor = if (keySaved) Halo.EMERALD.ink() else Halo.AMBER.ink())
+        Readout("CF service token", if (cfSaved) "Saved" else "Missing", valueColor = if (cfSaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink())
+        Readout("API key", if (keySaved) "Saved" else "Missing", valueColor = if (keySaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink())
         Text(
             "The service token is the one Open WebUI uses; change it under Home server.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,

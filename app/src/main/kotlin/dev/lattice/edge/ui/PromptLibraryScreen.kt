@@ -54,7 +54,7 @@ import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.CodeStyle
-import dev.lattice.edge.ui.theme.Halo
+import dev.lattice.edge.ui.theme.SignalKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -184,7 +184,7 @@ fun PromptLibraryScreen(
             }
 
             importBanner?.let { (ok, msg) ->
-                Panel(accent = if (ok) Halo.EMERALD else Halo.CORAL) {
+                Panel(accent = if (ok) SignalKind.LOCAL else SignalKind.FAULT) {
                     Text(msg, style = MaterialTheme.typography.bodySmall, color = if (ok) cs.onSurface else cs.error)
                 }
             }
@@ -221,7 +221,7 @@ fun PromptLibraryScreen(
                     }
                 } else {
                     items(prompts, key = { it.id }) { p ->
-                        Panel(accent = if (p.pinned) Halo.AMBER else null) {
+                        Panel(accent = if (p.pinned) SignalKind.CAUTION else null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     (if (p.pinned) "[PIN] " else "") + p.title,

@@ -104,7 +104,6 @@ import dev.lattice.edge.ui.components.rememberReducedMotion
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.CodeStyle
-import dev.lattice.edge.ui.theme.Halo
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.SignalKind
 import java.text.SimpleDateFormat
@@ -352,10 +351,10 @@ private fun VoiceBackendPanel(ui: VoiceBackendUi) {
     val cs = MaterialTheme.colorScheme
     val halo = when {
         !ui.chosen -> null
-        ui.health == null -> Halo.AMBER
-        ui.health.ok -> Halo.EMERALD
-        voiceSignal(ui.health) == SignalKind.CAUTION -> Halo.AMBER
-        else -> Halo.CORAL
+        ui.health == null -> SignalKind.CAUTION
+        ui.health.ok -> SignalKind.LOCAL
+        voiceSignal(ui.health) == SignalKind.CAUTION -> SignalKind.CAUTION
+        else -> SignalKind.FAULT
     }
     Panel(accent = halo) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -379,11 +378,11 @@ private fun VoiceBackendPanel(ui: VoiceBackendUi) {
         Readout("Endpoint", ui.endpoint)
         Readout(
             "CF Service Token", if (ui.cfTokenSaved) "Saved" else "Missing",
-            valueColor = if (ui.cfTokenSaved) Halo.EMERALD.ink() else Halo.AMBER.ink(),
+            valueColor = if (ui.cfTokenSaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink(),
         )
         Readout(
             "API Key", if (ui.apiKeySaved) "Saved" else "Missing",
-            valueColor = if (ui.apiKeySaved) Halo.EMERALD.ink() else Halo.AMBER.ink(),
+            valueColor = if (ui.apiKeySaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink(),
         )
         Readout(
             "Health",
@@ -405,8 +404,8 @@ private fun VoiceBackendPanel(ui: VoiceBackendUi) {
             },
             valueColor = when (last) {
                 null -> cs.onSurfaceVariant
-                is RemoteSpeechOutcome.FirstAudio -> Halo.EMERALD.ink()
-                is RemoteSpeechOutcome.FellBack -> Halo.CORAL.ink()
+                is RemoteSpeechOutcome.FirstAudio -> SignalKind.LOCAL.ink()
+                is RemoteSpeechOutcome.FellBack -> SignalKind.FAULT.ink()
             },
         )
         if (last != null) {
@@ -448,7 +447,7 @@ data class AvatarOverlayUi(
 @Composable
 private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
     val ready = ui.on && ui.granted && ui.serviceRunning
-    Panel(accent = if (ready) Halo.EMERALD else Halo.AMBER) {
+    Panel(accent = if (ready) SignalKind.LOCAL else SignalKind.CAUTION) {
         ToggleRow(
             "${ui.name} everywhere",
             when {
@@ -627,7 +626,7 @@ fun StatusContent(
             ScreenHeader("Status", ChatterboxStatus.headerSubtitle(online, voiceHeader))
 
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Panel(accent = if (running) Halo.EMERALD else Halo.AMBER) {
+                Panel(accent = if (running) SignalKind.LOCAL else SignalKind.CAUTION) {
                     ToggleRow(
                         "Always-on assistant",
                         if (running) "Running. Reply from the notification." else "Standby. Turn on to keep the LiteRT-LM model warm.",
@@ -739,7 +738,7 @@ private fun StatusVoicePane(voice: VoiceBackendUi?) {
 @Composable
 private fun StatusNetworkPane(online: Boolean) {
     Column(Modifier.padding(horizontal = 22.dp)) {
-        Readout("Network", if (online) "online" else "offline", valueColor = if (online) Halo.EMERALD.ink() else Halo.AMBER.ink())
+        Readout("Network", if (online) "online" else "offline", valueColor = if (online) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink())
     }
 }
 
@@ -988,8 +987,8 @@ private fun AuditRow(e: DebugEvent, timeFormat: DateFormat) {
     val cs = MaterialTheme.colorScheme
     val (tag, signal) = debugTag(e.kind)
     val tagInk = when (signal) {
-        SignalKind.FAULT -> Halo.CORAL.ink()
-        SignalKind.CAUTION -> Halo.AMBER.ink()
+        SignalKind.FAULT -> SignalKind.FAULT.ink()
+        SignalKind.CAUTION -> SignalKind.CAUTION.ink()
         else -> cs.onSurfaceVariant
     }
     Column(Modifier.fillMaxWidth().padding(top = 10.dp).semantics(mergeDescendants = true) {}) {
@@ -1064,7 +1063,7 @@ private fun EngineTile(
     readyText: String = "Ready",
 ) {
     val cs = MaterialTheme.colorScheme
-    val halo = when (ok) { null -> Halo.AMBER; false -> Halo.CORAL; true -> if (engine.local) Halo.EMERALD else Halo.CYAN }
+    val halo = when (ok) { null -> SignalKind.CAUTION; false -> SignalKind.FAULT; true -> if (engine.local) SignalKind.LOCAL else SignalKind.REMOTE }
     val state = when (ok) { null -> "Checking"; true -> readyText; false -> "Offline" }
     Panel(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1088,7 +1087,7 @@ private fun EngineTile(
 @Composable
 private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litertlmFile: String?) {
     val cs = MaterialTheme.colorScheme
-    Panel(accent = Halo.CYAN) {
+    Panel(accent = SignalKind.REMOTE) {
         Text(d.reason, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
         Text(
             "At " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(d.atMillis)) + if (d.needsTools) ", tools needed" else "",
@@ -1096,7 +1095,7 @@ private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litert
         )
         Spacer(Modifier.height(14.dp))
         d.order.forEachIndexed { i, e ->
-            val halo = if (e.local) Halo.EMERALD else Halo.CYAN
+            val halo = if (e.local) SignalKind.LOCAL else SignalKind.REMOTE
             Row(verticalAlignment = Alignment.Top) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
@@ -1116,7 +1115,7 @@ private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litert
                     )
                     if (engines[e] == false) {
                         Spacer(Modifier.width(8.dp))
-                        Text("offline", style = CodeStyle, color = Halo.CORAL.ink())
+                        Text("offline", style = CodeStyle, color = SignalKind.FAULT.ink())
                     }
                 }
             }
