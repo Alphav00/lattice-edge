@@ -36,6 +36,12 @@ class DebugLog(
     initial: List<DebugEvent> = emptyList(),
     private val persist: (List<DebugEvent>) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * Called with each new event, after [persist], under the same lock and with the same rules: it must
+     * not block or call back into this log. The app hands it to the on-phone journal ([JournalFormat]).
+     * Not called for [clear].
+     */
+    private val sink: (DebugEvent) -> Unit = {},
 ) {
     private val lock = Any()
     private val _events = MutableStateFlow(initial.sortedByDescending { it.atMillis }.take(capacity))
@@ -47,6 +53,7 @@ class DebugLog(
             val next = (listOf(event) + _events.value).sortedByDescending { it.atMillis }.take(capacity)
             _events.value = next
             runCatching { persist(next) }
+            runCatching { sink(event) }
         }
     }
 
