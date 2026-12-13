@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -305,6 +306,31 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
     val ggufPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.importGguf(it) }
+    }
+    val pendingGgufTrust by graph.importer.pendingGgufTrust.collectAsStateWithLifecycle()
+    pendingGgufTrust?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { graph.importer.cancelPendingGgufImport() },
+            // A stray tap outside must not delete a staged file that can be many GB (#288).
+            properties = DialogProperties(dismissOnClickOutside = false),
+            title = { Text("Trust unpinned GGUF model?") },
+            text = {
+                Text(
+                    "\"${pending.fileName}\" (${pending.bytes / 1_000_000} MB, sha256: ${pending.sha256.take(12)}) " +
+                        "is not in the pinned allowlist. Only load GGUF files from sources you trust.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { graph.importer.confirmPendingGgufImport() }) {
+                    Text("Trust & activate")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { graph.importer.cancelPendingGgufImport() }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     LaunchedEffect(downloads, importStatus, gemmaState, ggufState, settings.ggufModelPath, settings.litertlmModelPath) {
