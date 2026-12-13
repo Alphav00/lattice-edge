@@ -83,6 +83,39 @@ class RouterTest {
         assertEquals(LocalTools.specs, gemma.lastTools)
     }
 
+    /** #282: a picked GGUF must not take a tool turn; only Gemma can call tools. */
+    @Test fun picked_gguf_does_not_take_a_tool_turn() = runTest {
+        val nano = FakeEngine(EngineId.NANO)
+        val gemma = FakeEngine(EngineId.GEMMA)
+        val gguf = FakeEngine(EngineId.GGUF)
+        val r = Router(
+            engines = listOf(nano, gemma, gguf, FakeEngine(EngineId.OWUI)).associateBy { it.id },
+            network = { true },
+            tools = LocalTools.specs,
+        )
+        val req = RouteRequest(
+            user("set a timer for 5 minutes"),
+            choice = ModelChoice.Local(EngineId.GGUF),
+        )
+        val d = r.decide(req)
+        assertTrue(d.needsTools)
+        assertEquals(EngineId.GEMMA, d.order.first())
+        assertFalse(EngineId.GGUF in d.order)
+        assertFalse(EngineId.NANO in d.order)
+        assertTrue(d.reason, d.reason.contains("picked GGUF Local cannot use tools"))
+        r.run(req).toList()
+        assertEquals(LocalTools.specs, gemma.lastTools)
+        assertEquals(0, gguf.calls)
+        assertEquals(0, nano.calls)
+    }
+
+    /** #282: a tool turn does not fall through to Nano or GGUF after Gemma. */
+    @Test fun tool_turn_keeps_non_tool_engines_out_of_the_local_chain() = runTest {
+        val d = router().decide(RouteRequest(user("set a timer for 5 minutes")))
+        assertTrue(d.needsTools)
+        assertEquals(listOf(EngineId.GEMMA, EngineId.OWUI), d.order)
+    }
+
     /** #113: a non-Gemma .litertlm file in the LiteRT-LM engine gets no tool specs. */
     @Test fun litertlm_engine_gets_no_tools_when_the_model_does_not_support_them() = runTest {
         val gemma = FakeEngine(EngineId.GEMMA)
