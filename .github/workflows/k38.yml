@@ -1,7 +1,9 @@
 name: k38
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [feat/slm-behaviour-harness]
+    paths: ['.github/workflows/k38.yml']
 
 permissions:
   contents: write
