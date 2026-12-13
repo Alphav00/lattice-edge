@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -107,8 +108,15 @@ class HandoverTest {
     @Test fun cancelling_the_collector_does_not_wait_for_shutdown_and_cancels_the_active_engine() = runTest {
         val first = SlowShutdown(EngineId.NANO)
         val second = SlowShutdown(EngineId.GEMMA)
+        // The token fit runs on a dispatcher; keep it on the test scheduler so the virtual clock is deterministic.
+        val r = Router(
+            mapOf(first.id to first, second.id to second),
+            { true },
+            emptyList(),
+            tokenDispatcher = StandardTestDispatcher(testScheduler),
+        )
         val job = launch {
-            router(first, second).run(fiveSeconds).collect { }
+            r.run(fiveSeconds).collect { }
         }
         advanceTimeBy(5_001)
         assertTrue("first engine abandoned", first.cancelled)
