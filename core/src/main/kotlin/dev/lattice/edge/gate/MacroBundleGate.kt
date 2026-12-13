@@ -120,32 +120,50 @@ object PinnedEd25519Keys {
 }
 
 object ZeroPlaceholderGate {
-    // ZP-01 must agree with Python's str-pattern \b in scripts/verify_macro_gate.py. A regex \b differs
-    // per engine (ASCII-only on the JVM, ICU rules on Android) and the JVM-only (?U) flag is a syntax
-    // error in ICU, so the regex has no \b and no inline flags. findZp01 checks the neighbouring code
-    // points against Python's \w instead. On JDK 21 this matches Python 3.13 for every code point
-    // except characters added in Unicode 15.1 that the JDK tables do not know yet.
-    private val ZP_01_WORDS = Regex("""TODO|FIXME|XXX|TBD|CHANGEME""")
-    private val ZP_02_ELLIPSIS = Regex("""(?<!\.)\.\.\.(?!\.)""")
-    private val ZP_03_TEMPLATE = Regex("""<placeholder[^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}""")
-    private val ZP_05_STUB = Regex("""\b(NotImplementedError|DUMMY_SECRET|lorem\s+ipsum)\b|UnsupportedOperationException\("stub"\)""", RegexOption.IGNORE_CASE)
-    private val ZP_06_BRACKET = Regex("""\[TBD\]|\[Insert\s+[^\]]+\]|\[XX\]%""")
+    internal data class ZpRule(
+        val gateId: String,
+        val code: String,
+        val pattern: String,
+        val ignoreCase: Boolean,
+        val wordBoundary: Boolean,
+    ) {
+        val regex: Regex = if (ignoreCase) Regex(pattern, RegexOption.IGNORE_CASE) else Regex(pattern)
+    }
+
+    // ZP-01..06 in precedence order: ZP-06 -> ZP-01 -> ZP-02 -> ZP-03 -> ZP-05 (ZP-04 is the blank check in
+    // validatePreDispatch). These constants must equal docs/zp-patterns.json, which Python reads;
+    // ZeroPlaceholderRegistryTest fails the build if they drift. They are compiled in, not loaded at runtime,
+    // so a packaging slip cannot take the gate down. Bracketed letters keep the static ZP scan off this source.
+    // For wordBoundary (ZP-01), findWordBounded checks neighbouring code points against Python's \w, so the
+    // JVM and Android ICU match Python 3.13 without relying on a regex \b.
+    internal val RULES: List<ZpRule> = listOf(
+        ZpRule("ZP-06", "ERR_UNFILLED_BRACKET_TOKEN", """\[T[B]D\]|\[Insert\s+[^\]]+\]|\[XX\]%""", ignoreCase = false, wordBoundary = false),
+        ZpRule("ZP-01", "ERR_PLACEHOLDER_MARKER", """TO[D]O|FIX[M]E|X[X]X|T[B]D|CHANGE[M]E""", ignoreCase = false, wordBoundary = true),
+        ZpRule("ZP-02", "ERR_ELLIPSIS_STUB", """(?<!\.)\.\.\.(?!\.)""", ignoreCase = false, wordBoundary = false),
+        ZpRule("ZP-03", "ERR_UNRESOLVED_TEMPLATE", """<placeholde[r][^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}""", ignoreCase = false, wordBoundary = false),
+        ZpRule("ZP-05", "ERR_STUB_IMPLEMENTATION", """\b(NotImplemented[E]rror|DUMMY_[S]ECRET|lorem\s+ipsum)\b|UnsupportedOperationException\("stub"\)""", ignoreCase = true, wordBoundary = false),
+    )
+
+    private fun failureMessage(gateId: String, matched: String, targetId: String): String = when (gateId) {
+        "ZP-06" -> "Unfilled bracket token '$matched' in $targetId"
+        "ZP-01" -> "Forbidden marker '$matched' in $targetId"
+        "ZP-02" -> "Forbidden ellipsis stub (3-dot) in $targetId"
+        "ZP-03" -> "Unresolved template '$matched' in $targetId"
+        "ZP-05" -> "Forbidden stub token '$matched' in $targetId"
+        else -> "Zero-placeholder violation '$matched' in $targetId"
+    }
 
     fun scanText(text: String, targetId: String): GateFailure? {
-        ZP_06_BRACKET.find(text)?.let {
-            return GateFailure("ZP-06", "ERR_UNFILLED_BRACKET_TOKEN", "Unfilled bracket token '${it.value}' in $targetId", listOf(targetId))
-        }
-        findZp01(text)?.let {
-            return GateFailure("ZP-01", "ERR_PLACEHOLDER_MARKER", "Forbidden marker '${it.value}' in $targetId", listOf(targetId))
-        }
-        ZP_02_ELLIPSIS.find(text)?.let {
-            return GateFailure("ZP-02", "ERR_ELLIPSIS_STUB", "Forbidden ellipsis stub (3-dot) in $targetId", listOf(targetId))
-        }
-        ZP_03_TEMPLATE.find(text)?.let {
-            return GateFailure("ZP-03", "ERR_UNRESOLVED_TEMPLATE", "Unresolved template '${it.value}' in $targetId", listOf(targetId))
-        }
-        ZP_05_STUB.find(text)?.let {
-            return GateFailure("ZP-05", "ERR_STUB_IMPLEMENTATION", "Forbidden stub token '${it.value}' in $targetId", listOf(targetId))
+        for (rule in RULES) {
+            val match = if (rule.wordBoundary) findWordBounded(rule.regex, text) else rule.regex.find(text)
+            if (match != null) {
+                return GateFailure(
+                    rule.gateId,
+                    rule.code,
+                    failureMessage(rule.gateId, match.value, targetId),
+                    listOf(targetId),
+                )
+            }
         }
         return null
     }
@@ -164,11 +182,11 @@ object ZeroPlaceholderGate {
     }
 
     /**
-     * First ZP-01 marker with a word boundary on both sides, as Python's ZP-01 check finds it.
+     * First marker with a Python-compatible word boundary on both sides.
      * Neighbours are whole code points, so supplementary-plane letters count. A marker glued to a word
      * character is skipped and the search goes on, so it cannot hide a later real marker.
      */
-    private fun findZp01(text: String): MatchResult? = ZP_01_WORDS.findAll(text).firstOrNull { m ->
+    private fun findWordBounded(wordsRegex: Regex, text: String): MatchResult? = wordsRegex.findAll(text).firstOrNull { m ->
         val start = m.range.first
         val end = m.range.last + 1
         (start == 0 || !isPythonWordChar(text.codePointBefore(start))) &&
@@ -475,5 +493,33 @@ object MacroBundleValidator {
                 if (c.code >= 0x7F) append("\\u").append(c.code.toString(16).padStart(4, '0')) else append(c)
             }
         }
+    }
+}
+
+/**
+ * Runtime entry point for loading signed 12-key macro bundles. Enforces both
+ * [MacroBundleValidator.validateAndVerify] and [ZeroPlaceholderGate.validatePreDispatch]
+ * on every slot, failing closed ([GateResult.HardStop]) before any slot is exposed.
+ */
+object MacroBundleLoader {
+    fun loadAndVerify(
+        rawJson: String,
+        keyMap: Map<String, ByteArray> = PinnedEd25519Keys.KEYS
+    ): GateResult<MacroBundle> {
+        val verified = when (val res = MacroBundleValidator.validateAndVerify(rawJson, keyMap)) {
+            is GateResult.HardStop -> return res
+            is GateResult.Pass -> res.value
+        }
+        for (slot in verified.macros) {
+            when (val pre = ZeroPlaceholderGate.validatePreDispatch(slot.promptTemplate, slot.macroId)) {
+                is GateResult.HardStop -> return pre
+                is GateResult.Pass -> Unit
+            }
+            when (val labelPre = ZeroPlaceholderGate.validatePreDispatch(slot.label, "${slot.macroId}.label")) {
+                is GateResult.HardStop -> return labelPre
+                is GateResult.Pass -> Unit
+            }
+        }
+        return GateResult.Pass(verified)
     }
 }

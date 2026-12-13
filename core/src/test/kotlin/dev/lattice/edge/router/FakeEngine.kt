@@ -1,0 +1,28 @@
+package dev.lattice.edge.router
+
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ToolSpec
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+
+/**
+ * A [ChatEngine] for the JVM tests: it records the history and the tools it was given and replays [script].
+ * Shared by the router tests and the cloud-boundary table (#281) so both record the same way.
+ */
+class FakeEngine(
+    override val id: EngineId,
+    var up: Boolean = true,
+    val script: List<ChatEvent> = listOf(ChatEvent.Token("hi from ${id.name}"), ChatEvent.Done),
+) : ChatEngine {
+    var calls = 0
+    var lastTools: List<ToolSpec> = emptyList()
+    var lastHistory: List<ChatMsg> = emptyList()
+    override suspend fun available() = up
+    override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+        calls++; lastTools = tools; lastHistory = history
+        script.forEach { emit(it) }
+    }
+}

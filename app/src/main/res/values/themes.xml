@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.LatticeEdge" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- The assist panel (#152): a small floating window over the app the user was in. -->
+    <style name="Theme.LatticeEdge.Assist" parent="android:Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowMinWidthMajor">90%</item>
+        <item name="android:windowMinWidthMinor">90%</item>
+    </style>
 </resources>

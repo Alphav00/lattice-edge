@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.fold
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -77,7 +78,13 @@ class CandidateTest {
         }
         val req = ImeRouterPolicy.request("Rewrite.", "some text", cloudAllowed = false)
         var c = Candidate()
-        val job = launch { Router(mapOf(EngineId.NANO to hangs), { false }, emptyList()).run(req).collect { c = c.on(it) } }
+        val router = Router(
+            mapOf(EngineId.NANO to hangs),
+            { false },
+            emptyList(),
+            tokenDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val job = launch { router.run(req).collect { c = c.on(it) } }
         runCurrent()
         assertEquals("Half a sen", c.text)
         job.cancel(); job.join()

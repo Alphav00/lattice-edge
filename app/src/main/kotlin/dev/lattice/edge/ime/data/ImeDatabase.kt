@@ -104,7 +104,10 @@ interface ImeDao {
     @Upsert suspend fun upsertRule(r: CloudRuleEntity)
 
     @Query("SELECT hostPackage FROM never_ai_packages") suspend fun neverAi(): List<String>
+    /** The same list as a flow, so a block from Settings or an agent reaches an open keyboard. */
+    @Query("SELECT hostPackage FROM never_ai_packages ORDER BY hostPackage") fun neverAiFlow(): Flow<List<String>>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addNeverAi(e: NeverAiEntity)
+    @Query("DELETE FROM never_ai_packages WHERE hostPackage = :hostPackage") suspend fun removeNeverAi(hostPackage: String)
 
     @Query("SELECT * FROM custom_macros ORDER BY gridOrder, id") fun customMacros(): Flow<List<CustomMacroEntity>>
     @Query("SELECT * FROM custom_macros WHERE id = :id") suspend fun macroById(id: String): CustomMacroEntity?

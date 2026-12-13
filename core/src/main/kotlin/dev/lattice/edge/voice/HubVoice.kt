@@ -88,6 +88,60 @@ object HubVoice {
         return maxOf(heard, pulse).coerceIn(0f, 1f)
     }
 
+    /**
+     * How long the mic stays off after Val stops speaking. "Idle" means the last sample was handed to the
+     * output, not that the room is quiet: speaker latency (Bluetooth adds 150 to 300 ms), the system voice
+     * reporting done a little early, and room echo can all still reach the mic. Without this gap the
+     * recognizer starts on Val's last words and sends them back as a turn (Chi 2026-12-13: "she answers
+     * herself like an echo").
+     */
+    const val ECHO_TAIL_MS = 800L
+
+    /**
+     * True when [heard] is most likely Val's own [spoken] reply picked up by the mic. A second guard behind
+     * [ECHO_TAIL_MS], for echo that arrives later (a long room tail, a speaker in another room); the caller
+     * only asks within [ECHO_WINDOW_MS] of Val stopping. All of these must hold:
+     * - at least [ECHO_RUN] heard words appear in the reply one after another, in order;
+     * - at least [ECHO_SHARE] (70 percent) of the heard words appear in the reply.
+     * A real follow-up that reuses a few of the reply's words ("is the weather today sunny" after "The weather
+     * today is sunny") is kept. An echo shorter than [ECHO_RUN] words is not caught here: only the tail stops it.
+     */
+    fun isEcho(heard: String?, spoken: String?): Boolean {
+        if (heard.isNullOrBlank() || spoken.isNullOrBlank()) return false
+        val said = words(heard)
+        if (said.size < ECHO_RUN) return false
+        val reply = words(spoken)
+        val inReply = reply.toHashSet()
+        if (said.count { it in inReply } < said.size * ECHO_SHARE) return false
+        return longestRun(said, reply) >= ECHO_RUN
+    }
+
+    /** Longest run of consecutive words of [a] that also appears consecutively in [b]. */
+    private fun longestRun(a: List<String>, b: List<String>): Int {
+        var best = 0
+        val prev = IntArray(b.size + 1)
+        for (i in a.indices) {
+            var diag = 0
+            for (j in b.indices) {
+                val keep = prev[j + 1]
+                prev[j + 1] = if (a[i] == b[j]) diag + 1 else 0
+                if (prev[j + 1] > best) best = prev[j + 1]
+                diag = keep
+            }
+        }
+        return best
+    }
+
+    private fun words(text: String): List<String> =
+        WORD.findAll(text.lowercase()).map { it.value }.toList()
+
+    private val WORD = Regex("[\\p{L}\\p{N}']+")
+    const val ECHO_RUN = 4
+    const val ECHO_SHARE = 0.7
+
+    /** After this long since Val stopped, nothing heard is treated as an echo any more. */
+    const val ECHO_WINDOW_MS = 10_000L
+
     /** Wait before restarting the recognizer after an error, doubling to a cap so a broken service never spins. */
     fun backoffMs(errorsInARow: Int): Long =
         if (errorsInARow <= 0) 0L else minOf(MAX_BACKOFF_MS, 250L shl (errorsInARow - 1).coerceAtMost(6))

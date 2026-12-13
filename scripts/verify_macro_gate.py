@@ -1,7 +1,7 @@
 import base64
 import copy
+import hashlib
 import json
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -11,9 +11,16 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from jsonschema import Draft202012Validator, ValidationError
 
-SCHEMA_PATH = Path(__file__).resolve().parent.parent / "docs" / "macro-bundle.v1.schema.json"
+ROOT = Path(__file__).resolve().parent.parent
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import verify_zp_gate  # noqa: E402
+
+SCHEMA_PATH = ROOT / "docs" / "macro-bundle.v1.schema.json"
 if not SCHEMA_PATH.exists():
     SCHEMA_PATH = Path(__file__).resolve().parent / "macro-bundle.v1.schema.json"
+GOLDEN_DIR = ROOT / "fixtures" / "golden"
 
 # Production Horus pinned Ed25519 public keys (k1, k2)
 # Verified against Alphav00/blok/skills/lighthouse/SIGNING.md & lattice.user.js
@@ -56,11 +63,7 @@ MACROS_KT_12 = [
     ("THINK_THEN_LOCK", "Think & Lock", "Retrospective Coherence", "hypo_cognition", "Reason briefly, then give one final locked answer with no hedging.", ["VERIFY_COVE"]),
 ]
 
-ZP_PATTERNS = [
-    ("ZP-01", "ERR_PLACEHOLDER_MARKER", re.compile(r"\b(TODO|FIXME|XXX|TBD|CHANGEME)\b")),
-    ("ZP-02", "ERR_ELLIPSIS_STUB", re.compile(r"(?<!\.)\.\.\.(?!\.)")),
-    ("ZP-03", "ERR_UNRESOLVED_TEMPLATE", re.compile(r"<placeholder[^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}")),
-]
+ZP_PATTERNS = verify_zp_gate.load_zp_patterns()
 
 
 def canonical_unsigned_bytes(bundle: Dict[str, Any]) -> bytes:
@@ -115,7 +118,7 @@ def validate_macro_bundle(
             return False, "VR-02", f"ERR_RANK_ANCHOR_MISMATCH: {m['macro_id']}"
 
         for gate_id, code, pat in ZP_PATTERNS:
-            for field in ("label", "prompt_template"):
+            for field in ("prompt_template", "label"):
                 if pat.search(m[field]):
                     return False, gate_id, f"{code}: Forbidden token in {m['macro_id']}.{field}"
 
@@ -275,9 +278,11 @@ class MacroGateHardStopTests(unittest.TestCase):
 
     def test_10_zero_placeholder_gates(self):
         cases = [
+            ("ZP-06", "Replace [" + "TB" + "D] token."),
             ("ZP-01", "Rewrite this " + "TO" + "DO before shipping."),
             ("ZP-02", "Continue output" + "." * 3),
             ("ZP-03", "Insert " + "<<" + "NEEDS:CONTEXT" + ">> here."),
+            ("ZP-05", "Throw " + "NotImplemented" + "Error here."),
         ]
         for expected_gate, bad_text in cases:
             b = make_valid_bundle()
@@ -286,6 +291,27 @@ class MacroGateHardStopTests(unittest.TestCase):
             ok, gate, msg = validate_macro_bundle(b, self.schema, key_map=TEST_KEYS)
             self.assertFalse(ok)
             self.assertEqual(gate, expected_gate)
+
+    def test_11_cross_language_golden_vectors(self):
+        keys_doc = json.loads((GOLDEN_DIR / "rfc8032_test_keys.json").read_text(encoding="utf-8"))
+        golden_keys = {
+            kid: ed25519.Ed25519PublicKey.from_public_bytes(_decode_b64url_32(keys_doc[kid]))
+            for kid in ("k1", "k2")
+        }
+        for filename in ("rfc8032_valid_k1.json", "rfc8032_valid_k2.json"):
+            bundle = json.loads((GOLDEN_DIR / filename).read_text(encoding="utf-8"))
+            ok, gate, msg = validate_macro_bundle(bundle, self.schema, key_map=golden_keys)
+            self.assertTrue(ok, f"{filename} failed: {msg}")
+            self.assertEqual(gate, "PASS")
+            digest = hashlib.sha256(canonical_unsigned_bytes(bundle)).hexdigest()
+            self.assertEqual(digest, keys_doc["canonical_sha256"][filename])
+
+    def test_12_zp_corpus_parity(self):
+        # The same corpus runs in MacroBundleGateTest; both languages must give these gate ids.
+        doc = json.loads((GOLDEN_DIR / "zp_corpus.json").read_text(encoding="utf-8"))
+        for text, expected in doc["cases"]:
+            found = next((g for g, _c, pat in ZP_PATTERNS if pat.search(text)), None)
+            self.assertEqual(found, expected, text)
 
 
 if __name__ == "__main__":

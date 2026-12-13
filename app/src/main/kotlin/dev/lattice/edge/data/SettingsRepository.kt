@@ -70,6 +70,9 @@ enum class ThemeMode {
     }
 }
 
+/** Seconds an engine may stay silent before the next one is tried, until the user changes it. */
+const val DEFAULT_FALLBACK_WAIT_S = 20
+
 /** Non-secret settings. Secrets live in [SecretStore]. */
 data class AppSettings(
     val owuiBaseUrl: String = DEFAULT_OWUI_BASE_URL,
@@ -77,6 +80,11 @@ data class AppSettings(
     val owuiModel: String = "",
     val routeMode: RouteMode = RouteMode.AUTO,
     val privateMode: Boolean = false,
+    /**
+     * Lets a system agent call the strike-back AppFunctions (docs/REVERSE_RED_TEAM.md).
+     * Off by default: the calls throw until the user turns it on in Settings > Consent.
+     */
+    val appFunctionsEnabled: Boolean = false,
     val toolsEnabled: Boolean = true,
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
     /** Gemma speculative decoding (#148); opt-in in Settings, default OFF until the phone gate passes. */
@@ -92,7 +100,7 @@ data class AppSettings(
     val fallbackEnabled: Boolean = true,
     /** Pinned engine, or null for Auto (router decides). */
     val fallbackPin: EngineId? = null,
-    val fallbackWaitSeconds: Int = 20,
+    val fallbackWaitSeconds: Int = DEFAULT_FALLBACK_WAIT_S,
     /** Chat session shown in Chat and used by notification replies. 0 = none yet. */
     val currentSessionId: Long = 0,
     val systemPrompt: String = "",
@@ -176,6 +184,7 @@ class SettingsRepository(private val ctx: Context) {
         val model = stringPreferencesKey("owui_model")
         val mode = stringPreferencesKey("route_mode")
         val private = booleanPreferencesKey("private_mode")
+        val appFunctions = booleanPreferencesKey("app_functions_enabled")
         val tools = booleanPreferencesKey("tools_enabled")
         val backend = stringPreferencesKey("backend")
         val modelUrl = stringPreferencesKey("model_url")
@@ -239,6 +248,7 @@ class SettingsRepository(private val ctx: Context) {
             owuiModel = this[K.model] ?: d.owuiModel,
             routeMode = this[K.mode]?.let { runCatching { RouteMode.valueOf(it) }.getOrNull() } ?: d.routeMode,
             privateMode = this[K.private] ?: d.privateMode,
+            appFunctionsEnabled = this[K.appFunctions] ?: d.appFunctionsEnabled,
             toolsEnabled = this[K.tools] ?: d.toolsEnabled,
             backend = GemmaBackend.fromStored(this[K.backend]),
             gemmaSpeculative = SpeculativeMode.fromStored(this[K.gemmaSpeculative]),
@@ -287,6 +297,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setOwuiModel(v: String) = ctx.settingsStore.edit { it[K.model] = v }
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
+    suspend fun setAppFunctionsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.appFunctions] = v }
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
     /** Choosing NPU also forgets a remembered NPU failure (#146), so the next load tries NPU again. */
     suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit {
