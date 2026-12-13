@@ -128,6 +128,7 @@ data class GgufUi(
     val fileName: String? = null,
     val fileMb: Long? = null,
     val modelError: String? = null,
+    val contextTokens: Int? = null,
 )
 
 data class SettingsUi(
@@ -282,6 +283,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     val benchResult by graph.benchmarker.result.collectAsStateWithLifecycle()
     var ggufFileName by remember { mutableStateOf<String?>(null) }
     var ggufFileMb by remember { mutableStateOf<Long?>(null) }
+    var ggufContextTokens by remember { mutableStateOf<Int?>(null) }
     var nanoStatus by remember { mutableStateOf("checking") }
     var batteryExempt by remember { mutableStateOf(false) }
     var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
@@ -314,6 +316,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
         val gf = graph.gguf.activeModelFile()
         ggufFileName = if (gf.isFile) gf.name else null
         ggufFileMb = if (gf.isFile) gf.length() / 1_000_000 else null
+        if (gf.isFile) graph.gguf.prepareContextWindow()
+        ggufContextTokens = if (gf.isFile) graph.gguf.contextTokens else null
     }
     LaunchedEffect(Unit) {
         nanoStatus = graph.nano.status().name
@@ -352,7 +356,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
         actions = SettingsActions(
             onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -1229,6 +1233,7 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
             Spacer(Modifier.height(12.dp))
         } else {
             Readout("Model file", "${gguf.fileName ?: "model.gguf"} (${gguf.fileMb} MB)")
+            gguf.contextTokens?.let { Readout("Context window", "$it tokens") }
             Readout("Engine", gguf.state, valueColor = if (ready) SignalKind.LOCAL.ink() else cs.onSurface)
             Spacer(Modifier.height(10.dp))
         }
