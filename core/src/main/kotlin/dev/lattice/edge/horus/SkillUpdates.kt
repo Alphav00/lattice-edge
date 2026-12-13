@@ -21,26 +21,41 @@ enum class SkillAction { INSTALL, UPDATE, CURRENT }
 data class SkillPlanItem(val entry: SkillEntry, val action: SkillAction, val installed: InstalledSkill?)
 
 /**
- * The index is unsigned (the Worker says so), so trust comes from content addressing. The deployed
- * Worker fixes the two URL shapes: a manifest is `/v1/manifests/<sha256>` and takes no extension
+ * HorusClient verifies a detached Ed25519 signature over the exact /skills.json bytes before this
+ * parser sees them. Content addressing adds a second layer: every manifest and bundle URL ends in
+ * the sha256 of its bytes, and nothing is stored unless the bytes match. The deployed Worker fixes
+ * the two URL shapes: a manifest is `/v1/manifests/<sha256>` and takes no extension
  * (`400 manifests take no extension`), an artifact is `/v1/artifacts/<sha256>.<ext>` and needs one
- * (`400 artifact needs an extension`). Nothing is stored unless the bytes match the sha in the URL.
- * Only URLs on the Horus origin are accepted.
+ * (`400 artifact needs an extension`).
+ *
+ * Both shapes are anchored to the exact path after the origin. A prefix, a query or a suffix cannot
+ * hide a route inside another path. A manifest URL must match the manifest shape and a bundle URL
+ * the artifact shape, so the two roles cannot be swapped.
  */
 object SkillUpdates {
     private val json = Json { ignoreUnknownKeys = true }
-    private val MANIFEST = Regex("/v1/manifests/([0-9a-f]{64})$")
-    private val ARTIFACT = Regex("/v1/artifacts/([0-9a-f]{64})\\.[A-Za-z0-9]{1,16}$")
+    private val MANIFEST = Regex("^/v1/manifests/([0-9a-f]{64})$")
+    private val ARTIFACT = Regex("^/v1/artifacts/([0-9a-f]{64})\\.[A-Za-z0-9]{1,16}$")
     private val NAME = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
 
-    fun manifestShaFromUrl(url: String): String? = MANIFEST.find(url)?.groupValues?.get(1)
-    fun artifactShaFromUrl(url: String): String? = ARTIFACT.find(url)?.groupValues?.get(1)
+    /** The path after [origin], or null when [url] is off-origin. */
+    private fun pathOf(url: String, origin: String): String? =
+        if (url.startsWith("$origin/")) url.removePrefix(origin) else null
+
+    /** The sha named by a manifest URL. Anchored to the exact path. */
+    fun manifestShaFromUrl(url: String, origin: String = HorusTrust.ORIGIN): String? =
+        pathOf(url, origin)?.let { MANIFEST.find(it)?.groupValues?.get(1) }
+
+    /** The sha named by a bundle URL. Anchored to the exact path, with one short extension. */
+    fun artifactShaFromUrl(url: String, origin: String = HorusTrust.ORIGIN): String? =
+        pathOf(url, origin)?.let { ARTIFACT.find(it)?.groupValues?.get(1) }
+
     fun shaFromUrl(url: String): String? = manifestShaFromUrl(url) ?: artifactShaFromUrl(url)
 
-    fun parseIndex(bytes: ByteArray): List<SkillEntry> {
+    fun parseIndex(bytes: ByteArray, origin: String = HorusTrust.ORIGIN): List<SkillEntry> {
         val root = json.parseToJsonElement(bytes.decodeToString()).jsonObject
         require(root["kind"]?.jsonPrimitive?.content == "horus-skills-index") { "not a horus-skills-index" }
-        return root["skills"]!!.jsonArray.mapNotNull { el ->
+        return requireNotNull(root["skills"]) { "missing skills array" }.jsonArray.mapNotNull { el ->
             val o = el.jsonObject
             val entry = SkillEntry(
                 name = o["name"]?.jsonPrimitive?.content ?: return@mapNotNull null,
@@ -48,33 +63,33 @@ object SkillUpdates {
                 manifestUrl = o["manifest"]?.jsonPrimitive?.content ?: return@mapNotNull null,
                 bundleUrl = o["bundle"]?.jsonPrimitive?.content ?: return@mapNotNull null,
             )
-            entry.takeIf { isAcceptable(it) }
+            entry.takeIf { isAcceptable(it, origin) }
         }
     }
 
-    fun isAcceptable(e: SkillEntry): Boolean =
+    fun isAcceptable(e: SkillEntry, origin: String = HorusTrust.ORIGIN): Boolean =
         NAME.matches(e.name) &&
-            e.manifestUrl.startsWith(HorusTrust.ORIGIN + "/") && e.bundleUrl.startsWith(HorusTrust.ORIGIN + "/") &&
-            e.manifestSha != null && e.bundleSha != null &&
+            manifestShaFromUrl(e.manifestUrl, origin) != null &&
+            artifactShaFromUrl(e.bundleUrl, origin) != null &&
             ZeroPlaceholderGate.scanText(e.name, "skill.name") == null &&
             ZeroPlaceholderGate.scanText(e.version, "skill.version") == null &&
             ZeroPlaceholderGate.scanText(e.manifestUrl, "skill.manifestUrl") == null &&
             ZeroPlaceholderGate.scanText(e.bundleUrl, "skill.bundleUrl") == null
 
-    fun plan(index: List<SkillEntry>, installed: List<InstalledSkill>): List<SkillPlanItem> {
+    fun plan(
+        index: List<SkillEntry>,
+        installed: List<InstalledSkill>,
+        origin: String = HorusTrust.ORIGIN,
+    ): List<SkillPlanItem> {
         val byName = installed.associateBy { it.name }
         return index.map { e ->
             val have = byName[e.name]
             val action = when {
                 have == null -> SkillAction.INSTALL
-                have.bundleSha != e.bundleSha -> SkillAction.UPDATE
+                have.bundleSha != artifactShaFromUrl(e.bundleUrl, origin) -> SkillAction.UPDATE
                 else -> SkillAction.CURRENT
             }
             SkillPlanItem(e, action, have)
         }
     }
-
-    /** True only when [bytes] hash to the sha256 named in [url]. */
-    fun matches(url: String, bytes: ByteArray): Boolean =
-        shaFromUrl(url)?.let { it == HorusTrust.sha256Hex(bytes) } ?: false
 }

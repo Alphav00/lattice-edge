@@ -17,7 +17,7 @@ data class UploadResult(val httpCode: Int, val status: String) {
  * It sends no Cloudflare Access headers and no secret: uploads are authorised by signature alone.
  */
 class HorusClient(
-    private val origin: String = HorusTrust.ORIGIN,
+    val origin: String = HorusTrust.ORIGIN,
     private val http: OkHttpClient = defaultClient(),
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
@@ -76,18 +76,39 @@ class HorusClient(
         }
     }
 
-    fun skillIndex(): List<SkillEntry> {
+    /**
+     * Fetches /skills.json and its detached /skills.json.sig, then verifies the signature over the
+     * exact index bytes before parsing them. Throws [SkillIndexRejected] when the signature is
+     * missing, malformed or not signed by a pinned key.
+     */
+    fun skillIndex(
+        verifier: Ed25519Verifier,
+        pubkeys: List<String> = HorusTrust.GOLDEN_PUBKEYS,
+    ): List<SkillEntry> {
         val f = get("/skills.json", 256 * 1024)
         require(f.code == 200) { "skills.json HTTP ${f.code}" }
-        return SkillUpdates.parseIndex(f.bytes)
+        val sig = get("/skills.json.sig", 1024)
+        if (sig.code != 200) throw SkillIndexRejected("skills index signature is missing (HTTP ${sig.code})")
+        if (!SkillIndexSignature.verify(f.bytes, sig.bytes.decodeToString(), verifier, pubkeys)) {
+            throw SkillIndexRejected("skills index signature does not verify under the pinned keys")
+        }
+        return SkillUpdates.parseIndex(f.bytes, origin)
     }
 
-    /** Downloads [url] (must be on the origin) and returns the bytes only if they match the sha in its path. */
-    fun fetchVerified(url: String, maxBytes: Long = 32L * 1024 * 1024): ByteArray {
+    /** Fetches a manifest by its exact manifest path. A bundle-shaped URL is refused before any request. */
+    fun fetchManifest(url: String, maxBytes: Long = 256L * 1024): ByteArray =
+        fetchVerified(url, maxBytes) { SkillUpdates.manifestShaFromUrl(it, origin) }
+
+    /** Fetches a bundle by its exact artifact path, up to the manifest's total byte cap. */
+    fun fetchArtifact(url: String, maxBytes: Long = SkillManifest.MAX_TOTAL_BYTES): ByteArray =
+        fetchVerified(url, maxBytes) { SkillUpdates.artifactShaFromUrl(it, origin) }
+
+    private fun fetchVerified(url: String, maxBytes: Long, shaFrom: (String) -> String?): ByteArray {
         require(url.startsWith("$origin/")) { "refusing a URL off the Horus origin" }
+        val expected = shaFrom(url) ?: throw IllegalArgumentException("wrong Horus URL shape for this role")
         val f = get(url.removePrefix(origin), maxBytes)
         require(f.code == 200) { "HTTP ${f.code}" }
-        require(SkillUpdates.matches(url, f.bytes)) { "bytes do not match the sha256 in the URL" }
+        require(expected == HorusTrust.sha256Hex(f.bytes)) { "bytes do not match the sha256 in the URL" }
         return f.bytes
     }
 

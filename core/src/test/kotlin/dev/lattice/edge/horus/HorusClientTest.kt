@@ -62,11 +62,10 @@ class HorusClientTest {
         val bytes = "manifest".encodeToByteArray()
         val sha = HorusTrust.sha256Hex(bytes)
         server.enqueue(MockResponse.Builder().body("manifest").build())
-        assertEquals("manifest", client().fetchVerified("${origin()}/v1/manifests/$sha").decodeToString())
-        // The live Worker answers this with 400 "manifests take no extension".
-        server.enqueue(MockResponse.Builder().code(400).body("manifests take no extension").build())
+        assertEquals("manifest", client().fetchManifest("${origin()}/v1/manifests/$sha").decodeToString())
+        // The live Worker answers this with 400 "manifests take no extension"; the client refuses it first.
         assertThrows(IllegalArgumentException::class.java) {
-            client().fetchVerified("${origin()}/v1/manifests/$sha.json")
+            client().fetchManifest("${origin()}/v1/manifests/$sha.json")
         }
     }
 
@@ -74,9 +73,40 @@ class HorusClientTest {
         val bytes = "bundle".encodeToByteArray()
         val sha = HorusTrust.sha256Hex(bytes)
         server.enqueue(MockResponse.Builder().body("bundle").build())
-        assertEquals("bundle", client().fetchVerified("${origin()}/v1/artifacts/$sha.zip").decodeToString())
+        assertEquals("bundle", client().fetchArtifact("${origin()}/v1/artifacts/$sha.zip").decodeToString())
         server.enqueue(MockResponse.Builder().body("tampered").build())
-        assertThrows(IllegalArgumentException::class.java) { client().fetchVerified("${origin()}/v1/artifacts/$sha.zip") }
-        assertThrows(IllegalArgumentException::class.java) { client().fetchVerified("https://evil.example/v1/artifacts/$sha.zip") }
+        assertThrows(IllegalArgumentException::class.java) {
+            client().fetchArtifact("${origin()}/v1/artifacts/$sha.zip")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            client().fetchArtifact("https://evil.example/v1/artifacts/$sha.zip")
+        }
+    }
+
+    @Test fun refusesABundleOverTheGivenCap() {
+        val bytes = "bundle".encodeToByteArray()
+        val sha = HorusTrust.sha256Hex(bytes)
+        server.enqueue(MockResponse.Builder().body("bundle").build())
+        val e = assertThrows(IllegalArgumentException::class.java) {
+            client().fetchArtifact("${origin()}/v1/artifacts/$sha.zip", maxBytes = 3)
+        }
+        assertEquals("response too large", e.message)
+    }
+
+    @Test fun rejectsTheWrongRoleOrASmuggledPathBeforeAnyRequest() {
+        val sha = "0".repeat(64)
+        assertThrows(IllegalArgumentException::class.java) {
+            client().fetchManifest("${origin()}/v1/artifacts/$sha.zip")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            client().fetchArtifact("${origin()}/v1/manifests/$sha")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            client().fetchManifest("${origin()}/foo/v1/manifests/$sha")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            client().fetchArtifact("${origin()}/v1/artifacts/$sha.zip?x=1")
+        }
+        assertEquals(0, server.requestCount)
     }
 }

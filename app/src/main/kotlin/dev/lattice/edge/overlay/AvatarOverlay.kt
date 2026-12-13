@@ -42,6 +42,7 @@ import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.avatar.FeedbackLedger
 import dev.lattice.edge.avatar.FrameClock
 import dev.lattice.edge.avatar.OverlayGuard
+import dev.lattice.edge.voice.AppPresence
 import dev.lattice.edge.avatar.OverlayMacros
 import dev.lattice.edge.avatar.RouteTag
 import dev.lattice.edge.data.ThemeMode
@@ -245,8 +246,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         guardJob = scope.launch {
-            combine(ScreenGuard.inCall, ScreenGuard.passwordField, ScreenGuard.fullScreen) { call, pwd, full ->
-                OverlayGuard.hideReason(call, pwd, full)
+            combine(ScreenGuard.inCall, ScreenGuard.passwordField, ScreenGuard.fullScreen, AppPresence.inApp) { call, pwd, full, inApp ->
+                OverlayGuard.hideReason(call, pwd, full, inApp)
             }.collect { reason -> setHidden(reason != null) }
         }
         screenContext.start()

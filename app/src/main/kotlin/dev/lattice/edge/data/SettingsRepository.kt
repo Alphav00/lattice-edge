@@ -132,6 +132,11 @@ data class AppSettings(
     val companionName: String = CompanionName.HEXCORE_DEFAULT,
     /** Avatar bubble diameter in dp, EdgeDock.MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps. */
     val avatarSizeDp: Int = EdgeDock.BUBBLE_DP,
+    /**
+     * The Hub listens while it is on screen and sends what is said to the main chat (Chi 2026-12-13). Nothing
+     * listens until the mic permission is granted from the Hub; this is the Hub's Mute switch after that.
+     */
+    val hubListen: Boolean = true,
     /** Read each reply aloud, sentence by sentence as it is written (#112, #126). Off by default everywhere (D1). */
     val ttsAutoSpeak: Boolean = false,
     /** Voice provider; a remote one (Chatterbox) falls back to the neural voice, then SYSTEM, in private mode, offline or for an on-device-only reply (D3). */
@@ -203,6 +208,7 @@ class SettingsRepository(private val ctx: Context) {
         val avatarMode = stringPreferencesKey("avatar_mode")
         val companionName = stringPreferencesKey("companion_name")
         val avatarSize = intPreferencesKey("avatar_size_dp")
+        val hubListen = booleanPreferencesKey("hub_listen")
         val ttsAutoSpeak = booleanPreferencesKey("tts_auto_speak")
         val ttsProvider = stringPreferencesKey("tts_provider")
         val ttsRate = floatPreferencesKey("tts_rate")
@@ -260,6 +266,7 @@ class SettingsRepository(private val ctx: Context) {
             avatarMode = resolvedAvatarMode,
             companionName = CompanionName.resolve(this[K.companionName], isHexCore = resolvedAvatarMode == AvatarMode.HEXCORE),
             avatarSizeDp = EdgeDock.bubbleDp(this[K.avatarSize]),
+            hubListen = this[K.hubListen] ?: d.hubListen,
             ttsAutoSpeak = tts.autoSpeak,
             ttsProvider = tts.provider,
             ttsRate = tts.rate,
@@ -374,6 +381,7 @@ class SettingsRepository(private val ctx: Context) {
         raw?.let { runCatching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
 
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
+    suspend fun setHubListen(v: Boolean) = ctx.settingsStore.edit { it[K.hubListen] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"
         it[K.avatarY] = if (y.isNaN()) 0.38f else y.coerceIn(0f, 1f)

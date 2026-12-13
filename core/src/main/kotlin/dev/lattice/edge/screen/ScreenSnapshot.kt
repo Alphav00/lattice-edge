@@ -1,9 +1,10 @@
 package dev.lattice.edge.screen
 
-/** Where a [ScreenSnapshot] came from. Only the accessibility guard exists in slice 1. */
+/** Where a context block came from: the accessibility guard, the assistant, or the keyboard field ([FieldTurn]). */
 enum class ScreenSource(val logWord: String) {
     ACCESSIBILITY("a11y"),
     ASSIST("assist"),
+    IME("ime"),
 }
 
 /** One piece of visible text, as the capture adapter read it. No Android types, so the JVM can test it. */

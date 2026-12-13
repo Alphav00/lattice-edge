@@ -1,0 +1,323 @@
+package dev.lattice.edge.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.lattice.edge.AppGraph
+import dev.lattice.edge.avatar.AvatarMode
+import dev.lattice.edge.avatar.AvatarPose
+import dev.lattice.edge.overlay.AvatarFace
+import dev.lattice.edge.overlay.ScreenGuard
+import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.InstrumentMood
+import dev.lattice.edge.ui.theme.rememberSpin
+import dev.lattice.edge.voice.AudioLevels
+import dev.lattice.edge.voice.HubListener
+import dev.lattice.edge.voice.HubVoice
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.coroutines.launch
+
+/**
+ * The Hub's voice (H1, Chi 2026-12-13): Val docked in the core, listening while the Hub is on screen, with
+ * the waveform following the mic and Val's own voice. Null in [HubUi.voice] (screenshots, previews) keeps the
+ * plain globe core.
+ */
+class HubVoiceUi(
+    val name: String,
+    val avatarMode: AvatarMode,
+    val pose: AvatarPose,
+    /** Why the Hub is not listening, or null while it listens. */
+    val pause: HubVoice.Pause?,
+    val hearing: HubListener.Hearing,
+    val speaking: Boolean,
+    /** The last thing heard, shown under the core until the next one (memory only). */
+    val lastHeard: String?,
+    /** Read in the draw phase only, so a level change redraws the ring without recomposing the Hub. */
+    val mic: () -> Float,
+    val speaker: () -> Float,
+    val onAllow: () -> Unit,
+    val onMute: (Boolean) -> Unit,
+    val onStopSpeaking: () -> Unit,
+)
+
+/** The words under the core for the Hub's ear. */
+internal fun hubVoiceStatus(name: String, pause: HubVoice.Pause?, hearing: HubListener.Hearing, speaking: Boolean): String = when (pause) {
+    null -> if (hearing == HubListener.Hearing.HEARING) "Hearing you" else "Listening. Just talk."
+    HubVoice.Pause.NO_PERMISSION -> "$name can listen while the Hub is open"
+    HubVoice.Pause.MUTED -> "Muted"
+    HubVoice.Pause.NOT_VISIBLE -> "Not listening"
+    HubVoice.Pause.IN_CALL -> "Paused for the call"
+    HubVoice.Pause.NO_RECOGNIZER -> "No on-device speech recognizer on this phone"
+    HubVoice.Pause.RECOGNIZER_FAILED -> "Listening stopped after errors. Open the Hub again to retry."
+    HubVoice.Pause.SPEAKING -> if (speaking) "$name is speaking. Tap $name to stop." else "Not listening"
+    HubVoice.Pause.BUSY -> "Thinking"
+}
+
+/** Builds [HubVoiceUi] and runs the listener while the Hub is resumed. Call once from [HubScreen]. */
+@Composable
+internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
+    val ctx = LocalContext.current
+    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
+    val playback by graph.speech.state.collectAsStateWithLifecycle()
+    val streaming by graph.chat.streaming.collectAsStateWithLifecycle()
+    val inCall by ScreenGuard.inCall.collectAsStateWithLifecycle()
+    val mic = AudioLevels.mic.collectAsStateWithLifecycle()
+    val speaker = AudioLevels.speaker.collectAsStateWithLifecycle()
+    var granted by remember { mutableStateOf(hasMic(ctx)) }
+    var resumed by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var hearing by remember { mutableStateOf(HubListener.Hearing.OFF) }
+    var lastHeard by remember { mutableStateOf<String?>(null) }
+    // Bumped after every voice turn so listening restarts even when the turn ended before a recomposition saw it.
+    var turn by remember { mutableIntStateOf(0) }
+    // The recognizer gave up after errors: set only by HubListener.onGaveUp, cleared only when the Hub resumes.
+    var failed by remember { mutableStateOf(false) }
+    // Android will show no permission dialog any more ("Don't ask again", or denied twice).
+    var deniedForGood by remember { mutableStateOf(false) }
+    val recognizer = remember { HubListener.available(ctx) }
+
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        granted = ok
+        graph.debugLog.add("hub_listen", detail = if (ok) "mic granted" else "mic denied")
+        // No rationale after a denial: Android will not ask again, so the next tap opens the app's settings page.
+        val activity = ctx.findActivity()
+        deniedForGood = !ok && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
+    }
+
+    // Resumed = the Hub tab on screen with the screen on. The grant is re-read here (it can be revoked in Settings).
+    LifecycleResumeEffect(Unit) {
+        granted = hasMic(ctx)
+        resumed = true
+        // Coming back to the Hub retries a recognizer that gave up.
+        failed = false
+        onPauseOrDispose { resumed = false }
+    }
+
+    val s = settings
+    val speaking = playback.busy
+    val pause = if (s == null) HubVoice.Pause.NOT_VISIBLE else HubVoice.pause(
+        granted = granted,
+        enabled = s.hubListen,
+        visible = resumed,
+        inCall = inCall,
+        recognizer = recognizer,
+        failed = failed,
+        speaking = speaking,
+        busy = sending || streaming != null,
+    )
+
+    val heard by rememberUpdatedState<(String) -> Unit> { text ->
+        // Never the text: only that something was heard and how long it was.
+        graph.debugLog.add("hub_heard", detail = "chars=${text.length}")
+        lastHeard = text
+        sending = true
+        graph.appScope.launch {
+            try {
+                // A voice turn gets a voice answer, read sentence by sentence as it is written, whatever
+                // "Read replies aloud" says (sendSpoken also stops anything still being read).
+                val reply = graph.speech.sendSpoken(graph.chat.streaming, always = true) { graph.chat.send(text) }
+                graph.debugLog.add("hub_reply", detail = when {
+                    reply.isError -> "error row, not spoken"
+                    reply.text.isBlank() -> "empty, not spoken"
+                    // The reply was handed to the voice; tts_stop / tts_error say if it was then silenced.
+                    else -> "reply chars=${reply.text.length}"
+                })
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                graph.debugLog.add("hub_heard", detail = "send failed: ${e::class.simpleName}")
+            } finally {
+                sending = false
+                turn++
+            }
+        }
+    }
+    val listener = remember {
+        HubListener(
+            ctx,
+            onHeard = { heard(it) },
+            onState = { hearing = it },
+            onFailure = { code -> graph.debugLog.add("hub_listen", detail = "recognizer error $code") },
+            onGaveUp = {
+                failed = true
+                graph.debugLog.add("hub_listen", detail = "gave up")
+            },
+        )
+    }
+    val listen = pause == null
+    DisposableEffect(listen, turn) {
+        if (listen) listener.start() else listener.stop()
+        graph.debugLog.add("hub_listen", detail = if (listen) "on" else "off ${pause?.name?.lowercase()}")
+        onDispose { listener.stop() }
+    }
+
+    return HubVoiceUi(
+        name = s?.companionName ?: "",
+        avatarMode = s?.avatarMode ?: AvatarMode.DEFAULT,
+        pose = when {
+            speaking -> AvatarPose.TALK
+            sending || streaming != null -> AvatarPose.GENERATING
+            pause == null && hearing == HubListener.Hearing.HEARING -> AvatarPose.TUNING
+            pause == null -> AvatarPose.IDLE
+            else -> AvatarPose.STANDBY
+        },
+        pause = pause,
+        hearing = hearing,
+        speaking = speaking,
+        lastHeard = lastHeard,
+        mic = { mic.value },
+        speaker = { speaker.value },
+        onAllow = {
+            if (deniedForGood) {
+                runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)))
+                }
+            } else {
+                ask.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        },
+        onMute = { muted -> graph.appScope.launch { graph.settings.setHubListen(!muted) } },
+        onStopSpeaking = { graph.speech.stopAll() },
+    )
+}
+
+/** The activity behind a (possibly wrapped, e.g. themed) context, or null. */
+private fun android.content.Context.findActivity(): Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+private fun hasMic(ctx: android.content.Context): Boolean =
+    ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+/**
+ * Val docked in the Hub's core: the companion's face with a live waveform ring round the rim. The ring
+ * follows the mic while the Hub listens and Val's voice while it plays (a soft pulse for the system voice,
+ * which gives the app no audio). Tapping Val while it speaks stops the speech.
+ */
+@Composable
+internal fun DockedVal(diameter: Dp, voice: HubVoiceUi, mood: InstrumentMood) {
+    val spin = rememberSpin(enabled = true, periodMs = 2_400, label = "hubWave")
+    val from = AeroPalette.aqua
+    val to = AeroPalette.violet
+    val status = hubVoiceStatus(voice.name, voice.pause, voice.hearing, voice.speaking)
+    Box(
+        Modifier
+            .sizeIn(minWidth = diameter, minHeight = diameter)
+            .clip(CircleShape)
+            .then(if (voice.speaking) Modifier.clickable(onClickLabel = "Stop speaking", onClick = voice.onStopSpeaking) else Modifier)
+            .drawWithCache {
+                // One path and brush per size; the level and phase are read here, in the draw phase only.
+                val path = Path()
+                val brush = Brush.linearGradient(listOf(from, to))
+                val r = size.minDimension / 2f - 4.dp.toPx()
+                val c = Offset(size.width / 2f, size.height / 2f)
+                onDrawWithContent {
+                    drawContent()
+                    val phase = Math.toRadians((spin?.value ?: 0f).toDouble()).toFloat()
+                    val level = HubVoice.shown(voice.mic(), voice.speaker(), voice.speaking, phase * 2f)
+                    val amp = r * (0.015f + 0.07f * level)
+                    path.reset()
+                    for (i in 0..RING_STEPS) {
+                        val t = (2.0 * PI * i / RING_STEPS).toFloat()
+                        val rr = r - amp + amp * sin(7f * t + phase * 3f) * (0.6f + 0.4f * sin(3f * t - phase))
+                        val x = c.x + rr * cos(t)
+                        val y = c.y + rr * sin(t)
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, brush, alpha = 0.5f + 0.5f * level, style = Stroke((1.5f + 2.5f * level).dp.toPx()))
+                }
+            }
+            .semantics { contentDescription = "${voice.name}. $status" },
+        contentAlignment = Alignment.Center,
+    ) {
+        AvatarFace(
+            name = voice.name,
+            pose = voice.pose,
+            frame = 0,
+            atlas = null,
+            size = diameter * 0.78f,
+            avatarMode = voice.avatarMode,
+            mood = mood,
+            level = { HubVoice.shown(voice.mic(), voice.speaker(), voice.speaking, 0f) },
+        )
+    }
+}
+
+/** The line under the stage: what the ear is doing, the last thing heard, and the Allow or Mute control. */
+@Composable
+internal fun HubVoiceStrip(voice: HubVoiceUi, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val status = hubVoiceStatus(voice.name, voice.pause, voice.hearing, voice.speaking)
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // No live region: "Listening" / "Hearing you" flip with every phrase and would be read out each time.
+        Text(status, style = CodeStyle, color = cs.onSurface, textAlign = TextAlign.Center)
+        voice.lastHeard?.let {
+            Text(
+                "“$it”", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                maxLines = 2, textAlign = TextAlign.Center,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = "You said: $it" },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (voice.pause) {
+                HubVoice.Pause.NO_PERMISSION -> PillButton("Turn on listening", onClick = voice.onAllow, filled = true)
+                HubVoice.Pause.MUTED -> PillButton("Unmute", onClick = { voice.onMute(false) })
+                HubVoice.Pause.NO_RECOGNIZER, HubVoice.Pause.RECOGNIZER_FAILED -> Unit
+                else -> PillButton("Mute", onClick = { voice.onMute(true) })
+            }
+            if (voice.speaking) PillButton("Stop", onClick = voice.onStopSpeaking)
+        }
+    }
+}
+
+private const val RING_STEPS = 72

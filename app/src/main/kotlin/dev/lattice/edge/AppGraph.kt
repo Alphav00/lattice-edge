@@ -48,7 +48,9 @@ import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
 import dev.lattice.edge.tts.ChatterboxClient
+import dev.lattice.edge.tts.AUDIO_BUSY
 import dev.lattice.edge.tts.ChatterboxConfig
+import dev.lattice.edge.tts.PlaybackState
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.tts.TtsProvider
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +60,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -339,12 +342,18 @@ class AppGraph(val app: Application) {
         chatterboxSession = { block -> withContext(readChatterboxSecrets()) { block() } },
         // Why a reply fell back to the on-device voice, or how soon Chatterbox spoke (no text).
         onRemoteOutcome = { o -> debugLog.add(o.debugKind, o.provider.label, o.durationMs, o.debugDetail) },
+        onSilenced = { why -> debugLog.add("tts_stop", detail = why) },
     )
 
     init {
-        // A new turn (app, notification or overlay) stops any reply still being read aloud.
-        chat.streaming.map { it != null }.distinctUntilChanged().filter { it }
-            .onEach { speech.stopAll() }.launchIn(appScope)
+        // A new turn (app, notification, overlay or Hub) stops any reply still being read aloud: done in
+        // SpeechController.sendSpoken before the turn starts. Not here on the stream starting, which ran after
+        // the turn had begun following and so silenced every read-aloud reply (2026-12-13).
+        // A reply that could not be read aloud (no text: "Audio is busy" is the player's own words, any
+        // other reason is only counted), so a silent Val shows up in the Debug panel.
+        speech.state.filterIsInstance<PlaybackState.Error>()
+            .onEach { e -> debugLog.add("tts_error", detail = if (e.message == AUDIO_BUSY) AUDIO_BUSY else "playback failed") }
+            .launchIn(appScope)
         // The neural voice's load state (#125): loading, ready on GPU or CPU, or why it failed (no text).
         speech.neuralStatus.drop(1).onEach { debugLog.add("tts_neural", TtsProvider.NEURAL.label, detail = it.label) }
             .launchIn(appScope)
