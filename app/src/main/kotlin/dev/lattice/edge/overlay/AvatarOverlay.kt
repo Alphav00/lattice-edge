@@ -45,6 +45,7 @@ import dev.lattice.edge.avatar.OverlayGuard
 import dev.lattice.edge.voice.AppPresence
 import dev.lattice.edge.avatar.OverlayMacros
 import dev.lattice.edge.avatar.Roam
+import dev.lattice.edge.avatar.RoamTrail
 import dev.lattice.edge.avatar.RouteTag
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.gate.GateResult
@@ -107,11 +108,13 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var speechJob: Job? = null
     private var roamJob: Job? = null
     private var roamResumeJob: Job? = null
+    private var roamHomeJob: Job? = null
     private var roamSettingsJob: Job? = null
     /** The "Roam on screen" switch, mirrored from settings while the bubble is shown. */
     private var roamEnabled = false
     /** No roam target or move before this time: the 30 s cooldown after a touch. */
     private var roamHoldUntilMs = 0L
+    private var roamTrail = RoamTrail.EMPTY
     private val roamRandom = Random(System.nanoTime())
     /** Full text of the current answer for read-aloud; the panel shows only a preview. */
     private var answerText: String? = null
@@ -265,11 +268,17 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         privacyJob = scope.launch {
             ctx.graph.settings.flow.map { it.privateMode }.distinctUntilChanged().drop(1).collect { lastAsk = null }
         }
-        // The "Roam on screen" switch, mirrored live: on starts the roam clock, off stops it at once.
+        // The "Roam on screen" switch and its trail, mirrored live. A switch change starts or
+        // stops the clock; a trail-only change is picked up by the next target.
         roamSettingsJob = scope.launch {
-            ctx.graph.settings.flow.map { it.avatarRoam }.distinctUntilChanged().collect { on ->
+            ctx.graph.settings.flow.map { it.avatarRoam to it.avatarRoamTrail }.distinctUntilChanged().collect { (on, raw) ->
+                val changed = on != roamEnabled
                 roamEnabled = on
-                restartRoam()
+                roamTrail = RoamTrail.decode(raw)
+                when {
+                    changed && !on -> returnToDock()
+                    changed && on -> restartRoam()
+                }
             }
         }
         // The panel's Speak/Stop pill follows the shared speech state (#112).
@@ -290,6 +299,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         privacyJob?.cancel(); privacyJob = null
         roamJob?.cancel(); roamJob = null
         roamResumeJob?.cancel(); roamResumeJob = null
+        roamHomeJob?.cancel(); roamHomeJob = null
         roamSettingsJob?.cancel(); roamSettingsJob = null
         roamEnabled = false
         roamHoldUntilMs = 0L
@@ -329,7 +339,9 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         p.y = EdgeDock.clampY(EdgeDock.fromFraction(f, h, bubblePx), h, bubblePx, top, bottom)
         runCatching { wm.updateViewLayout(v, p) }
         closePanel()
+        roamHomeJob?.cancel(); roamHomeJob = null
         restartRoam()
+        if (!roamEnabled) returnToDock()
     }
 
     /** One sprite clock for bubble and panel; stops with the screen, slows for Battery Saver. */
@@ -387,6 +399,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
      */
     private fun holdRoam() {
         roamJob?.cancel(); roamJob = null
+        roamHomeJob?.cancel(); roamHomeJob = null
         roamHoldUntilMs = System.currentTimeMillis() + Roam.TOUCH_HOLD_MS
         roamResumeJob?.cancel()
         roamResumeJob = scope.launch {
@@ -403,6 +416,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
      */
     private fun restartRoam() {
         roamJob?.cancel(); roamJob = null
+        if (!roamEnabled) return
+        roamHomeJob?.cancel(); roamHomeJob = null
         if (!roamGateAllows()) return
         roamJob = scope.launch {
             while (isActive) {
@@ -419,7 +434,12 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                     p.x = fromX; p.y = fromY
                     runCatching { wm.updateViewLayout(v, p) }
                 }
-                val (toX, toY) = Roam.nextTarget(b, fromX, fromY, density, roamRandom)
+                val (toX, toY) = Roam.nextTarget(
+                    b, fromX, fromY, density, roamRandom,
+                    avoid = roamTrail.toPixels(b).takeLast(2),
+                )
+                roamTrail = roamTrail.plus(Roam.trailPoint(b, toX, toY))
+                saveRoamTrail()
                 val ms = Roam.durationMs(Roam.distancePx(fromX, fromY, toX, toY), density, roamRandom)
                 val started = System.currentTimeMillis()
                 var t = 0f
@@ -434,6 +454,65 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 }
                 if (!roamGateAllows()) return@launch
                 delay(Roam.restMs(roamRandom))
+            }
+        }
+    }
+
+    /** Saves the newest targets over time; the app scope survives the service stopping. */
+    private fun saveRoamTrail() {
+        val raw = roamTrail.encode()
+        ctx.graph.appScope.launch { ctx.graph.settings.setAvatarRoamTrail(raw) }
+    }
+
+    /**
+     * A Roam-off move to the saved dock. It never writes the dock, never adds to the trail, and
+     * stops on a touch, a hidden bubble, an open panel, screen off, Battery Saver or reduced motion.
+     */
+    private fun returnToDock() {
+        roamJob?.cancel(); roamJob = null
+        roamHomeJob?.cancel(); roamHomeJob = null
+        if (roamEnabled || bubbleView == null || bubbleParams == null) return
+        roamHomeJob = scope.launch {
+            val prefs = runCatching { ctx.graph.settings.snapshot() }.getOrNull() ?: return@launch
+            val edge = DockEdge.fromStored(prefs.avatarEdge)
+            val yFraction = prefs.avatarY
+            fun allowed(): Boolean = !roamEnabled && Roam.canReturn(
+                showing = bubbleView != null,
+                hidden = hidden,
+                panelOpen = panelView != null,
+                screenOn = pm?.isInteractive != false,
+                powerSave = pm?.isPowerSaveMode == true,
+                reducedMotion = reducedMotion(),
+                nowMs = System.currentTimeMillis(),
+                holdUntilMs = roamHoldUntilMs,
+            )
+            if (!allowed()) return@launch
+            val v = bubbleView ?: return@launch
+            val p = bubbleParams ?: return@launch
+            val s = screen()
+            val b = Roam.bounds(s.w, s.h, s.left, s.top, s.right, s.bottom, bubblePx, marginPx)
+            val (homeX, homeY) = Roam.home(b, edge, yFraction)
+            val fromX = b.clampX(p.x)
+            val fromY = b.clampY(p.y)
+            if (fromX == homeX && fromY == homeY) {
+                p.x = homeX; p.y = homeY
+                runCatching { wm.updateViewLayout(v, p) }
+                return@launch
+            }
+            val ms = Roam.durationMs(Roam.distancePx(fromX, fromY, homeX, homeY), density, roamRandom)
+            val started = System.currentTimeMillis()
+            var t = 0f
+            while (isActive && t < 1f) {
+                if (!allowed()) return@launch
+                t = ((System.currentTimeMillis() - started).toFloat() / ms).coerceIn(0f, 1f)
+                val (x, y) = Roam.point(fromX, fromY, homeX, homeY, t)
+                p.x = x; p.y = y
+                runCatching { wm.updateViewLayout(v, p) }
+                delay(Roam.TICK_MS)
+            }
+            if (allowed()) {
+                p.x = homeX; p.y = homeY
+                runCatching { wm.updateViewLayout(v, p) }
             }
         }
     }
