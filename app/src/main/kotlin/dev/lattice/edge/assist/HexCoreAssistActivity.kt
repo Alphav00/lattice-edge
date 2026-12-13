@@ -81,7 +81,8 @@ class HexCoreAssistActivity : ComponentActivity() {
                             val reply = runCatching {
                                 graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(q, screen = blocks) }
                             }.getOrNull()
-                            answer = reply?.text?.takeIf { it.isNotBlank() } ?: "Could not answer."
+                            // content, not text: an error row keeps its message there.
+                            answer = reply?.content?.takeIf { it.isNotBlank() } ?: "Could not answer."
                             busy = false
                         }
                     }, filled = true, enabled = !busy && question.isNotBlank())

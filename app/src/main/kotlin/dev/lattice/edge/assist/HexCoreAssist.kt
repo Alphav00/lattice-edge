@@ -1,5 +1,6 @@
 package dev.lattice.edge.assist
 
+import android.app.KeyguardManager
 import android.app.assist.AssistStructure
 import android.content.Intent
 import android.os.Bundle
@@ -54,32 +55,44 @@ object AssistHandoff {
 class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInteractionSession(service) {
     private val main = Handler(Looper.getMainLooper())
     private var handled = false
+    // Bumped on every show and hide: an assist result that arrives for an older showing is dropped.
+    private var showing = 0
     // The user may have turned off "Use text from screen": open anyway after a short wait.
     private val noAssist = Runnable { open(ScreenAsk(null, "Screen text is off. Turn on \"Use text from screen\" in the assistant settings.")) }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        showing++
         handled = false
         main.removeCallbacks(noAssist)
+        // Never over the lock screen (the metadata already says so; this is the backstop).
+        if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) { handled = true; hide(); return }
         if (showFlags and VoiceInteractionSession.SHOW_WITH_ASSIST != 0) main.postDelayed(noAssist, ASSIST_WAIT_MS)
         else open(ScreenAsk(null, null))
     }
 
     override fun onHandleAssist(state: VoiceInteractionSession.AssistState) {
         if (handled || !state.isFocused) return
-        val structure = state.assistStructure ?: return
         main.removeCallbacks(noAssist)
         handled = true
+        val structure = state.assistStructure ?: run { open(ScreenAsk(null, "Screen context unavailable here.")); return }
         val snap = snapshot(structure)
         val graph = context.graph
+        val shown = showing
         graph.appScope.launch {
-            val ask = runCatching { screenAsk(context, snap) }.getOrElse { ScreenAsk(null, "Screen context unavailable here.") }
+            val ask = runCatching {
+                // The in-app opt-in ("Use the screen in answers", off by default) counts here too: picking
+                // HexCore as the assistant is not by itself consent to read other apps.
+                if (!graph.settings.snapshot().screenContextEnabled) ScreenAsk(null, "Screen reading is off. Turn on \"Use the screen in answers\" in Lattice Edge settings.")
+                else screenAsk(context, snap)
+            }.getOrElse { ScreenAsk(null, "Screen context unavailable here.") }
             graph.debugLog.add("assist", detail = ask.blocks?.logWords() ?: "no screen")
-            main.post { open(ask) }
+            main.post { if (shown == showing) open(ask) }
         }
     }
 
     override fun onHide() {
+        showing++
         main.removeCallbacks(noAssist)
         super.onHide()
     }
@@ -115,7 +128,10 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         override val visible: Boolean get() = n.visibility == View.VISIBLE
         override val focused: Boolean get() = n.isFocused
         // Autofill hints the app set for secrets (password, card, one-time code); the redactor drops these.
-        override val sensitive: Boolean get() = n.autofillHints?.any { h -> SECRET_HINTS.any { h.contains(it, ignoreCase = true) } } == true
+        // Also a web page's <input type=password>, which carries no Android input type.
+        override val sensitive: Boolean get() =
+            n.autofillHints?.any { h -> SECRET_HINTS.any { h.contains(it, ignoreCase = true) } } == true ||
+                n.htmlInfo?.attributes?.any { it.first.equals("type", true) && it.second.equals("password", true) } == true
         override val children: List<AssistView> get() = (0 until n.childCount).map { ViewNodeAdapter(n.getChildAt(it)) }
     }
 

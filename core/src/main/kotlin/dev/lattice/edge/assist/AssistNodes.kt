@@ -55,8 +55,9 @@ object AssistNodes {
 
     /** The focused text field, for the redactor's whole-screen refusal while a sensitive field is open. */
     fun focusedField(roots: List<AssistView>): FocusedField? {
+        var seen = 0
         fun find(v: AssistView, depth: Int): AssistView? {
-            if (depth > MAX_DEPTH || !v.visible) return null
+            if (++seen > MAX_NODES * 4 || depth > MAX_DEPTH || !v.visible) return null
             if (v.focused && v.inputType != 0) return v
             for (c in v.children) find(c, depth + 1)?.let { return it }
             return null
