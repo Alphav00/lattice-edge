@@ -18,7 +18,6 @@ class FieldTurnTest {
         pkg: String? = host,
     ) = FieldSnapshot(
         hostPackage = pkg,
-        appLabel = "Gmail",
         inputType = inputType,
         fieldText = fieldText,
         selectedText = selected,
@@ -40,7 +39,7 @@ class FieldTurnTest {
     @Test fun the_field_and_the_selection_are_rendered_for_the_device() {
         val blocks = ready(prepare())
         val text = blocks.local.text
-        assertTrue(text, text.startsWith("In the field now (Gmail)"))
+        assertTrue(text, text.startsWith("In the field now,"))
         assertTrue(text, "Selected: the files" in text)
         assertTrue(text, "Field: Hi Sam, I will send the files tomorrow." in text)
         assertEquals(2, blocks.local.nodes)
@@ -87,6 +86,8 @@ class FieldTurnTest {
         val blocks = ready(prepare(snapshot(fieldText = "the whole draft", selected = "s".repeat(5_000))))
         assertEquals(2, blocks.local.nodes)
         assertTrue(blocks.local.text, "Field: the whole draft" in blocks.local.text)
+        assertTrue(blocks.nano.text, blocks.nano.text.length <= FieldTurn.NANO_MAX_CHARS)
+        assertTrue(blocks.nano.text, "Field:" in blocks.nano.text)
     }
 
     @Test fun a_password_field_or_an_unknown_editor_is_refused() {
