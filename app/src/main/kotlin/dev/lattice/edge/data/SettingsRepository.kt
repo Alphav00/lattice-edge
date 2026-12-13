@@ -70,6 +70,9 @@ enum class ThemeMode {
     }
 }
 
+/** Seconds an engine may stay silent before the next one is tried, until the user changes it. */
+const val DEFAULT_FALLBACK_WAIT_S = 20
+
 /** Non-secret settings. Secrets live in [SecretStore]. */
 data class AppSettings(
     val owuiBaseUrl: String = DEFAULT_OWUI_BASE_URL,
@@ -97,7 +100,7 @@ data class AppSettings(
     val fallbackEnabled: Boolean = true,
     /** Pinned engine, or null for Auto (router decides). */
     val fallbackPin: EngineId? = null,
-    val fallbackWaitSeconds: Int = 20,
+    val fallbackWaitSeconds: Int = DEFAULT_FALLBACK_WAIT_S,
     /** Chat session shown in Chat and used by notification replies. 0 = none yet. */
     val currentSessionId: Long = 0,
     val systemPrompt: String = "",

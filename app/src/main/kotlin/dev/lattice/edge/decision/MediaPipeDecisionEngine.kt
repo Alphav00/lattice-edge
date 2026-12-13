@@ -82,7 +82,7 @@ class MediaPipeDecisionEngine private constructor(private val maker: DecisionMak
          * budget. A longer situation is not cut at this size: the task chunks it into overlapping spans
          * of this many tokens (documented for up to 2,048 tokens).
          */
-        private const val MAX_TOKENS = 512
+        internal const val MAX_TOKENS = 512
 
         /** Opens [file] on the CPU (the documented default delegate). Blocking; throws when the model cannot load. */
         fun open(context: Context, file: File): DecisionEngine {

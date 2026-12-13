@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +70,9 @@ import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.defense.StrikeLog
 import dev.lattice.edge.defense.StrikeRow
 import dev.lattice.edge.debug.JournalStore
+import dev.lattice.edge.hex.ConstantCheck
+import dev.lattice.edge.hex.ConstantStatus
+import dev.lattice.edge.hex.SystemConstants
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.overlay.AvatarAtlasStore
 import dev.lattice.edge.overlay.AvatarOverlay
@@ -245,6 +249,9 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         journalSummary = journalSummary,
         onJournalOn = { on -> graph.journal.enabled = on; journalOn = on },
         onClearJournal = { graph.journal.clear(); journalSummary = JournalStore.NOTHING_SAVED },
+        constants = remember(settings?.fallbackWaitSeconds, settings?.avatarSizeDp) {
+            systemConstantChecks(settings?.fallbackWaitSeconds, settings?.avatarSizeDp)
+        },
         online = online,
         decision = decision,
         onService = { on ->
@@ -603,6 +610,8 @@ fun StatusContent(
     voice: VoiceBackendUi? = null,
     /** The tab shown first; the snapshot tests use it to open the pane they cover. */
     initialTab: StatusTab = StatusTab.ENGINES,
+    /** The Hex system constants against their baseline, on the Debug tab; null hides the panel (snapshot tests). */
+    constants: List<ConstantCheck>? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
@@ -669,7 +678,7 @@ fun StatusContent(
                 StatusTab.NETWORK -> StatusNetworkPane(online)
                 StatusTab.ROUTE -> StatusRoutePane(decision, engines, litertlmFile, cs)
                 StatusTab.COMPANION -> StatusCompanionPane(avatar)
-                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs)
+                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs, constants)
             }
         }
 
@@ -820,6 +829,7 @@ private fun StatusDebugPane(
     onClearJournal: () -> Unit,
     auditFormat: DateFormat,
     cs: ColorScheme,
+    constants: List<ConstantCheck>? = null,
 ) {
     // Debug panel (#61): loads, first-token and total times, fallbacks, errors, and how the
     // app's process ended last time. Timings and error text only; no prompt or reply text.
@@ -861,6 +871,28 @@ private fun StatusDebugPane(
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
             )
             PillButton("Clear journal", onClearJournal, enabled = journalSummary.isNotEmpty() && journalSummary != JournalStore.NOTHING_SAVED)
+        }
+        if (constants != null) SystemConstantsPanel(constants, cs)
+    }
+}
+
+/**
+ * The Hex system constants: every cap and default with the value in force on this phone. A row that
+ * is not a plain match says why in words under it, so the state never rests on colour alone.
+ */
+@Composable
+private fun SystemConstantsPanel(constants: List<ConstantCheck>, cs: ColorScheme) {
+    Panel(Modifier.padding(top = 8.dp)) {
+        Text("System constants", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.semantics { heading() })
+        Text(
+            SystemConstants.summary(constants),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+        )
+        constants.forEach { c ->
+            Readout(c.constant.label, c.valueText)
+            if (c.status != ConstantStatus.MATCH) {
+                Text(c.stateText, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+            }
         }
     }
 }
