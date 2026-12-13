@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,12 +54,17 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.engine.GemmaBackend as Backend
+import dev.lattice.edge.engine.NanoStatus
+import dev.lattice.edge.engine.NanoStatusText
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.decision.DecisionModels
@@ -140,7 +146,10 @@ data class SettingsUi(
     val gemmaState: String = "Not loaded",
     val download: DownloadUi? = null,
     val importStatus: String? = null,
-    val nanoStatus: String = "checking",
+    /** Gemini Nano's AICore state (#265); [NanoStatus.Checking] until the first check finishes. */
+    val nano: NanoStatus = NanoStatus.Checking,
+    /** The last Gemini Nano download line; it takes the place of the status line while it runs. */
+    val nanoNote: String? = null,
     val batteryExempt: Boolean = false,
     val gguf: GgufUi? = null,
     /** Active .litertlm file name (#113); null = none on the phone. */
@@ -205,6 +214,8 @@ class SettingsActions(
     /** Makes models/<name> the active .litertlm file. */
     val onSelectLitertlm: (String) -> Unit = {},
     val onNanoDownload: () -> Unit = {},
+    /** Runs the AICore check again (#265): a failed check may pass, AICore's own refusal stays. */
+    val onNanoCheckAgain: () -> Unit = {},
     val onTools: (Boolean) -> Unit = {},
     val onTheme: (ThemeMode) -> Unit = {},
     val onBattery: () -> Unit = {},
@@ -285,7 +296,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     var ggufFileName by remember { mutableStateOf<String?>(null) }
     var ggufFileMb by remember { mutableStateOf<Long?>(null) }
     var ggufContextTokens by remember { mutableStateOf<Int?>(null) }
-    var nanoStatus by remember { mutableStateOf("checking") }
+    var nano by remember { mutableStateOf<NanoStatus>(NanoStatus.Checking) }
+    var nanoNote by remember { mutableStateOf<String?>(null) }
     var batteryExempt by remember { mutableStateOf(false) }
     var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
     var chatterboxStatus by remember { mutableStateOf<ChatterboxCheck?>(null) }
@@ -345,9 +357,19 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
         if (gf.isFile) graph.gguf.prepareContextWindow()
         ggufContextTokens = if (gf.isFile) graph.gguf.contextTokens else null
     }
+    // One owner for the AICore probe (#265): the first view, every resume, and Check again all use it.
+    val resumeScope = rememberCoroutineScope()
+    fun refreshNano() { resumeScope.launch { nano = graph.nano.status() } }
     LaunchedEffect(Unit) {
-        nanoStatus = graph.nano.status().name
+        refreshNano()
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+    }
+    // A check that failed may pass now (AICore restarts, a reinstall settles), so ask again on resume.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshNano() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
     // The neural voice (#125): its state and the providers it allows, kept up to date off the main thread.
@@ -382,7 +404,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nanoStatus, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi)),
         actions = SettingsActions(
             onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -445,7 +467,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             },
             // #263: the switch runs in the app's scope; taps during a switch are ignored.
             onSelectLitertlm = { name -> graph.litertlmSwitcher.pick(name) },
-            onNanoDownload = { scope.launch { graph.nano.download().collect { nanoStatus = it } } },
+            onNanoDownload = { scope.launch { graph.nano.download().collect { line -> nanoNote = line; if (line.startsWith("Gemini Nano ready")) nano = graph.nano.status() } } },
+            onNanoCheckAgain = { nanoNote = null; refreshNano() },
             onTools = { v -> scope.launch { graph.settings.setToolsEnabled(v) } },
             onTheme = { m -> scope.launch { graph.settings.setThemeMode(m) } },
             onBattery = { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
@@ -651,7 +674,7 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
         if (ui.gguf != null) {
             GgufCard(ui.gguf, ui.importStatus, actions)
         }
-        NanoCard(ui.nanoStatus, actions.onNanoDownload)
+        NanoCard(ui.nano, ui.nanoNote, actions.onNanoDownload, actions.onNanoCheckAgain)
         DecisionCard(ui, actions)
         GroupLabel("Home server")
         ConnectionCard(ui, actions)
@@ -1073,23 +1096,30 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
 }
 
 @Composable
-private fun NanoCard(status: String, onDownload: () -> Unit) {
-    val (halo, text) = when (status) {
-        "AVAILABLE" -> SignalKind.LOCAL to "Ready"
-        "DOWNLOADING" -> SignalKind.CAUTION to "Downloading through AICore"
-        "DOWNLOADABLE" -> SignalKind.CAUTION to "Ready to download"
-        "UNAVAILABLE" -> SignalKind.FAULT to "Not supported on this phone"
-        "checking" -> SignalKind.CAUTION to "Checking"
-        else -> SignalKind.CAUTION to status
+private fun NanoCard(status: NanoStatus, note: String?, onDownload: () -> Unit, onCheckAgain: () -> Unit) {
+    val halo = when (status) {
+        NanoStatus.Available -> SignalKind.LOCAL
+        NanoStatus.Downloading, NanoStatus.Downloadable -> SignalKind.CAUTION
+        NanoStatus.Unsupported -> SignalKind.FAULT
+        is NanoStatus.CheckFailed -> SignalKind.FAULT
+        NanoStatus.Checking -> SignalKind.CAUTION
     }
+    // A download line replaces the status word while it runs; otherwise the one shared wording is used.
+    val text = note ?: NanoStatusText.line(status)
     Panel(accent = halo) {
         CardTitle(EngineId.NANO, "Gemini Nano", "AICore, ML Kit Prompt API beta", halo)
         Spacer(Modifier.height(10.dp))
         Readout("Status", text, valueColor = halo.ink())
-        if (status == "DOWNLOADING") { Spacer(Modifier.height(8.dp)); ProgressPill(null, SignalKind.CAUTION) }
-        if (status != "AVAILABLE" && status != "UNAVAILABLE") {
-            Spacer(Modifier.height(12.dp))
-            PillButton(if (status == "DOWNLOADING") "Check again" else "Download Gemini Nano", onDownload, filled = status == "DOWNLOADABLE")
+        if (status == NanoStatus.Downloading) { Spacer(Modifier.height(8.dp)); ProgressPill(null, SignalKind.CAUTION) }
+        when {
+            status == NanoStatus.Downloadable -> {
+                Spacer(Modifier.height(12.dp))
+                PillButton("Download Gemini Nano", onDownload, filled = true)
+            }
+            NanoStatusText.retryable(status) -> {
+                Spacer(Modifier.height(12.dp))
+                PillButton("Check again", onCheckAgain)
+            }
         }
     }
 }

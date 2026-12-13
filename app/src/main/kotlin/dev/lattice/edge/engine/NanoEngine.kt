@@ -34,27 +34,42 @@ import kotlinx.coroutines.flow.map
 class NanoEngine(
     private val policyProvider: () -> NanoPolicy = { NanoPolicy() },
     private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
+    /**
+     * Called with a short reason when an AICore status check throws (#265). Only for a new reason, so a
+     * screen that checks again on every resume cannot flood the Debug log.
+     */
+    private val onCheckFailed: (String) -> Unit = {},
 ) : ChatEngine {
     override val id: EngineId = EngineId.NANO
 
     private val model: GenerativeModel by lazy { Generation.getClient() }
 
-    enum class Status { UNAVAILABLE, DOWNLOADABLE, DOWNLOADING, AVAILABLE }
+    /** The last failure reason already reported; null after a check that did not throw. */
+    @Volatile private var reportedFailure: String? = null
 
-    suspend fun status(): Status = try {
-        when (model.checkStatus()) {
-            FeatureStatus.AVAILABLE -> Status.AVAILABLE
-            FeatureStatus.DOWNLOADING -> Status.DOWNLOADING
-            FeatureStatus.DOWNLOADABLE -> Status.DOWNLOADABLE
-            else -> Status.UNAVAILABLE
+    /**
+     * AICore's answer, or [NanoStatus.CheckFailed] with the reason when the check itself threw (#265): a
+     * short-lived AICore problem must not read as "this phone cannot run Gemini Nano".
+     */
+    suspend fun status(): NanoStatus {
+        val result = NanoCheck.probe {
+            when (model.checkStatus()) {
+                FeatureStatus.AVAILABLE -> NanoFeature.AVAILABLE
+                FeatureStatus.DOWNLOADING -> NanoFeature.DOWNLOADING
+                FeatureStatus.DOWNLOADABLE -> NanoFeature.DOWNLOADABLE
+                else -> NanoFeature.UNAVAILABLE
+            }
         }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Status.UNAVAILABLE
+        val reason = (result as? NanoStatus.CheckFailed)?.reason
+        if (reason != reportedFailure) {
+            reportedFailure = reason
+            if (reason != null) runCatching { onCheckFailed(reason) }
+        }
+        return result
     }
 
-    override suspend fun available(): Boolean = status() == Status.AVAILABLE
+    /** Routing treats a failed check like any other "not available now" (#265). */
+    override suspend fun available(): Boolean = status() == NanoStatus.Available
 
     /** Asks AICore to fetch Gemini Nano; emits human-readable progress lines. */
     fun download(): Flow<String> = model.download().map { s ->
