@@ -683,6 +683,27 @@
       ],
       "acceptance": "The Status Companion switch Roam on screen is off by default. When it is on, AvatarOverlay moves the shown bubble to a point inside WindowInsets.systemBars() and displayCutout(), at least 25% of the safe width and 96 dp away. The move eases at 40-80 dp/s and lasts 0.9-6 s; then it rests 2-6 s and repeats. A touch cancels and holds it for 30 s. An open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. No new permission and no saved resting spot. Shipped in #333.",
       "touches": "core/.../avatar/Roam.kt, app/.../overlay/AvatarOverlay.kt, app/.../data/SettingsRepository.kt, app/.../ui/StatusScreen.kt"
+    },
+    {
+      "id": "K37",
+      "title": "Hex roam memory and return to dock",
+      "column": "review",
+      "workstream": "W9",
+      "issues": [],
+      "size": "M",
+      "area": "core",
+      "depends_on": [
+        "K36"
+      ],
+      "ontology_nodes": [
+        "flow:roam_on_screen",
+        "pkg:core:avatar",
+        "pkg:app:overlay",
+        "pkg:app:data",
+        "pkg:app:ui"
+      ],
+      "acceptance": "Roam keeps at most eight targets as safe-box fractions, avoids the two newest by 96 dp, and clamps them after inset, rotation or cutout changes. The trail survives a new SettingsRepository instance, clears on Roam-off or Forget trail, and a Roam-off return reaches the saved dock edge and Y. Covered by RoamTrailTest and SettingsRepositoryTest; built on feat/hex-roam-memory, not merged.",
+      "touches": "core/.../avatar/Roam.kt, core/.../avatar/RoamTrail.kt, app/.../overlay/AvatarOverlay.kt, app/.../data/SettingsRepository.kt, app/.../ui/StatusScreen.kt"
     }
   ]
 }

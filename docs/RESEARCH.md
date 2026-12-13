@@ -52,8 +52,14 @@ Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agent
 
 ## 7. Hex roam (2026-12-13)
 - PR #333 adds the opt-in "Roam on screen" switch. `core/.../avatar/Roam.kt` holds the pure rules: a safe box inside the system bars and display cutout, a target at least 25% of the safe width and 96 dp away, a 40-80 dp/s ease-in-out move of 0.9-6 s, and a 2-6 s rest.
-- `AvatarOverlay.restartRoam` runs one job at 30 Hz. It stops when the panel is open, the bubble is hidden, the screen is off, Battery Saver is on, or Remove animations is set. A touch holds it for 30 s; the resting spot is not saved.
-- The switch is off by default in the Status Companion panel. No new permission. The next step is a Pixel 10 run of the touch, cutout and battery-saver cases.
+- `AvatarOverlay.restartRoam` runs one job at 30 Hz. It stops when the panel is open, the bubble is hidden, the screen is off, Battery Saver is on, or Remove animations is set. A touch holds it for 30 s. The saved dock spot changes only on a drag; Roam-off returns to it.
+- The follow-up slice stores the eight newest targets as safe-box fractions in `SettingsRepository`. `Roam.nextTarget` avoids the two newest by 96 dp; `RoamTrail` drops the oldest and clamps after inset, rotation or cutout changes. Roam-off clears the trail and glides back to the saved dock; **Forget trail** clears it without turning Roam off. `RoamTrailTest` and `SettingsRepositoryTest` cover the cap, avoidance, restart persistence, clamping and the home target.
+- The switch is off by default in the Status Companion panel. No new permission and no screen text. The next step is a Pixel 10 run of the touch, cutout, rotation and Battery Saver cases.
+
+## 8. Forward trajectory (2026-12-13)
+- Now: the roam trail and return-to-dock slice is built on `feat/hex-roam-memory`; K37 is in review. The unit and Robolectric tests are local evidence, not a phone run.
+- Next: install the build on the Pixel 10 and run touch, cutout, rotation, inset and Battery Saver cases. Check that the return reaches the saved dock after a restart.
+- Then: the atlas renderer and image assets are a separate follow-up PR. APK dissection, assistant replacement and system constants are outside this slice.
 
 ## Open risks
 - ML Kit Prompt API is beta; background/limits undocumented.
