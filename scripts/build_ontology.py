@@ -34,6 +34,7 @@ Checks it makes, each one fatal:
      artifact, so a number written in prose cannot drift either.
  11. The README's external-systems table lists exactly the externals the
      artifact has, so a renamed or dropped system cannot hide in one of them.
+ 12. Every node id the README quotes is an id the artifact has.
 
 The raw import graph is emitted alongside the DAG under "import_graph". Its
 cycles are real technical debt in this repository. The generator breaks them
@@ -956,6 +957,35 @@ def external_table_problems(graph: dict) -> list[str]:
     return problems
 
 
+def node_id_problems(graph: dict) -> list[str]:
+    """The node ids the README quotes must be real ids in the artifact.
+
+    A gate does not have an id of its own: it is the symbol it lives in, with a
+    gate id beside it. An id that does not exist sends a reader looking for
+    something the graph does not have.
+    """
+    problems: list[str] = []
+    if not README.exists():
+        return ["the ontology README is missing"]
+    text = README.read_text(encoding="utf-8")
+    ids = {node["id"] for node in graph["nodes"]}
+    gate_ids = {node["gate_id"] for node in graph["nodes"] if node.get("gate_id")}
+    marker = "**Node ids**"
+    if marker not in text:
+        return ["the README does not show the node ids"]
+    paragraph = text.split(marker, 1)[1].split("\n\n", 1)[0]
+    for token in re.findall(r"`([^`]+)`", paragraph):
+        if ":" not in token:
+            continue
+        if token in ids:
+            continue
+        if token.startswith("gate:") and token[len("gate:"):] in gate_ids:
+            problems.append(f"the README quotes {token} as a node id, but a gate keeps the id of the symbol it lives in")
+            continue
+        problems.append(f"the README quotes the node id {token}, which the artifact does not have")
+    return problems
+
+
 def mermaid(graph: dict) -> str:
     """A collapsed Mermaid view: the layers, their subsystems, the flows and the gates."""
     by_id = {node["id"]: node for node in graph["nodes"]}
@@ -1089,6 +1119,7 @@ def main() -> int:
     doc_problems = readme_problems(graph)
     doc_problems.extend(prose_problems(graph))
     doc_problems.extend(external_table_problems(graph))
+    doc_problems.extend(node_id_problems(graph))
     doc_problems.extend(scope_problems())
 
     if args.check:

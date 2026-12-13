@@ -36,6 +36,7 @@ Every relation the curated half asserts is checked against the scanned half:
 | The scope commit is the same in the README, the plan and the board | a snapshot that names two different commits |
 | Every number the cycle section states matches the artifact | a number that drifted from the code |
 | The external-systems table lists exactly the externals the artifact has | a renamed or dropped external |
+| Every node id the README quotes is an id the artifact has | an id a reader cannot grep for |
 
 Run it:
 
@@ -72,7 +73,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | `talks_to` | 19 | A subsystem talks to an external system |
 | `persists` | 17 | A subsystem writes a table |
 
-**Node ids** are stable and greppable: `pkg:core:ime`, `sym:core:ime:ImeRouterPolicy`, `ent:app:ime.data:cloud_rules`, `prefs:app:ime:lattice_ime_cloud`, `flow:keyboard_refine`, `gate:cloud_default_deny`, `ext:owui`.
+**Node ids** are stable and greppable: `pkg:core:ime`, `sym:core:ime:ImeRouterPolicy`, `ent:app:ime.data:cloud_rules`, `prefs:app:ime:lattice_ime_cloud`, `flow:keyboard_refine`, `ext:owui`. A gate has no id of its own: it is the symbol it lives in, with its gate id beside it. The node `sym:core:ime:ImeRouterPolicy` is the gate `cloud_default_deny`.
 
 ## The seven strata
 
