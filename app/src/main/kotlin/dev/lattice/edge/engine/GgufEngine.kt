@@ -225,10 +225,29 @@ class GgufEngine(
     override val id: EngineId = EngineId.GGUF
 
     /**
-     * n_ctx of the native context; the Router fits history to it (#143). [CONTEXT_TOKENS] unless the
-     * loaded model was trained on a shorter context (n_ctx_train guard, PR 249 m1).
+     * n_ctx of the native context when loaded; otherwise the GGUF metadata value; otherwise the
+     * conservative [UNKNOWN_CONTEXT_TOKENS]. The Router fits history to it (#143, #285).
      */
-    override val contextTokens: Int get() = effectiveContext(runCatching { backend.contextTokens() }.getOrNull())
+    override val contextTokens: Int get() = effectiveContext(
+        runCatching { backend.contextTokens() }.getOrNull() ?: contextStamp?.value,
+    )
+
+    override suspend fun prepareContextWindow() {
+        if (backend.contextTokens() != null) return
+        val file = activeModelFile()
+        if (!file.isFile) return
+        val stamp = ContextStamp(file.absolutePath, file.length(), file.lastModified(), null)
+        val cached = contextStamp
+        if (cached != null && cached.path == stamp.path && cached.length == stamp.length && cached.modified == stamp.modified) return
+        val parsed = try {
+            withContext(Dispatchers.IO) { GgufMetadata.contextLength(file) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        contextStamp = stamp.copy(value = parsed?.takeIf { it > 0 }?.let { GgufEngine.contextFor(it) })
+    }
 
     override val replyTokens: Int? get() = optionsProvider().clamped().maxTokens ?: LlamaCppJniBackend.MAX_NEW_TOKENS
 
@@ -236,6 +255,9 @@ class GgufEngine(
 
     private val lock = Mutex()
     @Volatile private var loadedPath: String? = null
+
+    private data class ContextStamp(val path: String, val length: Long, val modified: Long, val value: Int?)
+    @Volatile private var contextStamp: ContextStamp? = null
 
     /** True while a model is loaded (read without the engine lock, for the memory coordinator). */
     val isLoaded: Boolean get() = loadedPath != null
@@ -419,9 +441,11 @@ class GgufEngine(
         const val MIN_MODEL_BYTES = 1_000_000L
         /** Must match kContextTokens in lattice_gguf.cpp. */
         const val CONTEXT_TOKENS = 8192
+        /** Window used until the real one is known. Keeps a first turn from losing its system prompt. */
+        const val UNKNOWN_CONTEXT_TOKENS = 2048
 
         /** The window to report: the backend's loaded n_ctx when known and positive, never above [CONTEXT_TOKENS]. */
-        fun effectiveContext(loaded: Int?): Int = loaded?.takeIf { it > 0 }?.coerceAtMost(CONTEXT_TOKENS) ?: CONTEXT_TOKENS
+        fun effectiveContext(loaded: Int?): Int = loaded?.takeIf { it > 0 }?.coerceAtMost(CONTEXT_TOKENS) ?: UNKNOWN_CONTEXT_TOKENS
 
         /** Mirrors the guard in lattice_gguf.cpp nativeLoad: n_ctx is min(8192, n_ctx_train) when that is known. */
         fun contextFor(nCtxTrain: Int): Int = if (nCtxTrain in 1 until CONTEXT_TOKENS) nCtxTrain else CONTEXT_TOKENS
