@@ -1,6 +1,7 @@
 package dev.lattice.edge.gate
 
 import dev.lattice.edge.avatar.OverlayMacros
+import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.horus.HorusSigning
 import dev.lattice.edge.horus.HorusTrust
 import dev.lattice.edge.horus.JdkEd25519
@@ -8,6 +9,7 @@ import dev.lattice.edge.horus.Sighting
 import dev.lattice.edge.horus.SkillEntry
 import dev.lattice.edge.horus.SkillUpdates
 import dev.lattice.edge.ime.ImportValidator
+import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.net.CfAccess
 import dev.lattice.edge.net.McpDispatchResult
 import dev.lattice.edge.net.McpPortalClient
@@ -17,7 +19,6 @@ import dev.lattice.edge.screen.McpConnectorTarget
 import dev.lattice.edge.screen.ScreenContextPayload
 import dev.lattice.edge.tools.ToolCallApprovals
 import kotlinx.coroutines.test.runTest
-import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -41,9 +42,10 @@ class AuthFlowGateTest {
         assertTrue(tbd is GateResult.HardStop)
         assertEquals("ZP-06", (tbd as GateResult.HardStop).failure.gateId)
 
-        assertThrows(IllegalArgumentException::class.java) {
-            CfAccess.applyHeaders(Request.Builder().url("https://lattice.pathofphi.com/mcp"), "cf-id", "CHANGEME")
-        }
+        val owui = { secret: String -> OwuiConfig("https://owui.example.org", "cf-id.access", secret, "sk-1", "m").complete }
+        assertFalse(owui("CHANGE" + "ME"))
+        assertFalse(owui(""))
+        assertTrue(owui("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"))
     }
 
     @Test fun mcp_portal_client_rejects_placeholder_credentials_without_consuming_receipt() = runTest {
@@ -89,9 +91,8 @@ class AuthFlowGateTest {
         assertThrows(IllegalArgumentException::class.java) {
             HorusSigning.signSighting(Sighting(true, 1, 10, "CHANGEME"), "edge-pixel10", signer, 1_765_000_000)
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            HorusSigning.signNote("Note with " + "TO" + "DO", "edge-pixel10", signer, 1_765_000_000)
-        }
+        // A note is the user's own words: placeholders in it are allowed.
+        HorusSigning.signNote("Note with " + "TO" + "DO and an ellipsis" + "...", "edge-pixel10", signer, 1_765_000_000)
 
         val sha = "a".repeat(64)
         val badEntry = SkillEntry(
@@ -103,22 +104,29 @@ class AuthFlowGateTest {
         assertFalse(SkillUpdates.isAcceptable(badEntry))
     }
 
-    @Test fun tool_call_approvals_enforce_zp_gate() {
-        assertThrows(IllegalArgumentException::class.java) {
-            ToolCallApprovals.callKey("s-1", "TO" + "DO", mapOf("a" to "1"), "Run tool")
-        }
-        val approvals = ToolCallApprovals(ttlMs = 1_000L)
-        assertThrows(IllegalArgumentException::class.java) {
-            approvals.grant("[" + "TB" + "D]", "s-1", nowMs = 0L)
+    @Test fun user_text_is_never_gated() {
+        val ellipsis = "Rewrite this so it sounds calmer" + "..."
+        val todo = "TO" + "DO list for Friday"
+        val template = "Summarise {" + "{selection}" + "} in two lines"
+        val bracket = "Price is [" + "TB" + "D], ask Sam"
+        val lorem = "Use lorem" + " ipsum as filler for the mockup"
+        val corpus = listOf(ellipsis, todo, template, bracket, lorem)
+
+        for (text in corpus) {
+            // Tool confirmation summaries quote user content.
+            ToolCallApprovals.callKey("s-1", "send_message", mapOf("to" to "Sam"), text)
+            // Overlay free text and macro chips: only a blank ask stops.
+            assertTrue(text, OverlayMacros.validateFreeText(text) is GateResult.Pass<*>)
+            assertTrue(text, OverlayMacros.expand(Macro.AUDIT, text) is GateResult.Pass<*>)
+            // Library import, which is also how a backup is restored.
+            val esc = text.replace("\"", "\\\"")
+            val file = """{"version":1,"prompts":[{"title":"$esc","body":"$esc"}],"macros":[{"name":"$esc","fragment":"$esc"}]}"""
+            val res = ImportValidator.validate(file.encodeToByteArray())
+            assertTrue("$text -> $res", res is ImportValidator.Result.Ok)
         }
     }
 
-    @Test fun import_validator_and_overlay_macros_enforce_zp_and_macro_bundle_gate() {
-        val badImport = """{"version":1,"prompts":[{"title":"Clean","body":"Draft with [Insert name]"}],"macros":[]}"""
-        val importRes = ImportValidator.validate(badImport.encodeToByteArray())
-        assertTrue(importRes is ImportValidator.Result.Rejected)
-        assertTrue((importRes as ImportValidator.Result.Rejected).reason.contains("ZP-06"))
-
+    @Test fun signed_macro_bundle_is_gated_on_load() {
         val goldenDir = listOf(File("fixtures/golden"), File("../fixtures/golden")).first { it.isDirectory }
         val keysJson = kotlinx.serialization.json.Json.parseToJsonElement(
             File(goldenDir, "rfc8032_test_keys.json").readText()
@@ -128,13 +136,14 @@ class AuthFlowGateTest {
             "k2" to Base64.getUrlDecoder().decode((keysJson["k2"] as kotlinx.serialization.json.JsonPrimitive).content),
         )
         val k1Raw = File(goldenDir, "rfc8032_valid_k1.json").readText()
-        val loaded = OverlayMacros.loadBundle(k1Raw, keyMap)
-        assertTrue(loaded is GateResult.Pass)
-        val slot0 = (loaded as GateResult.Pass).value.macros.first()
-        val expanded = OverlayMacros.expandSlot(slot0, "Analyze this architecture")
-        assertTrue(expanded is GateResult.Pass)
-        val blocked = OverlayMacros.expandSlot(slot0, "Analyze " + "TO" + "DO")
-        assertTrue(blocked is GateResult.HardStop)
-        assertEquals("ZP-01", (blocked as GateResult.HardStop).failure.gateId)
+        assertTrue(MacroBundleLoader.loadAndVerify(k1Raw, keyMap) is GateResult.Pass)
+
+        // One changed byte in a signed field breaks the signature.
+        val tampered = k1Raw.replaceFirst("\"label\": \"", "\"label\": \"X")
+        assertTrue(tampered != k1Raw)
+        assertTrue(MacroBundleLoader.loadAndVerify(tampered, keyMap) is GateResult.HardStop)
+
+        // A key that is not pinned is refused.
+        assertTrue(MacroBundleLoader.loadAndVerify(k1Raw, mapOf("k2" to keyMap.getValue("k2"))) is GateResult.HardStop)
     }
 }

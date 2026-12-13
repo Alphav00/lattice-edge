@@ -1,0 +1,53 @@
+{
+  "note": "Shared by scripts/verify_macro_gate.py and MacroBundleGateTest: both must return these gate ids.",
+  "cases": [
+    [
+      "Fix the TODO item",
+      "ZP-01"
+    ],
+    [
+      "Wait for it...",
+      "ZP-02"
+    ],
+    [
+      "Fill {{VAR_1}} now",
+      "ZP-03"
+    ],
+    [
+      "Throw NotImplementedError here",
+      "ZP-05"
+    ],
+    [
+      "Budget is [TBD] this year",
+      "ZP-06"
+    ],
+    [
+      "Both [TBD] and TODO",
+      "ZP-06"
+    ],
+    [
+      "A TODOS list is not a marker",
+      null
+    ],
+    [
+      "Four dots .... are not an ellipsis",
+      null
+    ],
+    [
+      "Clean sentence with nothing to flag.",
+      null
+    ],
+    [
+      "caféTODO",
+      null
+    ],
+    [
+      "𝐀TODO",
+      null
+    ],
+    [
+      "TODOé",
+      null
+    ]
+  ]
+}

@@ -38,16 +38,11 @@ object CfAccess {
         return GateResult.Pass(id to secret)
     }
 
-    /** Adds validated service-token headers to [builder]. */
-    fun applyHeaders(builder: Request.Builder, clientId: String, clientSecret: String): Request.Builder {
-        val (id, secret) = when (val res = validateCredentials(clientId, clientSecret)) {
-            is GateResult.Pass -> res.value
-            is GateResult.HardStop -> throw IllegalArgumentException("${res.failure.gateId}/${res.failure.code}: ${res.failure.message}")
-        }
-        return builder
-            .header(HEADER_CF_ID, id)
-            .header(HEADER_CF_SECRET, secret)
-    }
+    /** Adds the service-token headers to [builder]. Callers check [validateCredentials] first. */
+    fun applyHeaders(builder: Request.Builder, clientId: String, clientSecret: String): Request.Builder =
+        builder
+            .header(HEADER_CF_ID, clientId)
+            .header(HEADER_CF_SECRET, clientSecret)
 
     /**
      * Cloudflare Access answers a request it does not accept with a 302 to its login host

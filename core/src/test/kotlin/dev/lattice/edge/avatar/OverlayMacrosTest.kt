@@ -37,12 +37,17 @@ class OverlayMacrosTest {
         assertEquals(MacroBundleValidator.BUILTIN_12_MACRO_IDS, Macro.entries.map { it.name })
     }
 
-    @Test fun placeholder_in_a_chip_ask_is_a_hard_stop() {
-        assertEquals("ZP-01", stopGate(OverlayMacros.expand(Macro.EXTRACT, "TODO: list the owners")))
-        assertEquals("ZP-02", stopGate(OverlayMacros.expand(Macro.AUDIT, "The plan is to ship and then...")))
-        assertEquals("ZP-03", stopGate(OverlayMacros.expand(Macro.SYNTHESIZE, "Merge {{notes}} into one")))
-        assertEquals("ZP-05", stopGate(OverlayMacros.expand(Macro.COMPRESS, "lorem ipsum dolor sit amet")))
-        assertEquals("ZP-06", stopGate(OverlayMacros.expand(Macro.COMPRESS, "Budget is [TBD] this year")))
+    @Test fun placeholders_in_a_chip_ask_are_the_users_words_and_pass() {
+        for ((m, q) in listOf(
+            Macro.EXTRACT to "TODO: list the owners",
+            Macro.AUDIT to "The plan is to ship and then...",
+            Macro.SYNTHESIZE to "Merge {{notes}} into one",
+            Macro.COMPRESS to "lorem ipsum dolor sit amet",
+            Macro.COMPRESS to "Budget is [TBD] this year",
+        )) {
+            val res = OverlayMacros.expand(m, q)
+            assertTrue("$q -> $res", res is GateResult.Pass<*>)
+        }
     }
 
     @Test fun blank_question_is_zp04() {
@@ -57,9 +62,9 @@ class OverlayMacrosTest {
     }
 
     @Test fun blocked_status_names_the_gate() {
-        val res = OverlayMacros.expand(Macro.EXTRACT, "TODO: list the owners") as GateResult.HardStop
+        val res = OverlayMacros.expand(Macro.EXTRACT, "   ") as GateResult.HardStop
         val status = OverlayMacros.blockedStatus(res.failure)
-        assertTrue(status, status.startsWith("Blocked by gate ZP-01: "))
+        assertTrue(status, status.startsWith("Blocked by gate ZP-04: "))
     }
 
     @Test fun labels_are_readable() {
@@ -67,13 +72,11 @@ class OverlayMacrosTest {
         assertEquals("Think then lock", OverlayMacros.label(Macro.THINK_THEN_LOCK))
     }
 
-    @Test fun all_12_macros_are_surfaced_and_free_text_is_gated() {
+    @Test fun all_12_macros_are_surfaced_and_only_blank_free_text_stops() {
         assertEquals(12, OverlayMacros.ALL_MACROS.size)
         assertEquals(MacroBundleValidator.BUILTIN_12_MACRO_IDS, OverlayMacros.ALL_MACROS.map { it.name })
         assertTrue(OverlayMacros.validateFreeText("Summarize the architecture") is GateResult.Pass<*>)
-        val blocked = OverlayMacros.validateFreeText("Ship [TBD] soon")
-        assertTrue(blocked is GateResult.HardStop)
-        assertEquals("ZP-06", (blocked as GateResult.HardStop).failure.gateId)
+        assertTrue(OverlayMacros.validateFreeText("Ship [TBD] soon") is GateResult.Pass<*>)
         val blank = OverlayMacros.validateFreeText("   ")
         assertTrue(blank is GateResult.HardStop)
         assertEquals("ZP-04", (blank as GateResult.HardStop).failure.gateId)

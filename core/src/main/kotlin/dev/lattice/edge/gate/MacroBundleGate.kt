@@ -124,7 +124,7 @@ object PinnedEd25519Keys {
 }
 
 object ZeroPlaceholderGate {
-    private data class ZpRule(
+    internal data class ZpRule(
         val gateId: String,
         val code: String,
         val regex: Regex,

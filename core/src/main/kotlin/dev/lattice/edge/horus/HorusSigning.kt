@@ -1,6 +1,5 @@
 package dev.lattice.edge.horus
 
-import dev.lattice.edge.gate.GateResult
 import dev.lattice.edge.gate.ZeroPlaceholderGate
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -102,10 +101,6 @@ object HorusSigning {
         require(AGENT.matches(agent)) { "agent must match [A-Za-z0-9_-]{1,32}" }
         ZeroPlaceholderGate.scanText(agent, "horus.agent")?.let { f ->
             throw IllegalArgumentException("${f.gateId}/${f.code}: ${f.message}")
-        }
-        when (val gate = ZeroPlaceholderGate.validatePreDispatch(text, "horus.note")) {
-            is GateResult.HardStop -> throw IllegalArgumentException("${gate.failure.gateId}/${gate.failure.code}: ${gate.failure.message}")
-            is GateResult.Pass -> Unit
         }
         val bytes = text.encodeToByteArray()
         require(bytes.isNotEmpty() && bytes.size <= NOTE_MAX_BYTES) { "note must be 1..$NOTE_MAX_BYTES bytes" }

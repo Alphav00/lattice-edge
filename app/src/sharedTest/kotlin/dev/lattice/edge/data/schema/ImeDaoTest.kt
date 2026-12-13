@@ -7,9 +7,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.ImeDao
 import dev.lattice.edge.ime.data.ImeDatabase
+import dev.lattice.edge.ime.data.NeverAiEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -125,6 +130,46 @@ class ImeDaoTest {
 
         dao.deleteMacro("m-2")
         assertNull(dao.macroById("m-2"))
+    }
+
+    /**
+     * The blocked-apps panel reads this flow. It must be empty-safe, remove exactly one row, and
+     * show the new list to a live watcher with no restart. The keyboard collects the same flow.
+     */
+    @Test
+    fun never_ai_list_is_empty_safe_and_a_removal_is_exact_and_live(): Unit = runBlocking {
+        assertEquals(emptyList<String>(), dao.neverAiFlow().first())
+        assertEquals(emptyList<String>(), dao.neverAi())
+
+        dao.addNeverAi(NeverAiEntity("com.example.a"))
+        dao.addNeverAi(NeverAiEntity("com.example.b"))
+        dao.addNeverAi(NeverAiEntity("com.example.b")) // a repeated block is still one row
+        assertEquals(listOf("com.example.a", "com.example.b"), dao.neverAiFlow().first())
+
+        val seen = mutableListOf<List<String>>()
+        val watcher = launch(Dispatchers.IO) { dao.neverAiFlow().collect { seen += it } }
+        try {
+            awaitList(seen, listOf("com.example.a", "com.example.b"))
+
+            dao.removeNeverAi("com.example.a")
+            awaitList(seen, listOf("com.example.b"))
+
+            // A package that is not in the table changes nothing.
+            dao.removeNeverAi("com.example.missing")
+            awaitList(seen, listOf("com.example.b"))
+
+            dao.removeNeverAi("com.example.b")
+            awaitList(seen, emptyList())
+        } finally {
+            watcher.cancel()
+        }
+        assertEquals(emptyList<String>(), dao.neverAi())
+    }
+
+    private suspend fun awaitList(seen: MutableList<List<String>>, expected: List<String>) {
+        withTimeout(5_000) {
+            while (seen.lastOrNull() != expected) delay(10)
+        }
     }
 
     private fun prompt(

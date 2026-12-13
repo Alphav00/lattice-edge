@@ -1,10 +1,5 @@
 package dev.lattice.edge.ime
 
-import dev.lattice.edge.gate.GateResult
-import dev.lattice.edge.gate.MacroBundle
-import dev.lattice.edge.gate.MacroBundleLoader
-import dev.lattice.edge.gate.PinnedEd25519Keys
-import dev.lattice.edge.gate.ZeroPlaceholderGate
 import dev.lattice.edge.hash.sha256
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -39,12 +34,6 @@ object ImportValidator {
         data class Rejected(val reason: String) : Result
     }
 
-    /** Validates a signed 12-key macro bundle through [MacroBundleLoader.loadAndVerify]. */
-    fun validateSignedMacroBundle(
-        rawJson: String,
-        keyMap: Map<String, ByteArray> = PinnedEd25519Keys.KEYS,
-    ): GateResult<MacroBundle> = MacroBundleLoader.loadAndVerify(rawJson, keyMap)
-
     fun validate(bytes: ByteArray): Result {
         if (bytes.size > MAX_BYTES) return Result.Rejected("File over 256 KB")
         // Strict decode: decodeToString() would swap malformed bytes (e.g. a Windows-1252 export) for U+FFFD.
@@ -68,12 +57,6 @@ object ImportValidator {
             val title = o.str("title") ?: return Result.Rejected("prompts[$i].title missing")
             val body = o.str("body") ?: return Result.Rejected("prompts[$i].body missing")
             if (title.length > MAX_TITLE || body.length > MAX_BODY) return Result.Rejected("prompts[$i] too long")
-            ZeroPlaceholderGate.scanText(title, "prompts[$i].title")?.let { f ->
-                return Result.Rejected("${f.gateId}/${f.code}: ${f.message}")
-            }
-            ZeroPlaceholderGate.scanText(body, "prompts[$i].body")?.let { f ->
-                return Result.Rejected("${f.gateId}/${f.code}: ${f.message}")
-            }
             val tags = (o["tags"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return Result.Rejected("prompts[$i].tags must be strings") }
                 ?: if (o["tags"] == null) emptyList() else return Result.Rejected("prompts[$i].tags must be a list")
             // Exact JSON tokens only: the lenient parser hands back unquoted TRUE/True as non-string primitives
@@ -90,12 +73,6 @@ object ImportValidator {
             val name = o.str("name") ?: return Result.Rejected("macros[$i].name missing")
             val frag = o.str("fragment") ?: return Result.Rejected("macros[$i].fragment missing")
             if (name.length > MAX_TITLE || frag.length > MAX_FRAGMENT) return Result.Rejected("macros[$i] too long")
-            ZeroPlaceholderGate.scanText(name, "macros[$i].name")?.let { f ->
-                return Result.Rejected("${f.gateId}/${f.code}: ${f.message}")
-            }
-            ZeroPlaceholderGate.scanText(frag, "macros[$i].fragment")?.let { f ->
-                return Result.Rejected("${f.gateId}/${f.code}: ${f.message}")
-            }
             ImportedMacro(name, frag)
         }
         return Result.Ok(ImportBundle(ps, ms))

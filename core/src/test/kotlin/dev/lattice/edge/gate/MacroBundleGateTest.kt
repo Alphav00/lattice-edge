@@ -3,6 +3,10 @@ package dev.lattice.edge.gate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -225,6 +229,16 @@ class MacroBundleGateTest {
             val res = MacroBundleLoader.loadAndVerify(raw, keyMap)
             assertTrue("Golden vector $file failed: $res", res is GateResult.Pass)
             assertEquals(12, (res as GateResult.Pass).value.macros.size)
+        }
+    }
+
+    @Test fun zp_corpus_matches_python() {
+        // scripts/verify_macro_gate.py test_12 runs the same file; both must give these gate ids.
+        val dir = listOf(java.io.File("fixtures/golden"), java.io.File("../fixtures/golden")).first { it.isDirectory }
+        val doc = Json.parseToJsonElement(java.io.File(dir, "zp_corpus.json").readText()).jsonObject
+        for (case in doc.getValue("cases").jsonArray) {
+            val (text, expected) = case.jsonArray.let { it[0].jsonPrimitive.content to it[1].jsonPrimitive.contentOrNull }
+            assertEquals(text, expected, ZeroPlaceholderGate.scanText(text, "corpus")?.gateId)
         }
     }
 }

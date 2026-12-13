@@ -62,3 +62,4 @@ jobs:
           name: cockpit-screenshots
           path: cockpit-screenshots/*.png
           if-no-files-found: warn
+          retention-days: 14

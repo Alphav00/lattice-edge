@@ -216,4 +216,47 @@ class AndroidToolRunnerContractTest {
         assertTrue(outside, "NOT run" in outside)
         assertEquals(1, broker.auditLog.value.size)
     }
+
+    /**
+     * The frame tool writes, and its consent decides what may leave the phone, so it is a
+     * side-effect tool: the user confirms it in the app before it runs. Without that, a model could
+     * grant itself cloud consent for a frame that holds the user's own words.
+     */
+    @Test fun the_frame_tool_needs_the_user_before_it_writes() = runTest {
+        var calls = 0
+        val withFrame = AndroidToolRunner(
+            unusedContext(), notes, broker, sessionIdProvider = { "s-app" },
+            frame = { args -> calls++; "saved" },
+        )
+        val out = withFrame.runOnDevice(LocalTools.FRAME, """{"action":"cloud","cloud_ok":true}""")
+        assertTrue(out, "NOT done" in out)
+        assertEquals(0, calls)
+        assertEquals(ConfirmationStatus.NO_UI, broker.auditLog.value.single().status)
+    }
+
+    @Test fun the_frame_tool_runs_once_the_user_approves_it() = runTest {
+        broker.uiVisible(true)
+        var seen: String? = null
+        val withFrame = AndroidToolRunner(
+            unusedContext(), notes, broker, sessionIdProvider = { "s-app" },
+            frame = { args -> seen = args["action"]; "saved" },
+        )
+        val call = async { withFrame.runOnDevice(LocalTools.FRAME, """{"action":"open","goal":"eat"}""") }
+        runCurrent()
+        broker.answer(broker.pending.value!!.id, true)
+        assertEquals("saved", call.await())
+        assertEquals("open", seen)
+    }
+
+    @Test fun a_cloud_model_never_reaches_the_frame() = runTest {
+        var calls = 0
+        val withFrame = AndroidToolRunner(
+            unusedContext(), notes, broker, sessionIdProvider = { "s-app" },
+            frame = { args -> calls++; "saved" },
+        )
+        val out = withFrame.run(LocalTools.FRAME, """{"action":"get"}""")
+        assertTrue(out, "stays on the phone" in out)
+        assertEquals(0, calls)
+        assertTrue(broker.auditLog.value.isEmpty())
+    }
 }

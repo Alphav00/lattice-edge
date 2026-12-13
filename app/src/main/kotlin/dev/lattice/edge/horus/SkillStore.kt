@@ -26,6 +26,9 @@ import java.util.zip.ZipInputStream
  * Both artifacts are named by their own hash. `installed.json` is the single atomic commit point:
  * it points at one manifest file and one bundle file. A crash before the ledger write leaves only
  * unreferenced files, never a mixed install. Old files are deleted after the ledger commit.
+ *
+ * Every attempt writes an `InstallTrace/v1` record under `traces/`. The record opens before the
+ * first bundle write and closes with the verdict, so a halted attempt leaves an open trace.
  */
 class SkillStore(
     private val root: File,
@@ -85,31 +88,60 @@ class SkillStore(
         val bundleSha = SkillUpdates.artifactShaFromUrl(signed.bundleUrl, client.origin)
             ?: error("bundle URL has no sha256")
 
-        // 3. Only now touch the manifest and bundle.
-        val manifestBytes = client.fetchManifest(signed.manifestUrl)
-        val manifest = SkillManifest.parse(manifestBytes)
-        manifest.requireBundle(bundleSha)
+        // 3. Only now touch the manifest and bundle. The gates above refuse before anything is
+        // written, so a refusal leaves no trace. Open the record before the first bundle byte is
+        // written: a process halt after this line leaves an open InstallTrace/v1 record on disk,
+        // and a handled failure closes it with the stage.
+        val trace = InstallTrace.open(root, signed.name, signed.version, manifestSha, bundleSha)
+        var stage = "manifest"
+        var verdict: InstallVerdict? = null
+        var detail: String? = null
+        try {
+            val manifestBytes = client.fetchManifest(signed.manifestUrl)
+            val manifest = SkillManifest.parse(manifestBytes)
+            manifest.requireBundle(bundleSha)
 
-        val bundle = client.fetchArtifact(signed.bundleUrl, SkillManifest.MAX_TOTAL_BYTES)
-        SkillManifestVerifier.verify(bundle, manifest)
-        verifyEmbeddedMacroBundles(bundle)
+            stage = "bundle"
+            val bundle = client.fetchArtifact(signed.bundleUrl, SkillManifest.MAX_TOTAL_BYTES)
+            SkillManifestVerifier.verify(bundle, manifest)
+            stage = "macro_bundle"
+            verifyEmbeddedMacroBundles(bundle)
 
-        val dir = File(root, signed.name).apply { mkdirs() }
-        val manifestFile = File(dir, "$manifestSha.manifest.json")
-        val bundleFile = File(dir, "$bundleSha.zip")
-        writeAtomic(manifestFile, manifestBytes)
-        writeAtomic(bundleFile, bundle)
+            val dir = File(root, signed.name).apply { mkdirs() }
+            val manifestFile = File(dir, "$manifestSha.manifest.json")
+            val bundleFile = File(dir, "$bundleSha.zip")
+            stage = "write"
+            writeAtomic(manifestFile, manifestBytes)
+            writeAtomic(bundleFile, bundle)
 
-        val next = rows().filterNot { it.name == signed.name } +
-            Row(signed.name, signed.version, bundleSha, manifestSha)
-        root.mkdirs()
-        writeAtomic(ledger, json.encodeToString(next).encodeToByteArray())
+            stage = "ledger"
+            val next = rows().filterNot { it.name == signed.name } +
+                Row(signed.name, signed.version, bundleSha, manifestSha)
+            root.mkdirs()
+            writeAtomic(ledger, json.encodeToString(next).encodeToByteArray())
 
-        // The ledger now points at exactly these two files. Remove superseded or partial files.
-        dir.listFiles()?.forEach { file ->
-            if (file != manifestFile && file != bundleFile) file.delete()
+            // The ledger now points at exactly these two files. Remove superseded or partial files.
+            stage = "cleanup"
+            dir.listFiles()?.forEach { file ->
+                if (file != manifestFile && file != bundleFile) file.delete()
+            }
+            verdict = InstallVerdict.PASS
+            return HorusTrust.sha256x12(bundle)
+        } catch (t: Throwable) {
+            verdict = InstallVerdict.FAIL
+            detail = t.message ?: t.javaClass.simpleName
+            throw t
+        } finally {
+            // The verdict exists here: PASS before the return, FAIL before the rethrow.
+            verdict?.let { outcome ->
+                try {
+                    trace.close(outcome, stage, detail)
+                } catch (_: Throwable) {
+                    // The trace is evidence, not part of the install: a close failure must not
+                    // undo a committed install or hide the original exception.
+                }
+            }
         }
-        return HorusTrust.sha256x12(bundle)
     }
 
     /** The bundle the ledger points at. Falls back to the old fixed name for pre-upgrade installs. */
@@ -127,6 +159,7 @@ class SkillStore(
                 if (zipEntry.isDirectory) continue
                 val fileName = zipEntry.name.substringAfterLast('/')
                 if (fileName == "macro-bundle.json") {
+                    // The manifest check above already bounded every file at MAX_FILE_BYTES.
                     val rawJson = zin.readBytes().decodeToString()
                     when (val res = MacroBundleLoader.loadAndVerify(rawJson)) {
                         is GateResult.Pass -> Unit

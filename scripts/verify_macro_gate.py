@@ -306,6 +306,13 @@ class MacroGateHardStopTests(unittest.TestCase):
             digest = hashlib.sha256(canonical_unsigned_bytes(bundle)).hexdigest()
             self.assertEqual(digest, keys_doc["canonical_sha256"][filename])
 
+    def test_12_zp_corpus_parity(self):
+        # The same corpus runs in MacroBundleGateTest; both languages must give these gate ids.
+        doc = json.loads((GOLDEN_DIR / "zp_corpus.json").read_text(encoding="utf-8"))
+        for text, expected in doc["cases"]:
+            found = next((g for g, _c, pat in ZP_PATTERNS if pat.search(text)), None)
+            self.assertEqual(found, expected, text)
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(MacroGateHardStopTests)

@@ -44,6 +44,7 @@ import dev.lattice.edge.avatar.FrameClock
 import dev.lattice.edge.avatar.OverlayGuard
 import dev.lattice.edge.voice.AppPresence
 import dev.lattice.edge.avatar.OverlayMacros
+import dev.lattice.edge.avatar.Roam
 import dev.lattice.edge.avatar.RouteTag
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.gate.GateResult
@@ -71,6 +72,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 /**
  * The companion everywhere ("Val" until renamed, #108): a floating avatar bubble drawn over other apps (TYPE_APPLICATION_OVERLAY) by
@@ -103,6 +105,14 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var askJob: Job? = null
     private var atlasJob: Job? = null
     private var speechJob: Job? = null
+    private var roamJob: Job? = null
+    private var roamResumeJob: Job? = null
+    private var roamSettingsJob: Job? = null
+    /** The "Roam on screen" switch, mirrored from settings while the bubble is shown. */
+    private var roamEnabled = false
+    /** No roam target or move before this time: the 30 s cooldown after a touch. */
+    private var roamHoldUntilMs = 0L
+    private val roamRandom = Random(System.nanoTime())
     /** Full text of the current answer for read-aloud; the panel shows only a preview. */
     private var answerText: String? = null
     /** The shown answer answers a screen or image turn (or built on one): no remote voice reads it aloud. */
@@ -146,7 +156,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     /** Screen on/off and Battery Saver restart the frame clock (it stops while the screen is off). */
     private val powerReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context?, i: Intent?) { restartClock() }
+        override fun onReceive(c: Context?, i: Intent?) { restartClock(); restartRoam() }
     }
 
     fun setTheme(mode: ThemeMode) { themeMode = mode }
@@ -169,7 +179,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         val v = bubbleView
         val p = bubbleParams
         if (v == null || p == null) { sizeDp = d; return }
-        val (w, h, top, bottom) = screen()
+        val (w, h, _, top, _, bottom) = screen()
         val edge = EdgeDock.snap(p.x + bubblePx / 2, w)
         val f = EdgeDock.toFraction(p.y, h, bubblePx)
         sizeDp = d
@@ -211,7 +221,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (bubbleView != null) return true
         if (!Settings.canDrawOverlays(ctx)) return false
         reloadAtlas()
-        val (w, h, top, bottom) = screen()
+        val (w, h, _, top, _, bottom) = screen()
         val y = EdgeDock.clampY(EdgeDock.fromFraction(yFraction, h, bubblePx), h, bubblePx, top, bottom)
         val params = overlayParams(focusable = false).apply {
             width = bubblePx; height = bubblePx
@@ -255,6 +265,13 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         privacyJob = scope.launch {
             ctx.graph.settings.flow.map { it.privateMode }.distinctUntilChanged().drop(1).collect { lastAsk = null }
         }
+        // The "Roam on screen" switch, mirrored live: on starts the roam clock, off stops it at once.
+        roamSettingsJob = scope.launch {
+            ctx.graph.settings.flow.map { it.avatarRoam }.distinctUntilChanged().collect { on ->
+                roamEnabled = on
+                restartRoam()
+            }
+        }
         // The panel's Speak/Stop pill follows the shared speech state (#112).
         speechJob = scope.launch {
             ctx.graph.speech.state.collect { s ->
@@ -271,6 +288,11 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         closePanel()
         lastAsk = null
         privacyJob?.cancel(); privacyJob = null
+        roamJob?.cancel(); roamJob = null
+        roamResumeJob?.cancel(); roamResumeJob = null
+        roamSettingsJob?.cancel(); roamSettingsJob = null
+        roamEnabled = false
+        roamHoldUntilMs = 0L
         clockJob?.cancel(); clockJob = null
         guardJob?.cancel(); guardJob = null
         screenContext.stop()
@@ -290,6 +312,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (h) closePanel()
         bubbleView?.visibility = if (h) android.view.View.GONE else android.view.View.VISIBLE
         restartClock()
+        restartRoam()
     }
 
     /** Rotation, display, or night-mode change: refresh Compose configuration and keep the docked edge. */
@@ -297,15 +320,16 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         currentConfig = Configuration(newConfig ?: ctx.resources.configuration)
         val v = bubbleView ?: return
         val p = bubbleParams ?: return
-        val (oldW, _, _, _) = lastScreen ?: screen()
+        val (oldW, _, _, _, _, _) = lastScreen ?: screen()
         val edge = EdgeDock.snap(p.x + bubblePx / 2, oldW)
         val oldH = lastScreen?.h ?: screen().h
         val f = EdgeDock.toFraction(p.y, oldH, bubblePx)
-        val (w, h, top, bottom) = screen()
+        val (w, h, _, top, _, bottom) = screen()
         p.x = EdgeDock.dockedX(edge, w, bubblePx, marginPx)
         p.y = EdgeDock.clampY(EdgeDock.fromFraction(f, h, bubblePx), h, bubblePx, top, bottom)
         runCatching { wm.updateViewLayout(v, p) }
         closePanel()
+        restartRoam()
     }
 
     /** One sprite clock for bubble and panel; stops with the screen, slows for Battery Saver. */
@@ -347,7 +371,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private fun settle() {
         val v = bubbleView ?: return
         val p = bubbleParams ?: return
-        val (w, h, top, bottom) = screen()
+        val (w, h, _, top, _, bottom) = screen()
         val edge = EdgeDock.snap(p.x + bubblePx / 2, w)
         p.x = EdgeDock.dockedX(edge, w, bubblePx, marginPx)
         p.y = EdgeDock.clampY(p.y, h, bubblePx, top, bottom)
@@ -357,9 +381,78 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         ctx.graph.appScope.launch { ctx.graph.settings.setAvatarDock(edge.name, f) }
     }
 
+    /**
+     * Touch: stop the move at once and hold roam for [Roam.TOUCH_HOLD_MS]. A tap must land on a
+     * still target; a drag must not fight the clock. A timer resumes the roam after the cooldown.
+     */
+    private fun holdRoam() {
+        roamJob?.cancel(); roamJob = null
+        roamHoldUntilMs = System.currentTimeMillis() + Roam.TOUCH_HOLD_MS
+        roamResumeJob?.cancel()
+        roamResumeJob = scope.launch {
+            delay(Roam.TOUCH_HOLD_MS + Roam.TICK_MS)
+            restartRoam()
+        }
+    }
+
+    /**
+     * Starts, stops or restarts the roam clock. The loop waits out the touch cooldown, then glides
+     * to a target inside the live safe area and rests. Every guard is checked before each move and
+     * on every tick, so a guard change stops the window in a frame or two, and the coroutine ends
+     * instead of polling.
+     */
+    private fun restartRoam() {
+        roamJob?.cancel(); roamJob = null
+        if (!roamGateAllows()) return
+        roamJob = scope.launch {
+            while (isActive) {
+                if (!roamGateAllows()) return@launch
+                val hold = roamHoldUntilMs - System.currentTimeMillis()
+                if (hold > 0) { delay(hold); continue }
+                val v = bubbleView ?: return@launch
+                val p = bubbleParams ?: return@launch
+                val s = screen()
+                val b = Roam.bounds(s.w, s.h, s.left, s.top, s.right, s.bottom, bubblePx, marginPx)
+                val fromX = b.clampX(p.x)
+                val fromY = b.clampY(p.y)
+                if (fromX != p.x || fromY != p.y) {
+                    p.x = fromX; p.y = fromY
+                    runCatching { wm.updateViewLayout(v, p) }
+                }
+                val (toX, toY) = Roam.nextTarget(b, fromX, fromY, density, roamRandom)
+                val ms = Roam.durationMs(Roam.distancePx(fromX, fromY, toX, toY), density, roamRandom)
+                val started = System.currentTimeMillis()
+                var t = 0f
+                while (isActive && t < 1f) {
+                    if (!roamGateAllows()) return@launch
+                    t = ((System.currentTimeMillis() - started).toFloat() / ms).coerceIn(0f, 1f)
+                    val (x, y) = Roam.point(fromX, fromY, toX, toY, t)
+                    p.x = x; p.y = y
+                    // Touchable the whole time: no FLAG_NOT_TOUCHABLE is ever added.
+                    runCatching { wm.updateViewLayout(v, p) }
+                    delay(Roam.TICK_MS)
+                }
+                if (!roamGateAllows()) return@launch
+                delay(Roam.restMs(roamRandom))
+            }
+        }
+    }
+
+    private fun roamGateAllows(): Boolean = Roam.canMove(
+        enabled = roamEnabled,
+        showing = bubbleView != null,
+        hidden = hidden,
+        panelOpen = panelView != null,
+        screenOn = pm?.isInteractive != false,
+        powerSave = pm?.isPowerSaveMode == true,
+        reducedMotion = reducedMotion(),
+        nowMs = System.currentTimeMillis(),
+        holdUntilMs = 0L,
+    )
+
     private fun openPanel() {
         val anchor = bubbleParams ?: return
-        val (w, h, _, _) = screen()
+        val (w, h, _, _, _, _) = screen()
         val side = (12 * density).roundToInt()
         val above = anchor.y >= h / 2
         val params = overlayParams(focusable = true).apply {
@@ -423,6 +516,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         panelView = frameView; panelOwner = owner
         panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
         refreshScreenCloud()
+        restartRoam()
     }
 
     /** Reads which app is behind the panel and whether its screen may go to Open WebUI (#123). Package and label only. */
@@ -477,6 +571,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (!panel.busy) { panel = panel.copy(answer = null, status = null, answerMacro = null); answerText = null; lastAsk = null }
         screenCloudJob?.cancel(); screenCloudJob = null
         panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
+        restartRoam()
     }
 
     /**
@@ -642,13 +737,13 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.TOP or Gravity.START }
 
-    private data class Screen(val w: Int, val h: Int, val top: Int, val bottom: Int)
+    private data class Screen(val w: Int, val h: Int, val left: Int, val top: Int, val right: Int, val bottom: Int)
     private var lastScreen: Screen? = null
 
     private fun screen(): Screen {
         val m = wm.currentWindowMetrics
         val ins = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        return Screen(m.bounds.width(), m.bounds.height(), ins.top, ins.bottom).also { lastScreen = it }
+        return Screen(m.bounds.width(), m.bounds.height(), ins.left, ins.top, ins.right, ins.bottom).also { lastScreen = it }
     }
 
     /**
@@ -678,6 +773,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             val p = bubbleParams ?: return false
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    holdRoam()
                     gate.down(e.rawX, e.rawY)
                     startX = p.x; startY = p.y
                     longPressed = false

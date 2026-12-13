@@ -1,7 +1,5 @@
 package dev.lattice.edge.tools
 
-import dev.lattice.edge.gate.GateResult
-import dev.lattice.edge.gate.ZeroPlaceholderGate
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
@@ -29,14 +27,6 @@ class ToolCallApprovals(private val ttlMs: Long) {
     /** Records one approval for [key]. A second grant before use replaces the first; it never adds up. */
     @Synchronized
     fun grant(key: String, sessionId: String, nowMs: Long) {
-        when (val keyGate = ZeroPlaceholderGate.validatePreDispatch(key, "tool_approval.key")) {
-            is GateResult.HardStop -> throw IllegalArgumentException("${keyGate.failure.gateId}/${keyGate.failure.code}: ${keyGate.failure.message}")
-            is GateResult.Pass -> Unit
-        }
-        when (val sessGate = ZeroPlaceholderGate.validatePreDispatch(sessionId, "tool_approval.session_id")) {
-            is GateResult.HardStop -> throw IllegalArgumentException("${sessGate.failure.gateId}/${sessGate.failure.code}: ${sessGate.failure.message}")
-            is GateResult.Pass -> Unit
-        }
         grants[key] = Grant(sessionId, nowMs + ttlMs)
     }
 
@@ -83,19 +73,6 @@ class ToolCallApprovals(private val ttlMs: Long) {
             arguments: Map<String, String?>?,
             summary: String,
         ): String {
-            when (val sessGate = ZeroPlaceholderGate.validatePreDispatch(sessionId, "tool_approval.session_id")) {
-                is GateResult.HardStop -> throw IllegalArgumentException("${sessGate.failure.gateId}/${sessGate.failure.code}: ${sessGate.failure.message}")
-                is GateResult.Pass -> Unit
-            }
-            when (val toolGate = ZeroPlaceholderGate.validatePreDispatch(tool, "tool_approval.tool")) {
-                is GateResult.HardStop -> throw IllegalArgumentException("${toolGate.failure.gateId}/${toolGate.failure.code}: ${toolGate.failure.message}")
-                is GateResult.Pass -> Unit
-            }
-            if (summary.isNotEmpty()) {
-                ZeroPlaceholderGate.scanText(summary, "tool_approval.summary")?.let { f ->
-                    throw IllegalArgumentException("${f.gateId}/${f.code}: ${f.message}")
-                }
-            }
             val sb = StringBuilder()
             fun field(value: String?) {
                 if (value == null) sb.append("n;") else sb.append(value.length).append(':').append(value).append(';')

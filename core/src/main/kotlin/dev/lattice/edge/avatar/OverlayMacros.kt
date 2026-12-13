@@ -2,18 +2,14 @@ package dev.lattice.edge.avatar
 
 import dev.lattice.edge.gate.GateFailure
 import dev.lattice.edge.gate.GateResult
-import dev.lattice.edge.gate.MacroBundle
-import dev.lattice.edge.gate.MacroBundleLoader
 import dev.lattice.edge.gate.MacroBundleValidator
-import dev.lattice.edge.gate.MacroSlot
-import dev.lattice.edge.gate.PinnedEd25519Keys
 import dev.lattice.edge.gate.ZeroPlaceholderGate
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 
 /**
  * Quick-macro chips in the companion's ask panel (#115). A chip adds one built-in macro's instruction
- * to the ask; the expanded prompt goes through the pre-dispatch gate (G1) before anything is sent.
+ * to the ask; the macro's instruction goes through the pre-dispatch gate (G1) before anything is sent.
  */
 object OverlayMacros {
     /** Primary quick-macro chips (legacy 4-chip subset preserved for compatibility). */
@@ -35,29 +31,11 @@ object OverlayMacros {
     /** System instruction for one macro: the neutral header plus the macro's fragment. */
     fun instruction(macro: Macro): String = PromptBuilder.system(PromptBuilder.Spec(macros = setOf(macro)))
 
-    /** Loads and verifies a signed 12-key macro bundle before any slot is exposed to the overlay. */
-    fun loadBundle(
-        rawJson: String,
-        keyMap: Map<String, ByteArray> = PinnedEd25519Keys.KEYS,
-    ): GateResult<MacroBundle> = MacroBundleLoader.loadAndVerify(rawJson, keyMap)
-
-    /** Expands a verified [MacroSlot] with [question] and runs [ZeroPlaceholderGate.validatePreDispatch]. */
-    fun expandSlot(slot: MacroSlot, question: String): GateResult<Expanded> {
-        val q = question.trim()
-        if (q.isEmpty()) {
-            return GateResult.HardStop(
-                GateFailure("ZP-04", "ERR_EMPTY_DISPATCH", "Question for ${slot.macroId} is blank", listOf(slot.macroId))
-            )
-        }
-        val sys = PromptBuilder.HEADER + "\n" + slot.promptTemplate
-        val expanded = Expanded(slot.macroId, sys, q)
-        return when (val r = ZeroPlaceholderGate.validatePreDispatch(expanded.prompt, slot.macroId)) {
-            is GateResult.Pass -> GateResult.Pass(expanded)
-            is GateResult.HardStop -> GateResult.HardStop(r.failure)
-        }
-    }
-
-    /** Validates a plain free-text ask through [ZeroPlaceholderGate.validatePreDispatch]. */
+    /**
+     * Checks a plain free-text ask. Only a blank ask stops (ZP-04): the text is the user's own words,
+     * so an ellipsis, a to-do marker or a double-brace name in it is ordinary writing, not an unfilled
+     * placeholder (Chi, 2026-12-13: never gate user text).
+     */
     fun validateFreeText(question: String, targetId: String = "OVERLAY_FREE_TEXT"): GateResult<String> {
         val q = question.trim()
         if (q.isEmpty()) {
@@ -65,10 +43,7 @@ object OverlayMacros {
                 GateFailure("ZP-04", "ERR_EMPTY_DISPATCH", "Question for $targetId is blank", listOf(targetId))
             )
         }
-        return when (val r = ZeroPlaceholderGate.validatePreDispatch(q, targetId)) {
-            is GateResult.Pass -> GateResult.Pass(q)
-            is GateResult.HardStop -> GateResult.HardStop(r.failure)
-        }
+        return GateResult.Pass(q)
     }
 
     /** Expands a chip by its macro id; an id outside the built-in 12 is a hard stop. */
@@ -78,7 +53,10 @@ object OverlayMacros {
         return expand(macro, question)
     }
 
-    /** Expands [macro] with [question] and runs [ZeroPlaceholderGate.validatePreDispatch] on the result. */
+    /**
+     * Expands [macro] with [question]. The built-in instruction goes through
+     * [ZeroPlaceholderGate.validatePreDispatch]; the question is the user's own words and only a blank one stops.
+     */
     fun expand(macro: Macro, question: String): GateResult<Expanded> {
         val macroId = macro.name
         if (macroId !in MacroBundleValidator.BUILTIN_12_MACRO_IDS) {
@@ -91,7 +69,7 @@ object OverlayMacros {
             )
         }
         val expanded = Expanded(macroId, instruction(macro), q)
-        return when (val r = ZeroPlaceholderGate.validatePreDispatch(expanded.prompt, macroId)) {
+        return when (val r = ZeroPlaceholderGate.validatePreDispatch(expanded.instruction, macroId)) {
             is GateResult.Pass -> GateResult.Pass(expanded)
             is GateResult.HardStop -> GateResult.HardStop(r.failure)
         }

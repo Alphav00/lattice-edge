@@ -77,6 +77,11 @@ data class AppSettings(
     val owuiModel: String = "",
     val routeMode: RouteMode = RouteMode.AUTO,
     val privateMode: Boolean = false,
+    /**
+     * Lets a system agent call the strike-back AppFunctions (docs/REVERSE_RED_TEAM.md).
+     * Off by default: the calls throw until the user turns it on in Settings > Consent.
+     */
+    val appFunctionsEnabled: Boolean = false,
     val toolsEnabled: Boolean = true,
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
     /** Gemma speculative decoding (#148); opt-in in Settings, default OFF until the phone gate passes. */
@@ -122,6 +127,8 @@ data class AppSettings(
     val chatPresets: Map<Long, ChatPreset> = emptyMap(),
     /** "<name> everywhere": the avatar overlay over other apps. Opt-in: off until the user turns it on in Status (and grants draw-over-apps). */
     val avatarOverlay: Boolean = false,
+    /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
+    val avatarRoam: Boolean = false,
     /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
@@ -174,6 +181,7 @@ class SettingsRepository(private val ctx: Context) {
         val model = stringPreferencesKey("owui_model")
         val mode = stringPreferencesKey("route_mode")
         val private = booleanPreferencesKey("private_mode")
+        val appFunctions = booleanPreferencesKey("app_functions_enabled")
         val tools = booleanPreferencesKey("tools_enabled")
         val backend = stringPreferencesKey("backend")
         val modelUrl = stringPreferencesKey("model_url")
@@ -203,6 +211,7 @@ class SettingsRepository(private val ctx: Context) {
         val chatGen = stringPreferencesKey("gen_options_per_chat")
         val chatPreset = stringPreferencesKey("chat_preset_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
+        val avatarRoam = booleanPreferencesKey("avatar_roam")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
         val avatarMode = stringPreferencesKey("avatar_mode")
@@ -236,6 +245,7 @@ class SettingsRepository(private val ctx: Context) {
             owuiModel = this[K.model] ?: d.owuiModel,
             routeMode = this[K.mode]?.let { runCatching { RouteMode.valueOf(it) }.getOrNull() } ?: d.routeMode,
             privateMode = this[K.private] ?: d.privateMode,
+            appFunctionsEnabled = this[K.appFunctions] ?: d.appFunctionsEnabled,
             toolsEnabled = this[K.tools] ?: d.toolsEnabled,
             backend = GemmaBackend.fromStored(this[K.backend]),
             gemmaSpeculative = SpeculativeMode.fromStored(this[K.gemmaSpeculative]),
@@ -261,6 +271,7 @@ class SettingsRepository(private val ctx: Context) {
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             chatPresets = ChatPreset.decodeMap(this[K.chatPreset]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
+            avatarRoam = this[K.avatarRoam] ?: d.avatarRoam,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
             avatarMode = resolvedAvatarMode,
@@ -283,6 +294,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setOwuiModel(v: String) = ctx.settingsStore.edit { it[K.model] = v }
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
+    suspend fun setAppFunctionsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.appFunctions] = v }
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
     /** Choosing NPU also forgets a remembered NPU failure (#146), so the next load tries NPU again. */
     suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit {
@@ -381,6 +393,8 @@ class SettingsRepository(private val ctx: Context) {
         raw?.let { runCatching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
 
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
+    /** "Roam on screen": the roaming clock follows this switch while the bubble is shown. */
+    suspend fun setAvatarRoam(v: Boolean) = ctx.settingsStore.edit { it[K.avatarRoam] = v }
     suspend fun setHubListen(v: Boolean) = ctx.settingsStore.edit { it[K.hubListen] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"

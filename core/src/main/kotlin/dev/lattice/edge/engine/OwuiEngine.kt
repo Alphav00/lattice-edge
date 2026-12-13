@@ -5,6 +5,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.gate.GateResult
 import dev.lattice.edge.net.CfAccess
 import dev.lattice.edge.tools.ToolExecutionContext
 import dev.lattice.edge.tools.ToolRunner
@@ -32,7 +33,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -48,8 +48,9 @@ class OwuiConfig(
     val model: String,
 ) {
     val complete: Boolean
-        get() = baseUrl.startsWith("https://") && cfClientId.isNotBlank() &&
-            cfClientSecret.isNotBlank() && apiKey.isNotBlank()
+        get() = baseUrl.startsWith("https://") &&
+            CfAccess.validateCredentials(cfClientId, cfClientSecret) is GateResult.Pass &&
+            apiKey.isNotBlank()
 
     /** Redacted on purpose so secrets never reach logs or crash reports. */
     override fun toString(): String = "OwuiConfig(baseUrl=$baseUrl, model=$model, secrets=<redacted>)"

@@ -10,8 +10,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,18 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +66,8 @@ import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.defense.StrikeLog
+import dev.lattice.edge.defense.StrikeRow
 import dev.lattice.edge.debug.JournalStore
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.overlay.AvatarAtlasStore
@@ -88,7 +79,6 @@ import dev.lattice.edge.tts.ChatterboxStatus
 import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.components.EngineSigil
-import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.HubTabRow
 import dev.lattice.edge.ui.components.HubTabSpec
 import dev.lattice.edge.ui.components.Led
@@ -100,11 +90,9 @@ import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
-import dev.lattice.edge.ui.components.rememberReducedMotion
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.CodeStyle
-import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.SignalKind
 import java.text.SimpleDateFormat
 import java.text.DateFormat
@@ -126,6 +114,10 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
+    // The most recent strike, from the Debug log. The row shows the threat label and the time only.
+    val lastStrike = remember(debugEvents) {
+        debugEvents.firstOrNull { it.kind == "defense" && StrikeLog.word(it.detail) != null }
+    }
     var journalOn by remember { mutableStateOf(graph.journal.enabled) }
     var journalSummary by remember { mutableStateOf("") }
     // Read off the main thread, and again after each reply, so the line stays current.
@@ -243,6 +235,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         litertlmFile = litertlmFile,
         appVersion = appVersion,
         debugEvents = debugEvents,
+        lastStrike = lastStrike,
         onCopyDebug = {
             val cm = ctx.getSystemService(ClipboardManager::class.java)
             cm?.setPrimaryClip(ClipData.newPlainText("Lattice Edge debug events", "Lattice Edge $appVersion\n" + DebugLog.asText(debugEvents)))
@@ -296,6 +289,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onName = { v -> scope.launch { graph.settings.setCompanionName(v) } },
                 onSize = { v -> scope.launch { graph.settings.setAvatarSizeDp(v) } },
                 onAvatarMode = { m -> scope.launch { graph.settings.setAvatarMode(m) } },
+                roam = s.avatarRoam,
+                onRoam = { v -> scope.launch { graph.settings.setAvatarRoam(v) } },
                 onToggle = { on ->
                     // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
                     if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -442,6 +437,9 @@ data class AvatarOverlayUi(
     val onSize: (Int) -> Unit = {},
     val avatarMode: AvatarMode = AvatarMode.DEFAULT,
     val onAvatarMode: (AvatarMode) -> Unit = {},
+    /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
+    val roam: Boolean = false,
+    val onRoam: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -487,6 +485,15 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
                 if (ui.guardOn) null else "Open" to ui.onGuard,
             )
         }
+        ToggleRow(
+            "Roam on screen",
+            when {
+                !ui.on -> "Off. Turn on \"${ui.name} everywhere\" first."
+                !ui.roam -> "Off. ${ui.name} stays docked to one edge."
+                else -> "On. ${ui.name} wanders inside the safe area and rests between moves."
+            },
+            ui.roam, ui.onRoam,
+        )
     }
 }
 
@@ -581,6 +588,8 @@ fun StatusContent(
     ggufState: String? = null,
     appVersion: String? = null,
     debugEvents: List<DebugEvent> = emptyList(),
+    /** The newest strike event; the row shows its threat label, never text or an app name. */
+    lastStrike: DebugEvent? = null,
     onCopyDebug: () -> Unit = {},
     onClearDebug: () -> Unit = {},
     journalOn: Boolean = true,
@@ -631,6 +640,17 @@ fun StatusContent(
                         "Always-on assistant",
                         if (running) "Running. Reply from the notification." else "Standby. Turn on to keep the LiteRT-LM model warm.",
                         running, onService,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val strikeText = remember(lastStrike) { StrikeRow.text(lastStrike) }
+                    Readout(
+                        "Last strike",
+                        strikeText,
+                        valueColor = if (strikeText == StrikeRow.NONE) MaterialTheme.colorScheme.onSurfaceVariant else SignalKind.CAUTION.ink(),
+                    )
+                    Text(
+                        "Kind only: no text and no app name.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
