@@ -59,17 +59,20 @@ composition root. Adapters live in `:app`: `MediaPipeDecisionEngine : DecisionEn
 `PersistentOwuiChatStore : OwuiChatStore`, `RoomDreamStore : DreamStore`. One more adapter lives in
 `:core` itself: `DohTxtLookup : TxtLookup` in `horus/HorusDnsBeacon.kt`.
 
-**Finding.** One port had no adapter at all: `UserConfirmationPrompt`
+**Finding.** One port has no adapter and no production caller: `UserConfirmationPrompt`
 (`core/src/main/kotlin/dev/lattice/edge/screen/ConfirmationBroker.kt:50`). `ConfirmationBroker.authorize`
-takes it as a parameter, and only `ConfirmationBrokerTest` ever calls it. No `:app` file names the
-type, so the screen-context share path had no adapter and no binding.
+takes it as a parameter, and only `ConfirmationBrokerTest` ever calls it. Nothing in `:app` builds a
+`ScreenContextPayload` or uploads one, so the screen-context share path does not exist yet. The port
+is a contract with no producer, and no adapter can be named for it.
 
-**Change.** `AppGraph.kt` now binds `screenSharePrompt` to a deny-all adapter, so the port is held by
-the composition root and the path stays fail-closed until a dialog exists. `HexBoundaryTest` now reads
-the interfaces out of `:core` and holds a port-to-adapter table for the 16 open ports. It fails if an
+**Change.** No deny-all adapter is kept in `AppGraph.kt`; such a binding would be a dead value that
+exists only to satisfy the test. The port is recorded as unbound instead. `HexBoundaryTest` reads the
+interfaces out of `:core` and holds a port-to-adapter table for the 15 bound ports. It fails if an
 open interface is missing from the table, if a table entry is not declared, if the adapter file is
-missing, or if that file does not name the port. `FieldPort` is the only allowlisted base interface,
-so a new `:core` interface with no adapter now fails the build instead of passing unseen.
+missing, or if that file does not name the port. Two open interfaces are allowlisted with a reason
+in `NOT_A_PORT`: `FieldPort`, the base of `RefinePort`, and `UserConfirmationPrompt`, the unbound
+screen-context port. The test therefore still fails on a new `:core` interface that no adapter
+serves, while the one real gap stays visible in code and in this document.
 
 ## Theme 3: API surface and stability tiers
 
@@ -164,9 +167,11 @@ separate change; the finding is recorded so the next change can start from it.
 1. No `android.*` or `androidx.*` import in `:core` or `:tui`.
 2. `okhttp3` and `okio` only in the adapter packages `net`, `horus`, `engine`, `tts`.
 3. No `dev.lattice.edge.tui` import in `:core`.
-4. Every open interface in `:core` is either in the adapter table or allowlisted as a base type,
-   and every table entry is declared, has an adapter file, and that file names the port.
-   A `sealed` interface is a closed sum type and cannot have an adapter, so it is a value type.
+4. Every open interface in `:core` is either in the adapter table or allowlisted in `NOT_A_PORT`
+   with a reason, and every table entry is declared, has an adapter file, and that file names the
+   port. A `sealed` interface is a closed sum type and cannot have an adapter, so it is a value type.
+   `NOT_A_PORT` holds two names today: `FieldPort` (a base type) and `UserConfirmationPrompt` (a
+   port that nothing produces yet, recorded as unbound).
 5. No adapter path sits in a domain policy package.
 
 Proof that the HTTP rule is live: `import okhttp3.OkHttpClient` was added to

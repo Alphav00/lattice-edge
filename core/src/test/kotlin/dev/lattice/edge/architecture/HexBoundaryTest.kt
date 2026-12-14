@@ -16,8 +16,8 @@ import org.junit.Test
  * 4. Every interface declared in `:core` is classified, and every open interface has an adapter.
  *    The test reads the source, so a new open interface with no adapter fails the build.
  *    A `sealed` interface is a closed sum type: an adapter outside `:core` cannot implement it,
- *    so it is a value type, not a port. The open interfaces in [NOT_A_PORT] (base types and
- *    callback seams) may have no adapter, and each one states why.
+ *    so it is a value type, not a port. The open interfaces in [NOT_A_PORT] (base types, callback
+ *    seams, and ports recorded as unbound) may have no adapter, and each one states why.
  * 5. Every adapter sits outside the domain policy packages.
  *
  * A violation fails `:core:test`. The test prints the offending file and line.
@@ -215,9 +215,13 @@ class HexBoundaryTest {
                 """((?:(?:public|internal|protected|private|sealed|abstract|open|expect|actual|fun)\s+)*)interface\s+""",
         )
 
-        /** Open interfaces in `:core` that are not ports: base types and callback seams. Name to reason. */
+        /**
+         * Open interfaces in `:core` that are not bound: base types, callback seams and ports with
+         * no adapter. Name to reason. A port listed here is a known gap, not a pass.
+         */
         val NOT_A_PORT = mapOf(
             "FieldPort" to "base interface of RefinePort; RefinePort is the bound port",
+            "UserConfirmationPrompt" to "screen-context share path has no producer and no adapter; unbound by design",
         )
 
         /** Port in `:core` to the one adapter file that adopts it. */
@@ -232,7 +236,6 @@ class HexBoundaryTest {
             "Ed25519Signer" to "app/src/main/kotlin/dev/lattice/edge/horus/DeviceHorusKey.kt",
             "RefinePort" to "app/src/main/kotlin/dev/lattice/edge/ime/FieldPortImpl.kt",
             "NetworkMonitor" to "app/src/main/kotlin/dev/lattice/edge/net/AndroidNetworkMonitor.kt",
-            "UserConfirmationPrompt" to "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
             "ToolRunner" to "app/src/main/kotlin/dev/lattice/edge/tools/AndroidToolRunner.kt",
             "PcmSink" to "app/src/main/kotlin/dev/lattice/edge/tts/PcmPlayer.kt",
             "NeuralEngine" to "app/src/main/kotlin/dev/lattice/edge/tts/NeuralTts.kt",
