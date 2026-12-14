@@ -1,6 +1,6 @@
 # Lattice Edge implementation plan
 
-Scope: `Alphav00/lattice-edge` at `origin/main` = `64f2d573`. Both Gradle modules, production sources, plus the open GitHub backlog.
+Scope: `Alphav00/lattice-edge` at `origin/main` = `8a3385b`. Both Gradle modules, production sources, plus the open GitHub backlog.
 
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
@@ -76,7 +76,7 @@ The board is card-level. Its generated reconciliation in `docs/PROJECT_BOARD.md`
 
 ## Post-snapshot feature: Hex roam (PR #333)
 
-Current `main` is `64f2d573`. PR #333 adds the opt-in "Roam on screen" switch and the pure `Roam` rules. The bubble picks a target inside the system-bar and display-cutout safe box, eases to it at 40-80 dp/s for 0.9-6 s, rests 2-6 s, and repeats. A touch cancels the move and holds roaming for 30 s; an open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. The resting spot is not saved; a drag still sets the dock. Card K36 records it. It has no GitHub issue row, so the triage counts above do not change.
+Current `main` is `8a3385b`. PR #333 adds the opt-in "Roam on screen" switch and the pure `Roam` rules. The bubble picks a target inside the system-bar and display-cutout safe box, eases to it at 40-80 dp/s for 0.9-6 s, rests 2-6 s, and repeats. A touch cancels the move and holds roaming for 30 s; an open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. The resting spot is not saved; a drag still sets the dock. Card K36 records it. It has no GitHub issue row, so the triage counts above do not change.
 
 ## Part 2: the workstreams
 

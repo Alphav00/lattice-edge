@@ -6,15 +6,19 @@ Scans all production source files and schemas under:
   - app/src/main/**
   - docs/*.schema.json
   - scripts/**
+
+Patterns are loaded from the single canonical registry docs/zp-patterns.json.
 """
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+ZP_REGISTRY_PATH = ROOT / "docs" / "zp-patterns.json"
 
 SCAN_DIRS = [
     ROOT / "core" / "src" / "main",
@@ -36,12 +40,23 @@ SCAN_EXTENSIONS = {
     ".xml",
 }
 
-PATTERNS = [
-    ("ZP-01", re.compile(r"\b(TODO|FIXME|XXX|TBD|CHANGEME)\b")),
-    ("ZP-02", re.compile(r"(?<!\.)\.\.\.(?!\.)")),
-    ("ZP-03", re.compile(r"<placeholder[^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}")),
-    ("ZP-05", re.compile(r"\b(NotImplementedError|DUMMY_SECRET|lorem\s+ipsum)\b", re.IGNORECASE)),
-    ("ZP-06", re.compile(r"\[TBD\]|\[Insert\s+[^\]]+\]|\[XX\]%")),
+
+def load_zp_patterns(registry_path: pathlib.Path = ZP_REGISTRY_PATH) -> list[tuple[str, str, re.Pattern[str]]]:
+    data = json.loads(registry_path.read_text(encoding="utf-8"))
+    by_id = {entry["gate_id"]: entry for entry in data["patterns"]}
+    ordered: list[tuple[str, str, re.Pattern[str]]] = []
+    for gate_id in data["precedence"]:
+        entry = by_id[gate_id]
+        raw_pat = entry["pattern"]
+        if entry.get("word_boundary"):
+            raw_pat = rf"\b({raw_pat})\b"
+        flags = re.IGNORECASE if entry.get("ignore_case") else 0
+        ordered.append((gate_id, entry["code"], re.compile(raw_pat, flags)))
+    return ordered
+
+
+PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    (gate_id, pat) for gate_id, _code, pat in load_zp_patterns()
 ]
 
 # Intentional, audited non-placeholder constructs that must not trip ZP-02/ZP-03:
@@ -100,8 +115,6 @@ def collect_targets() -> list[pathlib.Path]:
 
 
 def is_allowlisted(rel_path: str, gate_id: str, match_text: str, line: str) -> bool:
-    if "Regex(" in line or "re.compile(" in line:
-        return True
     if gate_id == "ZP-03" and match_text == IME_PROMPT_TOKEN and rel_path in IME_PROMPT_TOKEN_FILES:
         return True
     if gate_id == "ZP-02" and rel_path in UI_ELLIPSIS_FILES and UI_ELLIPSIS_RE.search(line):

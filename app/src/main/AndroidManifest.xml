@@ -153,6 +153,31 @@
                 android:resource="@xml/decide_photo_paths" />
         </provider>
 
+        <!--
+             System-agent strike-back (docs/REVERSE_RED_TEAM.md). Only Android 16+ binds it, and
+             only with BIND_APP_FUNCTION_SERVICE. Every call is off until the user turns on
+             Settings > Consent > Strike-back functions; until then the call throws Disabled.
+        -->
+        <service
+            android:name="dev.lattice.edge.defense.DefenseAppFunctionService"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            android:exported="true"
+            tools:targetApi="36">
+            <property
+                android:name="android.app.appfunctions.schema"
+                android:value="app_functions_schema.xsd" />
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="defense_app_function_service.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+
+        <property
+            android:name="android.app.appfunctions.app_metadata"
+            android:resource="@xml/app_metadata" />
+
         <!-- WorkManager's foreground service for the model download. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
@@ -173,5 +198,40 @@
         <receiver
             android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
             tools:node="remove" />
+        <!-- HexCore as the digital assistant (#152): picked by the user in Default apps; long-press power opens the panel. -->
+        <service
+            android:name=".assist.HexCoreVoiceService"
+            android:exported="true"
+            android:label="HexCore"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/hexcore_voice_interaction" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".assist.HexCoreSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <!-- Required for the assistant to be listed; refuses every request (HexCore uses the phone's own recognizer). -->
+        <service
+            android:name=".assist.HexCoreRecognitionService"
+            android:exported="true"
+            android:label="HexCore">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".assist.HexCoreAssistActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.LatticeEdge.Assist"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

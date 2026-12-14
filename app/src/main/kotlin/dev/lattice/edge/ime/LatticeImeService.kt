@@ -19,6 +19,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.defense.DefenseBridge
 import dev.lattice.edge.graph
 import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.ime.data.CustomMacroEntity
@@ -58,6 +59,8 @@ class LatticeImeService : InputMethodService() {
         }
         val port = FieldPortImpl({ currentInputConnection }, { FieldPortImpl.identity(currentInputEditorInfo) }, { controller.selection() })
         controller = ImeController(this, graph, scope, port, KeyWriter { currentInputConnection })
+        // A system agent's strike-back call can stop this keyboard's run (docs/REVERSE_RED_TEAM.md).
+        DefenseBridge.attach(controller)
     }
 
     override fun onCreateInputView(): View {
@@ -118,7 +121,10 @@ class LatticeImeService : InputMethodService() {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) scope.launch { controller.releaseModel() }
     }
 
-    override fun onDestroy() { owner.onDestroy(); scope.cancel(); super.onDestroy() }
+    override fun onDestroy() {
+        if (::controller.isInitialized) DefenseBridge.detach(controller)
+        owner.onDestroy(); scope.cancel(); super.onDestroy()
+    }
 
     private fun syncWindowTheme(mode: ThemeMode, config: Configuration) {
         val canonical = mode.canonical()

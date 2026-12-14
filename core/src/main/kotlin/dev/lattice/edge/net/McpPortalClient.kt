@@ -1,5 +1,7 @@
 package dev.lattice.edge.net
 
+import dev.lattice.edge.gate.GateResult
+import dev.lattice.edge.gate.ZeroPlaceholderGate
 import dev.lattice.edge.screen.AuditReceipt
 import dev.lattice.edge.screen.AuditReceiptStatus
 import dev.lattice.edge.screen.McpConnectorTarget
@@ -115,6 +117,18 @@ class McpPortalClient internal constructor(
                 reason = "ScreenContextPayload fields do not match AuditReceipt sha256_12",
             )
         }
+        for ((targetId, value) in listOf(
+            "mcp.endpoint_url" to endpointUrl,
+            "mcp.receipt_id" to receipt.receiptId,
+            "mcp.destination" to receipt.destination,
+        )) {
+            when (val gate = ZeroPlaceholderGate.validatePreDispatch(value, targetId)) {
+                is GateResult.HardStop -> return McpDispatchResult.NotVerified(
+                    reason = "Zero-placeholder gate rejected $targetId (${gate.failure.gateId}/${gate.failure.code})",
+                )
+                is GateResult.Pass -> Unit
+            }
+        }
         if (receipt.destination != endpointUrl) {
             return McpDispatchResult.NotVerified(
                 reason = "AuditReceipt destination does not match endpoint",
@@ -147,12 +161,19 @@ class McpPortalClient internal constructor(
             .header("Accept", "application/json")
 
         if (receipt.connector == McpConnectorTarget.CLOUDFLARE_PORTAL) {
-            if (cfAccessClientId.isNullOrBlank() || cfAccessClientSecret.isNullOrBlank()) {
-                return McpDispatchResult.NotVerified(
-                    reason = "Missing Cloudflare Access service token credentials",
+            when (val credGate = CfAccess.validateCredentials(cfAccessClientId, cfAccessClientSecret)) {
+                is GateResult.HardStop -> return McpDispatchResult.NotVerified(
+                    reason = if (credGate.failure.gateId == "ZP-04") {
+                        "Missing Cloudflare Access service token credentials"
+                    } else {
+                        "Cloudflare Access credentials rejected (${credGate.failure.gateId}/${credGate.failure.code})"
+                    },
                 )
+                is GateResult.Pass -> {
+                    val (validId, validSecret) = credGate.value
+                    CfAccess.applyHeaders(requestBuilder, validId, validSecret)
+                }
             }
-            CfAccess.applyHeaders(requestBuilder, cfAccessClientId, cfAccessClientSecret)
         }
 
         if (!consumedReceiptIds.add(receipt.receiptId)) {
