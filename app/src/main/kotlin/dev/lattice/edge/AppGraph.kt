@@ -44,6 +44,7 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.net.AndroidNetworkMonitor
 import dev.lattice.edge.router.Router
+import dev.lattice.edge.screen.UserConfirmationPrompt
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
@@ -97,6 +98,12 @@ class AppGraph(val app: Application) {
     val dreamLease = DreamLease()
 
     val broker = ConfirmationBroker()
+
+    /**
+     * The screen-context share path has no dialog yet, so its port is bound to a deny-all adapter.
+     * It is bound here because the graph holds every port; a share can never pass without a choice.
+     */
+    val screenSharePrompt = UserConfirmationPrompt { _, _, _ -> false }
     val memoryStore = MemoryStoreRepository(db, broker)
 
     /** The on-device decision model (MediaPipe Decision Maker) behind the decide tool. */

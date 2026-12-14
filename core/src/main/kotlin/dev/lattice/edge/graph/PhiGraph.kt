@@ -16,6 +16,7 @@ data class PhiLane(val rank: Int, val layer: PhiLayer, val clusters: List<PhiClu
  * (wave to seed) are excluded from the rank calculation, so a leak cannot pull a seed down or a
  * wave up.
  */
+@ExperimentalPhiApi
 class PhiGraph(val nodes: List<PhiNode>) {
     val nodeById: Map<String, PhiNode> = nodes.associateBy { it.id }
 

@@ -95,6 +95,7 @@ sealed interface PhiParse {
  * A field that breaks its rule gives [PhiError.SCHEMA]. Duplicate ids, unknown deps, self deps and
  * cycles give their own codes. The graph is built only when the input has no error.
  */
+@ExperimentalPhiApi
 object PhiParser {
     const val MAX_DEPS = 512
     const val MAX_COUNT = 1_000_000_000L

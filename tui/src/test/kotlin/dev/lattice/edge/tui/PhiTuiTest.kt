@@ -1,3 +1,5 @@
+@file:OptIn(dev.lattice.edge.graph.ExperimentalPhiApi::class)
+
 package dev.lattice.edge.tui
 
 import dev.lattice.edge.graph.PhiParse
