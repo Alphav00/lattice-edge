@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
+import android.app.ActivityManager
 import android.os.Build
+import android.os.Debug
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,6 +73,8 @@ import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.defense.StrikeLog
 import dev.lattice.edge.defense.StrikeRow
 import dev.lattice.edge.debug.JournalStore
+import dev.lattice.edge.engine.RamReadout
+import dev.lattice.edge.engine.RamRow
 import dev.lattice.edge.hex.ConstantCheck
 import dev.lattice.edge.hex.ConstantStatus
 import dev.lattice.edge.hex.SystemConstants
@@ -144,6 +148,17 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
 
     // The companion ("Val" until renamed) everywhere: the avatar overlay.
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
+    val memorySearchStatus by graph.memorySearch.status.collectAsStateWithLifecycle()
+    // RAM for the Debug tab: read off the main thread when the screen opens and on Refresh.
+    val ram by produceState(initialValue = emptyList<RamRow>(), refresh) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val info = ActivityManager.MemoryInfo()
+                ctx.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
+                RamReadout.rows(info.totalMem, info.availMem, info.threshold, appBytes = Debug.getPss() * 1024L)
+            }.getOrDefault(emptyList())
+        }
+    }
     val atlasStore = remember { AvatarAtlasStore(ctx) }
     var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
     var hasAtlas by remember { mutableStateOf(atlasStore.hasAtlas) }
@@ -250,6 +265,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         journalSummary = journalSummary,
         onJournalOn = { on -> graph.journal.enabled = on; journalOn = on },
         onClearJournal = { graph.journal.clear(); journalSummary = JournalStore.NOTHING_SAVED },
+        ram = ram,
+        memorySearch = memorySearchStatus,
         constants = remember(settings?.fallbackWaitSeconds, settings?.avatarSizeDp) {
             systemConstantChecks(settings?.fallbackWaitSeconds, settings?.avatarSizeDp, settings?.companionSounds)
         },
@@ -627,6 +644,10 @@ fun StatusContent(
     initialTab: StatusTab = StatusTab.ENGINES,
     /** The Hex system constants against their baseline, on the Debug tab; null hides the panel (snapshot tests). */
     constants: List<ConstantCheck>? = null,
+    /** RAM figures for the Debug tab; null hides the panel (snapshot tests). */
+    ram: List<RamRow>? = null,
+    /** One line on memory search, shown in the RAM panel. */
+    memorySearch: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
@@ -693,7 +714,7 @@ fun StatusContent(
                 StatusTab.NETWORK -> StatusNetworkPane(online)
                 StatusTab.ROUTE -> StatusRoutePane(decision, engines, litertlmFile, cs)
                 StatusTab.COMPANION -> StatusCompanionPane(avatar)
-                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs, constants)
+                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs, constants, ram, memorySearch)
             }
         }
 
@@ -845,6 +866,8 @@ private fun StatusDebugPane(
     auditFormat: DateFormat,
     cs: ColorScheme,
     constants: List<ConstantCheck>? = null,
+    ram: List<RamRow>? = null,
+    memorySearch: String? = null,
 ) {
     // Debug panel (#61): loads, first-token and total times, fallbacks, errors, and how the
     // app's process ended last time. Timings and error text only; no prompt or reply text.
@@ -888,6 +911,29 @@ private fun StatusDebugPane(
             PillButton("Clear journal", onClearJournal, enabled = journalSummary.isNotEmpty() && journalSummary != JournalStore.NOTHING_SAVED)
         }
         if (constants != null) SystemConstantsPanel(constants, cs)
+        if (ram != null) RamPanel(ram, memorySearch, cs)
+    }
+}
+
+/**
+ * RAM on this phone and how large one more model could be, by the rule the engines obey
+ * ([RamReadout]); plus one line on memory search. Read when the screen opens and on Refresh.
+ */
+@Composable
+private fun RamPanel(ram: List<RamRow>, memorySearch: String?, cs: ColorScheme) {
+    Panel(Modifier.padding(top = 8.dp)) {
+        Text("RAM and memory search", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.semantics { heading() })
+        Text(
+            "Sizes are estimates: a model takes its file size times 1.25, plus 256 MB, plus 64 KB for each token of context window.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+        )
+        if (ram.isEmpty()) {
+            Text("RAM figures are not available on this phone.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        ram.forEach { Readout(it.label, it.value) }
+        if (memorySearch != null) {
+            Text("Memory search: $memorySearch", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        }
     }
 }
 

@@ -92,6 +92,38 @@ class ChatMemoryTest {
         assertTrue(line.detail, line.detail.startsWith("local 2"))
     }
 
+    @Test fun search_scores_put_the_matching_record_first_and_get_the_last_user_message() = runBlocking<Unit> {
+        save("older", "OLDER-VALUE")
+        save("newer", "NEWER-VALUE")
+        var asked: String? = null
+        val searching = ChatMemory(
+            records = { store.list() }, debugLog = log, io = Dispatchers.Unconfined,
+            relevance = { all, question, _ ->
+                asked = question
+                mapOf(all.single { it.key == "older" }.recordId to 0.9f)
+            },
+        )
+        val plain = requireNotNull(memory.attach(base, enabled = true).memory).local.text
+        val ranked = requireNotNull(searching.attach(base, enabled = true).memory).local.text
+        assertEquals("what's my name?", asked)
+        assertTrue(ranked.indexOf("OLDER-VALUE") < ranked.indexOf("NEWER-VALUE"))
+        assertEquals(setOf("OLDER-VALUE" in plain, "NEWER-VALUE" in plain), setOf(true))
+    }
+
+    @Test fun a_failed_search_keeps_the_plain_order_and_logs_no_text() = runBlocking<Unit> {
+        save("older", "OLDER-VALUE")
+        save("newer", "NEWER-VALUE")
+        val failing = ChatMemory(
+            records = { store.list() }, debugLog = log, io = Dispatchers.Unconfined,
+            relevance = { _, _, _ -> error("OLDER-VALUE should not be logged") },
+        )
+        val plain = requireNotNull(memory.attach(base, enabled = true).memory).local.text
+        val after = requireNotNull(failing.attach(base, enabled = true).memory).local.text
+        assertEquals(plain, after)
+        assertTrue(log.events.value.none { "OLDER-VALUE" in it.detail })
+        assertTrue(log.events.value.any { it.detail == "search failed: IllegalStateException" })
+    }
+
     @Test fun private_notes_are_masked_for_open_webui_even_with_memory_off() = runBlocking<Unit> {
         val notes = db.noteDao()
         notes.insert(NoteEntity(text = "PRIVATE-NOTE-7731", isPrivate = true))

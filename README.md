@@ -98,7 +98,8 @@ Both Room databases (`AppDatabase`, `ImeDatabase`) export their schema to `app/s
 |---|---|---|
 | LiteRT-LM `com.google.ai.edge.litertlm:litertlm-android` | 0.20.0 | Google Maven `maven-metadata.xml` `<release>`; API checked with `javap` on the AAR |
 | MediaPipe `com.google.mediapipe:tasks-audio` (+ `tasks-core`) | 1.3.0 | Google Maven; Text-to-Speech API (`TextToSpeech`, `TtsStream`, `TextToSpeechOptions`, `BaseOptions`, `Delegate`) checked with `javap` on both AARs (#125). Size cost: two arm64-v8a native libraries, `libmediapipe_tasks_audio_jni.so` (16.5 MB) and `libmediapipe_tasks_jni.so` (16.6 MB) uncompressed, about 7.8 + 7.6 MB deflated in the APK (legacy JNI packaging, extracted on install), read from the AARs |
-| ML Kit `com.google.mlkit:genai-prompt` | 1.0.0-beta5 | Google Maven metadata; API checked with `javap` (also `genai-common` 1.0.0-beta5) |
+| ML Kit `com.google.mlkit:genai-prompt` | 1.0.0 | Google Maven metadata; API checked with `javap` (also `genai-common` 1.0.0); moved from 1.0.0-beta5 with the embedding library, public API additions only |
+| ML Kit `com.google.mlkit:genai-embedding` | 1.0.0-alpha2 | Google Maven metadata; API checked with `javap` on the AAR (needs `genai-common` 1.0.0). Memory search, see `docs/MEMORY_SEARCH.md` |
 | Android Gradle Plugin | 9.5.3 | Google Maven, newest non-alpha/beta/rc |
 | Kotlin (compose and serialization plugins, KGP aligned) | 2.4.21 | Maven Central, newest stable. LiteRT-LM needs a Kotlin 2.4 stdlib. |
 | KSP | 2.3.15 | Maven Central `<release>` (Dependabot bump, 2026-12-09) |

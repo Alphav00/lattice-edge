@@ -146,6 +146,10 @@ object MemoryContext {
     fun select(records: List<MemoryRecord>, now: Instant, policy: MemoryContextPolicy = MemoryContextPolicy()): MemoryContextBlock =
         render(pick(records, now, policy.namespaces).filter { policy.includeLocalOnly || !isLocalOnly(it) }, policy.maxChars)
 
+    /** The records a memory block may show, in block order: what [MemorySearch] indexes and ranks. */
+    fun eligible(records: List<MemoryRecord>, now: Instant, namespaces: List<String> = DEFAULT_NAMESPACES): List<MemoryRecord> =
+        pick(records, now, namespaces)
+
     /** Kept records in block order (every rule except the local-only one and the cap). */
     private fun pick(records: List<MemoryRecord>, now: Instant, namespaces: List<String>): List<MemoryRecord> = records
         .filter { it.active && it.verification.status == MemoryVerificationStatus.VERIFIED && !isExpired(it, now) }
@@ -206,8 +210,11 @@ object MemoryContext {
         now: Instant,
         namespaces: List<String> = DEFAULT_NAMESPACES,
         reactions: ReactionTurn? = null,
+        relevance: Map<String, Float>? = null,
     ): MemoryContextBlocks {
-        val picked = pick(records, now, namespaces)
+        // With [relevance] (record id to similarity with the question, see [MemorySearch]) the records
+        // that match the question move ahead of the newest-first order; pinned records stay first.
+        val picked = MemorySearch.rerank(pick(records, now, namespaces), relevance, { hasTag(it, TAG_PINNED) })
         val localOnly = picked.filter { isLocalOnly(it) }
         val wiki = wikiPick(records, now)
         val withLexicon = reactions?.lexicon == true
