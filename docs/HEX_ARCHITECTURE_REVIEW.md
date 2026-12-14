@@ -65,9 +65,11 @@ takes it as a parameter, and only `ConfirmationBrokerTest` ever calls it. No `:a
 type, so the screen-context share path had no adapter and no binding.
 
 **Change.** `AppGraph.kt` now binds `screenSharePrompt` to a deny-all adapter, so the port is held by
-the composition root and the path stays fail-closed until a dialog exists. `HexBoundaryTest` holds a
-port-to-adapter table for 16 ports (`FieldPort` is covered as the base of `RefinePort`) and fails if a port is not declared in `:core`, has no adapter
-file, or is not adopted by that file.
+the composition root and the path stays fail-closed until a dialog exists. `HexBoundaryTest` now reads
+the interfaces out of `:core` and holds a port-to-adapter table for the 16 open ports. It fails if an
+open interface is missing from the table, if a table entry is not declared, if the adapter file is
+missing, or if that file does not name the port. `FieldPort` is the only allowlisted base interface,
+so a new `:core` interface with no adapter now fails the build instead of passing unseen.
 
 ## Theme 3: API surface and stability tiers
 
@@ -157,14 +159,17 @@ separate change; the finding is recorded so the next change can start from it.
 
 ## Enforcement, and how it was proven
 
-`HexBoundaryTest` enforces four rules:
+`HexBoundaryTest` enforces five rules:
 
 1. No `android.*` or `androidx.*` import in `:core` or `:tui`.
 2. `okhttp3` and `okio` only in the adapter packages `net`, `horus`, `engine`, `tts`.
 3. No `dev.lattice.edge.tui` import in `:core`.
-4. Every port in the table is declared in `:core`, has an adapter file, and that file names it.
+4. Every open interface in `:core` is either in the adapter table or allowlisted as a base type,
+   and every table entry is declared, has an adapter file, and that file names the port.
+   A `sealed` interface is a closed sum type and cannot have an adapter, so it is a value type.
+5. No adapter path sits in a domain policy package.
 
-Proof that the check is live: `import okhttp3.OkHttpClient` was added to
+Proof that the HTTP rule is live: `import okhttp3.OkHttpClient` was added to
 `core/src/main/kotlin/dev/lattice/edge/router/Router.kt` on purpose. `:core:test` failed with:
 
 ```
@@ -174,6 +179,17 @@ core/src/main/kotlin/dev/lattice/edge/router/Router.kt:3 imports okhttp3.OkHttpC
 
 The import was then removed and `:core:test --tests '*HexBoundaryTest'` passed again
 (BUILD SUCCESSFUL).
+
+Proof that the port rule is live: a file `core/src/main/kotlin/dev/lattice/edge/probe/OrphanPort.kt`
+with a new `interface OrphanPort` was added on purpose. `:core:test` failed with:
+
+```
+new open interface in :core with no adapter:
+OrphanPort
+Add an adapter for it in ADAPTERS, or list it in NOT_A_PORT with a reason.
+```
+
+The file was then removed and `:core:test` passed again (BUILD SUCCESSFUL).
 
 Run it with:
 

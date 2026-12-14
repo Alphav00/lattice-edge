@@ -8,12 +8,17 @@ import org.junit.Test
 /**
  * The Hex boundaries, checked by the build rather than by a document.
  *
- * Four rules:
+ * Five rules:
  * 1. `:core` and `:tui` never import the Android framework. Only `:app` holds Android code.
  * 2. Inside `:core`, the HTTP client lives in the adapter packages only. The policy packages
  *    (router, gate, defense, memory, graph, ime, screen, decision) stay free of I/O.
  * 3. `:core` never depends on the terminal view in `:tui`.
- * 4. Every port declared in `:core` has an adapter, and the adapter file names the port.
+ * 4. Every interface declared in `:core` is classified, and every open interface has an adapter.
+ *    The test reads the source, so a new open interface with no adapter fails the build.
+ *    A `sealed` interface is a closed sum type: an adapter outside `:core` cannot implement it,
+ *    so it is a value type, not a port. The open interfaces in [NOT_A_PORT] (base types and
+ *    callback seams) may have no adapter, and each one states why.
+ * 5. Every adapter sits outside the domain policy packages.
  *
  * A violation fails `:core:test`. The test prints the offending file and line.
  */
@@ -71,26 +76,84 @@ class HexBoundaryTest {
     }
 
     @Test
-    fun every_port_has_an_adapter_that_names_it() {
-        val missing = mutableListOf<String>()
-        for ((port, adapter) in ADAPTERS) {
-            val declared = kotlinFiles(coreMain).any { f ->
-                f.readLines().any { it.trim().startsWith("interface $port") || it.trim().startsWith("fun interface $port") }
+    fun every_open_interface_has_an_adapter() {
+        val declarations = declaredInterfaces()
+        val open = declarations.filterNot { it.sealed }.map { it.name }.toSet()
+        val closed = declarations.filter { it.sealed }.map { it.name }.toSet()
+
+        // Guards the scan itself: if the parse stops finding the source, these fail.
+        assertTrue("interface discovery found no open interfaces; the source scan is broken", open.isNotEmpty())
+        assertTrue("interface discovery found no sealed types; the source scan is broken", closed.isNotEmpty())
+        assertEquals("an interface is both open and sealed: " + (open intersect closed), emptySet<String>(), open intersect closed)
+
+        val unknown = open - ADAPTERS.keys - NOT_A_PORT.keys
+        assertEquals(
+            "new open interface in :core with no adapter:\n" + unknown.sorted().joinToString("\n") +
+                "\nAdd an adapter for it in ADAPTERS, or list it in NOT_A_PORT with a reason.",
+            emptyList<String>(),
+            unknown.sorted(),
+        )
+
+        val adapterOnValueType = ADAPTERS.keys intersect closed
+        assertEquals(
+            "ADAPTERS names a sealed value type:\n" + adapterOnValueType.sorted().joinToString("\n"),
+            emptyList<String>(),
+            adapterOnValueType.sorted(),
+        )
+
+        val stale = ADAPTERS.keys - open
+        assertEquals(
+            "ADAPTERS names interfaces that :core does not declare open:\n" + stale.sorted().joinToString("\n"),
+            emptyList<String>(),
+            stale.sorted(),
+        )
+
+        val staleAllow = NOT_A_PORT.keys - open
+        assertEquals(
+            "NOT_A_PORT names interfaces that :core does not declare open:\n" + staleAllow.sorted().joinToString("\n"),
+            emptyList<String>(),
+            staleAllow.sorted(),
+        )
+
+        val unbound = unbound(open)
+        assertEquals("unbound ports:\n" + unbound.joinToString("\n"), emptyList<String>(), unbound)
+    }
+
+    @Test
+    fun the_discovery_reports_a_new_port_with_no_adapter() {
+        // This guards the scan itself. A parse that stops finding interfaces fails here too.
+        val synthetic = """
+            package dev.lattice.edge.demo
+
+            interface BrandNewPort {
+                fun run()
             }
-            if (!declared) {
-                missing += "$port is not declared in :core"
-                continue
+
+            fun interface CallbackThing {
+                fun onEvent()
             }
-            val file = File(root, adapter)
-            if (!file.isFile) {
-                missing += "$port has no adapter file at $adapter"
-                continue
+
+            sealed interface ClosedType {
+                data object One : ClosedType
             }
-            val text = file.readText()
-            val binds = text.contains(": $port") || text.contains("$port {") || text.contains("$port(")
-            if (!binds) missing += "$port is not adopted in $adapter"
-        }
-        assertEquals("unbound ports:\n" + missing.joinToString("\n"), emptyList<String>(), missing)
+
+            /** A note that mentions interface NotARealPort in prose. */
+            // interface CommentedOutPort
+        """.trimIndent()
+
+        val found = interfacesIn(synthetic)
+        assertEquals(
+            listOf("BrandNewPort" to false, "CallbackThing" to false, "ClosedType" to true),
+            found.map { it.name to it.sealed },
+        )
+        assertTrue(
+            "an open interface with no adapter must be reported as unbound",
+            unbound(setOf("BrandNewPort")).any { it.startsWith("BrandNewPort ") },
+        )
+        assertTrue(
+            "FieldPort is the documented base interface",
+            unbound(setOf("FieldPort")).isEmpty(),
+        )
     }
 
     @Test
@@ -105,7 +168,58 @@ class HexBoundaryTest {
         assertTrue("the adapter table is empty", ADAPTERS.isNotEmpty())
     }
 
+    private data class Declaration(val name: String, val sealed: Boolean)
+
+    /** Every interface that `:core` declares in its main source set. */
+    private fun declaredInterfaces(): List<Declaration> =
+        kotlinFiles(coreMain).flatMap { interfacesIn(it.readText()) }
+
+    /** Reads interface declarations from Kotlin text. A declaration starts the line; prose does not. */
+    private fun interfacesIn(text: String): List<Declaration> =
+        text.lineSequence().mapNotNull { line ->
+            val match = INTERFACE.find(line) ?: return@mapNotNull null
+            Declaration(match.groupValues[1], "sealed" in MODIFIERS.find(line)?.groupValues?.get(1).orEmpty())
+        }.toList()
+
+    /** Adapter problems for the given ports. Empty means every port is bound. */
+    private fun unbound(ports: Set<String>): List<String> {
+        val bad = mutableListOf<String>()
+        for (port in ports.sorted()) {
+            if (port in NOT_A_PORT) continue
+            val adapter = ADAPTERS[port] ?: run {
+                bad += "$port has no adapter; declare one in ADAPTERS"
+                continue
+            }
+            val file = File(root, adapter)
+            if (!file.isFile) {
+                bad += "$port has no adapter file at $adapter"
+                continue
+            }
+            if (!Regex("""\b$port\b""").containsMatchIn(file.readText())) {
+                bad += "$port is not adopted in $adapter"
+            }
+        }
+        return bad
+    }
+
     private companion object {
+        private val INTERFACE = Regex(
+            """^\s*(?:@[\w.]+(?:\([^)]*\))?\s+)*""" +
+                """(?:(?:public|internal|protected|private|sealed|abstract|open|expect|actual|fun)\s+)*""" +
+                """interface\s+([A-Za-z_]\w*)""",
+        )
+
+        /** The modifiers that come before `interface`, as one string, for the `sealed` check. */
+        private val MODIFIERS = Regex(
+            """^\s*(?:@[\w.]+(?:\([^)]*\))?\s+)*""" +
+                """((?:(?:public|internal|protected|private|sealed|abstract|open|expect|actual|fun)\s+)*)interface\s+""",
+        )
+
+        /** Open interfaces in `:core` that are not ports: base types and callback seams. Name to reason. */
+        val NOT_A_PORT = mapOf(
+            "FieldPort" to "base interface of RefinePort; RefinePort is the bound port",
+        )
+
         /** Port in `:core` to the one adapter file that adopts it. */
         val ADAPTERS = mapOf(
             "AssistView" to "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
