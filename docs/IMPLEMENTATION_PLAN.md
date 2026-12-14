@@ -1,6 +1,6 @@
 # Lattice Edge implementation plan
 
-Scope: `Alphav00/lattice-edge` at `origin/main` = `8a3385b`. Both Gradle modules, production sources, plus the open GitHub backlog.
+Scope: `Alphav00/lattice-edge` at `origin/main` = `5e18f1a5`. Both Gradle modules, production sources, plus the open GitHub backlog.
 
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
@@ -76,7 +76,7 @@ The board is card-level. Its generated reconciliation in `docs/PROJECT_BOARD.md`
 
 ## Post-snapshot feature: Hex roam (PR #333)
 
-Current `main` is `8a3385b`. PR #333 adds the opt-in "Roam on screen" switch and the pure `Roam` rules. The bubble picks a target inside the system-bar and display-cutout safe box, eases to it at 40-80 dp/s for 0.9-6 s, rests 2-6 s, and repeats. A touch cancels the move and holds roaming for 30 s; an open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. The resting spot is not saved; a drag still sets the dock. Card K36 records it. It has no GitHub issue row, so the triage counts above do not change.
+Current `main` is `5e18f1a5`. PR #333 added the opt-in "Roam on screen" switch and the pure `Roam` rules. The bubble picks a target inside the system-bar and display-cutout safe box, eases to it at 40-80 dp/s for 0.9-6 s, rests 2-6 s, and repeats. A touch cancels the move and holds roaming for 30 s; an open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. The resting spot is not saved; a drag still sets the dock. Card K36 records it. It has no GitHub issue row, so the triage counts above do not change.
 
 ## Part 2: the workstreams
 
@@ -169,9 +169,10 @@ Issue #150. `AppDatabase` holds private conversations, AGENTS.md text and Val as
 **K26 A clipboard AI chip.** Issue #155. Read the clipboard only on a tap.
 **K27 Spoken-reply captions.** Issue #158.
 **K28 Neural voices as a system TTS engine.** Issue #159.
-**K29 Assistant role: activity fallback.** Issue #152. The voice session is the primary path: `HexCoreVoiceService` and `HexCoreAssistSession` read the front app once and open `HexCoreAssistActivity`. `MainActivity` keeps `ACTION_ASSIST` as the fallback, the role `android.app.role.ASSISTANT` was granted in the API 34 AVD check, the app opens at its default Hub and Chat is one tap away. The Pixel 10 install, picker, physical gesture, focus and spoken answer are still pending.
+**K29 Assistant role: activity fallback.** Issue #152. The voice session is the primary path: `HexCoreVoiceService` and `HexCoreAssistSession` read the front app once and open `HexCoreAssistActivity`; the reply is read aloud only when "Read replies aloud" is on.
+`MainActivity` keeps `ACTION_ASSIST` as the fallback, the role `android.app.role.ASSISTANT` was granted in the API 34 AVD check, the app opens at its default Hub and Chat is one tap away. The Pixel 10 install, picker, physical gesture, focus and spoken answer are still pending.
 
-**K35 Voice assistant route (VoiceInteractionService).** Issue #152. Built: `HexCoreVoiceService`, `HexCoreSessionService`, `HexCoreAssistSession`, `HexCoreAssistActivity` and the refusing `HexCoreRecognitionService`. The session applies the screen rules and speaks the answer. Device verification is pending; there is no K15 dependency.
+**K35 Voice assistant route (VoiceInteractionService).** Issue #152. Built: `HexCoreVoiceService`, `HexCoreSessionService`, `HexCoreAssistSession`, `HexCoreAssistActivity` and the refusing `HexCoreRecognitionService`. The session applies the screen rules and shows the answer in text; it reads the answer aloud when "Read replies aloud" is on. Device verification is pending; there is no K15 dependency.
 **K30 A LAN server for the on-device model.** Issue #160. LAN only, bearer token from the SecretStore, serialized through the coordinator, never forwarding to the cloud.
 **K31 Quick-reply chips in keyboard chat.** Issue #269.
 

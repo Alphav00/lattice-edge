@@ -105,7 +105,7 @@ flowchart TB
   Hexcore --> MainAct
   MainAct --> AppRoot
   AppRoot -. "Chat tab" .-> Chat
-  VoiceSvc -. "future" .-> Hexcore
+  VoiceSvc -- "assist session" --> Hexcore
 ```
 
 > The node and edge catalogs in sections 3 and 4 are generated from `ontology.json` by
@@ -158,7 +158,7 @@ flowchart TB
 | AppRoot | Compose root | Renders the default Hub tab; Chat is a tab | Implemented (AVD) | S56 |
 | Digital assistant settings | Settings UI | Apps → Default apps → Digital assistant app | Unverified (Pixel 10 path not exercised) | S57 |
 | Chat + Memory Store | App surface | Foreground chat and the persistent Memory Store | Implemented | S56 |
-| VoiceInteractionService | Service | Assist session over the focused AssistStructure; speaks the answer, no microphone | Implemented (code); device run pending | S53, S56 |
+| VoiceInteractionService | Service | Assist session over the focused AssistStructure; reads the answer aloud when "Read replies aloud" is on, no microphone | Implemented (code); device run pending | S53, S56 |
 
 ## 4. Edge catalog
 | From | Relation | To | Meaning | Status |
@@ -218,7 +218,7 @@ flowchart TB
 | Hexcore assistant | handles | MainActivity | The activity that receives the assist intent | Implemented (AVD) |
 | MainActivity | opens | AppRoot | The Compose root at its default Hub | Implemented (AVD) |
 | AppRoot | shows | Chat + Memory Store | Chat tab; one tap away. | Implemented |
-| VoiceInteractionService | owns | Hexcore assistant | Hosts the assist session that reads the front app once | Implemented (code) |
+| VoiceInteractionService | part of | Hexcore assistant | The assist session the app declares | Implemented (code) |
 
 ## 5. Capability matrix
 
@@ -346,9 +346,9 @@ Model size is file size, not peak memory. Peak memory is higher and must be meas
   `MainActivity`, not the visible tab.
 - `HexCoreVoiceService` + `HexCoreAssistSession` are the primary route in code. The session reads
   the focused app once, applies the screen rules, and opens `HexCoreAssistActivity` for a text
-  and spoken answer. **Implemented (code); not device-verified.**
+  answer, read aloud when "Read replies aloud" is on. **Implemented (code); not device-verified.**
 - The role `android.app.role.ASSISTANT` was granted on the API 34 AVD with `cmd role`. That run
-  used an APK without the voice service: `assistant=[dev.lattice.edge/.ui.MainActivity]` and an
+  used an APK that exposed no voice service: `assistant=[dev.lattice.edge/.ui.MainActivity]` and an
   empty `voice_interaction_service`. **Measured on the AVD, fallback only.** A current build
   should set `voice_interaction_service`; that is **unverified**.
 - `input keyevent 219` focused `dev.lattice.edge/.ui.MainActivity` and logcat showed

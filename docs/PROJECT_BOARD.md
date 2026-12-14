@@ -2,7 +2,7 @@
 
 Generated from `docs/ontology/board.json` by `scripts/build_ontology.py`. Edit the JSON, not this file.
 
-Source: `origin/main @ 8a3385b`. Every card below is a real, triaged work item, not an idea.
+Source: `origin/main @ 5e18f1a5`. Every card below is a real, triaged work item, not an idea.
 
 ## Columns
 
@@ -360,7 +360,7 @@ ACTION_ASSIST opens MainActivity; AppRoot renders the default Hub; Chat is one t
 - **Ontology nodes:** pkg:app:assist, pkg:app:overlay, flow:assist_invocation
 - **Touches:** app/src/main/AndroidManifest.xml, app/src/main/res/xml/hexcore_voice_interaction.xml, app/src/main/kotlin/dev/lattice/edge/assist
 
-A VoiceInteractionService and a VoiceInteractionSession read the focused screen once under the screen rules and open HexCoreAssistActivity for a text and spoken answer. MainActivity stays the fallback. Not device-verified.
+A VoiceInteractionService and a VoiceInteractionSession read the focused screen once under the screen rules and open HexCoreAssistActivity for a text answer, read aloud when "Read replies aloud" is on. MainActivity stays the fallback. Not device-verified.
 
 ## Done
 

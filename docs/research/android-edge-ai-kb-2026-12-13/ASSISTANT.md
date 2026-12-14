@@ -3,7 +3,8 @@
 **As of:** 2026-12-14
 **Scope:** `dev.lattice.edge` (Hexcore) as the holder of `android.app.role.ASSISTANT`. It has two
 routes: an assist session through `VoiceInteractionService`, and the `MainActivity` activity
-fallback. The session speaks the answer; it does not listen. This is not a Pixel 10 hardware result.
+fallback. The session shows the answer in text and reads it aloud only when "Read replies aloud" is
+on; it does not listen. This is not a Pixel 10 hardware result.
 
 ## 1. What is in the code
 
@@ -22,8 +23,9 @@ fallback. The session speaks the answer; it does not listen. This is not a Pixel
   "Use the screen in answers" opt-in (`:86`), then opens `HexCoreAssistActivity` (`:100`).
 - `HexCoreAssistActivity` (`app/.../assist/HexCoreAssistActivity.kt:39`) shows the screen status, a
   question box, the answer, "Open in Chat" and "Close". The Ask button runs
-  `graph.chat.send(q, screen = blocks)` and speaks the reply through `graph.speech.sendSpoken`
-  (`:82`). The turn lands in Chat. A screen turn stays on-device unless the app's own cloud rule
+  `graph.chat.send(q, screen = blocks)` and hands the reply to `graph.speech.sendSpoken` (`:82`).
+  The reply is read aloud only when "Read replies aloud" (`ttsAutoSpeak`) is on; otherwise it stays
+  text. The turn lands in Chat. A screen turn stays on-device unless the app's own cloud rule
   allows it.
 - `HexCoreRecognitionService` (`HexCoreAssist.kt:40`) refuses every speech recognition request with
   `ERROR_CLIENT`. The session does not open the microphone. The spoken answer is TTS; there is no
@@ -42,8 +44,8 @@ fallback. The session speaks the answer; it does not listen. This is not a Pixel
 | 2 | Pick Hexcore | The system writes the role holder and the secure settings |
 | 3 | Shell test only: `adb shell cmd role add-role-holder --user 0 android.app.role.ASSISTANT dev.lattice.edge` | Exit 0; no output on success |
 | 4 | `adb shell cmd role get-role-holders --user 0 android.app.role.ASSISTANT` | `dev.lattice.edge` |
-| 5 | `adb shell settings get secure assistant` | Expected to name the assist component. The 2026-12-13 AVD saw `[dev.lattice.edge/.ui.MainActivity]` on an APK without the voice service |
-| 6 | `adb shell settings get secure voice_interaction_service` | Expected `dev.lattice.edge/.assist.HexCoreVoiceService`. The 2026-12-13 AVD saw an empty value because its APK declared no voice service |
+| 5 | `adb shell settings get secure assistant` | Expected to name the assist component. The 2026-12-13 AVD saw `[dev.lattice.edge/.ui.MainActivity]` on an APK that exposed no voice service |
+| 6 | `adb shell settings get secure voice_interaction_service` | Expected `dev.lattice.edge/.assist.HexCoreVoiceService`. The 2026-12-13 AVD saw an empty value because the installed APK exposed no voice service |
 
 The Settings path is the expected Pixel 10 path, taken from the official Google help. It was
 not exercised on a phone. The shell path is a test path; it does not prove the picker works. The
@@ -70,7 +72,7 @@ APK: versionName `1.0.3`, 146,983,040 bytes, 10 x86_64 libraries.
 | Logcat | `START u0 {act=android.intent.action.ASSIST ... cmp=dev.lattice.edge/.ui.MainActivity}` |
 | Crash check | no `FATAL EXCEPTION`, no `ANR in dev.lattice.edge` |
 
-The installed APK declared no voice interaction service, so this run measures the activity
+The installed APK exposed no voice interaction service, so this run measures the activity
 fallback. It says nothing about the current `HexCoreAssistSession`. The emulator lost its guest
 once after the role grant, then was restarted. The package, the role and both settings persisted,
 and the key event passed. A second restart reproduced the result. The detailed log is the workspace

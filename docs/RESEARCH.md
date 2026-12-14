@@ -48,9 +48,10 @@ Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agent
   Windows APK is `0.1.0` and was not installed on a phone.
 - The voice route is in the code: `HexCoreVoiceService` and `HexCoreAssistSession` read the
   focused app once, apply the screen rules and open `HexCoreAssistActivity`. The panel answers
-  by text and speaks the reply. `HexCoreRecognitionService` refuses, so there is no microphone
-  route. **Not measured on a device.** The AVD run above used an APK without the voice service,
-  so it measures the fallback only.
+  by text and reads the reply aloud only when "Read replies aloud" is on.
+  `HexCoreRecognitionService` refuses, so there is no microphone route. **Not measured on a
+  device.** The AVD run above used an APK that exposed no voice service, so it measures the
+  fallback only.
 - Full record and the forward trajectory: [ASSISTANT.md](research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).
 
 ## 7. Hex roam (2026-12-13)

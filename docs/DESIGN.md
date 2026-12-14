@@ -49,8 +49,8 @@ Code map: `core/` holds the pure-Kotlin parts (models, `ChatEngine`, `Router`, `
 `HexCoreVoiceService` is the assistant session. The manifest declares it with
 `BIND_VOICE_INTERACTION`, the `@xml/hexcore_voice_interaction` metadata and
 `supportsAssist=true`. `HexCoreAssistSession` reads the focused app once, applies the screen
-rules, and opens `HexCoreAssistActivity`. The panel answers by text and speaks the reply; the
-recognition service refuses, so there is no microphone route. `MainActivity` keeps
+rules, and opens `HexCoreAssistActivity`. The panel answers by text and reads the reply aloud only
+when "Read replies aloud" is on; the recognition service refuses, so there is no microphone route. `MainActivity` keeps
 `android.intent.action.ASSIST` with `CATEGORY_DEFAULT` as the activity fallback, is exported and
 `singleTop`, and opens at its default Hub. `AssistantService` remains the always-on foreground
 service; it is not a voice-interaction service.
@@ -62,7 +62,7 @@ was not exercised on a phone). A test shell can grant it with
 
 Measured on an API 34 AVD: role holders `dev.lattice.edge`,
 `assistant=[dev.lattice.edge/.ui.MainActivity]`, an empty `voice_interaction_service`, and
-`input keyevent 219` focused `MainActivity`. The installed APK had no voice interaction service,
+`input keyevent 219` focused `MainActivity`. The installed APK exposed no voice interaction service,
 so this measures the activity fallback. The focus check proves the activity, not the visible tab;
 `AppRoot` starts on the Hub. Pixel 10 hardware and the voice session are unverified. See
 [ASSISTANT.md](research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).

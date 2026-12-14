@@ -6,7 +6,7 @@ A whole-system map of Lattice Edge: what the parts are, what they depend on, whe
 - **Diagram:** `docs/ontology/ontology.mmd` (generated)
 - **Generator:** `scripts/build_ontology.py`
 - **Curated overlay:** `docs/ontology/curated.json`
-- **Scope:** `origin/main` at `8a3385b`, both Gradle modules, production sources only
+- **Scope:** `origin/main` at `5e18f1a5`, both Gradle modules, production sources only
 
 ## What "holographic" means here
 
@@ -122,7 +122,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Chat turn | `app/.../chat/ChatRepository.kt:183` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
 | Val overlay ask | `app/.../overlay/AvatarOverlay.kt:628` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
-| Assist invocation | `app/.../assist/HexCoreAssist.kt:55` | The assist session reads the focused screen once, applies the screen rules, and opens `HexCoreAssistActivity` for a text and spoken answer. `MainActivity` stays the ACTION_ASSIST fallback. |
+| Assist invocation | `app/.../assist/HexCoreAssist.kt:55` | The assist session reads the focused screen once, applies the screen rules, and opens `HexCoreAssistActivity` for a text answer, read aloud when "Read replies aloud" is on. `MainActivity` stays the ACTION_ASSIST fallback. |
 | Nightly dream | `app/.../dream/DreamWorker.kt:51` | Take the lease, pick an engine, run the dream, store the proposals |
 | Model import | `app/.../download/ModelImporter.kt:63` | Copy while hashing, verify against the allowlist, replace the active model |
 | Model download | `app/.../download/ModelDownloadWorker.kt:47` | Fetch over HTTPS, hash as it streams, verify, replace the active model |

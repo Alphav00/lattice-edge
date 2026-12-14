@@ -47,7 +47,7 @@
     {"id": "app_root", "label": "AppRoot (default Hub)", "type": "compose_root", "status": "implemented", "source_ids": ["S56"], "note": "TAB_HUB is the default; Chat is a tab", "prose_label": "AppRoot", "type_label": "Compose root", "role": "Renders the default Hub tab; Chat is a tab", "status_label": "Implemented (AVD)"},
     {"id": "assistant_picker", "label": "Digital assistant settings", "type": "settings_ui", "status": "unverified", "source_ids": ["S57"], "note": "Pixel 10 path not exercised", "prose_label": "Digital assistant settings", "type_label": "Settings UI", "role": "Apps → Default apps → Digital assistant app", "status_label": "Unverified (Pixel 10 path not exercised)"},
     {"id": "chat_memory", "label": "Chat + Memory Store", "type": "app_surface", "status": "implemented", "source_ids": ["S56"], "prose_label": "Chat + Memory Store", "type_label": "App surface", "role": "Foreground chat and the persistent Memory Store", "status_label": "Implemented"},
-    {"id": "voice_interaction_service", "label": "VoiceInteractionService", "type": "service", "status": "implemented", "source_ids": ["S53", "S56"], "prose_label": "VoiceInteractionService", "type_label": "Service", "role": "Assist session over the focused AssistStructure; speaks the answer, no microphone", "status_label": "Implemented (code); device run pending"}
+    {"id": "voice_interaction_service", "label": "VoiceInteractionService", "type": "service", "status": "implemented", "source_ids": ["S53", "S56"], "prose_label": "VoiceInteractionService", "type_label": "Service", "role": "Assist session over the focused AssistStructure; reads the answer aloud when \"Read replies aloud\" is on, no microphone", "status_label": "Implemented (code); device run pending"}
   ],
   "edges": [
     {"from": "mlkit_genai", "relation": "depends_on", "to": "aicore", "status": "confirmed", "source_ids": ["S18"], "relation_label": "depends on", "meaning": "All GenAI APIs run through AICore", "status_label": "Confirmed"},
@@ -105,6 +105,6 @@
     {"from": "hexcore", "relation": "handles", "to": "main_activity", "status": "implemented", "source_ids": ["S56"], "relation_label": "handles", "meaning": "The activity that receives the assist intent", "status_label": "Implemented (AVD)"},
     {"from": "main_activity", "relation": "opens", "to": "app_root", "status": "implemented", "source_ids": ["S56"], "relation_label": "opens", "meaning": "The Compose root at its default Hub", "status_label": "Implemented (AVD)"},
     {"from": "app_root", "relation": "shows", "to": "chat_memory", "status": "implemented", "source_ids": ["S56"], "note": "Chat tab; one tap away", "relation_label": "shows", "meaning": "Chat tab; one tap away.", "status_label": "Implemented"},
-    {"from": "voice_interaction_service", "relation": "owns", "to": "hexcore", "status": "implemented", "source_ids": ["S53"], "relation_label": "owns", "meaning": "Hosts the assist session that reads the front app once", "status_label": "Implemented (code)"}
+    {"from": "voice_interaction_service", "relation": "part_of", "to": "hexcore", "status": "implemented", "source_ids": ["S53"], "relation_label": "part of", "meaning": "The assist session the app declares", "status_label": "Implemented (code)"}
   ]
 }

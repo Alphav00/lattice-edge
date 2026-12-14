@@ -1,7 +1,7 @@
 {
   "schema": "lattice-edge/project-board@1",
   "title": "Lattice Edge board",
-  "source": "origin/main @ 8a3385b",
+  "source": "origin/main @ 5e18f1a5",
   "columns": [
     {
       "id": "backlog",
@@ -638,7 +638,7 @@
         "pkg:app:overlay",
         "flow:assist_invocation"
       ],
-      "acceptance": "A VoiceInteractionService and a VoiceInteractionSession read the focused screen once under the screen rules and open HexCoreAssistActivity for a text and spoken answer. MainActivity stays the fallback. Not device-verified.",
+      "acceptance": "A VoiceInteractionService and a VoiceInteractionSession read the focused screen once under the screen rules and open HexCoreAssistActivity for a text answer, read aloud when \"Read replies aloud\" is on. MainActivity stays the fallback. Not device-verified.",
       "touches": "app/src/main/AndroidManifest.xml, app/src/main/res/xml/hexcore_voice_interaction.xml, app/src/main/kotlin/dev/lattice/edge/assist"
     },
     {
