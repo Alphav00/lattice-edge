@@ -157,6 +157,8 @@ dependencies {
     // On-device decision model: MediaPipe Decision Maker (same MediaPipe version; adds about 14 MB of arm64 native code).
     implementation(libs.mediapipe.tasks.decision)
     implementation(libs.mlkit.genai.prompt)
+    // Memory search: the phone's own EmbeddingGemma through AICore; the app ships and holds no model for it.
+    implementation(libs.mlkit.genai.embedding)
     // System-agent strike-back functions (docs/REVERSE_RED_TEAM.md). Off until the user opts in.
     implementation(libs.androidx.appfunctions)
     ksp(libs.androidx.appfunctions.compiler)
