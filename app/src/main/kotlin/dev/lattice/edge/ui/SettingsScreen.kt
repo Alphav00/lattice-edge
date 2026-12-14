@@ -95,6 +95,7 @@ import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.ProgressPill
 import dev.lattice.edge.ui.components.Readout
+import dev.lattice.edge.ui.components.LatticeCoreMark
 import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
@@ -194,6 +195,7 @@ class SettingsActions(
     /** Downloads a recommended model by its pinned link; the working model stays active. */
     val onDownloadCatalog: (CatalogModel) -> Unit = {},
     val onCancelDownload: () -> Unit = {},
+    /** Opens a file picker to import a .litertlm file. */
     val onImport: () -> Unit = {},
     val onBackend: (Backend) -> Unit = {},
     val onGemmaSpeculative: (SpeculativeMode) -> Unit = {},
@@ -220,7 +222,7 @@ class SettingsActions(
     val onLoadGguf: () -> Unit = {},
     val onDeleteGguf: () -> Unit = {},
     val onGenDefaults: (GenerationOptions) -> Unit = {},
-    val onTtsProvider: (TtsProvider) -> Unit = {},
+    val onDtsProvider: (TtsProvider) -> Unit = {},
     val onTtsAutoSpeak: (Boolean) -> Unit = {},
     val onTtsRate: (Float) -> Unit = {},
     val onTtsVoice: (String) -> Unit = {},
@@ -236,7 +238,7 @@ class SettingsActions(
     val onOpenMemory: () -> Unit = {},
     /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
     val onMemoryInChat: (Boolean) -> Unit = {},
-    /** "Use the screen in answers" (#123): Val reads the visible text of the app in front when asked. */
+    /** "Use the screen in answers" (#123): Val reads the visible text of the app behind it when asked. */
     val onScreenContext: (Boolean) -> Unit = {},
     /** Turns off one app's screen-to-Open-WebUI rule (#123). */
     val onRevokeScreenCloud: (String) -> Unit = {},
@@ -250,7 +252,7 @@ class SettingsActions(
     /** Picks the decision model file from device storage. */
     val onDecisionImport: () -> Unit = {},
     /** Runs a sample decision through the same path agents use. */
-    val onDecisionTry: () -> Unit = {},
+    val onDecisionDry: () -> Unit = {},
     val onDecisionDelete: () -> Unit = {},
     /** Opens the Decide screen (yes / no, choice, score, photos). */
     val onOpenDecide: () -> Unit = {},
@@ -485,7 +487,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             },
             onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
             onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
-            onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
+            onCystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
@@ -576,7 +578,9 @@ fun SettingsContent(
     val selected = SettingsTab.fromKey(tab)
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Settings", "Consent, models and limits")
+        ScreenHeader("Settings", "Consent, models and limits") {
+            LatticeCoreMark(size = 28.dp)
+        }
         HubTabRow(
             tabs = SettingsTab.entries.map { HubTabSpec(it.key, it.label) },
             selectedKey = selected.key,
@@ -610,7 +614,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
         Panel {
             // Same setting as the Chat screen's Private pill.
             ToggleRow(
-                "Private mode", "Chat, keyboard and read-aloud stay on this phone.",
+                "Privacy mode", "Chat, keyboard and read-aloud stay on this phone.",
                 ui.settings.privateMode, actions.onPrivate,
             )
         }
@@ -683,7 +687,7 @@ private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
 @Composable
 private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GroupLabel("Limits", Modifier.semantics { heading() })
+        GroupLabel("Limits", MaterialTheme.typography.titleMedium)
         Panel {
             settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
                 Readout(label, value)
@@ -711,7 +715,7 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // No route: battery optimization is a device setting. Only the caution mark shows.
                 Led(if (ui.batteryExempt) null else dev.lattice.edge.ui.theme.SignalKind.CAUTION, route = null, size = 8.dp)
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
                 Text(
                     if (ui.batteryExempt) "Battery optimization is off for this app" else "Android may stop the assistant to save battery",
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
@@ -847,7 +851,7 @@ private fun RecommendedModels(ui: SettingsUi, actions: SettingsActions, running:
             Text(m.blurb, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             val marks = buildList {
                 add(if (m.vision) "reads images" else "text only")
-                if (m.thinking) add("thinks")
+                add(if (m.thinking) "thinks")
                 add(if (m.tools) "phone tools" else "no phone tools")
                 add("${m.minRamGb} GB RAM")
             }
@@ -871,7 +875,6 @@ private fun RecommendedModels(ui: SettingsUi, actions: SettingsActions, running:
         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
     )
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
@@ -975,7 +978,7 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text("Speed test", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        Text("Speed test", style = MaterialTheme.typography.tabelLarge, color = cs.onSurfaceVariant)
         Text(
             "Times LiteRT-LM, then GGUF, on a fixed test prompt. Chat models unload while it runs.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
@@ -1414,7 +1417,7 @@ private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
     var baseUrl by remember(s.chatterboxBaseUrl) { mutableStateOf(s.chatterboxBaseUrl) }
     var speechPath by remember(s.chatterboxSpeechPath) { mutableStateOf(s.chatterboxSpeechPath) }
     var healthPath by remember(s.chatterboxHealthPath) { mutableStateOf(s.chatterboxHealthPath) }
-    var voiceName by remember(s.chatterboxVoiceName) { mutableStateOf(s.chatterboxVoiceName) }
+    val voiceName by remember(s.chatterboxVoiceName) { mutableStateOf(s.chatterboxVoiceName) }
     // Never pre-filled with the stored key.
     var apiKey by remember { mutableStateOf("") }
     val cfSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET))
