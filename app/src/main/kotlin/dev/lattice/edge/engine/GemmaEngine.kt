@@ -20,6 +20,7 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.tools.GemmaToolSet
 import dev.lattice.edge.tools.ToolBinding
+import dev.lattice.edge.tools.ToolCallBudget
 import dev.lattice.edge.tools.ToolDispatch
 import dev.lattice.edge.tools.ToolRunner
 import kotlinx.coroutines.CancellationException
@@ -454,9 +455,11 @@ class GemmaEngine(
             } else {
                 closeLive()
                 rebuildCount++
-                conv = openConversation(eng, history, lastUserIdx, sysText, binding, options, window, loadedOn, key)
+                conv = openConversation(eng, history, lastUserIdx, sysText, binding, options, window, loadedOn, key, turn.toolBudget)
             }
             Log.d(TAG, "conversation ${if (conv === kept) "reused" else "rebuilt"} (reused $reuseCount, rebuilt $rebuildCount)")
+            // A kept conversation keeps its tool provider, so give its dispatcher this turn's shared budget.
+            conv.dispatch.useBudget(turn.toolBudget)
             // Tool calls in this turn report to this stream (the conversation's tools outlive it).
             conv.relay.onEvent = { ev ->
                 if (ev is ChatEvent.ToolResult) conv.tokens += ContextBudget.estimate(ContextBudget.capToolResult(ev.output))
@@ -563,6 +566,7 @@ class GemmaEngine(
         window: ContextBudget.Window,
         loadedOn: GemmaBackend?,
         key: ConversationReuse.Key?,
+        toolBudget: ToolCallBudget,
     ): Live {
         val priorTurns = ConversationReuse.turns(history.subList(0, lastUserIdx))
         val prior = priorTurns.map { if (it.role == Role.USER) Message.user(it.content) else Message.model(it.content) }
@@ -570,7 +574,7 @@ class GemmaEngine(
         // so the dispatch reports each call and its result as ChatEvent.ToolCall / ToolResult, through
         // the relay to whichever stream is using the conversation at the time.
         val relay = ToolRelay()
-        val dispatch = ToolDispatch(binding, toolRunner, onEvent = { relay.onEvent(it) }, idPrefix = "gemma", isActive = { relay.active() })
+        val dispatch = ToolDispatch(binding, toolRunner, onEvent = { relay.onEvent(it) }, idPrefix = "gemma", isActive = { relay.active() }, turnBudget = toolBudget)
         val toolProviders = GemmaToolSet.providers(binding, dispatch)
         // NPU-compiled models use their built-in sampler (#146); GPU and CPU take the chat's settings.
         val sampler = if (GemmaNpu.samplerAllowed(loadedOn)) samplerConfigFor(options) else null
@@ -601,6 +605,7 @@ class GemmaEngine(
         return Live(
             key = key,
             relay = relay,
+            dispatch = dispatch,
             send = { text ->
                 conversation.sendMessageAsync(text).map { msg ->
                     val t = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
@@ -631,6 +636,7 @@ class GemmaEngine(
     private class Live(
         val key: ConversationReuse.Key?,
         val relay: ToolRelay,
+        val dispatch: ToolDispatch,
         val send: (String) -> Flow<List<ChatEvent>>,
         val cancel: () -> Unit,
         val close: () -> Unit,

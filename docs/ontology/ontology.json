@@ -4,11 +4,11 @@
   "modules": {
     "core": {
       "files": 144,
-      "lines": 19036
+      "lines": 19093
     },
     "app": {
       "files": 123,
-      "lines": 31427
+      "lines": 31433
     }
   },
   "layers": [
@@ -64,22 +64,22 @@
     "app": {
       "subsystems": 19,
       "files": 60,
-      "lines": 11543
+      "lines": 11549
     },
     "engine": {
       "subsystems": 3,
       "files": 33,
-      "lines": 3838
+      "lines": 3862
     },
     "integration": {
       "subsystems": 4,
       "files": 22,
-      "lines": 3914
+      "lines": 3923
     },
     "domain": {
       "subsystems": 10,
       "files": 80,
-      "lines": 9378
+      "lines": 9402
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1381
     }
   },
-  "node_count": 1203,
-  "edge_count": 1417,
+  "node_count": 1204,
+  "edge_count": 1419,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -716,7 +716,7 @@
         "app/src/main/kotlin/dev/lattice/edge/engine/TurnMarkerFilter.kt"
       ],
       "file_count": 9,
-      "line_count": 1932
+      "line_count": 1938
     },
     {
       "id": "pkg:app:horus",
@@ -1957,7 +1957,7 @@
       "label": "GemmaEngine",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/engine/GemmaEngine.kt",
-      "line": 52
+      "line": 53
     },
     {
       "id": "sym:app:engine:GemmaSpeculativeFlag",
@@ -2783,7 +2783,7 @@
         "core/src/main/kotlin/dev/lattice/edge/tools/ToolRunner.kt"
       ],
       "file_count": 4,
-      "line_count": 484
+      "line_count": 508
     },
     {
       "id": "sym:core:assist:AssistNodes",
@@ -5225,7 +5225,7 @@
       "label": "ToolArgs",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/tools/ToolBinding.kt",
-      "line": 126
+      "line": 150
     },
     {
       "id": "sym:core:tools:ToolBinding",
@@ -5250,6 +5250,17 @@
       "line": 22
     },
     {
+      "id": "sym:core:tools:ToolCallBudget",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "tools",
+      "label": "ToolCallBudget",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/tools/ToolBinding.kt",
+      "line": 60
+    },
+    {
       "id": "sym:core:tools:ToolDispatch",
       "kind": "symbol",
       "layer": "domain",
@@ -5258,7 +5269,7 @@
       "label": "ToolDispatch",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/tools/ToolBinding.kt",
-      "line": 65
+      "line": 83
     },
     {
       "id": "sym:core:tools:ToolExecutionContext",
@@ -5331,7 +5342,7 @@
         "core/src/main/kotlin/dev/lattice/edge/engine/TurnStats.kt"
       ],
       "file_count": 27,
-      "line_count": 2913
+      "line_count": 2934
     },
     {
       "id": "pkg:core:router",
@@ -5349,7 +5360,7 @@
         "core/src/main/kotlin/dev/lattice/edge/router/ToolIntent.kt"
       ],
       "file_count": 5,
-      "line_count": 802
+      "line_count": 805
     },
     {
       "id": "pkg:core:vision",
@@ -5396,7 +5407,7 @@
       "label": "ChatEngine",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/engine/ChatEngine.kt",
-      "line": 16
+      "line": 37
     },
     {
       "id": "sym:core:engine:ChatMsg",
@@ -5869,7 +5880,7 @@
       "label": "TurnContext",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/engine/ChatEngine.kt",
-      "line": 14
+      "line": 15
     },
     {
       "id": "sym:core:engine:TurnStats",
@@ -5935,7 +5946,7 @@
       "label": "FallbackPolicy",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 71
+      "line": 72
     },
     {
       "id": "sym:core:router:FallbackWaits",
@@ -5968,7 +5979,7 @@
       "label": "RouteDecision",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 133
+      "line": 134
     },
     {
       "id": "sym:core:router:RouteRequest",
@@ -5979,7 +5990,7 @@
       "label": "RouteRequest",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 94
+      "line": 95
     },
     {
       "id": "sym:core:router:Router",
@@ -5990,7 +6001,7 @@
       "label": "Router",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 162
+      "line": 163
     },
     {
       "id": "sym:core:router:RouterConfig",
@@ -6001,7 +6012,7 @@
       "label": "RouterConfig",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 49
+      "line": 50
     },
     {
       "id": "sym:core:router:RouterEvent",
@@ -6012,7 +6023,7 @@
       "label": "RouterEvent",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 140
+      "line": 141
     },
     {
       "id": "sym:core:router:SlowEngines",
@@ -6056,7 +6067,7 @@
       "label": "frameBlockFor",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 622
+      "line": 625
     },
     {
       "id": "sym:core:router:interface",
@@ -6067,7 +6078,7 @@
       "label": "interface",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 45
+      "line": 46
     },
     {
       "id": "sym:core:vision:BlockCause",
@@ -7141,7 +7152,7 @@
         "core/src/main/kotlin/dev/lattice/edge/horus/SkillUpdates.kt"
       ],
       "file_count": 9,
-      "line_count": 1062
+      "line_count": 1071
     },
     {
       "id": "pkg:core:net",
@@ -7314,7 +7325,7 @@
       "label": "InstallTrace",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/horus/InstallTrace.kt",
-      "line": 26
+      "line": 29
     },
     {
       "id": "sym:core:horus:InstallVerdict",
@@ -7325,7 +7336,7 @@
       "label": "InstallVerdict",
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/horus/InstallTrace.kt",
-      "line": 11
+      "line": 14
     },
     {
       "id": "sym:core:horus:InstalledSkill",
@@ -19276,6 +19287,11 @@
     },
     {
       "from": "pkg:core:tools",
+      "to": "sym:core:tools:ToolCallBudget",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:tools",
       "to": "sym:core:tools:ToolDispatch",
       "kind": "contains"
     },
@@ -20491,6 +20507,11 @@
     },
     {
       "from": "pkg:core:router",
+      "to": "pkg:core:tools",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:core:router",
       "to": "pkg:core:vision",
       "kind": "depends_on"
     },
@@ -21407,7 +21428,7 @@
       {
         "from": "pkg:app:engine",
         "to": "pkg:core:tools",
-        "import_count": 3
+        "import_count": 4
       },
       {
         "from": "pkg:app:horus",
@@ -22187,7 +22208,7 @@
       {
         "from": "pkg:core:engine",
         "to": "pkg:core:tools",
-        "import_count": 3
+        "import_count": 4
       },
       {
         "from": "pkg:core:engine",
@@ -22298,6 +22319,11 @@
         "from": "pkg:core:router",
         "to": "pkg:core:screen",
         "import_count": 2
+      },
+      {
+        "from": "pkg:core:router",
+        "to": "pkg:core:tools",
+        "import_count": 1
       },
       {
         "from": "pkg:core:router",
