@@ -29,7 +29,7 @@ jobs:
           # The scope commit the docs name has to be in the history, so the whole
           # history is fetched. The repository is small enough for this to be cheap.
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Check the ontology artifact against the sources
