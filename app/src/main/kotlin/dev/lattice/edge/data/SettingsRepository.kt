@@ -283,6 +283,8 @@ class SettingsRepository(private val ctx: Context) {
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             chatPresets = ChatPreset.decodeMap(this[K.chatPreset]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
+            avatarRoam = roamOn,
+            avatarRoamTrail = if (roamOn) RoamTrail.decode(this[K.avatarRoamTrail]).encode() else "",
             companionSounds = this[K.companionSounds] ?: d.companionSounds,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
