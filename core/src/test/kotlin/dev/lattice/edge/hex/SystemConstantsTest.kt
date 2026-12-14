@@ -61,6 +61,12 @@ class SystemConstantsTest {
         assertEquals("100 dp", check.valueText)
     }
 
+    @Test fun companionSoundsEnabledShowsAsCustom() {
+        val check = SystemConstants.check(SystemConstants.core(companionSounds = true)).single { it.constant.id == "overlay.sounds" }
+        assertEquals(ConstantStatus.CUSTOM, check.status)
+        assertEquals("1 flag (0 off, 1 on)", check.valueText)
+    }
+
     @Test fun numbersAreGroupedTheSameInEveryLocale() {
         assertEquals("0 ms", HexBaseline.format(0, "ms"))
         assertEquals("512 tokens", HexBaseline.format(512, "tokens"))

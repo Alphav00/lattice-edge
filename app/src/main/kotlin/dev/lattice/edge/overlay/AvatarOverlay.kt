@@ -36,6 +36,8 @@ import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.AvatarSignal
 import dev.lattice.edge.avatar.AskEngineWatch
 import dev.lattice.edge.avatar.CompanionName
+import dev.lattice.edge.avatar.CompanionSound
+import dev.lattice.edge.avatar.CompanionSounds
 import dev.lattice.edge.avatar.DockEdge
 import dev.lattice.edge.avatar.DragGate
 import dev.lattice.edge.avatar.EdgeDock
@@ -87,6 +89,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private val pm = ctx.getSystemService(PowerManager::class.java)
     private val atlasStore = AvatarAtlasStore(ctx)
+    private val soundPlayer = CompanionSoundPlayer(ctx)
     private val mood = AvatarMood(System.currentTimeMillis())
     /** Reads the visible text of the app behind the panel at each ask, when the user turned that on (#123). */
     private val screenContext = ScreenContextSession(ctx, scope)
@@ -108,8 +111,11 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var roamJob: Job? = null
     private var roamResumeJob: Job? = null
     private var roamSettingsJob: Job? = null
+    private var soundSettingsJob: Job? = null
     /** The "Roam on screen" switch, mirrored from settings while the bubble is shown. */
     private var roamEnabled = false
+    /** The "Companion sounds" switch, mirrored from settings while the bubble is shown. */
+    private var soundsEnabled = CompanionSounds.DEFAULT_ENABLED
     /** No roam target or move before this time: the 30 s cooldown after a touch. */
     private var roamHoldUntilMs = 0L
     private val roamRandom = Random(System.nanoTime())
@@ -198,15 +204,31 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     }
 
     fun signal(s: AvatarSignal) {
+        val prev = pose
         mood.on(s, System.currentTimeMillis())
-        sync()
+        sync(suppressPoseSound = s is AvatarSignal.Touched, previousPose = prev)
     }
 
-    private fun sync() {
+    private fun sync(suppressPoseSound: Boolean = false, previousPose: AvatarPose = pose) {
         val changed = mood.pose != pose || mood.poseStartMs != poseStart
-        pose = mood.pose; poseStart = mood.poseStartMs
+        val newPose = mood.pose
+        pose = newPose; poseStart = mood.poseStartMs
         updateLabel()
-        if (changed) restartClock()
+        if (changed) {
+            restartClock()
+            if (!suppressPoseSound) playSound(CompanionSounds.onPoseChange(previousPose, newPose))
+        }
+    }
+
+    private fun playSound(sound: CompanionSound?) {
+        if (sound == null) return
+        soundPlayer.playIfAllowed(
+            sound = sound,
+            enabled = soundsEnabled,
+            overlayShowing = isShowing,
+            overlayHidden = hidden,
+            speechPlaying = ctx.graph.speech.state.value.busy,
+        )
     }
 
     /** TalkBack label follows the pose, whichever path changed it (signal or timeout). */
@@ -272,6 +294,12 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 restartRoam()
             }
         }
+        soundSettingsJob = scope.launch {
+            ctx.graph.settings.flow.map { it.companionSounds }.distinctUntilChanged().collect { on ->
+                soundsEnabled = on
+                if (!on) soundPlayer.stop()
+            }
+        }
         // The panel's Speak/Stop pill follows the shared speech state (#112).
         speechJob = scope.launch {
             ctx.graph.speech.state.collect { s ->
@@ -291,7 +319,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         roamJob?.cancel(); roamJob = null
         roamResumeJob?.cancel(); roamResumeJob = null
         roamSettingsJob?.cancel(); roamSettingsJob = null
+        soundSettingsJob?.cancel(); soundSettingsJob = null
         roamEnabled = false
+        soundsEnabled = CompanionSounds.DEFAULT_ENABLED
+        soundPlayer.stop()
         roamHoldUntilMs = 0L
         clockJob?.cancel(); clockJob = null
         guardJob?.cancel(); guardJob = null
@@ -309,7 +340,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private fun setHidden(h: Boolean) {
         if (h == hidden) return
         hidden = h
-        if (h) closePanel()
+        if (h) { soundPlayer.stop(); closePanel() }
         bubbleView?.visibility = if (h) android.view.View.GONE else android.view.View.VISIBLE
         restartClock()
         restartRoam()
@@ -339,7 +370,12 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         clockJob = scope.launch {
             while (isActive) {
                 val now = System.currentTimeMillis()
-                if (mood.tick(now) != pose) { pose = mood.pose; poseStart = mood.poseStartMs; updateLabel() }
+                val ticked = mood.tick(now)
+                if (ticked != pose) {
+                    val prev = pose
+                    pose = ticked; poseStart = mood.poseStartMs; updateLabel()
+                    playSound(CompanionSounds.onPoseChange(prev, ticked))
+                }
                 val reduced = reducedMotion()
                 val saver = pm?.isPowerSaveMode == true
                 val animate = FrameClock.animates(saver, reduced)
@@ -363,8 +399,16 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         ctx.graph.speech.stopAll()
         signal(AvatarSignal.Touched)
         // A tap on the bubble first reaches the panel as an outside touch; don't reopen what it just closed.
-        if (System.currentTimeMillis() - lastOutsideCloseMs < 400) return
-        if (panelView != null) closePanel(userInitiated = true) else openPanel()
+        if (System.currentTimeMillis() - lastOutsideCloseMs < 400) {
+            playSound(CompanionSound.BUBBLE_TAP)
+            return
+        }
+        if (panelView != null) {
+            playSound(CompanionSound.BUBBLE_TAP)
+            closePanel(userInitiated = true)
+        } else {
+            openPanel()
+        }
     }
 
     /** Snaps to the nearest edge, keeps the bubble on screen, and saves where it rests. */
@@ -515,6 +559,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         owner.resume()
         panelView = frameView; panelOwner = owner
         panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
+        playSound(CompanionSound.PANEL_OPEN)
         refreshScreenCloud()
         restartRoam()
     }

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
+import dev.lattice.edge.avatar.CompanionSounds
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.dream.DreamMode
 import dev.lattice.edge.dream.DreamSettings
@@ -132,6 +133,8 @@ data class AppSettings(
     val avatarOverlay: Boolean = false,
     /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
     val avatarRoam: Boolean = false,
+    /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
+    val companionSounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
     /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
@@ -215,6 +218,7 @@ class SettingsRepository(private val ctx: Context) {
         val chatPreset = stringPreferencesKey("chat_preset_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
         val avatarRoam = booleanPreferencesKey("avatar_roam")
+        val companionSounds = booleanPreferencesKey("companion_sounds")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
         val avatarMode = stringPreferencesKey("avatar_mode")
@@ -275,6 +279,7 @@ class SettingsRepository(private val ctx: Context) {
             chatPresets = ChatPreset.decodeMap(this[K.chatPreset]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
             avatarRoam = this[K.avatarRoam] ?: d.avatarRoam,
+            companionSounds = this[K.companionSounds] ?: d.companionSounds,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
             avatarMode = resolvedAvatarMode,
@@ -398,6 +403,8 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
     /** "Roam on screen": the roaming clock follows this switch while the bubble is shown. */
     suspend fun setAvatarRoam(v: Boolean) = ctx.settingsStore.edit { it[K.avatarRoam] = v }
+    /** "Companion sounds": short earcons for the companion overlay. Off by default. */
+    suspend fun setCompanionSounds(v: Boolean) = ctx.settingsStore.edit { it[K.companionSounds] = v }
     suspend fun setHubListen(v: Boolean) = ctx.settingsStore.edit { it[K.hubListen] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"

@@ -51,6 +51,7 @@ class HubListener(
         main.removeCallbacks(restart)
         release()
         AudioLevels.setMic(0f)
+        AudioLevels.setMicListening(false)
         onState(Hearing.OFF)
         if (gaveUp) onGaveUp()
     }
@@ -70,7 +71,9 @@ class HubListener(
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        runCatching { r.startListening(intent) }.onFailure { again(error = true) }
+        runCatching { r.startListening(intent) }
+            .onSuccess { AudioLevels.setMicListening(true) }
+            .onFailure { again(error = true) }
     }
 
     /**
@@ -92,7 +95,7 @@ class HubListener(
     }
 
     private val listener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) { onState(Hearing.LISTENING) }
+        override fun onReadyForSpeech(params: Bundle?) { AudioLevels.setMicListening(true); onState(Hearing.LISTENING) }
         override fun onBeginningOfSpeech() { onState(Hearing.HEARING) }
         override fun onRmsChanged(rmsdB: Float) { AudioLevels.setMic(HubVoice.micLevel(rmsdB)) }
         override fun onBufferReceived(buffer: ByteArray?) {}

@@ -64,6 +64,7 @@ import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
+import dev.lattice.edge.avatar.CompanionSounds
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.debug.DebugLog
@@ -250,7 +251,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         onJournalOn = { on -> graph.journal.enabled = on; journalOn = on },
         onClearJournal = { graph.journal.clear(); journalSummary = JournalStore.NOTHING_SAVED },
         constants = remember(settings?.fallbackWaitSeconds, settings?.avatarSizeDp) {
-            systemConstantChecks(settings?.fallbackWaitSeconds, settings?.avatarSizeDp)
+            systemConstantChecks(settings?.fallbackWaitSeconds, settings?.avatarSizeDp, settings?.companionSounds)
         },
         online = online,
         decision = decision,
@@ -298,6 +299,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onAvatarMode = { m -> scope.launch { graph.settings.setAvatarMode(m) } },
                 roam = s.avatarRoam,
                 onRoam = { v -> scope.launch { graph.settings.setAvatarRoam(v) } },
+                sounds = s.companionSounds,
+                onSounds = { v -> scope.launch { graph.settings.setCompanionSounds(v) } },
                 onToggle = { on ->
                     // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
                     if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -447,6 +450,9 @@ data class AvatarOverlayUi(
     /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
     val roam: Boolean = false,
     val onRoam: (Boolean) -> Unit = {},
+    /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
+    val sounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
+    val onSounds: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -500,6 +506,15 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
                 else -> "On. ${ui.name} wanders inside the safe area and rests between moves."
             },
             ui.roam, ui.onRoam,
+        )
+        ToggleRow(
+            "Companion sounds",
+            when {
+                !ui.on -> "Off. Turn on \"${ui.name} everywhere\" first."
+                !ui.sounds -> "Off. ${ui.name} stays silent."
+                else -> "On. Soft earcons on poses, bubble taps, and panel open."
+            },
+            ui.sounds, ui.onSounds,
         )
     }
 }

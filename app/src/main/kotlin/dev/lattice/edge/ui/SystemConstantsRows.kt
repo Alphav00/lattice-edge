@@ -17,5 +17,5 @@ internal fun appSystemConstants(fallbackWaitSeconds: Int? = null): List<SystemCo
 )
 
 /** Every system constant, core then app, against the Hex baseline: the rows of the Status panel. */
-internal fun systemConstantChecks(fallbackWaitSeconds: Int? = null, bubbleDp: Int? = null): List<ConstantCheck> =
-    SystemConstants.check(SystemConstants.core(bubbleDp) + appSystemConstants(fallbackWaitSeconds))
+internal fun systemConstantChecks(fallbackWaitSeconds: Int? = null, bubbleDp: Int? = null, companionSounds: Boolean? = null): List<ConstantCheck> =
+    SystemConstants.check(SystemConstants.core(bubbleDp, companionSounds) + appSystemConstants(fallbackWaitSeconds))
