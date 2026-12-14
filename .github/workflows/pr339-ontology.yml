@@ -12,13 +12,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: feat/hex-roam-memory
+          fetch-depth: 0
       - name: Regenerate ontology
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           sed -i 's/| 1 | App orchestration | 19 | 62 | 11860 |/| 1 | App orchestration | 19 | 62 | 11862 |/' docs/ontology/README.md
           python3 scripts/build_ontology.py
           python3 scripts/build_ontology.py --check
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git status --short
           if git diff --quiet; then
             echo "no change"
@@ -29,6 +30,8 @@ jobs:
       - name: Drop helper
         if: always()
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rm -q .github/workflows/pr339-ontology.yml
           git commit -m "chore: drop one-shot PR 339 ontology helper"
           git push origin HEAD:feat/hex-roam-memory
