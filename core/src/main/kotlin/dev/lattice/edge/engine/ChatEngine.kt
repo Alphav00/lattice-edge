@@ -4,6 +4,7 @@ import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.tools.ToolCallBudget
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -11,7 +12,27 @@ import kotlinx.coroutines.flow.Flow
  * a one-off turn such as the keyboard's, which must never reuse a conversation). [trimmed]: the Router
  * left part of the history out to fit [ChatEngine.contextTokens] (#143).
  */
-data class TurnContext(val conversationId: String? = null, val trimmed: Boolean = false, val maxTokens: Int? = null)
+data class TurnContext(
+    val conversationId: String? = null,
+    val trimmed: Boolean = false,
+    val maxTokens: Int? = null,
+    /** Shared by every engine stream in one turn; a fallback must not reset it. */
+    val toolBudget: ToolCallBudget = ToolCallBudget(),
+) {
+    /** The budget is per-turn state, not turn identity; keep the pre-budget equality contract. */
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is TurnContext &&
+            conversationId == other.conversationId &&
+            trimmed == other.trimmed &&
+            maxTokens == other.maxTokens)
+
+    override fun hashCode(): Int {
+        var result = conversationId?.hashCode() ?: 0
+        result = 31 * result + trimmed.hashCode()
+        result = 31 * result + (maxTokens ?: 0)
+        return result
+    }
+}
 
 interface ChatEngine {
     val id: EngineId

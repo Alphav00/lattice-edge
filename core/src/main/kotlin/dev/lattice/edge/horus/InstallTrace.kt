@@ -6,6 +6,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** The result of one trip through the install gate. */
 enum class InstallVerdict(val wire: String) {
@@ -72,7 +75,13 @@ class InstallTrace internal constructor(
                 out.write(bytes)
                 out.fd.sync()
             }
-            check(tmp.renameTo(target)) { "could not move ${tmp.name} into place" }
+            val from = tmp.toPath()
+            val to = target.toPath()
+            try {
+                Files.move(from, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(from, to, StandardCopyOption.REPLACE_EXISTING)
+            }
         } catch (t: Throwable) {
             tmp.delete()
             throw t

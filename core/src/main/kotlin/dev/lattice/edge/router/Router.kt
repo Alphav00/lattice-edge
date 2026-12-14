@@ -16,6 +16,7 @@ import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.tools.ToolCallBudget
 import dev.lattice.edge.screen.ScreenContextBlock
 import dev.lattice.edge.screen.ScreenContextBlocks
 import dev.lattice.edge.vision.ImageGate
@@ -331,6 +332,8 @@ class Router(
         }
         var previous: EngineId? = null
         var lastError = ""
+        // One tool allowance for this turn, shared by every engine in the fallback order.
+        val turnToolBudget = ToolCallBudget()
         // One limit on the first-reply waits of the whole turn (#68, H8): without it, each engine in the
         // order could use its full wait in turn (60 s + 60 s for one Auto reply on a phone).
         val budget = req.fallback.turnBudget(d.order.dropLast(1))
@@ -391,7 +394,7 @@ class Router(
                     return@flow
                 }
                 if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
-                val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens)
+                val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens, turnToolBudget)
                 var failure: String? = null
                 var timedOut = false
                 // Not coroutineScope: that would wait for the engine to finish, and an engine's shutdown
