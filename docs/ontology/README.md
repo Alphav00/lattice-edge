@@ -6,7 +6,7 @@ A whole-system map of Lattice Edge: what the parts are, what they depend on, whe
 - **Diagram:** `docs/ontology/ontology.mmd` (generated)
 - **Generator:** `scripts/build_ontology.py`
 - **Curated overlay:** `docs/ontology/curated.json`
-- **Scope:** `origin/main` at `64f2d573`, both Gradle modules, production sources only
+- **Scope:** `origin/main` at `8a3385b`, both Gradle modules, production sources only
 
 ## What "holographic" means here
 
@@ -55,8 +55,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
-| `subsystem` | 46 | A package, with its files and line count |
-| `symbol` | 1041 | A top-level declaration: class, object, interface, function, property |
+| `subsystem` | 51 | A package, with its files and line count |
+| `symbol` | 1079 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,8 +67,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1081 | A subsystem holds a symbol, entity or preference set |
-| `depends_on` | 170 | A subsystem imports another subsystem |
+| `contains` | 1119 | A subsystem holds a symbol, entity or preference set |
+| `depends_on` | 198 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
@@ -80,13 +80,13 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 62 | 19686 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 17 | 56 | 11036 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
-| 2 | Engines and routing | 3 | 32 | 3745 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
-| 3 | Integration | 4 | 22 | 3799 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 8 | 71 | 8918 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
-| 5 | Gates | 1 | 1 | 479 | The zero-placeholder gate and the signed macro-bundle validator |
-| 6 | Foundation | 4 | 7 | 1248 | The wire model, the hash, the markdown parser, the debug log |
+| 0 | Surface | 9 | 63 | 19884 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 19 | 60 | 11543 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 2 | Engines and routing | 3 | 33 | 3838 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
+| 3 | Integration | 4 | 22 | 3914 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
+| 4 | Domain | 10 | 80 | 9378 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
+| 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
+| 6 | Foundation | 5 | 8 | 1381 | The wire model, the hash, the markdown parser, the debug log |
 
 Most of the code is in the Surface stratum, because Compose screens are verbose. Most of the *rules* are in the Domain stratum, in the middle of the graph.
 
@@ -104,7 +104,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Image attachment gate | `core/.../vision/ImageInput.kt:34` | An image turn on the cloud, or on a model without vision |
 | Memory record validation | `core/.../memory/MemoryValidationGate.kt:15` | A malformed memory record |
 | Zero-placeholder gate | `core/.../gate/MacroBundleGate.kt:122` | Text that still carries a stub marker, an unfilled token or a blank expansion |
-| Signed macro bundle validator | `core/.../gate/MacroBundleGate.kt:189` | A macro bundle with the wrong schema, the wrong slot count, a dependency cycle, a boundary leak or a bad signature |
+| Signed macro bundle validator | `core/.../gate/MacroBundleGate.kt:207` | A macro bundle with the wrong schema, the wrong slot count, a dependency cycle, a boundary leak or a bad signature |
 | Tool confirmation broker | `app/.../tools/ConfirmationBroker.kt:70` | Any side-effecting tool call the user has not approved. With no screen visible the answer is deny |
 | Dream engine gate and lease | `core/.../dream/DreamLease.kt:111` | A dream on an engine that cannot take it, or a dream that would compete with a live turn |
 | Model artifact verification | `core/.../download/ModelArtifactVerifier.kt:13` | A downloaded or imported model whose size or SHA-256 does not match the pinned manifest |
@@ -117,8 +117,8 @@ This is the part of the graph that matters most. Each of these can refuse someth
 
 | Flow | Entry point | Path |
 | :--- | :--- | :--- |
-| Keyboard refine run | `app/.../ime/LatticeImeService.kt:269` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
-| Keyboard apply write | `app/.../ime/ImeController.kt:378` | Diff against the range that was read, single-use approval, write |
+| Keyboard refine run | `app/.../ime/LatticeImeService.kt:275` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
+| Keyboard apply write | `app/.../ime/ImeController.kt:409` | Diff against the range that was read, single-use approval, write |
 | Chat turn | `app/.../chat/ChatRepository.kt:183` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
 | Val overlay ask | `app/.../overlay/AvatarOverlay.kt:583` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
@@ -128,7 +128,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Model download | `app/.../download/ModelDownloadWorker.kt:47` | Fetch over HTTPS, hash as it streams, verify, replace the active model |
 | Memory Store edit | `app/.../data/memory/MemoryStoreRepository.kt:60` | Stage, validate, check for placeholders, read back for a receipt, activate |
 | Spoken reply | `app/.../tts/SpeechController.kt:47` | Choose the provider, speak, stop on a call, refuse Chatterbox in private mode |
-| Horus skill update | `app/.../horus/SkillStore.kt:60` | Fetch the signed bundle, check it against the pinned keys, write it |
+| Horus skill update | `app/.../horus/SkillStore.kt:64` | Fetch the signed bundle, check it against the pinned keys, write it |
 | Decide from a photo | `app/.../decision/DecisionService.kt:53` | The on-device decision model answers a schema-checked question set |
 | Start on boot | `app/.../service/BootReceiver.kt:13` | Start the assistant service, or fall back to a notification |
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:27` | Read the session and theme, render the state |
@@ -164,7 +164,7 @@ One node per stored name, not per file: the keyboard keeps its cloud settings an
 
 | Surface | File | Keys | Holds |
 | :--- | :--- | ---: | :--- |
-| `settings` | `app/.../data/SettingsRepository.kt` | 50 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream |
+| `settings` | `app/.../data/SettingsRepository.kt` | 51 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream |
 | `secrets` | `app/.../data/SecretStore.kt` | 4 | The Cloudflare Access pair, the Open WebUI key and the Chatterbox key, written by name and each sealed with Tink under a Keystore key |
 | `lattice_ime_cloud` | `app/.../ime/ImeController.kt` | 4 | The keyboard engine choice, the keyboard model pick, the allow-everywhere flag and its timestamp |
 | `lattice_ime_views` | `app/.../ime/ImeController.kt` | 1 | The macro set version. The last drawer view per host package is written under the package name, so no literal key is in the source |
@@ -198,20 +198,20 @@ One node per stored name, not per file: the keyboard keeps its cloud settings an
 
 ## The import graph has real cycles
 
-The raw package import graph is emitted under `import_graph` in the artifact. It has **46 edges that close a cycle**. The generator removes exactly those and keeps every other dependency, which is why the DAG is acyclic while still describing the real structure.
+The raw package import graph is emitted under `import_graph` in the artifact. It has **47 edges that close a cycle**. The generator removes exactly those and keeps every other dependency, which is why the DAG is acyclic while still describing the real structure.
 
-An import is resolved to the module that *declares* the imported symbol, not to the module that writes the import line. 11 package names exist in both modules, so the difference matters: without it the app module would appear to import a `dev.lattice.edge.debug` package that lives in core.
+An import is resolved to the module that *declares* the imported symbol, not to the module that writes the import line. 13 package names exist in both modules, so the difference matters: without it the app module would appear to import a `dev.lattice.edge.debug` package that lives in core.
 
 The cycles cluster in two places:
 
-- **The app module.** 17 of the 26 app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports 19 packages and 9 packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
+- **The app module.** 17 of the 28 app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports 19 packages and 11 packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
 - **The core module.** 7 core packages sit in one strongly connected component: `core.engine` and `core.tools` import each other, `core.engine` and `core.vision` import each other, `core.screen` imports `core.ime`, and `core.router` reaches back into `core.engine` and `core.screen`.
 
 None of these are bugs today, because Kotlin tolerates package cycles. They are the reason a change in one place can surprise another, and they are the reason the ontology has to draw a line.
 
 The generator breaks them with one rule that does not depend on the order of the traversal: inside a strongly connected component the canonical order of the package ids decides which direction is kept, and only the edges that point forward in that order stay. Every broken edge is reported with the import lines that close it.
 
-The edge that appears in the most cycles is `app.data` to `app.widget`: the settings repository asks the widget to redraw after a theme change (`data/SettingsRepository.kt:291`), and the widget reads the theme mode back from the data package (`widget/LatticeWidget.kt:22`). It is in 577 of the 691 elementary cycles in the graph. The rule keeps that direction and breaks the other one, `app.widget` to `app.data`, because it points backward in the canonical order.
+The edge that appears in the most cycles is `app.data` to `app.widget`: the settings repository asks the widget to redraw after a theme change (`data/SettingsRepository.kt:291`), and the widget reads the theme mode back from the data package (`widget/LatticeWidget.kt:22`). It is in 577 of the 692 elementary cycles in the graph. The rule keeps that direction and breaks the other one, `app.widget` to `app.data`, because it points backward in the canonical order.
 
 ## What this artifact does not cover
 

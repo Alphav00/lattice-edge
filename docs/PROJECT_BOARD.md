@@ -2,7 +2,7 @@
 
 Generated from `docs/ontology/board.json` by `scripts/build_ontology.py`. Edit the JSON, not this file.
 
-Source: `origin/main @ 64f2d573`. Every card below is a real, triaged work item, not an idea.
+Source: `origin/main @ 8a3385b`. Every card below is a real, triaged work item, not an idea.
 
 ## Columns
 

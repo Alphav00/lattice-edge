@@ -1,7 +1,7 @@
 {
   "schema": "lattice-edge/project-board@1",
   "title": "Lattice Edge board",
-  "source": "origin/main @ 64f2d573",
+  "source": "origin/main @ 8a3385b",
   "columns": [
     {
       "id": "backlog",
