@@ -1,6 +1,7 @@
 name: pr339-fix
 on:
-  workflow_dispatch:
+  push:
+    branches: [feat/hex-roam-memory]
 permissions:
   contents: write
 jobs:
