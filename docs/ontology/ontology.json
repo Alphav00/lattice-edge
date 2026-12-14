@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 126,
-      "lines": 32062
+      "lines": 32064
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 19,
       "files": 62,
-      "lines": 11860
+      "lines": 11862
     },
     "engine": {
       "subsystems": 3,
@@ -603,7 +603,7 @@
         "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt"
       ],
       "file_count": 7,
-      "line_count": 1350
+      "line_count": 1352
     },
     {
       "id": "pkg:app:data.memory",
