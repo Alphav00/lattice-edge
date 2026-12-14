@@ -63,14 +63,14 @@ data class DecisionFrame(
         }
         if (plausible.isNotEmpty()) head.append("Also plausible: ").append(plausible.joinToString(", ")).append('\n')
         val room = (MAX_RENDER_CHARS - tail.length - 1).coerceAtLeast(0)
-        val body = if (head.length <= room) head.toString() else head.take(room).toString().trimEnd() + "\n"
+        val body = if (head.length <= room) head.toString() else head.toString().takeSafe(room).trimEnd() + "\n"
         return body + tail
     }
 
     /**
      * How strongly [text] points at this frame. A word from an option key or the pick is worth two.
      * A word from an option description, the goal, the limits or the check is worth one. Common
-     * words count zero. A frame needs two points, so one word cannot pull it into a chat.
+     * words count zero. A frame needs two points: one option key, or two description words.
      */
     fun relevance(text: String): Int {
         // Three letters here, so a short option key such as "eat" or "bus" can still match.
@@ -89,7 +89,7 @@ data class DecisionFrame(
 
     /** Records what the user did and closes the frame. */
     fun close(outcome: String, now: Long): DecisionFrame =
-        copy(outcome = oneLine(outcome).take(MAX_OUTCOME_CHARS), closedAt = now)
+        copy(outcome = oneLine(outcome).takeSafe(MAX_OUTCOME_CHARS), closedAt = now)
 
     /** The user agreed, or withdrew agreement, that this frame may go to a cloud model. */
     fun withCloudOk(ok: Boolean): DecisionFrame = copy(cloudOk = ok)
@@ -130,14 +130,14 @@ data class DecisionFrame(
             "best", "better", "between", "both", "call", "came", "can", "come", "could", "day",
             "days", "did", "does", "done", "down", "during", "each", "early", "even", "ever",
             "every", "first", "from", "get", "give", "good", "great", "had", "has", "have", "help",
-            "here", "into", "just", "keep", "last", "late", "less", "like", "long", "made", "make",
+            "here", "into", "just", "keep", "last", "late", "less", "level", "like", "long", "made", "make",
             "many", "maybe", "meet", "meeting", "might", "more", "most", "much", "must", "need",
             "next", "only", "other", "over", "part", "put", "rest", "same", "should", "short",
             "some", "soon", "start", "stay", "still", "stop", "such", "sure", "take", "than",
             "that", "their", "them", "then", "there", "these", "they", "thing", "think", "this",
             "those", "through", "time", "today", "tomorrow", "under", "until", "very", "want",
             "week", "well", "were", "what", "when", "where", "which", "while", "will", "with",
-            "work", "would", "your",
+            "work", "would", "yes", "your",
         )
 
         private val json = Json {
@@ -153,14 +153,14 @@ data class DecisionFrame(
             now: Long,
             cloudOk: Boolean = false,
         ): DecisionFrame? {
-            val line = oneLine(goal).take(MAX_GOAL_CHARS)
+            val line = oneLine(goal).takeSafe(MAX_GOAL_CHARS)
             if (line.isEmpty()) return null
             return DecisionFrame(
                 goal = line,
-                constraints = must.map { oneLine(it).take(MAX_CONSTRAINT_CHARS) }
+                constraints = must.map { oneLine(it).takeSafe(MAX_CONSTRAINT_CHARS) }
                     .filter { it.isNotEmpty() }
                     .take(MAX_CONSTRAINTS),
-                options = options.map { oneLine(it).take(MAX_OPTION_CHARS) }
+                options = options.map { oneLine(it).takeSafe(MAX_OPTION_CHARS) }
                     .filter { it.isNotEmpty() }
                     .take(MAX_OPTIONS),
                 cloudOk = cloudOk,
@@ -171,7 +171,7 @@ data class DecisionFrame(
 
         /** A frame from a finished screen run, or null when the situation is blank. */
         fun from(request: DecisionRequest, answer: DecisionAnswer, now: Long): DecisionFrame? {
-            val goal = oneLine(request.situation).take(MAX_GOAL_CHARS)
+            val goal = oneLine(request.situation).takeSafe(MAX_GOAL_CHARS)
             if (goal.isEmpty()) return null
             return when (answer) {
                 is DecisionAnswer.Pick -> {
@@ -179,10 +179,10 @@ data class DecisionFrame(
                     DecisionFrame(
                         goal = goal,
                         options = options.entries.take(MAX_OPTIONS).map { (k, d) ->
-                            "${oneLine(k).take(MAX_PICK_CHARS)}: ${oneLine(d).take(MAX_OPTION_CHARS)}"
+                            "${oneLine(k).takeSafe(MAX_PICK_CHARS)}: ${oneLine(d).takeSafe(MAX_OPTION_CHARS)}"
                         },
-                        pick = oneLine(answer.key).take(MAX_PICK_CHARS),
-                        plausible = answer.plausible.take(3).map { oneLine(it).take(MAX_PICK_CHARS) },
+                        pick = oneLine(answer.key).takeSafe(MAX_PICK_CHARS),
+                        plausible = answer.plausible.take(3).map { oneLine(it).takeSafe(MAX_PICK_CHARS) },
                         score = answer.probabilities[answer.key]?.coerceIn(0f, 1f),
                         createdAt = now,
                         expiresAt = now + TTL_MS,
@@ -191,7 +191,7 @@ data class DecisionFrame(
                 is DecisionAnswer.Verdict -> DecisionFrame(
                     goal = goal,
                     check = oneLine((request as? DecisionRequest.YesNo)?.condition.orEmpty())
-                        .take(MAX_CONSTRAINT_CHARS)
+                        .takeSafe(MAX_CONSTRAINT_CHARS)
                         .takeIf { it.isNotEmpty() },
                     pick = if (answer.yes) "yes" else "no",
                     score = answer.probabilityYes.coerceIn(0f, 1f),
@@ -205,7 +205,7 @@ data class DecisionFrame(
                         goal = goal,
                         options = (request as? DecisionRequest.Score)?.levels.orEmpty()
                             .take(MAX_OPTIONS)
-                            .map { oneLine(it).take(MAX_OPTION_CHARS) },
+                            .map { oneLine(it).takeSafe(MAX_OPTION_CHARS) },
                         pick = "level ${index + 1}",
                         score = answer.probabilities.getOrNull(index)?.coerceIn(0f, 1f),
                         createdAt = now,
@@ -215,13 +215,44 @@ data class DecisionFrame(
             }
         }
 
-        /** The stored frame, or null for blank, corrupt or impossible text. */
-        fun decode(raw: String?): DecisionFrame? {
+        /**
+         * The stored frame, or null for blank, corrupt or impossible text.
+         *
+         * The write path normalises and caps every field; so does this path (#327). A stored frame
+         * cannot carry a newline into the SYSTEM block, a field longer than its cap, a lone
+         * surrogate from a mid-pair cut, a window longer than [TTL_MS], or a timestamp in the future.
+         * A closed frame carries both its outcome and [closedAt].
+         */
+        fun decode(raw: String?, now: Long = System.currentTimeMillis()): DecisionFrame? {
             if (raw.isNullOrBlank()) return null
             val frame = runCatching { json.decodeFromString<DecisionFrame>(raw) }.getOrNull() ?: return null
-            if (frame.goal.isBlank() || frame.expiresAt <= frame.createdAt) return null
-            return frame
+            if (frame.createdAt <= 0 || frame.expiresAt <= frame.createdAt) return null
+            if (frame.expiresAt - frame.createdAt > TTL_MS) return null
+            if (frame.createdAt > now + MAX_CLOCK_SKEW_MS) return null
+            frame.closedAt?.let { if (it < frame.createdAt || it > now + MAX_CLOCK_SKEW_MS) return null }
+            if ((frame.outcome == null) != (frame.closedAt == null)) return null
+            val goal = oneLine(frame.goal).takeSafe(MAX_GOAL_CHARS)
+            if (goal.isEmpty()) return null
+            return frame.copy(
+                goal = goal,
+                constraints = frame.constraints.map { oneLine(it).takeSafe(MAX_CONSTRAINT_CHARS) }
+                    .filter { it.isNotEmpty() }
+                    .take(MAX_CONSTRAINTS),
+                options = frame.options.map { oneLine(it).takeSafe(MAX_PICK_CHARS + 2 + MAX_OPTION_CHARS) }
+                    .filter { it.isNotEmpty() }
+                    .take(MAX_OPTIONS),
+                check = frame.check?.let { oneLine(it).takeSafe(MAX_CONSTRAINT_CHARS) }?.takeIf { it.isNotEmpty() },
+                pick = frame.pick?.let { oneLine(it).takeSafe(MAX_PICK_CHARS) }?.takeIf { it.isNotEmpty() },
+                plausible = frame.plausible.map { oneLine(it).takeSafe(MAX_PICK_CHARS) }
+                    .filter { it.isNotEmpty() }
+                    .take(3),
+                score = frame.score?.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
+                outcome = frame.outcome?.let { oneLine(it).takeSafe(MAX_OUTCOME_CHARS) },
+            )
         }
+
+        /** The most a stored timestamp may run ahead of the phone's clock. */
+        internal const val MAX_CLOCK_SKEW_MS = 5L * 60L * 1000L
 
         /** Words that can point at a decision: [minLength] or more letters, not in [GENERIC_WORDS]. */
         internal fun contentWords(s: String, minLength: Int = 4): Set<String> =
@@ -231,6 +262,36 @@ data class DecisionFrame(
     }
 }
 
-/** One line, single spaces, trimmed. */
-private fun oneLine(s: String): String =
-    s.replace('\n', ' ').replace('\r', ' ').trim().replace(Regex("\\s+"), " ")
+/** One line, single spaces, trimmed, with no lone surrogate. */
+private fun oneLine(s: String): String {
+    val flat = s.replace(Regex("[\\r\\n\\u0085\\u2028\\u2029]"), " ")
+    val out = StringBuilder(flat.length)
+    var i = 0
+    while (i < flat.length) {
+        val c = flat[i]
+        when {
+            Character.isHighSurrogate(c) -> {
+                if (i + 1 < flat.length && Character.isLowSurrogate(flat[i + 1])) {
+                    out.append(c).append(flat[i + 1])
+                    i += 2
+                } else {
+                    i++
+                }
+            }
+            Character.isLowSurrogate(c) -> i++
+            else -> {
+                out.append(c)
+                i++
+            }
+        }
+    }
+    return out.toString().trim().replace(Regex("\\s+"), " ")
+}
+
+/** The first [max] characters, never cut through a surrogate pair. */
+private fun String.takeSafe(max: Int): String {
+    if (max <= 0) return ""
+    if (length <= max) return this
+    val end = if (Character.isHighSurrogate(this[max - 1])) max - 1 else max
+    return substring(0, end)
+}

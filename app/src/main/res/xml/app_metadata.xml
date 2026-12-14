@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="Lattice Edge is a private AI app for this phone. It can strike back after an attack: block one app from all AI runs, turn off cloud access, or stop the AI run that the keyboard shows now. Calls work only after the user turns on strike-back functions in Settings, Consent."
+    appfn:displayDescription="@string/app_functions_description" />

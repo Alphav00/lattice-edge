@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
+import android.app.ActivityManager
 import android.os.Build
+import android.os.Debug
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +53,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,11 +66,19 @@ import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
+import dev.lattice.edge.avatar.CompanionSounds
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.avatar.RoamTrail
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.defense.StrikeLog
+import dev.lattice.edge.defense.StrikeRow
 import dev.lattice.edge.debug.JournalStore
+import dev.lattice.edge.engine.RamReadout
+import dev.lattice.edge.engine.RamRow
+import dev.lattice.edge.hex.ConstantCheck
+import dev.lattice.edge.hex.ConstantStatus
+import dev.lattice.edge.hex.SystemConstants
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.overlay.AvatarAtlasStore
 import dev.lattice.edge.overlay.AvatarOverlay
@@ -113,6 +124,10 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     val gemmaState by graph.gemma.state.collectAsStateWithLifecycle()
     val ggufState by graph.gguf.state.collectAsStateWithLifecycle()
     val debugEvents by graph.debugLog.events.collectAsStateWithLifecycle()
+    // The most recent strike, from the Debug log. The row shows the threat label and the time only.
+    val lastStrike = remember(debugEvents) {
+        debugEvents.firstOrNull { it.kind == "defense" && StrikeLog.word(it.detail) != null }
+    }
     var journalOn by remember { mutableStateOf(graph.journal.enabled) }
     var journalSummary by remember { mutableStateOf("") }
     // Read off the main thread, and again after each reply, so the line stays current.
@@ -134,6 +149,17 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
 
     // The companion ("Val" until renamed) everywhere: the avatar overlay.
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
+    val memorySearchStatus by graph.memorySearch.status.collectAsStateWithLifecycle()
+    // RAM for the Debug tab: read off the main thread when the screen opens and on Refresh.
+    val ram by produceState(initialValue = emptyList<RamRow>(), refresh) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val info = ActivityManager.MemoryInfo()
+                ctx.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
+                RamReadout.rows(info.totalMem, info.availMem, info.threshold, appBytes = Debug.getPss() * 1024L)
+            }.getOrDefault(emptyList())
+        }
+    }
     val atlasStore = remember { AvatarAtlasStore(ctx) }
     var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
     var hasAtlas by remember { mutableStateOf(atlasStore.hasAtlas) }
@@ -230,6 +256,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         litertlmFile = litertlmFile,
         appVersion = appVersion,
         debugEvents = debugEvents,
+        lastStrike = lastStrike,
         onCopyDebug = {
             val cm = ctx.getSystemService(ClipboardManager::class.java)
             cm?.setPrimaryClip(ClipData.newPlainText("Lattice Edge debug events", "Lattice Edge $appVersion\n" + DebugLog.asText(debugEvents)))
@@ -239,6 +266,11 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         journalSummary = journalSummary,
         onJournalOn = { on -> graph.journal.enabled = on; journalOn = on },
         onClearJournal = { graph.journal.clear(); journalSummary = JournalStore.NOTHING_SAVED },
+        ram = ram,
+        memorySearch = memorySearchStatus,
+        constants = remember(settings?.fallbackWaitSeconds, settings?.avatarSizeDp) {
+            systemConstantChecks(settings?.fallbackWaitSeconds, settings?.avatarSizeDp, settings?.companionSounds)
+        },
         online = online,
         decision = decision,
         onService = { on ->
@@ -287,6 +319,8 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 roamTrail = RoamTrail.decode(s.avatarRoamTrail).points.size,
                 onRoam = { v -> scope.launch { graph.settings.setAvatarRoam(v) } },
                 onForgetTrail = { scope.launch { graph.settings.clearAvatarRoamTrail() } },
+                sounds = s.companionSounds,
+                onSounds = { v -> scope.launch { graph.settings.setCompanionSounds(v) } },
                 onToggle = { on ->
                     // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
                     if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -439,6 +473,9 @@ data class AvatarOverlayUi(
     val roamTrail: Int = 0,
     val onRoam: (Boolean) -> Unit = {},
     val onForgetTrail: () -> Unit = {},
+    /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
+    val sounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
+    val onSounds: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -498,6 +535,15 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
                 PillButton("Forget trail", ui.onForgetTrail)
             }
         }
+        ToggleRow(
+            "Companion sounds",
+            when {
+                !ui.on -> "Off. Turn on \"${ui.name} everywhere\" first."
+                !ui.sounds -> "Off. ${ui.name} stays silent."
+                else -> "On. Soft earcons on poses, bubble taps, and panel open."
+            },
+            ui.sounds, ui.onSounds,
+        )
     }
 }
 
@@ -592,6 +638,8 @@ fun StatusContent(
     ggufState: String? = null,
     appVersion: String? = null,
     debugEvents: List<DebugEvent> = emptyList(),
+    /** The newest strike event; the row shows its threat label, never text or an app name. */
+    lastStrike: DebugEvent? = null,
     onCopyDebug: () -> Unit = {},
     onClearDebug: () -> Unit = {},
     journalOn: Boolean = true,
@@ -605,6 +653,12 @@ fun StatusContent(
     voice: VoiceBackendUi? = null,
     /** The tab shown first; the snapshot tests use it to open the pane they cover. */
     initialTab: StatusTab = StatusTab.ENGINES,
+    /** The Hex system constants against their baseline, on the Debug tab; null hides the panel (snapshot tests). */
+    constants: List<ConstantCheck>? = null,
+    /** RAM figures for the Debug tab; null hides the panel (snapshot tests). */
+    ram: List<RamRow>? = null,
+    /** One line on memory search, shown in the RAM panel. */
+    memorySearch: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
@@ -643,6 +697,17 @@ fun StatusContent(
                         if (running) "Running. Reply from the notification." else "Standby. Turn on to keep the LiteRT-LM model warm.",
                         running, onService,
                     )
+                    Spacer(Modifier.height(10.dp))
+                    val strikeText = remember(lastStrike) { StrikeRow.text(lastStrike) }
+                    Readout(
+                        "Last strike",
+                        strikeText,
+                        valueColor = if (strikeText == StrikeRow.NONE) MaterialTheme.colorScheme.onSurfaceVariant else SignalKind.CAUTION.ink(),
+                    )
+                    Text(
+                        "Kind only: no text and no app name.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -660,7 +725,7 @@ fun StatusContent(
                 StatusTab.NETWORK -> StatusNetworkPane(online)
                 StatusTab.ROUTE -> StatusRoutePane(decision, engines, litertlmFile, cs)
                 StatusTab.COMPANION -> StatusCompanionPane(avatar)
-                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs)
+                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs, constants, ram, memorySearch)
             }
         }
 
@@ -811,6 +876,9 @@ private fun StatusDebugPane(
     onClearJournal: () -> Unit,
     auditFormat: DateFormat,
     cs: ColorScheme,
+    constants: List<ConstantCheck>? = null,
+    ram: List<RamRow>? = null,
+    memorySearch: String? = null,
 ) {
     // Debug panel (#61): loads, first-token and total times, fallbacks, errors, and how the
     // app's process ended last time. Timings and error text only; no prompt or reply text.
@@ -852,6 +920,51 @@ private fun StatusDebugPane(
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
             )
             PillButton("Clear journal", onClearJournal, enabled = journalSummary.isNotEmpty() && journalSummary != JournalStore.NOTHING_SAVED)
+        }
+        if (constants != null) SystemConstantsPanel(constants, cs)
+        if (ram != null) RamPanel(ram, memorySearch, cs)
+    }
+}
+
+/**
+ * RAM on this phone and how large one more model could be, by the rule the engines obey
+ * ([RamReadout]); plus one line on memory search. Read when the screen opens and on Refresh.
+ */
+@Composable
+private fun RamPanel(ram: List<RamRow>, memorySearch: String?, cs: ColorScheme) {
+    Panel(Modifier.padding(top = 8.dp)) {
+        Text("RAM and memory search", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.semantics { heading() })
+        Text(
+            "Sizes are estimates: a model takes its file size times 1.25, plus 256 MB, plus 64 KB for each token of context window.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+        )
+        if (ram.isEmpty()) {
+            Text("RAM figures are not available on this phone.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        ram.forEach { Readout(it.label, it.value) }
+        if (memorySearch != null) {
+            Text("Memory search: $memorySearch", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+/**
+ * The Hex system constants: every cap and default with the value in force on this phone. A row that
+ * is not a plain match says why in words under it, so the state never rests on colour alone.
+ */
+@Composable
+private fun SystemConstantsPanel(constants: List<ConstantCheck>, cs: ColorScheme) {
+    Panel(Modifier.padding(top = 8.dp)) {
+        Text("System constants", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.semantics { heading() })
+        Text(
+            SystemConstants.summary(constants),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+        )
+        constants.forEach { c ->
+            Readout(c.constant.label, c.valueText)
+            if (c.status != ConstantStatus.MATCH) {
+                Text(c.stateText, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+            }
         }
     }
 }

@@ -1,0 +1,8 @@
+{
+  "k1": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+  "k2": "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+  "canonical_sha256": {
+    "rfc8032_valid_k1.json": "30f27fd316af1a30ebb572f66cd2ca9dcd79268dc45da627f91b649b65b9b01b",
+    "rfc8032_valid_k2.json": "3bbc6345217d792eef536a7080ad6b464bfdd832f6c38a0b61f1550f89c2bc84"
+  }
+}

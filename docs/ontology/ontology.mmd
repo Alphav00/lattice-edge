@@ -12,11 +12,13 @@ flowchart TD
     pkg_app_widget["widget"]
   end
   subgraph L_app["1. App orchestration"]
+    pkg_app_assist["assist"]
     pkg_app_chat["chat"]
     pkg_app_data["data"]
     pkg_app_data_memory["data.memory"]
     pkg_app_debug["debug"]
     pkg_app_decision["decision"]
+    pkg_app_defense["defense"]
     pkg_app_download["download"]
     pkg_app_dream["dream"]
     pkg_app_engine["engine"]
@@ -42,8 +44,10 @@ flowchart TD
     pkg_core_voice["voice"]
   end
   subgraph L_domain["4. Domain"]
+    pkg_core_assist["assist"]
     pkg_core_avatar["avatar"]
     pkg_core_decision["decision"]
+    pkg_core_defense["defense"]
     pkg_core_download["download"]
     pkg_core_dream["dream"]
     pkg_core_ime["ime"]
@@ -57,6 +61,7 @@ flowchart TD
   subgraph L_foundation["6. Foundation"]
     pkg_core_debug["debug"]
     pkg_core_hash["hash"]
+    pkg_core_hex["hex"]
     pkg_core_markdown["markdown"]
     pkg_core_model["model"]
   end

@@ -2,7 +2,7 @@
 
 Generated from `docs/ontology/board.json` by `scripts/build_ontology.py`. Edit the JSON, not this file.
 
-Source: `origin/main @ 64f2d573`. Every card below is a real, triaged work item, not an idea.
+Source: `origin/main @ f382d66`. Every card below is a real, triaged work item, not an idea.
 
 ## Columns
 
@@ -11,7 +11,7 @@ Source: `origin/main @ 64f2d573`. Every card below is a real, triaged work item,
 | Backlog | 30 | Triaged and real, not started. |
 | Ready | 0 | Scoped, with its acceptance written, and ready to pick up. |
 | Building | 1 | In progress. |
-| In review | 1 | Built, waiting on an independent auditor. |
+| In review | 2 | Built, waiting on an independent auditor. |
 | Device verify | 1 | Built and checked locally, waiting on a Pixel 10 run. |
 | Done | 4 | Landed and closed. |
 
@@ -21,17 +21,17 @@ The card totals come from `board.json`. The issue totals come from the triage ta
 
 | Measure | Value | Detail |
 | :--- | ---: | :--- |
-| Cards | 37 | 30 Backlog, 1 Building, 1 In review, 1 Device verify, 4 Done |
+| Cards | 38 | 30 Backlog, 1 Building, 2 In review, 1 Device verify, 4 Done |
 | Issue references on cards | 40 | includes the shipped issues on K32 |
 | Unique issues on cards | 36 | board-only issues: none |
 | Plan triage issues | 37 | issue rows in the plan, not cards |
 | Plan verdicts | 9 / 6 / 22 / 0 | shipped / partial / open / stale |
 | Open issues (partial + open) | 28 | the plan's open total |
 | Plan-only issues | 1 | #16 |
-| Cards with no issue | 5 | K1, K2, K3, K36, K37 |
+| Cards with no issue | 6 | K1, K2, K3, K36, K37, K38 |
 | Issues with two cards | 4 | #123, #135, #152, #262 |
 
-The cards cover 36 of 37 plan issues. Plan-only: #16. Cards without an issue: K1, K2, K3, K36, K37. Issues with two cards: #123, #135, #152, #262.
+The cards cover 36 of 37 plan issues. Plan-only: #16. Cards without an issue: K1, K2, K3, K36, K37, K38. Issues with two cards: #123, #135, #152, #262.
 
 ## The rules every card obeys
 
@@ -360,7 +360,17 @@ Done: the policy for both fixes is covered by JVM tests in core, and the stored 
 - **Ontology nodes:** flow:roam_on_screen, pkg:core:avatar, pkg:app:overlay, pkg:app:data, pkg:app:ui
 - **Touches:** core/.../avatar/Roam.kt, core/.../avatar/RoamTrail.kt, app/.../overlay/AvatarOverlay.kt, app/.../data/SettingsRepository.kt, app/.../ui/StatusScreen.kt
 
-Roam keeps at most eight targets as safe-box fractions, avoids the two newest by 96 dp, and clamps them after inset, rotation or cutout changes. The trail survives a new SettingsRepository instance, clears on Roam-off or Forget trail, and a Roam-off return reaches the saved dock edge and Y. Covered by RoamTrailTest and SettingsRepositoryTest; built on feat/hex-roam-memory, not merged.
+Roam keeps at most eight targets as safe-box fractions, avoids the two newest by 96 dp, and clamps them after inset, rotation or cutout changes. The trail survives a new SettingsRepository instance, clears on Roam-off or Forget trail, and a Roam-off return reaches the saved dock edge and Y. Covered by RoamTrailTest and SettingsRepositoryTest; the Pixel 10 run is still open.
+
+### K38 An offline SLM behaviour harness and a turn-wide tool budget
+
+- **Workstream:** W10  **Size:** M  **Area:** core
+- **Issues:** none
+- **Depends on:** none
+- **Ontology nodes:** pkg:core:engine, pkg:core:memory, pkg:core:router, pkg:core:tools
+- **Touches:** core/.../router/Router.kt, core/.../tools/ToolBinding.kt, core/.../engine/ChatEngine.kt, core/src/test/.../harness
+
+A deterministic JVM harness of 36 named scenarios drives Router with fake engines and scripted tools: routing, memory injection, refusal and recovery, and the SLM limits. The 12-call tool budget is one object per turn, shared by every fallback stream; the fallback scenario fails on the old per-stream budget with 13 calls and passes after the fix. Run ./gradlew :core:test --tests '*SlmBehaviourHarnessTest*'.
 
 ## Device verify
 

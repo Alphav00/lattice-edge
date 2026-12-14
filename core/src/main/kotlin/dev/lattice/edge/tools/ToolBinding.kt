@@ -54,6 +54,24 @@ data class ToolBinding(
 }
 
 /**
+ * The tool-call allowance for one agent turn. One instance is shared by every engine stream in the
+ * turn, so a fallback cannot start a fresh call window. Thread-safe.
+ */
+class ToolCallBudget(val maxCalls: Int = ToolDispatch.DEFAULT_MAX_CALLS) {
+    init {
+        require(maxCalls >= 1) { "maxCalls must be at least 1" }
+    }
+
+    private val attempts = AtomicInteger()
+
+    /** The 1-based number of this attempt. */
+    fun nextAttempt(): Int = attempts.incrementAndGet()
+
+    /** Attempts made so far, including refused calls. */
+    val used: Int get() = attempts.get()
+}
+
+/**
  * Runs the tools of one [ToolBinding] for one engine stream. Every call goes through [runner]
  * (in the app: AndroidToolRunner, which checks the arguments and asks ConfirmationBroker before any
  * side-effect tool) and is reported to [onEvent] as a [ChatEvent.ToolCall] followed by its
@@ -68,15 +86,21 @@ class ToolDispatch(
     private val onEvent: suspend (ChatEvent) -> Unit,
     private val idPrefix: String = "call",
     private val isActive: () -> Boolean = { true },
-    /** The most tool calls one turn may make. Small models can loop on a tool; this stops the loop. */
-    private val maxCalls: Int = DEFAULT_MAX_CALLS,
+    /** Used only when [turnBudget] is null; kept for direct callers and existing tests. */
+    maxCalls: Int = DEFAULT_MAX_CALLS,
+    /** The shared budget for this turn, or null to create a private one. */
+    turnBudget: ToolCallBudget? = null,
 ) {
     private val specsByName = binding.bound.associateBy { it.name }
     private val seq = AtomicInteger()
-    private val calls = AtomicInteger()
 
-    init {
-        require(maxCalls >= 1) { "maxCalls must be at least 1" }
+    /** Swapped at the start of each turn when a kept conversation is reused. */
+    @Volatile
+    private var budget: ToolCallBudget = turnBudget ?: ToolCallBudget(maxCalls)
+
+    /** Uses [next] for the rest of this stream. */
+    fun useBudget(next: ToolCallBudget) {
+        budget = next
     }
 
     suspend fun call(name: String, argumentsJson: String): String {
@@ -88,9 +112,9 @@ class ToolDispatch(
             else -> {
                 if (!isActive()) throw CancellationException("Stream stopped; $name was not run")
                 // Count every attempt, including bad arguments, so a model cannot spin on corrections.
-                val attempt = calls.incrementAndGet()
-                if (attempt > maxCalls) {
-                    "Tool call limit ($maxCalls) reached for this turn; $name was NOT run. Answer the user with the results you have."
+                val attempt = budget.nextAttempt()
+                if (attempt > budget.maxCalls) {
+                    "Tool call limit (${budget.maxCalls}) reached for this turn; $name was NOT run. Answer the user with the results you have."
                 } else {
                     // The runner checks the arguments against the spec, so the Open WebUI path gets
                     // the same check. Keeping it there also covers direct callers of the runner.

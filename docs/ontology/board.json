@@ -1,7 +1,7 @@
 {
   "schema": "lattice-edge/project-board@1",
   "title": "Lattice Edge board",
-  "source": "origin/main @ 64f2d573",
+  "source": "origin/main @ f382d66",
   "columns": [
     {
       "id": "backlog",
@@ -702,8 +702,26 @@
         "pkg:app:data",
         "pkg:app:ui"
       ],
-      "acceptance": "Roam keeps at most eight targets as safe-box fractions, avoids the two newest by 96 dp, and clamps them after inset, rotation or cutout changes. The trail survives a new SettingsRepository instance, clears on Roam-off or Forget trail, and a Roam-off return reaches the saved dock edge and Y. Covered by RoamTrailTest and SettingsRepositoryTest; built on feat/hex-roam-memory, not merged.",
+      "acceptance": "Roam keeps at most eight targets as safe-box fractions, avoids the two newest by 96 dp, and clamps them after inset, rotation or cutout changes. The trail survives a new SettingsRepository instance, clears on Roam-off or Forget trail, and a Roam-off return reaches the saved dock edge and Y. Covered by RoamTrailTest and SettingsRepositoryTest; the Pixel 10 run is still open.",
       "touches": "core/.../avatar/Roam.kt, core/.../avatar/RoamTrail.kt, app/.../overlay/AvatarOverlay.kt, app/.../data/SettingsRepository.kt, app/.../ui/StatusScreen.kt"
+    },
+    {
+      "id": "K38",
+      "title": "An offline SLM behaviour harness and a turn-wide tool budget",
+      "column": "review",
+      "workstream": "W10",
+      "issues": [],
+      "size": "M",
+      "area": "core",
+      "depends_on": [],
+      "ontology_nodes": [
+        "pkg:core:engine",
+        "pkg:core:memory",
+        "pkg:core:router",
+        "pkg:core:tools"
+      ],
+      "acceptance": "A deterministic JVM harness of 36 named scenarios drives Router with fake engines and scripted tools: routing, memory injection, refusal and recovery, and the SLM limits. The 12-call tool budget is one object per turn, shared by every fallback stream; the fallback scenario fails on the old per-stream budget with 13 calls and passes after the fix. Run ./gradlew :core:test --tests '*SlmBehaviourHarnessTest*'.",
+      "touches": "core/.../router/Router.kt, core/.../tools/ToolBinding.kt, core/.../engine/ChatEngine.kt, core/src/test/.../harness"
     }
   ]
 }

@@ -9,6 +9,8 @@ import dev.lattice.edge.chat.ChatMemory
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.memory.AicoreMemoryEmbedder
+import dev.lattice.edge.data.memory.MemorySearchIndex
 import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.data.memory.WikiPages
 import dev.lattice.edge.data.ScratchPad
@@ -127,6 +129,8 @@ class AppGraph(val app: Application) {
     val nano = NanoEngine(
         policyProvider = { NanoPolicy(defaultSystem = identityLineCached) },
         optionsProvider = { genOptionsCached },
+        // #265: a failed AICore check goes to the Debug log as its type and a short message.
+        onCheckFailed = { reason -> debugLog.add("nano_check", EngineId.NANO.name, detail = reason) },
     )
     // Explicit types: the beforeLoad lambdas read [coordinator], which is built from gemma and gguf.
     val gemma: GemmaEngine = GemmaEngine(
@@ -299,6 +303,9 @@ class AppGraph(val app: Application) {
     /** Memory > Wiki: pages in the Memory Store's `wiki` namespace, written only by Chi. */
     val wiki = WikiPages(memoryStore)
 
+    /** Semantic search for the chat memory block: vectors in a cache file, the phone's own embedding model. */
+    val memorySearch = MemorySearchIndex(File(app.filesDir, "memory-vectors.bin"), AicoreMemoryEmbedder(), appScope, debugLog)
+
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },
@@ -308,6 +315,7 @@ class AppGraph(val app: Application) {
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },
+            relevance = { all, question, now -> memorySearch.relevance(all, question, now) },
         ),
     )
     /** Open WebUI for dreams only: no phone tools, no Open WebUI chat record (runs under OwuiEphemeral). */

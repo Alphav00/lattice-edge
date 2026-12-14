@@ -10,15 +10,20 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 object AudioLevels {
     private val _mic = MutableStateFlow(0f)
+    private val _micListening = MutableStateFlow(false)
     private val _speaker = MutableStateFlow(0f)
 
     /** The Hub's mic while it listens (SpeechRecognizer onRmsChanged), 0 when not listening. */
     val mic: StateFlow<Float> = _mic.asStateFlow()
 
+    /** True while the Hub speech recognizer is actively listening. */
+    val micListening: StateFlow<Boolean> = _micListening.asStateFlow()
+
     /** Val's voice as it is written to the speaker (neural voice and Chatterbox PCM), 0 when silent. */
     val speaker: StateFlow<Float> = _speaker.asStateFlow()
 
     fun setMic(level: Float) { _mic.value = level.coerceIn(0f, 1f) }
+    fun setMicListening(listening: Boolean) { _micListening.value = listening }
     fun setSpeaker(level: Float) { _speaker.value = level.coerceIn(0f, 1f) }
 }
 

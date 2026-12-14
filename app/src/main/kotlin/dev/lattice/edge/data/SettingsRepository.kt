@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
+import dev.lattice.edge.avatar.CompanionSounds
 import dev.lattice.edge.avatar.EdgeDock
 import dev.lattice.edge.avatar.RoamTrail
 import dev.lattice.edge.dream.DreamMode
@@ -71,6 +72,9 @@ enum class ThemeMode {
     }
 }
 
+/** Seconds an engine may stay silent before the next one is tried, until the user changes it. */
+const val DEFAULT_FALLBACK_WAIT_S = 20
+
 /** Non-secret settings. Secrets live in [SecretStore]. */
 data class AppSettings(
     val owuiBaseUrl: String = DEFAULT_OWUI_BASE_URL,
@@ -78,6 +82,11 @@ data class AppSettings(
     val owuiModel: String = "",
     val routeMode: RouteMode = RouteMode.AUTO,
     val privateMode: Boolean = false,
+    /**
+     * Lets a system agent call the strike-back AppFunctions (docs/REVERSE_RED_TEAM.md).
+     * Off by default: the calls throw until the user turns it on in Settings > Consent.
+     */
+    val appFunctionsEnabled: Boolean = false,
     val toolsEnabled: Boolean = true,
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
     /** Gemma speculative decoding (#148); opt-in in Settings, default OFF until the phone gate passes. */
@@ -93,7 +102,7 @@ data class AppSettings(
     val fallbackEnabled: Boolean = true,
     /** Pinned engine, or null for Auto (router decides). */
     val fallbackPin: EngineId? = null,
-    val fallbackWaitSeconds: Int = 20,
+    val fallbackWaitSeconds: Int = DEFAULT_FALLBACK_WAIT_S,
     /** Chat session shown in Chat and used by notification replies. 0 = none yet. */
     val currentSessionId: Long = 0,
     val systemPrompt: String = "",
@@ -127,6 +136,8 @@ data class AppSettings(
     val avatarRoam: Boolean = false,
     /** Bounded roam trail as safe-box fractions; empty when Roam is off or forgotten. */
     val avatarRoamTrail: String = "",
+    /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
+    val companionSounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
     /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
@@ -179,6 +190,7 @@ class SettingsRepository(private val ctx: Context) {
         val model = stringPreferencesKey("owui_model")
         val mode = stringPreferencesKey("route_mode")
         val private = booleanPreferencesKey("private_mode")
+        val appFunctions = booleanPreferencesKey("app_functions_enabled")
         val tools = booleanPreferencesKey("tools_enabled")
         val backend = stringPreferencesKey("backend")
         val modelUrl = stringPreferencesKey("model_url")
@@ -210,6 +222,7 @@ class SettingsRepository(private val ctx: Context) {
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
         val avatarRoam = booleanPreferencesKey("avatar_roam")
         val avatarRoamTrail = stringPreferencesKey("avatar_roam_trail")
+        val companionSounds = booleanPreferencesKey("companion_sounds")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
         val avatarMode = stringPreferencesKey("avatar_mode")
@@ -244,6 +257,7 @@ class SettingsRepository(private val ctx: Context) {
             owuiModel = this[K.model] ?: d.owuiModel,
             routeMode = this[K.mode]?.let { runCatching { RouteMode.valueOf(it) }.getOrNull() } ?: d.routeMode,
             privateMode = this[K.private] ?: d.privateMode,
+            appFunctionsEnabled = this[K.appFunctions] ?: d.appFunctionsEnabled,
             toolsEnabled = this[K.tools] ?: d.toolsEnabled,
             backend = GemmaBackend.fromStored(this[K.backend]),
             gemmaSpeculative = SpeculativeMode.fromStored(this[K.gemmaSpeculative]),
@@ -269,8 +283,7 @@ class SettingsRepository(private val ctx: Context) {
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             chatPresets = ChatPreset.decodeMap(this[K.chatPreset]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
-            avatarRoam = roamOn,
-            avatarRoamTrail = if (roamOn) RoamTrail.decode(this[K.avatarRoamTrail]).encode() else "",
+            companionSounds = this[K.companionSounds] ?: d.companionSounds,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
             avatarMode = resolvedAvatarMode,
@@ -293,6 +306,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setOwuiModel(v: String) = ctx.settingsStore.edit { it[K.model] = v }
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
+    suspend fun setAppFunctionsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.appFunctions] = v }
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
     /** Choosing NPU also forgets a remembered NPU failure (#146), so the next load tries NPU again. */
     suspend fun setBackend(v: GemmaBackend) = ctx.settingsStore.edit {
@@ -405,6 +419,8 @@ class SettingsRepository(private val ctx: Context) {
 
     /** The "Forget trail" control. */
     suspend fun clearAvatarRoamTrail() = ctx.settingsStore.edit { it.remove(K.avatarRoamTrail) }
+    /** "Companion sounds": short earcons for the companion overlay. Off by default. */
+    suspend fun setCompanionSounds(v: Boolean) = ctx.settingsStore.edit { it[K.companionSounds] = v }
     suspend fun setHubListen(v: Boolean) = ctx.settingsStore.edit { it[K.hubListen] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"

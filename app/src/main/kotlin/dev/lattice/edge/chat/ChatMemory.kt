@@ -6,6 +6,7 @@ import dev.lattice.edge.memory.MemoryContextBlock
 import dev.lattice.edge.memory.MemoryContextBlocks
 import dev.lattice.edge.memory.MemoryRecord
 import dev.lattice.edge.memory.ReactionTurn
+import dev.lattice.edge.model.Role
 import dev.lattice.edge.router.RouteRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -33,6 +34,11 @@ class ChatMemory(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val reactions: (suspend () -> ReactionTurn?)? = null,
     private val privateNotes: (suspend () -> List<String>)? = null,
+    /**
+     * Semantic search (MemorySearchIndex): record id to similarity with the turn's question, or null
+     * when search cannot run. Null from it, a failure, or no lambda keeps the newest-first order.
+     */
+    private val relevance: (suspend (records: List<MemoryRecord>, question: String, now: Instant) -> Map<String, Float>?)? = null,
 ) {
     /**
      * [req] with its memory blocks set; [req] itself when nothing is selected and no private note
@@ -53,7 +59,11 @@ class ChatMemory(
             null
         }
         val blocks = try {
-            withContext(io) { MemoryContext.blocks(records(), clock(), reactions = turn) }.withMasked(masked)
+            withContext(io) {
+                val all = records()
+                val now = clock()
+                MemoryContext.blocks(all, now, reactions = turn, relevance = relevanceOf(all, req, now))
+            }.withMasked(masked)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -67,6 +77,20 @@ class ChatMemory(
                 (if (turn != null) ", lexicon ${blocks.local.lexiconUsed}/${blocks.cloud.lexiconUsed}, last reaction ${if (blocks.lastReaction) 1 else 0}" else ""),
         )
         return if (blocks.local.isEmpty && blocks.localOnlyValues.isEmpty()) req else req.copy(memory = blocks)
+    }
+
+    /** Search scores for the last user message of [req]; null without [relevance], without a question, or on failure. */
+    private suspend fun relevanceOf(all: List<MemoryRecord>, req: RouteRequest, now: Instant): Map<String, Float>? {
+        val search = relevance ?: return null
+        val question = req.history.lastOrNull { it.role == Role.USER }?.content?.takeIf { it.isNotBlank() } ?: return null
+        return try {
+            search(all, question, now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            debugLog?.add("memory", detail = "search failed: ${e.javaClass.simpleName}")
+            null
+        }
     }
 
     /**

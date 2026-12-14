@@ -23,21 +23,6 @@ import org.junit.Test
 
 class RouterTest {
 
-    private class FakeEngine(
-        override val id: EngineId,
-        var up: Boolean = true,
-        val script: List<ChatEvent> = listOf(ChatEvent.Token("hi from ${id.name}"), ChatEvent.Done),
-    ) : ChatEngine {
-        var calls = 0
-        var lastTools: List<ToolSpec> = emptyList()
-        var lastHistory: List<ChatMsg> = emptyList()
-        override suspend fun available() = up
-        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
-            calls++; lastTools = tools; lastHistory = history
-            script.forEach { emit(it) }
-        }
-    }
-
     private fun router(
         online: Boolean = true,
         nano: FakeEngine = FakeEngine(EngineId.NANO),

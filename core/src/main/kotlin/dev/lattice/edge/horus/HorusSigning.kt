@@ -1,5 +1,6 @@
 package dev.lattice.edge.horus
 
+import dev.lattice.edge.gate.ZeroPlaceholderGate
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -82,6 +83,12 @@ object HorusSigning {
 
     fun signSighting(s: Sighting, agent: String, signer: Ed25519Signer, nowS: Long): SignedRequest {
         require(AGENT.matches(agent)) { "agent must match [A-Za-z0-9_-]{1,32}" }
+        ZeroPlaceholderGate.scanText(agent, "horus.agent")?.let { f ->
+            throw IllegalArgumentException("${f.gateId}/${f.code}: ${f.message}")
+        }
+        ZeroPlaceholderGate.scanText(s.node, "horus.node")?.let { f ->
+            throw IllegalArgumentException("${f.gateId}/${f.code}: ${f.message}")
+        }
         val problems = s.problems()
         require(problems.isEmpty()) { problems.joinToString("; ") }
         val body = s.body()
@@ -92,6 +99,9 @@ object HorusSigning {
 
     fun signNote(text: String, agent: String, signer: Ed25519Signer, nowS: Long): SignedNote {
         require(AGENT.matches(agent)) { "agent must match [A-Za-z0-9_-]{1,32}" }
+        ZeroPlaceholderGate.scanText(agent, "horus.agent")?.let { f ->
+            throw IllegalArgumentException("${f.gateId}/${f.code}: ${f.message}")
+        }
         val bytes = text.encodeToByteArray()
         require(bytes.isNotEmpty() && bytes.size <= NOTE_MAX_BYTES) { "note must be 1..$NOTE_MAX_BYTES bytes" }
         val sig = signer.sign(noteMessage(agent, nowS, bytes))

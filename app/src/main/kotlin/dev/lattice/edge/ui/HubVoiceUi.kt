@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -20,8 +21,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -61,6 +64,7 @@ import dev.lattice.edge.voice.HubVoice
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -114,6 +118,13 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
     var sending by remember { mutableStateOf(false) }
     var hearing by remember { mutableStateOf(HubListener.Hearing.OFF) }
     var lastHeard by remember { mutableStateOf<String?>(null) }
+    // The last reply handed to the voice: a result that repeats it is Val's own echo (HubVoice.isEcho).
+    var lastSpoken by remember { mutableStateOf<String?>(null) }
+    // Half-duplex tail: stays true for HubVoice.ECHO_TAIL_MS after Val stops speaking, so the mic does not
+    // open on the last words still leaving the speaker.
+    var echoTail by remember { mutableStateOf(false) }
+    // When Val last stopped speaking (elapsed realtime); the echo check only runs within ECHO_WINDOW_MS of it.
+    var stoppedAt by remember { mutableLongStateOf(0L) }
     // Bumped after every voice turn so listening restarts even when the turn ended before a recomposition saw it.
     var turn by remember { mutableIntStateOf(0) }
     // The recognizer gave up after errors: set only by HubListener.onGaveUp, cleared only when the Hub resumes.
@@ -141,6 +152,15 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
 
     val s = settings
     val speaking = playback.busy
+    LaunchedEffect(speaking) {
+        if (speaking) {
+            echoTail = true
+        } else if (echoTail) {
+            stoppedAt = SystemClock.elapsedRealtime()
+            delay(HubVoice.ECHO_TAIL_MS)
+            echoTail = false
+        }
+    }
     val pause = if (s == null) HubVoice.Pause.NOT_VISIBLE else HubVoice.pause(
         granted = granted,
         enabled = s.hubListen,
@@ -148,11 +168,19 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
         inCall = inCall,
         recognizer = recognizer,
         failed = failed,
-        speaking = speaking,
+        speaking = speaking || echoTail,
         busy = sending || streaming != null,
     )
 
     val heard by rememberUpdatedState<(String) -> Unit> { text ->
+        val recent = SystemClock.elapsedRealtime() - stoppedAt < HubVoice.ECHO_WINDOW_MS
+        if (recent && HubVoice.isEcho(text, lastSpoken)) {
+            // Val heard itself: drop it and listen again (turn restarts the listener, which stopped on the result).
+            graph.debugLog.add("hub_heard", detail = "echo dropped chars=${text.length}")
+            lastHeard = "(ignored: ${settings?.companionName ?: "Val"} heard itself)"
+            turn++
+            return@rememberUpdatedState
+        }
         // Never the text: only that something was heard and how long it was.
         graph.debugLog.add("hub_heard", detail = "chars=${text.length}")
         lastHeard = text
@@ -162,6 +190,7 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
                 // A voice turn gets a voice answer, read sentence by sentence as it is written, whatever
                 // "Read replies aloud" says (sendSpoken also stops anything still being read).
                 val reply = graph.speech.sendSpoken(graph.chat.streaming, always = true) { graph.chat.send(text) }
+                if (!reply.isError && reply.text.isNotBlank()) lastSpoken = reply.text
                 graph.debugLog.add("hub_reply", detail = when {
                     reply.isError -> "error row, not spoken"
                     reply.text.isBlank() -> "empty, not spoken"

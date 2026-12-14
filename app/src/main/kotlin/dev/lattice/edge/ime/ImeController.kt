@@ -8,6 +8,8 @@ import android.os.PersistableBundle
 import android.view.inputmethod.EditorInfo
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.debug.TurnRecorder
+import dev.lattice.edge.defense.GateStrike
+import dev.lattice.edge.defense.Threat
 import dev.lattice.edge.ime.ai.ImeEngines
 import dev.lattice.edge.ime.data.CloudRuleEntity
 import dev.lattice.edge.ime.data.CustomMacroEntity
@@ -54,7 +56,7 @@ class ImeController(
     val db = ImeDatabase.get(ctx).dao()
     private val engines = ImeEngines(graph)
     /** Keyboard cloud settings: engine, model pick and the allow-everywhere flag. Cloud is off by default. */
-    private val cloudPrefs = ctx.getSharedPreferences("lattice_ime_cloud", Context.MODE_PRIVATE)
+    private val cloudPrefs = ctx.getSharedPreferences(CLOUD_PREFS, Context.MODE_PRIVATE)
     /** The refine run without a keyboard in it: gate, scope, prompt, engine. */
     private val session = RefineSession(
         port, engines.router,
@@ -95,7 +97,16 @@ class ImeController(
     /** Every field is SENSITIVE until the never-AI list has loaded (fail-closed). */
     private var neverAiLoaded = false
 
-    init { scope.launch { reloadNeverAi() } }
+    init {
+        // One source for the never-AI list: a block or an unblock applies to the next field, also
+        // while the keyboard is open (Settings and the strike-back AppFunctions write the same table).
+        scope.launch {
+            db.neverAiFlow().collect { list ->
+                neverAi = list.toSet(); neverAiLoaded = true
+                if (classify(info) != state.sensitive) onStart(info)
+            }
+        }
+    }
 
     /** Private turning on mid-run stops a run that went out non-private, as a rule or flag change does. */
     init {
@@ -105,12 +116,6 @@ class ImeController(
                 if (private) stopCloudRunIfClosed()
             }
         }
-    }
-
-    /** Call after any never_ai_packages change. Re-runs Gate 0 for the current field. */
-    suspend fun reloadNeverAi() {
-        neverAi = db.neverAi().toSet(); neverAiLoaded = true
-        if (classify(info) != state.sensitive) onStart(info)
     }
 
     private fun classify(e: EditorInfo?): Boolean = !neverAiLoaded || SensitivityGate.classify(
@@ -169,12 +174,29 @@ class ImeController(
 
     private fun cancelRun() { job?.cancel(); job = null; streamOwner.clear(); state.streaming = false }
 
+    /** Stops the run on screen when a system agent calls the strike-back function. Main thread. */
+    fun stopRunByDefense() {
+        cancelRun()
+        state.message = "Stopped: security action"
+    }
+
+    /**
+     * One strike for the Status row, by word only: never the field text, never the host package.
+     * Null means the refusal was not a control denial (a moved field, a missing model), so it is
+     * not a strike.
+     */
+    private fun logStrike(threat: Threat?) {
+        if (threat == null) return
+        GateStrike.log(threat) { kind, detail -> graph.debugLog.add(kind, detail = detail) }
+    }
+
     /**
      * Run [spec] on the scope (selection, else the whole message; Tone/Translate can pick the current sentence).
      * [savedAllowsCloud] is the saved prompt's own cloud flag: true for every action but a saved prompt that has it off.
      */
     fun run(spec: PromptBuilder.Spec, action: ImeAction, savedAllowsCloud: Boolean = true, input: String? = null, toBuffer: Boolean = false) {
-        if (classify(info)) { onStart(info); return } // re-check Gate 0 before any read
+        // Re-check Gate 0 before any read. The refusal is a real denial, so the Status row shows it.
+        if (classify(info)) { logStrike(Threat.SENSITIVE_FIELD_READ); onStart(info); return }
         val req = refineRequest(spec, action, savedAllowsCloud, input)
         val infoAtTap = info
         // The new run owns `job` from the moment it starts, so onStart/onFinish cancel it while it waits on the gate.
@@ -183,12 +205,15 @@ class ImeController(
         nextJob = scope.launch(start = CoroutineStart.LAZY) {
             refreshPrivateMode()
             // A protected field gets no context block: no read, no block. Gate 0 again, as for any other read.
-            if (classify(info)) { onStart(info); return@launch }
+            if (classify(info)) { logStrike(Threat.SENSITIVE_FIELD_READ); onStart(info); return@launch }
             when (val outcome = session.prepare(req)) {
                 is RefineOutcome.Refused -> {
                     state.message = outcome.reason
                     // Every refusal is logged, as a word and never as text.
-                    graph.debugLog.add("ime_run", detail = "refused: " + RefineSession.refusalWord(outcome.reason) + "; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
+                    val word = RefineSession.refusalWord(outcome.reason)
+                    graph.debugLog.add("ime_run", detail = "refused: " + word + "; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
+                    // A cloud refusal is a real denial: the Status row shows it as a strike.
+                    logStrike(GateStrike.ofRunWord(word))
                     // The switch and the model picker are one tap away in the Buffer tab's cloud section.
                     if (outcome.reason == RefineSession.CLOUD_OFF_REFUSAL || outcome.reason == RefineSession.NO_MODEL_REFUSAL) {
                         show(DrawerView.BUFFER)
@@ -240,6 +265,8 @@ class ImeController(
         return when (val p = FieldTurn.prepare(snapshot, neverAi, ctx.packageName, deny, rulesCache, s.privateMode)) {
             is ScreenPrep.Refused -> {
                 graph.debugLog.add("ime_context", detail = "refused: " + p.reason.logWord)
+                // The gate refused the field itself: one strike, by word only.
+                logStrike(GateStrike.of(p.reason))
                 null
             }
             is ScreenPrep.Ready -> p.blocks.takeIf { !it.local.isEmpty }
@@ -268,7 +295,8 @@ class ImeController(
     fun cycle() {
         val run = lastRun ?: return
         val src = state.source ?: return
-        if (classify(info)) { onStart(info); return } // Gate 0 before the gate read
+        // Gate 0 before the gate read. A refusal is a strike the Status row must show.
+        if (classify(info)) { logStrike(Threat.SENSITIVE_FIELD_READ); onStart(info); return }
         writer.invalidate()
         val infoAtTap = info
         val pkgAtTap = hostPackage
@@ -281,13 +309,16 @@ class ImeController(
             val sens = if (classify(info)) Sensitivity.SENSITIVE else Sensitivity.NORMAL
             when (val r = session.rerun(run, src.text, state.engine, effectiveModel(), sens)) {
                 is Rerun.Refused -> {
+                    val word = RefineSession.refusalWord(r.reason)
                     // A moved-on field is dropped silently for the user; the Debug panel still sees it.
                     if (r.reason == RefineSession.HOST_CHANGED) {
-                        graph.debugLog.add("ime_run", detail = "refused: " + RefineSession.refusalWord(r.reason) + "; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
+                        graph.debugLog.add("ime_run", detail = "refused: " + word + "; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
                         return@launch
                     }
                     state.message = r.reason
-                    graph.debugLog.add("ime_run", detail = "refused: " + RefineSession.refusalWord(r.reason) + "; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
+                    graph.debugLog.add("ime_run", detail = "refused: " + word + "; " + ImeRouterPolicy.logWords(false, state.engine, state.privateMode))
+                    // A cloud refusal is a real denial: the Status row shows it as a strike.
+                    logStrike(GateStrike.ofRunWord(word))
                     if (r.reason == RefineSession.CLOUD_OFF_REFUSAL || r.reason == RefineSession.NO_MODEL_REFUSAL) show(DrawerView.BUFFER)
                 }
                 is Rerun.Go -> {
@@ -486,6 +517,8 @@ class ImeController(
         if (cj !== job) return // a newer run took over while the gate was read
         cancelRun()
         state.message = "Stopped: cloud was turned off"
+        // The cloud gate closed a run that was already out: a real cloud denial.
+        logStrike(Threat.CLOUD_LEAK)
     }
 
     val hostPackage: String? get() = info?.packageName
@@ -553,6 +586,8 @@ class ImeController(
         const val WHOLE_READ = ScopeReader.WHOLE_MAX + 2
         const val MACRO_SET_VERSION = "macroSetVersion"
         const val MODELS_UNAVAILABLE = "Model list unavailable: the keyboard keeps the model it has."
+        /** The keyboard's own cloud settings file, shared with the strike-back AppFunctions. */
+        const val CLOUD_PREFS = "lattice_ime_cloud"
         const val CLOUD_ENGINE = "engine"
         const val CLOUD_MODEL = "owui_model"
         const val CLOUD_EVERYWHERE = "allow_everywhere"

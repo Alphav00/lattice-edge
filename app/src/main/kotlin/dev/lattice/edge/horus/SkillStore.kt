@@ -1,10 +1,14 @@
 package dev.lattice.edge.horus
 
 import android.content.Context
+import dev.lattice.edge.gate.GateResult
+import dev.lattice.edge.gate.MacroBundleLoader
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipInputStream
 
 /**
  * Skill bundles pulled from horus.pathofphi.com/skills.json.
@@ -100,6 +104,8 @@ class SkillStore(
             stage = "bundle"
             val bundle = client.fetchArtifact(signed.bundleUrl, SkillManifest.MAX_TOTAL_BYTES)
             SkillManifestVerifier.verify(bundle, manifest)
+            stage = "macro_bundle"
+            verifyEmbeddedMacroBundles(bundle)
 
             val dir = File(root, signed.name).apply { mkdirs() }
             val manifestFile = File(dir, "$manifestSha.manifest.json")
@@ -144,6 +150,26 @@ class SkillStore(
         val sha = rows().firstOrNull { it.name == name }?.bundleSha
         val named = sha?.let { File(dir, "$it.zip") }
         return if (named != null && named.exists()) named else File(dir, "bundle.zip")
+    }
+
+    private fun verifyEmbeddedMacroBundles(bundle: ByteArray) {
+        ZipInputStream(ByteArrayInputStream(bundle)).use { zin ->
+            while (true) {
+                val zipEntry = zin.nextEntry ?: break
+                if (zipEntry.isDirectory) continue
+                val fileName = zipEntry.name.substringAfterLast('/')
+                if (fileName == "macro-bundle.json") {
+                    // The manifest check above already bounded every file at MAX_FILE_BYTES.
+                    val rawJson = zin.readBytes().decodeToString()
+                    when (val res = MacroBundleLoader.loadAndVerify(rawJson)) {
+                        is GateResult.Pass -> Unit
+                        is GateResult.HardStop -> throw IllegalArgumentException(
+                            "MacroBundleGate rejected ${zipEntry.name} (${res.failure.gateId}/${res.failure.code}): ${res.failure.message}"
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun writeAtomic(target: File, bytes: ByteArray) {

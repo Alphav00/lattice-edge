@@ -1,6 +1,6 @@
 # Lattice Edge implementation plan
 
-Scope: `Alphav00/lattice-edge` at `origin/main` = `64f2d573`. Both Gradle modules, production sources, plus the open GitHub backlog.
+Scope: `Alphav00/lattice-edge` at `origin/main` = `f382d66`. Both Gradle modules, production sources, plus the open GitHub backlog.
 
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
@@ -76,13 +76,13 @@ The board is card-level. Its generated reconciliation in `docs/PROJECT_BOARD.md`
 
 ## Post-snapshot feature: Hex roam (PR #333)
 
-Current `main` is `64f2d573`. PR #333 adds the opt-in "Roam on screen" switch and the pure `Roam` rules. The bubble picks a target inside the system-bar and display-cutout safe box, eases to it at 40-80 dp/s for 0.9-6 s, rests 2-6 s, and repeats. A touch cancels the move and holds roaming for 30 s; an open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. Card K36 records that baseline.
+Current `main` is `f382d66`. PR #333 adds the opt-in "Roam on screen" switch and the pure `Roam` rules. The bubble picks a target inside the system-bar and display-cutout safe box, eases to it at 40-80 dp/s for 0.9-6 s, rests 2-6 s, and repeats. A touch cancels the move and holds roaming for 30 s; an open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. The resting spot is not saved; a drag still sets the dock. Card K36 records it. It has no GitHub issue row, so the triage counts above do not change.
 
 The follow-up on `feat/hex-roam-memory` adds K37. It keeps the eight newest targets as safe-box fractions in `SettingsRepository`, avoids the two newest by 96 dp, clamps after inset, rotation or cutout changes, clears on Roam-off or **Forget trail**, and returns to the saved dock when Roam turns off. K36 and K37 have no GitHub issue rows, so the triage counts above do not change.
 
 ### K37 Hex roam memory and return to dock (review)
 
-Built on `feat/hex-roam-memory`, stacked on the ontology branch. `RoamTrail` holds at most eight `RoamPoint` fractions; `Roam.nextTarget` takes an avoid list; `Roam.home` derives the saved dock; `Roam.canReturn` keeps the pause guards. `SettingsRepository` stores `avatar_roam_trail` and clears it on Roam-off. The overlay saves each target, and one **Forget trail** pill clears the trail without turning Roam off. Tests cover the cap, last-two avoidance, restart persistence, inset/rotation clamping and the return target. Not merged; the Pixel 10 run is still open.
+On `feat/hex-roam-memory`, updated with `main`. `RoamTrail` holds at most eight `RoamPoint` fractions; `Roam.nextTarget` takes an avoid list; `Roam.home` derives the saved dock; `Roam.canReturn` keeps the pause guards. `SettingsRepository` stores `avatar_roam_trail` and clears it on Roam-off. The overlay saves each target, and one **Forget trail** pill clears the trail without turning Roam off. Tests cover the cap, last-two avoidance, restart persistence, inset/rotation clamping and the return target. Not merged; the Pixel 10 run is still open.
 
 ## Part 2: the workstreams
 

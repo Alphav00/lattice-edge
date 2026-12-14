@@ -10,12 +10,12 @@ Always-on personal AI for one person on a Google Pixel 10. It answers from on-de
 - **Digital assistant:** the activity-only route is in place: `MainActivity` handles `ACTION_ASSIST`, and the `ASSISTANT` role was granted in an API 34 AVD check. The Pixel 10 picker and the voice route are still open. See [ASSISTANT.md](docs/research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).
 - **On-device GGUF:** a llama.cpp engine (`app/src/main/cpp/lattice_gguf.cpp`) runs GGUF models on the CPU as another local engine behind the same router.
 - **Keyboard:** an input method with refine pills (Tighten, Polish, Deconstruct), Tone and Translate views, a 12-key macro pad, a Prompt Library drawer and a diff view before any text is replaced. On-device by default; Open WebUI only when you pick it and cloud is allowed (a per-app rule or Allow cloud everywhere). See [docs/KEYBOARD_SPEC.md](docs/KEYBOARD_SPEC.md).
-- **Val:** an opt-in avatar that floats over every app and answers through the same chat path (off by default). Its "Roam on screen" switch lets the bubble move inside the safe area by itself; a bounded eight-point trail avoids the two newest targets, and turning Roam off returns Hex to the saved dock. See [docs/VAL_OVERLAY.md](docs/VAL_OVERLAY.md) and [docs/avatar-roam.md](docs/avatar-roam.md).
+- **Val:** an opt-in avatar that floats over every app and answers through the same chat path (off by default). Its "Roam on screen" switch lets the bubble move inside the safe area by itself. See [docs/VAL_OVERLAY.md](docs/VAL_OVERLAY.md) and [docs/avatar-roam.md](docs/avatar-roam.md).
 - **Voice:** replies can be spoken in Chat and Val with the system text-to-speech engine, the on-device neural voice or a Chatterbox server. Chatterbox is never used in private mode, offline or for a reply built on screen text or an image, and the neural voice, then the system voice, take over when it is slow, down or blocked.
 - **Memory Store:** Settings > Memory lists, adds, edits, deletes and restores saved memories behind a validation gate, with backup and import.
 - **Decision model:** MediaPipe Decision Maker with EmbeddingGemma 2 740M (about 485 MB, downloaded or imported in Settings > Models) picks the best of several options or checks one yes or no condition, on the phone, in a single pass. Agents reach it with the `decide` tool; Chat has a Decide switch that adds a decision-helper instruction. See [docs/DECISION.md](docs/DECISION.md).
 
-Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks) · [Android Edge AI knowledge base](docs/research/android-edge-ai-kb-2026-12-13/README.md) (versions, sources, and GGUF notes).
+Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/DESIGN.md](docs/DESIGN.md) (components, routing, threat model) · [docs/SLM_HARNESS.md](docs/SLM_HARNESS.md) (offline behaviour harness) · [docs/RESEARCH.md](docs/RESEARCH.md) (sources and live checks) · [Android Edge AI knowledge base](docs/research/android-edge-ai-kb-2026-12-13/README.md) (versions, sources, and GGUF notes).
 
 ## Setup
 
@@ -98,7 +98,8 @@ Both Room databases (`AppDatabase`, `ImeDatabase`) export their schema to `app/s
 |---|---|---|
 | LiteRT-LM `com.google.ai.edge.litertlm:litertlm-android` | 0.20.0 | Google Maven `maven-metadata.xml` `<release>`; API checked with `javap` on the AAR |
 | MediaPipe `com.google.mediapipe:tasks-audio` (+ `tasks-core`) | 1.3.0 | Google Maven; Text-to-Speech API (`TextToSpeech`, `TtsStream`, `TextToSpeechOptions`, `BaseOptions`, `Delegate`) checked with `javap` on both AARs (#125). Size cost: two arm64-v8a native libraries, `libmediapipe_tasks_audio_jni.so` (16.5 MB) and `libmediapipe_tasks_jni.so` (16.6 MB) uncompressed, about 7.8 + 7.6 MB deflated in the APK (legacy JNI packaging, extracted on install), read from the AARs |
-| ML Kit `com.google.mlkit:genai-prompt` | 1.0.0-beta5 | Google Maven metadata; API checked with `javap` (also `genai-common` 1.0.0-beta5) |
+| ML Kit `com.google.mlkit:genai-prompt` | 1.0.0 | Google Maven metadata; API checked with `javap` (also `genai-common` 1.0.0); moved from 1.0.0-beta5 with the embedding library, public API additions only |
+| ML Kit `com.google.mlkit:genai-embedding` | 1.0.0-alpha2 | Google Maven metadata; API checked with `javap` on the AAR (needs `genai-common` 1.0.0). Memory search, see `docs/MEMORY_SEARCH.md` |
 | Android Gradle Plugin | 9.5.3 | Google Maven, newest non-alpha/beta/rc |
 | Kotlin (compose and serialization plugins, KGP aligned) | 2.4.21 | Maven Central, newest stable. LiteRT-LM needs a Kotlin 2.4 stdlib. |
 | KSP | 2.3.15 | Maven Central `<release>` (Dependabot bump, 2026-12-09) |
@@ -115,8 +116,8 @@ GitHub Actions tags (`checkout@v4`, `setup-java@v4`, `gradle/actions/setup-gradl
 
 ## Build status (honest)
 
-- `:core` (router, OWUI client, tool schemas): compiled and all **18 unit tests pass** locally with Gradle 9.9.3 and JDK 21.
-- `:app` (Android): **not compiled locally**. The build sandbox had no Android SDK, and installing one needed a license acceptance that was not given. The first real compile happens in CI. API names were checked against the published AARs with `javap`, but whether everything compiles together, and how it behaves on a device, are unverified. See "Unverified" in [docs/DESIGN.md](docs/DESIGN.md#unverified).
+- `:core` (router, OWUI client, tool schemas): compiled locally and all unit tests pass, including the 36-scenario offline harness in [docs/SLM_HARNESS.md](docs/SLM_HARNESS.md).
+- `:app` (Android): compiled locally and the JVM unit tests pass. Device behaviour, native model loading and the Pixel 10 checks are still unverified. See "Unverified" in [docs/DESIGN.md](docs/DESIGN.md#unverified).
 
 ## Design tokens and fonts
 

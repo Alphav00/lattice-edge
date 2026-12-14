@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HexCore as the digital assistant (#152). Never from the lock screen. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="dev.lattice.edge.assist.HexCoreSessionService"
+    android:recognitionService="dev.lattice.edge.assist.HexCoreRecognitionService"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />

@@ -57,7 +57,7 @@ Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agent
 - The switch is off by default in the Status Companion panel. No new permission and no screen text. The next step is a Pixel 10 run of the touch, cutout, rotation and Battery Saver cases.
 
 ## 8. Forward trajectory (2026-12-13)
-- Now: the roam trail and return-to-dock slice is built on `feat/hex-roam-memory`; K37 is in review. The unit and Robolectric tests are local evidence, not a phone run.
+- Now: the roam trail and return-to-dock slice is on `feat/hex-roam-memory`, updated with `main`; K37 is in review. The unit and Robolectric tests are local evidence, not a phone run.
 - Next: install the build on the Pixel 10 and run touch, cutout, rotation, inset and Battery Saver cases. Check that the return reaches the saved dock after a restart.
 - Then: the atlas renderer and image assets are a separate follow-up PR. APK dissection, assistant replacement and system constants are outside this slice.
 

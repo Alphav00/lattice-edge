@@ -14,6 +14,7 @@ import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.engine.GenerationOptions
+import dev.lattice.edge.engine.NanoStatus
 import dev.lattice.edge.engine.OwuiModel
 import dev.lattice.edge.ime.ImeState
 import dev.lattice.edge.ime.RefineAction
@@ -125,7 +126,7 @@ class ScreenShots {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(
-                    settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
+                    settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
                     litertlmFile = "gemma-4-E2B-it.litertlm", litertlmFiles = listOf("gemma-4-E2B-it.litertlm", "qwen3-0.6b.litertlm"),
                 ),
                 // The Fallback card is near the end of the Models tab; a value past the end stops at the end.
@@ -169,7 +170,7 @@ class ScreenShots {
 
     /** First run: Settings opens on the Privacy tab (private mode, memory, screen text and tools). */
     @Test fun settingsFirstRun() = both("settings_first_run") {
-        AppFrame(TAB_SETTINGS, {}) { SettingsContent(SettingsUi(nanoStatus = "DOWNLOADABLE"), SettingsActions()) }
+        AppFrame(TAB_SETTINGS, {}) { SettingsContent(SettingsUi(nano = NanoStatus.Downloadable), SettingsActions()) }
     }
 
     @Test fun settingsDownloading() = both("settings_downloading") {
@@ -178,7 +179,7 @@ class ScreenShots {
                 SettingsUi(
                     settings = AppSettings(modelUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it/resolve/main/gemma-4-E2B-it.litertlm"),
                     download = DownloadUi(true, 0.62f, "Downloading 1612 MB of 2600 MB (62%)"),
-                    nanoStatus = "DOWNLOADING",
+                    nano = NanoStatus.Downloading,
                 ),
                 SettingsActions(), initialTab = SettingsTab.MODELS,
             )
@@ -188,7 +189,7 @@ class ScreenShots {
     @Test fun settingsReady() = both("settings_ready") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
-                SettingsUi(modelFileMb = 2600, gemmaState = "Ready on GPU", importStatus = "Imported 2600 MB", nanoStatus = "AVAILABLE"),
+                SettingsUi(modelFileMb = 2600, gemmaState = "Ready on GPU", importStatus = "Imported 2600 MB", nano = NanoStatus.Available),
                 SettingsActions(), initialTab = SettingsTab.MODELS,
             )
         }
@@ -197,7 +198,7 @@ class ScreenShots {
     @Test fun settingsImportFailed() = both("settings_import_failed") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
-                SettingsUi(importStatus = "Import failed: not a .litertlm file", download = DownloadUi(false, null, "Download failed: HTTP 403", failed = true), nanoStatus = "UNAVAILABLE"),
+                SettingsUi(importStatus = "Import failed: not a .litertlm file", download = DownloadUi(false, null, "Download failed: HTTP 403", failed = true), nano = NanoStatus.Unsupported),
                 SettingsActions(), initialTab = SettingsTab.MODELS,
             )
         }
@@ -208,7 +209,7 @@ class ScreenShots {
             SettingsContent(
                 SettingsUi(
                     savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
-                    testResult = "HTTP 200: 14 models", modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
+                    testResult = "HTTP 200: 14 models", modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
                 ),
                 SettingsActions(),
                 // The Home server card follows the Gemma and Nano cards on the Models tab.
@@ -254,7 +255,7 @@ class ScreenShots {
             SettingsContent(
                 SettingsUi(
                     settings = AppSettings(ttsProvider = TtsProvider.NEURAL),
-                    modelFileMb = 2600, gemmaState = "Ready on GPU", nanoStatus = "AVAILABLE",
+                    modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
                     ttsProviders = setOf(TtsProvider.SYSTEM),
                     neuralStatus = NeuralStatus.Failed("load failed: UnsatisfiedLinkError"),
                 ),
@@ -267,7 +268,7 @@ class ScreenShots {
     @Test fun settingsSystem() = both("settings_system") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
-                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30), nanoStatus = "AVAILABLE"),
+                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30), nano = NanoStatus.Available),
                 SettingsActions(), initialTab = SettingsTab.SYSTEM,
             )
         }

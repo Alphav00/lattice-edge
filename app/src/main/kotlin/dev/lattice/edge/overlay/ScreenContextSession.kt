@@ -56,22 +56,7 @@ class ScreenContextSession(private val ctx: Context, private val scope: Coroutin
     suspend fun prepare(): ScreenAsk {
         if (!enabled) return ScreenAsk(null, null)
         val snap = capture() ?: return ScreenAsk(null, "Screen context unavailable. Turn on the screen guard in Accessibility.")
-        val s = ctx.graph.settings.snapshot()
-        val (neverAi, rules) = withContext(Dispatchers.IO) {
-            val dao = ImeDatabase.get(ctx).dao()
-            dao.neverAi().toSet() to dao.cloudRules().map { it.toCloudRule() }
-        }
-        val deny = s.screenDenyList?.let { ScreenDenyList.parse(it) } ?: ScreenDenyList.DEFAULT
-        return when (val p = ScreenTurn.prepare(snap, neverAi, ctx.packageName, deny, rules, s.privateMode)) {
-            is ScreenPrep.Refused -> ScreenAsk(null, refusedStatus(p.reason))
-            is ScreenPrep.Ready -> {
-                if (p.blocks.local.isEmpty) ScreenAsk(null, "Nothing readable on this screen.")
-                else {
-                    val app = snap.appLabel?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                    ScreenAsk(p.blocks, "Using this screen$app. " + if (p.blocks.cloudAllowed) "May go to Open WebUI." else "On-device.")
-                }
-            }
-        }
+        return screenAsk(ctx, snap)
     }
 
     /**
@@ -102,9 +87,33 @@ class ScreenContextSession(private val ctx: Context, private val scope: Coroutin
         )
     }
 
-    private fun refusedStatus(r: ScreenRefusal): String = when (r) {
-        ScreenRefusal.NEVER_AI, ScreenRefusal.DENY_LIST -> "Screen context is off for this app."
-        ScreenRefusal.SENSITIVE_FIELD -> "Screen context is off while a sensitive field is open."
-        ScreenRefusal.NO_HOST, ScreenRefusal.OWN_APP -> "Screen context unavailable here."
+}
+
+/**
+ * The privacy rules for one screen snapshot, shared by the overlay's ask and the assist gesture (#152):
+ * redaction, the never-AI and deny lists, and the per-app SCREEN rule for the cloud (never in Private mode).
+ */
+internal suspend fun screenAsk(ctx: Context, snap: ScreenSnapshot): ScreenAsk {
+    val s = ctx.graph.settings.snapshot()
+    val (neverAi, rules) = withContext(Dispatchers.IO) {
+        val dao = ImeDatabase.get(ctx).dao()
+        dao.neverAi().toSet() to dao.cloudRules().map { it.toCloudRule() }
     }
+    val deny = s.screenDenyList?.let { ScreenDenyList.parse(it) } ?: ScreenDenyList.DEFAULT
+    return when (val p = ScreenTurn.prepare(snap, neverAi, ctx.packageName, deny, rules, s.privateMode)) {
+        is ScreenPrep.Refused -> ScreenAsk(null, refusedStatus(p.reason))
+        is ScreenPrep.Ready -> {
+            if (p.blocks.local.isEmpty) ScreenAsk(null, "Nothing readable on this screen.")
+            else {
+                val app = snap.appLabel?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                ScreenAsk(p.blocks, "Using this screen$app. " + if (p.blocks.cloudAllowed) "May go to Open WebUI." else "On-device.")
+            }
+        }
+    }
+}
+
+private fun refusedStatus(r: ScreenRefusal): String = when (r) {
+    ScreenRefusal.NEVER_AI, ScreenRefusal.DENY_LIST -> "Screen context is off for this app."
+    ScreenRefusal.SENSITIVE_FIELD -> "Screen context is off while a sensitive field is open."
+    ScreenRefusal.NO_HOST, ScreenRefusal.OWN_APP -> "Screen context unavailable here."
 }
