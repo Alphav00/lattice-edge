@@ -1,0 +1,29 @@
+name: Ontology
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - 'docs/ontology/**'
+      - 'docs/IMPLEMENTATION_PLAN.md'
+      - 'docs/PROJECT_BOARD.md'
+      - 'scripts/build_ontology.py'
+      - 'core/src/main/**'
+      - 'app/src/main/**'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The scope commit the docs name has to be in the history, so the whole
+          # history is fetched. The repository is small enough for this to be cheap.
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check the ontology artifact against the sources
+        run: python scripts/build_ontology.py --check

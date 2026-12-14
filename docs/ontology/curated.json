@@ -1,0 +1,1637 @@
+{
+  "schema": "lattice-edge/ontology-curated@1",
+  "description": "The semantic half of the Holographic Ontology DAG. The other half is scanned from the sources by scripts/build_ontology.py: packages, symbols, Room entities, preference keys and the import graph. This file adds what a scan cannot infer: which layer a package belongs to, what each runtime flow does, which rules are gates, which external systems are reached, and how those pieces connect.",
+  "layers": [
+    {
+      "id": "surface",
+      "order": 0,
+      "name": "Surface",
+      "summary": "What the user touches: Compose screens, the keyboard, the Val overlay, the notification actions and the home-screen widget."
+    },
+    {
+      "id": "app",
+      "order": 1,
+      "name": "App orchestration",
+      "summary": "Android-side control: the dependency graph, the keyboard controller, the chat repository, the Room stores, the workers and the on-device engine adapters."
+    },
+    {
+      "id": "engine",
+      "order": 2,
+      "name": "Engines and routing",
+      "summary": "The ChatEngine contract, the Open WebUI client, the router that picks an engine and the vision gate."
+    },
+    {
+      "id": "integration",
+      "order": 3,
+      "name": "Integration",
+      "summary": "Outbound transports: Cloudflare Access, the MCP portal, Chatterbox speech and the Horus beacon."
+    },
+    {
+      "id": "domain",
+      "order": 4,
+      "name": "Domain",
+      "summary": "Pure Android-free domain logic: keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming and avatar motion."
+    },
+    {
+      "id": "gate",
+      "order": 5,
+      "name": "Gates",
+      "summary": "The fail-closed checks that stand between user text and any side effect or any network call."
+    },
+    {
+      "id": "foundation",
+      "order": 6,
+      "name": "Foundation",
+      "summary": "Types and primitives with no behaviour of their own: the wire model, the hash and the markdown parser."
+    }
+  ],
+  "packages": {
+    "app.root": {
+      "layer": "app",
+      "summary": "AppGraph, the hand-written dependency graph, and LatticeApp, the process entry point."
+    },
+    "app.chat": {
+      "layer": "app",
+      "summary": "Chat turn orchestration: history, privacy marking, memory attachment, reactions and the reply stream."
+    },
+    "app.data": {
+      "layer": "app",
+      "summary": "The main Room database, the DataStore settings, the encrypted secret store and the scratch pad."
+    },
+    "app.data.memory": {
+      "layer": "app",
+      "summary": "The persistent Memory Store: records, staging buffer, audit log and import and export bundles."
+    },
+    "app.debug": {
+      "layer": "app",
+      "summary": "Persisted debug events and the recorded process exit reasons."
+    },
+    "app.decision": {
+      "layer": "app",
+      "summary": "The on-device MediaPipe decision model and its service wrapper."
+    },
+    "app.download": {
+      "layer": "app",
+      "summary": "Model import from a file picker and the HTTPS model download worker."
+    },
+    "app.dream": {
+      "layer": "app",
+      "summary": "The nightly dreaming worker and its Room adapter."
+    },
+    "app.engine": {
+      "layer": "app",
+      "summary": "On-device engines: LiteRT-LM Gemma, GGUF over JNI, Nano, and the coordinator that shares one model at a time."
+    },
+    "app.horus": {
+      "layer": "app",
+      "summary": "The Horus device key, the installed skill store and the cockpit preferences."
+    },
+    "app.ime": {
+      "layer": "app",
+      "summary": "The keyboard: the IME service, the controller that orchestrates gate, scope, routing, diff and apply."
+    },
+    "app.ime.ai": {
+      "layer": "app",
+      "summary": "The keyboard's own router and engine set: no tools, Nano locked out, its own Open WebUI instance."
+    },
+    "app.ime.data": {
+      "layer": "app",
+      "summary": "The keyboard's Room database: saved prompts, cloud rules, never-AI packages and custom macros."
+    },
+    "app.ime.views": {
+      "layer": "surface",
+      "summary": "The keyboard's Compose surface: the root layout, the drawer and the macro pad."
+    },
+    "app.net": {
+      "layer": "app",
+      "summary": "The Android connectivity monitor that decides whether the phone is really online."
+    },
+    "app.overlay": {
+      "layer": "surface",
+      "summary": "The Val avatar overlay, the accessibility screen guard and the screen-context session."
+    },
+    "app.service": {
+      "layer": "surface",
+      "summary": "The foreground assistant service, the quick-settings tile, the boot receiver and the notification channels."
+    },
+    "app.tools": {
+      "layer": "app",
+      "summary": "The phone tool runner, the confirmation broker and the Gemma tool adapter."
+    },
+    "app.tts": {
+      "layer": "app",
+      "summary": "Speech output ownership: system TTS, the MediaPipe neural voice and Chatterbox PCM playback."
+    },
+    "app.ui": {
+      "layer": "surface",
+      "summary": "The activity, the navigation root and the main screens: Hub, Chat, Prompts, Settings, Horus and Status."
+    },
+    "app.ui.components": {
+      "layer": "surface",
+      "summary": "Shared Compose widgets and the Hub section primitives."
+    },
+    "app.ui.decide": {
+      "layer": "surface",
+      "summary": "The Decide screen for the on-device decision model."
+    },
+    "app.ui.memory": {
+      "layer": "surface",
+      "summary": "The Memory Store screens: list, record, editor, wiki, lexicon and deleted."
+    },
+    "app.ui.theme": {
+      "layer": "surface",
+      "summary": "Theme, colour, type, shape and motion tokens, including the Aero holographic strip."
+    },
+    "app.widget": {
+      "layer": "surface",
+      "summary": "The Glance home-screen widget and its receiver."
+    },
+    "app.voice": {
+      "layer": "app",
+      "summary": "The phone side of the voice hub: the audio level meter and the listener that hands a turn to the voice service."
+    },
+    "core.avatar": {
+      "layer": "domain",
+      "summary": "Avatar poses, motion, mood, the edge dock and the feedback ledger."
+    },
+    "core.decision": {
+      "layer": "domain",
+      "summary": "The decision model contract, its question schema and the draft that survives a restart."
+    },
+    "core.debug": {
+      "layer": "foundation",
+      "summary": "The debug event log and the turn recorder that the app, the keyboard and the dream all write to."
+    },
+    "core.download": {
+      "layer": "domain",
+      "summary": "Model artifact verification: the pinned allowlist, the streaming hasher and the verification decision."
+    },
+    "core.dream": {
+      "layer": "domain",
+      "summary": "The dreaming contract: the run, the lease, the gather, the proposal parser and the identity."
+    },
+    "core.engine": {
+      "layer": "engine",
+      "summary": "The ChatEngine contract, the Open WebUI client, the context budget and the generation options."
+    },
+    "core.gate": {
+      "layer": "gate",
+      "summary": "The zero-placeholder gate and the signed macro-bundle validator."
+    },
+    "core.hash": {
+      "layer": "foundation",
+      "summary": "One SHA-256 implementation and the twelve-hex digest the schemas use."
+    },
+    "core.horus": {
+      "layer": "integration",
+      "summary": "Horus trust: the Ed25519 signer and verifier, the beacon client and the signed skill updates."
+    },
+    "core.ime": {
+      "layer": "domain",
+      "summary": "Keyboard domain: the cloud policy, the macros, the prompt builder, the diff engine, the apply guard and the refine session."
+    },
+    "core.markdown": {
+      "layer": "foundation",
+      "summary": "A pure markdown parser that turns chat text into blocks and spans."
+    },
+    "core.memory": {
+      "layer": "domain",
+      "summary": "The memory record model, the validation gate, the canonicalizer, the emoji lexicon and the wiki."
+    },
+    "core.model": {
+      "layer": "foundation",
+      "summary": "The wire model: messages, events, engine ids, roles, tool specs and the model choice."
+    },
+    "core.net": {
+      "layer": "integration",
+      "summary": "Cloudflare Access headers and the MCP portal client."
+    },
+    "core.router": {
+      "layer": "engine",
+      "summary": "The router: the request, the decision, the precedence order, the fallback waits and the stored-reply tracker."
+    },
+    "core.screen": {
+      "layer": "domain",
+      "summary": "Screen context: capture, redaction, the deny list, the cloud permission for screen text and the payload schema."
+    },
+    "core.tools": {
+      "layer": "domain",
+      "summary": "The tool contract, the tool runner, the local tool set and the approval ledger."
+    },
+    "core.tts": {
+      "layer": "integration",
+      "summary": "Speech synthesis: the provider contract, the player, the sentence streamer and the Chatterbox client."
+    },
+    "core.vision": {
+      "layer": "engine",
+      "summary": "The image attachment gate and the vision support flags."
+    },
+    "core.voice": {
+      "layer": "integration",
+      "summary": "The voice hub contract: the request, the turn and the reply the voice service speaks back."
+    },
+    "core.hex": {
+      "layer": "foundation",
+      "summary": "The system constants registry: FIXED caps and DEFAULT values that no setting changes."
+    },
+    "core.assist": {
+      "layer": "domain",
+      "summary": "The assist gesture view nodes, parsed into a bounded snapshot for the assistant turn."
+    },
+    "app.assist": {
+      "layer": "app",
+      "summary": "The assist activity and its bridge into the Hex assistant route."
+    },
+    "core.defense": {
+      "layer": "domain",
+      "summary": "Reverse red-team threats, strikes and the denial table."
+    },
+    "app.defense": {
+      "layer": "app",
+      "summary": "The defense bridge and the AppFunctions that apply strikes."
+    }
+  },
+  "preferences": {
+    "secrets": {
+      "keys": [
+        "CF_CLIENT_ID",
+        "CF_CLIENT_SECRET",
+        "OWUI_API_KEY",
+        "CHATTERBOX_API_KEY"
+      ],
+      "note": "One entry per secret, written by name from the SecretKey enum, each value sealed with Tink under a Keystore key."
+    }
+  },
+  "flows": [
+    {
+      "id": "keyboard_refine",
+      "name": "Keyboard refine run",
+      "layer": "surface",
+      "summary": "The user taps a macro or a refinement in the keyboard. Gate 0 runs, the scope is read, the prompt is built, the router picks an engine and the answer streams back as a candidate. Nothing is written to the field until the user applies the diff.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt",
+        "line": 275,
+        "symbol": "override fun onRefine("
+      },
+      "steps": [
+        "sym:app:ime:LatticeImeService",
+        "sym:app:ime:ImeController",
+        "sym:core:ime:RefineSession",
+        "sym:core:ime:ImeRouterPolicy",
+        "sym:core:router:Router",
+        "sym:core:ime:DiffEngine"
+      ]
+    },
+    {
+      "id": "keyboard_apply",
+      "name": "Keyboard apply write",
+      "layer": "surface",
+      "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
+        "line": 409,
+        "symbol": "fun apply("
+      },
+      "steps": [
+        "sym:app:ime:ImeController",
+        "sym:core:ime:FieldWriter",
+        "sym:app:ime:FieldPortImpl"
+      ]
+    },
+    {
+      "id": "chat_turn",
+      "name": "Chat turn",
+      "layer": "surface",
+      "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
+        "line": 183,
+        "symbol": "suspend fun send("
+      },
+      "steps": [
+        "sym:app:ui:ChatScreen",
+        "sym:app:chat:ChatRepository",
+        "sym:core:router:Router",
+        "sym:core:engine:OwuiEngine"
+      ]
+    },
+    {
+      "id": "overlay_ask",
+      "name": "Val overlay ask",
+      "layer": "surface",
+      "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
+        "line": 583,
+        "symbol": "private fun ask("
+      },
+      "steps": [
+        "sym:app:overlay:AvatarOverlay",
+        "sym:app:overlay:ScreenContextSession",
+        "sym:core:screen:ScreenTurn",
+        "sym:app:chat:ChatRepository"
+      ]
+    },
+    {
+      "id": "roam_on_screen",
+      "name": "Hex roam on screen",
+      "layer": "surface",
+      "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. A touch holds it for 30 s; an open panel, a hidden bubble, screen off, Battery Saver or Remove animations stops it.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
+        "line": 404,
+        "symbol": "private fun restartRoam("
+      },
+      "steps": [
+        "sym:app:overlay:AvatarOverlay",
+        "sym:core:avatar:Roam",
+        "sym:app:data:SettingsRepository",
+        "sym:app:ui:StatusScreen"
+      ]
+    },
+    {
+      "id": "assistant_reply",
+      "name": "Notification reply",
+      "layer": "surface",
+      "summary": "The user answers Val from the notification. The reply is spoken and sent to the chat, which keeps the same routing and privacy rules as any other turn.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/service/AssistantService.kt",
+        "line": 139,
+        "symbol": "override fun onStartCommand("
+      },
+      "steps": [
+        "sym:app:service:AssistantService",
+        "sym:app:chat:ChatRepository",
+        "sym:app:tts:SpeechController"
+      ]
+    },
+    {
+      "id": "assist_invocation",
+      "name": "Assist invocation",
+      "layer": "surface",
+      "summary": "The system delivers ACTION_ASSIST to MainActivity. The activity is singleTop, so an existing task comes forward; it renders AppRoot at its default Hub tab. Chat is one tap away, and an existing Chat tab can remain selected. This is the activity-only route: no VoiceInteractionSession runs and the assistant stays in the foreground.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt",
+        "line": 24,
+        "symbol": "override fun onCreate("
+      },
+      "steps": [
+        "sym:app:ui:MainActivity",
+        "sym:app:ui:AppRoot"
+      ]
+    },
+    {
+      "id": "dream_run",
+      "name": "Nightly dream",
+      "layer": "app",
+      "summary": "Once a day the worker takes the dream lease, picks an engine, runs the dream prompt and stores the proposals it made. A chat started meanwhile preempts the dream.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/dream/DreamWorker.kt",
+        "line": 51,
+        "symbol": "override suspend fun doWork("
+      },
+      "steps": [
+        "sym:app:dream:DreamWorker",
+        "sym:core:dream:DreamRunner",
+        "sym:app:dream:RoomDreamStore"
+      ]
+    },
+    {
+      "id": "model_import",
+      "name": "Model import",
+      "layer": "app",
+      "summary": "A model file the user picked is copied while it is hashed, checked against the pinned allowlist, and only then replaces the active model.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt",
+        "line": 63,
+        "symbol": "fun import("
+      },
+      "steps": [
+        "sym:app:download:ModelImporter",
+        "sym:core:download:ModelVerificationDecision",
+        "sym:app:engine:EngineCoordinator"
+      ]
+    },
+    {
+      "id": "model_download",
+      "name": "Model download",
+      "layer": "app",
+      "summary": "A model is fetched over HTTPS, hashed as it streams, verified against the allowlist and validated before it replaces the active file.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelDownloadWorker.kt",
+        "line": 47,
+        "symbol": "override suspend fun doWork("
+      },
+      "steps": [
+        "sym:app:download:ModelDownloadWorker",
+        "sym:core:download:ModelVerificationDecision",
+        "sym:app:engine:GemmaEngine"
+      ]
+    },
+    {
+      "id": "memory_edit",
+      "name": "Memory Store edit",
+      "layer": "surface",
+      "summary": "A memory record is staged, validated against the record gate, checked for placeholders, read back for a receipt and only then activated.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/data/memory/MemoryStoreRepository.kt",
+        "line": 60,
+        "symbol": "class MemoryStoreRepository("
+      },
+      "steps": [
+        "sym:app:data.memory:MemoryStoreRepository",
+        "sym:core:memory:MemoryValidationGate",
+        "sym:core:memory:MemoryCanonicalizer"
+      ]
+    },
+    {
+      "id": "speech_reply",
+      "name": "Spoken reply",
+      "layer": "app",
+      "summary": "A finished turn is spoken. The provider is chosen by the settings, a call in progress stops the speech, and Chatterbox is refused while private mode is on.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt",
+        "line": 47,
+        "symbol": "class SpeechController("
+      },
+      "steps": [
+        "sym:app:tts:SpeechController",
+        "sym:core:tts:TtsRouting",
+        "sym:core:tts:SpeechPlayer"
+      ]
+    },
+    {
+      "id": "horus_skills",
+      "name": "Horus skill update",
+      "layer": "surface",
+      "summary": "A signed skill bundle is fetched from the beacon, checked against the pinned Horus keys and only then written into the installed skills file.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/horus/SkillStore.kt",
+        "line": 64,
+        "symbol": "fun apply(entry: SkillEntry"
+      },
+      "steps": [
+        "sym:app:horus:SkillStore",
+        "sym:core:horus:HorusClient",
+        "sym:core:horus:HorusTrust"
+      ]
+    },
+    {
+      "id": "decide_photo",
+      "name": "Decide from a photo",
+      "layer": "surface",
+      "summary": "A photo is analysed by the on-device MediaPipe decision model. The questions, the schema and the draft live in core; the model runs in the app process.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
+        "line": 53,
+        "symbol": "class DecisionService("
+      },
+      "steps": [
+        "sym:app:decision:DecisionService",
+        "sym:app:decision:MediaPipeDecisionEngine",
+        "sym:core:decision:DecisionEngine"
+      ]
+    },
+    {
+      "id": "boot_start",
+      "name": "Start on boot",
+      "layer": "surface",
+      "summary": "After a reboot or an app update the receiver starts the assistant service when the setting says so, and falls back to a notification when the start fails.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/service/BootReceiver.kt",
+        "line": 13,
+        "symbol": "override fun onReceive("
+      },
+      "steps": [
+        "sym:app:service:BootReceiver",
+        "sym:app:service:AssistantService",
+        "sym:app:service:Notifications"
+      ]
+    },
+    {
+      "id": "widget_render",
+      "name": "Home-screen widget",
+      "layer": "surface",
+      "summary": "The Glance widget reads the session and theme settings and renders the current state on the home screen.",
+      "entry": {
+        "file": "app/src/main/kotlin/dev/lattice/edge/widget/LatticeWidget.kt",
+        "line": 27,
+        "symbol": "class LatticeWidget"
+      },
+      "steps": [
+        "sym:app:widget:LatticeWidget",
+        "sym:app:data:SettingsRepository"
+      ]
+    }
+  ],
+  "gates": [
+    {
+      "id": "gate0_sensitivity",
+      "name": "Gate 0: sensitive field",
+      "module": "core",
+      "package": "ime",
+      "symbol": "SensitivityGate",
+      "layer": "gate",
+      "rule": "Every field is treated as SENSITIVE until the never-AI list has loaded, and the check runs again in onStartInput and onStartInputView before anything is read.",
+      "summary": "Decides whether the field may be read at all."
+    },
+    {
+      "id": "cloud_default_deny",
+      "name": "Cloud default deny",
+      "module": "core",
+      "package": "ime",
+      "symbol": "ImeRouterPolicy",
+      "layer": "gate",
+      "rule": "The cloud opens only when the app's private mode is off, the saved prompt allows it, and either the allow-everywhere flag is on or a rule names this package and this action. Screen text needs a rule for this exact package; no wildcard and no global flag opens it.",
+      "summary": "The one place that decides whether the keyboard may send text off the phone."
+    },
+    {
+      "id": "apply_guard",
+      "name": "Diff and single-use approval",
+      "module": "core",
+      "package": "ime",
+      "symbol": "FieldWriter",
+      "layer": "gate",
+      "rule": "A write happens only when the candidate still matches the range that was read and only with an approval that is minted in the apply handler and used once.",
+      "summary": "The only path that writes into another app's field."
+    },
+    {
+      "id": "screen_redaction",
+      "name": "Screen redaction",
+      "module": "core",
+      "package": "screen",
+      "symbol": "ScreenRedactor",
+      "layer": "gate",
+      "rule": "Captured screen text is redacted before it leaves the screen buffer; a refusal stops the turn.",
+      "summary": "Blanks sensitive content out of a screen snapshot."
+    },
+    {
+      "id": "screen_cloud_rule",
+      "name": "Screen text cloud permission",
+      "module": "core",
+      "package": "screen",
+      "symbol": "ScreenCloud",
+      "layer": "gate",
+      "rule": "Screen text may reach the cloud only through a rule that names this package and the SCREEN action; the global allow-everywhere flag and a wildcard rule never open it.",
+      "summary": "The separate, stricter permission for screen text."
+    },
+    {
+      "id": "image_gate",
+      "name": "Image attachment gate",
+      "module": "core",
+      "package": "vision",
+      "symbol": "ImageInput",
+      "layer": "gate",
+      "rule": "An image turn runs on-device only, and only when the active model supports vision and the images fit its window.",
+      "summary": "Keeps images off the cloud."
+    },
+    {
+      "id": "memory_validation",
+      "name": "Memory record validation",
+      "module": "core",
+      "package": "memory",
+      "symbol": "MemoryValidationGate",
+      "layer": "gate",
+      "rule": "A memory record is checked for shape and depth before it may be activated.",
+      "summary": "Refuses malformed memory records."
+    },
+    {
+      "id": "zero_placeholder",
+      "name": "Zero-placeholder gate",
+      "module": "core",
+      "package": "gate",
+      "symbol": "ZeroPlaceholderGate",
+      "layer": "gate",
+      "rule": "Text that still carries a stub marker, an unfilled token or a blank expansion is refused before dispatch.",
+      "summary": "Catches unfinished prompts at runtime."
+    },
+    {
+      "id": "macro_bundle_validator",
+      "name": "Signed macro bundle validator",
+      "module": "core",
+      "package": "gate",
+      "symbol": "MacroBundleValidator",
+      "layer": "gate",
+      "rule": "A macro bundle must match the schema, hold exactly twelve slots, have no dependency cycle, no boundary leak, and a signature that verifies against a pinned Ed25519 key.",
+      "summary": "The trust boundary for anything that installs macros."
+    },
+    {
+      "id": "tool_confirmation",
+      "name": "Tool confirmation broker",
+      "module": "app",
+      "package": "tools",
+      "symbol": "ConfirmationBroker",
+      "layer": "gate",
+      "rule": "Every side-effecting tool call waits for the user. With no screen visible the answer is deny. Approvals are single-use, bound to the session, the tool and the arguments, and a denial revokes them.",
+      "summary": "The user's yes before the phone does something."
+    },
+    {
+      "id": "dream_engine_gate",
+      "name": "Dream engine gate and lease",
+      "module": "core",
+      "package": "dream",
+      "symbol": "DreamEngineGate",
+      "layer": "gate",
+      "rule": "A dream runs only on an engine that satisfies its facts and only while it holds the lease; a chat preempts the dream.",
+      "summary": "Stops the dream from competing with a real turn."
+    },
+    {
+      "id": "model_artifact_verifier",
+      "name": "Model artifact verification",
+      "module": "core",
+      "package": "download",
+      "symbol": "ModelArtifactVerifier",
+      "layer": "gate",
+      "rule": "A downloaded or imported model must match the pinned size and SHA-256 before it replaces the active file. An unknown file is marked unverified but is still allowed.",
+      "summary": "Stops an error page or a tampered file from becoming the model."
+    },
+    {
+      "id": "network_validated",
+      "name": "Validated network",
+      "module": "app",
+      "package": "net",
+      "symbol": "AndroidNetworkMonitor",
+      "layer": "gate",
+      "rule": "Online means a validated internet connection, not merely a connected network.",
+      "summary": "Stops the router from choosing the cloud on a captive portal."
+    },
+    {
+      "id": "screen_guard",
+      "name": "Screen and call guard",
+      "module": "app",
+      "package": "overlay",
+      "symbol": "ScreenGuard",
+      "layer": "gate",
+      "rule": "The overlay hides itself for calls, password fields and full-screen apps, and the screen snapshot is taken only on demand with node and time caps.",
+      "summary": "Keeps Val out of the moments it must not be in."
+    },
+    {
+      "id": "secret_store",
+      "name": "Encrypted secret store",
+      "module": "app",
+      "package": "data",
+      "symbol": "SecretStore",
+      "layer": "gate",
+      "rule": "The Cloudflare Access pair, the Open WebUI key and the Chatterbox key are held as AEAD ciphertext under a key that lives in the Android Keystore. A read that fails returns an empty value, never a guess.",
+      "summary": "The only place a credential is kept."
+    },
+    {
+      "id": "owui_ephemeral",
+      "name": "Ephemeral Open WebUI calls",
+      "module": "core",
+      "package": "engine",
+      "symbol": "OwuiEphemeral",
+      "layer": "gate",
+      "rule": "A request marked ephemeral never creates an Open WebUI chat record and never reaches the server-side tool path.",
+      "summary": "Keeps keyboard traffic out of the server's chat history."
+    }
+  ],
+  "externals": [
+    {
+      "id": "owui",
+      "name": "Open WebUI",
+      "layer": "integration",
+      "transport": "HTTPS, OpenAI-compatible chat completions and model list",
+      "credential": "SecretStore OWUI_API_KEY, plus the Cloudflare Access pair",
+      "summary": "The user's own server. The chat, the keyboard and the dream each reach it through a separate engine instance so their models and tools stay apart."
+    },
+    {
+      "id": "cloudflare_access",
+      "name": "Cloudflare Access",
+      "layer": "integration",
+      "transport": "HTTP headers on the Open WebUI and Chatterbox requests",
+      "credential": "SecretStore CF_CLIENT_ID and CF_CLIENT_SECRET",
+      "summary": "The service-token gate in front of the server. Without a service token on the phone the server answers 403 and the app shows the Access rejection."
+    },
+    {
+      "id": "mcp_portal",
+      "name": "Cloudflare MCP portal",
+      "layer": "integration",
+      "transport": "HTTPS, MCP over the portal",
+      "credential": "none wired up",
+      "summary": "The client exists in core but no app code imports it. The screen-context issue calls for wiring it; nothing uses it yet."
+    },
+    {
+      "id": "chatterbox",
+      "name": "Chatterbox speech",
+      "layer": "integration",
+      "transport": "HTTPS, returns PCM audio",
+      "credential": "SecretStore CHATTERBOX_API_KEY, plus the Cloudflare Access pair",
+      "summary": "Neural voices. Refused while private mode is on."
+    },
+    {
+      "id": "horus",
+      "name": "Horus beacon",
+      "layer": "integration",
+      "transport": "HTTPS, signed with Ed25519",
+      "credential": "A Tink keyset in the Android Keystore, separate from the other secrets",
+      "summary": "Sends sightings and receives signed skill bundles."
+    },
+    {
+      "id": "mediapipe_decision",
+      "name": "MediaPipe decision model",
+      "layer": "integration",
+      "transport": "In-process, on the device",
+      "credential": "A model file under filesDir/models",
+      "summary": "The Decide screen's question-and-answer model."
+    },
+    {
+      "id": "mlkit_aicore",
+      "name": "ML Kit GenAI",
+      "layer": "integration",
+      "transport": "AICore system service",
+      "credential": "none",
+      "summary": "The Nano engine. AICore refuses every call from an InputMethodService, so the keyboard never uses it."
+    },
+    {
+      "id": "litertlm_gemma",
+      "name": "LiteRT-LM Gemma",
+      "layer": "integration",
+      "transport": "In-process native library, NPU or GPU or CPU",
+      "credential": "A model file under filesDir/models",
+      "summary": "The main on-device engine. Its NPU path is the one the Pixel 10 exercises."
+    },
+    {
+      "id": "llama_cpp",
+      "name": "GGUF over llama.cpp",
+      "layer": "integration",
+      "transport": "JNI into liblattice_gguf",
+      "credential": "A model file under filesDir/models",
+      "summary": "The CPU-only fallback engine."
+    },
+    {
+      "id": "android_tts",
+      "name": "Android text to speech",
+      "layer": "integration",
+      "transport": "System binder",
+      "credential": "none",
+      "summary": "The default voice, and the one that can be exported as a system engine."
+    },
+    {
+      "id": "android_ime",
+      "name": "Android IME framework",
+      "layer": "integration",
+      "transport": "InputMethodService binding",
+      "credential": "none",
+      "summary": "The host that owns the keyboard."
+    },
+    {
+      "id": "accessibility",
+      "name": "Android accessibility service",
+      "layer": "integration",
+      "transport": "AccessibilityService binding, user enabled",
+      "credential": "none",
+      "summary": "The only way Val can read a screen. Opt-in by the user."
+    },
+    {
+      "id": "overlay_window",
+      "name": "System overlay window",
+      "layer": "integration",
+      "transport": "WindowManager",
+      "credential": "SYSTEM_ALERT_WINDOW granted by the user",
+      "summary": "The floating Val avatar."
+    },
+    {
+      "id": "telephony",
+      "name": "Telephony and audio mode",
+      "layer": "integration",
+      "transport": "TelephonyCallback and AudioManager",
+      "credential": "READ_PHONE_STATE, optional",
+      "summary": "Tells the overlay and the speech that a call is in progress."
+    },
+    {
+      "id": "system_services",
+      "name": "Android system services and intents",
+      "layer": "integration",
+      "transport": "AlarmManager, browser intents, battery state",
+      "credential": "SET_ALARM",
+      "summary": "The phone tools the model may call, each behind the confirmation broker."
+    },
+    {
+      "id": "workmanager",
+      "name": "WorkManager",
+      "layer": "integration",
+      "transport": "System scheduler",
+      "credential": "none",
+      "summary": "Runs the dream and the model download."
+    },
+    {
+      "id": "model_host",
+      "name": "Model download host",
+      "layer": "integration",
+      "transport": "HTTPS GET with a resume range",
+      "credential": "none, but the pinned allowlist decides what is accepted",
+      "summary": "Where model files come from."
+    }
+  ],
+  "edges": [
+    {
+      "from_kind": "flow",
+      "from": "keyboard_refine",
+      "to_kind": "gate",
+      "to": "gate0_sensitivity",
+      "kind": "gates",
+      "note": "Gate 0 runs before the scope is read."
+    },
+    {
+      "from_kind": "flow",
+      "from": "keyboard_refine",
+      "to_kind": "gate",
+      "to": "cloud_default_deny",
+      "kind": "gates",
+      "note": "The cloud decision is taken before any text leaves the phone."
+    },
+    {
+      "from_kind": "flow",
+      "from": "keyboard_refine",
+      "to_kind": "gate",
+      "to": "owui_ephemeral",
+      "kind": "gates",
+      "note": "A keyboard run never creates an Open WebUI chat record."
+    },
+    {
+      "from_kind": "flow",
+      "from": "keyboard_apply",
+      "to_kind": "gate",
+      "to": "apply_guard",
+      "kind": "gates",
+      "note": "Diff plus single-use approval."
+    },
+    {
+      "from_kind": "flow",
+      "from": "overlay_ask",
+      "to_kind": "gate",
+      "to": "zero_placeholder",
+      "kind": "gates",
+      "note": "The ask text is checked before it is sent."
+    },
+    {
+      "from_kind": "flow",
+      "from": "overlay_ask",
+      "to_kind": "gate",
+      "to": "screen_redaction",
+      "kind": "gates",
+      "note": "The captured screen is redacted."
+    },
+    {
+      "from_kind": "flow",
+      "from": "overlay_ask",
+      "to_kind": "gate",
+      "to": "screen_cloud_rule",
+      "kind": "gates",
+      "note": "Screen text needs its own permission."
+    },
+    {
+      "from_kind": "flow",
+      "from": "overlay_ask",
+      "to_kind": "gate",
+      "to": "screen_guard",
+      "kind": "gates",
+      "note": "The overlay hides itself during a call."
+    },
+    {
+      "from_kind": "flow",
+      "from": "chat_turn",
+      "to_kind": "gate",
+      "to": "network_validated",
+      "kind": "gates",
+      "note": "A captive portal does not count as online."
+    },
+    {
+      "from_kind": "flow",
+      "from": "chat_turn",
+      "to_kind": "gate",
+      "to": "image_gate",
+      "kind": "gates",
+      "note": "An image turn never goes to the cloud."
+    },
+    {
+      "from_kind": "flow",
+      "from": "model_import",
+      "to_kind": "gate",
+      "to": "model_artifact_verifier",
+      "kind": "gates",
+      "note": "Size and SHA-256 before the file becomes the model."
+    },
+    {
+      "from_kind": "flow",
+      "from": "model_download",
+      "to_kind": "gate",
+      "to": "model_artifact_verifier",
+      "kind": "gates",
+      "note": "The same gate for a downloaded file."
+    },
+    {
+      "from_kind": "flow",
+      "from": "memory_edit",
+      "to_kind": "gate",
+      "to": "memory_validation",
+      "kind": "gates",
+      "note": "Shape and depth before activation."
+    },
+    {
+      "from_kind": "flow",
+      "from": "memory_edit",
+      "to_kind": "gate",
+      "to": "zero_placeholder",
+      "kind": "gates",
+      "note": "No placeholder may reach a stored record."
+    },
+    {
+      "from_kind": "flow",
+      "from": "dream_run",
+      "to_kind": "gate",
+      "to": "dream_engine_gate",
+      "kind": "gates",
+      "note": "The lease keeps a dream out of a live turn."
+    },
+    {
+      "from_kind": "flow",
+      "from": "horus_skills",
+      "to_kind": "gate",
+      "to": "macro_bundle_validator",
+      "kind": "gates",
+      "note": "A signed bundle must pass the schema, the cycle and the signature checks."
+    },
+    {
+      "from_kind": "flow",
+      "from": "keyboard_refine",
+      "to_kind": "pkg",
+      "to": "app:ime",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "keyboard_refine",
+      "to_kind": "pkg",
+      "to": "core:ime",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "keyboard_refine",
+      "to_kind": "pkg",
+      "to": "core:router",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "keyboard_apply",
+      "to_kind": "pkg",
+      "to": "core:ime",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "keyboard_apply",
+      "to_kind": "pkg",
+      "to": "app:ime",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "chat_turn",
+      "to_kind": "pkg",
+      "to": "app:chat",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "chat_turn",
+      "to_kind": "pkg",
+      "to": "core:router",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "overlay_ask",
+      "to_kind": "pkg",
+      "to": "app:overlay",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "overlay_ask",
+      "to_kind": "pkg",
+      "to": "core:screen",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "roam_on_screen",
+      "to_kind": "pkg",
+      "to": "app:overlay",
+      "kind": "routes_to",
+      "note": "The overlay owns the roam job and updates the bubble window."
+    },
+    {
+      "from_kind": "flow",
+      "from": "roam_on_screen",
+      "to_kind": "pkg",
+      "to": "core:avatar",
+      "kind": "routes_to",
+      "note": "The pure Roam rules pick the target, duration, path and pause."
+    },
+    {
+      "from_kind": "flow",
+      "from": "roam_on_screen",
+      "to_kind": "pkg",
+      "to": "app:data",
+      "kind": "routes_to",
+      "note": "The avatarRoam setting persists the switch."
+    },
+    {
+      "from_kind": "flow",
+      "from": "roam_on_screen",
+      "to_kind": "pkg",
+      "to": "app:ui",
+      "kind": "routes_to",
+      "note": "The Status Companion panel holds the switch."
+    },
+    {
+      "from_kind": "flow",
+      "from": "assistant_reply",
+      "to_kind": "pkg",
+      "to": "app:service",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "assistant_reply",
+      "to_kind": "pkg",
+      "to": "app:chat",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "assist_invocation",
+      "to_kind": "pkg",
+      "to": "app:ui",
+      "kind": "routes_to",
+      "note": "ACTION_ASSIST is delivered to the singleTop activity; AppRoot opens the default Hub."
+    },
+    {
+      "from_kind": "flow",
+      "from": "dream_run",
+      "to_kind": "pkg",
+      "to": "app:dream",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "dream_run",
+      "to_kind": "pkg",
+      "to": "core:dream",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "model_import",
+      "to_kind": "pkg",
+      "to": "app:download",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "model_import",
+      "to_kind": "pkg",
+      "to": "core:download",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "model_download",
+      "to_kind": "pkg",
+      "to": "app:download",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "model_download",
+      "to_kind": "pkg",
+      "to": "core:download",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "memory_edit",
+      "to_kind": "pkg",
+      "to": "app:data.memory",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "memory_edit",
+      "to_kind": "pkg",
+      "to": "core:memory",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "speech_reply",
+      "to_kind": "pkg",
+      "to": "app:tts",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "speech_reply",
+      "to_kind": "pkg",
+      "to": "core:tts",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "horus_skills",
+      "to_kind": "pkg",
+      "to": "app:horus",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "horus_skills",
+      "to_kind": "pkg",
+      "to": "core:horus",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "decide_photo",
+      "to_kind": "pkg",
+      "to": "app:decision",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "decide_photo",
+      "to_kind": "pkg",
+      "to": "core:decision",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "boot_start",
+      "to_kind": "pkg",
+      "to": "app:service",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "flow",
+      "from": "widget_render",
+      "to_kind": "pkg",
+      "to": "app:widget",
+      "kind": "routes_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:ime",
+      "to_kind": "pkg",
+      "to": "app:ime.data",
+      "kind": "depends_on",
+      "note": "The keyboard reads its rules and prompts from its own database."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:ime.data",
+      "to_kind": "ent",
+      "to": "app:ime.data:cloud_rules",
+      "kind": "persists",
+      "note": "One row per package and action."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:ime.data",
+      "to_kind": "ent",
+      "to": "app:ime.data:saved_prompts",
+      "kind": "persists",
+      "note": "The Library prompts and their per-prompt cloud flag."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:ime.data",
+      "to_kind": "ent",
+      "to": "app:ime.data:never_ai_packages",
+      "kind": "persists",
+      "note": "Packages that are never read."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:ime.data",
+      "to_kind": "ent",
+      "to": "app:ime.data:custom_macros",
+      "kind": "persists",
+      "note": "User macros and their slot on the pad."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:ime.data",
+      "to_kind": "ent",
+      "to": "app:ime.data:macro_presets",
+      "kind": "persists",
+      "note": "Saved macro sets."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data:sessions",
+      "kind": "persists",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data:messages",
+      "kind": "persists",
+      "note": "Every message, with its privacy marking."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data:notes",
+      "kind": "persists",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data:message_reactions",
+      "kind": "persists",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data:memory_proposals",
+      "kind": "persists",
+      "note": "What a dream proposed."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data:dream_runs",
+      "kind": "persists",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data.memory:memory_records",
+      "kind": "persists",
+      "note": "The Memory Store rows live in the main database."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data.memory:memory_staging_buffer",
+      "kind": "persists",
+      "note": "Edits wait here until they pass the gate."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data.memory:memory_audit_log",
+      "kind": "persists",
+      "note": "Every state change with its receipt."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "ent",
+      "to": "app:data.memory:memory_bundle_versions",
+      "kind": "persists",
+      "note": "Import and export snapshots."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data.memory",
+      "to_kind": "ent",
+      "to": "app:data.memory:memory_records",
+      "kind": "persists",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data.memory",
+      "to_kind": "ent",
+      "to": "app:data.memory:memory_staging_buffer",
+      "kind": "persists",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:engine",
+      "to_kind": "ext",
+      "to": "owui",
+      "kind": "talks_to",
+      "note": "The Open WebUI client."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:net",
+      "to_kind": "ext",
+      "to": "cloudflare_access",
+      "kind": "talks_to",
+      "note": "The service-token headers."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:net",
+      "to_kind": "ext",
+      "to": "mcp_portal",
+      "kind": "talks_to",
+      "note": "Built in core, not wired into the app."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:tts",
+      "to_kind": "ext",
+      "to": "chatterbox",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:horus",
+      "to_kind": "ext",
+      "to": "horus",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:decision",
+      "to_kind": "ext",
+      "to": "mediapipe_decision",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:engine",
+      "to_kind": "ext",
+      "to": "litertlm_gemma",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:engine",
+      "to_kind": "ext",
+      "to": "llama_cpp",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:engine",
+      "to_kind": "ext",
+      "to": "mlkit_aicore",
+      "kind": "talks_to",
+      "note": "The Nano engine, blocked inside the keyboard."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:tts",
+      "to_kind": "ext",
+      "to": "android_tts",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:ime",
+      "to_kind": "ext",
+      "to": "android_ime",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:overlay",
+      "to_kind": "ext",
+      "to": "accessibility",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:overlay",
+      "to_kind": "ext",
+      "to": "overlay_window",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:overlay",
+      "to_kind": "ext",
+      "to": "telephony",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:tools",
+      "to_kind": "ext",
+      "to": "system_services",
+      "kind": "talks_to",
+      "note": "Every one of these calls waits for the broker."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:dream",
+      "to_kind": "ext",
+      "to": "workmanager",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:download",
+      "to_kind": "ext",
+      "to": "workmanager",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:download",
+      "to_kind": "ext",
+      "to": "model_host",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:widget",
+      "to_kind": "ext",
+      "to": "workmanager",
+      "kind": "talks_to",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:engine",
+      "to_kind": "gate",
+      "to": "owui_ephemeral",
+      "kind": "gates",
+      "note": "The ephemeral marker is honoured in the engine, not only in the request."
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:tools",
+      "to_kind": "gate",
+      "to": "tool_confirmation",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:data",
+      "to_kind": "gate",
+      "to": "secret_store",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:download",
+      "to_kind": "gate",
+      "to": "model_artifact_verifier",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:dream",
+      "to_kind": "gate",
+      "to": "dream_engine_gate",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "app:overlay",
+      "to_kind": "gate",
+      "to": "screen_guard",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:ime",
+      "to_kind": "gate",
+      "to": "gate0_sensitivity",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:ime",
+      "to_kind": "gate",
+      "to": "cloud_default_deny",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:ime",
+      "to_kind": "gate",
+      "to": "apply_guard",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:screen",
+      "to_kind": "gate",
+      "to": "screen_redaction",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:screen",
+      "to_kind": "gate",
+      "to": "screen_cloud_rule",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:memory",
+      "to_kind": "gate",
+      "to": "memory_validation",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:vision",
+      "to_kind": "gate",
+      "to": "image_gate",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:avatar",
+      "to_kind": "gate",
+      "to": "zero_placeholder",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:avatar",
+      "to_kind": "gate",
+      "to": "macro_bundle_validator",
+      "kind": "gates",
+      "note": ""
+    },
+    {
+      "from_kind": "pkg",
+      "from": "core:horus",
+      "to_kind": "gate",
+      "to": "macro_bundle_validator",
+      "kind": "gates",
+      "note": "A skill bundle is a signed macro bundle."
+    }
+  ]
+}
