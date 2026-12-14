@@ -1,17 +1,24 @@
 name: Ontology
 
+# Runs only when the ontology or its sources change (Chi, 2026-12-13), so
+# code PRs are not failed by a stale generated artifact.
 on:
   push:
     branches:
       - main
+    paths:
+      - 'docs/ontology/**'
+      - 'docs/IMPLEMENTATION_PLAN.md'
+      - 'docs/PROJECT_BOARD.md'
+      - 'scripts/build_ontology.py'
+      - '.github/workflows/ontology.yml'
   pull_request:
     paths:
       - 'docs/ontology/**'
       - 'docs/IMPLEMENTATION_PLAN.md'
       - 'docs/PROJECT_BOARD.md'
       - 'scripts/build_ontology.py'
-      - 'core/src/main/**'
-      - 'app/src/main/**'
+      - '.github/workflows/ontology.yml'
 
 jobs:
   check:
