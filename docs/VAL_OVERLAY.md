@@ -48,6 +48,12 @@ While hidden the panel closes and the sprite clock stops. Both windows come back
 3. Back in the app, Val appears.
 4. Optional: **Allow** phone state and turn on **Lattice screen guard** in Accessibility, from the same panel.
 
+## Roam memory and return to dock
+
+**Roam on screen** is off by default. When it is on, Hex remembers the eight newest targets as fractions of the safe box, and each new target stays at least 96 dp from the two newest. A rotation, inset or cutout change clamps those fractions to the live safe box.
+
+**Forget trail** appears in the Companion panel while Roam is on with a saved trail. It clears the trail and leaves Roam on. Turning Roam off also clears the trail, then glides Hex back to the saved dock edge and Y. A touch, a hidden bubble, an open panel, screen off, Battery Saver or Remove animations cancels that return. The trail stores no screen text or personal content.
+
 ## Avatar art
 
 The APK ships an original, code-drawn candy orb (no image assets). To use your own sprite, tap **Import sprite** on Status and pick a PNG of exactly **1152 × 2304 px**: 6 columns × 8 rows of 192 × 288 cells, rows in this order: idle (4 frames), talk (3), wave (3), tuning (4), done (4), error (2), standby (3), thinking (6). This is the Candy Cockpit workbench atlas layout. The bubble shows the 148 px portrait crop at (22, 14) in each cell. The file stays in app storage on the phone and is never committed or uploaded.
@@ -59,11 +65,14 @@ The APK ships an original, code-drawn candy orb (no image assets). To use your o
 | `core/.../avatar/AvatarPose.kt` | Poses, frame timing, atlas grid geometry |
 | `core/.../avatar/AvatarMood.kt` | Pure pose reducer (signals in, pose out, timeouts) |
 | `core/.../avatar/EdgeDock.kt` | Edge snap, inset clamp, stored height fraction |
-| `app/.../overlay/AvatarOverlay.kt` | WindowManager bubble + ask panel |
+| `core/.../avatar/Roam.kt` | Roam target, trail point, home target and pause rules |
+| `core/.../avatar/RoamTrail.kt` | Bounded eight-point trail, encode/decode and safe-box clamping |
+| `app/.../overlay/AvatarOverlay.kt` | WindowManager bubble + ask panel, roam clock and return to dock |
+| `app/.../data/SettingsRepository.kt` | Roam switch and trail persistence |
 | `app/.../overlay/AvatarViews.kt` | Compose: orb, atlas portrait, bubble, panel |
 | `app/.../overlay/AvatarAtlasStore.kt` | Import/validate/load the optional atlas |
 | `service/AssistantService.kt` | Shows/hides the overlay, feeds chat activity into the pose |
-| `ui/StatusScreen.kt` | "Val everywhere" toggle, Grant, Import sprite |
+| `ui/StatusScreen.kt` | "Val everywhere" toggle, Grant, Import sprite, Roam switch and Forget trail |
 
 ## Out of scope for this PR
 

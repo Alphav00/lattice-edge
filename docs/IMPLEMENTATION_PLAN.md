@@ -1,6 +1,6 @@
 # Lattice Edge implementation plan
 
-Scope: `Alphav00/lattice-edge` at `origin/main` = `8a3385b`. Both Gradle modules, production sources, plus the open GitHub backlog.
+Scope: `Alphav00/lattice-edge` at `origin/main` = `f382d66`. Both Gradle modules, production sources, plus the open GitHub backlog.
 
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
@@ -72,11 +72,17 @@ The triage table is the `72f28067` snapshot; the verdicts and counts below are t
 
 Counts: 37 issue rows; 9 shipped, 6 partial, 22 open, 0 stale. These are issue rows in the triage table, not board cards. The shipped issues are closed. The partial issues stay open, except #135, which was closed before its label sweep was finished. The plan-only partial issue is #16 (Prompt Library CRUD and pinning); it has no board card. The other partial issues have cards. The open issues at the time of the triage were the partial and open rows, and every one of them is real work.
 
-The board is card-level. Its generated reconciliation in `docs/PROJECT_BOARD.md` prints the card total, the issue total, the plan-only issue, the cards without an issue (K1, K2, K3, K36), and the issues that have two cards (#123, #135, #152, #262). K32 carries the shipped issues. The generator checks the triage counts above against the table.
+The board is card-level. Its generated reconciliation in `docs/PROJECT_BOARD.md` prints the card total, the issue total, the plan-only issue, the cards without an issue (K1, K2, K3, K36, K37), and the issues that have two cards (#123, #135, #152, #262). K32 carries the shipped issues. The generator checks the triage counts above against the table.
 
 ## Post-snapshot feature: Hex roam (PR #333)
 
-Current `main` is `8a3385b`. PR #333 adds the opt-in "Roam on screen" switch and the pure `Roam` rules. The bubble picks a target inside the system-bar and display-cutout safe box, eases to it at 40-80 dp/s for 0.9-6 s, rests 2-6 s, and repeats. A touch cancels the move and holds roaming for 30 s; an open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. The resting spot is not saved; a drag still sets the dock. Card K36 records it. It has no GitHub issue row, so the triage counts above do not change.
+Current `main` is `f382d66`. PR #333 adds the opt-in "Roam on screen" switch and the pure `Roam` rules. The bubble picks a target inside the system-bar and display-cutout safe box, eases to it at 40-80 dp/s for 0.9-6 s, rests 2-6 s, and repeats. A touch cancels the move and holds roaming for 30 s; an open panel, a hidden bubble, screen off, Battery Saver, or Remove animations stops it. The resting spot is not saved; a drag still sets the dock. Card K36 records it. It has no GitHub issue row, so the triage counts above do not change.
+
+The follow-up on `feat/hex-roam-memory` adds K37. It keeps the eight newest targets as safe-box fractions in `SettingsRepository`, avoids the two newest by 96 dp, clamps after inset, rotation or cutout changes, clears on Roam-off or **Forget trail**, and returns to the saved dock when Roam turns off. K36 and K37 have no GitHub issue rows, so the triage counts above do not change.
+
+### K37 Hex roam memory and return to dock (review)
+
+On `feat/hex-roam-memory`, updated with `main`. `RoamTrail` holds at most eight `RoamPoint` fractions; `Roam.nextTarget` takes an avoid list; `Roam.home` derives the saved dock; `Roam.canReturn` keeps the pause guards. `SettingsRepository` stores `avatar_roam_trail` and clears it on Roam-off. The overlay saves each target, and one **Forget trail** pill clears the trail without turning Roam off. Tests cover the cap, last-two avoidance, restart persistence, inset/rotation clamping and the return target. Not merged; the Pixel 10 run is still open.
 
 ## Part 2: the workstreams
 

@@ -68,6 +68,7 @@ import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.CompanionSounds
 import dev.lattice.edge.avatar.EdgeDock
+import dev.lattice.edge.avatar.RoamTrail
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.defense.StrikeLog
@@ -315,7 +316,9 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onSize = { v -> scope.launch { graph.settings.setAvatarSizeDp(v) } },
                 onAvatarMode = { m -> scope.launch { graph.settings.setAvatarMode(m) } },
                 roam = s.avatarRoam,
+                roamTrail = RoamTrail.decode(s.avatarRoamTrail).points.size,
                 onRoam = { v -> scope.launch { graph.settings.setAvatarRoam(v) } },
+                onForgetTrail = { scope.launch { graph.settings.clearAvatarRoamTrail() } },
                 sounds = s.companionSounds,
                 onSounds = { v -> scope.launch { graph.settings.setCompanionSounds(v) } },
                 onToggle = { on ->
@@ -466,7 +469,10 @@ data class AvatarOverlayUi(
     val onAvatarMode: (AvatarMode) -> Unit = {},
     /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
     val roam: Boolean = false,
+    /** How many remembered targets the trail holds; zero hides the Forget trail pill. */
+    val roamTrail: Int = 0,
     val onRoam: (Boolean) -> Unit = {},
+    val onForgetTrail: () -> Unit = {},
     /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
     val sounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
     val onSounds: (Boolean) -> Unit = {},
@@ -524,6 +530,11 @@ private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
             },
             ui.roam, ui.onRoam,
         )
+        if (ui.roam && ui.roamTrail > 0) {
+            Row(Modifier.padding(top = 8.dp)) {
+                PillButton("Forget trail", ui.onForgetTrail)
+            }
+        }
         ToggleRow(
             "Companion sounds",
             when {

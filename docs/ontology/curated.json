@@ -152,7 +152,7 @@
     },
     "core.avatar": {
       "layer": "domain",
-      "summary": "Avatar poses, motion, mood, the edge dock and the feedback ledger."
+      "summary": "Avatar poses, motion, mood, the roam trail, the edge dock and the feedback ledger."
     },
     "core.decision": {
       "layer": "domain",
@@ -322,7 +322,7 @@
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 628,
+        "line": 707,
         "symbol": "private fun ask("
       },
       "steps": [
@@ -336,15 +336,16 @@
       "id": "roam_on_screen",
       "name": "Hex roam on screen",
       "layer": "surface",
-      "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. A touch holds it for 30 s; an open panel, a hidden bubble, screen off, Battery Saver or Remove animations stops it.",
+      "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. The eight newest targets are saved as safe-box fractions; each target stays 96 dp from the two newest. Roam-off clears the trail and glides back to the saved dock; Forget trail clears it without turning Roam off.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 448,
+        "line": 461,
         "symbol": "private fun restartRoam("
       },
       "steps": [
         "sym:app:overlay:AvatarOverlay",
         "sym:core:avatar:Roam",
+        "sym:core:avatar:RoamTrail",
         "sym:app:data:SettingsRepository",
         "sym:app:ui:StatusScreen"
       ]

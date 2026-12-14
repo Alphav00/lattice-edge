@@ -13,6 +13,7 @@ import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.CompanionSounds
 import dev.lattice.edge.avatar.EdgeDock
+import dev.lattice.edge.avatar.RoamTrail
 import dev.lattice.edge.dream.DreamMode
 import dev.lattice.edge.dream.DreamSettings
 import dev.lattice.edge.engine.GemmaBackend
@@ -133,6 +134,8 @@ data class AppSettings(
     val avatarOverlay: Boolean = false,
     /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
     val avatarRoam: Boolean = false,
+    /** Bounded roam trail as safe-box fractions; empty when Roam is off or forgotten. */
+    val avatarRoamTrail: String = "",
     /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
     val companionSounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
     /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
@@ -218,6 +221,7 @@ class SettingsRepository(private val ctx: Context) {
         val chatPreset = stringPreferencesKey("chat_preset_per_chat")
         val avatarOverlay = booleanPreferencesKey("avatar_overlay")
         val avatarRoam = booleanPreferencesKey("avatar_roam")
+        val avatarRoamTrail = stringPreferencesKey("avatar_roam_trail")
         val companionSounds = booleanPreferencesKey("companion_sounds")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
@@ -247,6 +251,7 @@ class SettingsRepository(private val ctx: Context) {
         val resolvedAvatarMode = AvatarMode.fromStored(this[K.avatarMode])
         val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice], this[K.ttsEngine])
         val cb = ChatterboxSettings.decode(this[K.cbBaseUrl], this[K.cbSpeechPath], this[K.cbHealthPath], this[K.cbVoice])
+        val roamOn = this[K.avatarRoam] ?: d.avatarRoam
         return AppSettings(
             owuiBaseUrl = this[K.baseUrl] ?: d.owuiBaseUrl,
             owuiModel = this[K.model] ?: d.owuiModel,
@@ -278,7 +283,8 @@ class SettingsRepository(private val ctx: Context) {
             chatGenOptions = GenerationOptions.decodeMap(this[K.chatGen]),
             chatPresets = ChatPreset.decodeMap(this[K.chatPreset]),
             avatarOverlay = this[K.avatarOverlay] ?: d.avatarOverlay,
-            avatarRoam = this[K.avatarRoam] ?: d.avatarRoam,
+            avatarRoam = roamOn,
+            avatarRoamTrail = if (roamOn) RoamTrail.decode(this[K.avatarRoamTrail]).encode() else "",
             companionSounds = this[K.companionSounds] ?: d.companionSounds,
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
@@ -401,8 +407,20 @@ class SettingsRepository(private val ctx: Context) {
         raw?.let { runCatching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
 
     suspend fun setAvatarOverlay(v: Boolean) = ctx.settingsStore.edit { it[K.avatarOverlay] = v }
-    /** "Roam on screen": the roaming clock follows this switch while the bubble is shown. */
-    suspend fun setAvatarRoam(v: Boolean) = ctx.settingsStore.edit { it[K.avatarRoam] = v }
+    /** "Roam on screen": the roaming clock follows this switch while the bubble is shown. Turning it off clears the trail. */
+    suspend fun setAvatarRoam(v: Boolean) = ctx.settingsStore.edit {
+        it[K.avatarRoam] = v
+        if (!v) it.remove(K.avatarRoamTrail)
+    }
+
+    /** Stores a bounded trail; malformed or out-of-range points are dropped and clamped. */
+    suspend fun setAvatarRoamTrail(raw: String) = ctx.settingsStore.edit {
+        val canonical = RoamTrail.decode(raw).encode()
+        if (canonical.isEmpty()) it.remove(K.avatarRoamTrail) else it[K.avatarRoamTrail] = canonical
+    }
+
+    /** The "Forget trail" control. */
+    suspend fun clearAvatarRoamTrail() = ctx.settingsStore.edit { it.remove(K.avatarRoamTrail) }
     /** "Companion sounds": short earcons for the companion overlay. Off by default. */
     suspend fun setCompanionSounds(v: Boolean) = ctx.settingsStore.edit { it[K.companionSounds] = v }
     suspend fun setHubListen(v: Boolean) = ctx.settingsStore.edit { it[K.hubListen] = v }
