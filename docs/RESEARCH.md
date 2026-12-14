@@ -53,6 +53,7 @@ Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agent
   device.** The AVD run above used an APK that exposed no voice service, so it measures the
   fallback only.
 - Full record and the forward trajectory: [ASSISTANT.md](research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).
+- The evidence-graded Google surface review and hackathon map: [google-assistant-surface-2026-12-14.md](research/google-assistant-surface-2026-12-14.md).
 
 ## 7. Hex roam (2026-12-13)
 - PR #333 adds the opt-in "Roam on screen" switch. `core/.../avatar/Roam.kt` holds the pure rules: a safe box inside the system bars and display cutout, a target at least 25% of the safe width and 96 dp away, a 40-80 dp/s ease-in-out move of 0.9-6 s, and a 2-6 s rest.

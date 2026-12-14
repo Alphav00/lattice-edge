@@ -90,6 +90,14 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 Most of the code is in the Surface stratum, because Compose screens are verbose. Most of the *rules* are in the Domain stratum, in the middle of the graph.
 
+## Contracts
+
+| Contract | Schema | Example | Check |
+| :--- | :--- | :--- | :--- |
+| Assistant route | `docs/assistant-route.v1.schema.json` | `docs/assistant-route.example.json` | `scripts/verify_assistant_route.py --self-test` |
+
+The assistant route contract names the role, the five components, the screen and speech defaults, the timing bounds and six fixed error codes. The example is the route on `main` at `e099c848`. The build job runs the self-test, and this generator also validates the pair.
+
 ## The gates
 
 This is the part of the graph that matters most. Each of these can refuse something. The rule text is the ontology's own words, taken from the implementation.
@@ -219,6 +227,7 @@ The edge that appears in the most cycles is `app.data` to `app.widget`: the sett
 - **The native engine.** `app/src/main/cpp` is one compiled library, reached through JNI; it is a leaf.
 - **Keys written by name.** A preference key built from a value at runtime, such as a package name or a session id, is not a literal in the source, so the scanner cannot name it. The curated half names the ones that matter.
 - **Intent.** The curated half is a reading of the code, not a proof of it. Every rule in the gate table is quoted from the implementation, but a reading can still miss a path.
+- **The assistant route contract.** It is validated by `scripts/verify_assistant_route.py`, not by the source scan.
 
 ## Related
 
@@ -227,3 +236,4 @@ The edge that appears in the most cycles is `app.data` to `app.widget`: the sett
 - `docs/KEYBOARD_SPEC.md` - the keyboard's own specification
 - `docs/C03RC_ENG_SPEC.md` - a different DAG: the twelve macro slots and their dependencies, which this ontology treats as one node
 - `docs/research/android-edge-ai-kb-2026-12-13/ASSISTANT.md` - the assistant route, the AVD evidence, and the unproven Pixel 10 path
+- `docs/assistant-route.example.json` - the current assistant route
