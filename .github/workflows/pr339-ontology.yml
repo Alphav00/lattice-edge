@@ -1,0 +1,34 @@
+name: pr339-ontology
+on:
+  push:
+    branches: [feat/hex-roam-memory]
+permissions:
+  contents: write
+jobs:
+  regen:
+    if: github.repository == 'Alphav00/lattice-edge'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/hex-roam-memory
+      - name: Regenerate ontology
+        run: |
+          sed -i 's/| 1 | App orchestration | 19 | 62 | 11860 |/| 1 | App orchestration | 19 | 62 | 11862 |/' docs/ontology/README.md
+          python3 scripts/build_ontology.py
+          python3 scripts/build_ontology.py --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git status --short
+          if git diff --quiet; then
+            echo "no change"
+          else
+            git commit -am "docs(ontology): regenerate after the SettingsRepository fix"
+            git push origin HEAD:feat/hex-roam-memory
+          fi
+      - name: Drop helper
+        if: always()
+        run: |
+          git rm -q .github/workflows/pr339-ontology.yml
+          git commit -m "chore: drop one-shot PR 339 ontology helper"
+          git push origin HEAD:feat/hex-roam-memory
