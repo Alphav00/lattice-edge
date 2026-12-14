@@ -58,7 +58,7 @@ flowchart TB
     RoleMgr["Android role manager"]
     Picker["Digital assistant settings"]
     Chat["Chat + Memory Store"]
-    VoiceSvc["VoiceInteractionService (not built)"]
+    VoiceSvc["VoiceInteractionService (assist session)"]
   end
 
   subgraph Industry["Industry"]
@@ -151,14 +151,14 @@ flowchart TB
 | GGUF v3 | Model format | GGML model container; metadata, tensors, tokenizer | Active | S41, S45 |
 | App-level orchestration topology | Architecture | App-level orchestration across the phone and a designated PC. | Proposal |  |
 | Designated PC node | Deployment | A designated PC that can run heavy local models. | Proposal |  |
-| Hexcore assistant | App | `dev.lattice.edge`; activity-only ASSIST handler | Implemented (AVD); Unverified (Pixel 10); activity-only; voice route unbuilt | S51, S52, S56 |
+| Hexcore assistant | App | `dev.lattice.edge`; VoiceInteractionService assist session with an activity fallback | Implemented (AVD activity); voice session in code; Pixel 10 unverified | S51, S52, S56 |
 | Android role manager | System service | Owns `android.app.role.ASSISTANT`; user or shell grants it | Confirmed | S51, S55 |
 | ACTION_ASSIST | Intent action | System entry for an assist request | Confirmed | S52 |
 | MainActivity | Activity | Exported, singleTop; carries ASSIST + DEFAULT | Implemented (AVD) | S56 |
 | AppRoot | Compose root | Renders the default Hub tab; Chat is a tab | Implemented (AVD) | S56 |
 | Digital assistant settings | Settings UI | Apps → Default apps → Digital assistant app | Unverified (Pixel 10 path not exercised) | S57 |
 | Chat + Memory Store | App surface | Foreground chat and the persistent Memory Store | Implemented | S56 |
-| VoiceInteractionService | Service | Full voice assistant route; not built | Not implemented | S53 |
+| VoiceInteractionService | Service | Assist session over the focused AssistStructure; speaks the answer, no microphone | Implemented (code); device run pending | S53, S56 |
 
 ## 4. Edge catalog
 | From | Relation | To | Meaning | Status |
@@ -218,7 +218,7 @@ flowchart TB
 | Hexcore assistant | handles | MainActivity | The activity that receives the assist intent | Implemented (AVD) |
 | MainActivity | opens | AppRoot | The Compose root at its default Hub | Implemented (AVD) |
 | AppRoot | shows | Chat + Memory Store | Chat tab; one tap away. | Implemented |
-| VoiceInteractionService | would own | Hexcore assistant | The future voice route | Not implemented |
+| VoiceInteractionService | owns | Hexcore assistant | Hosts the assist session that reads the front app once | Implemented (code) |
 
 ## 5. Capability matrix
 
@@ -342,18 +342,23 @@ Model size is file size, not peak memory. Peak memory is higher and must be meas
 
 - `MainActivity` carries `android.intent.action.ASSIST` + `android.intent.category.DEFAULT`,
   is exported and singleTop. It renders `AppRoot` at the default Hub; Chat is one tap away.
-  The activity route is foreground-only. **Implemented (AVD).** The AVD check proves focus on
+  The activity fallback is foreground-only. **Implemented (AVD).** The AVD check proves focus on
   `MainActivity`, not the visible tab.
-- The role `android.app.role.ASSISTANT` was granted on the API 34 AVD with `cmd role`. The
-  secure values were `assistant=[dev.lattice.edge/.ui.MainActivity]` and an empty
-  `voice_interaction_service`. **Measured on the AVD.**
+- `HexCoreVoiceService` + `HexCoreAssistSession` are the primary route in code. The session reads
+  the focused app once, applies the screen rules, and opens `HexCoreAssistActivity` for a text
+  and spoken answer. **Implemented (code); not device-verified.**
+- The role `android.app.role.ASSISTANT` was granted on the API 34 AVD with `cmd role`. That run
+  used an APK without the voice service: `assistant=[dev.lattice.edge/.ui.MainActivity]` and an
+  empty `voice_interaction_service`. **Measured on the AVD, fallback only.** A current build
+  should set `voice_interaction_service`; that is **unverified**.
 - `input keyevent 219` focused `dev.lattice.edge/.ui.MainActivity` and logcat showed
   `START ... act=android.intent.action.ASSIST`. **Measured on the AVD.**
 - The Pixel 10 Settings picker, the physical gesture and the focus were never exercised.
   **Unverified.**
 - The AVD artifact is versionName `1.0.3`. The local Windows APK is versionName `0.1.0` and
   was never installed on a phone. The two must not be mixed.
-- The voice route is not built: no `VoiceInteractionService`, no session. **Not implemented.**
+- The voice interaction service is in the code, not on a device. **Implemented (code); device run
+  pending.** The recognizer refuses, so there is no microphone route.
 - Full record: `ASSISTANT.md`.
 
 ### 6.6 Industry

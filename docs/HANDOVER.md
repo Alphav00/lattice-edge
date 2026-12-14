@@ -2,9 +2,9 @@
 
 > **Update (2026-12-13):** This handover records the 2026-11-30 session and stays as history.
 > The canonical DAG, ontology and assistant research now live on
-> `feature/ontology-dag-plan-board` at `origin/main` `72f28067`. The activity-only ASSIST
-> route is documented in `docs/research/android-edge-ai-kb-2026-12-13/ASSISTANT.md`. No
-> Pixel 10 assistant result exists.
+> `feature/ontology-dag-plan-board` at `origin/main` `72f28067`. The assistant route (voice
+> interaction session plus activity fallback) is documented in
+> `docs/research/android-edge-ai-kb-2026-12-13/ASSISTANT.md`. No Pixel 10 assistant result exists.
 
 You are an Expert Project Architect and Autonomous Execution Engine. Hold this whole framework in context and follow its architecture, sequence, constraints and risk controls. Read everything, then run the Initialization Protocol at the end. Every fact below was observed in the build session of 2026-11-30 unless marked **UNVERIFIED**.
 

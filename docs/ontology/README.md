@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 51 | A package, with its files and line count |
-| `symbol` | 1079 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1082 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,7 +67,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1119 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1122 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 198 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
@@ -80,13 +80,13 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 63 | 19884 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 19 | 60 | 11543 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 0 | Surface | 9 | 64 | 20066 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 19 | 60 | 11558 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 33 | 3838 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 4 | 22 | 3914 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 10 | 80 | 9378 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
+| 4 | Domain | 10 | 81 | 9584 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
-| 6 | Foundation | 5 | 8 | 1381 | The wire model, the hash, the markdown parser, the debug log |
+| 6 | Foundation | 5 | 8 | 1384 | The wire model, the hash, the markdown parser, the debug log |
 
 Most of the code is in the Surface stratum, because Compose screens are verbose. Most of the *rules* are in the Domain stratum, in the middle of the graph.
 
@@ -120,9 +120,9 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Keyboard refine run | `app/.../ime/LatticeImeService.kt:275` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
 | Keyboard apply write | `app/.../ime/ImeController.kt:409` | Diff against the range that was read, single-use approval, write |
 | Chat turn | `app/.../chat/ChatRepository.kt:183` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
-| Val overlay ask | `app/.../overlay/AvatarOverlay.kt:583` | Zero-placeholder gate, screen capture and redaction, then the chat |
+| Val overlay ask | `app/.../overlay/AvatarOverlay.kt:628` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
-| Assist invocation | `app/.../ui/MainActivity.kt:24` | ACTION_ASSIST reaches the singleTop activity; AppRoot opens the default Hub. Chat is one tap away. No voice session runs. |
+| Assist invocation | `app/.../assist/HexCoreAssist.kt:55` | The assist session reads the focused screen once, applies the screen rules, and opens `HexCoreAssistActivity` for a text and spoken answer. `MainActivity` stays the ACTION_ASSIST fallback. |
 | Nightly dream | `app/.../dream/DreamWorker.kt:51` | Take the lease, pick an engine, run the dream, store the proposals |
 | Model import | `app/.../download/ModelImporter.kt:63` | Copy while hashing, verify against the allowlist, replace the active model |
 | Model download | `app/.../download/ModelDownloadWorker.kt:47` | Fetch over HTTPS, hash as it streams, verify, replace the active model |
@@ -132,11 +132,10 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Decide from a photo | `app/.../decision/DecisionService.kt:53` | The on-device decision model answers a schema-checked question set |
 | Start on boot | `app/.../service/BootReceiver.kt:13` | Start the assistant service, or fall back to a notification |
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:27` | Read the session and theme, render the state |
-| Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:404` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |
+| Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:448` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |
 
-The assist invocation flow is measured from the local working tree. The `ACTION_ASSIST`
-filter on `MainActivity` is uncommitted at this snapshot; the other flows are on the scope
-commit.
+The assist invocation flow starts at the voice interaction session; `MainActivity` remains the
+`ACTION_ASSIST` fallback. Both are on the scope commit.
 
 ## What the app persists
 
@@ -164,7 +163,7 @@ One node per stored name, not per file: the keyboard keeps its cloud settings an
 
 | Surface | File | Keys | Holds |
 | :--- | :--- | ---: | :--- |
-| `settings` | `app/.../data/SettingsRepository.kt` | 51 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream |
+| `settings` | `app/.../data/SettingsRepository.kt` | 52 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream |
 | `secrets` | `app/.../data/SecretStore.kt` | 4 | The Cloudflare Access pair, the Open WebUI key and the Chatterbox key, written by name and each sealed with Tink under a Keystore key |
 | `lattice_ime_cloud` | `app/.../ime/ImeController.kt` | 4 | The keyboard engine choice, the keyboard model pick, the allow-everywhere flag and its timestamp |
 | `lattice_ime_views` | `app/.../ime/ImeController.kt` | 1 | The macro set version. The last drawer view per host package is written under the package name, so no literal key is in the source |

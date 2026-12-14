@@ -10,7 +10,7 @@
 
 - `README.md` — the map, the main conclusions, and the recommended defaults.
 - `ONTOLOGY.md` — the detailed research network: nodes, links, and capabilities.
-- `ASSISTANT.md` — the Hexcore ASSIST route, the role and Settings path, the AVD evidence, and the open Pixel 10 voice path.
+- `ASSISTANT.md` — the Hexcore voice session and activity fallback, the role and Settings path, the AVD evidence, and the open Pixel 10 checks.
 - `VERSIONS.md` — exact libraries, versions, models, and resources.
 - `SOURCES.md` — the evidence register with source IDs and dates.
 - `VERIFICATION.md` — the critical review: conflicts, unknowns, harmful-content limits, and update rules.

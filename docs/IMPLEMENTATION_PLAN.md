@@ -50,7 +50,7 @@ The triage table is the `72f28067` snapshot; the verdicts and counts below are t
 | #147 Faster GGUF on CPU | `OPEN` | No i8mm variant, threads capped at 8, no prefix reuse |
 | #149 Image input for on-device Gemma in Chat | `OPEN` | `app/.../ui/ChatScreen.kt` has no image attach |
 | #150 Encrypt the chat database | `OPEN` | No `sqlcipher` anywhere in the repo |
-| #152 Val as the default digital assistant | `PARTIAL` | `ACTION_ASSIST` + `DEFAULT` on `MainActivity` at `app/src/main/AndroidManifest.xml:58`; the activity route is in place. No `VoiceInteractionService` or `VoiceInteractionSession` |
+| #152 Val as the default digital assistant | `PARTIAL` | `HexCoreVoiceService`, `HexCoreAssistSession` and `HexCoreAssistActivity` are in `app/.../assist`; `MainActivity` keeps the activity fallback. The Pixel 10 picker, gesture and spoken reply are not measured |
 | #153 Device self-check in Settings | `OPEN` | Nothing assembles the rows |
 | #154 Keyboard inline `//` instruction | `OPEN` | No trigger in the keyboard |
 | #155 Keyboard clipboard AI chip | `OPEN` | The clipboard is only written, never read back (`ime/ImeController.kt`, `copyResult`) |
@@ -169,9 +169,9 @@ Issue #150. `AppDatabase` holds private conversations, AGENTS.md text and Val as
 **K26 A clipboard AI chip.** Issue #155. Read the clipboard only on a tap.
 **K27 Spoken-reply captions.** Issue #158.
 **K28 Neural voices as a system TTS engine.** Issue #159.
-**K29 Assistant role: activity entry.** Issue #152. The activity route is built: `MainActivity` carries `ACTION_ASSIST`, the role `android.app.role.ASSISTANT` was granted in the API 34 AVD check, the app opens at its default Hub and Chat is one tap away. The Pixel 10 install, picker, physical gesture and focus check are still pending.
+**K29 Assistant role: activity fallback.** Issue #152. The voice session is the primary path: `HexCoreVoiceService` and `HexCoreAssistSession` read the front app once and open `HexCoreAssistActivity`. `MainActivity` keeps `ACTION_ASSIST` as the fallback, the role `android.app.role.ASSISTANT` was granted in the API 34 AVD check, the app opens at its default Hub and Chat is one tap away. The Pixel 10 install, picker, physical gesture, focus and spoken answer are still pending.
 
-**K35 Voice assistant route (VoiceInteractionService).** Issue #152. Not built: no `VoiceInteractionService`, no `VoiceInteractionSession`, no voice surface. It depends on the Val overlay work in K15; the K29 activity route is the fallback.
+**K35 Voice assistant route (VoiceInteractionService).** Issue #152. Built: `HexCoreVoiceService`, `HexCoreSessionService`, `HexCoreAssistSession`, `HexCoreAssistActivity` and the refusing `HexCoreRecognitionService`. The session applies the screen rules and speaks the answer. Device verification is pending; there is no K15 dependency.
 **K30 A LAN server for the on-device model.** Issue #160. LAN only, bearer token from the SecretStore, serialized through the coordinator, never forwarding to the cloud.
 **K31 Quick-reply chips in keyboard chat.** Issue #269.
 
@@ -184,10 +184,10 @@ Issue #150. `AppDatabase` holds private conversations, AGENTS.md text and Val as
 ## Part 3: sequencing
 
 **Wave 1, now.** K1, K2, K3, K5, K32, K33. These are small, they close the review findings, and they make the rest of the backlog honest. K1 and K2 shipped in #280; K3 is half done.
-**Wave 2, next.** K4, K6, K7, K8, K17, K20, K21, K22, K29. Correctness and operability, all on the phone.
+**Wave 2, next.** K4, K6, K7, K8, K17, K20, K21, K22, K29, K35. Correctness and operability, all on the phone.
 **Wave 3.** K9, K10, K14, K16, K18, K19, K20, K34. Hardening and polish.
 **Wave 4.** K11, K12, K13, K15, K24, K25, K26, K28.
-**Wave 5.** K23, K27, K35, K30, K31. The large new surfaces.
+**Wave 5.** K23, K27, K30, K31. The large new surfaces.
 
 The waves are ordered by what unblocks the most. K17 and K8 unblock every device-verified card; K32 to K34 make the next plan cheaper.
 

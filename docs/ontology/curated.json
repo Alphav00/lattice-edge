@@ -322,7 +322,7 @@
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 583,
+        "line": 628,
         "symbol": "private fun ask("
       },
       "steps": [
@@ -339,7 +339,7 @@
       "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. A touch holds it for 30 s; an open panel, a hidden bubble, screen off, Battery Saver or Remove animations stops it.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 404,
+        "line": 448,
         "symbol": "private fun restartRoam("
       },
       "steps": [
@@ -369,13 +369,16 @@
       "id": "assist_invocation",
       "name": "Assist invocation",
       "layer": "surface",
-      "summary": "The system delivers ACTION_ASSIST to MainActivity. The activity is singleTop, so an existing task comes forward; it renders AppRoot at its default Hub tab. Chat is one tap away, and an existing Chat tab can remain selected. This is the activity-only route: no VoiceInteractionSession runs and the assistant stays in the foreground.",
+      "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, and opens HexCoreAssistActivity for a text answer and a spoken reply. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
-        "file": "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt",
-        "line": 24,
-        "symbol": "override fun onCreate("
+        "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
+        "line": 55,
+        "symbol": "class HexCoreAssistSession("
       },
       "steps": [
+        "sym:app:assist:HexCoreVoiceService",
+        "sym:app:assist:HexCoreAssistSession",
+        "sym:app:assist:HexCoreAssistActivity",
         "sym:app:ui:MainActivity",
         "sym:app:ui:AppRoot"
       ]
