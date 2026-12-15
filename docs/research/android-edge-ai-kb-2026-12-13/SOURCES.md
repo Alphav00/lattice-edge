@@ -69,7 +69,7 @@ All sources were accessed on 2026-12-13. Dates are the page “last updated” d
 
 | **S51** | [RoleManager](https://developer.android.com/reference/android/app/role/RoleManager) | Official docs | Accessed 2026-12-13 | `android.app.role.ASSISTANT`; role holders; role request | High |
 | **S52** | [Intent.ACTION_ASSIST](https://developer.android.com/reference/android/content/Intent#ACTION_ASSIST) | Official docs | Accessed 2026-12-13 | The assist intent and its activity route | High |
-| **S53** | [VoiceInteractionService](https://developer.android.com/reference/android/service/voice/VoiceInteractionService) | Official docs | Accessed 2026-12-13 | The voice route that is not built | High |
+| **S53** | [VoiceInteractionService](https://developer.android.com/reference/android/service/voice/VoiceInteractionService) | Official docs | Accessed 2026-12-13 | The voice interaction service; HexCore declares it | High |
 | **S54** | [Settings.Secure](https://developer.android.com/reference/android/provider/Settings.Secure#ASSISTANT) | Official docs | Accessed 2026-12-13 | `assistant` and `voice_interaction_service` keys; does not show the picker UI | High |
 | **S55** | [Android roles](https://source.android.com/docs/core/permissions/roles) | Official docs | Accessed 2026-12-13 | Role holder model; shell `cmd role` test path | High |
 | **S56** | Local AVD evidence (`emu/logs/assist-x86/summary.md`) | Local measurement | 2026-12-13 | API 34 role grant, settings and key event 219; not Pixel 10 | High for the AVD |

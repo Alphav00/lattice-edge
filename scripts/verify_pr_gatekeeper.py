@@ -385,7 +385,8 @@ class GatekeeperSelfTests(unittest.TestCase):
         _git(self.root, "add", "base.md")
         _git(self.root, "commit", "-qm", "base")
         base = _git(self.root, "rev-parse", "HEAD")
-        (self.root / "doc.md").write_text("second push\n", encoding="utf-8")
+        # Write bytes, not text: text mode turns the newline into CRLF on Windows and changes the byte count.
+        (self.root / "doc.md").write_bytes(b"second push\n")
         _git(self.root, "add", "doc.md")
         _git(self.root, "commit", "-qm", "head")
         head = _git(self.root, "rev-parse", "HEAD")

@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pathofphi.com/schemas/lattice-edge-assistant-route.v1.schema.json",
+  "title": "LatticeEdgeAssistantRoute",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "route_version",
+    "package",
+    "role",
+    "components",
+    "flags",
+    "screen",
+    "speech",
+    "cloud",
+    "timing",
+    "error_policy"
+  ],
+  "properties": {
+    "route_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "package": {
+      "type": "string",
+      "const": "dev.lattice.edge"
+    },
+    "role": {
+      "type": "string",
+      "const": "android.app.role.ASSISTANT"
+    },
+    "components": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "activity",
+        "voice_service",
+        "session_service",
+        "recognition_service",
+        "assist_activity"
+      ],
+      "properties": {
+        "activity": {
+          "type": "string",
+          "const": "dev.lattice.edge.ui.MainActivity"
+        },
+        "voice_service": {
+          "type": "string",
+          "const": "dev.lattice.edge.assist.HexCoreVoiceService"
+        },
+        "session_service": {
+          "type": "string",
+          "const": "dev.lattice.edge.assist.HexCoreSessionService"
+        },
+        "recognition_service": {
+          "type": "string",
+          "const": "dev.lattice.edge.assist.HexCoreRecognitionService"
+        },
+        "assist_activity": {
+          "type": "string",
+          "const": "dev.lattice.edge.assist.HexCoreAssistActivity"
+        }
+      }
+    },
+    "flags": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "supports_assist",
+        "supports_launch_voice_assist_from_keyguard"
+      ],
+      "properties": {
+        "supports_assist": {
+          "type": "boolean",
+          "const": true
+        },
+        "supports_launch_voice_assist_from_keyguard": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "screen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "max_nodes", "max_depth", "redact_secrets"],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "max_nodes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 400,
+          "default": 400
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "default": 64
+        },
+        "redact_secrets": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "speech": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auto_speak", "preferred_voice"],
+      "properties": {
+        "auto_speak": {
+          "type": "boolean",
+          "default": false
+        },
+        "preferred_voice": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "cloud": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowed_by_default", "per_app_rule_required"],
+      "properties": {
+        "allowed_by_default": {
+          "type": "boolean",
+          "const": false
+        },
+        "per_app_rule_required": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assist_wait_ms", "confirmation_timeout_s"],
+      "properties": {
+        "assist_wait_ms": {
+          "type": "integer",
+          "minimum": 500,
+          "maximum": 5000,
+          "default": 1500
+        },
+        "confirmation_timeout_s": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 300,
+          "default": 60
+        }
+      }
+    },
+    "error_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "AR-001_INVALID_CONFIG",
+        "AR-002_ROLE_NOT_HELD",
+        "AR-003_SCREEN_CONSENT_OFF",
+        "AR-004_SCREEN_UNAVAILABLE",
+        "AR-005_SPEECH_DISABLED",
+        "AR-006_CLOUD_DENIED"
+      ],
+      "properties": {
+        "AR-001_INVALID_CONFIG": {
+          "type": "string",
+          "const": "fail_closed"
+        },
+        "AR-002_ROLE_NOT_HELD": {
+          "type": "string",
+          "enum": ["open_settings", "fail_closed"]
+        },
+        "AR-003_SCREEN_CONSENT_OFF": {
+          "type": "string",
+          "const": "text_only"
+        },
+        "AR-004_SCREEN_UNAVAILABLE": {
+          "type": "string",
+          "const": "text_only"
+        },
+        "AR-005_SPEECH_DISABLED": {
+          "type": "string",
+          "const": "text_only"
+        },
+        "AR-006_CLOUD_DENIED": {
+          "type": "string",
+          "enum": ["on_device_only", "fail_closed"]
+        }
+      }
+    }
+  }
+}

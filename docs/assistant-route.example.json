@@ -1,0 +1,42 @@
+{
+  "route_version": "1.0.0",
+  "package": "dev.lattice.edge",
+  "role": "android.app.role.ASSISTANT",
+  "components": {
+    "activity": "dev.lattice.edge.ui.MainActivity",
+    "voice_service": "dev.lattice.edge.assist.HexCoreVoiceService",
+    "session_service": "dev.lattice.edge.assist.HexCoreSessionService",
+    "recognition_service": "dev.lattice.edge.assist.HexCoreRecognitionService",
+    "assist_activity": "dev.lattice.edge.assist.HexCoreAssistActivity"
+  },
+  "flags": {
+    "supports_assist": true,
+    "supports_launch_voice_assist_from_keyguard": false
+  },
+  "screen": {
+    "enabled": false,
+    "max_nodes": 400,
+    "max_depth": 64,
+    "redact_secrets": true
+  },
+  "speech": {
+    "auto_speak": false,
+    "preferred_voice": null
+  },
+  "cloud": {
+    "allowed_by_default": false,
+    "per_app_rule_required": true
+  },
+  "timing": {
+    "assist_wait_ms": 1500,
+    "confirmation_timeout_s": 60
+  },
+  "error_policy": {
+    "AR-001_INVALID_CONFIG": "fail_closed",
+    "AR-002_ROLE_NOT_HELD": "open_settings",
+    "AR-003_SCREEN_CONSENT_OFF": "text_only",
+    "AR-004_SCREEN_UNAVAILABLE": "text_only",
+    "AR-005_SPEECH_DISABLED": "text_only",
+    "AR-006_CLOUD_DENIED": "on_device_only"
+  }
+}

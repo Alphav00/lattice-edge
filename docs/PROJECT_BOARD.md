@@ -8,11 +8,11 @@ Source: `origin/main @ f382d66`. Every card below is a real, triaged work item, 
 
 | Column | Cards | Meaning |
 | :--- | ---: | :--- |
-| Backlog | 30 | Triaged and real, not started. |
+| Backlog | 29 | Triaged and real, not started. |
 | Ready | 0 | Scoped, with its acceptance written, and ready to pick up. |
 | Building | 1 | In progress. |
 | In review | 2 | Built, waiting on an independent auditor. |
-| Device verify | 1 | Built and checked locally, waiting on a Pixel 10 run. |
+| Device verify | 2 | Built and checked locally, waiting on a Pixel 10 run. |
 | Done | 4 | Landed and closed. |
 
 ## Count reconciliation
@@ -21,7 +21,7 @@ The card totals come from `board.json`. The issue totals come from the triage ta
 
 | Measure | Value | Detail |
 | :--- | ---: | :--- |
-| Cards | 38 | 30 Backlog, 1 Building, 2 In review, 1 Device verify, 4 Done |
+| Cards | 38 | 29 Backlog, 1 Building, 2 In review, 2 Device verify, 4 Done |
 | Issue references on cards | 40 | includes the shipped issues on K32 |
 | Unique issues on cards | 36 | board-only issues: none |
 | Plan triage issues | 37 | issue rows in the plan, not cards |
@@ -328,16 +328,6 @@ Every open issue carries a lifecycle label and a priority, so priority can be re
 
 The handover names the current head, and the drafted view spec says whether it is built or dropped.
 
-### K35 Voice assistant route (VoiceInteractionService)
-
-- **Workstream:** W9  **Size:** L  **Area:** app
-- **Issues:** #152
-- **Depends on:** K15
-- **Ontology nodes:** pkg:app:service, pkg:app:overlay
-- **Touches:** app/src/main/AndroidManifest.xml, app/.../service
-
-A VoiceInteractionService and a VoiceInteractionSession provide the voice route over the activity fallback. Not built: no service, no session, no voice surface. The Val overlay work in K15 is a prerequisite.
-
 ## Building
 
 ### K3 Test the keyboard cloud path
@@ -383,6 +373,16 @@ A deterministic JVM harness of 36 named scenarios drives Router with fake engine
 - **Touches:** app/src/main/AndroidManifest.xml, app/.../ui/MainActivity.kt
 
 ACTION_ASSIST opens MainActivity; AppRoot renders the default Hub; Chat is one tap away. The API 34 AVD check passed for the role and focus. The Pixel 10 install, picker, physical gesture and focus check are still pending.
+
+### K35 Voice assistant route (VoiceInteractionService)
+
+- **Workstream:** W9  **Size:** L  **Area:** app
+- **Issues:** #152
+- **Depends on:** none
+- **Ontology nodes:** pkg:app:assist, pkg:app:overlay, flow:assist_invocation
+- **Touches:** app/src/main/AndroidManifest.xml, app/src/main/res/xml/hexcore_voice_interaction.xml, app/src/main/kotlin/dev/lattice/edge/assist
+
+A VoiceInteractionService and a VoiceInteractionSession read the focused screen once under the screen rules and open HexCoreAssistActivity for a text answer, read aloud when "Read replies aloud" is on. MainActivity stays the fallback. Not device-verified.
 
 ## Done
 
@@ -435,6 +435,5 @@ flowchart LR
   K16 --> K15
   K18 --> K19
   K8 --> K22
-  K15 --> K35
   K36 --> K37
 ```

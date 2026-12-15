@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 148,
-      "lines": 19642
+      "files": 151,
+      "lines": 19958
     },
     "app": {
       "files": 126,
-      "lines": 32064
+      "lines": 32065
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 19,
       "files": 62,
-      "lines": 11862
+      "lines": 11863
     },
     "engine": {
       "subsystems": 3,
@@ -77,9 +77,9 @@
       "lines": 3923
     },
     "domain": {
-      "subsystems": 10,
-      "files": 83,
-      "lines": 9895
+      "subsystems": 11,
+      "files": 86,
+      "lines": 10211
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1384
     }
   },
-  "node_count": 1217,
-  "edge_count": 1433,
+  "node_count": 1230,
+  "edge_count": 1445,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -813,7 +813,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 434
+      "line_count": 435
     },
     {
       "id": "pkg:app:tools",
@@ -2423,7 +2423,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 410
+      "line": 411
     },
     {
       "id": "sym:app:root:Context",
@@ -2731,6 +2731,22 @@
       ],
       "file_count": 10,
       "line_count": 1565
+    },
+    {
+      "id": "pkg:core:graph",
+      "kind": "subsystem",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "graph",
+      "summary": "The Phi graph: seed and wave nodes ranked into bands and module clusters, validated from its input fields and drawn by the terminal view.",
+      "files": [
+        "core/src/main/kotlin/dev/lattice/edge/graph/ExperimentalPhiApi.kt",
+        "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraph.kt",
+        "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt"
+      ],
+      "file_count": 3,
+      "line_count": 316
     },
     {
       "id": "pkg:core:ime",
@@ -4166,6 +4182,138 @@
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/dream/DreamRunner.kt",
       "line": 48
+    },
+    {
+      "id": "sym:core:graph:ExperimentalPhiApi",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "ExperimentalPhiApi",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/ExperimentalPhiApi.kt",
+      "line": 21
+    },
+    {
+      "id": "sym:core:graph:PhiCluster",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiCluster",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraph.kt",
+      "line": 4
+    },
+    {
+      "id": "sym:core:graph:PhiEdge",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiEdge",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt",
+      "line": 73
+    },
+    {
+      "id": "sym:core:graph:PhiError",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiError",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt",
+      "line": 76
+    },
+    {
+      "id": "sym:core:graph:PhiGraph",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiGraph",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraph.kt",
+      "line": 20
+    },
+    {
+      "id": "sym:core:graph:PhiLane",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiLane",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraph.kt",
+      "line": 7
+    },
+    {
+      "id": "sym:core:graph:PhiLayer",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiLayer",
+      "symbol_kind": "enum",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt",
+      "line": 25
+    },
+    {
+      "id": "sym:core:graph:PhiNode",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiNode",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt",
+      "line": 54
+    },
+    {
+      "id": "sym:core:graph:PhiNodeInput",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiNodeInput",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt",
+      "line": 14
+    },
+    {
+      "id": "sym:core:graph:PhiParse",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiParse",
+      "symbol_kind": "interface",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt",
+      "line": 87
+    },
+    {
+      "id": "sym:core:graph:PhiParser",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiParser",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt",
+      "line": 99
+    },
+    {
+      "id": "sym:core:graph:PhiTier",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "graph",
+      "label": "PhiTier",
+      "symbol_kind": "enum",
+      "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt",
+      "line": 36
     },
     {
       "id": "sym:core:ime:ApplyFeedback",
@@ -8220,13 +8368,16 @@
       "kind": "flow",
       "layer": "surface",
       "label": "Assist invocation",
-      "summary": "The system delivers ACTION_ASSIST to MainActivity. The activity is singleTop, so an existing task comes forward; it renders AppRoot at its default Hub tab. Chat is one tap away, and an existing Chat tab can remain selected. This is the activity-only route: no VoiceInteractionSession runs and the assistant stays in the foreground.",
+      "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, and opens HexCoreAssistActivity for a text answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
-        "file": "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt",
-        "line": 24,
-        "symbol": "override fun onCreate("
+        "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
+        "line": 55,
+        "symbol": "class HexCoreAssistSession("
       },
       "steps": [
+        "sym:app:assist:HexCoreVoiceService",
+        "sym:app:assist:HexCoreAssistSession",
+        "sym:app:assist:HexCoreAssistActivity",
         "sym:app:ui:MainActivity",
         "sym:app:ui:AppRoot"
       ]
@@ -18541,6 +18692,66 @@
     {
       "from": "pkg:core:gate",
       "to": "sym:core:gate:MacroBundleLoader",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:ExperimentalPhiApi",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiCluster",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiLane",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiGraph",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiNodeInput",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiLayer",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiTier",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiNode",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiEdge",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiError",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiParse",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:graph",
+      "to": "sym:core:graph:PhiParser",
       "kind": "contains"
     },
     {
