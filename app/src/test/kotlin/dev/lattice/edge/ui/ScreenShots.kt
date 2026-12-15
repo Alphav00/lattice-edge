@@ -352,11 +352,21 @@ class ScreenShots {
         }
     }
 
-    /** The System tab: the limits readout, prompt alignment, theme and battery. */
+    /** The System tab: assistant row (already default), limits readout, prompt alignment, theme and battery. */
     @Test fun settingsSystem() = both("settings_system") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
-                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30), nano = NanoStatus.Available),
+                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30), nano = NanoStatus.Available, assistantHeld = true),
+                SettingsActions(), initialTab = SettingsTab.SYSTEM,
+            )
+        }
+    }
+
+    /** §5 mockup: the Assistant row, not yet the default, with Make default. */
+    @Test fun settingsAssistant() = both("settings_assistant") {
+        AppFrame(TAB_SETTINGS, {}) {
+            SettingsContent(
+                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30), nano = NanoStatus.Available, assistantHeld = false),
                 SettingsActions(), initialTab = SettingsTab.SYSTEM,
             )
         }

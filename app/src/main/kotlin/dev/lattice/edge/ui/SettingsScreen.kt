@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
@@ -187,6 +188,10 @@ data class SettingsUi(
     val decisionDownload: DownloadUi? = null,
     /** Apps blocked from AI. A block is reversible here. */
     val neverAiHosts: List<String> = emptyList(),
+    /** True when Lattice Edge holds the Android ASSISTANT role. */
+    val assistantHeld: Boolean = false,
+    /** One-line hint after a fallback to Android's assistant settings; null hides it. */
+    val assistantHint: String? = null,
 )
 
 /** One app allowed to send its screen text to Open WebUI: [name] is its label, or the package when that is unknown. */
@@ -274,6 +279,8 @@ class SettingsActions(
     val onOpenDecide: () -> Unit = {},
     /** Opens the Connections page (user-added MCP servers). */
     val onOpenConnections: () -> Unit = {},
+    /** Offers Lattice Edge as the Android digital assistant, or opens the system assistant settings. */
+    val onMakeAssistant: () -> Unit = {},
 )
 
 @Composable
@@ -308,6 +315,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     var nano by remember { mutableStateOf<NanoStatus>(NanoStatus.Checking) }
     var nanoNote by remember { mutableStateOf<String?>(null) }
     var batteryExempt by remember { mutableStateOf(false) }
+    var assistantHeld by remember { mutableStateOf(false) }
+    var assistantHint by remember { mutableStateOf<String?>(null) }
     var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
     var chatterboxStatus by remember { mutableStateOf<ChatterboxCheck?>(null) }
     // The running Save & Initialize / Test connection check; a second tap replaces it.
@@ -370,14 +379,49 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     // One owner for the AICore probe (#265): the first view, every resume, and Check again all use it.
     val resumeScope = rememberCoroutineScope()
     fun refreshNano() { resumeScope.launch { nano = graph.nano.status() } }
+    // Default assistant status: re-read on first view, on every resume and after the role request returns.
+    fun refreshAssistant() {
+        val rm = ctx.getSystemService(RoleManager::class.java)
+        assistantHeld = runCatching { rm?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true }.getOrDefault(false)
+    }
+    fun openAssistantSettings() {
+        assistantHint = "Choose Lattice Edge under Digital assistant app."
+        val intents = listOf(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        for (intent in intents) {
+            val opened = runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
+            if (opened) return
+        }
+    }
+    val assistantRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshAssistant()
+        if (!assistantHeld) openAssistantSettings()
+    }
+    fun makeAssistant() {
+        assistantHint = null
+        val rm = ctx.getSystemService(RoleManager::class.java)
+        val available = rm != null && runCatching { rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT) }.getOrDefault(false)
+        val intent = if (available) runCatching { rm!!.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT) }.getOrNull() else null
+        if (intent != null) {
+            val started = runCatching { assistantRoleLauncher.launch(intent); true }.getOrDefault(false)
+            if (!started) openAssistantSettings()
+        } else {
+            openAssistantSettings()
+        }
+    }
     LaunchedEffect(Unit) {
         refreshNano()
+        refreshAssistant()
         batteryExempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
     // A check that failed may pass now (AICore restarts, a reinstall settles), so ask again on resume.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshNano() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshNano()
+                refreshAssistant()
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -414,7 +458,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint),
         actions = SettingsActions(
             onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -423,6 +467,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onDecisionDelete = { graph.decisions.delete() },
             onOpenDecide = onOpenDecide,
             onOpenConnections = onOpenConnections,
+            onMakeAssistant = ::makeAssistant,
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
                     graph.settings.setOwuiBaseUrl(url)
@@ -762,6 +807,30 @@ private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
 @Composable
 private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Panel {
+            Text("Assistant", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (ui.assistantHeld) "Lattice Edge is your assistant" else "Not your assistant",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!ui.assistantHeld) {
+                    Spacer(Modifier.width(12.dp))
+                    PillButton("Make default", actions.onMakeAssistant, filled = true)
+                }
+            }
+            ui.assistantHint?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
         GroupLabel("Limits", Modifier.semantics { heading() })
         Panel {
             settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
