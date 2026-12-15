@@ -128,7 +128,7 @@ class McpRegistry(
         when (result) {
             is McpConnectResult.Connected -> {
                 sessions[config.id] = Session(result.sessionId, result.tools)
-                val qualified = McpNaming.qualifiedTools(slug, McpNaming.applyReadPolicy(result.tools, config.unlabeledRead), HashSet())
+                val qualified = McpNaming.qualifiedTools(slug, McpNaming.applyReadPolicy(result.tools, config.readTools), HashSet())
                 updateState(config.id) {
                     it.copy(config = config, status = McpStatus.CONNECTED, tools = qualified, message = "", slug = slug)
                 }
@@ -184,10 +184,16 @@ class McpRegistry(
 
     suspend fun setWriteOn(id: String, on: Boolean) = updateSwitch(id) { it.copy(writeOn = on) }
 
-    /** Unlabeled look-up tools count as Read; reconnects so the tool list is classified again. */
-    suspend fun setUnlabeledRead(id: String, on: Boolean) {
-        updateSwitch(id) { it.copy(unlabeledRead = on) }
-        retry(id)
+    /**
+     * Marks one unlabeled tool Read (runs without asking) or Write. Re-classifies the cached tool list
+     * from the last tools/list, so no reconnect is needed.
+     */
+    suspend fun setToolRead(id: String, serverToolName: String, read: Boolean) {
+        updateSwitch(id) { c -> c.copy(readTools = if (read) c.readTools + serverToolName else c.readTools - serverToolName) }
+        val state = stateOf(id) ?: return
+        val raw = sessions[id]?.tools ?: return
+        val qualified = McpNaming.qualifiedTools(state.slug, McpNaming.applyReadPolicy(raw, state.config.readTools), HashSet())
+        updateState(id) { it.copy(tools = qualified) }
     }
 
     private suspend fun updateSwitch(id: String, transform: (McpServerConfig) -> McpServerConfig) {

@@ -62,6 +62,7 @@ import dev.lattice.edge.mcp.McpRegistry
 import dev.lattice.edge.mcp.McpSecretNames
 import dev.lattice.edge.mcp.McpServerConfig
 import dev.lattice.edge.mcp.McpStatus
+import dev.lattice.edge.mcp.McpNaming
 import dev.lattice.edge.mcp.QualifiedMcpTool
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.ui.components.Led
@@ -99,7 +100,7 @@ class ConnectionsActions(
     val onEdit: (McpServerConfig) -> Unit = {},
     val onRemove: (String) -> Unit = {},
     val onRetry: (String) -> Unit = {},
-    val onUnlabeledRead: (String, Boolean) -> Unit = { _, _ -> },
+
     val onShowTools: (String) -> Unit = {},
     val onReadOn: (String, Boolean) -> Unit = { _, _ -> },
     val onWriteOn: (String, Boolean) -> Unit = { _, _ -> },
@@ -156,7 +157,17 @@ class AddServerActions(
 )
 
 /** One tool row in Show tools. */
-data class ShowTool(val name: String, val description: String, val example: String)
+data class ShowTool(
+    val name: String,
+    val description: String,
+    val example: String,
+    /** The server's own tool name (what [McpServerConfig.readTools] stores). */
+    val serverToolName: String = "",
+    /** The user may switch this tool between Read and Write (the server did not label it). */
+    val switchable: Boolean = false,
+    /** The name reads like a look-up tool ([McpNaming.looksLikeRead]): shown as a hint, never applied on its own. */
+    val suggestRead: Boolean = false,
+)
 
 /** The Show tools screen state for one server. */
 data class ShowToolsUi(
@@ -165,16 +176,29 @@ data class ShowToolsUi(
     val writeTools: List<ShowTool> = emptyList(),
 ) {
     companion object {
+        private fun row(t: QualifiedMcpTool) = ShowTool(
+            name = t.spec.name,
+            description = t.spec.description,
+            example = t.exampleJson,
+            serverToolName = t.serverToolName,
+            switchable = !t.labeled,
+            suggestRead = !t.isRead && !t.labeled && McpNaming.looksLikeRead(t.serverToolName),
+        )
+
         fun of(state: McpRegistry.ServerState): ShowToolsUi = ShowToolsUi(
             serverName = state.config.name,
-            readTools = state.tools.filter { it.isRead }.map { ShowTool(it.spec.name, it.spec.description, it.exampleJson) },
-            writeTools = state.tools.filter { !it.isRead }.map { ShowTool(it.spec.name, it.spec.description, it.exampleJson) },
+            readTools = state.tools.filter { it.isRead }.map { row(it) },
+            writeTools = state.tools.filter { !it.isRead }.map { row(it) },
         )
     }
 }
 
 /** Callbacks from the Show tools screen. */
-class ShowToolsActions(val onClose: () -> Unit = {})
+class ShowToolsActions(
+    val onClose: () -> Unit = {},
+    /** Marks one tool Read (true) or Write (false), by its server tool name. */
+    val onToolRead: (String, Boolean) -> Unit = { _, _ -> },
+)
 
 /**
  * Connections: the user's MCP servers, reached from Settings. A server card shows its status,
@@ -332,7 +356,10 @@ fun ConnectionsScreen(graph: AppGraph, onClose: () -> Unit) {
     if (toolsServer != null) {
         ShowToolsContent(
             ui = ShowToolsUi.of(toolsServer),
-            actions = ShowToolsActions(onClose = { toolsServerId = null }),
+            actions = ShowToolsActions(
+                onClose = { toolsServerId = null },
+                onToolRead = { tool, read -> scope.launch { graph.mcpRegistry.setToolRead(toolsServer.config.id, tool, read) } },
+            ),
         )
         return
     }
@@ -358,7 +385,7 @@ fun ConnectionsScreen(graph: AppGraph, onClose: () -> Unit) {
             onEdit = { config -> openEditor(config) },
             onRemove = { id -> scope.launch { graph.mcpRegistry.removeServer(id) } },
             onRetry = { id -> graph.mcpRegistry.retry(id) },
-            onUnlabeledRead = { id, on -> scope.launch { graph.mcpRegistry.setUnlabeledRead(id, on) } },
+
             onShowTools = { id -> toolsServerId = id },
             onReadOn = { id, on -> scope.launch { graph.mcpRegistry.setReadOn(id, on) } },
             onWriteOn = { id, on -> scope.launch { graph.mcpRegistry.setWriteOn(id, on) } },
@@ -530,19 +557,7 @@ private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActio
                 modifier = Modifier.semantics { contentDescription = "Allow write tools for ${config.name}" },
             )
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Unmarked look-up tools count as Read",
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(
-                checked = config.unlabeledRead,
-                onCheckedChange = { actions.onUnlabeledRead(config.id, it) },
-                modifier = Modifier.semantics { contentDescription = "Count unmarked look-up tools as Read for ${config.name}" },
-            )
-        }
+
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (server.connected) {
                 SmallTextButton("Show tools", { actions.onShowTools(config.id) }, description = "Show tools for ${config.name}")
@@ -796,16 +811,28 @@ fun ShowToolsContent(ui: ShowToolsUi, actions: ShowToolsActions) {
             )
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            ToolSection("READ", ui.readTools, emptyText = "No read tools.")
+            Text(
+                "Switch on Read for a look-up tool you trust to run without asking. Tools the server marks as writing always ask.",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+            ToolSection("READ", ui.readTools, emptyText = "No read tools.", read = true, onToolRead = actions.onToolRead)
             Spacer(Modifier.height(14.dp))
-            ToolSection("WRITE (asks you first)", ui.writeTools, emptyText = "No write tools.")
+            ToolSection("WRITE (asks you first)", ui.writeTools, emptyText = "No write tools.", read = false, onToolRead = actions.onToolRead)
             Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 @Composable
-private fun ToolSection(label: String, tools: List<ShowTool>, emptyText: String) {
+private fun ToolSection(
+    label: String,
+    tools: List<ShowTool>,
+    emptyText: String,
+    read: Boolean = false,
+    onToolRead: (String, Boolean) -> Unit = { _, _ -> },
+) {
     val cs = MaterialTheme.colorScheme
     Text(
         label,
@@ -819,7 +846,22 @@ private fun ToolSection(label: String, tools: List<ShowTool>, emptyText: String)
     }
     tools.forEach { tool ->
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-            Text(tool.name, style = CodeStyle, color = cs.onSurface)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tool.name, style = CodeStyle, color = cs.onSurface, modifier = Modifier.weight(1f))
+                if (tool.switchable) {
+                    Text(
+                        if (tool.suggestRead) "Read (suggested)" else "Read",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                    Switch(
+                        checked = read,
+                        onCheckedChange = { onToolRead(tool.serverToolName, it) },
+                        modifier = Modifier.semantics { contentDescription = "Run ${tool.name} without asking" },
+                    )
+                }
+            }
             Text(tool.description, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             Text("Example: ${tool.example}", style = CodeStyle.copy(fontSize = 12.sp), color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
         }

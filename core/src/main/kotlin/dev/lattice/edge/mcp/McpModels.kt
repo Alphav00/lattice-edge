@@ -37,10 +37,10 @@ data class McpServerConfig(
     val readOn: Boolean = true,
     val writeOn: Boolean = false,
     /**
-     * Tools the server does not label read-only or not count as Read, unless their name says they
-     * change something ([McpNaming.looksLikeWrite]). Off by default: an unlabeled tool may write.
+     * Server tool names the user marked Read in Show tools. Only tools the server did not label run
+     * without asking this way; a tool the server labels as not read-only always asks.
      */
-    val unlabeledRead: Boolean = false,
+    val readTools: Set<String> = emptySet(),
 )
 
 /** One tool as the MCP server describes it. [description] is one line; [example] is JSON built from the schema. */
@@ -70,6 +70,8 @@ sealed interface McpToolCallResult {
 data class QualifiedMcpTool(
     val serverToolName: String,
     val isRead: Boolean,
+    /** The server labeled this tool (readOnlyHint present); only unlabeled tools can be marked Read by the user. */
+    val labeled: Boolean = false,
     val exampleJson: String,
     val spec: ToolSpec,
 )
@@ -101,18 +103,35 @@ object McpNaming {
         }
     }
 
-    private val WRITE_WORDS = Regex(
-        "(create|update|delete|remove|write|upload|send|post|put|set|toggle|run|exec|start|stop|kill|move|edit|reindex|interact|agent|monitor|crawl|commit|push|merge|install)",
-        RegexOption.IGNORE_CASE,
+    /** Whole name words that mark a look-up tool. */
+    private val READ_WORDS = setOf("get", "list", "search", "fetch", "read", "query", "find", "describe", "resolve", "status", "lookup", "convert")
+
+    /** Whole name words that mark a tool that changes something; any one keeps the tool Write. */
+    private val WRITE_WORDS = setOf(
+        "create", "update", "delete", "remove", "write", "upload", "send", "post", "put", "set", "toggle", "run", "exec",
+        "execute", "start", "stop", "kill", "move", "edit", "reindex", "interact", "agent", "monitor", "crawl", "commit",
+        "push", "merge", "install", "save", "add", "insert", "patch", "deploy", "publish", "submit", "cancel", "reset",
+        "replace", "rename", "clear", "drop", "apply", "sync", "overwrite", "modify", "change", "approve", "pay", "transfer",
     )
 
-    /** Whether a tool name says it changes something; such tools stay Write even when unlabeled. */
-    fun looksLikeWrite(toolName: String): Boolean = WRITE_WORDS.containsMatchIn(toolName)
+    private fun words(toolName: String): List<String> =
+        toolName.split(Regex("[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])")).map { it.lowercase() }.filter { it.isNotEmpty() }
 
-    /** [tools] with unlabeled, read-sounding tools counted as Read when [unlabeledRead] is on. */
-    fun applyReadPolicy(tools: List<McpTool>, unlabeledRead: Boolean): List<McpTool> =
-        if (!unlabeledRead) tools
-        else tools.map { if (!it.labeled && !it.isRead && !looksLikeWrite(it.name)) it.copy(isRead = true) else it }
+    /** Whether a tool name says it changes something. */
+    fun looksLikeWrite(toolName: String): Boolean = words(toolName).any { it in WRITE_WORDS }
+
+    /**
+     * Allowlist: an unlabeled tool counts as Read only when a name word says it looks something up
+     * (get, list, search, fetch, read, ...) and no name word says it changes something.
+     */
+    fun looksLikeRead(toolName: String): Boolean {
+        val w = words(toolName)
+        return w.any { it in READ_WORDS } && w.none { it in WRITE_WORDS }
+    }
+
+    /** [tools] with the unlabeled tools the user marked Read ([McpServerConfig.readTools]) counted as Read. */
+    fun applyReadPolicy(tools: List<McpTool>, userRead: Set<String>): List<McpTool> =
+        tools.map { if (!it.labeled && !it.isRead && it.name in userRead) it.copy(isRead = true) else it }
 
     /** The server tool name made safe for a model function name. */
     fun sanitizeTool(name: String): String =
@@ -156,6 +175,7 @@ object McpNaming {
             QualifiedMcpTool(
                 serverToolName = tool.name,
                 isRead = tool.isRead,
+                labeled = tool.labeled,
                 exampleJson = exampleJson,
                 spec = spec,
             )
