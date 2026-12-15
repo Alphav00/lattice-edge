@@ -181,15 +181,19 @@ fun AppRoot(
         }
     }
 
-    // In-app confirmation for any tool with side effects (set_timer, open_url, remember).
+    // In-app confirmation for any tool with side effects (set_timer, open_url, remember, MCP write tools).
     pending?.let { req ->
+        val writeHeading = req.heading
         AlertDialog(
             shape = RectangleShape,
             onDismissRequest = { graph.broker.answer(req.id, false) },
-            title = { Text("Allow ${req.tool}?") },
-            text = { Text(req.summary) },
-            confirmButton = { TextButton(onClick = { graph.broker.answer(req.id, true) }) { Text("Allow") } },
-            dismissButton = { TextButton(onClick = { graph.broker.answer(req.id, false) }) { Text("Deny") } },
+            title = { Text(writeHeading ?: "Allow ${req.tool}?") },
+            text = {
+                if (writeHeading == null) Text(req.summary)
+                else WriteToolConfirmContent(req.targetLabel, req.argumentsText, req.summary)
+            },
+            confirmButton = { TextButton(onClick = { graph.broker.answer(req.id, true) }) { Text(if (writeHeading == null) "Allow" else "Run once") } },
+            dismissButton = { TextButton(onClick = { graph.broker.answer(req.id, false) }) { Text(if (writeHeading == null) "Deny" else "Cancel") } },
         )
     }
 

@@ -52,6 +52,8 @@ data class ToolCallRecord(
     val name: String,
     val arguments: String = "",
     val result: String? = null,
+    /** Server name for an MCP tool call (Connections); null for local tools. */
+    val server: String? = null,
 )
 
 data class StreamingReply(
@@ -117,6 +119,8 @@ class ChatRepository(
     private val loadMsOf: (String) -> Long? = { null },
     /** The open decision frame as stored JSON, or null; read fresh on every turn. */
     private val frameJson: suspend () -> String? = { null },
+    /** The MCP server name for a qualified tool name, or null for a local tool. */
+    private val mcpServerOf: (String) -> String? = { null },
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -261,7 +265,7 @@ class ChatRepository(
                         // Thinking off (#51): no reasoning block is shown or stored.
                         is ChatEvent.Thinking -> if (thinkingOff) reply else reply.copy(reasoning = reply.reasoning + e.text)
                         is ChatEvent.ToolCall -> reply.copy(
-                            toolCalls = reply.toolCalls + ToolCallRecord(e.id, e.name, e.argumentsJson),
+                            toolCalls = reply.toolCalls + ToolCallRecord(e.id, e.name, e.argumentsJson, server = mcpServerOf(e.name)),
                             toolNote = listOfNotNull(reply.toolNote, e.name).joinToString(", "),
                         )
                         is ChatEvent.ToolResult -> {
@@ -269,7 +273,7 @@ class ChatRepository(
                             val updated = if (idx >= 0) {
                                 reply.toolCalls.toMutableList().also { it[idx] = it[idx].copy(result = e.output) }
                             } else {
-                                reply.toolCalls + ToolCallRecord(e.id, e.name, result = e.output)
+                                reply.toolCalls + ToolCallRecord(e.id, e.name, result = e.output, server = mcpServerOf(e.name))
                             }
                             reply.copy(toolCalls = updated)
                         }

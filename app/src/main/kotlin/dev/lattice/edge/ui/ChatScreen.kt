@@ -7,6 +7,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.AnnotatedString
@@ -1223,17 +1231,41 @@ private fun ReasoningAndToolsCard(
                         .border(1.dp, cs.outlineVariant, RectangleShape)
                         .padding(8.dp),
                 ) {
-                    Text("CALL ${tc.name}", style = CodeStyle, color = cs.tertiary)
+                    Text("CALL ${tc.name}" + (tc.server?.let { " · via $it" } ?: ""), style = CodeStyle, color = cs.tertiary)
                     if (tc.arguments.isNotBlank() && tc.arguments != "{}") {
                         Text(tc.arguments, style = CodeStyle, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                     }
-                    tc.result?.let { out ->
-                        Text("RESULT: $out", style = CodeStyle, color = cs.onSurface, modifier = Modifier.padding(top = 4.dp))
-                    }
+                    tc.result?.let { out -> ToolResultText(out) }
+
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ToolResultText(out: String) {
+    val cs = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
+    val text = remember(out, cs.primary) {
+        val urlPattern = Regex("https?://\\S+")
+        buildAnnotatedString {
+            append("RESULT: ")
+            var last = 0
+            for (match in urlPattern.findAll(out)) {
+                append(out.substring(last, match.range.first))
+                val url = match.value.trimEnd('.', ',', ';', ':', ')')
+                val styles = TextLinkStyles(SpanStyle(color = cs.primary, textDecoration = TextDecoration.Underline))
+                val listener = LinkInteractionListener { link ->
+                    (link as? LinkAnnotation.Url)?.let { runCatching { uriHandler.openUri(it.url) } }
+                }
+                withLink(LinkAnnotation.Url(url, styles, listener)) { append(url) }
+                last = match.range.first + url.length
+            }
+            append(out.substring(last))
+        }
+    }
+    Text(text, style = CodeStyle, color = cs.onSurface, modifier = Modifier.padding(top = 4.dp))
 }
 
 @Composable

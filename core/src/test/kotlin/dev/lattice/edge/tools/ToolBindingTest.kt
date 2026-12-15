@@ -40,6 +40,13 @@ class ToolBindingTest {
         assertEquals(listOf("web_search"), b.unbound)
     }
 
+    @Test fun gemma_binds_requested_mcp_tools_with_qualified_names() {
+        val mcp = ToolSpec("lattice_portal__search", "Search the portal.", sideEffect = false, example = "lattice_portal__search {}")
+        val b = ToolBinding.forGemma(listOf(mcp, spec(LocalTools.GET_TIME)))
+        assertEquals(listOf("lattice_portal__search", LocalTools.GET_TIME), names(b))
+        assertEquals(emptyList<String>(), b.unbound)
+    }
+
     @Test fun duplicate_requests_bind_once() {
         val b = ToolBinding.forGemma(listOf(spec(LocalTools.RECALL), spec(LocalTools.RECALL)))
         assertEquals(listOf(LocalTools.RECALL), names(b))

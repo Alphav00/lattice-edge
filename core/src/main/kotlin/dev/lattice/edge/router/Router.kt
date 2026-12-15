@@ -180,6 +180,8 @@ class Router(
     private val slow: SlowEngines = SlowEngines(),
     /** Where the context fit and its token counting run (#329); never the caller's UI thread. */
     private val tokenDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Extra tools from connected MCP servers (Connections); read again for every turn. */
+    private val extraTools: () -> List<ToolSpec> = { emptyList() },
 ) {
     private val _last = MutableStateFlow<RouteDecision?>(null)
     val lastDecision: StateFlow<RouteDecision?> = _last.asStateFlow()
@@ -318,6 +320,7 @@ class Router(
     private fun slowKey(req: RouteRequest): String = req.conversationId ?: ""
 
     fun run(req: RouteRequest): Flow<RouterEvent> = flow {
+        val turnTools = tools + extraTools()
         val d = demoteSlow(decide(req), req)
         if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
             val gate = imageGate(req)
@@ -386,7 +389,7 @@ class Router(
                 val engineTools = when {
                     id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
                     id == EngineId.GEMMA && !gemmaSupportsTools() -> emptyList()
-                    req.toolsEnabled && tools.isNotEmpty() -> tools
+                    req.toolsEnabled && turnTools.isNotEmpty() -> turnTools
                     else -> emptyList()
                 }
                 if (fit.overBudget && ImageInput.isImageTurn(req.history)) {

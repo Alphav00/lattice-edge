@@ -42,6 +42,9 @@ import dev.lattice.edge.engine.NanoPolicy
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.ime.data.ImeDatabase
+import dev.lattice.edge.mcp.CompositeToolRunner
+import dev.lattice.edge.mcp.McpClient
+import dev.lattice.edge.mcp.McpRegistry
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.net.AndroidNetworkMonitor
@@ -82,6 +85,12 @@ class AppGraph(val app: Application) {
     val secrets = SecretStore(app)
     val owuiChatStore = PersistentOwuiChatStore(app)
 
+    /** Debug panel events (#61): persisted, so they are still there after a crash. */
+    private val debugStore = DebugStore(app)
+    /** The same events, kept for days in a folder `adb pull` can reach (scripts/pull-journal.ps1). */
+    val journal = JournalStore(app, session = java.lang.Long.toString(System.currentTimeMillis(), 36))
+    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save, sink = journal::append)
+
     @Volatile private var sendPhoneToolsCached = false
     @Volatile private var currentSessionIdCached = 0L
     /** Settings default overridden by the current chat's values (#52); read by every engine. */
@@ -120,6 +129,18 @@ class AppGraph(val app: Application) {
         frame = decisions::frameTool,
     )
 
+    /** The user's MCP servers (Settings > Connections); local tools stay on the phone. */
+    val mcpRegistry = McpRegistry(
+        settings = settings,
+        secrets = secrets,
+        broker = broker,
+        scope = appScope,
+        client = McpClient(),
+        sessionIdProvider = ::activeSessionId,
+    )
+    /** Every tool call: local tools to [toolRunner], qualified MCP tools (slug__tool) to [mcpRegistry]. */
+    val compositeToolRunner = CompositeToolRunner(toolRunner, mcpRegistry, sessionIdProvider = ::activeSessionId)
+
     /** Where imported and downloaded models live. */
     val modelsDir = File(app.filesDir, "models")
 
@@ -147,7 +168,7 @@ class AppGraph(val app: Application) {
             setNpuFailedKey = { settings.setGemmaNpuFailedKey(it) },
             buildFingerprint = Build.FINGERPRINT.orEmpty(),
         ),
-        toolRunner,
+        compositeToolRunner,
         optionsProvider = { genOptionsCached },
         identityProvider = { identityLineCached },
     )
@@ -210,7 +231,7 @@ class AppGraph(val app: Application) {
     )
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
-        toolRunner = toolRunner,
+        toolRunner = compositeToolRunner,
         sendPhoneToolsToOwui = { sendPhoneToolsCached },
         sessionIdProvider = ::activeSessionId,
         chatStore = owuiChatStore,
@@ -248,15 +269,10 @@ class AppGraph(val app: Application) {
         ),
         network = network,
         tools = LocalTools.specs,
+        extraTools = { mcpRegistry.availableTools() },
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
     )
-    /** Debug panel events (#61): persisted, so they are still there after a crash. */
-    private val debugStore = DebugStore(app)
-    /** The same events, kept for days in a folder `adb pull` can reach (scripts/pull-journal.ps1). */
-    val journal = JournalStore(app, session = java.lang.Long.toString(System.currentTimeMillis(), 36))
-    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save, sink = journal::append)
-
     init {
         // Memory pressure: keep only the heavy engine used last, so a second model kept alongside
         // (MemoryBudget) never gets the app killed.
@@ -313,6 +329,7 @@ class AppGraph(val app: Application) {
         dreamLease = dreamLease,
         loadMsOf = ::engineLoadMs,
         frameJson = { decisions.frameJson() },
+        mcpServerOf = mcpRegistry::serverNameOf,
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },
