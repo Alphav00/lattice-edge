@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -57,6 +58,14 @@ data class RouterConfig(
      * of a longer turn (LocalPrompt.nano), so a longer source skips Nano instead of losing its start.
      */
     val nanoMaxTurnChars: Int = NanoPolicy.MAX_WHOLE_TURN_CHARS,
+    /**
+     * Longest wait for one engine's availability answer. A probe that does not answer in time counts as
+     * "not available" for this turn, so a stuck system service (AICore for Nano, a slow OWUI health check)
+     * can never hold a turn at "Choosing an engine".
+     */
+    val probeTimeoutMs: Long = 2_000L,
+    /** After a timed-out probe, that engine is skipped without asking again for this long. */
+    val probeCooldownMs: Long = 60_000L,
 )
 
 /**
@@ -182,7 +191,20 @@ class Router(
     private val tokenDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** Extra tools from connected MCP servers (Connections); read again for every turn. */
     private val extraTools: () -> List<ToolSpec> = { emptyList() },
+    /** One availability probe: engine, how long it took, and whether it timed out (activity log `route_wait`). */
+    private val onProbe: (EngineId, Long, Boolean) -> Unit = { _, _, _ -> },
+    /**
+     * Where probes run. The app passes Dispatchers.IO so a probe that blocks a thread cannot hold the turn.
+     * The default runs the probe at once in the caller's thread up to its first suspension, which keeps
+     * unit tests on virtual time deterministic.
+     */
+    private val probeDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
 ) {
+    /** Engines whose last probe timed out, with the monotonic time until which they are skipped. */
+    private val probeCooldown = java.util.concurrent.ConcurrentHashMap<EngineId, Long>()
+
+    /** Where availability probes run, apart from the turn (see [isAvailable]). */
+    private val probeScope = kotlinx.coroutines.CoroutineScope(probeDispatcher + kotlinx.coroutines.SupervisorJob())
     private val _last = MutableStateFlow<RouteDecision?>(null)
     val lastDecision: StateFlow<RouteDecision?> = _last.asStateFlow()
 
@@ -583,13 +605,34 @@ class Router(
      */
     private suspend fun isAvailable(id: EngineId): Boolean {
         val engine = engines[id] ?: return false
-        return try {
-            engine.available()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            false
+        val start = nowMillis()
+        probeCooldown[id]?.let { until -> if (start < until) return false else probeCooldown.remove(id) }
+        // The probe runs detached, so a probe that blocks a thread instead of suspending (a blocking HTTP
+        // call, a binder call) still cannot hold the turn: on timeout it is cancelled and left behind.
+        val probe = probeScope.async {
+            try {
+                engine.available()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                false
+            }
         }
+        val answer: Boolean? = try {
+            withTimeoutOrNull(config.probeTimeoutMs) { probe.await() }
+        } catch (e: CancellationException) {
+            probe.cancel()
+            throw e
+        }
+        if (answer == null) probe.cancel()
+        val took = nowMillis() - start
+        if (answer == null) {
+            probeCooldown[id] = nowMillis() + config.probeCooldownMs
+            runCatching { onProbe(id, took, true) }
+            return false
+        }
+        if (took >= SLOW_PROBE_LOG_MS) runCatching { onProbe(id, took, false) }
+        return answer
     }
 
     /** True when every turn fits Nano's prompt whole; otherwise Nano would keep only a turn's end. */
@@ -616,6 +659,9 @@ class Router(
     }
 
     companion object {
+        /** Probes that answer but take at least this long are still logged, to spot slow services. */
+        const val SLOW_PROBE_LOG_MS = 500L
+
         /** Rough size estimate: ~4 characters per token. */
         fun estimateTokens(history: List<ChatMsg>): Int = history.sumOf { it.content.length } / 4 + 1
     }

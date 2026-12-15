@@ -128,7 +128,7 @@ class McpRegistry(
         when (result) {
             is McpConnectResult.Connected -> {
                 sessions[config.id] = Session(result.sessionId, result.tools)
-                val qualified = McpNaming.qualifiedTools(slug, result.tools, HashSet())
+                val qualified = McpNaming.qualifiedTools(slug, McpNaming.applyReadPolicy(result.tools, config.unlabeledRead), HashSet())
                 updateState(config.id) {
                     it.copy(config = config, status = McpStatus.CONNECTED, tools = qualified, message = "", slug = slug)
                 }
@@ -183,6 +183,12 @@ class McpRegistry(
     suspend fun setReadOn(id: String, on: Boolean) = updateSwitch(id) { it.copy(readOn = on) }
 
     suspend fun setWriteOn(id: String, on: Boolean) = updateSwitch(id) { it.copy(writeOn = on) }
+
+    /** Unlabeled look-up tools count as Read; reconnects so the tool list is classified again. */
+    suspend fun setUnlabeledRead(id: String, on: Boolean) {
+        updateSwitch(id) { it.copy(unlabeledRead = on) }
+        retry(id)
+    }
 
     private suspend fun updateSwitch(id: String, transform: (McpServerConfig) -> McpServerConfig) {
         val current = settings.snapshot().mcpServers
@@ -288,6 +294,11 @@ class CompositeToolRunner(
     private val local: dev.lattice.edge.tools.ToolRunner,
     private val mcp: McpRegistry,
     private val sessionIdProvider: () -> String = { "default" },
+    /**
+     * One finished tool call for the activity log: name, argument length, ms, outcome. Never the
+     * argument text or the result text.
+     */
+    private val onCall: (name: String, argChars: Int, ms: Long, outcome: String) -> Unit = { _, _, _, _ -> },
 ) : dev.lattice.edge.tools.ToolRunner {
     private fun isMcp(name: String): Boolean = ToolBindingSeparator in name
 
@@ -297,11 +308,30 @@ class CompositeToolRunner(
     override suspend fun runOnDevice(name: String, argumentsJson: String): String =
         runWithContext(name, argumentsJson, ToolExecutionContext(sessionId = sessionIdProvider(), onDevice = true))
 
-    override suspend fun runWithContext(name: String, argumentsJson: String, context: ToolExecutionContext): String =
-        if (isMcp(name)) mcp.runTool(name, argumentsJson, context)
-        else local.runWithContext(name, argumentsJson, context)
+    override suspend fun runWithContext(name: String, argumentsJson: String, context: ToolExecutionContext): String {
+        val start = System.nanoTime()
+        var outcome = "error"
+        try {
+            val result = if (isMcp(name)) mcp.runTool(name, argumentsJson, context)
+            else local.runWithContext(name, argumentsJson, context)
+            outcome = outcomeOf(result)
+            return result
+        } finally {
+            runCatching { onCall(name, argumentsJson.length, (System.nanoTime() - start) / 1_000_000, outcome) }
+        }
+    }
 
     companion object {
         const val ToolBindingSeparator = "__"
+
+        /** A coarse outcome word from a tool's reply text: not_run for refused or cancelled calls, else ok. */
+        fun outcomeOf(result: String): String {
+            val r = result.lowercase()
+            return when {
+                "not run" in r || "was not run" in r || "declined" in r || "cancelled" in r || "canceled" in r -> "not_run"
+                r.startsWith("error") || "failed" in r.take(80) -> "failed"
+                else -> "ok"
+            }
+        }
     }
 }

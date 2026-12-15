@@ -79,7 +79,7 @@ class HexCoreAssistActivity : ComponentActivity() {
                         // App scope: the turn finishes (and lands in Chat) even if the panel is closed first.
                         graph.appScope.launch {
                             val reply = runCatching {
-                                graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(q, screen = blocks) }
+                                graph.speech.sendSpoken(graph.chat.streaming, always = true) { graph.chat.send(q, screen = blocks) }
                             }.getOrNull()
                             // content, not text: an error row keeps its message there.
                             answer = reply?.content?.takeIf { it.isNotBlank() } ?: "Could not answer."

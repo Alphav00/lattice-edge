@@ -143,7 +143,12 @@ class AppGraph(val app: Application) {
         sessionIdProvider = ::activeSessionId,
     )
     /** Every tool call: local tools to [toolRunner], qualified MCP tools (slug__tool) to [mcpRegistry]. */
-    val compositeToolRunner = CompositeToolRunner(toolRunner, mcpRegistry, sessionIdProvider = ::activeSessionId)
+    val compositeToolRunner = CompositeToolRunner(
+        toolRunner, mcpRegistry, sessionIdProvider = ::activeSessionId,
+        onCall = { name, argChars, ms, outcome ->
+            debugLog.add("tool_call", detail = "$name args=$argChars $outcome", durationMs = ms)
+        },
+    )
     /** Opt-in debug stream: sends new activity-log lines to the chosen MCP write tool every 5 s. */
     val debugCollector = DebugStreamCollector(
         debugLog = debugLog,
@@ -284,6 +289,10 @@ class AppGraph(val app: Application) {
         network = network,
         tools = LocalTools.specs,
         extraTools = { mcpRegistry.availableTools() },
+        probeDispatcher = kotlinx.coroutines.Dispatchers.IO,
+        onProbe = { engine, ms, timedOut ->
+            debugLog.add("route_wait", engine.name, durationMs = ms, detail = if (timedOut) "timeout, skipped 60 s" else "slow")
+        },
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
     )
@@ -297,12 +306,12 @@ class AppGraph(val app: Application) {
                 // UI_HIDDEN alone does not shed: the keyboard may still be using both engines.
                 val pressure = level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-                if (pressure) appScope.launch { coordinator.shedExtra() }
+                if (pressure) appScope.launch { coordinator.shedExtra(); speech.trimNeural() }
             }
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             @Deprecated("Deprecated in Java")
             override fun onLowMemory() {
-                appScope.launch { coordinator.shedExtra() }
+                appScope.launch { coordinator.shedExtra(); speech.trimNeural() }
             }
         })
     }

@@ -52,7 +52,7 @@ object LocalTools {
             "Open an http or https link in the browser.",
             listOf(ToolParamSpec("url", ParamType.STRING, "Absolute http or https URL.")),
             sideEffect = true,
-            example = "open_url {\"url\":\"https://lattice.pathofphi.com/mcp\"}",
+            example = "open_url {\"url\":\"https://example.com\"}",
         ),
         ToolSpec(
             REMEMBER,

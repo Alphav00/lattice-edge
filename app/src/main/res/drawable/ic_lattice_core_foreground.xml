@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lattice core: outer hexagon, inner hexagon, six spokes and a bright core, inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FF38BDF8" android:strokeWidth="3.2" android:strokeLineJoin="miter"
+        android:pathData="M54,25 L79.1,39.5 L79.1,68.5 L54,83 L28.9,68.5 L28.9,39.5 Z" />
+    <path android:strokeColor="#FF818CF8" android:strokeWidth="2.4" android:strokeLineJoin="miter"
+        android:pathData="M54,38 L67.9,46 L67.9,62 L54,70 L40.1,62 L40.1,46 Z" />
+    <path android:strokeColor="#9938BDF8" android:strokeWidth="1.4"
+        android:pathData="M54,25 L54,38 M79.1,39.5 L67.9,46 M79.1,68.5 L67.9,62 M54,83 L54,70 M28.9,68.5 L40.1,62 M28.9,39.5 L40.1,46" />
+    <path android:fillColor="#FF00F0FF" android:pathData="M54,48 A6,6 0 1,1 53.99,48 Z" />
+</vector>

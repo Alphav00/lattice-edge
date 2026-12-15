@@ -212,7 +212,8 @@ class McpClient internal constructor(
         val rawDescription = (obj["description"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val description = McpNaming.descriptionTrimmed(rawDescription, name)
         val annotations = obj["annotations"] as? JsonObject
-        val readOnly = (annotations?.get("readOnlyHint") as? JsonPrimitive)?.booleanOrNull == true
+        val hint = (annotations?.get("readOnlyHint") as? JsonPrimitive)?.booleanOrNull
+        val readOnly = hint == true
         val schema = obj["inputSchema"] as? JsonObject
         return McpTool(
             name = name,
@@ -220,6 +221,7 @@ class McpClient internal constructor(
             example = McpNaming.exampleFromSchema(schema),
             isRead = readOnly,
             inputSchema = schema,
+            labeled = hint != null,
         )
     }
 

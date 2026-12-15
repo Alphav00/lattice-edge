@@ -523,10 +523,19 @@ fun ChatContent(
     val listState = rememberLazyListState()
     val reduced = rememberReducedMotion()
 
+    // Follow the reply only while the reader is at the bottom. Dragging up stops following until they
+    // scroll back to the end or send a new message; following keeps the reply's END in view (offset
+    // past the item clamps to the bottom), never jumping back to the top of a long streaming reply.
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (!listState.isScrollInProgress) follow = !listState.canScrollForward
+    }
+    LaunchedEffect(messages.size) { follow = true }
     LaunchedEffect(messages.size, streaming?.text?.length) {
         val count = messages.size + if (streaming != null) 1 else 0
-        if (count > 0) {
-            if (reduced) listState.scrollToItem(count - 1) else listState.animateScrollToItem(count - 1)
+        if (count > 0 && follow && !listState.isScrollInProgress) {
+            if (reduced) listState.scrollToItem(count - 1, Int.MAX_VALUE / 2)
+            else listState.animateScrollToItem(count - 1, Int.MAX_VALUE / 2)
         }
     }
 

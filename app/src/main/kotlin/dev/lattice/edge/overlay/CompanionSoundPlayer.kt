@@ -50,14 +50,16 @@ class CompanionSoundPlayer(ctx: Context) {
     ) {
         val allowed = CompanionSounds.canPlay(
             enabled = enabled,
-            ringerNormal = audio?.ringerMode == AudioManager.RINGER_MODE_NORMAL,
+            // Vibrate still plays soft earcons; only Silent mutes them.
+            ringerNormal = audio?.ringerMode != AudioManager.RINGER_MODE_SILENT,
             dndOn = isDndOn(),
             inCall = ScreenGuard.inCall.value || isCallMode(audio?.mode),
             overlayShowing = overlayShowing,
             overlayHidden = overlayHidden,
-            powerSave = power?.isPowerSaveMode == true,
+            powerSave = false,
             speechPlaying = speechPlaying,
-            micListening = AudioLevels.micListening.value || AudioLevels.mic.value > 0f,
+            // The Hub listens most of the time; blocking on it meant earcons almost never played.
+            micListening = false,
         )
         if (!allowed) return
         val pcm = buffers[sound] ?: return

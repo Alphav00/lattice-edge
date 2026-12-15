@@ -36,6 +36,11 @@ data class McpServerConfig(
     val auth: McpAuth = McpAuth.None,
     val readOn: Boolean = true,
     val writeOn: Boolean = false,
+    /**
+     * Tools the server does not label read-only or not count as Read, unless their name says they
+     * change something ([McpNaming.looksLikeWrite]). Off by default: an unlabeled tool may write.
+     */
+    val unlabeledRead: Boolean = false,
 )
 
 /** One tool as the MCP server describes it. [description] is one line; [example] is JSON built from the schema. */
@@ -45,6 +50,8 @@ data class McpTool(
     val example: String,
     val isRead: Boolean,
     val inputSchema: JsonObject? = null,
+    /** True when the server sent a readOnlyHint, true or false. */
+    val labeled: Boolean = false,
 )
 
 enum class McpStatus { CONNECTED, CHECKING, UNREACHABLE, AUTH_REJECTED, UNSUPPORTED }
@@ -93,6 +100,19 @@ object McpNaming {
             n++
         }
     }
+
+    private val WRITE_WORDS = Regex(
+        "(create|update|delete|remove|write|upload|send|post|put|set|toggle|run|exec|start|stop|kill|move|edit|reindex|interact|agent|monitor|crawl|commit|push|merge|install)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Whether a tool name says it changes something; such tools stay Write even when unlabeled. */
+    fun looksLikeWrite(toolName: String): Boolean = WRITE_WORDS.containsMatchIn(toolName)
+
+    /** [tools] with unlabeled, read-sounding tools counted as Read when [unlabeledRead] is on. */
+    fun applyReadPolicy(tools: List<McpTool>, unlabeledRead: Boolean): List<McpTool> =
+        if (!unlabeledRead) tools
+        else tools.map { if (!it.labeled && !it.isRead && !looksLikeWrite(it.name)) it.copy(isRead = true) else it }
 
     /** The server tool name made safe for a model function name. */
     fun sanitizeTool(name: String): String =

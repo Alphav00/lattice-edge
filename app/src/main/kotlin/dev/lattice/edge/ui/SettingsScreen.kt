@@ -1478,7 +1478,9 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         PillSegments(
             TtsProvider.choices, s.ttsProvider,
             { if (it in ui.ttsProviders) it.label else "${it.label} (unavailable)" },
-            { if (it in ui.ttsProviders) actions.onTtsProvider(it) },
+            // Always saved: an unavailable voice falls back to the system voice when it cannot speak, and a
+            // tap that does nothing read as "Neural doesn't work".
+            { actions.onTtsProvider(it) },
             Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(6.dp))

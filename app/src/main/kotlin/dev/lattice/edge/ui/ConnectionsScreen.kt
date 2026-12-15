@@ -99,6 +99,7 @@ class ConnectionsActions(
     val onEdit: (McpServerConfig) -> Unit = {},
     val onRemove: (String) -> Unit = {},
     val onRetry: (String) -> Unit = {},
+    val onUnlabeledRead: (String, Boolean) -> Unit = { _, _ -> },
     val onShowTools: (String) -> Unit = {},
     val onReadOn: (String, Boolean) -> Unit = { _, _ -> },
     val onWriteOn: (String, Boolean) -> Unit = { _, _ -> },
@@ -357,6 +358,7 @@ fun ConnectionsScreen(graph: AppGraph, onClose: () -> Unit) {
             onEdit = { config -> openEditor(config) },
             onRemove = { id -> scope.launch { graph.mcpRegistry.removeServer(id) } },
             onRetry = { id -> graph.mcpRegistry.retry(id) },
+            onUnlabeledRead = { id, on -> scope.launch { graph.mcpRegistry.setUnlabeledRead(id, on) } },
             onShowTools = { id -> toolsServerId = id },
             onReadOn = { id, on -> scope.launch { graph.mcpRegistry.setReadOn(id, on) } },
             onWriteOn = { id, on -> scope.launch { graph.mcpRegistry.setWriteOn(id, on) } },
@@ -528,9 +530,24 @@ private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActio
                 modifier = Modifier.semantics { contentDescription = "Allow write tools for ${config.name}" },
             )
         }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Unmarked look-up tools count as Read",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = config.unlabeledRead,
+                onCheckedChange = { actions.onUnlabeledRead(config.id, it) },
+                modifier = Modifier.semantics { contentDescription = "Count unmarked look-up tools as Read for ${config.name}" },
+            )
+        }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (server.connected) {
                 SmallTextButton("Show tools", { actions.onShowTools(config.id) }, description = "Show tools for ${config.name}")
+                Text("·", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                SmallTextButton("Refresh", { actions.onRetry(config.id) }, description = "Refresh ${config.name}")
             } else {
                 SmallTextButton("Retry", { actions.onRetry(config.id) }, description = "Retry ${config.name}")
                 Text("·", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
