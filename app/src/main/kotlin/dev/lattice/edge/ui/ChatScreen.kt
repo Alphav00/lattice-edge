@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -929,12 +930,18 @@ private fun AssistantBlock(
     val cs = MaterialTheme.colorScheme
     var reactOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
+        // AUD-006: the badge side is weighted, so Compose measures the actions first at full size and
+        // the badge and memory note take what is left (ellipsized) instead of squeezing the last action.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
-            memoryNote?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
+                memoryNote?.let {
+                    Text(
+                        it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
             if (onRetry != null) {
                 ActionTagChip("Retry", accent = if (isAero()) AeroPalette.aqua else cs.primary, onClick = onRetry)
                 Spacer(Modifier.width(4.dp))
@@ -1026,7 +1033,7 @@ private class ReactTarget(
 private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
-        Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape)
+        Modifier.requiredSize(InstrumentSpacing.minTouchTarget).clip(RectangleShape)
             .clickable(role = SemRole.Button, onClick = onClick)
             .semantics { contentDescription = if (speaking) "Stop reading aloud" else "Read aloud" },
         contentAlignment = Alignment.Center,

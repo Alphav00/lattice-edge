@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -626,12 +627,12 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
 fun CopyButton(onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
-        Modifier.size(InstrumentSpacing.minTouchTarget).clip(CircleShape)
+        Modifier.requiredSize(InstrumentSpacing.minTouchTarget).clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Copy message" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(15.dp)) {
+        Canvas(Modifier.requiredSize(15.dp)) {
             val s = size.width * 0.68f
             val r = androidx.compose.ui.geometry.CornerRadius(size.width * 0.14f)
             val st = Stroke(width = size.width * 0.11f)
