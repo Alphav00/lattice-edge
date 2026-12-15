@@ -22,6 +22,7 @@ import kotlinx.serialization.json.put
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
+import java.util.TimeZone
 
 /** Memory Store screens (issue #124 item 4): list, record, edit and add, Instrument dark and light. */
 class MemoryScreenShots {
@@ -81,18 +82,26 @@ class MemoryScreenShots {
         )
     }
 
-    @Test fun memoryRecord() = both("memory_record") {
-        MemoryRecordContent(
-            record = records[1],
-            history = listOf(
-                MemoryHistoryEntry(3, "MANUAL_EDIT", 1, 2, "3f9a1c0d7b2e", "user", "VERIFIED", null, "2026-12-08T09:30:00Z"),
-                MemoryHistoryEntry(2, "MANUAL_EDIT", 1, 2, "a01b2c3d4e5f", "user", "REJECTED", "ERR_ZERO_PLACEHOLDER_VIOLATION", "2026-12-08T09:29:00Z"),
-                MemoryHistoryEntry(1, "CREATE", 0, 1, "77aa88bb99cc", "user", "VERIFIED", null, "2026-12-01T10:00:00Z"),
-            ),
-            expiry = MemoryExpiry.Never,
-            now = now,
-            onBack = {}, onEdit = {}, onDelete = {}, onRestore = {}, onCopyKey = {},
-        )
+    @Test fun memoryRecord() {
+        val previousTimeZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        try {
+            both("memory_record") {
+                MemoryRecordContent(
+                    record = records[1],
+                    history = listOf(
+                        MemoryHistoryEntry(3, "MANUAL_EDIT", 1, 2, "3f9a1c0d7b2e", "user", "VERIFIED", null, "2026-12-08T09:30:00Z"),
+                        MemoryHistoryEntry(2, "MANUAL_EDIT", 1, 2, "a01b2c3d4e5f", "user", "REJECTED", "ERR_ZERO_PLACEHOLDER_VIOLATION", "2026-12-08T09:29:00Z"),
+                        MemoryHistoryEntry(1, "CREATE", 0, 1, "77aa88bb99cc", "user", "VERIFIED", null, "2026-12-01T10:00:00Z"),
+                    ),
+                    expiry = MemoryExpiry.Never,
+                    now = now,
+                    onBack = {}, onEdit = {}, onDelete = {}, onRestore = {}, onCopyKey = {},
+                )
+            }
+        } finally {
+            TimeZone.setDefault(previousTimeZone)
+        }
     }
 
     @Test fun memoryEdit() {
