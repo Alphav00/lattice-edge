@@ -20,9 +20,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
@@ -30,6 +34,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.mcp.McpAuth
 import dev.lattice.edge.mcp.McpConnectResult
 import dev.lattice.edge.mcp.McpRegistry
@@ -76,6 +82,8 @@ data class DebugShareUi(
     /** Server tool name to qualified label, for the write-tool picker. */
     val toolOptions: List<Pair<String, String>> = emptyList(),
     val tool: String = "",
+    /** Show the server and tool pickers while the switch is still off (after a tap on it). */
+    val showPickers: Boolean = false,
 )
 
 /** Everything the Connections list shows. */
@@ -176,6 +184,9 @@ class ShowToolsActions(val onClose: () -> Unit = {})
 fun ConnectionsScreen(graph: AppGraph, onClose: () -> Unit) {
     val servers by graph.mcpRegistry.servers.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
+    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
+    var debugPickers by rememberSaveable { mutableStateOf(false) }
+    var debugConfirm by rememberSaveable { mutableStateOf(false) }
     var editor by remember { mutableStateOf<AddServerUi?>(null) }
     var toolsServerId by rememberSaveable { mutableStateOf<String?>(null) }
     val toolsServer = servers.firstOrNull { it.config.id == toolsServerId }
@@ -279,6 +290,25 @@ fun ConnectionsScreen(graph: AppGraph, onClose: () -> Unit) {
         }
     }
 
+    if (debugConfirm) {
+        val target = servers.firstOrNull { it.config.id == settings.debugShareServerId }
+        val serverName = target?.config?.name ?: settings.debugShareServerId
+        val toolLabel = target?.writeTools?.firstOrNull { it.serverToolName == settings.debugShareTool }?.spec?.name ?: settings.debugShareTool
+        AlertDialog(
+            shape = RectangleShape,
+            onDismissRequest = { debugConfirm = false },
+            title = { Text("Share activity log?") },
+            text = { Text("Send the app's activity log to $serverName/$toolLabel? Screen text is redacted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    debugConfirm = false
+                    scope.launch { graph.settings.setDebugShare(true, settings.debugShareServerId, settings.debugShareTool) }
+                }) { Text("Allow") }
+            },
+            dismissButton = { TextButton(onClick = { debugConfirm = false }) { Text("Cancel") } },
+        )
+    }
+
     val currentEditor = editor
     if (currentEditor != null) {
         AddServerContent(
@@ -306,8 +336,21 @@ fun ConnectionsScreen(graph: AppGraph, onClose: () -> Unit) {
         return
     }
 
+    val shareServers = servers.filter { it.connected && it.writeTools.isNotEmpty() }.map { it.config.id to it.config.name }
+    val selectedShare = servers.firstOrNull { it.config.id == settings.debugShareServerId }
+    val shareTools = selectedShare?.writeTools?.map { it.serverToolName to it.spec.name }.orEmpty()
     ConnectionsContent(
-        ui = ConnectionsUi(servers = servers),
+        ui = ConnectionsUi(
+            servers = servers,
+            debug = DebugShareUi(
+                on = settings.debugShareOn,
+                serverOptions = shareServers,
+                serverId = settings.debugShareServerId,
+                toolOptions = shareTools,
+                tool = settings.debugShareTool,
+                showPickers = debugPickers,
+            ),
+        ),
         actions = ConnectionsActions(
             onClose = onClose,
             onAdd = { openEditor(null) },
@@ -317,6 +360,25 @@ fun ConnectionsScreen(graph: AppGraph, onClose: () -> Unit) {
             onShowTools = { id -> toolsServerId = id },
             onReadOn = { id, on -> scope.launch { graph.mcpRegistry.setReadOn(id, on) } },
             onWriteOn = { id, on -> scope.launch { graph.mcpRegistry.setWriteOn(id, on) } },
+            onDebugShare = { on ->
+                if (on) {
+                    debugPickers = true
+                    val valid = shareServers.any { it.first == settings.debugShareServerId } &&
+                        shareTools.any { it.first == settings.debugShareTool }
+                    if (valid) debugConfirm = true
+                } else {
+                    debugPickers = false
+                    scope.launch { graph.settings.setDebugShare(false, settings.debugShareServerId, settings.debugShareTool) }
+                }
+            },
+            onDebugServer = { id ->
+                val firstTool = servers.firstOrNull { it.config.id == id }?.writeTools?.firstOrNull()?.serverToolName.orEmpty()
+                val keepOn = settings.debugShareOn && firstTool.isNotEmpty()
+                scope.launch { graph.settings.setDebugShare(keepOn, id, firstTool) }
+            },
+            onDebugTool = { tool ->
+                scope.launch { graph.settings.setDebugShare(settings.debugShareOn, settings.debugShareServerId, tool) }
+            },
         ),
     )
 }
@@ -493,20 +555,51 @@ private fun ShareActivityRow(debug: DebugShareUi, actions: ConnectionsActions) {
             )
         }
         Text("Sends the app log to a tool you pick.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        if (debug.on) {
+        if (debug.on || debug.showPickers) {
             Spacer(Modifier.height(8.dp))
-            Text(
-                if (debug.serverOptions.isEmpty()) "Add a connected server first."
-                else "Server: " + (debug.serverOptions.firstOrNull { it.first == debug.serverId }?.second ?: "Choose a server"),
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurface,
-            )
-            Text(
-                if (debug.toolOptions.isEmpty()) "Write tool: choose a server with a write tool."
-                else "Write tool: " + (debug.toolOptions.firstOrNull { it.first == debug.tool }?.second ?: "Choose a write tool"),
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurface,
-            )
+            PickerRow("Server", debug.serverOptions, debug.serverId, actions.onDebugServer, "Debug stream server")
+            PickerRow("Write tool", debug.toolOptions, debug.tool, actions.onDebugTool, "Debug stream write tool")
+            if (!debug.on) {
+                Text(
+                    if (debug.serverOptions.isEmpty()) "Add a connected server with a write tool first."
+                    else "Choose a server and a write tool, then turn the switch on.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerRow(
+    label: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    description: String,
+) {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: "Choose"
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.width(96.dp))
+        Box(Modifier.weight(1f)) {
+            OutlinedButton(
+                onClick = { if (options.isNotEmpty()) open = true },
+                enabled = options.isNotEmpty(),
+                shape = MaterialTheme.shapes.small,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = description },
+            ) {
+                Text(selectedLabel, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (id, name) ->
+                    DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onSelect(id) })
+                }
+            }
         }
     }
 }

@@ -163,12 +163,14 @@ class McpRegistry(
 
     /** Removes a server, its secrets and its cached tools. */
     suspend fun removeServer(id: String) {
-        val current = settings.snapshot().mcpServers
+        val snapshot = settings.snapshot()
+        val current = snapshot.mcpServers
         val old = current.firstOrNull { it.id == id } ?: return
         for (key in McpSecretNames.keysOf(old.auth)) secrets.clearNamed(key)
         sessions.remove(id)
         val next = current.filterNot { it.id == id }
         settings.setMcpServers(next)
+        if (snapshot.debugShareServerId == id) settings.setDebugShare(false, "", "")
         applyConfigs(next)
     }
 

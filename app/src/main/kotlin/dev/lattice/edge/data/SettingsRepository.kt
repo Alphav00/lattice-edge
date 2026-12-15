@@ -116,6 +116,12 @@ data class AppSettings(
     val sendPhoneToolsToOwui: Boolean = false,
     /** User-added MCP servers (Connections), as JSON; their secrets stay in SecretStore. */
     val mcpServers: List<McpServerConfig> = emptyList(),
+    /** Debug stream: send the activity log to one MCP Write tool. Off by default. */
+    val debugShareOn: Boolean = false,
+    /** Server id chosen for the debug stream; "" = none. */
+    val debugShareServerId: String = "",
+    /** Server tool name chosen for the debug stream; "" = none. */
+    val debugShareTool: String = "",
     /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
     val memoryInChat: Boolean = true,
     /**
@@ -244,6 +250,9 @@ class SettingsRepository(private val ctx: Context) {
         val cbHealthPath = stringPreferencesKey("chatterbox_health_path")
         val cbVoice = stringPreferencesKey("chatterbox_voice_name")
         val mcpServers = stringPreferencesKey("mcp_servers")
+        val debugShareOn = booleanPreferencesKey("debug_share_on")
+        val debugShareServer = stringPreferencesKey("debug_share_server_id")
+        val debugShareTool = stringPreferencesKey("debug_share_tool")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -280,6 +289,9 @@ class SettingsRepository(private val ctx: Context) {
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
             mcpServers = decodeMcpServers(this[K.mcpServers]),
+            debugShareOn = this[K.debugShareOn] ?: d.debugShareOn,
+            debugShareServerId = this[K.debugShareServer] ?: d.debugShareServerId,
+            debugShareTool = this[K.debugShareTool] ?: d.debugShareTool,
             memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
             screenContextEnabled = this[K.screenContext] ?: d.screenContextEnabled,
             screenDenyList = this[K.screenDeny],
@@ -342,6 +354,13 @@ class SettingsRepository(private val ctx: Context) {
 
     private fun decodeMcpServers(raw: String?): List<McpServerConfig> =
         raw?.let { runCatching { Json.decodeFromString<List<McpServerConfig>>(it) }.getOrNull() }.orEmpty()
+
+    /** Debug stream switch, target server id and server tool name (empty strings clear the pick). */
+    suspend fun setDebugShare(on: Boolean, serverId: String, tool: String) = ctx.settingsStore.edit {
+        it[K.debugShareOn] = on
+        it[K.debugShareServer] = serverId
+        it[K.debugShareTool] = tool
+    }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
     suspend fun setScreenContextEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.screenContext] = v }
     /** Null puts back the built-in deny list. */

@@ -5,6 +5,9 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.app.Application
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import dev.lattice.edge.chat.ChatMemory
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.ChatRepository
@@ -19,6 +22,7 @@ import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.debug.DebugStreamCollector
 import dev.lattice.edge.debug.DebugStore
 import dev.lattice.edge.debug.ExitReasons
 import dev.lattice.edge.debug.JournalStore
@@ -140,6 +144,16 @@ class AppGraph(val app: Application) {
     )
     /** Every tool call: local tools to [toolRunner], qualified MCP tools (slug__tool) to [mcpRegistry]. */
     val compositeToolRunner = CompositeToolRunner(toolRunner, mcpRegistry, sessionIdProvider = ::activeSessionId)
+    /** Opt-in debug stream: sends new activity-log lines to the chosen MCP write tool every 5 s. */
+    val debugCollector = DebugStreamCollector(
+        debugLog = debugLog,
+        registry = mcpRegistry,
+        settings = settings,
+        scope = appScope,
+        notify = { message ->
+            Handler(Looper.getMainLooper()).post { Toast.makeText(app, message, Toast.LENGTH_LONG).show() }
+        },
+    )
 
     /** Where imported and downloaded models live. */
     val modelsDir = File(app.filesDir, "models")
