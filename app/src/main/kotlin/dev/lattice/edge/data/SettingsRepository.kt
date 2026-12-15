@@ -361,7 +361,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setMcpServers(v: List<McpServerConfig>) = ctx.settingsStore.edit { it[K.mcpServers] = Json.encodeToString(v) }
 
     private fun decodeMcpServers(raw: String?): List<McpServerConfig> =
-        raw?.let { runCatching { Json.decodeFromString<List<McpServerConfig>>(it) }.getOrNull() }.orEmpty()
+        McpServerConfig.decodeList(raw)
 
     /** Debug stream switch, target server id and server tool name (empty strings clear the pick). */
     suspend fun setDebugShare(on: Boolean, serverId: String, tool: String) = ctx.settingsStore.edit {
