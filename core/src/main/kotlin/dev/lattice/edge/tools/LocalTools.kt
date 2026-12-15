@@ -10,6 +10,15 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
+/** Longest one-line tool description shown to a model. */
+const val TOOL_HINT_MAX_CHARS = 160
+
+/** Longest example call shown to a model. */
+const val TOOL_EXAMPLE_MAX_CHARS = 200
+
+/** Suffix every write tool's hint line ends with; the write tools ask the user first. */
+const val TOOL_ASKS_SUFFIX = " (asks the user first)"
+
 /**
  * The single source of truth for the on-device tool set. Gemma and Open WebUI both see them as
  * OpenAI function schemas via [toOpenAiTool] (Gemma through `GemmaToolSet`, bound per call by
@@ -26,41 +35,43 @@ object LocalTools {
     const val FRAME = "frame"
 
     val specs: List<ToolSpec> = listOf(
-        ToolSpec(GET_TIME, "Get the current local date, time and time zone of the phone."),
-        ToolSpec(BATTERY_STATUS, "Get the phone battery level in percent and whether it is charging."),
+        ToolSpec(GET_TIME, "Current local date and time.", example = "get_time {}"),
+        ToolSpec(BATTERY_STATUS, "Battery level in percent and charging state.", example = "battery_status {}"),
         ToolSpec(
             SET_TIMER,
-            "Start a countdown timer in the phone's clock app. Needs user confirmation.",
+            "Start a countdown timer.",
             listOf(
                 ToolParamSpec("seconds", ParamType.INTEGER, "Timer length in seconds (1-86400)."),
                 ToolParamSpec("label", ParamType.STRING, "Short label for the timer.", required = false),
             ),
             sideEffect = true,
+            example = "set_timer {\"seconds\":600,\"label\":\"pasta\"}",
         ),
         ToolSpec(
             OPEN_URL,
-            "Open an http(s) URL in the phone's browser. Needs user confirmation.",
+            "Open an http or https link in the browser.",
             listOf(ToolParamSpec("url", ParamType.STRING, "Absolute http or https URL.")),
             sideEffect = true,
+            example = "open_url {\"url\":\"https://lattice.pathofphi.com/mcp\"}",
         ),
         ToolSpec(
             REMEMBER,
-            "Save a short note to the on-device memory. Needs user confirmation.",
+            "Save a short note to on-device memory.",
             listOf(ToolParamSpec("note", ParamType.STRING, "The note to save.")),
             sideEffect = true,
+            example = "remember {\"note\":\"buy oat milk\"}",
         ),
         ToolSpec(
             RECALL,
-            "Search the on-device memory notes and return the best matches.",
+            "Search the on-device memory notes.",
             listOf(ToolParamSpec("query", ParamType.STRING, "Words to search for.")),
+            example = "recall {\"query\":\"oat milk\"}",
         ),
         // Wording follows the MediaPipe Decision Maker best practices for EmbeddingGemma: rich option
         // descriptions, one affirmative proposition per yes or no check, key facts first.
         ToolSpec(
             DECIDE,
-            "Ask the on-device decision model to pick the best option or check one condition. " +
-                "It reads the situation and returns a pick with probabilities and a confidence; it does not write text. " +
-                "Give options or a question, not both.",
+            "Pick the best option or check one yes/no condition on-device. Give options or a question, not both.",
             listOf(
                 ToolParamSpec("situation", ParamType.STRING, "The facts the decision depends on, most important first, in plain words."),
                 ToolParamSpec(
@@ -76,12 +87,11 @@ object LocalTools {
                     required = false,
                 ),
             ),
+            example = "decide {\"situation\":\"It is raining and I need to go out.\"}",
         ),
         ToolSpec(
             FRAME,
-            "Keep the user's open decision for later turns. Use open to record the goal, the limits and the options. " +
-                "Use close when the user says what they chose, so the outcome is kept. Use cloud only when the user " +
-                "agrees or refuses that the decision may go to a cloud model. The frame stays on the phone until then. Needs user confirmation.",
+            "Keep the user's open decision on the phone: open, close, cloud or get.",
             listOf(
                 ToolParamSpec("action", ParamType.STRING, "open, close, cloud or get."),
                 ToolParamSpec("goal", ParamType.STRING, "One sentence: what the user is deciding. Needed for open.", required = false),
@@ -93,21 +103,44 @@ object LocalTools {
             // The frame writes (open, close, cloud) and its consent decides what may leave the phone:
             // the user confirms it in the app first, like every other side-effect tool.
             sideEffect = true,
+            example = "frame {\"action\":\"open\",\"goal\":\"Choose a laptop\"}",
         ),
     )
 
     fun spec(name: String): ToolSpec? = specs.firstOrNull { it.name == name }
 }
 
+/**
+ * One-line tool description shown to the model: at most [TOOL_HINT_MAX_CHARS] characters. A
+ * side-effect tool ends with [TOOL_ASKS_SUFFIX], trimmed to fit the limit.
+ */
+fun ToolSpec.hintLine(): String {
+    val base = description.replace(WHITESPACE, " ").trim()
+    if (!sideEffect) return base.take(TOOL_HINT_MAX_CHARS)
+    val room = (TOOL_HINT_MAX_CHARS - TOOL_ASKS_SUFFIX.length).coerceAtLeast(1)
+    return base.take(room).trimEnd() + TOOL_ASKS_SUFFIX
+}
+
+/**
+ * The full hint shown to the model: [hintLine] plus exactly one example call when [ToolSpec.example]
+ * is set, in the format `<name>: <one line>` and `Example: <example>`.
+ */
+fun ToolSpec.hintText(): String = buildString {
+    append(name).append(": ").append(hintLine())
+    example?.takeIf { it.isNotBlank() }?.let { append("\nExample: ").append(it.trim().take(TOOL_EXAMPLE_MAX_CHARS)) }
+}
+
+private val WHITESPACE = Regex("\\s+")
+
 /** The `function` object of [toOpenAiTool] as a JSON string: the OpenAPI-style tool description LiteRT-LM reads. */
 fun ToolSpec.toOpenApiFunctionJson(): String = toOpenAiTool().getValue("function").toString()
 
-/** OpenAI Chat Completions `tools[]` entry for this spec. */
+/** OpenAI Chat Completions `tools[]` entry for this spec. The description carries the hint and its one example. */
 fun ToolSpec.toOpenAiTool(): JsonObject = buildJsonObject {
     put("type", "function")
     putJsonObject("function") {
         put("name", name)
-        put("description", description)
+        put("description", hintText())
         putJsonObject("parameters") {
             put("type", "object")
             putJsonObject("properties") {

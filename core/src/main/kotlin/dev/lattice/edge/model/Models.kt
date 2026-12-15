@@ -79,14 +79,16 @@ data class ToolParamSpec(
 )
 
 /**
- * Engine-neutral description of an on-device tool.
+ * Engine-neutral description of a tool.
  * [sideEffect] tools must be confirmed by the user in the app before they run.
+ * [example] is the one short example call shown to the model (for example `get_time {}`).
  */
 data class ToolSpec(
     val name: String,
     val description: String,
     val params: List<ToolParamSpec> = emptyList(),
     val sideEffect: Boolean = false,
+    val example: String? = null,
 )
 
 /** Auto/Local/Remote segmented control in the chat screen. */
