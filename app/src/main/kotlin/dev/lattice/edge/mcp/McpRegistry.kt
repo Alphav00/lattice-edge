@@ -93,7 +93,7 @@ class McpRegistry(
         scope.launch {
             val configs = runCatching { settings.snapshot().mcpServers }.getOrDefault(emptyList())
             applyConfigs(configs)
-            for (config in configs) connect(config)
+            for (config in configs) launch { connect(config) }
         }
     }
 
@@ -158,7 +158,7 @@ class McpRegistry(
         val next = if (old != null) current.map { if (it.id == config.id) config else it } else current + config
         settings.setMcpServers(next)
         applyConfigs(next)
-        connect(config)
+        scope.launch { connect(config) }
     }
 
     /** Removes a server, its secrets and its cached tools. */

@@ -90,6 +90,8 @@ fun AppRoot(
     var prefillPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     // Memory Store (issue #124 item 4): full screen over the tabs, opened from Settings or the Hub's Memory node.
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
+    // Connections (user-added MCP servers): full screen over the tabs, opened from Settings.
+    var connectionsOpen by rememberSaveable { mutableStateOf(false) }
     // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from the Hub header.
     var kitOpen by rememberSaveable { mutableStateOf(false) }
     // The decision helper's own screen, full screen over the tabs; opened from Settings or a Decide chat.
@@ -103,6 +105,7 @@ fun AppRoot(
         if (editPromptId != null || editMacroId != null) {
             tab = TAB_PROMPTS
             memoryOpen = false
+            connectionsOpen = false
         }
     }
 
@@ -125,6 +128,11 @@ fun AppRoot(
         BackHandler { kitOpen = false }
         AppFrame(tab, { tab = it; kitOpen = false }) {
             HubShowcaseScreen(onClose = { kitOpen = false })
+        }
+    } else if (connectionsOpen) {
+        BackHandler { connectionsOpen = false }
+        AppFrame(tab, { tab = it; connectionsOpen = false }) {
+            ConnectionsScreen(graph, onClose = { connectionsOpen = false })
         }
     } else if (memoryOpen) {
         // The screen's own BackHandler (an open editor) is composed later, so it still wins first.
@@ -174,7 +182,7 @@ fun AppRoot(
                     editMacroId = editMacroId,
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
-                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide)
+                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true })
                 TAB_HORUS -> CockpitScreen()
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }

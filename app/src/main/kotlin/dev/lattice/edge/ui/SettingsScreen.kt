@@ -272,10 +272,12 @@ class SettingsActions(
     val onDecisionDelete: () -> Unit = {},
     /** Opens the Decide screen (yes / no, choice, score, photos). */
     val onOpenDecide: () -> Unit = {},
+    /** Opens the Connections page (user-added MCP servers). */
+    val onOpenConnections: () -> Unit = {},
 )
 
 @Composable
-fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide: () -> Unit = {}) {
+fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide: () -> Unit = {}, onOpenConnections: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
@@ -420,6 +422,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onDecisionTry = { graph.decisions.tryIt() },
             onDecisionDelete = { graph.decisions.delete() },
             onOpenDecide = onOpenDecide,
+            onOpenConnections = onOpenConnections,
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
                     graph.settings.setOwuiBaseUrl(url)
@@ -649,6 +652,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 ui.settings.privateMode, actions.onPrivate,
             )
         }
+        ConnectionsEntryCard(actions.onOpenConnections, ui.settings.mcpServers.size)
         MemoryEntryCard(
             actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
             ui.settings.reactionContext, actions.onReactionContext,
@@ -794,6 +798,35 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
             }
             Spacer(Modifier.height(12.dp))
             PillButton("Open battery settings", actions.onBattery)
+        }
+    }
+}
+
+/** The "Connections" row: opens the user's MCP servers full screen. */
+@Composable
+private fun ConnectionsEntryCard(onOpen: () -> Unit, serverCount: Int) {
+    val cs = MaterialTheme.colorScheme
+    Panel {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Open Connections", onClick = onOpen),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Connections", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(
+                    when (serverCount) {
+                        0 -> "Add your own MCP servers. Read tools look things up; Write tools ask first."
+                        1 -> "1 server. Read tools look things up; Write tools ask first."
+                        else -> "$serverCount servers. Read tools look things up; Write tools ask first."
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
     }
 }
