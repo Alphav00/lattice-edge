@@ -102,6 +102,10 @@
       "layer": "surface",
       "summary": "The keyboard's Compose surface: the root layout, the drawer and the macro pad."
     },
+    "app.mcp": {
+      "layer": "app",
+      "summary": "User-added MCP servers: the registry, qualified tool names, write confirmations and per-server secrets."
+    },
     "app.net": {
       "layer": "app",
       "summary": "The Android connectivity monitor that decides whether the phone is really online."
@@ -193,6 +197,10 @@
     "core.markdown": {
       "layer": "foundation",
       "summary": "A pure markdown parser that turns chat text into blocks and spans."
+    },
+    "core.mcp": {
+      "layer": "integration",
+      "summary": "The MCP streamable HTTP client, JSON-RPC models, naming rules and result truncation."
     },
     "core.memory": {
       "layer": "domain",
@@ -309,7 +317,7 @@
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-        "line": 183,
+        "line": 187,
         "symbol": "suspend fun send("
       },
       "steps": [
