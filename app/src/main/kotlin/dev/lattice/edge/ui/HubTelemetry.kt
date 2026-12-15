@@ -304,10 +304,11 @@ fun TelemetryBody(ui: HubUi, timeOf: (Long) -> String = { "" }) {
                 style = CodeStyle.copy(fontSize = 11.sp), color = cs.onSurfaceVariant,
             )
         }
+        // AUD-004: under an IDLE badge the trace rests low and still; it only moves while a reply streams.
         TelemetryScope(
             rate = channel.rate + if (ui.telemetry.streaming) 4f else 0f,
-            amplitude = if (ui.telemetry.streaming) 0.42f else 0.30f,
-            animate = !reduced,
+            amplitude = if (ui.telemetry.streaming) 0.42f else 0.08f,
+            animate = !reduced && ui.telemetry.streaming,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.lg)) {
             // The first well takes the route's hue (on-device, cloud, or none); the second keeps the neutral metal edge.

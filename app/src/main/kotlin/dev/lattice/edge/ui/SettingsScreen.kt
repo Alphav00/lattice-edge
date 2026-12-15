@@ -568,7 +568,8 @@ private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Un
     Text("Screen may go to Open WebUI for", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
     apps.forEach { app ->
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(app.name, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            // AUD-017: package names wrap instead of being cut off.
+            Text(app.name, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             PillButton("Remove", { onRevoke(app.hostPackage) }, modifier = Modifier.semantics { contentDescription = "Stop sending ${app.name}'s screen to Open WebUI" })
         }
@@ -825,7 +826,7 @@ private fun MemoryEntryCard(
         Spacer(Modifier.height(10.dp))
         ToggleRow(
             "Use memories in chat",
-            "Memories in user and user.* go with each chat turn; no-ai keeps one out. Ones tagged local-only are not sent to Open WebUI, and while this is on, exact quotes of them in earlier replies are masked before Open WebUI sees the chat. A reworded mention is not caught.",
+            "Memories in the namespaces \"user\" and \"user.*\" go with each chat turn; tag one \"no-ai\" to keep it out. Ones tagged local-only are not sent to Open WebUI, and while this is on, exact quotes of them in earlier replies are masked before Open WebUI sees the chat. A reworded mention is not caught.",
             inChat, onInChat,
         )
         Spacer(Modifier.height(12.dp))

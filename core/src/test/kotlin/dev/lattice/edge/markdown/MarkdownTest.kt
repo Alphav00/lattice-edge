@@ -451,4 +451,11 @@ class MarkdownTest {
         assertFalse(spans("a `b`").all { !it.code })
         assertNull(spans("[x](https://exa").firstNotNullOfOrNull { it.url })
     }
+
+    @Test
+    fun plainInlineDropsMarkupForTitles() {
+        assertEquals("Edge orientation.", Markdown.plainInline("**Edge orientation.**"))
+        assertEquals("a b c", Markdown.plainInline("*a* `b` ~~c~~"))
+        assertEquals("No markup", Markdown.plainInline("No markup"))
+    }
 }

@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import dev.lattice.edge.markdown.Markdown
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -223,7 +224,7 @@ fun PromptLibraryScreen(
                         Panel(accent = if (p.pinned) SignalKind.CAUTION else null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    (if (p.pinned) "[PIN] " else "") + p.title,
+                                    (if (p.pinned) "[PIN] " else "") + Markdown.plainInline(p.title),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = cs.onSurface,
                                     maxLines = 1,

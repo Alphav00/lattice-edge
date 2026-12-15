@@ -63,9 +63,11 @@ val InstrumentTypography = Typography(
     titleLarge = style(20.sp, 28.sp, FontWeight.SemiBold),
     titleMedium = style(16.sp, 24.sp, FontWeight.SemiBold),
     titleSmall = style(14.sp, 20.sp, FontWeight.SemiBold),
-    bodyLarge = style(16.sp, 24.sp, FontWeight.Normal),
-    bodyMedium = style(14.sp, 20.sp, FontWeight.Normal),
-    bodySmall = style(12.sp, 16.sp, FontWeight.Normal),
+    // AUD-013: Plus Jakarta Sans has a narrow space (0.17 em), so at body sizes words ran together
+    // ("fromRouter and Status"). These are Material 3's default body tracking values.
+    bodyLarge = style(16.sp, 24.sp, FontWeight.Normal, letterSpacing = 0.5.sp),
+    bodyMedium = style(14.sp, 20.sp, FontWeight.Normal, letterSpacing = 0.25.sp),
+    bodySmall = style(12.sp, 16.sp, FontWeight.Normal, letterSpacing = 0.4.sp),
     labelLarge = style(14.sp, 20.sp, FontWeight.SemiBold),
     labelMedium = style(12.sp, 16.sp, FontWeight.Medium, tabular = true),
     labelSmall = style(11.sp, 16.sp, FontWeight.Medium, InstrumentMono, tabular = true),
