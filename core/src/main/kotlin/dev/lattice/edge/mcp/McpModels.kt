@@ -122,7 +122,7 @@ object McpNaming {
 
     /**
      * Allowlist: an unlabeled tool counts as Read only when a name word says it looks something up
-     * (get, list, search, fetch, read, ...) and no name word says it changes something.
+     * (get, list, search, fetch, read and the like) and no name word says it changes something.
      */
     fun looksLikeRead(toolName: String): Boolean {
         val w = words(toolName)

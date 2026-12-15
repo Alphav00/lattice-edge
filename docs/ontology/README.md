@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 54 | A package, with its files and line count |
-| `symbol` | 1154 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1155 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,7 +67,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1194 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1195 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 211 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
@@ -80,10 +80,10 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 67 | 21388 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 64 | 12374 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
-| 2 | Engines and routing | 3 | 34 | 3919 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
-| 3 | Integration | 5 | 24 | 4398 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
+| 0 | Surface | 9 | 67 | 21466 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 20 | 64 | 12424 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 2 | Engines and routing | 3 | 34 | 3965 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
+| 3 | Integration | 5 | 24 | 4440 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
 | 4 | Domain | 11 | 86 | 10267 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 5 | 8 | 1389 | The wire model, the hash, the markdown parser, the debug log |
