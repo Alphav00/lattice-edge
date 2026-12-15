@@ -342,7 +342,8 @@ class Router(
     private fun slowKey(req: RouteRequest): String = req.conversationId ?: ""
 
     fun run(req: RouteRequest): Flow<RouterEvent> = flow {
-        val turnTools = tools + extraTools()
+        // MCP (off-device) tools never join a turn whose content may not leave the phone.
+        val turnTools = tools + if (offDeviceToolsAllowed(req)) extraTools() else emptyList()
         val d = demoteSlow(decide(req), req)
         if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
             val gate = imageGate(req)
@@ -539,6 +540,12 @@ class Router(
         return history.take(at) + blocks + history.drop(at)
     }
 
+    /**
+     * Off-device (MCP) tools may join this turn: not private, no screen text, and no local-only row in
+     * the history. A tool call sends arguments to another server, so it counts as leaving the phone.
+     */
+    private fun offDeviceToolsAllowed(req: RouteRequest): Boolean = req.offDeviceToolsAllowed()
+
     /** True when the turn carries screen text that may not leave the phone: Open WebUI is out of the question. */
     private fun screenLocalOnly(req: RouteRequest): Boolean = req.screen?.let { !it.cloudAllowed } == true
 
@@ -673,3 +680,7 @@ class Router(
  */
 internal fun frameBlockFor(id: EngineId, frame: String?, cloudOk: Boolean): String? =
     frame?.takeIf { it.isNotBlank() && (id != EngineId.OWUI || cloudOk) }
+
+/** Off-device (MCP) tools may join this turn: not private, no screen text, no local-only history row. */
+internal fun RouteRequest.offDeviceToolsAllowed(): Boolean =
+    !private && screen == null && history.none { it.localOnly }

@@ -4,11 +4,11 @@
   "modules": {
     "core": {
       "files": 153,
-      "lines": 20586
+      "lines": 20616
     },
     "app": {
       "files": 131,
-      "lines": 33890
+      "lines": 33909
     }
   },
   "layers": [
@@ -64,17 +64,17 @@
     "app": {
       "subsystems": 20,
       "files": 64,
-      "lines": 12424
+      "lines": 12443
     },
     "engine": {
       "subsystems": 3,
       "files": 34,
-      "lines": 3965
+      "lines": 3976
     },
     "integration": {
       "subsystems": 5,
       "files": 24,
-      "lines": 4440
+      "lines": 4459
     },
     "domain": {
       "subsystems": 11,
@@ -92,8 +92,8 @@
       "lines": 1389
     }
   },
-  "node_count": 1282,
-  "edge_count": 1506,
+  "node_count": 1283,
+  "edge_count": 1507,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -803,7 +803,7 @@
         "app/src/main/kotlin/dev/lattice/edge/mcp/McpRegistry.kt"
       ],
       "file_count": 1,
-      "line_count": 343
+      "line_count": 362
     },
     {
       "id": "pkg:app:net",
@@ -2442,7 +2442,7 @@
       "label": "CompositeToolRunner",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/mcp/McpRegistry.kt",
-      "line": 299
+      "line": 306
     },
     {
       "id": "sym:app:mcp:McpRegistry",
@@ -2465,6 +2465,17 @@
       "symbol_kind": "object",
       "file": "app/src/main/kotlin/dev/lattice/edge/mcp/McpRegistry.kt",
       "line": 24
+    },
+    {
+      "id": "sym:app:mcp:McpTaint",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "mcp",
+      "label": "McpTaint",
+      "symbol_kind": "object",
+      "file": "app/src/main/kotlin/dev/lattice/edge/mcp/McpRegistry.kt",
+      "line": 353
     },
     {
       "id": "sym:app:root:AppGraph",
@@ -5722,7 +5733,7 @@
         "core/src/main/kotlin/dev/lattice/edge/router/ToolIntent.kt"
       ],
       "file_count": 5,
-      "line_count": 855
+      "line_count": 866
     },
     {
       "id": "pkg:core:vision",
@@ -6372,9 +6383,9 @@
       "module": "core",
       "package": "router",
       "label": "RouteRequest",
-      "symbol_kind": "class",
+      "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 104
+      "line": 685
     },
     {
       "id": "sym:core:router:Router",
@@ -6451,7 +6462,7 @@
       "label": "frameBlockFor",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 674
+      "line": 681
     },
     {
       "id": "sym:core:router:interface",
@@ -7551,7 +7562,7 @@
         "core/src/main/kotlin/dev/lattice/edge/mcp/McpModels.kt"
       ],
       "file_count": 2,
-      "line_count": 517
+      "line_count": 536
     },
     {
       "id": "pkg:core:net",
@@ -7966,7 +7977,7 @@
       "label": "McpConnectResult",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/mcp/McpModels.kt",
-      "line": 59
+      "line": 70
     },
     {
       "id": "sym:core:mcp:McpNaming",
@@ -7977,7 +7988,7 @@
       "label": "McpNaming",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/mcp/McpModels.kt",
-      "line": 84
+      "line": 95
     },
     {
       "id": "sym:core:mcp:McpServerConfig",
@@ -7999,7 +8010,7 @@
       "label": "McpStatus",
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/mcp/McpModels.kt",
-      "line": 57
+      "line": 68
     },
     {
       "id": "sym:core:mcp:McpTool",
@@ -8010,7 +8021,7 @@
       "label": "McpTool",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/mcp/McpModels.kt",
-      "line": 47
+      "line": 58
     },
     {
       "id": "sym:core:mcp:McpToolCallResult",
@@ -8021,7 +8032,7 @@
       "label": "McpToolCallResult",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/mcp/McpModels.kt",
-      "line": 64
+      "line": 75
     },
     {
       "id": "sym:core:mcp:QualifiedMcpTool",
@@ -8032,7 +8043,7 @@
       "label": "QualifiedMcpTool",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/mcp/McpModels.kt",
-      "line": 70
+      "line": 81
     },
     {
       "id": "sym:core:net:CfAccess",
@@ -15884,6 +15895,11 @@
     {
       "from": "pkg:app:mcp",
       "to": "sym:app:mcp:CompositeToolRunner",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:mcp",
+      "to": "sym:app:mcp:McpTaint",
       "kind": "contains"
     },
     {
