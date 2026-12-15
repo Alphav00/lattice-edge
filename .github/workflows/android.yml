@@ -37,6 +37,11 @@ jobs:
           raise SystemExit(1 if errors else 0)
           PY
 
+      - name: Validate the assistant route contract
+        run: |
+          python3 -m pip install --quiet "jsonschema==4.26.0"
+          python3 scripts/verify_assistant_route.py --self-test
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

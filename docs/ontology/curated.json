@@ -249,6 +249,10 @@
     "app.defense": {
       "layer": "app",
       "summary": "The defense bridge and the AppFunctions that apply strikes."
+    },
+    "core.graph": {
+      "layer": "domain",
+      "summary": "The Phi graph: seed and wave nodes ranked into bands and module clusters, validated from its input fields and drawn by the terminal view."
     }
   },
   "preferences": {
@@ -370,13 +374,16 @@
       "id": "assist_invocation",
       "name": "Assist invocation",
       "layer": "surface",
-      "summary": "The system delivers ACTION_ASSIST to MainActivity. The activity is singleTop, so an existing task comes forward; it renders AppRoot at its default Hub tab. Chat is one tap away, and an existing Chat tab can remain selected. This is the activity-only route: no VoiceInteractionSession runs and the assistant stays in the foreground.",
+      "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, and opens HexCoreAssistActivity for a text answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
-        "file": "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt",
-        "line": 24,
-        "symbol": "override fun onCreate("
+        "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
+        "line": 55,
+        "symbol": "class HexCoreAssistSession("
       },
       "steps": [
+        "sym:app:assist:HexCoreVoiceService",
+        "sym:app:assist:HexCoreAssistSession",
+        "sym:app:assist:HexCoreAssistActivity",
         "sym:app:ui:MainActivity",
         "sym:app:ui:AppRoot"
       ]

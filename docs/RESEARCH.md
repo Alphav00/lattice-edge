@@ -33,10 +33,10 @@ Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agent
 | Pending (needs Chi) | mint `lattice-edge-pixel` service token → Golden Keys → add to non_identity policy |
 
 ## 6. Digital assistant role (2026-12-13)
-- The activity-only route is in place: `MainActivity` carries `ACTION_ASSIST` + `DEFAULT`,
-  is exported and singleTop. The system can hand an assist request to the app and it opens at
-  its default Hub; Chat is one tap away. **Measured on an API 34 AVD.** The AVD focus check
-  proves the activity, not the visible tab.
+- The activity fallback is in place: `MainActivity` carries `ACTION_ASSIST` + `DEFAULT`, is
+  exported and singleTop. The system can hand an assist request to the app and it opens at its
+  default Hub; Chat is one tap away. **Measured on an API 34 AVD.** The AVD focus check proves
+  the activity, not the visible tab.
 - The role is `android.app.role.ASSISTANT`, not a runtime permission. The shell grant
   (`cmd role add-role-holder --user 0 android.app.role.ASSISTANT dev.lattice.edge`) exited 0;
   the holders were `dev.lattice.edge`; `assistant` was
@@ -46,9 +46,14 @@ Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agent
 - The Pixel 10 Settings picker, role grant, physical gesture and focus were **never**
   exercised. The AVD is not a Pixel. The AVD artifact is versionName `1.0.3`; the local
   Windows APK is `0.1.0` and was not installed on a phone.
-- The voice route is not built: no `VoiceInteractionService`, no session. The activity route
-  is foreground-only.
+- The voice route is in the code: `HexCoreVoiceService` and `HexCoreAssistSession` read the
+  focused app once, apply the screen rules and open `HexCoreAssistActivity`. The panel answers
+  by text and reads the reply aloud only when "Read replies aloud" is on.
+  `HexCoreRecognitionService` refuses, so there is no microphone route. **Not measured on a
+  device.** The AVD run above used an APK that exposed no voice service, so it measures the
+  fallback only.
 - Full record and the forward trajectory: [ASSISTANT.md](research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).
+- The evidence-graded Google surface review and hackathon map: [google-assistant-surface-2026-12-14.md](research/google-assistant-surface-2026-12-14.md).
 
 ## 7. Hex roam (2026-12-13)
 - PR #333 adds the opt-in "Roam on screen" switch. `core/.../avatar/Roam.kt` holds the pure rules: a safe box inside the system bars and display cutout, a target at least 25% of the safe width and 96 dp away, a 40-80 dp/s ease-in-out move of 0.9-6 s, and a 2-6 s rest.

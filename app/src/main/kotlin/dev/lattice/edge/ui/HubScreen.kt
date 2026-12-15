@@ -236,6 +236,8 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
             HubTarget.STATUS, "Status",
             when {
                 known == 0 -> "Probing"
+                // AUD-003: name the engine when exactly one is down, so the Hub says what is not ready.
+                known - ready == 1 -> "$ready of $known ready · ${ui.engines.entries.first { !it.value }.key.label} offline"
                 else -> "$ready of $known ready"
             },
             route = when {

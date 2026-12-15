@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
@@ -119,11 +120,16 @@ fun AppRoot(
             )
         }
     } else if (kitOpen) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        // AUD-005: AppFrame applies safeDrawingPadding, so the header and Close clear the status bar;
+        // Back closes the kit instead of finishing the activity.
+        BackHandler { kitOpen = false }
+        AppFrame(tab, { tab = it; kitOpen = false }) {
             HubShowcaseScreen(onClose = { kitOpen = false })
         }
     } else if (memoryOpen) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        // The screen's own BackHandler (an open editor) is composed later, so it still wins first.
+        BackHandler { memoryOpen = false }
+        AppFrame(tab, { tab = it; memoryOpen = false }) {
             MemoryStoreScreen(
                 graph.memoryStore,
                 onClose = { memoryOpen = false },

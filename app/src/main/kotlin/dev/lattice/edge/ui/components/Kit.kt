@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -593,6 +594,8 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
                 if (tappable) Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Show less" else "Show full text") { expanded = !expanded }
                 else Modifier,
             )
+            // AUD-008: a Readout that can be tapped is a touch target, so it gets the 48 dp minimum.
+            .then(if (tappable) Modifier.heightIn(min = InstrumentSpacing.minTouchTarget) else Modifier)
             .padding(vertical = 3.dp),
         verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -610,7 +613,8 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
             value,
             style = CodeStyle.copy(fontSize = 12.sp),
             color = valueColor,
-            maxLines = if (expanded) Int.MAX_VALUE else 1,
+            // AUD-008: two lines before the ellipsis, so the Limits values read in full.
+            maxLines = if (expanded) Int.MAX_VALUE else 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,
             onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow },
@@ -626,12 +630,12 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
 fun CopyButton(onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
-        Modifier.size(InstrumentSpacing.minTouchTarget).clip(CircleShape)
+        Modifier.requiredSize(InstrumentSpacing.minTouchTarget).clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Copy message" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(15.dp)) {
+        Canvas(Modifier.requiredSize(15.dp)) {
             val s = size.width * 0.68f
             val r = androidx.compose.ui.geometry.CornerRadius(size.width * 0.14f)
             val st = Stroke(width = size.width * 0.11f)

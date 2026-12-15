@@ -625,22 +625,21 @@
     {
       "id": "K35",
       "title": "Voice assistant route (VoiceInteractionService)",
-      "column": "backlog",
+      "column": "device",
       "workstream": "W9",
       "issues": [
         152
       ],
       "size": "L",
       "area": "app",
-      "depends_on": [
-        "K15"
-      ],
+      "depends_on": [],
       "ontology_nodes": [
-        "pkg:app:service",
-        "pkg:app:overlay"
+        "pkg:app:assist",
+        "pkg:app:overlay",
+        "flow:assist_invocation"
       ],
-      "acceptance": "A VoiceInteractionService and a VoiceInteractionSession provide the voice route over the activity fallback. Not built: no service, no session, no voice surface. The Val overlay work in K15 is a prerequisite.",
-      "touches": "app/src/main/AndroidManifest.xml, app/.../service"
+      "acceptance": "A VoiceInteractionService and a VoiceInteractionSession read the focused screen once under the screen rules and open HexCoreAssistActivity for a text answer, read aloud when \"Read replies aloud\" is on. MainActivity stays the fallback. Not device-verified.",
+      "touches": "app/src/main/AndroidManifest.xml, app/src/main/res/xml/hexcore_voice_interaction.xml, app/src/main/kotlin/dev/lattice/edge/assist"
     },
     {
       "id": "K32",

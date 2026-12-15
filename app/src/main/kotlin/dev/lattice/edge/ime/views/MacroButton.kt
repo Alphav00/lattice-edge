@@ -114,7 +114,7 @@ fun MacroButton(
             Text(
                 "$position",
                 color = ext.onTileOn,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 lineHeight = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 4.dp),

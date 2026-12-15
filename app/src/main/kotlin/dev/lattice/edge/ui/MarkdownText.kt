@@ -68,7 +68,8 @@ import kotlinx.coroutines.withContext
 private const val MAX_PARSE_CHARS = 64 * 1024
 
 /** A single code line longer than this makes the block wrap instead of scroll sideways. */
-private const val MAX_SCROLL_LINE = 2000
+/** F-15: a code line longer than this wraps instead of running off the bubble edge. */
+private const val MAX_SCROLL_LINE = 100
 
 private val LocalLinkOpener = staticCompositionLocalOf<(String) -> Unit> { {} }
 

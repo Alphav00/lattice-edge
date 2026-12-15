@@ -38,6 +38,8 @@ Checks it makes, each one fatal:
   13. The research ONTOLOGY.md catalog matches its ontology.json.
   14. The plan's triage counts match its table, and the board reconciliation
      matches both source files.
+  15. The assistant route contract matches its example and is named in this
+     README.
 
 The raw import graph is emitted alongside the DAG under "import_graph". Its
 cycles are real technical debt in this repository. The generator breaks them
@@ -63,6 +65,7 @@ import sys
 from collections import Counter, defaultdict
 
 import research_ontology
+import verify_assistant_route
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "ontology" / "ontology.json"
@@ -1290,6 +1293,7 @@ def main() -> int:
     doc_problems.extend(node_id_problems(graph))
     doc_problems.extend(scope_problems())
     doc_problems.extend(research_ontology.problems())
+    doc_problems.extend(verify_assistant_route.problems())
     doc_problems.extend(triage_problems)
     if board is None:
         doc_problems.append("the board is missing")

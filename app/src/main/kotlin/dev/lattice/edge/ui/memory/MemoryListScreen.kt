@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui.memory
 
+import dev.lattice.edge.memory.EmojiLexicon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -220,6 +221,10 @@ private fun MemoryEmptyState(onAdd: () -> Unit) {
 internal fun previewOf(value: JsonElement): String =
     MemoryCanonicalizer.canonicalJsonString(value).let { if (it.length > 80) it.take(79) + "…" else it }
 
+/** Row preview for [rec]: a lexicon entry shows its meaning (AUD-016); anything else shows its JSON. */
+internal fun previewOf(rec: MemoryRecord): String =
+    EmojiLexicon.entryOf(rec)?.meaning?.takeIf { it.isNotBlank() } ?: previewOf(rec.value)
+
 /** Exception status for a list row, or null when the row needs none. */
 internal fun rowException(rec: MemoryRecord, now: Instant): Pair<MemoryMark, String>? =
     when (val exp = memoryExpiryOf(rec, now)) {
@@ -251,7 +256,7 @@ private fun MemoryLedgerRow(rec: MemoryRecord, now: Instant, onClick: () -> Unit
     ) {
         Text(rec.key, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
-        Text(previewOf(rec.value), style = CodeStyle, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(previewOf(rec), style = CodeStyle, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(6.dp))
         val large = memoryLargeText()
         if (large) {
@@ -279,6 +284,7 @@ private fun MemoryLinkRow(text: String, onClick: () -> Unit) {
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        // F-13: a chevron as well as the colour, so the row reads as a link without relying on blue.
+        Text("$text  ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }

@@ -55,8 +55,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
-| `subsystem` | 51 | A package, with its files and line count |
-| `symbol` | 1093 | A top-level declaration: class, object, interface, function, property |
+| `subsystem` | 52 | A package, with its files and line count |
+| `symbol` | 1109 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,8 +67,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1133 | A subsystem holds a symbol, entity or preference set |
-| `depends_on` | 200 | A subsystem imports another subsystem |
+| `contains` | 1149 | A subsystem holds a symbol, entity or preference set |
+| `depends_on` | 201 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
@@ -80,15 +80,23 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 64 | 20202 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 19 | 62 | 11862 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 0 | Surface | 9 | 65 | 20365 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 19 | 62 | 11863 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 34 | 3915 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 4 | 22 | 3923 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 10 | 83 | 9895 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion |
+| 4 | Domain | 11 | 86 | 10211 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
-| 6 | Foundation | 5 | 8 | 1384 | The wire model, the hash, the markdown parser, the debug log |
+| 6 | Foundation | 5 | 8 | 1387 | The wire model, the hash, the markdown parser, the debug log |
 
 Most of the code is in the Surface stratum, because Compose screens are verbose. Most of the *rules* are in the Domain stratum, in the middle of the graph.
+
+## Contracts
+
+| Contract | Schema | Example | Check |
+| :--- | :--- | :--- | :--- |
+| Assistant route | `docs/assistant-route.v1.schema.json` | `docs/assistant-route.example.json` | `scripts/verify_assistant_route.py --self-test` |
+
+The assistant route contract names the role, the five components, the screen and speech defaults, the timing bounds and six fixed error codes. The example is the route on `main` at `e099c848`. The build job runs the self-test, and this generator also validates the pair.
 
 ## The gates
 
@@ -122,7 +130,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Chat turn | `app/.../chat/ChatRepository.kt:183` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
 | Val overlay ask | `app/.../overlay/AvatarOverlay.kt:707` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
-| Assist invocation | `app/.../ui/MainActivity.kt:24` | ACTION_ASSIST reaches the singleTop activity; AppRoot opens the default Hub. Chat is one tap away. No voice session runs. |
+| Assist invocation | `app/.../assist/HexCoreAssist.kt:55` | The assist session reads the focused screen once, applies the screen rules, and opens `HexCoreAssistActivity` for a text answer, read aloud when "Read replies aloud" is on. `MainActivity` stays the ACTION_ASSIST fallback. |
 | Nightly dream | `app/.../dream/DreamWorker.kt:51` | Take the lease, pick an engine, run the dream, store the proposals |
 | Model import | `app/.../download/ModelImporter.kt:63` | Copy while hashing, verify against the allowlist, replace the active model |
 | Model download | `app/.../download/ModelDownloadWorker.kt:47` | Fetch over HTTPS, hash as it streams, verify, replace the active model |
@@ -134,9 +142,8 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:27` | Read the session and theme, render the state |
 | Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:461` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |
 
-The assist invocation flow is measured from the local working tree. The `ACTION_ASSIST`
-filter on `MainActivity` is uncommitted at this snapshot; the other flows are on the scope
-commit.
+The assist invocation flow starts at the voice interaction session; `MainActivity` remains the
+`ACTION_ASSIST` fallback. Both are on the scope commit.
 
 ## What the app persists
 
@@ -220,6 +227,7 @@ The edge that appears in the most cycles is `app.data` to `app.widget`: the sett
 - **The native engine.** `app/src/main/cpp` is one compiled library, reached through JNI; it is a leaf.
 - **Keys written by name.** A preference key built from a value at runtime, such as a package name or a session id, is not a literal in the source, so the scanner cannot name it. The curated half names the ones that matter.
 - **Intent.** The curated half is a reading of the code, not a proof of it. Every rule in the gate table is quoted from the implementation, but a reading can still miss a path.
+- **The assistant route contract.** It is validated by `scripts/verify_assistant_route.py`, not by the source scan.
 
 ## Related
 
@@ -228,3 +236,4 @@ The edge that appears in the most cycles is `app.data` to `app.widget`: the sett
 - `docs/KEYBOARD_SPEC.md` - the keyboard's own specification
 - `docs/C03RC_ENG_SPEC.md` - a different DAG: the twelve macro slots and their dependencies, which this ontology treats as one node
 - `docs/research/android-edge-ai-kb-2026-12-13/ASSISTANT.md` - the assistant route, the AVD evidence, and the unproven Pixel 10 path
+- `docs/assistant-route.example.json` - the current assistant route

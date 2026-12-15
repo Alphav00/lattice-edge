@@ -395,7 +395,7 @@ private fun YesNoCard(draft: DecideDraft, service: DecisionService) {
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
         )
         InstrumentSlider(
-            label = "Yes from",
+            label = "Answer yes at or above",
             value = draft.threshold,
             onValueChange = { v ->
                 val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(DecideDraft.MIN_THRESHOLD, DecideDraft.MAX_THRESHOLD)

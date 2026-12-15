@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -92,7 +93,7 @@ internal fun ReactButton(open: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ink = if (open) cs.primary else cs.onSurfaceVariant
     Box(
-        Modifier.size(48.dp).clip(RectangleShape)
+        Modifier.requiredSize(48.dp).clip(RectangleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = if (open) "Close reactions" else "React" },
         contentAlignment = Alignment.Center,

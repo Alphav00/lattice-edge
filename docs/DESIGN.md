@@ -46,11 +46,14 @@ Code map: `core/` holds the pure-Kotlin parts (models, `ChatEngine`, `Router`, `
 
 ## Digital assistant entry point
 
-`MainActivity` declares `android.intent.action.ASSIST` with `CATEGORY_DEFAULT`, and it is
-`singleTop` and exported. This is the activity-only route: the system can hand an assist
-request to the app, and it opens at its default Hub tab; Chat is one tap away. There is no
-`VoiceInteractionService` or `VoiceInteractionSession`. `AssistantService` remains the always-on foreground service; it is
-not a voice-interaction service.
+`HexCoreVoiceService` is the assistant session. The manifest declares it with
+`BIND_VOICE_INTERACTION`, the `@xml/hexcore_voice_interaction` metadata and
+`supportsAssist=true`. `HexCoreAssistSession` reads the focused app once, applies the screen
+rules, and opens `HexCoreAssistActivity`. The panel answers by text and reads the reply aloud only
+when "Read replies aloud" is on; the recognition service refuses, so there is no microphone route. `MainActivity` keeps
+`android.intent.action.ASSIST` with `CATEGORY_DEFAULT` as the activity fallback, is exported and
+`singleTop`, and opens at its default Hub. `AssistantService` remains the always-on foreground
+service; it is not a voice-interaction service.
 
 The switch is the system role `android.app.role.ASSISTANT`, not an app permission. The user
 grants it at **Settings > Apps > Default apps > Digital assistant app** (the Pixel path; it
@@ -59,8 +62,9 @@ was not exercised on a phone). A test shell can grant it with
 
 Measured on an API 34 AVD: role holders `dev.lattice.edge`,
 `assistant=[dev.lattice.edge/.ui.MainActivity]`, an empty `voice_interaction_service`, and
-`input keyevent 219` focused `MainActivity`. The focus check proves the activity, not the
-visible tab; `AppRoot` starts on the Hub. Pixel 10 hardware is unverified. See
+`input keyevent 219` focused `MainActivity`. The installed APK exposed no voice interaction service,
+so this measures the activity fallback. The focus check proves the activity, not the visible tab;
+`AppRoot` starts on the Hub. Pixel 10 hardware and the voice session are unverified. See
 [ASSISTANT.md](research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).
 
 ## Routing table

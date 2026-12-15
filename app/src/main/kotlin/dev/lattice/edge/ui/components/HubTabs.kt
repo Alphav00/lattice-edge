@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,9 +74,14 @@ fun HubTabRow(
     if (tabs.isNotEmpty()) {
         val selectedIndex = HubTabSelection.normalize(tabs.indexOfFirst { it.key == selectedKey }, tabs.size)
         val requesters = remember(tabs.size) { List(tabs.size) { FocusRequester() } }
+        // AUD-009: the strip fades at an edge with more tabs beyond it and keeps the open tab in view.
+        val scroll = rememberScrollState()
+        val spans = rememberStripSpans()
+        ScrollSelectedIntoView(scroll, spans, selectedIndex)
         Row(
             modifier
-                .horizontalScroll(rememberScrollState())
+                .horizontalScrollFade(scroll)
+                .horizontalScroll(scroll)
                 .selectableGroup()
                 .semantics { isTraversalGroup = true }
                 .onKeyEvent { event ->
@@ -97,14 +103,16 @@ fun HubTabRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEachIndexed { index, tab ->
-                HubTabItem(
-                    spec = tab,
-                    selected = index == selectedIndex,
-                    index = index,
-                    count = tabs.size,
-                    requester = requesters.getOrNull(index),
-                    onSelect = { onSelect(tab.key) },
-                )
+                Box(Modifier.stripSpan(spans, index)) {
+                    HubTabItem(
+                        spec = tab,
+                        selected = index == selectedIndex,
+                        index = index,
+                        count = tabs.size,
+                        requester = requesters.getOrNull(index),
+                        onSelect = { onSelect(tab.key) },
+                    )
+                }
             }
         }
     }

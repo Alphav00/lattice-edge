@@ -1,5 +1,7 @@
 package dev.lattice.edge.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import dev.lattice.edge.markdown.Markdown
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -87,6 +89,19 @@ fun PromptLibraryScreen(
     var showNewMacro by remember { mutableStateOf(false) }
     var editingPrompt by remember { mutableStateOf<SavedPromptEntity?>(null) }
     var editingMacro by remember { mutableStateOf<CustomMacroEntity?>(null) }
+    // F-07: Delete asks first; there is no undo for a deleted prompt.
+    var confirmDelete by remember { mutableStateOf<SavedPromptEntity?>(null) }
+    confirmDelete?.let { doomed ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete this prompt?") },
+            text = { Text("\"${Markdown.plainInline(doomed.title)}\" is removed from the library. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = null; scope.launch { dao.deletePrompt(doomed.id) } }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
 
     val prompts by remember(query) { dao.searchPrompts(query) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -223,7 +238,7 @@ fun PromptLibraryScreen(
                         Panel(accent = if (p.pinned) SignalKind.CAUTION else null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    (if (p.pinned) "[PIN] " else "") + p.title,
+                                    (if (p.pinned) "[PIN] " else "") + Markdown.plainInline(p.title),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = cs.onSurface,
                                     maxLines = 1,
@@ -237,13 +252,20 @@ fun PromptLibraryScreen(
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
+                            // F-06: a long body folds at three lines with a visible "Show more" that unfolds it.
+                            var bodyOpen by rememberSaveable(p.id) { mutableStateOf(false) }
+                            var bodyClipped by remember(p.id, p.body) { mutableStateOf(false) }
                             Text(
                                 p.body,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
-                                maxLines = 3,
+                                maxLines = if (bodyOpen) Int.MAX_VALUE else 3,
                                 overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { if (!bodyOpen) bodyClipped = it.hasVisualOverflow },
                             )
+                            if (bodyClipped || bodyOpen) {
+                                TextButton(onClick = { bodyOpen = !bodyOpen }) { Text(if (bodyOpen) "Show less" else "Show more") }
+                            }
                             if (p.tags.isNotBlank()) {
                                 Spacer(Modifier.height(4.dp))
                                 Text("tags: ${p.tags}", style = CodeStyle, color = cs.primary)
@@ -262,9 +284,7 @@ fun PromptLibraryScreen(
                                         dao.upsertPrompt(p.copy(pinned = !p.pinned, updatedAt = System.currentTimeMillis()))
                                     }
                                 }
-                                ActionChip("Delete", filled = false) {
-                                    scope.launch { dao.deletePrompt(p.id) }
-                                }
+                                ActionChip("Delete", filled = false) { confirmDelete = p }
                             }
                         }
                     }

@@ -344,6 +344,9 @@ object Markdown {
 
     /** Parses inline markup of one paragraph, heading or list item. */
     fun parseInline(text: String): List<Span> = Inline(text).run()
+
+    /** [text] with its inline markup removed: what a one-line title shows (AUD-012). */
+    fun plainInline(text: String): String = parseInline(text).joinToString("") { it.text }
 }
 
 private const val MAX_NEST = 4
