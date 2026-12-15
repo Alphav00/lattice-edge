@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1277,8 +1278,10 @@ private fun PendingConfirmationBanner(
 @Composable
 private fun SavePromptChip(onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    // F-02: the chip keeps its look; the touch target is reserved to 48 dp around it.
     Box(
         Modifier
+            .minimumInteractiveComponentSize()
             .background(cs.surfaceContainerLow, RectangleShape)
             .border(1.dp, cs.outline, RectangleShape)
             .clickable(role = SemRole.Button, onClick = onClick)
@@ -1446,6 +1449,7 @@ private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorSche
     val useAeroGlass = isAero()
     Box(
         Modifier
+            .minimumInteractiveComponentSize()
             .clip(AeroTileShape)
             .background(if (useAeroGlass) AeroPalette.panelBottom else cs.surfaceContainerLow)
             .border(1.dp, if (useAeroGlass) AeroPalette.borderMetal else cs.outline, AeroTileShape)

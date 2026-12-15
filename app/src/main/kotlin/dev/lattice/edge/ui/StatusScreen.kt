@@ -401,14 +401,15 @@ private fun VoiceBackendPanel(ui: VoiceBackendUi) {
         }
         Spacer(Modifier.height(10.dp))
         Readout("Endpoint", ui.endpoint)
-        Readout(
-            "CF Service Token", if (ui.cfTokenSaved) "Saved" else "Missing",
-            valueColor = if (ui.cfTokenSaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink(),
+        // F-08: a missing credential is only a warning when this backend is the chosen voice.
+        @Composable
+        fun credential(label: String, saved: Boolean) = Readout(
+            label,
+            when { saved -> "Saved"; ui.chosen -> "Missing"; else -> "Not set" },
+            valueColor = when { saved -> SignalKind.LOCAL.ink(); ui.chosen -> SignalKind.CAUTION.ink(); else -> cs.onSurfaceVariant },
         )
-        Readout(
-            "API Key", if (ui.apiKeySaved) "Saved" else "Missing",
-            valueColor = if (ui.apiKeySaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink(),
-        )
+        credential("CF Service Token", ui.cfTokenSaved)
+        credential("API Key", ui.apiKeySaved)
         Readout(
             "Health",
             when {
@@ -1164,7 +1165,7 @@ private fun StatusActionBar(onRefresh: () -> Unit, onCopyLog: () -> Unit, canCop
 }
 
 /** Tile title of the LiteRT-LM engine (EngineId.GEMMA), as in the Status mockup (#113). */
-private const val LITERTLM_TILE = "LITERT-LM"
+private const val LITERTLM_TILE = "LiteRT-LM"
 
 /** How often Status re-reads the network state. */
 private const val NETWORK_POLL_MS = 3_000L

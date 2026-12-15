@@ -1,5 +1,7 @@
 package dev.lattice.edge.ime.views
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material3.minimumInteractiveComponentSize
 import dev.lattice.edge.ui.components.horizontalScrollFade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -189,9 +191,11 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
                 }
             },
         )
+        // F-05: this pill shows the current engine (state), so it is always drawn selected, unlike the one-shot actions.
+        val engineLabel = when { isPrivate -> "Private"; !owui -> "Local"; state.cloudOpen -> "OWUI"; else -> "OWUI off" }
         Pill(
-            when { isPrivate -> "Private"; !owui -> "Local"; state.cloudOpen -> "OWUI"; else -> "OWUI off" },
-            !isPrivate && owui && state.cloudOpen,
+            engineLabel, true,
+            modifier = Modifier.semantics { stateDescription = "Engine: $engineLabel" },
         ) { actions.drawer().toggleEngine() }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
@@ -301,8 +305,10 @@ private val PillShape = RoundedCornerShape(50)
 @Composable
 fun Pill(label: String, on: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    // F-05: 48 dp touch target around the 30 dp pill.
     Box(
         modifier
+            .minimumInteractiveComponentSize()
             .alpha(if (enabled) 1f else 0.4f)
             .padding(DrawerMetrics.PILL_MARGIN.dp)
             .clip(PillShape)
@@ -328,7 +334,7 @@ fun Pill(label: String, on: Boolean, enabled: Boolean = true, modifier: Modifier
 fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     Box(
-        modifier.heightIn(min = DrawerMetrics.BUTTON.dp).clip(PillShape)
+        modifier.heightIn(min = maxOf(DrawerMetrics.BUTTON, 48).dp).clip(PillShape)
             .background(if (primary) cs.primary else cs.surfaceContainer)
             .border(1.dp, cs.outlineVariant, PillShape)
             .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),

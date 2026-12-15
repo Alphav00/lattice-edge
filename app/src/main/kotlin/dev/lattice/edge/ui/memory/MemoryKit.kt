@@ -193,6 +193,12 @@ fun MemoryCheckRail(marks: List<MemoryMark>, modifier: Modifier = Modifier, node
                     Text(l.code, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 }
             }
+            // F-12: the codes get a visible legend, so G1-G5 can be read without opening a record.
+            Text(
+                MemoryCheckLabels.take(marks.size).joinToString(" · ") { "${it.code} ${it.name}" },
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
 }

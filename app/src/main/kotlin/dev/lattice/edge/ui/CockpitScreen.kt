@@ -147,8 +147,8 @@ private fun TelemetryTab(r: BeaconReading?, readAtMs: Long, busy: Boolean, onRef
     val drift = (nowMs - readAtMs) / 1000
     Field("seq", r.seq?.toString())
     Field("light", r.light)
-    Field("period", r.periodS?.let { "${it}s" })
-    Field("expires in", r.secondsLeft?.let { "${it - drift}s" })
+    Field("period", r.periodS?.let { "$it s" })
+    Field("expires in", r.secondsLeft?.let { "${it - drift} s" })
     Field("chart sha256_12", r.chartSha12)
     Field("latency", r.latencyMs?.let { "${it} ms" })
     Field("read", "${drift}s ago")

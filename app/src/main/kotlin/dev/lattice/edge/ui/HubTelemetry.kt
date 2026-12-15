@@ -353,9 +353,9 @@ private fun MetricWell(m: TelemetryMetric, edge: Color, ink: Color, modifier: Mo
             .padding(start = 11.dp)
             .clearAndSetSemantics { contentDescription = listOf("${m.key.lowercase(Locale.ROOT)}: $spokenValue", m.sub.lowercase(Locale.ROOT)).filter { it.isNotBlank() }.joinToString(". ") },
     ) {
-        Text(m.key, style = CodeStyle.copy(fontSize = 10.sp, letterSpacing = 1.sp), color = cs.onSurfaceVariant, maxLines = 1)
+        Text(m.key, style = CodeStyle.copy(fontSize = 11.sp, letterSpacing = 1.sp), color = cs.onSurfaceVariant, maxLines = 1)
         Text(m.value, style = CodeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold), color = ink, maxLines = 1)
-        Text(m.sub, style = CodeStyle.copy(fontSize = 10.sp), color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(m.sub, style = CodeStyle.copy(fontSize = 11.sp), color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
