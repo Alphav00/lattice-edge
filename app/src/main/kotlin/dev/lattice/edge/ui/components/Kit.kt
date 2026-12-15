@@ -594,6 +594,8 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
                 if (tappable) Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Show less" else "Show full text") { expanded = !expanded }
                 else Modifier,
             )
+            // AUD-008: a Readout that can be tapped is a touch target, so it gets the 48 dp minimum.
+            .then(if (tappable) Modifier.heightIn(min = InstrumentSpacing.minTouchTarget) else Modifier)
             .padding(vertical = 3.dp),
         verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -611,7 +613,8 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
             value,
             style = CodeStyle.copy(fontSize = 12.sp),
             color = valueColor,
-            maxLines = if (expanded) Int.MAX_VALUE else 1,
+            // AUD-008: two lines before the ellipsis, so the Limits values read in full.
+            maxLines = if (expanded) Int.MAX_VALUE else 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,
             onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow },

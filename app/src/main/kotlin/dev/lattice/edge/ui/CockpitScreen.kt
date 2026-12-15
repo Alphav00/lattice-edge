@@ -1,5 +1,10 @@
 package dev.lattice.edge.ui
 
+import androidx.compose.foundation.layout.Box
+import dev.lattice.edge.ui.components.ScrollSelectedIntoView
+import dev.lattice.edge.ui.components.horizontalScrollFade
+import dev.lattice.edge.ui.components.rememberStripSpans
+import dev.lattice.edge.ui.components.stripSpan
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -97,10 +102,16 @@ fun CockpitScreen(onClose: (() -> Unit)? = null) {
             Text("Horus cockpit ⚛", style = MaterialTheme.typography.titleLarge)
             onClose?.let { TextButton(onClick = it) { Text("Close") } }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
+        // AUD-010: same overflow treatment as the Status strip. AUD-015: the open tab is no longer inert.
+        val tabScroll = rememberScrollState()
+        val tabSpans = rememberStripSpans()
+        ScrollSelectedIntoView(tabScroll, tabSpans, tab)
+        Row(Modifier.fillMaxWidth().horizontalScrollFade(tabScroll).horizontalScroll(tabScroll)) {
             cockpitTabs.forEachIndexed { i, label ->
-                if (i == tab) Button(onClick = {}) { Text(label) }
-                else OutlinedButton(onClick = { tab = i }) { Text(label) }
+                Box(Modifier.stripSpan(tabSpans, i)) {
+                    if (i == tab) Button(onClick = { tab = i }) { Text(label) }
+                    else OutlinedButton(onClick = { tab = i }) { Text(label) }
+                }
                 Spacer(Modifier.padding(end = 6.dp))
             }
         }

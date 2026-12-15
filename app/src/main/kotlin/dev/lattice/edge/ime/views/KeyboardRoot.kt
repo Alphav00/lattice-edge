@@ -1,5 +1,6 @@
 package dev.lattice.edge.ime.views
 
+import dev.lattice.edge.ui.components.horizontalScrollFade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -163,10 +164,14 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
 @Composable
 private fun RefineHud(state: ImeState, actions: KeyboardActions) {
     val cs = MaterialTheme.colorScheme
+    // AUD-011: the strip fades where more chips lie beyond the edge, and the way to letters
+    // (switching to another keyboard; this one has no letter keys) comes first, so it is never clipped.
+    val scroll = rememberScrollState()
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().horizontalScrollFade(scroll).horizontalScroll(scroll).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Pill(if (actions.showSwitchKey) "🌐 ABC" else "ABC", false) { actions.onSwitchIme() }
         // The glyph shows the cloud as soon as Open WebUI is chosen or a run is routed there, before any text is sent.
         // Open WebUI chosen but cloud closed for this app: shield and "OWUI off", the run stays on the phone.
         // Private on (the app's setting): chip reads "Private", no cloud glyph, the run stays on the phone.
@@ -208,11 +213,6 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
             state.structuredJson = !state.structuredJson
         }
         Pill("Library", state.drawerOpen && state.view == DrawerView.LIBRARY) { actions.drawer().show(DrawerView.LIBRARY) }
-        if (actions.showSwitchKey) {
-            Pill("🌐", false) { actions.onSwitchIme() }
-        } else {
-            Pill("Switch", false) { actions.onSwitchIme() }
-        }
         if (state.streaming) {
             Spacer(Modifier.width(6.dp))
             Text("Refining", color = cs.primary, fontSize = 11.sp)
