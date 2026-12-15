@@ -57,13 +57,13 @@ class HexBoundaryTest {
 
     @Test
     fun the_http_client_stays_in_the_adapter_packages() {
-        val adapterPackages = setOf("net", "horus", "engine", "tts")
+        val adapterPackages = setOf("net", "horus", "engine", "tts", "mcp")
         val bad = violations(coreMain) { relative, name ->
             val packageName = relative.substringAfter("dev/lattice/edge/").substringBefore("/")
             (name.startsWith("okhttp3.") || name.startsWith("okio.")) && packageName !in adapterPackages
         }
         assertEquals(
-            "HTTP client outside the adapter packages (net, horus, engine, tts):\n" + bad.joinToString("\n"),
+            "HTTP client outside the adapter packages (net, horus, engine, tts, mcp):\n" + bad.joinToString("\n"),
             emptyList<String>(),
             bad,
         )
