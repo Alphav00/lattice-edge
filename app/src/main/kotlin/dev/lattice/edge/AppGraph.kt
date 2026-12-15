@@ -99,6 +99,7 @@ class AppGraph(val app: Application) {
     val dreamLease = DreamLease()
 
     val broker = ConfirmationBroker()
+
     val memoryStore = MemoryStoreRepository(db, broker)
 
     /** The on-device decision model (MediaPipe Decision Maker) behind the decide tool. */

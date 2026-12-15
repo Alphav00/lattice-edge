@@ -1,3 +1,5 @@
+@file:OptIn(dev.lattice.edge.graph.ExperimentalPhiApi::class)
+
 package dev.lattice.edge.graph
 
 import org.junit.Assert.assertEquals
