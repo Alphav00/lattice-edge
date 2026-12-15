@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import hashlib
 import io
 import os
@@ -74,6 +75,63 @@ INLINE_RECEIPT_RE = re.compile(
 
 def compute_sha256_12(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:12]
+
+
+AGENT_HEAD_RE = re.compile(r"^(batch|claude)/")
+
+
+def _pr_head_ref(pr: dict) -> str:
+    head = pr.get("head")
+    if isinstance(head, dict):
+        ref = head.get("ref")
+        if isinstance(ref, str):
+            return ref
+    for key in ("head_ref", "headRefName"):
+        ref = pr.get(key)
+        if isinstance(ref, str):
+            return ref
+    return ""
+
+
+def check_single_agent_pr(head_ref: str | None, open_prs: list[dict]) -> list[str]:
+    """One agent PR at a time. A batch/* or claude/* head fails while another open PR whose
+    head matches the same pattern is not this one (a re-run of the same PR passes)."""
+    if not head_ref or not AGENT_HEAD_RE.match(head_ref):
+        return []
+    errors: list[str] = []
+    for pr in open_prs or []:
+        ref = _pr_head_ref(pr)
+        if not ref or ref == head_ref or not AGENT_HEAD_RE.match(ref):
+            continue
+        number = pr.get("number", "?")
+        title = str(pr.get("title", "")).strip()
+        errors.append(
+            f"Another agent PR is open: #{number} {title}. Fold this change into that branch or close it first."
+        )
+    return errors
+
+
+def load_open_prs(path: pathlib.Path) -> list[dict]:
+    """Reads open PR JSON. gh api --paginate prints one JSON array per page, one after another."""
+    text = path.read_text(encoding="utf-8").strip()
+    if not text:
+        return []
+    decoder = json.JSONDecoder()
+    out: list[dict] = []
+    index = 0
+    while index < len(text):
+        while index < len(text) and text[index].isspace():
+            index += 1
+        if index >= len(text):
+            break
+        value, index = decoder.raw_decode(text, index)
+        if isinstance(value, dict):
+            out.append(value)
+        elif isinstance(value, list):
+            out.extend(item for item in value if isinstance(item, dict))
+        else:
+            raise ValueError("open PR JSON is not an object or array")
+    return out
 
 
 def check_utf8(path: pathlib.Path) -> tuple[bool, str]:
@@ -180,6 +238,8 @@ def run_gatekeeper(
     pr_body_file: pathlib.Path | None = None,
     run_zp_gate: bool = True,
     strict_receipts: bool = False,
+    head_ref: str | None = None,
+    open_prs: list[dict] | None = None,
 ) -> int:
     failures: list[str] = []
     warnings: list[str] = []
@@ -229,7 +289,11 @@ def run_gatekeeper(
                     else:
                         warnings.append(err)
 
-    # 4. The gate's own sha256_12 receipts for the changed files: these are authoritative.
+    # 4. One agent PR at a time: a batch/* or claude/* PR fails while another agent PR is open.
+    if head_ref and open_prs is not None:
+        failures.extend(check_single_agent_pr(head_ref, open_prs))
+
+    # 5. The gate's own sha256_12 receipts for the changed files: these are authoritative.
     computed: list[tuple[str, int, str]] = []
     for rel in changed:
         target = repo_root / rel
@@ -419,6 +483,53 @@ class GatekeeperSelfTests(unittest.TestCase):
         self.assertEqual(rc, 1, out.getvalue())
         self.assertIn("GATEKEEPER_REJECT: SHA256_12_MISMATCH doc.md", out.getvalue())
 
+    def test_15_single_agent_pr_passes_with_no_other_prs(self) -> None:
+        self.assertEqual(check_single_agent_pr("batch/2026-12-15-connections", []), [])
+        self.assertEqual(check_single_agent_pr("batch/2026-12-15-connections", None or []), [])
+
+    def test_16_another_agent_pr_fails_with_message(self) -> None:
+        open_prs = [
+            {"number": 357, "title": "Other batch", "head": {"ref": "batch/2026-12-14-other"}},
+            {"number": 358, "title": "Human work", "head": {"ref": "feature/settings"}},
+        ]
+        errs = check_single_agent_pr("batch/2026-12-15-connections", open_prs)
+        self.assertEqual(
+            errs,
+            ["Another agent PR is open: #357 Other batch. Fold this change into that branch or close it first."],
+        )
+        claude = check_single_agent_pr("claude/agent-two", open_prs + [{"number": 359, "title": "Claude work", "head": {"ref": "claude/agent-one"}}])
+        self.assertEqual(
+            claude,
+            [
+                "Another agent PR is open: #357 Other batch. Fold this change into that branch or close it first.",
+                "Another agent PR is open: #359 Claude work. Fold this change into that branch or close it first.",
+            ],
+        )
+
+    def test_17_human_branch_passes(self) -> None:
+        agent_prs = [{"number": 357, "title": "Other batch", "head": {"ref": "batch/2026-12-14-other"}}]
+        self.assertEqual(check_single_agent_pr("feature/human", agent_prs), [])
+        self.assertEqual(check_single_agent_pr("main", agent_prs), [])
+        human_prs = [{"number": 360, "title": "Human work", "head": {"ref": "feature/settings"}}]
+        self.assertEqual(check_single_agent_pr("batch/2026-12-15-connections", human_prs), [])
+
+    def test_18_same_pr_rerun_passes(self) -> None:
+        open_prs = [{"number": 361, "title": "This batch", "head": {"ref": "batch/2026-12-15-connections"}}]
+        self.assertEqual(check_single_agent_pr("batch/2026-12-15-connections", open_prs), [])
+
+    def test_19_open_prs_reader_handles_gh_paginated_arrays(self) -> None:
+        path = self.root / "open_prs.json"
+        path.write_text(
+            '[{"number": 1, "title": "A", "head": {"ref": "batch/a"}}]\n'
+            '[{"number": 2, "title": "B", "head": {"ref": "feature/b"}}]\n',
+            encoding="utf-8",
+        )
+        prs = load_open_prs(path)
+        self.assertEqual([p["number"] for p in prs], [1, 2])
+        self.assertEqual(check_single_agent_pr("batch/c", prs), [
+            "Another agent PR is open: #1 A. Fold this change into that branch or close it first.",
+        ])
+
     def test_14_receipt_outside_repo_still_rejects_without_strict(self) -> None:
         _git(self.root, "init", "-q")
         (self.root / "a.md").write_text("a\n", encoding="utf-8")
@@ -450,6 +561,8 @@ def main() -> int:
         action="store_true",
         help="Fail on a stale PR-body sha256_12 row instead of warning",
     )
+    parser.add_argument("--open-prs", type=pathlib.Path, default=None, help="JSON file of open PRs from gh api")
+    parser.add_argument("--head-ref", default=None, help="Pull request head branch name")
     args = parser.parse_args()
 
     if args.self_test:
@@ -457,12 +570,23 @@ def main() -> int:
         result = unittest.TextTestRunner(verbosity=2).run(suite)
         return 0 if result.wasSuccessful() else 1
 
+    open_prs = None
+    if args.open_prs is not None:
+        try:
+            open_prs = load_open_prs(args.open_prs)
+        except Exception as exc:
+            print(f"GATEKEEPER_REJECT: OPEN_PRS_UNREADABLE: {exc}")
+            print("GATEKEEPER_STATUS=REJECTED failures=1")
+            return 1
+
     return run_gatekeeper(
         repo_root=ROOT,
         base_sha=args.base_sha,
         head_sha=args.head_sha,
         pr_body_file=args.pr_body_file,
         strict_receipts=args.strict_receipts,
+        head_ref=args.head_ref,
+        open_prs=open_prs,
     )
 
 

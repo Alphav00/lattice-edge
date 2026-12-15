@@ -110,5 +110,12 @@ object ScreenRedactor {
         return t
     }
 
+    /**
+     * One redacted log line for the debug stream: whitespace collapsed, card, ID and code-like
+     * digit runs masked with [mask], then cut to [maxChars].
+     */
+    fun redactLine(text: String, maxChars: Int = NODE_MAX_CHARS): String =
+        MemoryContext.cut(mask(text.replace(WHITESPACE, " ").trim()), maxChars)
+
     private fun label(s: String): String = MemoryContext.cut(s.replace(WHITESPACE, " ").trim(), LABEL_MAX_CHARS)
 }

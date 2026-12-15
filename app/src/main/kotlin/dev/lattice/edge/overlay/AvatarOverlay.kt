@@ -772,7 +772,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 // The app behind may have changed since the panel opened: keep the switch naming the right one.
                 if (screen.blocks != null) refreshScreenCloud()
                 // With auto-speak on, the answer is read sentence by sentence as it streams (#126).
-                val reply = ctx.graph.speech.sendSpoken(ctx.graph.chat.streaming, SpeechController.OVERLAY_ID, { SpeechController.OVERLAY_ID }) {
+                val reply = ctx.graph.speech.sendSpoken(ctx.graph.chat.streaming, SpeechController.OVERLAY_ID, { SpeechController.OVERLAY_ID }, always = true) {
                     ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)
                 }
                 // Keep the question and macro on failure so it can be retried without retyping;

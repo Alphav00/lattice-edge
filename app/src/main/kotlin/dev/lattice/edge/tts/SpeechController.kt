@@ -182,6 +182,9 @@ class SpeechController(
 
     val state: StateFlow<PlaybackState> = player.state
 
+    /** Memory pressure: free the neural engine unless it is speaking; it reloads on next use. */
+    fun trimNeural() { if (!state.value.busy) scope.launch(Dispatchers.IO) { neural.release() } }
+
     init {
         settings.flow.onEach {
             prefs = it.tts
@@ -192,6 +195,8 @@ class SpeechController(
             // Switched back to the system voice: free the neural engine's memory (it reloads on next use).
             val chosen = it.tts.provider == TtsProvider.NEURAL
             if (neuralChosen && !chosen) scope.launch(Dispatchers.IO) { neural.release() }
+            // Warm Kokoro in the background at app start or when Neural is picked, so the first reply speaks at once.
+            if (chosen && !neuralChosen) scope.launch(Dispatchers.IO) { runCatching { neural.prepare() } }
             neuralChosen = chosen
         }.launchIn(scope)
         refreshNeural()

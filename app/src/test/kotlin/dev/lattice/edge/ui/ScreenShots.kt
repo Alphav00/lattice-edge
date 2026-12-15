@@ -33,7 +33,23 @@ import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.RectangleShape
+import dev.lattice.edge.mcp.McpAuth
+import dev.lattice.edge.mcp.McpRegistry
+import dev.lattice.edge.mcp.McpServerConfig
+import dev.lattice.edge.mcp.McpStatus
+import dev.lattice.edge.mcp.QualifiedMcpTool
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
@@ -132,6 +148,78 @@ class ScreenShots {
                 // The Fallback card is near the end of the Models tab; a value past the end stops at the end.
                 SettingsActions(), scroll = ScrollState(scrollToEnd), initialTab = SettingsTab.MODELS,
             )
+        }
+    }
+
+    private val portalTools: List<QualifiedMcpTool> = buildList {
+        add(showToolFixture("searxng__search", "Search the web.", """{"query":"<string>"}""", read = true))
+        add(showToolFixture("fetch__fetch", "Fetch a page as text.", """{"url":"<string>"}""", read = true))
+        for (i in 1..20) add(showToolFixture("site__page_$i", "Read page $i from the site.", "{}", read = true))
+        add(showToolFixture("transfer__upload", "Upload a file to the portal.", """{"name":"<string>"}""", read = false))
+    }
+
+    private val portalState = McpRegistry.ServerState(
+        config = McpServerConfig(
+            "portal", "Lattice portal", "https://lattice.pathofphi.com/mcp",
+            auth = McpAuth.CfAccess("mcp_portal_cf_id", "mcp_portal_cf_secret"), readOn = true, writeOn = false,
+        ),
+        status = McpStatus.CONNECTED, tools = portalTools, slug = "lattice_portal",
+    )
+
+    private val unreachableState = McpRegistry.ServerState(
+        config = McpServerConfig("mine", "My server", "https://mcp.example.com/mcp", readOn = true, writeOn = false),
+        status = McpStatus.UNREACHABLE, message = "timeout", slug = "my_server",
+    )
+
+    /** §5 mockup: the Connections list with one connected server and one that cannot be reached. */
+    @Test fun connectionsList() = both("connections_list") {
+        AppFrame(TAB_SETTINGS, {}) {
+            ConnectionsContent(ConnectionsUi(servers = listOf(portalState, unreachableState)), ConnectionsActions())
+        }
+    }
+
+    /** §5 mockup: Add server with Cloudflare sign-in, secret fields masked, test passed. */
+    @Test fun connectionsAddServer() = both("connections_add_server") {
+        AppFrame(TAB_SETTINGS, {}) {
+            AddServerContent(
+                AddServerUi(
+                    name = "My server", url = "https://portal.example.com/mcp", authMode = AuthMode.CLOUDFLARE,
+                    clientId = "demo-client-id", clientSecret = "demo-client-secret",
+                    status = TestStatus.Done(true, "Connected · 23 tools"),
+                ),
+                AddServerActions(),
+            )
+        }
+    }
+
+    /** §5 mockup: Show tools, READ and WRITE (asks you first). */
+    @Test fun connectionsShowTools() = both("connections_show_tools") {
+        AppFrame(TAB_SETTINGS, {}) {
+            ShowToolsContent(ShowToolsUi.of(portalState.copy(tools = portalTools.take(2) + portalTools.last())), ShowToolsActions())
+        }
+    }
+
+    /** §5 mockup: the MCP write-tool confirmation (ConfirmationBroker request with a heading). */
+    @Test fun writeConfirmation() = both("write_confirmation") {
+        val cs = MaterialTheme.colorScheme
+        Box(Modifier.fillMaxSize().background(cs.surface).padding(24.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxSize().border(1.dp, cs.outlineVariant, RectangleShape)
+                    .background(cs.surfaceContainerHigh).padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("Run a write tool?", style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
+                WriteToolConfirmContent(
+                    targetLabel = "Lattice portal → transfer__upload",
+                    argumentsText = """{"name":"notes.md"}""",
+                    summary = "Run transfer__upload on Lattice portal",
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+                    TextButton(onClick = {}) { Text("Cancel") }
+                    TextButton(onClick = {}) { Text("Run once") }
+                }
+            }
         }
     }
 
@@ -264,11 +352,21 @@ class ScreenShots {
         }
     }
 
-    /** The System tab: the limits readout, prompt alignment, theme and battery. */
+    /** The System tab: assistant row (already default), limits readout, prompt alignment, theme and battery. */
     @Test fun settingsSystem() = both("settings_system") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
-                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30), nano = NanoStatus.Available),
+                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30), nano = NanoStatus.Available, assistantHeld = true),
+                SettingsActions(), initialTab = SettingsTab.SYSTEM,
+            )
+        }
+    }
+
+    /** §5 mockup: the Assistant row, not yet the default, with Make default. */
+    @Test fun settingsAssistant() = both("settings_assistant") {
+        AppFrame(TAB_SETTINGS, {}) {
+            SettingsContent(
+                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30), nano = NanoStatus.Available, assistantHeld = false),
                 SettingsActions(), initialTab = SettingsTab.SYSTEM,
             )
         }

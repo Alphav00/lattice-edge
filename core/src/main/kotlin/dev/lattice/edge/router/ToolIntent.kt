@@ -4,7 +4,8 @@ package dev.lattice.edge.router
 object ToolIntent {
     private val pattern = Regex(
         "\\b(time|clock|date|today|battery|charg\\w*|timer|countdown|alarm|remind\\w*|" +
-            "remember|recall|note|notes|open|url|link|website|https?)\\b",
+            "remember|recall|note|notes|open|url|link|website|https?|" +
+            "search\\w*|lookup|look\\s+up|fetch|browse)\\b",
         RegexOption.IGNORE_CASE,
     )
 

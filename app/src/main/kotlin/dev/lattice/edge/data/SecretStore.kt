@@ -65,6 +65,29 @@ class SecretStore(private val ctx: Context) {
         }.getOrDefault("")
     }
 
+    /** Saves a named secret (for example an MCP server token), sealed like the fixed keys. */
+    suspend fun putNamed(name: String, value: String) = withContext(Dispatchers.IO) {
+        val k = namedKey(name)
+        val ct = aead.encrypt(value.toByteArray(Charsets.UTF_8), k.toByteArray(Charsets.UTF_8))
+        val encoded = Base64.encodeToString(ct, Base64.NO_WRAP)
+        ctx.secretStore.edit { it[stringPreferencesKey(k)] = encoded }
+    }
+
+    suspend fun clearNamed(name: String) {
+        ctx.secretStore.edit { it.remove(stringPreferencesKey(namedKey(name))) }
+    }
+
+    /** Returns "" when missing or undecryptable. */
+    suspend fun getNamed(name: String): String = withContext(Dispatchers.IO) {
+        val k = namedKey(name)
+        val encoded = ctx.secretStore.data.first()[stringPreferencesKey(k)] ?: return@withContext ""
+        runCatching {
+            String(aead.decrypt(Base64.decode(encoded, Base64.NO_WRAP), k.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
+        }.getOrDefault("")
+    }
+
+    private fun namedKey(name: String): String = "named:$name"
+
     private companion object {
         const val KEYSET_NAME = "lattice_edge_keyset"
         const val KEYSET_PREFS = "lattice_edge_keyset_prefs"

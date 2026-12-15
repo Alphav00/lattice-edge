@@ -49,7 +49,23 @@ data class ToolBinding(
 
         fun forNano(requested: List<ToolSpec>): ToolBinding = bind(requested, NANO_BINDABLE)
 
-        fun forGemma(requested: List<ToolSpec>): ToolBinding = bind(requested, GEMMA_BINDABLE)
+        /** Qualified MCP tool names contain this separator: a server slug, two underscores, then the tool. */
+        const val MCP_SEPARATOR = "__"
+
+        /**
+         * Gemma binds the local tools plus qualified MCP tools (names with [MCP_SEPARATOR]) that the
+         * router requested; every other tool stays unbound.
+         */
+        fun forGemma(requested: List<ToolSpec>): ToolBinding {
+            val seen = HashSet<String>()
+            val bound = ArrayList<ToolSpec>()
+            val unbound = ArrayList<String>()
+            for (spec in requested) {
+                if (!seen.add(spec.name)) continue
+                if (spec.name in GEMMA_BINDABLE || MCP_SEPARATOR in spec.name) bound += spec else unbound += spec.name
+            }
+            return ToolBinding(bound, unbound)
+        }
     }
 }
 

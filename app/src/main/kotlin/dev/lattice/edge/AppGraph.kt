@@ -5,6 +5,9 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.app.Application
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import dev.lattice.edge.chat.ChatMemory
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.ChatRepository
@@ -19,6 +22,7 @@ import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
 import dev.lattice.edge.debug.DebugLog
+import dev.lattice.edge.debug.DebugStreamCollector
 import dev.lattice.edge.debug.DebugStore
 import dev.lattice.edge.debug.ExitReasons
 import dev.lattice.edge.debug.JournalStore
@@ -42,6 +46,9 @@ import dev.lattice.edge.engine.NanoPolicy
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.ime.data.ImeDatabase
+import dev.lattice.edge.mcp.CompositeToolRunner
+import dev.lattice.edge.mcp.McpClient
+import dev.lattice.edge.mcp.McpRegistry
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.net.AndroidNetworkMonitor
@@ -82,6 +89,12 @@ class AppGraph(val app: Application) {
     val secrets = SecretStore(app)
     val owuiChatStore = PersistentOwuiChatStore(app)
 
+    /** Debug panel events (#61): persisted, so they are still there after a crash. */
+    private val debugStore = DebugStore(app)
+    /** The same events, kept for days in a folder `adb pull` can reach (scripts/pull-journal.ps1). */
+    val journal = JournalStore(app, session = java.lang.Long.toString(System.currentTimeMillis(), 36))
+    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save, sink = journal::append)
+
     @Volatile private var sendPhoneToolsCached = false
     @Volatile private var currentSessionIdCached = 0L
     /** Settings default overridden by the current chat's values (#52); read by every engine. */
@@ -120,6 +133,33 @@ class AppGraph(val app: Application) {
         frame = decisions::frameTool,
     )
 
+    /** The user's MCP servers (Settings > Connections); local tools stay on the phone. */
+    val mcpRegistry = McpRegistry(
+        settings = settings,
+        secrets = secrets,
+        broker = broker,
+        scope = appScope,
+        client = McpClient(),
+        sessionIdProvider = ::activeSessionId,
+    )
+    /** Every tool call: local tools to [toolRunner], qualified MCP tools (slug__tool) to [mcpRegistry]. */
+    val compositeToolRunner = CompositeToolRunner(
+        toolRunner, mcpRegistry, sessionIdProvider = ::activeSessionId,
+        onCall = { name, argChars, ms, outcome ->
+            debugLog.add("tool_call", detail = "$name args=$argChars $outcome", durationMs = ms)
+        },
+    )
+    /** Opt-in debug stream: sends new activity-log lines to the chosen MCP write tool every 5 s. */
+    val debugCollector = DebugStreamCollector(
+        debugLog = debugLog,
+        registry = mcpRegistry,
+        settings = settings,
+        scope = appScope,
+        notify = { message ->
+            Handler(Looper.getMainLooper()).post { Toast.makeText(app, message, Toast.LENGTH_LONG).show() }
+        },
+    )
+
     /** Where imported and downloaded models live. */
     val modelsDir = File(app.filesDir, "models")
 
@@ -147,7 +187,7 @@ class AppGraph(val app: Application) {
             setNpuFailedKey = { settings.setGemmaNpuFailedKey(it) },
             buildFingerprint = Build.FINGERPRINT.orEmpty(),
         ),
-        toolRunner,
+        compositeToolRunner,
         optionsProvider = { genOptionsCached },
         identityProvider = { identityLineCached },
     )
@@ -210,7 +250,7 @@ class AppGraph(val app: Application) {
     )
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
-        toolRunner = toolRunner,
+        toolRunner = compositeToolRunner,
         sendPhoneToolsToOwui = { sendPhoneToolsCached },
         sessionIdProvider = ::activeSessionId,
         chatStore = owuiChatStore,
@@ -248,15 +288,14 @@ class AppGraph(val app: Application) {
         ),
         network = network,
         tools = LocalTools.specs,
+        extraTools = { mcpRegistry.availableTools() },
+        probeDispatcher = kotlinx.coroutines.Dispatchers.IO,
+        onProbe = { engine, ms, timedOut ->
+            debugLog.add("route_wait", engine.name, durationMs = ms, detail = if (timedOut) "timeout, skipped 60 s" else "slow")
+        },
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
     )
-    /** Debug panel events (#61): persisted, so they are still there after a crash. */
-    private val debugStore = DebugStore(app)
-    /** The same events, kept for days in a folder `adb pull` can reach (scripts/pull-journal.ps1). */
-    val journal = JournalStore(app, session = java.lang.Long.toString(System.currentTimeMillis(), 36))
-    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save, sink = journal::append)
-
     init {
         // Memory pressure: keep only the heavy engine used last, so a second model kept alongside
         // (MemoryBudget) never gets the app killed.
@@ -267,12 +306,12 @@ class AppGraph(val app: Application) {
                 // UI_HIDDEN alone does not shed: the keyboard may still be using both engines.
                 val pressure = level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-                if (pressure) appScope.launch { coordinator.shedExtra() }
+                if (pressure) appScope.launch { coordinator.shedExtra(); speech.trimNeural() }
             }
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             @Deprecated("Deprecated in Java")
             override fun onLowMemory() {
-                appScope.launch { coordinator.shedExtra() }
+                appScope.launch { coordinator.shedExtra(); speech.trimNeural() }
             }
         })
     }
@@ -313,6 +352,7 @@ class AppGraph(val app: Application) {
         dreamLease = dreamLease,
         loadMsOf = ::engineLoadMs,
         frameJson = { decisions.frameJson() },
+        mcpServerOf = mcpRegistry::serverNameOf,
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },

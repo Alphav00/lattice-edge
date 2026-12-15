@@ -165,6 +165,8 @@ data class HubUi(
     val telemetry: HubTelemetry = HubTelemetry(),
     /** Val docked in the core and the Hub's ear (H1); null keeps the plain globe core (screenshots). */
     val voice: HubVoiceUi? = null,
+    /** True while the activity log is shared to an MCP tool (Connections > Share activity log). */
+    val sharingLog: Boolean = false,
 )
 
 /** Whole-message cap for refine runs and the on-device context budget (decision #94): the scope reader's whole-message cap. */
@@ -330,6 +332,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             companionName = s?.companionName ?: "",
             telemetry = hubTelemetry(decision, debugEvents, streaming = streamingReply != null),
             voice = voice,
+            sharingLog = s?.debugShareOn == true,
         ),
         onOpen = onOpen,
     )
@@ -342,6 +345,21 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenHeader("Hub", "Everything in one place. Tap a node to open it.") {
+            if (ui.sharingLog) {
+                Row(
+                    Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .background(cs.primaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .clearAndSetSemantics { contentDescription = "Sharing log" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Led(signal = null, route = SignalRoute.REMOTE, size = 8.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sharing log", style = CodeStyle, color = cs.onPrimaryContainer, maxLines = 1)
+                }
+                Spacer(Modifier.width(6.dp))
+            }
             val word = hubRouteWord(ui.routeMode, ui.privateMode)
             HubKitChip(onClick = { onOpen(HubTarget.KIT) })
             Row(

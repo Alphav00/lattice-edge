@@ -20,6 +20,7 @@ import dev.lattice.edge.engine.GemmaBackend
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.engine.SpeculativeMode
+import dev.lattice.edge.mcp.McpServerConfig
 import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.ChatPreset
 import dev.lattice.edge.model.EngineId
@@ -113,6 +114,14 @@ data class AppSettings(
     val identityLine: String = LocalPrompt.DEFAULT_IDENTITY,
     val agentsMd: String = "",
     val sendPhoneToolsToOwui: Boolean = false,
+    /** User-added MCP servers (Connections), as JSON; their secrets stay in SecretStore. */
+    val mcpServers: List<McpServerConfig> = emptyList(),
+    /** Debug stream: send the activity log to one MCP Write tool. Off by default. */
+    val debugShareOn: Boolean = false,
+    /** Server id chosen for the debug stream; "" = none. */
+    val debugShareServerId: String = "",
+    /** Server tool name chosen for the debug stream; "" = none. */
+    val debugShareTool: String = "",
     /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
     val memoryInChat: Boolean = true,
     /**
@@ -240,6 +249,10 @@ class SettingsRepository(private val ctx: Context) {
         val cbSpeechPath = stringPreferencesKey("chatterbox_speech_path")
         val cbHealthPath = stringPreferencesKey("chatterbox_health_path")
         val cbVoice = stringPreferencesKey("chatterbox_voice_name")
+        val mcpServers = stringPreferencesKey("mcp_servers")
+        val debugShareOn = booleanPreferencesKey("debug_share_on")
+        val debugShareServer = stringPreferencesKey("debug_share_server_id")
+        val debugShareTool = stringPreferencesKey("debug_share_tool")
     }
 
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
@@ -275,6 +288,10 @@ class SettingsRepository(private val ctx: Context) {
             identityLine = this[K.identityLine] ?: d.identityLine,
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
             sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
+            mcpServers = decodeMcpServers(this[K.mcpServers]),
+            debugShareOn = this[K.debugShareOn] ?: d.debugShareOn,
+            debugShareServerId = this[K.debugShareServer] ?: d.debugShareServerId,
+            debugShareTool = this[K.debugShareTool] ?: d.debugShareTool,
             memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
             screenContextEnabled = this[K.screenContext] ?: d.screenContextEnabled,
             screenDenyList = this[K.screenDeny],
@@ -332,6 +349,18 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setIdentityLine(v: String) = ctx.settingsStore.edit { it[K.identityLine] = v }
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
     suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
+    /** Connections: [v] replaces the saved MCP server list. Secrets never go in here. */
+    suspend fun setMcpServers(v: List<McpServerConfig>) = ctx.settingsStore.edit { it[K.mcpServers] = Json.encodeToString(v) }
+
+    private fun decodeMcpServers(raw: String?): List<McpServerConfig> =
+        raw?.let { runCatching { Json.decodeFromString<List<McpServerConfig>>(it) }.getOrNull() }.orEmpty()
+
+    /** Debug stream switch, target server id and server tool name (empty strings clear the pick). */
+    suspend fun setDebugShare(on: Boolean, serverId: String, tool: String) = ctx.settingsStore.edit {
+        it[K.debugShareOn] = on
+        it[K.debugShareServer] = serverId
+        it[K.debugShareTool] = tool
+    }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
     suspend fun setScreenContextEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.screenContext] = v }
     /** Null puts back the built-in deny list. */

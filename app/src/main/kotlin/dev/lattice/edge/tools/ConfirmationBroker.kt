@@ -83,6 +83,12 @@ class ConfirmationBroker(
         val callKey: String = "",
         val summarySha256_12: String = "",
         val createdAtMs: Long = 0L,
+        /** Write-tool dialog heading (MCP write tools); null keeps the classic "Allow <tool>?" dialog. */
+        val heading: String? = null,
+        /** "<server> → <tool>" shown under the heading. */
+        val targetLabel: String? = null,
+        /** The call arguments shown as text under the target. */
+        val argumentsText: String? = null,
     ) {
         internal val answer = CompletableDeferred<Boolean>()
 
@@ -141,6 +147,9 @@ class ConfirmationBroker(
         preApproved: Boolean = false,
         rpcWaitMs: Long = rpcTimeoutMs,
         arguments: Map<String, String?>? = null,
+        heading: String? = null,
+        targetLabel: String? = null,
+        argumentsText: String? = null,
     ): ConfirmationOutcome {
         val now = clock()
         pruneExpired(now)
@@ -201,6 +210,9 @@ class ConfirmationBroker(
                 callKey = callKey,
                 summarySha256_12 = summaryHash,
                 createdAtMs = now,
+                heading = heading,
+                targetLabel = targetLabel,
+                argumentsText = argumentsText,
             )
             val raced = inflightByKey.putIfAbsent(callKey, created)
             if (raced != null) {
@@ -222,7 +234,10 @@ class ConfirmationBroker(
         return when (decision) {
             // The tap went to an identical call that took the approval first: ask again for this one.
             true -> if (!approvals.consume(callKey, clock())) {
-                confirmWithOutcome(tool, summary, normSession, preApproved = false, rpcWaitMs = rpcWaitMs, arguments = arguments)
+                confirmWithOutcome(
+                    tool, summary, normSession, preApproved = false, rpcWaitMs = rpcWaitMs, arguments = arguments,
+                    heading = heading, targetLabel = targetLabel, argumentsText = argumentsText,
+                )
             } else {
                 val receipt = recordReceipt(
                     sessionId = normSession,
