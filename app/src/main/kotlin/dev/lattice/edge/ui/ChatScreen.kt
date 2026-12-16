@@ -1,4 +1,13 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.ColdOccultChipShape
+import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
+import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.ColdOccultPanelShape
+import dev.lattice.edge.ui.theme.ColdOccultTileShape
+import dev.lattice.edge.ui.theme.coldOccultPanel
+import dev.lattice.edge.ui.theme.coldOccultPrimaryGlow
+import dev.lattice.edge.ui.theme.coldOccultWell
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.Canvas
@@ -96,9 +105,15 @@ import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.HellscapePalette
+import dev.lattice.edge.ui.theme.HellscapeChipShape
+import dev.lattice.edge.ui.theme.HellscapePanelShape
+import dev.lattice.edge.ui.theme.HellscapeTileShape
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.theme.hellscapeGlassCard
 import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.prismEdge
 import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.chat.ToolCallRecord
@@ -540,10 +555,17 @@ fun ChatContent(
     }
 
     val useAeroGlass = isAero()
+    val useHellscapeGlass = isHellscape()
     Box(
         Modifier
             .fillMaxSize()
-            .then(if (useAeroGlass) Modifier.background(AeroPalette.deepGunmetal) else Modifier),
+            .then(
+                when {
+                    useAeroGlass -> Modifier.background(AeroPalette.deepGunmetal)
+                    useHellscapeGlass -> Modifier.background(HellscapePalette.deepCinder)
+                    else -> Modifier
+                },
+            ),
     ) {
     Column(Modifier.fillMaxSize().imePadding()) {
         ChatTelemetryStrip(
@@ -556,6 +578,7 @@ fun ChatContent(
             companionName = companionName,
             onToggleOverlay = onToggleOverlay,
             useAeroGlass = useAeroGlass,
+            useHellscapeGlass = useHellscapeGlass,
         )
         SessionBar(
             title = sessions.current?.title ?: "New chat",
@@ -746,16 +769,40 @@ fun ChatContent(
 @Composable
 private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
     val interaction = remember { MutableInteractionSource() }
-    val ink = if (on) SignalKind.LOCAL.ink() else cs.onSurfaceVariant
+    val ink = when {
+        cold -> if (on) ColdOccultPalette.goldPale else cs.onSurfaceVariant
+        on -> SignalKind.LOCAL.ink()
+        else -> cs.onSurfaceVariant
+    }
+    val shape: Shape = when {
+        cold -> ColdOccultChipShape
+        isHellscape() -> HellscapeChipShape
+        else -> RectangleShape
+    }
     Row(
         Modifier
-            .heightIn(min = 46.dp)
+            .heightIn(min = if (cold) 48.dp else 46.dp)
             .pressFeedback(interaction)
-            .then(if (on) Modifier.signalBorder(SignalKind.LOCAL, RectangleShape) else Modifier)
-            .clip(RectangleShape)
-            .background(if (on) cs.surfaceContainerHigh else cs.surfaceContainerLowest)
-            .border(1.dp, if (on) ink else cs.outlineVariant, RectangleShape)
+            .then(if (!cold && on) Modifier.signalBorder(SignalKind.LOCAL, shape) else Modifier)
+            .clip(shape)
+            .background(
+                when {
+                    cold -> if (on) ColdOccultPalette.wine else ColdOccultPalette.raised
+                    on -> cs.surfaceContainerHigh
+                    else -> cs.surfaceContainerLowest
+                },
+            )
+            .border(
+                1.dp,
+                when {
+                    cold -> if (on) ColdOccultPalette.ember else ColdOccultPalette.outline
+                    on -> ink
+                    else -> cs.outlineVariant
+                },
+                shape,
+            )
             .clickable(interaction, null, role = SemRole.Switch) { onChange(!on) }
             .semantics { contentDescription = if (on) "Private on" else "Private off" }
             .padding(horizontal = 14.dp),
@@ -763,7 +810,11 @@ private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
     ) {
         LockGlyph(ink, closed = on)
         Spacer(Modifier.width(7.dp))
-        Text("Private", style = MaterialTheme.typography.labelLarge, color = ink)
+        Text(
+            if (cold) "PRIVATE" else "Private",
+            style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelLarge,
+            color = ink,
+        )
     }
 }
 
@@ -790,14 +841,25 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
         is ModelChoice.Local -> choice.engine to choice.engine.label
         is ModelChoice.Remote -> EngineId.OWUI to (models.firstOrNull { it.id == choice.modelId }?.name ?: choice.modelId)
     }
+    val cold = isColdOccult()
+    val triggerShape: Shape = if (cold) ColdOccultChipShape else RectangleShape
     Box {
         Row(
             Modifier
-                .heightIn(min = 36.dp)
+                .heightIn(min = if (cold) 48.dp else 36.dp)
                 .widthIn(max = 220.dp)
-                .clip(RectangleShape)
+                .then(
+                    if (cold) {
+                        Modifier
+                            .clip(triggerShape)
+                            .background(ColdOccultPalette.raised, triggerShape)
+                            .border(1.dp, ColdOccultPalette.outline, triggerShape)
+                    } else {
+                        Modifier.clip(triggerShape)
+                    },
+                )
                 .clickable(role = SemRole.DropdownList) { open = true }
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = if (cold) 10.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val halo = when (engine) { null -> SignalKind.CAUTION; EngineId.OWUI -> SignalKind.REMOTE; else -> SignalKind.LOCAL }
@@ -891,6 +953,8 @@ private fun UserBubble(
 ) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
+    val useHellscapeGlass = isHellscape()
+    val useCold = isColdOccult()
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
         if (onSendToInbox != null && text.isNotBlank()) {
             ActionTagChip("Inbox") { onSendToInbox(text) }
@@ -906,10 +970,11 @@ private fun UserBubble(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .then(
-                    if (useAeroGlass) {
-                        Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = true)
-                    } else {
-                        Modifier
+                    when {
+                        useCold -> Modifier.coldOccultPanel(ColdOccultPanelShape)
+                        useAeroGlass -> Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = true)
+                        useHellscapeGlass -> Modifier.hellscapeGlassCard(shape = HellscapePanelShape, edgeOnRight = true)
+                        else -> Modifier
                             .clip(RectangleShape)
                             .background(cs.surfaceContainerHigh)
                             .border(1.dp, cs.outlineVariant, RectangleShape)
@@ -961,7 +1026,15 @@ private fun AssistantBlock(
                 }
             }
             if (onRetry != null) {
-                ActionTagChip("Retry", accent = if (isAero()) AeroPalette.aqua else cs.primary, onClick = onRetry)
+                ActionTagChip(
+                    "Retry",
+                    accent = when {
+                        isAero() -> AeroPalette.aqua
+                        isHellscape() -> HellscapePalette.sulfur
+                        else -> cs.primary
+                    },
+                    onClick = onRetry,
+                )
                 Spacer(Modifier.width(4.dp))
             }
             if (onSendToInbox != null && text.isNotBlank()) {
@@ -989,15 +1062,21 @@ private fun AssistantBlock(
             )
         }
         val useAeroGlass = isAero()
+        val useHellscapeGlass = isHellscape()
+        val useCold = isColdOccult()
         Column(
             Modifier
                 .padding(top = 6.dp)
                 .then(if (onCopy != null && text.isNotEmpty()) Modifier.combinedClickable(onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {}) else Modifier)
                 .then(
-                    if (useAeroGlass) {
-                        Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = false, failed = failed)
-                    } else {
-                        Modifier
+                    when {
+                        useCold -> Modifier.coldOccultPanel(
+                            ColdOccultPanelShape,
+                            edge = if (failed) ColdOccultPalette.fault else ColdOccultPalette.hairline,
+                        )
+                        useAeroGlass -> Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = false, failed = failed)
+                        useHellscapeGlass -> Modifier.hellscapeGlassCard(shape = HellscapePanelShape, edgeOnRight = false, failed = failed)
+                        else -> Modifier
                             .clip(RectangleShape)
                             // Dark themes: Low, not Lowest, so inline code (surfaceContainerLowest in MarkdownText) still stands out.
                             .background(if (failed) cs.errorContainer else if (LocalInstrumentColors.current.dark) cs.surfaceContainerLow else cs.surfaceContainerLowest)
@@ -1081,6 +1160,12 @@ private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion: (String) -> Unit, onOpenDecide: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
+    val suggestionShape: Shape = when {
+        cold -> ColdOccultChipShape
+        isHellscape() -> MaterialTheme.shapes.small
+        else -> RectangleShape
+    }
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
         Text(if (decideOn) "What are you deciding?" else "Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
         Text(
@@ -1109,8 +1194,9 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
                     style = MaterialTheme.typography.labelLarge,
                     color = cs.onSurface,
                     modifier = Modifier
-                        .clip(RectangleShape)
-                        .background(cs.surfaceContainerHigh)
+                        .clip(suggestionShape)
+                        .background(if (cold) ColdOccultPalette.raised else cs.surfaceContainerHigh, suggestionShape)
+                        .then(if (cold) Modifier.border(1.dp, ColdOccultPalette.outline, suggestionShape) else Modifier)
                         .clickable(role = SemRole.Button) { onSuggestion(s) }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
@@ -1146,15 +1232,18 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
 private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
+    val useHellscapeGlass = isHellscape()
+    val useCold = isColdOccult()
     Row(
         Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
             .then(
-                if (useAeroGlass) {
-                    Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = false)
-                } else {
-                    Modifier
+                when {
+                    useCold -> Modifier.coldOccultWell(ColdOccultChipShape, ColdOccultPalette.outline)
+                    useAeroGlass -> Modifier.aeroGlassCard(shape = AeroPanelShape, edgeOnRight = false)
+                    useHellscapeGlass -> Modifier.hellscapeGlassCard(shape = HellscapePanelShape, edgeOnRight = false)
+                    else -> Modifier
                         .clip(RectangleShape)
                         .background(cs.surfaceContainerHigh)
                         .border(1.dp, cs.outlineVariant, RectangleShape)
@@ -1175,18 +1264,39 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
         }
         Spacer(Modifier.width(8.dp))
         val interaction = remember { MutableInteractionSource() }
+        val sendShape: Shape = when {
+            useCold -> ColdOccultChipShape
+            useHellscapeGlass -> HellscapeTileShape
+            else -> RectangleShape
+        }
         Box(
             Modifier
                 .size(48.dp)
                 .pressFeedback(interaction)
-                .then(if (canSend) Modifier.signalBorder(SignalKind.REMOTE, RectangleShape) else Modifier)
-                .clip(RectangleShape)
-                .background(if (canSend) cs.primary else cs.surfaceContainerHighest)
+                .then(if (useCold && canSend) Modifier.coldOccultPrimaryGlow(sendShape) else Modifier)
+                .then(if (!useCold && canSend) Modifier.signalBorder(SignalKind.REMOTE, sendShape) else Modifier)
+                .clip(sendShape)
+                .then(
+                    if (useCold) {
+                        Modifier
+                            .background(
+                                SolidColor(if (canSend) ColdOccultPalette.ember else ColdOccultPalette.raised),
+                                sendShape,
+                            )
+                            .border(1.dp, if (canSend) ColdOccultPalette.emberHot else ColdOccultPalette.outline, sendShape)
+                    } else {
+                        Modifier.background(if (canSend) cs.primary else cs.surfaceContainerHighest)
+                    },
+                )
                 .clickable(interaction, null, enabled = canSend, role = SemRole.Button, onClick = onSend)
                 .semantics { contentDescription = "Send" },
             contentAlignment = Alignment.Center,
         ) {
-            val ink = if (canSend) cs.onPrimary else cs.outline
+            val ink = when {
+                canSend -> cs.onPrimary
+                useCold -> ColdOccultPalette.outline
+                else -> cs.outline
+            }
             Canvas(Modifier.size(18.dp)) {
                 val w = size.width; val sw = w * 0.13f
                 drawLine(ink, Offset(w / 2, w * 0.85f), Offset(w / 2, w * 0.15f), sw, StrokeCap.Round)
@@ -1319,16 +1429,27 @@ private fun PendingConfirmationBanner(
 @Composable
 private fun SavePromptChip(onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
+    val shape: Shape = when {
+        cold -> ColdOccultChipShape
+        isHellscape() -> HellscapeTileShape
+        else -> RectangleShape
+    }
     // F-02: the chip keeps its look; the touch target is reserved to 48 dp around it.
     Box(
         Modifier
             .minimumInteractiveComponentSize()
-            .background(cs.surfaceContainerLow, RectangleShape)
-            .border(1.dp, cs.outline, RectangleShape)
+            .clip(shape)
+            .background(if (cold) ColdOccultPalette.raised else cs.surfaceContainerLow, shape)
+            .border(1.dp, if (cold) ColdOccultPalette.outline else cs.outline, shape)
             .clickable(role = SemRole.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
-        Text("Save", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+        Text(
+            if (cold) "SAVE" else "Save",
+            style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelSmall,
+            color = cs.primary,
+        )
     }
 }
 
@@ -1413,8 +1534,10 @@ private fun ChatTelemetryStrip(
     companionName: String,
     onToggleOverlay: (() -> Unit)?,
     useAeroGlass: Boolean,
+    useHellscapeGlass: Boolean,
 ) {
     val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
     val activeEngine = streaming?.engine ?: decision?.order?.firstOrNull()
     val signalRoute = routeOf(activeEngine)
     val signalKind = when {
@@ -1445,10 +1568,14 @@ private fun ChatTelemetryStrip(
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp)
             .then(
-                if (useAeroGlass) {
-                    Modifier.aeroGlassCard(shape = AeroTileShape, edgeOnRight = false, failed = localModelError != null)
-                } else {
-                    Modifier
+                when {
+                    cold -> Modifier.coldOccultPanel(
+                        ColdOccultTileShape,
+                        edge = if (localModelError != null) ColdOccultPalette.fault else ColdOccultPalette.hairline,
+                    )
+                    useAeroGlass -> Modifier.aeroGlassCard(shape = AeroTileShape, edgeOnRight = false, failed = localModelError != null)
+                    useHellscapeGlass -> Modifier.hellscapeGlassCard(shape = HellscapeTileShape, edgeOnRight = false, failed = localModelError != null)
+                    else -> Modifier
                         .clip(RectangleShape)
                         .background(cs.surfaceContainerLow)
                         .border(1.dp, cs.outlineVariant, RectangleShape)
@@ -1461,7 +1588,7 @@ private fun ChatTelemetryStrip(
         Spacer(Modifier.width(8.dp))
         Text(
             text = routeSummary,
-            style = CodeStyle,
+            style = if (cold) ColdOccultLabelStyle else CodeStyle,
             color = if (useAeroGlass) AeroPalette.iceText else cs.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1470,8 +1597,18 @@ private fun ChatTelemetryStrip(
         Spacer(Modifier.width(8.dp))
         Text(
             text = statusBadge,
-            style = CodeStyle.copy(fontWeight = FontWeight.Bold),
-            color = if (localModelError != null) cs.error else if (useAeroGlass) AeroPalette.aqua else cs.primary,
+            style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else CodeStyle.copy(fontWeight = FontWeight.Bold),
+            color = when {
+                localModelError != null -> cs.error
+                useAeroGlass -> AeroPalette.aqua
+                useHellscapeGlass -> HellscapePalette.ember
+                cold -> when {
+                    streaming != null -> ColdOccultPalette.ember
+                    statusBadge == "READY" -> ColdOccultPalette.goldPale
+                    else -> cs.onSurfaceVariant
+                }
+                else -> cs.primary
+            },
         )
         if (onToggleOverlay != null) {
             Spacer(Modifier.width(8.dp))
@@ -1488,15 +1625,42 @@ private fun ChatTelemetryStrip(
 private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
+    val useHellscapeGlass = isHellscape()
+    val cold = isColdOccult()
+    val shape = when {
+        cold -> ColdOccultChipShape
+        useHellscapeGlass && !useAeroGlass -> HellscapeTileShape
+        else -> AeroTileShape
+    }
     Box(
         Modifier
             .minimumInteractiveComponentSize()
-            .clip(AeroTileShape)
-            .background(if (useAeroGlass) AeroPalette.panelBottom else cs.surfaceContainerLow)
-            .border(1.dp, if (useAeroGlass) AeroPalette.borderMetal else cs.outline, AeroTileShape)
+            .clip(shape)
+            .background(
+                when {
+                    cold -> ColdOccultPalette.raised
+                    useAeroGlass -> AeroPalette.panelBottom
+                    useHellscapeGlass -> HellscapePalette.glassBottom
+                    else -> cs.surfaceContainerLow
+                },
+            )
+            .border(
+                1.dp,
+                when {
+                    cold -> if (accent == cs.primary) ColdOccultPalette.ember else ColdOccultPalette.outline
+                    useAeroGlass -> AeroPalette.borderMetal
+                    useHellscapeGlass -> HellscapePalette.borderMetal
+                    else -> cs.outline
+                },
+                shape,
+            )
             .clickable(role = SemRole.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
+        Text(
+            if (cold) label.uppercase() else label,
+            style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelSmall,
+            color = accent, maxLines = 1,
+        )
     }
 }

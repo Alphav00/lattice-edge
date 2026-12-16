@@ -1,4 +1,6 @@
 package dev.lattice.edge.ui.components
+import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,7 +85,11 @@ fun CelDisplayText(
     modifier: Modifier = Modifier,
     preset: CelTextPreset = CelTextPreset.IMPACT,
     fillColor: Color = MaterialTheme.colorScheme.onSurface,
-    outlineColor: Color = if (LocalInstrumentColors.current.dark) Color(0xFF05070B) else Color(0xFF11141A),
+    outlineColor: Color = when {
+        isColdOccult() -> ColdOccultPalette.void
+        LocalInstrumentColors.current.dark -> Color(0xFF05070B)
+        else -> Color(0xFF11141A)
+    },
     shadowColor: Color = MaterialTheme.colorScheme.primary,
     uppercase: Boolean = true,
     tiltDegrees: Float = preset.defaultTiltDeg,
@@ -146,8 +152,8 @@ fun CelDisplayText(
 fun CelStampBadge(
     text: String,
     modifier: Modifier = Modifier,
-    accentColor: Color = Color(0xFFFFD60A),
-    inkColor: Color = Color(0xFF090B0E),
+    accentColor: Color = if (isColdOccult()) ColdOccultPalette.gold else Color(0xFFFFD60A),
+    inkColor: Color = if (isColdOccult()) ColdOccultPalette.void else Color(0xFF090B0E),
 ) {
     val shape = RoundedCornerShape(6.dp)
     Box(modifier = modifier) {

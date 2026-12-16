@@ -30,3 +30,6 @@ keystore.properties
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Visual audit intermediates (screenshots, fonts, copied sources) stay local
+visual-audit/_work/

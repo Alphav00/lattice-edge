@@ -211,6 +211,16 @@ class McpClientTest {
         }
     }
 
+    @Test fun oversized_reply_is_refused_not_read_whole() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val huge = "x".repeat((McpClient.MAX_BODY_BYTES + 10).toInt())
+            server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(huge).build())
+            val failed = loopbackClient().connect(config(server)) { "" } as? McpConnectResult.Failed ?: error("expected failure")
+            assertEquals(McpStatus.UNSUPPORTED, failed.status)
+        }
+    }
+
     @Test fun timeout_is_unreachable() = runBlocking {
         MockWebServer().use { server ->
             server.start()

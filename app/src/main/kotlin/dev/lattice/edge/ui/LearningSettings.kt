@@ -1,4 +1,6 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.ColdOccultSlider
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -137,10 +139,17 @@ private fun IntSlider(label: String, value: Int, min: Int, max: Int, onDone: (In
         Spacer(Modifier.width(8.dp))
         Text("${v.roundToInt()}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     }
-    Slider(
-        value = v, onValueChange = { v = it }, valueRange = min.toFloat()..max.toFloat(),
-        onValueChangeFinished = { onDone(v.roundToInt().coerceIn(min, max)) },
-    )
+    if (isColdOccult()) {
+        ColdOccultSlider(
+            value = v, onValueChange = { v = it }, valueRange = min.toFloat()..max.toFloat(),
+            onValueChangeFinished = { onDone(v.roundToInt().coerceIn(min, max)) },
+        )
+    } else {
+        Slider(
+            value = v, onValueChange = { v = it }, valueRange = min.toFloat()..max.toFloat(),
+            onValueChangeFinished = { onDone(v.roundToInt().coerceIn(min, max)) },
+        )
+    }
 }
 
 private fun fmt(millis: Long): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(millis))

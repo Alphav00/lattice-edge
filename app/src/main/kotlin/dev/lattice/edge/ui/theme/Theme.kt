@@ -24,21 +24,27 @@ fun LatticeEdgeTheme(
 ) {
     val mode = themeMode.canonical()
     val aero = mode == ThemeMode.AERO_2000
+    val hellscape = mode == ThemeMode.HELLSCAPE
+    val coldOccult = mode == ThemeMode.COLD_OCCULT
     val dark = when (mode) {
-        ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000 -> true
+        ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000, ThemeMode.HELLSCAPE, ThemeMode.COLD_OCCULT -> true
         ThemeMode.INSTRUMENT_LIGHT -> false
         else -> isSystemInDarkTheme()
     }
     val context = LocalContext.current
     val colors = when {
+        coldOccult -> ColdOccultColors
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
+        hellscape -> HellscapeColors
         aero -> AeroColors
         dark -> InstrumentDarkColors
         else -> InstrumentLightColors
     }
     val extended = when {
+        coldOccult -> ColdOccultExtended
+        hellscape -> HellscapeExtended
         aero -> AeroExtended
         dark -> InstrumentDarkExtended
         else -> InstrumentLightExtended
@@ -65,7 +71,11 @@ fun LatticeEdgeTheme(
         MaterialTheme(
             colorScheme = colors,
             typography = InstrumentTypography,
-            shapes = InstrumentShapes,
+            shapes = when {
+                coldOccult -> ColdOccultShapes
+                hellscape -> HellscapeShapes
+                else -> InstrumentShapes
+            },
             content = content,
         )
     }

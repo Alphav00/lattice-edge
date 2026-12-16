@@ -87,3 +87,8 @@ val CelImpactStyle = style(
     family = InstrumentSans,
     letterSpacing = (-1.2).sp,
 )
+/** Cold Occult uppercase mono label: 11sp JetBrains Mono, +0.11em tracking, tabular digits. */
+val ColdOccultLabelStyle = style(11.sp, 16.sp, FontWeight.SemiBold, InstrumentMono, tabular = true).copy(letterSpacing = 1.2.sp)
+
+/** Cold Occult live value: 12sp JetBrains Mono tabular digits, right-aligned beside labels. */
+val ColdOccultValueStyle = style(12.sp, 16.sp, FontWeight.SemiBold, InstrumentMono, tabular = true).copy(letterSpacing = 0.3.sp)

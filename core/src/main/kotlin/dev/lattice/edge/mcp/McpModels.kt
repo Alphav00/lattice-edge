@@ -41,7 +41,18 @@ data class McpServerConfig(
      * without asking this way; a tool the server labels as not read-only always asks.
      */
     val readTools: Set<String> = emptySet(),
-)
+) {
+    companion object {
+        /**
+         * Reads the saved server list. Unknown keys are skipped, so a field a build removed (1106-1108
+         * saved `unlabeledRead`) never makes the whole list, and its sign-in, vanish on update.
+         */
+        private val lenient = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+        fun decodeList(raw: String?): List<McpServerConfig> =
+            raw?.let { runCatching { lenient.decodeFromString<List<McpServerConfig>>(it) }.getOrNull() }.orEmpty()
+    }
+}
 
 /** One tool as the MCP server describes it. [description] is one line; [example] is JSON built from the schema. */
 data class McpTool(

@@ -22,6 +22,7 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarMood
+import dev.lattice.edge.avatar.AvatarMotion
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.AvatarSignal
 import dev.lattice.edge.avatar.AskEngineWatch
@@ -147,6 +149,11 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private var pose by mutableStateOf(mood.pose)
     private var poseStart by mutableLongStateOf(mood.poseStartMs)
     private var frame by mutableIntStateOf(0)
+    private var nextFrame by mutableIntStateOf(0)
+    private var frameBlend by mutableFloatStateOf(0f)
+    private var outgoingPose by mutableStateOf<AvatarPose?>(null)
+    private var outgoingFrame by mutableIntStateOf(0)
+    private var crossfadeAlpha by mutableFloatStateOf(0f)
     private var atlas by mutableStateOf<AvatarSprite?>(null)
     // Not "avatarMode": its generated setter would clash with setAvatarMode(AvatarMode) on the JVM.
     private var currentAvatarMode by mutableStateOf(AvatarMode.DEFAULT)
@@ -215,6 +222,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private fun sync(suppressPoseSound: Boolean = false, previousPose: AvatarPose = pose) {
         val changed = mood.pose != pose || mood.poseStartMs != poseStart
         val newPose = mood.pose
+        if (newPose != pose) {
+            outgoingPose = pose
+            outgoingFrame = frame
+        }
         pose = newPose; poseStart = mood.poseStartMs
         updateLabel()
         if (changed) {
@@ -260,7 +271,22 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             setContent {
                 CompositionLocalProvider(LocalConfiguration provides currentConfig) {
-                    LatticeEdgeTheme(themeMode) { AvatarBubble(companionName, pose, frame, atlas, sizeDp.dp, avatarMode = currentAvatarMode, mood = moodForPose(pose)) }
+                    LatticeEdgeTheme(themeMode) {
+                        AvatarBubble(
+                            name = companionName,
+                            pose = pose,
+                            frame = frame,
+                            atlas = atlas,
+                            size = sizeDp.dp,
+                            avatarMode = currentAvatarMode,
+                            mood = moodForPose(pose),
+                            nextFrame = nextFrame,
+                            frameBlend = frameBlend,
+                            outgoingPose = outgoingPose,
+                            outgoingFrame = outgoingFrame,
+                            crossfadeAlpha = crossfadeAlpha,
+                        )
+                    }
                 }
             }
         }
@@ -385,15 +411,31 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 val ticked = mood.tick(now)
                 if (ticked != pose) {
                     val prev = pose
+                    outgoingPose = prev
+                    outgoingFrame = frame
                     pose = ticked; poseStart = mood.poseStartMs; updateLabel()
                     playSound(CompanionSounds.onPoseChange(prev, ticked))
                 }
                 val reduced = reducedMotion()
                 val saver = pm?.isPowerSaveMode == true
                 val animate = FrameClock.animates(saver, reduced)
-                frame = if (!animate) 0 else atlas?.layout?.frameAt(pose, now - poseStart) ?: pose.frameAt(now - poseStart)
-                val fps = atlas?.layout?.fps(pose) ?: pose.fps
-                val wait = FrameClock.intervalMs(pose, pm?.isInteractive != false, saver, reduced, fps) ?: break
+                val elapsed = (now - poseStart).coerceAtLeast(0L)
+                val motion = atlas?.layout?.motion(pose) ?: AvatarMotion.orb(pose)
+                val sample = motion.sample(elapsed, reduced = !animate)
+                frame = sample.frame
+                nextFrame = sample.nextFrame
+                frameBlend = sample.blend
+                val fade = if (outgoingPose != null) AvatarMotion.crossfade(elapsed, motion.crossfadeMs, reduced = !animate) else 0f
+                crossfadeAlpha = fade
+                if (fade <= 0f) outgoingPose = null
+                val wait = FrameClock.intervalMs(
+                    motion = motion,
+                    elapsedMs = elapsed,
+                    screenOn = pm?.isInteractive != false,
+                    powerSave = saver,
+                    reducedMotion = reduced,
+                    crossfading = fade > 0f,
+                ) ?: break
                 delay(wait)
             }
         }
@@ -601,6 +643,11 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                         AvatarPanel(
                             companionName, pose, frame, atlas, panel, maxHeight = maxDp,
                             avatarMode = currentAvatarMode, mood = moodForPose(pose),
+                            nextFrame = nextFrame,
+                            frameBlend = frameBlend,
+                            outgoingPose = outgoingPose,
+                            outgoingFrame = outgoingFrame,
+                            crossfadeAlpha = crossfadeAlpha,
                             onInput = { v ->
                                 panel = panel.copy(input = v.take(MAX_INPUT))
                                 if (v.isNotBlank()) {

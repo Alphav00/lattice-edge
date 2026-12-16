@@ -97,6 +97,7 @@ class McpClient internal constructor(
                 val arr = result["tools"] as? JsonArray ?: JsonArray(emptyList())
                 for (element in arr) {
                     val tool = element as? JsonObject ?: continue
+                    if (tools.size >= MAX_TOOLS) break
                     parseTool(tool)?.let { tools += it }
                 }
                 val next = (result["nextCursor"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
@@ -174,7 +175,10 @@ class McpClient internal constructor(
                 if (!response.isSuccessful) return Rpc.Failed(McpStatus.UNREACHABLE, "Server returned HTTP ${response.code}")
                 if (!expectResponse) return Rpc.Ok(null, returnedSession)
                 val contentType = response.header("Content-Type").orEmpty().lowercase()
-                val raw = response.body.string()
+                val source = response.body.source()
+                if (!source.request(MAX_BODY_BYTES + 1) || source.buffer.size <= MAX_BODY_BYTES) Unit
+                else return Rpc.Failed(McpStatus.UNSUPPORTED, "Response larger than ${MAX_BODY_BYTES / 1024} KB")
+                val raw = source.buffer.readUtf8()
                 val payload = if (contentType.startsWith("text/event-stream")) firstSseData(raw) else raw
                 if (payload.isBlank()) return Rpc.Failed(McpStatus.UNSUPPORTED, "Empty response")
                 val obj = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull()
@@ -269,6 +273,10 @@ class McpClient internal constructor(
         const val CONNECT_TIMEOUT_MS = 10_000L
         const val CALL_TIMEOUT_MS = 30_000L
         const val MAX_RESULT_CHARS = 16 * 1024
+        /** A reply is read at most this far into memory; a larger one is refused, not truncated. */
+        const val MAX_BODY_BYTES = 2L * 1024 * 1024
+        /** At most this many tools are kept from one server. */
+        const val MAX_TOOLS = 256
         const val TRUNCATED_SUFFIX = "…[truncated]"
         const val CLIENT_NAME = "lattice-edge"
         const val CLIENT_VERSION = "1.0.3"

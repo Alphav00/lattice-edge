@@ -1,8 +1,11 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.ColdOccultSlider
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -192,6 +195,8 @@ data class SettingsUi(
     val assistantHeld: Boolean = false,
     /** One-line hint after a fallback to Android's assistant settings; null hides it. */
     val assistantHint: String? = null,
+    /** Debug builds expose the private lab screens (Leeds Voice Lab and Vex Lab); release hides the card. */
+    val labsAvailable: Boolean = false,
 )
 
 /** One app allowed to send its screen text to Open WebUI: [name] is its label, or the package when that is unknown. */
@@ -279,6 +284,10 @@ class SettingsActions(
     val onOpenDecide: () -> Unit = {},
     /** Opens the Connections page (user-added MCP servers). */
     val onOpenConnections: () -> Unit = {},
+    /** Opens the debug-only Leeds Voice Lab (synthetic audio, fixed voices, labeled export). */
+    val onOpenVoiceLab: () -> Unit = {},
+    /** Opens the debug-only Vex Lab (MediaPipe Decision Maker adviser; no gate or ledger change). */
+    val onOpenVexLab: () -> Unit = {},
     /** Offers Lattice Edge as the Android digital assistant, or opens the system assistant settings. */
     val onMakeAssistant: () -> Unit = {},
 )
@@ -287,6 +296,7 @@ class SettingsActions(
 fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide: () -> Unit = {}, onOpenConnections: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val labsAvailable = remember(ctx) { ctx.isDebuggable() }
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val saved by graph.secrets.saved.collectAsStateWithLifecycle(initialValue = emptySet())
     var testResult by remember { mutableStateOf<String?>(null) }
@@ -458,7 +468,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint, labsAvailable = labsAvailable),
         actions = SettingsActions(
             onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -468,6 +478,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onOpenDecide = onOpenDecide,
             onOpenConnections = onOpenConnections,
             onMakeAssistant = ::makeAssistant,
+            onOpenVoiceLab = { ctx.startLabActivity("dev.lattice.edge.lab.voice.VoiceLabActivity") },
+            onOpenVexLab = { ctx.startLabActivity("dev.lattice.edge.vexlab.VexLabActivity") },
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
                     graph.settings.setOwuiBaseUrl(url)
@@ -693,8 +705,16 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
         Panel {
             // Same setting as the Chat screen's Private pill.
             ToggleRow(
-                "Private mode", "Chat, keyboard and read-aloud stay on this phone.",
+                "Private mode", "Chat, memory, screen context, keyboard and read-aloud stay on this phone.",
                 ui.settings.privateMode, actions.onPrivate,
+            )
+        }
+        Panel {
+            Text("Privacy promise", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "The AI is on your side of the table: your answers belong to you. Private mode and the on-device engines keep chat, memory and screen context on this phone. Lattice Edge runs no collector cloud. If you turn on Open WebUI or another remote route, the selected chat or allowed screen text goes only to the server you configured; screen text is redacted first and limited to apps you allow. That server and its logs are outside this phone's control, so full anonymity is the aim, not a guarantee.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
         ConnectionsEntryCard(actions.onOpenConnections, ui.settings.mcpServers.size)
@@ -846,15 +866,25 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
                     ThemeMode.INSTRUMENT_DARK -> "Dark"
                     ThemeMode.INSTRUMENT_LIGHT -> "Light"
                     ThemeMode.AERO_2000 -> "Aero"
+                    ThemeMode.HELLSCAPE -> "HellScape"
+                    ThemeMode.COLD_OCCULT -> "Cold Occult"
                     else -> "System"
                 }
             }
+            // Two rows so the five full names fit on a phone; each row is its own radio group.
             PillSegments(
-                listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT, ThemeMode.AERO_2000),
+                listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT),
+                ui.settings.themeMode.canonical(),
+                themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            PillSegments(
+                listOf(ThemeMode.AERO_2000, ThemeMode.HELLSCAPE, ThemeMode.COLD_OCCULT),
                 ui.settings.themeMode.canonical(),
                 themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
             )
         }
+        if (ui.labsAvailable) LabEntryCard(actions)
         Panel(accent = if (ui.batteryExempt) null else SignalKind.CAUTION) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // No route: battery optimization is a device setting. Only the caution mark shows.
@@ -868,6 +898,24 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
             Spacer(Modifier.height(12.dp))
             PillButton("Open battery settings", actions.onBattery)
         }
+    }
+}
+
+/** Debug builds only: entry points to the private lab screens. */
+@Composable
+private fun LabEntryCard(actions: SettingsActions) {
+    val cs = MaterialTheme.colorScheme
+    Panel {
+        Text("Private lab", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Text(
+            "Debug-only synthetic media lab and on-device experiments. Fixed synthetic voices are labeled and stay on this phone unless you share them; Vex advice never approves an action or writes the ledger. Neither ships in release builds.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        PillButton("Leeds Voice Lab — synthetic audio", actions.onOpenVoiceLab, Modifier.fillMaxWidth(), filled = true)
+        Spacer(Modifier.height(8.dp))
+        PillButton("Vex Lab — decision adviser", actions.onOpenVexLab, Modifier.fillMaxWidth())
     }
 }
 
@@ -1718,13 +1766,23 @@ private fun SpeechRateRow(rate: Float, onRate: (Float) -> Unit) {
     val shown = (value * 10).roundToInt() / 10f
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         Text("Speech rate: ${shown}x", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        Slider(
-            value = value,
-            onValueChange = { value = it },
-            onValueChangeFinished = { val r = (value * 10).roundToInt() / 10f; if (r != rate) onRate(r) },
-            valueRange = TtsPrefs.MIN_RATE..TtsPrefs.MAX_RATE,
-            steps = 14,
-        )
+        if (isColdOccult()) {
+            ColdOccultSlider(
+                value = value,
+                onValueChange = { value = it },
+                onValueChangeFinished = { val r = (value * 10).roundToInt() / 10f; if (r != rate) onRate(r) },
+                valueRange = TtsPrefs.MIN_RATE..TtsPrefs.MAX_RATE,
+                steps = 14,
+            )
+        } else {
+            Slider(
+                value = value,
+                onValueChange = { value = it },
+                onValueChangeFinished = { val r = (value * 10).roundToInt() / 10f; if (r != rate) onRate(r) },
+                valueRange = TtsPrefs.MIN_RATE..TtsPrefs.MAX_RATE,
+                steps = 14,
+            )
+        }
     }
 }
 
@@ -1750,6 +1808,14 @@ private fun GenerationDefaultsCard(defaults: GenerationOptions, onSave: (Generat
 }
 
 /** The app's label, or its package when it is not installed. */
+/** True only for a debuggable build; the private lab activities exist in the debug source set. */
+private fun Context.isDebuggable(): Boolean =
+    (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+/** Starts a debug-only lab activity by its class name, without a compile-time dependency on src/debug. */
+private fun Context.startLabActivity(className: String): Boolean =
+    runCatching { startActivity(Intent().setClassName(packageName, className)) }.isSuccess
+
 private fun appLabel(ctx: Context, hostPackage: String): String =
     runCatching {
         ctx.packageManager.getApplicationInfo(hostPackage, 0).loadLabel(ctx.packageManager).toString()

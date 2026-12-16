@@ -37,6 +37,23 @@ jobs:
           raise SystemExit(1 if errors else 0)
           PY
 
+      # The lab checks: every token alias resolves, the page matches the Kotlin source it is
+      # generated from, the page physics matches that source, and the page really draws and
+      # moves in a real browser.
+      - name: Check the token aliases and the tesseract lab
+        run: |
+          python3 tools/check_design_tokens.py
+          python3 tools/tesseract_sync.py --check
+          python3 tools/tesseract_lab_check.py
+          # The page check skips when no browser is on the machine, so the runner
+          # needs one: fail here rather than let the check quietly do nothing.
+          if [ -z "${CHROME_PATH:-}" ] && ! command -v google-chrome >/dev/null 2>&1 \
+             && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            echo "::error::no Chrome or Chromium on this runner; the lab page check cannot run"
+            exit 1
+          fi
+          python3 tools/check_lab_page.py
+
       - name: Validate the assistant route contract
         run: |
           python3 -m pip install --quiet "jsonschema==4.26.0"

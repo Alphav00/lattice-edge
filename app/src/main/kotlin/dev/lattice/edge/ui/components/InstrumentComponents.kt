@@ -1,4 +1,9 @@
 package dev.lattice.edge.ui.components
+import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
+import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.ColdOccultSlider
+import dev.lattice.edge.ui.theme.ColdOccultValueStyle
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -61,7 +66,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.ui.theme.InstrumentMood
 import dev.lattice.edge.ui.theme.InstrumentMotion
-import dev.lattice.edge.ui.theme.InstrumentShapes
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import dev.lattice.edge.ui.theme.moodRing
@@ -195,8 +199,20 @@ fun InstrumentSlider(
     enabled: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
     val haptics = LocalHapticFeedback.current
     var lastDetent by remember { mutableIntStateOf(-1) }
+    val handleChange: (Float) -> Unit = { next ->
+        if (steps > 0) {
+            val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
+            val detent = (((next - valueRange.start) / span) * (steps + 1)).roundToInt()
+            if (detent != lastDetent) {
+                lastDetent = detent
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+        }
+        onValueChange(next)
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -205,45 +221,47 @@ fun InstrumentSlider(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
+                text = if (cold) label.uppercase() else label,
+                style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelLarge,
                 color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
             )
             Text(
                 text = valueText(value),
-                style = MaterialTheme.typography.labelMedium,
-                color = cs.primary,
+                style = if (cold) ColdOccultValueStyle else MaterialTheme.typography.labelMedium,
+                color = if (cold) ColdOccultPalette.goldPale else cs.primary,
             )
         }
         Spacer(Modifier.height(InstrumentSpacing.xs))
-        Slider(
-            value = value,
-            onValueChange = { next ->
-                if (steps > 0) {
-                    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-                    val detent = (((next - valueRange.start) / span) * (steps + 1)).roundToInt()
-                    if (detent != lastDetent) {
-                        lastDetent = detent
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }
-                }
-                onValueChange(next)
-            },
-            onValueChangeFinished = onValueChangeFinished,
-            valueRange = valueRange,
-            steps = steps,
-            enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = cs.primary,
-                activeTrackColor = cs.primary,
-                inactiveTrackColor = cs.surfaceContainerHighest,
-                activeTickColor = cs.onPrimary,
-                inactiveTickColor = cs.outline,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = InstrumentSpacing.minTouchTarget),
-        )
+        if (cold) {
+            ColdOccultSlider(
+                value = value,
+                onValueChange = handleChange,
+                onValueChangeFinished = onValueChangeFinished,
+                valueRange = valueRange,
+                steps = steps,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            Slider(
+                value = value,
+                onValueChange = handleChange,
+                onValueChangeFinished = onValueChangeFinished,
+                valueRange = valueRange,
+                steps = steps,
+                enabled = enabled,
+                colors = SliderDefaults.colors(
+                    thumbColor = cs.primary,
+                    activeTrackColor = cs.primary,
+                    inactiveTrackColor = cs.surfaceContainerHighest,
+                    activeTickColor = cs.onPrimary,
+                    inactiveTickColor = cs.outline,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = InstrumentSpacing.minTouchTarget),
+            )
+        }
     }
 }
 
@@ -283,7 +301,7 @@ fun InstrumentSlideAction(
     val travelPx = trackWidthPx - thumbPx
     val maxDragPx = travelPx.coerceAtLeast(1f)
     val progress = (offsetX.value / maxDragPx).coerceIn(0f, 1f)
-    val railShape = InstrumentShapes.large
+    val railShape = MaterialTheme.shapes.large
     val railMood = if (danger) InstrumentMood.FAULT else mood
     val thumbColor = when {
         !enabled -> cs.surfaceContainerHighest
@@ -338,8 +356,8 @@ fun InstrumentSlideAction(
             modifier = Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .size(thumbSize)
-                .clip(InstrumentShapes.medium)
-                .background(thumbColor, InstrumentShapes.medium)
+                .clip(MaterialTheme.shapes.medium)
+                .background(thumbColor, MaterialTheme.shapes.medium)
                 .clearAndSetSemantics {}
                 .draggable(
                     orientation = Orientation.Horizontal,
@@ -412,12 +430,12 @@ fun <T> InstrumentDropdownMenu(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = InstrumentSpacing.minTouchTarget)
-                    .clip(InstrumentShapes.small)
-                    .background(cs.surfaceContainerLowest, InstrumentShapes.small)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(cs.surfaceContainerLowest, MaterialTheme.shapes.small)
                     .border(
                         width = if (expanded) 2.dp else 1.dp,
                         color = if (expanded) cs.primary else cs.outlineVariant,
-                        shape = InstrumentShapes.small,
+                        shape = MaterialTheme.shapes.small,
                     )
                     .pressFeedback(interaction, enabled = enabled)
                     .clickable(
@@ -450,9 +468,9 @@ fun <T> InstrumentDropdownMenu(
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                shape = InstrumentShapes.medium,
+                shape = MaterialTheme.shapes.medium,
                 containerColor = cs.surfaceContainerHighest,
-                modifier = Modifier.border(1.dp, cs.outlineVariant, InstrumentShapes.medium),
+                modifier = Modifier.border(1.dp, cs.outlineVariant, MaterialTheme.shapes.medium),
             ) {
                 options.forEachIndexed { idx, item ->
                     val isSelected = item == selected
@@ -527,14 +545,14 @@ fun InstrumentCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalInstrumentColors.current.dark
-    val shape = InstrumentShapes.medium
+    val shape = MaterialTheme.shapes.medium
     val containerColor = when (variant) {
         InstrumentCardVariant.ELEVATED -> cs.surfaceContainer
         InstrumentCardVariant.OUTLINED -> cs.surface
         InstrumentCardVariant.RECESSED -> cs.surfaceContainerLowest
         InstrumentCardVariant.CEL_IMPACT -> cs.surfaceContainerHigh
     }
-    val celInk = if (isDark) Color(0xFF05070B) else Color(0xFF11141A)
+    val celInk = if (isColdOccult()) ColdOccultPalette.void else if (isDark) Color(0xFF05070B) else Color(0xFF11141A)
 
     val clickMod = if (onClick != null) {
         val interaction = remember { MutableInteractionSource() }

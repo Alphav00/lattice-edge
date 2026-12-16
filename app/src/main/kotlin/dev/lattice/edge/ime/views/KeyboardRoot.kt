@@ -1,4 +1,9 @@
 package dev.lattice.edge.ime.views
+import androidx.compose.material3.LocalTextStyle
+import dev.lattice.edge.ui.theme.ColdOccultChipShape
+import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
+import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -49,6 +54,8 @@ import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
 import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ime.data.CustomMacroEntity
+import dev.lattice.edge.ui.theme.HellscapeChipShape
+import dev.lattice.edge.ui.theme.isHellscape
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -305,23 +312,43 @@ private val PillShape = RoundedCornerShape(50)
 @Composable
 fun Pill(label: String, on: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
+    val shape = when {
+        cold -> ColdOccultChipShape
+        isHellscape() -> HellscapeChipShape
+        else -> PillShape
+    }
     // F-05: 48 dp touch target around the 30 dp pill.
     Box(
         modifier
             .minimumInteractiveComponentSize()
             .alpha(if (enabled) 1f else 0.4f)
             .padding(DrawerMetrics.PILL_MARGIN.dp)
-            .clip(PillShape)
-            .background(if (on) cs.primary else cs.surfaceContainer)
-            .border(1.dp, cs.outlineVariant, PillShape)
+            .clip(shape)
+            .then(
+                if (cold) {
+                    Modifier
+                        .background(if (on) ColdOccultPalette.wine else ColdOccultPalette.raised, shape)
+                        .border(1.dp, if (on) ColdOccultPalette.ember else ColdOccultPalette.outline, shape)
+                } else {
+                    Modifier
+                        .background(if (on) cs.primary else cs.surfaceContainer)
+                        .border(1.dp, cs.outlineVariant, shape)
+                },
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = DrawerMetrics.PILL_VPAD.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            label,
-            color = if (on) cs.onPrimary else cs.onSurface,
-            fontSize = 13.sp,
+            if (cold) label.uppercase() else label,
+            style = if (cold) ColdOccultLabelStyle else LocalTextStyle.current,
+            color = when {
+                cold -> if (on) ColdOccultPalette.goldPale else cs.onSurface
+                on -> cs.onPrimary
+                else -> cs.onSurface
+            },
+            fontSize = if (cold) 11.sp else 13.sp,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -333,18 +360,38 @@ fun Pill(label: String, on: Boolean, enabled: Boolean = true, modifier: Modifier
 @Composable
 fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
+    val shape = when {
+        cold -> ColdOccultChipShape
+        isHellscape() -> MaterialTheme.shapes.small
+        else -> PillShape
+    }
     Box(
-        modifier.heightIn(min = maxOf(DrawerMetrics.BUTTON, 48).dp).clip(PillShape)
-            .background(if (primary) cs.primary else cs.surfaceContainer)
-            .border(1.dp, cs.outlineVariant, PillShape)
+        modifier.heightIn(min = maxOf(DrawerMetrics.BUTTON, 48).dp).clip(shape)
+            .then(
+                if (cold) {
+                    Modifier
+                        .background(if (primary) ColdOccultPalette.wine else ColdOccultPalette.raised, shape)
+                        .border(1.dp, if (primary) ColdOccultPalette.ember else ColdOccultPalette.outline, shape)
+                } else {
+                    Modifier
+                        .background(if (primary) cs.primary else cs.surfaceContainer)
+                        .border(1.dp, cs.outlineVariant, shape)
+                },
+            )
             .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            label,
-            color = if (primary) cs.onPrimary else cs.onSurface,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            if (cold) label.uppercase() else label,
+            style = if (cold) ColdOccultLabelStyle else LocalTextStyle.current,
+            color = when {
+                cold -> if (primary) ColdOccultPalette.goldPale else cs.onSurface
+                primary -> cs.onPrimary
+                else -> cs.onSurface
+            },
+            fontSize = if (cold) 12.sp else 14.sp,
+            lineHeight = if (cold) 16.sp else 20.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

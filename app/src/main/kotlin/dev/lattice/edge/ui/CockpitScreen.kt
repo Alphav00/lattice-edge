@@ -1,4 +1,6 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.compose.foundation.layout.Box
 import dev.lattice.edge.ui.components.ScrollSelectedIntoView
@@ -19,6 +21,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -54,12 +58,18 @@ import dev.lattice.edge.horus.SkillAction
 import dev.lattice.edge.horus.SkillPlanItem
 import dev.lattice.edge.horus.SkillStore
 import dev.lattice.edge.horus.TinkEd25519Verifier
+import dev.lattice.edge.ui.theme.HellscapePalette
+import dev.lattice.edge.ui.theme.isHellscape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val cockpitTabs = listOf("Telemetry", "Sign", "Upload", "Skills", "Key")
+
+@Composable
+private fun cockpitButtonShape(): Shape =
+    if (isHellscape() || isColdOccult()) MaterialTheme.shapes.small else ButtonDefaults.shape
 
 /**
  * Horus cockpit (the dock's Horus tab): the Candy Cockpit deck's Horus jobs, native. Telemetry reads the beacon and checks it
@@ -109,8 +119,8 @@ fun CockpitScreen(onClose: (() -> Unit)? = null) {
         Row(Modifier.fillMaxWidth().horizontalScrollFade(tabScroll).horizontalScroll(tabScroll)) {
             cockpitTabs.forEachIndexed { i, label ->
                 Box(Modifier.stripSpan(tabSpans, i)) {
-                    if (i == tab) Button(onClick = { tab = i }) { Text(label) }
-                    else OutlinedButton(onClick = { tab = i }) { Text(label) }
+                    if (i == tab) Button(onClick = { tab = i }, shape = cockpitButtonShape()) { Text(label) }
+                    else OutlinedButton(onClick = { tab = i }, shape = cockpitButtonShape()) { Text(label) }
                 }
                 Spacer(Modifier.padding(end = 6.dp))
             }
@@ -137,9 +147,21 @@ private fun TelemetryTab(r: BeaconReading?, readAtMs: Long, busy: Boolean, onRef
         return
     }
     val color = when (r.state) {
-        BeaconState.FRESH -> Color(0xFF2E7D32)
-        BeaconState.STALE, BeaconState.DANGER -> Color(0xFFE65100)
-        else -> Color(0xFFC62828)
+        BeaconState.FRESH -> when {
+            isHellscape() -> HellscapePalette.bile
+            isColdOccult() -> ColdOccultPalette.local
+            else -> Color(0xFF2E7D32)
+        }
+        BeaconState.STALE, BeaconState.DANGER -> when {
+            isHellscape() -> HellscapePalette.sulfur
+            isColdOccult() -> ColdOccultPalette.caution
+            else -> Color(0xFFE65100)
+        }
+        else -> when {
+            isHellscape() -> HellscapePalette.blood
+            isColdOccult() -> ColdOccultPalette.fault
+            else -> Color(0xFFC62828)
+        }
     }
     Text(r.state.name, style = MaterialTheme.typography.headlineMedium, color = color, fontWeight = FontWeight.Bold)
     Text(r.detail, style = MaterialTheme.typography.bodyMedium)
@@ -153,7 +175,7 @@ private fun TelemetryTab(r: BeaconReading?, readAtMs: Long, busy: Boolean, onRef
     Field("latency", r.latencyMs?.let { "${it} ms" })
     Field("read", "${drift}s ago")
     Spacer(Modifier.height(12.dp))
-    Button(onClick = onRefresh, enabled = !busy) { Text(if (busy) "Reading…" else "Refresh") }
+    Button(onClick = onRefresh, enabled = !busy, shape = cockpitButtonShape()) { Text(if (busy) "Reading…" else "Refresh") }
     Spacer(Modifier.height(8.dp))
     Text(
         "Fresh means: chart bytes match the epoch, the signature verifies under golden K1 or K2, " +
@@ -172,7 +194,7 @@ private fun SignTab(key: DeviceHorusKey, prefs: CockpitPrefs, onCopy: (String) -
     Spacer(Modifier.height(8.dp))
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().height(160.dp), label = { Text("Note") })
     Spacer(Modifier.height(8.dp))
-    Button(enabled = text.isNotBlank(), onClick = {
+    Button(enabled = text.isNotBlank(), shape = cockpitButtonShape(), onClick = {
         scope.launch {
             err = null
             runCatching {
@@ -186,8 +208,9 @@ private fun SignTab(key: DeviceHorusKey, prefs: CockpitPrefs, onCopy: (String) -
             }.onSuccess { out = it }.onFailure { err = it.message ?: "signing failed"; out = null }
         }
     }) { Text("Sign") }
-    if (prefs.agent.isBlank()) Text("Set the agent name on the Upload tab first.", color = Color(0xFFC62828))
-    err?.let { Text(it, color = Color(0xFFC62828)) }
+    val errorInk = if (isHellscape()) HellscapePalette.blood else if (isColdOccult()) ColdOccultPalette.fault else Color(0xFFC62828)
+    if (prefs.agent.isBlank()) Text("Set the agent name on the Upload tab first.", color = errorInk)
+    err?.let { Text(it, color = errorInk) }
     out?.let {
         Spacer(Modifier.height(8.dp))
         SelectionContainer { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
@@ -214,7 +237,7 @@ private fun UploadTab(reading: BeaconReading?, key: DeviceHorusKey, prefs: Cockp
     Spacer(Modifier.height(8.dp))
     val sighting = if (nodeOk) reading?.toSighting(node) else null
     Text(sighting?.let { "Will send: ok=${it.ok} seq=${it.seq} latency_ms=${it.latencyMs}" } ?: "No beacon reading to send yet.")
-    Button(enabled = agentOk && sighting != null, onClick = { confirm = sighting }) { Text("Sign and upload…") }
+    Button(enabled = agentOk && sighting != null, shape = cockpitButtonShape(), onClick = { confirm = sighting }) { Text("Sign and upload…") }
     result?.let { Text(it) }
 
     confirm?.let { s ->
@@ -262,7 +285,7 @@ private fun SkillsTab(store: SkillStore) {
 
     Text("Skill bundles from horus.pathofphi.com. The index needs a valid golden signature, and the URL hashes and every file in the bundle must match, or nothing is kept.")
     Spacer(Modifier.height(8.dp))
-    Button(enabled = !busy, onClick = { check() }) { Text(if (busy) "Checking…" else "Check for updates") }
+    Button(enabled = !busy, shape = cockpitButtonShape(), onClick = { check() }) { Text(if (busy) "Checking…" else "Check for updates") }
     status?.let { Text(it) }
     plan?.let { items ->
         if (items.isEmpty()) Text("The index lists no skills.")
@@ -278,7 +301,7 @@ private fun SkillsTab(store: SkillStore) {
                 style = MaterialTheme.typography.bodySmall,
             )
             if (item.action != SkillAction.CURRENT) {
-                OutlinedButton(enabled = !busy, onClick = {
+                OutlinedButton(enabled = !busy, shape = cockpitButtonShape(), onClick = {
                     scope.launch {
                         busy = true
                         status = runCatching { withContext(Dispatchers.IO) { store.apply(item.entry) } }
