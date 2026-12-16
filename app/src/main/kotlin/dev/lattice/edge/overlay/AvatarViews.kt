@@ -1,5 +1,7 @@
 package dev.lattice.edge.overlay
 
+import android.graphics.RuntimeShader
+import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -56,15 +59,17 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarPose
+import dev.lattice.edge.avatar.HexCoreState
 import dev.lattice.edge.avatar.OverlayMacros
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.rememberReducedMotion
-import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.HexCoreTokens
 import dev.lattice.edge.ui.theme.InstrumentMood
 import dev.lattice.edge.ui.theme.palette
+import androidx.compose.runtime.remember
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -75,11 +80,58 @@ private val Pink = Color(0xFFFF5C9E)
 private val Mint = Color(0xFF19C37D)
 private val Ink = Color(0xFF1D1430)
 
-private val HexDeepGunmetal = Color(0xFF0B111A)
-private val HexGunmetal = Color(0xFF111927)
-private val HexCyan = AeroPalette.aqua
-private val HexViolet = AeroPalette.violet
-private val HexIce = AeroPalette.ice
+private val HexDeepGunmetal = HexCoreTokens.deepGunmetal
+private val HexGunmetal = HexCoreTokens.gunmetal
+private val HexCyan = HexCoreTokens.cyan
+private val HexViolet = HexCoreTokens.violet
+private val HexIce = HexCoreTokens.ice
+
+/**
+ * Single-pass AGSL holographic shader for API 33+ (Android 13+).
+ * Enforces the [HexCoreState.BLOOM_CAP] (`0.26f`) ceiling and stays within the
+ * `< 8.3ms` 120Hz frame budget (no multi-pass blur or texture loops).
+ */
+const val HEXCORE_HOLOGRAPHIC_AGSL = """
+    uniform float2 uResolution;
+    uniform float uTime;
+    uniform float uBloom;
+    uniform float uMode;
+    uniform float uLevel;
+    layout(color) uniform half4 uDeepGunmetal;
+    layout(color) uniform half4 uGunmetal;
+    layout(color) uniform half4 uCyan;
+    layout(color) uniform half4 uViolet;
+    layout(color) uniform half4 uIce;
+
+    half4 main(float2 fragCoord) {
+        float minDim = max(min(uResolution.x, uResolution.y), 1.0);
+        float2 uv = (fragCoord - 0.5 * uResolution) / minDim;
+        float r = length(uv) * 2.0;
+        float theta = atan(uv.y, uv.x);
+
+        float wellMask = 1.0 - smoothstep(0.84, 0.94, r);
+        half4 baseWell = mix(uGunmetal, uDeepGunmetal, half(clamp(r * 0.95, 0.0, 1.0)));
+
+        // Thin-film holographic interference modulated by the 5 HexCoreState modes
+        float prismPhase = theta * 3.0 + uTime * (1.2 + 0.35 * uMode) - r * 4.2;
+        float prismWave = 0.5 + 0.5 * sin(prismPhase);
+        half4 prismTint = mix(uCyan, uViolet, half(prismWave));
+        prismTint = mix(prismTint, uIce, half(0.25 * (0.5 + 0.5 * cos(theta * 2.0 - uTime))));
+
+        // Capped <= 0.26f radial bloom halo around the hex core
+        float cappedBloom = min(uBloom, 0.26);
+        float ringDist = abs(r - (0.48 + 0.05 * uLevel));
+        float halo = exp(-ringDist * ringDist * 14.0) * cappedBloom;
+        float coreGlow = exp(-r * r * 6.5) * (cappedBloom * 0.72);
+
+        // Mode 4 (ERROR) shifts emphasis toward violet/ice alert pulse without exceeding bloom cap
+        float alertBias = step(3.5, uMode) * 0.25;
+        half4 holo = mix(prismTint, uViolet, half(alertBias));
+
+        half3 rgb = baseWell.rgb + holo.rgb * half(halo + coreGlow);
+        return half4(rgb * half(wellMask), half(wellMask));
+    }
+"""
 
 /**
  * The avatar face at [size]. Renders the procedural Lattice HexCore in [AvatarMode.HEXCORE],
@@ -101,6 +153,11 @@ fun AvatarFace(
      * change only redraws; null = rings follow [mood] only.
      */
     level: (() -> Float)? = null,
+    nextFrame: Int = frame,
+    frameBlend: Float = 0f,
+    outgoingPose: AvatarPose? = null,
+    outgoingFrame: Int = 0,
+    crossfadeAlpha: Float = 0f,
 ) {
     val effectiveMode = when {
         avatarMode == AvatarMode.SPRITE && atlas != null -> AvatarMode.SPRITE
@@ -122,7 +179,16 @@ fun AvatarFace(
     ) {
         Canvas(Modifier.size(size)) {
             if (effectiveMode == AvatarMode.SPRITE && atlas != null) {
-                drawAtlasPortrait(atlas, pose, frame)
+                drawAtlasPortrait(
+                    atlas = atlas,
+                    pose = pose,
+                    frame = frame,
+                    nextFrame = nextFrame,
+                    frameBlend = frameBlend,
+                    outgoingPose = outgoingPose,
+                    outgoingFrame = outgoingFrame,
+                    crossfadeAlpha = crossfadeAlpha,
+                )
             } else {
                 drawOrb(pose, frame)
             }
@@ -147,6 +213,14 @@ private fun HexCoreAvatar(
 ) {
     val reduced = rememberReducedMotion() || LocalInspectionMode.current
     val moodPalette = mood.palette()
+    val hexState = HexCoreState.fromPose(pose)
+    val agslShader = remember(reduced) {
+        if (!reduced && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(HEXCORE_HOLOGRAPHIC_AGSL) }.getOrNull()
+        } else {
+            null
+        }
+    }
 
     val spinDeg: Float
     val wavePhase: Float
@@ -157,12 +231,13 @@ private fun HexCoreAvatar(
         floatPhase = 0f
     } else {
         val transition = rememberInfiniteTransition(label = "hexCore")
-        val spinPeriodMs = when (mood) {
+        val basePeriodMs = when (mood) {
             InstrumentMood.VFX_CHARGE, InstrumentMood.FAULT -> 4200
             InstrumentMood.FOCUSED, InstrumentMood.LOCAL_FLOW, InstrumentMood.REMOTE_LINK -> 5800
             InstrumentMood.CAUTION -> 6800
             InstrumentMood.CALM -> 9200
         }
+        val spinPeriodMs = (basePeriodMs / hexState.spinRateMultiplier).toInt().coerceAtLeast(2400)
         val spin by transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
@@ -194,6 +269,7 @@ private fun HexCoreAvatar(
         Canvas(Modifier.size(size)) {
             drawHexCore(
                 pose = pose,
+                hexState = hexState,
                 mood = mood,
                 moodLead = moodPalette.lead,
                 moodMid = moodPalette.mid,
@@ -202,6 +278,7 @@ private fun HexCoreAvatar(
                 floatPhase = floatPhase,
                 reduced = reduced,
                 level = level?.invoke(),
+                agslShader = agslShader,
             )
             drawStatusDot(pose)
         }
@@ -210,6 +287,7 @@ private fun HexCoreAvatar(
 
 private fun DrawScope.drawHexCore(
     pose: AvatarPose,
+    hexState: HexCoreState,
     mood: InstrumentMood,
     moodLead: Color,
     moodMid: Color,
@@ -218,22 +296,56 @@ private fun DrawScope.drawHexCore(
     floatPhase: Float,
     reduced: Boolean,
     level: Float? = null,
+    agslShader: RuntimeShader? = null,
 ) {
     val d = size.minDimension
     val bobY = if (reduced) 0f else sin(floatPhase) * d * 0.028f
     val center = Offset(size.width / 2f, size.height / 2f + bobY)
     val outerR = d * 0.46f
+    val bloom = hexState.bloomIntensity.coerceIn(0f, HexCoreState.BLOOM_CAP)
 
-    // Layered Dark Aero gunmetal well
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(HexGunmetal, HexDeepGunmetal),
+    if (agslShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        // API 33+ single-pass AGSL RuntimeShader (< 8.3ms 120Hz budget, 0.26f bloom cap)
+        agslShader.setFloatUniform("uResolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+        agslShader.setFloatUniform("uTime", wavePhase)
+        agslShader.setFloatUniform("uBloom", bloom)
+        agslShader.setFloatUniform("uMode", hexState.shaderModeId.toFloat())
+        agslShader.setFloatUniform("uLevel", (level ?: 0f).coerceIn(0f, 1f))
+        agslShader.setColorUniform("uDeepGunmetal", HexDeepGunmetal.value.toLong())
+        agslShader.setColorUniform("uGunmetal", HexGunmetal.value.toLong())
+        agslShader.setColorUniform("uCyan", HexCyan.value.toLong())
+        agslShader.setColorUniform("uViolet", HexViolet.value.toLong())
+        agslShader.setColorUniform("uIce", HexIce.value.toLong())
+        drawCircle(
+            brush = ShaderBrush(agslShader),
+            radius = outerR,
+            center = Offset(size.width / 2f, size.height / 2f),
+        )
+    } else {
+        // API 31-32 & reduced-motion radial-gradient fallback with matching 0.26f bloom cap
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(HexGunmetal, HexDeepGunmetal),
+                center = center,
+                radius = outerR * 1.15f,
+            ),
+            radius = outerR,
+            center = Offset(size.width / 2f, size.height / 2f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    HexCyan.copy(alpha = bloom * 0.72f),
+                    HexViolet.copy(alpha = bloom * 0.45f),
+                    Color.Transparent,
+                ),
+                center = center,
+                radius = outerR * 0.92f,
+            ),
+            radius = outerR * 0.92f,
             center = center,
-            radius = outerR * 1.15f,
-        ),
-        radius = outerR,
-        center = Offset(size.width / 2f, size.height / 2f),
-    )
+        )
+    }
 
     // Concentric cyan-to-violet waveform rings driven by InstrumentMood
     val ringBrush = Brush.linearGradient(
@@ -378,16 +490,61 @@ private fun DrawScope.drawStatusDot(pose: AvatarPose) {
     drawCircle(Color(pose.dot), r, c)
 }
 
-private fun DrawScope.drawAtlasPortrait(atlas: AvatarSprite, pose: AvatarPose, frame: Int) {
-    val (sx, sy, s) = atlas.layout.portrait(pose, frame).toList()
+private fun DrawScope.drawAtlasPortrait(
+    atlas: AvatarSprite,
+    pose: AvatarPose,
+    frame: Int,
+    nextFrame: Int = frame,
+    frameBlend: Float = 0f,
+    outgoingPose: AvatarPose? = null,
+    outgoingFrame: Int = 0,
+    crossfadeAlpha: Float = 0f,
+) {
+    val dst = IntSize(size.width.toInt(), size.height.toInt())
     drawCircle(Brush.linearGradient(listOf(Color(0xFFE6DFFF), Color(0xFFFFE0EE))))
-    drawImage(
-        atlas.image,
-        srcOffset = IntOffset(sx, sy),
-        srcSize = IntSize(s, s),
-        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-        filterQuality = FilterQuality.None,
-    )
+    val fadeOut = crossfadeAlpha.coerceIn(0f, 1f)
+    if (outgoingPose != null && fadeOut > 0.001f) {
+        val (ox, oy, os) = atlas.layout.portrait(outgoingPose, outgoingFrame).toList()
+        drawImage(
+            atlas.image,
+            srcOffset = IntOffset(ox, oy),
+            srcSize = IntSize(os, os),
+            dstSize = dst,
+            alpha = fadeOut,
+            filterQuality = FilterQuality.None,
+        )
+    }
+    val incomingAlpha = if (outgoingPose != null && fadeOut > 0.001f) 1f - fadeOut else 1f
+    val blend = frameBlend.coerceIn(0f, 1f)
+    val (sx, sy, s) = atlas.layout.portrait(pose, frame).toList()
+    if (blend > 0.001f && nextFrame != frame) {
+        val (nx, ny, ns) = atlas.layout.portrait(pose, nextFrame).toList()
+        drawImage(
+            atlas.image,
+            srcOffset = IntOffset(sx, sy),
+            srcSize = IntSize(s, s),
+            dstSize = dst,
+            alpha = incomingAlpha * (1f - blend),
+            filterQuality = FilterQuality.None,
+        )
+        drawImage(
+            atlas.image,
+            srcOffset = IntOffset(nx, ny),
+            srcSize = IntSize(ns, ns),
+            dstSize = dst,
+            alpha = incomingAlpha * blend,
+            filterQuality = FilterQuality.None,
+        )
+    } else {
+        drawImage(
+            atlas.image,
+            srcOffset = IntOffset(sx, sy),
+            srcSize = IntSize(s, s),
+            dstSize = dst,
+            alpha = incomingAlpha,
+            filterQuality = FilterQuality.None,
+        )
+    }
 }
 
 /** Original built-in avatar: a candy orb with a face whose expression follows the pose. */
@@ -447,6 +604,11 @@ fun AvatarBubble(
     modifier: Modifier = Modifier,
     avatarMode: AvatarMode = AvatarMode.DEFAULT,
     mood: InstrumentMood = InstrumentMood.CALM,
+    nextFrame: Int = frame,
+    frameBlend: Float = 0f,
+    outgoingPose: AvatarPose? = null,
+    outgoingFrame: Int = 0,
+    crossfadeAlpha: Float = 0f,
 ) {
     val borderBrush = if (avatarMode == AvatarMode.HEXCORE) {
         Brush.verticalGradient(listOf(HexCyan, HexViolet))
@@ -461,7 +623,20 @@ fun AvatarBubble(
             .border(2.dp, borderBrush, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        AvatarFace(name, pose, frame, atlas, size - 6.dp, avatarMode = avatarMode, mood = mood)
+        AvatarFace(
+            name = name,
+            pose = pose,
+            frame = frame,
+            atlas = atlas,
+            size = size - 6.dp,
+            avatarMode = avatarMode,
+            mood = mood,
+            nextFrame = nextFrame,
+            frameBlend = frameBlend,
+            outgoingPose = outgoingPose,
+            outgoingFrame = outgoingFrame,
+            crossfadeAlpha = crossfadeAlpha,
+        )
     }
 }
 
@@ -530,6 +705,11 @@ fun AvatarPanel(
     onScreenCloudCancel: () -> Unit = {},
     avatarMode: AvatarMode = AvatarMode.DEFAULT,
     mood: InstrumentMood = InstrumentMood.CALM,
+    nextFrame: Int = frame,
+    frameBlend: Float = 0f,
+    outgoingPose: AvatarPose? = null,
+    outgoingFrame: Int = 0,
+    crossfadeAlpha: Float = 0f,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(
@@ -543,7 +723,20 @@ fun AvatarPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarFace(name, pose, frame, atlas, 44.dp, avatarMode = avatarMode, mood = mood)
+            AvatarFace(
+                name = name,
+                pose = pose,
+                frame = frame,
+                atlas = atlas,
+                size = 44.dp,
+                avatarMode = avatarMode,
+                mood = mood,
+                nextFrame = nextFrame,
+                frameBlend = frameBlend,
+                outgoingPose = outgoingPose,
+                outgoingFrame = outgoingFrame,
+                crossfadeAlpha = crossfadeAlpha,
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
