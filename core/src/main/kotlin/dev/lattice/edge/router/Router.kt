@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
@@ -341,7 +343,18 @@ class Router(
 
     private fun slowKey(req: RouteRequest): String = req.conversationId ?: ""
 
-    fun run(req: RouteRequest): Flow<RouterEvent> = flow {
+    /**
+     * Runs one turn. While a turn whose content may not leave the phone runs, [OffDeviceToolGate] is
+     * closed, so an MCP call is refused at execution time too, not only left out of the offered tools.
+     */
+    fun run(req: RouteRequest): Flow<RouterEvent> {
+        val allowed = req.offDeviceToolsAllowed()
+        return runTurn(req)
+            .onStart { if (!allowed) OffDeviceToolGate.enter() }
+            .onCompletion { if (!allowed) OffDeviceToolGate.exit() }
+    }
+
+    private fun runTurn(req: RouteRequest): Flow<RouterEvent> = flow {
         // MCP (off-device) tools never join a turn whose content may not leave the phone.
         val turnTools = tools + if (offDeviceToolsAllowed(req)) extraTools() else emptyList()
         val d = demoteSlow(decide(req), req)
@@ -681,6 +694,21 @@ class Router(
 internal fun frameBlockFor(id: EngineId, frame: String?, cloudOk: Boolean): String? =
     frame?.takeIf { it.isNotBlank() && (id != EngineId.OWUI || cloudOk) }
 
-/** Off-device (MCP) tools may join this turn: not private, no screen text, no local-only history row. */
+/**
+ * Off-device (MCP) tools may join this turn: not private, no screen text, no local-only history row
+ * and no local-only memory value in the prompt.
+ */
 internal fun RouteRequest.offDeviceToolsAllowed(): Boolean =
-    !private && screen == null && history.none { it.localOnly }
+    !private && screen == null && history.none { it.localOnly } && memory?.localOnlyValues.isNullOrEmpty()
+
+/**
+ * Closed while any turn that must stay on the phone is running. MCP tool runners check it before
+ * every call, so a tool name the model invents or an engine that ignores the offered list still
+ * cannot send that turn's content off the phone.
+ */
+object OffDeviceToolGate {
+    private val closedBy = java.util.concurrent.atomic.AtomicInteger(0)
+    fun enter() { closedBy.incrementAndGet() }
+    fun exit() { closedBy.updateAndGet { (it - 1).coerceAtLeast(0) } }
+    val open: Boolean get() = closedBy.get() == 0
+}

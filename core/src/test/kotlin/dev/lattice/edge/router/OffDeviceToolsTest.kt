@@ -17,4 +17,11 @@ class OffDeviceToolsTest {
         val history = listOf(ChatMsg(Role.ASSISTANT, "built on the screen", localOnly = true), ChatMsg(Role.USER, "and now?"))
         assertFalse(RouteRequest(history).offDeviceToolsAllowed())
     }
+
+    @Test fun gate_closes_while_a_local_turn_runs_and_reopens() {
+        assertTrue(OffDeviceToolGate.open)
+        OffDeviceToolGate.enter(); assertFalse(OffDeviceToolGate.open)
+        OffDeviceToolGate.exit(); assertTrue(OffDeviceToolGate.open)
+        OffDeviceToolGate.exit(); assertTrue(OffDeviceToolGate.open)
+    }
 }

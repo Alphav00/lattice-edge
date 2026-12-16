@@ -110,6 +110,10 @@
       "layer": "app",
       "summary": "The Android connectivity monitor that decides whether the phone is really online."
     },
+    "app.avatar.physics": {
+      "layer": "domain",
+      "summary": "The Tesseract avatar's 4D attractor, its flight and its state: pure motion math, tested against the lab page."
+    },
     "app.overlay": {
       "layer": "surface",
       "summary": "The Val avatar overlay, the accessibility screen guard and the screen-context session."
@@ -282,7 +286,7 @@
       "summary": "The user taps a macro or a refinement in the keyboard. Gate 0 runs, the scope is read, the prompt is built, the router picks an engine and the answer streams back as a candidate. Nothing is written to the field until the user applies the diff.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt",
-        "line": 275,
+        "line": 278,
         "symbol": "override fun onRefine("
       },
       "steps": [
@@ -531,7 +535,7 @@
       "summary": "The Glance widget reads the session and theme settings and renders the current state on the home screen.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/widget/LatticeWidget.kt",
-        "line": 27,
+        "line": 28,
         "symbol": "class LatticeWidget"
       },
       "steps": [
