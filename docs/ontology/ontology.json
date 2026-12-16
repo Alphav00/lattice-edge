@@ -7,8 +7,8 @@
       "lines": 20714
     },
     "app": {
-      "files": 139,
-      "lines": 37249
+      "files": 140,
+      "lines": 37250
     }
   },
   "layers": [
@@ -58,8 +58,8 @@
   "layer_stats": {
     "surface": {
       "subsystems": 9,
-      "files": 72,
-      "lines": 24089
+      "files": 73,
+      "lines": 24090
     },
     "app": {
       "subsystems": 20,
@@ -92,8 +92,8 @@
       "lines": 1389
     }
   },
-  "node_count": 1327,
-  "edge_count": 1552,
+  "node_count": 1319,
+  "edge_count": 1544,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -8926,7 +8926,7 @@
         "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt"
       ],
       "file_count": 8,
-      "line_count": 2807
+      "line_count": 2793
     },
     {
       "id": "pkg:app:service",
@@ -9052,6 +9052,7 @@
       "summary": "Theme, colour, type, shape and motion tokens, including the Aero holographic strip.",
       "files": [
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Aero.kt",
+        "app/src/main/kotlin/dev/lattice/edge/ui/theme/AvatarTokens.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/ColdOccult.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Color.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Hellscape.kt",
@@ -9062,8 +9063,8 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Theme.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Type.kt"
       ],
-      "file_count": 10,
-      "line_count": 2381
+      "file_count": 11,
+      "line_count": 2396
     },
     {
       "id": "pkg:app:widget",
@@ -9462,7 +9463,7 @@
       "label": "AvatarBubble",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 252
+      "line": 243
     },
     {
       "id": "sym:app:overlay:AvatarFace",
@@ -9473,7 +9474,7 @@
       "label": "AvatarFace",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 76
+      "line": 67
     },
     {
       "id": "sym:app:overlay:AvatarOverlay",
@@ -9495,7 +9496,7 @@
       "label": "AvatarPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 328
+      "line": 319
     },
     {
       "id": "sym:app:overlay:AvatarSprite",
@@ -9539,18 +9540,7 @@
       "label": "DrawScope",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 394
-    },
-    {
-      "id": "sym:app:overlay:Grape",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "Grape",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 61
+      "line": 389
     },
     {
       "id": "sym:app:overlay:HIDE_LABEL_MAX",
@@ -9561,7 +9551,7 @@
       "label": "HIDE_LABEL_MAX",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 564
+      "line": 555
     },
     {
       "id": "sym:app:overlay:HexBack",
@@ -9572,40 +9562,7 @@
       "label": "HexBack",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 58
-    },
-    {
-      "id": "sym:app:overlay:HexCyan",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "HexCyan",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 55
-    },
-    {
-      "id": "sym:app:overlay:HexDeepGunmetal",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "HexDeepGunmetal",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
       "line": 53
-    },
-    {
-      "id": "sym:app:overlay:HexGunmetal",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "HexGunmetal",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 54
     },
     {
       "id": "sym:app:overlay:HexHot",
@@ -9616,51 +9573,7 @@
       "label": "HexHot",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 59
-    },
-    {
-      "id": "sym:app:overlay:HexIce",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "HexIce",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 57
-    },
-    {
-      "id": "sym:app:overlay:HexViolet",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "HexViolet",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 56
-    },
-    {
-      "id": "sym:app:overlay:Ink",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "Ink",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 64
-    },
-    {
-      "id": "sym:app:overlay:Mint",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "Mint",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 63
+      "line": 54
     },
     {
       "id": "sym:app:overlay:OverlayLifecycleOwner",
@@ -9682,18 +9595,7 @@
       "label": "PanelState",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 298
-    },
-    {
-      "id": "sym:app:overlay:Pink",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "Pink",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 62
+      "line": 289
     },
     {
       "id": "sym:app:overlay:ScreenAsk",
@@ -9726,7 +9628,7 @@
       "label": "ScreenCloudSwitch",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 517
+      "line": 508
     },
     {
       "id": "sym:app:overlay:ScreenContextSession",
@@ -9759,7 +9661,7 @@
       "label": "TesseractHexCoreAvatar",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 70
+      "line": 65
     },
     {
       "id": "sym:app:overlay:ValGuardService",
@@ -9781,7 +9683,7 @@
       "label": "buildWaveformRing",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 513
+      "line": 508
     },
     {
       "id": "sym:app:overlay:depthColor",
@@ -9792,7 +9694,7 @@
       "label": "depthColor",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 504
+      "line": 499
     },
     {
       "id": "sym:app:overlay:java",
@@ -12101,8 +12003,8 @@
       "package": "ui.theme",
       "label": "HexCoreTokens",
       "symbol_kind": "object",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Aero.kt",
-      "line": 374
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/AvatarTokens.kt",
+      "line": 10
     },
     {
       "id": "sym:app:ui.theme:InfernalTesseractOverlay",
@@ -12367,6 +12269,17 @@
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/MoodRing.kt",
       "line": 52
+    },
+    {
+      "id": "sym:app:ui.theme:OrbPalette",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.theme",
+      "label": "OrbPalette",
+      "symbol_kind": "object",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/AvatarTokens.kt",
+      "line": 23
     },
     {
       "id": "sym:app:ui.theme:PressFeedbackElement",
@@ -16439,41 +16352,6 @@
     },
     {
       "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:Grape",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:Pink",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:Mint",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:Ink",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:HexDeepGunmetal",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:HexCyan",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:HexViolet",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
       "to": "sym:app:overlay:AvatarFace",
       "kind": "contains"
     },
@@ -16560,16 +16438,6 @@
     {
       "from": "pkg:app:overlay",
       "to": "sym:app:overlay:CallWatcher",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:HexGunmetal",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:HexIce",
       "kind": "contains"
     },
     {
@@ -18870,6 +18738,11 @@
     {
       "from": "pkg:app:ui.theme",
       "to": "sym:app:ui.theme:HexCoreTokens",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.theme",
+      "to": "sym:app:ui.theme:OrbPalette",
       "kind": "contains"
     },
     {
@@ -23730,7 +23603,7 @@
       {
         "from": "pkg:app:overlay",
         "to": "pkg:app:ui.theme",
-        "import_count": 7
+        "import_count": 8
       },
       {
         "from": "pkg:app:overlay",

@@ -39,10 +39,12 @@ jobs:
 
       # The lab checks: every token alias resolves, the page matches the Kotlin source it is
       # generated from, the page physics matches that source, and the page really draws and
-      # moves in a real browser.
-      - name: Check the token aliases and the tesseract lab
+      # moves in a real browser. The Hex docs check is monitored: GRIMOIRE colours must match
+      # design-tokens.json and the SOUL small-model block must stay within 3 x 200.
+      - name: Check the token aliases, Hex docs and the tesseract lab
         run: |
           python3 tools/check_design_tokens.py
+          python3 tools/check_hex_docs.py
           python3 tools/tesseract_sync.py --check
           python3 tools/tesseract_lab_check.py
           # The page check skips when no browser is on the machine, so the runner

@@ -61,7 +61,8 @@ import json, jsonschema
 v = lambda s, d: list(jsonschema.Draft202012Validator(json.load(open(s))).iter_errors(json.load(open(d))))
 e = v('docs/design-tokens.schema.json','docs/design-tokens.json') + v('docs/keyboard.schema.json','docs/keyboard-layout.json')
 [print(x.json_path, x.message) for x in e]; raise SystemExit(1 if e else 0)
-"@ })
+"@ }),
+            (Run 'Hex docs (GRIMOIRE + SOUL monitor)' { python tools/check_hex_docs.py })
         )
         if ($Full) {
             Step 'Full: unit tests + emulator install (still no CI)'

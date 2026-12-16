@@ -1,6 +1,6 @@
 {
   "$schema": "https://schemas.pathofphi.com/design-tokens.v1.schema.json",
-  "$metadata": {"name": "lattice-instrument", "version": "1.2.0", "dtcgVersion": "2025.10", "figmaCollectionOrder": ["primitives", "semantic", "components"]},
+  "$metadata": {"name": "lattice-instrument", "version": "1.3.0", "dtcgVersion": "2025.10", "figmaCollectionOrder": ["primitives", "semantic", "components"]},
   "primitives": {
     "color": {
       "slate-980": {"$type":"color","$value":"#090B0E","$description":"Recessed instrument code well and input bed","$extensions":{"com.pantone":{"coated":"PMS Black 6 C","uncoated":"PMS Black 6 U","oklch":"oklch(14.0% 0.007 260)"},"com.figma":{"hiddenFromPublishing":true,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-slate-980)","ANDROID":"InstrumentDarkColors.surfaceContainerLowest"}}}},
@@ -271,16 +271,13 @@
       "fault": {"$type":"color","$value":"{semantic.dark.signal-fault}","$description":"Fault signal accent","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["TEXT_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-status-fault)"}}}},
       "radius": {"$type":"dimension","$value":"{primitives.dimension.radius-xs}","$description":"Badge corner radius","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["CORNER_RADIUS"],"codeSyntax":{"WEB":"var(--ds-status-radius)"}}}}
     },
-    "HexCore": {
-      "deep-gunmetal": {"$type":"color","$value":"{primitives.color.hexcore-deep-gunmetal}","$description":"HexCore outer well background","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-hexcore-deep-gunmetal)","ANDROID":"HexCoreTokens.deepGunmetal"}}}},
-      "gunmetal": {"$type":"color","$value":"{primitives.color.hexcore-gunmetal}","$description":"HexCore inner well gradient center","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-hexcore-gunmetal)","ANDROID":"HexCoreTokens.gunmetal"}}}},
-      "cyan": {"$type":"color","$value":"{primitives.color.sky-400}","$description":"HexCore primary cyan lattice stroke","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-hexcore-cyan)","ANDROID":"HexCoreTokens.cyan"}}}},
-      "violet": {"$type":"color","$value":"{primitives.color.hexcore-violet}","$description":"HexCore holographic violet gradient tail","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR","EFFECT_COLOR"],"codeSyntax":{"WEB":"var(--ds-hexcore-violet)","ANDROID":"HexCoreTokens.violet"}}}},
-      "ice": {"$type":"color","$value":"{primitives.color.hexcore-ice}","$description":"HexCore specular core and inner frame","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-hexcore-ice)","ANDROID":"HexCoreTokens.ice"}}}}
-    },
-    "LauncherIcon": {
-      "background": {"$type":"color","$value":"{primitives.color.hexcore-deep-gunmetal}","$description":"Adaptive launcher icon background fill","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL"],"codeSyntax":{"WEB":"var(--ds-launcher-bg)"}}}},
-      "gold": {"$type":"color","$value":"{primitives.color.launcher-gold}","$description":"Adaptive launcher icon Lattice Core gold","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-launcher-gold)","ANDROID":"HexCoreTokens.launcherGold"}}}}
+    "hex": {
+      "deep-gunmetal": {"$type":"color","$value":"{primitives.color.hexcore-deep-gunmetal}","$description":"HexCore outer well, bubble fill and adaptive launcher icon background","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-hexcore-deep-gunmetal)","ANDROID":"HexCoreTokens.deepGunmetal"}}}},
+      "gunmetal": {"$type":"color","$value":"{primitives.color.hexcore-gunmetal}","$description":"HexCore inner well gradient centre and Aero panel base","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["FRAME_FILL","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-hexcore-gunmetal)","ANDROID":"HexCoreTokens.gunmetal"}}}},
+      "cyan": {"$type":"color","$value":"{primitives.color.sky-400}","$description":"HexCore primary cyan lattice stroke and waveform ring start","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-hexcore-cyan)","ANDROID":"HexCoreTokens.cyan"}}}},
+      "violet": {"$type":"color","$value":"{primitives.color.hexcore-violet}","$description":"HexCore holographic violet rim, waveform ring end and prism accent","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR","EFFECT_COLOR"],"codeSyntax":{"WEB":"var(--ds-hexcore-violet)","ANDROID":"HexCoreTokens.violet"}}}},
+      "ice": {"$type":"color","$value":"{primitives.color.hexcore-ice}","$description":"HexCore ice specular core, inner lattice ink and containment ring","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["STROKE_COLOR","SHAPE_FILL"],"codeSyntax":{"WEB":"var(--ds-hexcore-ice)","ANDROID":"HexCoreTokens.ice"}}}},
+      "launcher-gold": {"$type":"color","$value":"{primitives.color.launcher-gold}","$description":"CHI-95 Lattice Core adaptive launcher icon gold","$extensions":{"com.figma":{"hiddenFromPublishing":false,"scopes":["SHAPE_FILL","STROKE_COLOR"],"codeSyntax":{"WEB":"var(--ds-launcher-gold)","ANDROID":"HexCoreTokens.launcherGold"}}}}
     }
   }
 }

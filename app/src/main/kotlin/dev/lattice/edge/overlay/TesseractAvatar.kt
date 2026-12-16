@@ -40,7 +40,7 @@ import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.physics.TesseractAttractor
 import dev.lattice.edge.avatar.physics.TesseractAvatarState
 import dev.lattice.edge.ui.components.rememberReducedMotion
-import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.HexCoreTokens
 import dev.lattice.edge.ui.theme.InstrumentMood
 import dev.lattice.edge.ui.theme.palette
 import kotlin.math.PI
@@ -50,11 +50,6 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.isActive
 
-private val HexDeepGunmetal = Color(0xFF0B111A)
-private val HexGunmetal = Color(0xFF111927)
-private val HexCyan = AeroPalette.aqua
-private val HexViolet = AeroPalette.violet
-private val HexIce = AeroPalette.ice
 private val HexBack = Color(0xFF312E81)
 private val HexHot = Color(0xFFE0FAFF)
 
@@ -172,7 +167,7 @@ private fun DrawScope.drawTesseractAvatar(
     // Layered Dark Aero gunmetal well.
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(HexGunmetal, HexDeepGunmetal),
+            colors = listOf(HexCoreTokens.gunmetal, HexCoreTokens.deepGunmetal),
             center = center,
             radius = outerR * 1.15f,
         ),
@@ -182,7 +177,7 @@ private fun DrawScope.drawTesseractAvatar(
 
     // Concentric cyan-to-violet waveform rings driven by InstrumentMood and the live level.
     val ringBrush = Brush.linearGradient(
-        colors = listOf(HexCyan, moodLead, HexViolet),
+        colors = listOf(HexCoreTokens.cyan, moodLead, HexCoreTokens.violet),
         start = Offset(center.x - outerR, center.y - outerR),
         end = Offset(center.x + outerR, center.y + outerR),
     )
@@ -204,7 +199,7 @@ private fun DrawScope.drawTesseractAvatar(
     drawPath(
         path = ring2,
         brush = Brush.linearGradient(
-            colors = listOf(HexViolet, moodMid, HexCyan),
+            colors = listOf(HexCoreTokens.violet, moodMid, HexCoreTokens.cyan),
             start = Offset(center.x + outerR, center.y - outerR),
             end = Offset(center.x - outerR, center.y + outerR),
         ),
@@ -214,7 +209,7 @@ private fun DrawScope.drawTesseractAvatar(
 
     // Containment ring at the emblem radius.
     drawCircle(
-        color = HexIce.copy(alpha = 0.18f),
+        color = HexCoreTokens.ice.copy(alpha = 0.18f),
         radius = emblemR,
         center = center,
         style = Stroke(width = (d * 0.004f).coerceAtLeast(1f)),
@@ -225,8 +220,8 @@ private fun DrawScope.drawTesseractAvatar(
     // Event Horizon void, behind the lattice: a black singularity, a hot ring and a dim halo.
     // Same look as the HTML testbed (out/hexcore-tesseract-testbed.html).
     drawEventHorizon(center, emblemR, moodLead, moodMid, bloom, reduced, tick)
-    val edgeBase = lerp(HexCyan, HexViolet, 0.5f)
-    val nodeCore = if (pose == AvatarPose.ERROR) Color(pose.dot) else HexIce
+    val edgeBase = lerp(HexCoreTokens.cyan, HexCoreTokens.violet, 0.5f)
+    val nodeCore = if (pose == AvatarPose.ERROR) Color(pose.dot) else HexCoreTokens.ice
     val lineScale = (d / 580f).coerceAtLeast(0.8f)
     val edges = TesseractAttractor.EDGES
 
@@ -250,7 +245,7 @@ private fun DrawScope.drawTesseractAvatar(
                 cap = StrokeCap.Round,
             )
         } else {
-            val color = lerp(HexBack, lerp(edgeBase, HexIce, 0.25f), 0.35f + 0.55f * depth)
+            val color = lerp(HexBack, lerp(edgeBase, HexCoreTokens.ice, 0.25f), 0.35f + 0.55f * depth)
             drawLine(
                 color = color.copy(alpha = 0.10f + 0.17f * depth),
                 start = Offset(x1, y1),

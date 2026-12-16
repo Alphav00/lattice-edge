@@ -52,20 +52,11 @@ import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.ui.components.PillButton
-import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.HexCoreTokens
 import dev.lattice.edge.ui.theme.InstrumentMood
+import dev.lattice.edge.ui.theme.OrbPalette
 import kotlin.math.PI
 import kotlin.math.sin
-
-/** Candy palette from the Candy Cockpit deck (mint, grape, pink). */
-private val Grape = Color(0xFF7C5CFF)
-private val Pink = Color(0xFFFF5C9E)
-private val Mint = Color(0xFF19C37D)
-private val Ink = Color(0xFF1D1430)
-
-private val HexDeepGunmetal = Color(0xFF0B111A)
-private val HexCyan = AeroPalette.aqua
-private val HexViolet = AeroPalette.violet
 
 /**
  * The avatar face at [size]. Renders the procedural Lattice HexCore in [AvatarMode.HEXCORE],
@@ -207,7 +198,7 @@ private fun DrawScope.drawOrb(pose: AvatarPose, frame: Int) {
     val bob = if (pose == AvatarPose.GENERATING || pose == AvatarPose.TALK) sin(frame * PI / 2).toFloat() * d * 0.015f else 0f
     val center = Offset(d / 2, d / 2 + bob)
     val r = d * 0.44f
-    drawCircle(Brush.radialGradient(listOf(Pink, Grape), center = center - Offset(r * 0.4f, r * 0.5f), radius = r * 1.9f), r, center)
+    drawCircle(Brush.radialGradient(listOf(OrbPalette.pink, OrbPalette.grape), center = center - Offset(r * 0.4f, r * 0.5f), radius = r * 1.9f), r, center)
     drawCircle(Color.White.copy(alpha = 0.35f), r * 0.22f, center - Offset(r * 0.45f, r * 0.5f))
 
     val eyeY = center.y - r * 0.08f
@@ -217,9 +208,9 @@ private fun DrawScope.drawOrb(pose: AvatarPose, frame: Int) {
     for (sign in listOf(-1f, 1f)) {
         val c = Offset(center.x + sign * eyeDx, eyeY)
         if (closed) {
-            drawLine(Ink, c - Offset(eyeW, 0f), c + Offset(eyeW, 0f), strokeWidth = d * 0.035f, cap = StrokeCap.Round)
+            drawLine(OrbPalette.ink, c - Offset(eyeW, 0f), c + Offset(eyeW, 0f), strokeWidth = d * 0.035f, cap = StrokeCap.Round)
         } else {
-            drawOval(Ink, topLeft = c - Offset(eyeW / 2, eyeW * 0.8f), size = Size(eyeW, eyeW * 1.6f))
+            drawOval(OrbPalette.ink, topLeft = c - Offset(eyeW / 2, eyeW * 0.8f), size = Size(eyeW, eyeW * 1.6f))
         }
     }
 
@@ -227,20 +218,20 @@ private fun DrawScope.drawOrb(pose: AvatarPose, frame: Int) {
     val mw = r * 0.34f
     val stroke = Stroke(width = d * 0.035f, cap = StrokeCap.Round)
     when (pose) {
-        AvatarPose.ERROR -> drawArc(Ink, 200f, 140f, false, topLeft = Offset(center.x - mw / 2, mouthY), size = Size(mw, mw * 0.6f), style = stroke)
+        AvatarPose.ERROR -> drawArc(OrbPalette.ink, 200f, 140f, false, topLeft = Offset(center.x - mw / 2, mouthY), size = Size(mw, mw * 0.6f), style = stroke)
         AvatarPose.TALK, AvatarPose.WAVE -> {
             val open = if (frame % 2 == 0) 0.45f else 0.2f
-            drawOval(Ink, topLeft = Offset(center.x - mw / 3, mouthY - mw * open / 2), size = Size(mw * 2 / 3, mw * open))
+            drawOval(OrbPalette.ink, topLeft = Offset(center.x - mw / 3, mouthY - mw * open / 2), size = Size(mw * 2 / 3, mw * open))
         }
-        AvatarPose.STANDBY -> drawLine(Ink, Offset(center.x - mw / 4, mouthY), Offset(center.x + mw / 4, mouthY), strokeWidth = d * 0.03f, cap = StrokeCap.Round)
-        else -> drawArc(Ink, 20f, 140f, false, topLeft = Offset(center.x - mw / 2, mouthY - mw * 0.45f), size = Size(mw, mw * 0.6f), style = stroke)
+        AvatarPose.STANDBY -> drawLine(OrbPalette.ink, Offset(center.x - mw / 4, mouthY), Offset(center.x + mw / 4, mouthY), strokeWidth = d * 0.03f, cap = StrokeCap.Round)
+        else -> drawArc(OrbPalette.ink, 20f, 140f, false, topLeft = Offset(center.x - mw / 2, mouthY - mw * 0.45f), size = Size(mw, mw * 0.6f), style = stroke)
     }
 
     if (pose == AvatarPose.GENERATING) {
         // Thinking ring: a mint arc that sweeps one step per frame.
         val inset = d * 0.03f
         drawArc(
-            Mint, startAngle = frame * 60f - 90f, sweepAngle = 110f, useCenter = false,
+            OrbPalette.mint, startAngle = frame * 60f - 90f, sweepAngle = 110f, useCenter = false,
             topLeft = Offset(inset, inset), size = Size(d - 2 * inset, d - 2 * inset),
             style = Stroke(width = d * 0.05f, cap = StrokeCap.Round),
         )
@@ -265,7 +256,7 @@ fun AvatarBubble(
     crossfadeAlpha: Float = 0f,
 ) {
     val borderBrush = if (avatarMode == AvatarMode.HEXCORE) {
-        Brush.verticalGradient(listOf(HexCyan, HexViolet))
+        Brush.verticalGradient(listOf(HexCoreTokens.cyan, HexCoreTokens.violet))
     } else {
         Brush.linearGradient(listOf(Color(pose.dot), Color(pose.dot)))
     }
@@ -273,7 +264,7 @@ fun AvatarBubble(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (avatarMode == AvatarMode.HEXCORE) HexDeepGunmetal else MaterialTheme.colorScheme.surface)
+            .background(if (avatarMode == AvatarMode.HEXCORE) HexCoreTokens.deepGunmetal else MaterialTheme.colorScheme.surface)
             .border(2.dp, borderBrush, CircleShape),
         contentAlignment = Alignment.Center,
     ) {

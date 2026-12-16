@@ -366,16 +366,3 @@ fun thinFilm(width: Float, shift: Float = 0f, alpha: Float = 0.45f): Brush {
     val dx = shift * width
     return Brush.linearGradient(stops, start = Offset(-dx, 0f), end = Offset(width * 2f - dx, width * 0.18f), tileMode = TileMode.Mirror)
 }
-
-/**
- * HexCore & CHI-95 Launcher tokens wired to `docs/design-tokens.json` (`components.HexCore` &
- * `components.LauncherIcon`). Excludes rejected Stitch / PR #277 palettes.
- */
-object HexCoreTokens {
-    val deepGunmetal: Color = AeroPalette.deepGunmetal // #0B111A
-    val gunmetal: Color = AeroPalette.panelBottom      // #111927
-    val cyan: Color = AeroPalette.aqua                 // #38BDF8
-    val violet: Color = AeroPalette.violet             // #C084FC
-    val ice: Color = AeroPalette.ice                   // #E0F2FE
-    val launcherGold: Color = Color(0xFFE7B54A)        // #E7B54A
-}

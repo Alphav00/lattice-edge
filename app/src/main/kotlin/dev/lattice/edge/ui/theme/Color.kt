@@ -7,7 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Tactile Instrument, HellScape and Cold Occult (lattice-instrument v1.2.0) — docs/design-tokens.json
+// Tactile Instrument, HellScape and Cold Occult (lattice-instrument v1.3.0) — docs/design-tokens.json
 
 /** Tactile Instrument Dark — precision slate surfaces, cobalt primary, WCAG 2.2 AA verified. */
 val InstrumentDarkColors = darkColorScheme(
