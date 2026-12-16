@@ -1,4 +1,11 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.ColdOccultChipShape
+import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
+import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.coldOccultChrome
+import dev.lattice.edge.ui.theme.coldOccultScene
+import dev.lattice.edge.ui.theme.coldOccultWindowChrome
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
@@ -49,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.ui.components.rememberReducedMotion
@@ -57,13 +65,21 @@ import dev.lattice.edge.ui.memory.MemoryProposal
 import dev.lattice.edge.ui.memory.MemoryStoreScreen
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
+import dev.lattice.edge.ui.theme.HellscapeGlimmer
+import dev.lattice.edge.ui.theme.HellscapePalette
+import dev.lattice.edge.ui.theme.HellscapeTileShape
+import dev.lattice.edge.ui.theme.InfernalTesseractOverlay
 import dev.lattice.edge.ui.theme.LocalAeroDrift
 import dev.lattice.edge.ui.theme.PrismaticGlimmer
 import dev.lattice.edge.ui.theme.isPrism
 import dev.lattice.edge.ui.theme.aeroChrome
 import dev.lattice.edge.ui.theme.aeroScene
 import dev.lattice.edge.ui.theme.aeroWindowChrome
+import dev.lattice.edge.ui.theme.hellscapeChrome
+import dev.lattice.edge.ui.theme.hellscapeScene
+import dev.lattice.edge.ui.theme.hellscapeWindowChrome
 import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.rememberSpin
 import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.ui.theme.pressFeedback
@@ -241,19 +257,39 @@ fun AppRoot(
 @Composable
 fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
     val aero = isAero()
-    val drift = rememberSpin(enabled = isPrism(), periodMs = 14_000, label = "glimmer")
-    // One shimmer clock for the frame: the glimmers drift and every Prism panel's holographic sheen runs on it.
+    val hellscape = isHellscape()
+    val cold = isColdOccult()
+    val prism = isPrism()
+    val drift = rememberSpin(enabled = prism || hellscape, periodMs = 14_000, label = "glimmer")
+    // One shimmer clock for the frame: the glimmers drift and every themed panel's edge sheen runs on it.
     CompositionLocalProvider(LocalAeroDrift provides drift) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Box(Modifier.fillMaxSize().then(if (aero) Modifier.aeroScene() else Modifier)) {
+            Box(
+                Modifier.fillMaxSize().then(
+                    when {
+                        cold -> Modifier.coldOccultScene()
+                        aero -> Modifier.aeroScene()
+                        hellscape -> Modifier.hellscapeScene()
+                        else -> Modifier
+                    },
+                ),
+            ) {
+                // Background layer: the infernal tesseract drifts behind content, so it never covers text or controls.
+                if (hellscape) InfernalTesseractOverlay()
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     Box(Modifier.weight(1f)) { content() }
                     Box {
                         Dock(tab, onTab)
-                        PrismaticGlimmer(top = false, drift = drift)
+                        when {
+                            hellscape -> HellscapeGlimmer(top = false, drift = drift)
+                            prism -> PrismaticGlimmer(top = false, drift = drift)
+                        }
                     }
                 }
-                PrismaticGlimmer(top = true, drift = drift)
+                when {
+                    hellscape -> HellscapeGlimmer(top = true, drift = drift)
+                    prism -> PrismaticGlimmer(top = true, drift = drift)
+                }
             }
         }
     }
@@ -264,19 +300,29 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val reduced = rememberReducedMotion()
     val aero = isAero()
+    val hellscape = isHellscape()
+    val cold = isColdOccult()
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .then(
-                if (aero) {
-                    // The mock-up's chrome tabbar: full width, brushed gunmetal, a metal hairline on top.
-                    Modifier
+                when {
+                    cold -> Modifier
+                        .coldOccultWindowChrome(ColdOccultPalette.panel, ColdOccultPalette.void)
+                        .border(1.dp, ColdOccultPalette.hairline, RectangleShape)
+                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
+                        .height(60.dp)
+                    aero -> Modifier
                         .aeroWindowChrome(AeroPalette.dockTop, AeroPalette.dockBottom)
                         .border(1.dp, AeroPalette.borderMetal, RectangleShape)
                         .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
                         .height(60.dp)
-                } else {
-                    Modifier
+                    hellscape -> Modifier
+                        .hellscapeWindowChrome(HellscapePalette.dockTop, HellscapePalette.dockBottom)
+                        .border(1.dp, HellscapePalette.borderMetal, RectangleShape)
+                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
+                        .height(60.dp)
+                    else -> Modifier
                         .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
                         .height(58.dp)
                         .clip(RectangleShape)
@@ -289,12 +335,17 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
         val slot = maxWidth / tabs.size
         // The highlight slides to the chosen tab with the token's spring; it jumps under reduced motion.
         val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = DockEasing), label = "dock")
-        Box(
-            Modifier.offset(x = x).width(slot).fillMaxHeight().then(
-                if (aero) Modifier.padding(horizontal = 2.dp).aeroChrome(AeroTileShape, selected = true)
-                else Modifier.clip(RectangleShape).background(cs.primaryContainer),
-            ),
-        )
+        if (!cold) {
+            Box(
+                Modifier.offset(x = x).width(slot).fillMaxHeight().then(
+                    when {
+                        aero -> Modifier.padding(horizontal = 2.dp).aeroChrome(AeroTileShape, selected = true)
+                        hellscape -> Modifier.padding(horizontal = 2.dp).hellscapeChrome(HellscapeTileShape, selected = true)
+                        else -> Modifier.clip(RectangleShape).background(cs.primaryContainer)
+                    },
+                ),
+            )
+        }
         Row(Modifier.fillMaxSize().selectableGroup()) {
             tabs.forEachIndexed { i, label ->
                 val on = i == tab
@@ -304,16 +355,26 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                         .weight(1f)
                         .fillMaxHeight()
                         .pressFeedback(interaction)
-                        .clip(RectangleShape)
+                        .then(
+                            if (cold) {
+                                Modifier.padding(horizontal = 2.dp).coldOccultChrome(ColdOccultChipShape, selected = on)
+                            } else {
+                                Modifier.clip(RectangleShape)
+                            },
+                        )
                         .selectable(on, interaction, null, role = Role.Tab) { onTab(i) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        label,
+                        if (cold) label.uppercase() else label,
                         // Six tabs: labelMedium on one line; a label that does not fit ends in an ellipsis.
-                        style = MaterialTheme.typography.labelMedium,
+                        style = if (cold) ColdOccultLabelStyle.copy(letterSpacing = 0.9.sp) else MaterialTheme.typography.labelMedium,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                        color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                        color = when {
+                            cold -> if (on) ColdOccultPalette.goldPale else cs.onSurfaceVariant
+                            on -> if (hellscape) cs.onSurface else cs.onPrimaryContainer
+                            else -> cs.onSurfaceVariant
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

@@ -161,6 +161,8 @@ You are an Expert Project Architect and Autonomous Execution Engine. Hold this w
 - `docs/SPEC.md`, `docs/DESIGN.md`, `docs/RESEARCH.md`
 - `docs/KEYBOARD_SPEC.md` — the keyboard: gates, views, tests K1–K18, U1–U12
 - `docs/design-tokens.json` + `docs/design-tokens.schema.json` (CI-validated)
+- `docs/design-tokens.md` — the token schema in prose (closed-world rules, the `com.figma` extension)
+- `tools/` — the lab checks: `python tools/tesseract_sync.py --check`, `python tools/tesseract_lab_check.py`, `python tools/check_lab_page.py`, `python tools/check_design_tokens.py`
 - `docs/keyboard.schema.json` + `docs/keyboard-layout.json` (CI-validated; 6 views, 5 Room tables)
 - `.github/workflows/android.yml` — token/layout validation, then `:core:test testDebugUnitTest assembleDebug`
 

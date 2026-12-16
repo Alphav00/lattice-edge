@@ -1,11 +1,5 @@
 package dev.lattice.edge.overlay
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,12 +33,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -61,12 +52,9 @@ import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.ui.components.PillButton
-import dev.lattice.edge.ui.components.rememberReducedMotion
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.InstrumentMood
-import dev.lattice.edge.ui.theme.palette
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 
 /** Candy palette from the Candy Cockpit deck (mint, grape, pink). */
@@ -76,10 +64,8 @@ private val Mint = Color(0xFF19C37D)
 private val Ink = Color(0xFF1D1430)
 
 private val HexDeepGunmetal = Color(0xFF0B111A)
-private val HexGunmetal = Color(0xFF111927)
 private val HexCyan = AeroPalette.aqua
 private val HexViolet = AeroPalette.violet
-private val HexIce = AeroPalette.ice
 
 /**
  * The avatar face at [size]. Renders the procedural Lattice HexCore in [AvatarMode.HEXCORE],
@@ -101,6 +87,8 @@ fun AvatarFace(
      * change only redraws; null = rings follow [mood] only.
      */
     level: (() -> Float)? = null,
+    /** Draw the bottom-right status dot on the avatar face (off when the host places its own status light). */
+    showStatusDot: Boolean = true,
 ) {
     val effectiveMode = when {
         avatarMode == AvatarMode.SPRITE && atlas != null -> AvatarMode.SPRITE
@@ -111,7 +99,10 @@ fun AvatarFace(
     }
 
     if (effectiveMode == AvatarMode.HEXCORE) {
-        HexCoreAvatar(name = name, pose = pose, mood = mood, size = size, modifier = modifier, level = level)
+        TesseractHexCoreAvatar(
+            name = name, pose = pose, mood = mood, size = size, modifier = modifier, level = level,
+            showStatusDot = showStatusDot,
+        )
         return
     }
 
@@ -126,251 +117,12 @@ fun AvatarFace(
             } else {
                 drawOrb(pose, frame)
             }
-            drawStatusDot(pose)
+            if (showStatusDot) drawStatusDot(pose)
         }
     }
 }
 
-/**
- * Procedural Canvas/vector Lattice HexCore geometric avatar inside concentric cyan-to-violet
- * waveform rings driven by [mood]. Uses a deterministic static fallback when
- * [rememberReducedMotion] or [LocalInspectionMode] is active.
- */
-@Composable
-private fun HexCoreAvatar(
-    name: String,
-    pose: AvatarPose,
-    mood: InstrumentMood,
-    size: Dp,
-    modifier: Modifier = Modifier,
-    level: (() -> Float)? = null,
-) {
-    val reduced = rememberReducedMotion() || LocalInspectionMode.current
-    val moodPalette = mood.palette()
-
-    val spinDeg: Float
-    val wavePhase: Float
-    val floatPhase: Float
-    if (reduced) {
-        spinDeg = 0f
-        wavePhase = 0f
-        floatPhase = 0f
-    } else {
-        val transition = rememberInfiniteTransition(label = "hexCore")
-        val spinPeriodMs = when (mood) {
-            InstrumentMood.VFX_CHARGE, InstrumentMood.FAULT -> 4200
-            InstrumentMood.FOCUSED, InstrumentMood.LOCAL_FLOW, InstrumentMood.REMOTE_LINK -> 5800
-            InstrumentMood.CAUTION -> 6800
-            InstrumentMood.CALM -> 9200
-        }
-        val spin by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(spinPeriodMs, easing = LinearEasing), RepeatMode.Restart),
-            label = "hexSpin",
-        )
-        val wave by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
-            label = "hexWave",
-        )
-        val bob by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
-            label = "hexFloat",
-        )
-        spinDeg = spin
-        wavePhase = wave
-        floatPhase = bob
-    }
-
-    Box(
-        modifier
-            .size(size)
-            .semantics { contentDescription = "$name, ${pose.label}" },
-    ) {
-        Canvas(Modifier.size(size)) {
-            drawHexCore(
-                pose = pose,
-                mood = mood,
-                moodLead = moodPalette.lead,
-                moodMid = moodPalette.mid,
-                spinDeg = spinDeg,
-                wavePhase = wavePhase,
-                floatPhase = floatPhase,
-                reduced = reduced,
-                level = level?.invoke(),
-            )
-            drawStatusDot(pose)
-        }
-    }
-}
-
-private fun DrawScope.drawHexCore(
-    pose: AvatarPose,
-    mood: InstrumentMood,
-    moodLead: Color,
-    moodMid: Color,
-    spinDeg: Float,
-    wavePhase: Float,
-    floatPhase: Float,
-    reduced: Boolean,
-    level: Float? = null,
-) {
-    val d = size.minDimension
-    val bobY = if (reduced) 0f else sin(floatPhase) * d * 0.028f
-    val center = Offset(size.width / 2f, size.height / 2f + bobY)
-    val outerR = d * 0.46f
-
-    // Layered Dark Aero gunmetal well
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(HexGunmetal, HexDeepGunmetal),
-            center = center,
-            radius = outerR * 1.15f,
-        ),
-        radius = outerR,
-        center = Offset(size.width / 2f, size.height / 2f),
-    )
-
-    // Concentric cyan-to-violet waveform rings driven by InstrumentMood
-    val ringBrush = Brush.linearGradient(
-        colors = listOf(HexCyan, moodLead, HexViolet),
-        start = Offset(center.x - outerR, center.y - outerR),
-        end = Offset(center.x + outerR, center.y + outerR),
-    )
-    val outerWaveAmp = when {
-        reduced -> 0f
-        // Live audio: a whisper of movement in silence, up to twice the fault swing at full voice.
-        level != null -> d * (0.006f + 0.046f * level.coerceIn(0f, 1f))
-        mood == InstrumentMood.FAULT || mood == InstrumentMood.VFX_CHARGE -> d * 0.026f
-        mood == InstrumentMood.CALM -> d * 0.010f
-        else -> d * 0.018f
-    }
-    val innerWaveAmp = outerWaveAmp * 0.72f
-    val ring1 = buildWaveformRing(center, outerR * 0.92f, outerWaveAmp, harmonics = 6, phase = wavePhase)
-    val ring2 = buildWaveformRing(center, outerR * 0.74f, innerWaveAmp, harmonics = 4, phase = -wavePhase * 1.3f)
-
-    drawPath(
-        path = ring1,
-        brush = ringBrush,
-        alpha = 0.85f,
-        style = Stroke(width = (d * 0.024f).coerceAtLeast(1.2f), join = StrokeJoin.Round),
-    )
-    drawPath(
-        path = ring2,
-        brush = Brush.linearGradient(
-            colors = listOf(HexViolet, moodMid, HexCyan),
-            start = Offset(center.x + outerR, center.y - outerR),
-            end = Offset(center.x - outerR, center.y + outerR),
-        ),
-        alpha = 0.65f,
-        style = Stroke(width = (d * 0.018f).coerceAtLeast(1f), join = StrokeJoin.Round),
-    )
-
-    // Geometric Lattice HexCore (outer spinning hexagon + counter-spinning inner lattice + spokes)
-    val hexR = outerR * 0.56f
-    val innerHexR = hexR * 0.52f
-    val outerRad = (spinDeg * PI / 180.0).toFloat()
-    val innerRad = ((-spinDeg * 0.65f + 30f) * PI / 180.0).toFloat()
-
-    val outerVertices = hexVertices(center, hexR, outerRad)
-    val innerVertices = hexVertices(center, innerHexR, innerRad)
-
-    val latticeBrush = Brush.verticalGradient(
-        colors = listOf(HexCyan, HexViolet),
-        startY = center.y - hexR,
-        endY = center.y + hexR,
-    )
-
-    // Lattice spokes: center -> outer vertices and cross-chords between alternating vertices
-    val spokeStroke = (d * 0.018f).coerceAtLeast(1f)
-    for (i in 0 until 6) {
-        drawLine(
-            brush = latticeBrush,
-            start = center,
-            end = outerVertices[i],
-            strokeWidth = spokeStroke,
-            alpha = 0.65f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = HexCyan.copy(alpha = 0.45f),
-            start = outerVertices[i],
-            end = outerVertices[(i + 2) % 6],
-            strokeWidth = spokeStroke * 0.8f,
-            cap = StrokeCap.Round,
-        )
-    }
-
-    // Outer hexagon frame
-    val outerHexPath = polygonPath(outerVertices)
-    drawPath(
-        path = outerHexPath,
-        brush = latticeBrush,
-        style = Stroke(width = (d * 0.032f).coerceAtLeast(1.5f), join = StrokeJoin.Round),
-    )
-
-    // Inner counter-rotated hexagon frame
-    val innerHexPath = polygonPath(innerVertices)
-    drawPath(
-        path = innerHexPath,
-        color = HexIce.copy(alpha = 0.85f),
-        style = Stroke(width = (d * 0.020f).coerceAtLeast(1f), join = StrokeJoin.Round),
-    )
-
-    // Vertex nodes + central core
-    val nodeR = (d * 0.028f).coerceAtLeast(1.4f)
-    for (v in outerVertices) {
-        drawCircle(color = HexCyan, radius = nodeR, center = v)
-    }
-    val coreColor = if (pose == AvatarPose.ERROR) Color(pose.dot) else HexIce
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(coreColor, HexCyan.copy(alpha = 0.85f), HexViolet.copy(alpha = 0.0f)),
-            center = center,
-            radius = innerHexR * 0.72f,
-        ),
-        radius = innerHexR * 0.72f,
-        center = center,
-    )
-    drawCircle(color = coreColor, radius = (d * 0.055f).coerceAtLeast(2.2f), center = center)
-}
-
-private fun hexVertices(center: Offset, radius: Float, angleOffsetRad: Float): List<Offset> =
-    List(6) { i ->
-        val a = angleOffsetRad + (i * PI / 3.0).toFloat()
-        Offset(center.x + radius * cos(a), center.y + radius * sin(a))
-    }
-
-private fun polygonPath(vertices: List<Offset>): Path = Path().apply {
-    if (vertices.isEmpty()) return@apply
-    moveTo(vertices[0].x, vertices[0].y)
-    for (i in 1 until vertices.size) lineTo(vertices[i].x, vertices[i].y)
-    close()
-}
-
-private fun buildWaveformRing(
-    center: Offset,
-    baseRadius: Float,
-    amplitude: Float,
-    harmonics: Int,
-    phase: Float,
-    steps: Int = 48,
-): Path = Path().apply {
-    for (i in 0 until steps) {
-        val theta = (2.0 * PI * i / steps).toFloat()
-        val r = baseRadius + amplitude * sin(harmonics * theta + phase)
-        val x = center.x + r * cos(theta)
-        val y = center.y + r * sin(theta)
-        if (i == 0) moveTo(x, y) else lineTo(x, y)
-    }
-    close()
-}
-
-private fun DrawScope.drawStatusDot(pose: AvatarPose) {
+internal fun DrawScope.drawStatusDot(pose: AvatarPose) {
     // Status dot, bottom right (the cockpit's live pulse dot).
     val r = this.size.minDimension * 0.11f
     val c = Offset(this.size.width - r * 1.3f, this.size.height - r * 1.3f)

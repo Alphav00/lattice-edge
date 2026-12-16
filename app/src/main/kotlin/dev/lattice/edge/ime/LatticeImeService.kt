@@ -1,4 +1,5 @@
 package dev.lattice.edge.ime
+import dev.lattice.edge.ui.theme.ColdOccultPalette
 
 import android.content.ComponentCallbacks2
 import android.content.Intent
@@ -129,13 +130,15 @@ class LatticeImeService : InputMethodService() {
     private fun syncWindowTheme(mode: ThemeMode, config: Configuration) {
         val canonical = mode.canonical()
         val isDark = when (canonical) {
-            ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000 -> true
+            ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000, ThemeMode.HELLSCAPE, ThemeMode.COLD_OCCULT -> true
             ThemeMode.INSTRUMENT_LIGHT -> false
             else -> (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
         val w = window?.window ?: return
         val bg = when {
+            canonical == ThemeMode.HELLSCAPE -> 0xFF120A0B.toInt()
             canonical == ThemeMode.AERO_2000 -> 0xFF0B111A.toInt()
+            canonical == ThemeMode.COLD_OCCULT -> ColdOccultPalette.pageArgb
             isDark -> 0xFF0F1115.toInt()
             else -> 0xFFF7F8FA.toInt()
         }

@@ -95,7 +95,7 @@ fun isAero(): Boolean = LocalInstrumentColors.current.aero
  */
 @Composable
 @ReadOnlyComposable
-fun isPrism(): Boolean = LocalInstrumentColors.current.let { it.aero || it.dark }
+fun isPrism(): Boolean = LocalInstrumentColors.current.let { it.aero || (it.dark && !it.hellscape && !it.coldOccult) }
 
 /**
  * The screen's shared shimmer clock (0..360, one shared animation for every panel and both glimmers), provided
@@ -169,7 +169,7 @@ fun Modifier.aeroPanel(shape: Shape = AeroPanelShape): Modifier {
 @Composable
 fun Modifier.prismEdge(): Modifier {
     val colors = LocalInstrumentColors.current
-    if (colors.aero || !colors.dark) return this
+    if (colors.aero || colors.hellscape || !colors.dark) return this
     val drift = LocalAeroDrift.current
     return this
         .drawWithCache {

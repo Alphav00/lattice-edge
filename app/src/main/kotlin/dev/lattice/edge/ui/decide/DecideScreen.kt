@@ -1,5 +1,8 @@
 
 package dev.lattice.edge.ui.decide
+import dev.lattice.edge.ui.theme.ColdOccultChipShape
+import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import android.content.ActivityNotFoundException
 import android.graphics.BitmapFactory
@@ -48,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -84,10 +88,12 @@ import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.HellscapePalette
 import dev.lattice.edge.ui.theme.LocalAeroDrift
 import dev.lattice.edge.ui.theme.isPrism
 import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.thinFilm
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -271,10 +277,12 @@ private fun ResultCard(result: DecideResult, threshold: Float) {
 private fun ProbabilityBars(bars: List<DecideBar>, threshold: Float?) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
+    val hellscape = isHellscape()
+    val cold = isColdOccult()
     // The winner's thin-film sheen is part of the Prism look: Aero 2000 and Instrument Dark.
     val prism = isPrism()
     val drift = LocalAeroDrift.current
-    val track = RoundedCornerShape(3.dp)
+    val track = if (cold) ColdOccultChipShape else RoundedCornerShape(3.dp)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         bars.forEach { bar ->
             val pct = bar.percent
@@ -320,6 +328,21 @@ private fun ProbabilityBars(bars: List<DecideBar>, threshold: Float?) {
                                         // Specular line along the top, like light on a film.
                                         drawRect(Color.White.copy(alpha = 0.55f), size = Size(size.width, 1.dp.toPx()))
                                     }
+                                    if (hellscape && bar.chosen && size.width > 0f) {
+                                        drawRect(
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    HellscapePalette.ember.copy(alpha = 0.50f),
+                                                    HellscapePalette.sulfur.copy(alpha = 0.65f),
+                                                    HellscapePalette.ember.copy(alpha = 0.50f),
+                                                ),
+                                            ),
+                                        )
+                                        drawRect(Color.White.copy(alpha = 0.45f), size = Size(size.width, 1.dp.toPx()))
+                                    }
+                                    if (cold && bar.chosen && size.width > 0f) {
+                                        drawRect(ColdOccultPalette.goldPale.copy(alpha = 0.55f), size = Size(size.width, 1.dp.toPx()))
+                                    }
                                 }
                             },
                     )
@@ -330,7 +353,14 @@ private fun ProbabilityBars(bars: List<DecideBar>, threshold: Float?) {
                                 .offset(x = x - 1.dp)
                                 .width(2.dp)
                                 .height(12.dp)
-                                .background(if (aero) AeroPalette.ice else cs.onSurface),
+                                .background(
+                                    when {
+                                        aero -> AeroPalette.ice
+                                        hellscape -> HellscapePalette.sulfur
+                                        cold -> ColdOccultPalette.goldPale
+                                        else -> cs.onSurface
+                                    },
+                                ),
                         )
                     }
                 }

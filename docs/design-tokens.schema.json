@@ -120,13 +120,20 @@
       "unevaluatedProperties": false,
       "required": [
         "light",
-        "dark"
+        "dark",
+        "hellscape"
       ],
       "properties": {
         "light": {
           "$ref": "#/$defs/SemanticModeMap"
         },
         "dark": {
+          "$ref": "#/$defs/SemanticModeMap"
+        },
+        "hellscape": {
+          "$ref": "#/$defs/SemanticModeMap"
+        },
+        "cold-occult": {
           "$ref": "#/$defs/SemanticModeMap"
         }
       }

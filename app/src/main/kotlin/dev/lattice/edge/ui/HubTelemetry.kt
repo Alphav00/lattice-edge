@@ -1,4 +1,8 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.ColdOccultChipShape
+import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.coldOccultChrome
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
@@ -67,12 +71,16 @@ import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.HellscapePalette
+import dev.lattice.edge.ui.theme.HellscapeTileShape
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.aeroChrome
 import dev.lattice.edge.ui.theme.color
+import dev.lattice.edge.ui.theme.hellscapeChrome
 import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.isHellscape
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
@@ -341,7 +349,12 @@ fun TelemetryBody(ui: HubUi, timeOf: (Long) -> String = { "" }) {
 }
 
 @Composable
-private fun neutralEdge(): Color = if (isAero()) AeroPalette.borderPanel else MaterialTheme.colorScheme.outline
+private fun neutralEdge(): Color = when {
+    isColdOccult() -> ColdOccultPalette.outline
+    isAero() -> AeroPalette.borderPanel
+    isHellscape() -> HellscapePalette.borderPanel
+    else -> MaterialTheme.colorScheme.outline
+}
 
 @Composable
 private fun MetricWell(m: TelemetryMetric, edge: Color, ink: Color, modifier: Modifier = Modifier) {
@@ -363,18 +376,27 @@ private fun MetricWell(m: TelemetryMetric, edge: Color, ink: Color, modifier: Mo
 private fun ChannelButton(c: TelemetryChannel, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
-    val shape = if (aero) AeroTileShape else MaterialTheme.shapes.small
+    val hellscape = isHellscape()
+    val cold = isColdOccult()
+    val shape = when {
+        cold -> ColdOccultChipShape
+        aero -> AeroTileShape
+        hellscape -> HellscapeTileShape
+        else -> MaterialTheme.shapes.small
+    }
     Box(
         modifier
             .heightIn(min = InstrumentSpacing.minTouchTarget)
             .then(
-                if (aero) {
-                    Modifier.aeroChrome(shape, selected = selected)
-                } else {
-                    // Selected is a fill and a heavier border, not a colour change alone.
-                    Modifier.clip(shape)
-                        .background(if (selected) cs.secondaryContainer else Color.Transparent)
-                        .border(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant, shape)
+                when {
+                    cold -> Modifier.coldOccultChrome(shape, selected = selected)
+                    aero -> Modifier.aeroChrome(shape, selected = selected)
+                    hellscape -> Modifier.hellscapeChrome(shape, selected = selected)
+                    else ->
+                        // Selected is a fill and a heavier border, not a colour change alone.
+                        Modifier.clip(shape)
+                            .background(if (selected) cs.secondaryContainer else Color.Transparent)
+                            .border(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant, shape)
                 },
             )
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
@@ -385,7 +407,9 @@ private fun ChannelButton(c: TelemetryChannel, selected: Boolean, onClick: () ->
             "[ ${c.label.uppercase(Locale.ROOT)} ]",
             style = CodeStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
             color = when {
+                cold -> if (selected) ColdOccultPalette.goldPale else cs.onSurfaceVariant
                 aero && selected -> Color.White
+                hellscape && selected -> HellscapePalette.bone
                 selected -> cs.onSecondaryContainer
                 else -> cs.onSurfaceVariant
             },
@@ -406,6 +430,8 @@ private fun ChannelButton(c: TelemetryChannel, selected: Boolean, onClick: () ->
 private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
+    val hellscape = isHellscape()
+    val cold = isColdOccult()
     val ext = LocalInstrumentColors.current
     val ease: AnimationSpec<Float> = if (animate) tween(600) else snap()
     val freqState = animateFloatAsState(rate, ease, label = "scopeRate")
@@ -430,11 +456,31 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
             }
         }
     }
-    val wellTop = if (aero) Color(0xFF090F17) else cs.surfaceContainerLowest
-    val wellBottom = if (aero) Color(0xFF0F1824) else cs.surfaceContainerLow
-    val spectrum = if (aero) listOf(AeroPalette.aqua, AeroPalette.violet, AeroPalette.emerald) else listOf(ext.signalRemote, cs.tertiary, ext.signalLocal)
+    val wellTop = when {
+        cold -> ColdOccultPalette.void
+        aero -> Color(0xFF090F17)
+        hellscape -> HellscapePalette.deepCinder
+        else -> cs.surfaceContainerLowest
+    }
+    val wellBottom = when {
+        cold -> ColdOccultPalette.panelBottom
+        aero -> Color(0xFF0F1824)
+        hellscape -> Color(0xFF1A0E0F)
+        else -> cs.surfaceContainerLow
+    }
+    val spectrum = when {
+        cold -> listOf(ColdOccultPalette.remote, ColdOccultPalette.outline, ColdOccultPalette.local)
+        aero -> listOf(AeroPalette.aqua, AeroPalette.violet, AeroPalette.emerald)
+        hellscape -> listOf(HellscapePalette.ember, HellscapePalette.sulfur, HellscapePalette.bile)
+        else -> listOf(ext.signalRemote, cs.tertiary, ext.signalLocal)
+    }
     val grid = cs.onSurfaceVariant.copy(alpha = 0.16f)
-    val edge = if (aero) AeroPalette.borderMetal else cs.outlineVariant
+    val edge = when {
+        cold -> ColdOccultPalette.hairline
+        aero -> AeroPalette.borderMetal
+        hellscape -> HellscapePalette.borderMetal
+        else -> cs.outlineVariant
+    }
     Box(
         Modifier
             .fillMaxWidth()
@@ -460,7 +506,9 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
                     drawRect(well)
                     // Inner shadow along the top, aqua lip along the bottom: the mock-up's sunken well.
                     drawRect(shade, size = Size(w, shadeH))
+                    if (cold) drawRect(ColdOccultPalette.remote.copy(alpha = 0.35f), topLeft = Offset(0f, h - hair), size = Size(w, hair))
                     if (aero) drawRect(AeroPalette.aqua.copy(alpha = 0.32f), topLeft = Offset(0f, h - hair), size = Size(w, hair))
+                    if (hellscape) drawRect(HellscapePalette.ember.copy(alpha = 0.38f), topLeft = Offset(0f, h - hair), size = Size(w, hair))
                     drawRect(grid, topLeft = Offset(0f, mid), size = Size(w, hair))
                     drawRect(grid.copy(alpha = 0.06f), topLeft = Offset(0f, h * 0.25f), size = Size(w, hair))
                     drawRect(grid.copy(alpha = 0.06f), topLeft = Offset(0f, h * 0.75f), size = Size(w, hair))

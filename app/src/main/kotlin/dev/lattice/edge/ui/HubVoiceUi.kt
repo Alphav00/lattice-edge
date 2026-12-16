@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +59,9 @@ import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.HellscapePalette
 import dev.lattice.edge.ui.theme.InstrumentMood
+import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.rememberSpin
 import dev.lattice.edge.voice.AudioLevels
 import dev.lattice.edge.voice.HubListener
@@ -276,8 +281,9 @@ private fun hasMic(ctx: android.content.Context): Boolean =
 @Composable
 internal fun DockedVal(diameter: Dp, voice: HubVoiceUi, mood: InstrumentMood) {
     val spin = rememberSpin(enabled = true, periodMs = 2_400, label = "hubWave")
-    val from = AeroPalette.aqua
-    val to = AeroPalette.violet
+    val hellscape = isHellscape()
+    val from = if (hellscape) HellscapePalette.ember else AeroPalette.aqua
+    val to = if (hellscape) HellscapePalette.sulfur else AeroPalette.violet
     val status = hubVoiceStatus(voice.name, voice.pause, voice.hearing, voice.speaking)
     Box(
         Modifier
@@ -318,18 +324,24 @@ internal fun DockedVal(diameter: Dp, voice: HubVoiceUi, mood: InstrumentMood) {
             avatarMode = voice.avatarMode,
             mood = mood,
             level = { HubVoice.shown(voice.mic(), voice.speaker(), voice.speaking, 0f) },
+            showStatusDot = false,
         )
     }
 }
 
-/** The line under the stage: what the ear is doing, the last thing heard, and the Allow or Mute control. */
+/** The line under the stage: pHi's status light, what the ear is doing, the last thing heard, and the Allow or Mute control. */
 @Composable
 internal fun HubVoiceStrip(voice: HubVoiceUi, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val status = hubVoiceStatus(voice.name, voice.pause, voice.hearing, voice.speaking)
+    // The pose word labels the lamp; skip it when it repeats the status (e.g. Thinking).
+    val readout = if (status.equals(voice.pose.label, ignoreCase = true)) status else "${voice.pose.label} · $status"
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // No live region: "Listening" / "Hearing you" flip with every phrase and would be read out each time.
-        Text(status, style = CodeStyle, color = cs.onSurface, textAlign = TextAlign.Center)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            VoiceStatusLamp(voice.pose)
+            Text(readout, style = CodeStyle, color = cs.onSurface, textAlign = TextAlign.Center)
+        }
         voice.lastHeard?.let {
             Text(
                 "“$it”", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
@@ -347,6 +359,35 @@ internal fun HubVoiceStrip(voice: HubVoiceUi, modifier: Modifier = Modifier) {
             if (voice.speaking) PillButton("Stop", onClick = voice.onStopSpeaking)
         }
     }
+}
+
+/** pHi's status light: a socketed LED in the pose colour, beside the pose word. Decorative: the word speaks. */
+@Composable
+private fun VoiceStatusLamp(pose: AvatarPose, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val led = Color(pose.dot)
+    Spacer(
+        modifier
+            .size(14.dp)
+            .drawWithCache {
+                val r = size.minDimension / 2f
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val halo = Brush.radialGradient(
+                    colors = listOf(led.copy(alpha = 0.4f), Color.Transparent),
+                    center = c,
+                    radius = r,
+                )
+                val socketR = r * 0.78f
+                val edge = Stroke(1.dp.toPx())
+                onDrawBehind {
+                    drawCircle(halo)
+                    drawCircle(cs.surfaceContainerHigh, socketR, c)
+                    drawCircle(cs.outlineVariant, socketR, c, style = edge)
+                    drawCircle(led, socketR * 0.56f, c)
+                    drawCircle(Color.White.copy(alpha = 0.45f), socketR * 0.16f, c - Offset(socketR * 0.22f, socketR * 0.22f))
+                }
+            },
+    )
 }
 
 private const val RING_STEPS = 72

@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.sp
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.MacroOrder
 import dev.lattice.edge.ui.theme.CodeStyle
-import dev.lattice.edge.ui.theme.InstrumentShapes
 import dev.lattice.edge.ui.theme.LocalExtendedColors
 
 /**
@@ -70,9 +69,9 @@ fun MacroButton(
     val description = MacroOrder.describe(code, label, on, position, active.size)
     Row(
         modifier
-            .clip(InstrumentShapes.small)
+            .clip(MaterialTheme.shapes.small)
             .background(container)
-            .border(borderWidth, borderColor, InstrumentShapes.small)
+            .border(borderWidth, borderColor, MaterialTheme.shapes.small)
             .toggleable(
                 value = on,
                 interactionSource = interaction,

@@ -1,4 +1,5 @@
 package dev.lattice.edge.widget
+import dev.lattice.edge.ui.theme.ColdOccultPalette
 
 import android.content.Context
 import androidx.glance.Button
@@ -28,15 +29,32 @@ class LatticeWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val s = context.graph.settings.snapshot()
         val on = s.serviceEnabled
-        val dark = when (s.themeMode.canonical()) {
-            ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000 -> true
+        val mode = s.themeMode.canonical()
+        val hellscape = mode == ThemeMode.HELLSCAPE
+        val coldOccult = mode == ThemeMode.COLD_OCCULT
+        val dark = when (mode) {
+            ThemeMode.INSTRUMENT_DARK, ThemeMode.AERO_2000, ThemeMode.HELLSCAPE, ThemeMode.COLD_OCCULT -> true
             ThemeMode.INSTRUMENT_LIGHT -> false
             else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
         // Same palette as the app (docs/design-tokens.json): surface-container, on-surface, signal-local/signal-caution.
-        val bg = if (dark) Color(0xFF1B1F27) else Color(0xFFE8ECF2)
-        val ink = if (dark) Color(0xFFEEF1F6) else Color(0xFF11141A)
+        val bg = when {
+            coldOccult -> ColdOccultPalette.panel
+            hellscape -> Color(0xFF241314)
+            dark -> Color(0xFF1B1F27)
+            else -> Color(0xFFE8ECF2)
+        }
+        val ink = when {
+            coldOccult -> ColdOccultPalette.frost
+            hellscape -> Color(0xFFF7EDE8)
+            dark -> Color(0xFFEEF1F6)
+            else -> Color(0xFF11141A)
+        }
         val status = when {
+            coldOccult && on -> ColdOccultPalette.local
+            coldOccult -> ColdOccultPalette.caution
+            hellscape && on -> Color(0xFFA3E635)
+            hellscape -> Color(0xFFFFC857)
             on && dark -> Color(0xFF34D399)
             on -> Color(0xFF065F46)
             dark -> Color(0xFFFBBF24)

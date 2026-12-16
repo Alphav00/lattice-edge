@@ -1,4 +1,6 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.ColdOccultSlider
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import android.Manifest
 import android.content.ClipData
@@ -604,14 +606,24 @@ private fun BubbleSizeRow(sizeDp: Int, onSize: (Int) -> Unit) {
     val shown = EdgeDock.bubbleDp(value.roundToInt())
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         Text("Bubble size: $shown dp", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        Slider(
-            value = value,
-            onValueChange = { value = it },
-            // Read the state here, not [shown]: a tap can finish before the next recomposition.
-            onValueChangeFinished = { val d = EdgeDock.bubbleDp(value.roundToInt()); if (d != sizeDp) onSize(d) },
-            valueRange = EdgeDock.MIN_BUBBLE_DP.toFloat()..EdgeDock.MAX_BUBBLE_DP.toFloat(),
-            steps = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / EdgeDock.BUBBLE_STEP_DP - 1,
-        )
+        if (isColdOccult()) {
+            ColdOccultSlider(
+                value = value,
+                onValueChange = { value = it },
+                onValueChangeFinished = { val d = EdgeDock.bubbleDp(value.roundToInt()); if (d != sizeDp) onSize(d) },
+                valueRange = EdgeDock.MIN_BUBBLE_DP.toFloat()..EdgeDock.MAX_BUBBLE_DP.toFloat(),
+                steps = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / EdgeDock.BUBBLE_STEP_DP - 1,
+            )
+        } else {
+            Slider(
+                value = value,
+                onValueChange = { value = it },
+                // Read the state here, not [shown]: a tap can finish before the next recomposition.
+                onValueChangeFinished = { val d = EdgeDock.bubbleDp(value.roundToInt()); if (d != sizeDp) onSize(d) },
+                valueRange = EdgeDock.MIN_BUBBLE_DP.toFloat()..EdgeDock.MAX_BUBBLE_DP.toFloat(),
+                steps = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / EdgeDock.BUBBLE_STEP_DP - 1,
+            )
+        }
     }
 }
 

@@ -2,9 +2,11 @@ package dev.lattice.edge.ui
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
+import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.data.AppSettings
@@ -32,6 +34,8 @@ import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.voice.HubListener
+import dev.lattice.edge.voice.HubVoice
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +57,7 @@ import dev.lattice.edge.mcp.QualifiedMcpTool
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
@@ -68,6 +73,24 @@ class ScreenShots {
     private fun both(name: String, content: @Composable () -> Unit) {
         for ((suffix, mode) in listOf("dark" to ThemeMode.INSTRUMENT_DARK, "light" to ThemeMode.INSTRUMENT_LIGHT)) {
             paparazzi.snapshot("${name}_$suffix") { LatticeEdgeTheme(mode) { content() } }
+        }
+    }
+
+    /** Static HellScape render: LocalInspectionMode keeps the background tesseract still, as under reduced motion. */
+    private fun hellscape(name: String, content: @Composable () -> Unit) {
+        paparazzi.snapshot("${name}_hellscape") {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                LatticeEdgeTheme(ThemeMode.HELLSCAPE) { content() }
+            }
+        }
+    }
+
+    /** Static Cold Occult render: LocalInspectionMode keeps animations still, as under reduced motion. */
+    private fun coldOccult(name: String, content: @Composable () -> Unit) {
+        paparazzi.snapshot("${name}_cold_occult") {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                LatticeEdgeTheme(ThemeMode.COLD_OCCULT) { content() }
+            }
         }
     }
 
@@ -424,12 +447,16 @@ class ScreenShots {
     }
 
     @Test fun avatarCompanionNamed() = both("avatar_companion_named") {
-        Column {
-            AvatarBubble("Clip", AvatarPose.IDLE, 0, null, 88.dp)
-            AvatarPanel(
-                "Clip", AvatarPose.TALK, 0, null, PanelState(answer = "Here is what I found."), maxHeight = 480.dp,
-                onInput = {}, onAsk = {}, onCancel = {}, onCopy = {}, onOpenApp = {}, onHide = {}, onClose = {},
-            )
+        // LocalInspectionMode keeps the HexCore avatar still (no heat shimmer / wave phase), so the
+        // snapshot is deterministic across runs.
+        CompositionLocalProvider(LocalInspectionMode provides true) {
+            Column {
+                AvatarBubble("Clip", AvatarPose.IDLE, 0, null, 88.dp)
+                AvatarPanel(
+                    "Clip", AvatarPose.TALK, 0, null, PanelState(answer = "Here is what I found."), maxHeight = 480.dp,
+                    onInput = {}, onAsk = {}, onCancel = {}, onCopy = {}, onOpenApp = {}, onHide = {}, onClose = {},
+                )
+            }
         }
     }
 
@@ -507,4 +534,129 @@ class ScreenShots {
 
     /** #200 (CHI-91): RefineHud Tone chip + active JSON structured-output toggle. */
     @Test fun imeRefineHudToneJson() = both("ime_refine_hud_tone_json", imeKeyboard(tone = Tone.DIRECT, structuredJson = true))
+
+    /** HellScape on the Hub: charred tiles, burning panel edge and ember-edged dock. */
+    @Test fun hubHellscape() = hellscape("hub") {
+        AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) }
+    }
+
+    /** HellScape on a narrow phone (360 dp): tiles keep clear of the core and of each other. */
+    @Test fun hubHellscapeNarrow() = hellscape("hub_narrow") {
+        Box(Modifier.width(360.dp)) { AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) } }
+    }
+
+    /** Hub voice mode in standby (mic off): the docked HexCore with pHi's status light in the strip below. */
+    private val hubVoice = HubVoiceUi(
+        name = "pHi", avatarMode = AvatarMode.HEXCORE, pose = AvatarPose.STANDBY,
+        pause = HubVoice.Pause.NO_PERMISSION, hearing = HubListener.Hearing.OFF, speaking = false, lastHeard = null,
+        mic = { 0f }, speaker = { 0f }, onAllow = {}, onMute = {}, onStopSpeaking = {},
+    )
+
+    @Test fun hubVoice() = both("hub_voice") {
+        AppFrame(TAB_HUB, {}) { HubContent(hubUi.copy(companionName = "pHi", voice = hubVoice), onOpen = {}, timeOf = { "09:41" }) }
+    }
+
+    @Test fun hubVoiceHellscape() = hellscape("hub_voice") {
+        AppFrame(TAB_HUB, {}) { HubContent(hubUi.copy(companionName = "pHi", voice = hubVoice), onOpen = {}, timeOf = { "09:41" }) }
+    }
+
+    /** HellScape Chat: glass bubbles, the composer, live status strip and failed reply. */
+    @Test fun chatHellscape() = hellscape("chat") {
+        chat(
+            listOf(
+                MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
+                MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
+                MessageEntity(3, Role.USER.name, "Summarize the Cloudflare Access docs on service tokens"),
+                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "OWUI"),
+                MessageEntity(5, Role.USER.name, "What's 18% of 64?"),
+                MessageEntity(6, Role.ASSISTANT.name, "11.52", engine = "GEMMA", fallbackFrom = "NANO", routeReason = "short plain chat: on-device; switched: Gemini Nano failed: no reply within 20 s"),
+                MessageEntity(7, Role.USER.name, "Read my notes back"),
+                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the home server is unreachable.", isError = true),
+            ),
+            streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
+            choice = ModelChoice.Remote("qwen3:32b"),
+        )
+    }
+
+    /** HellScape Settings: the System tab scrolled to the two-row Theme picker. */
+    @Test fun settingsHellscape() = hellscape("settings_theme") {
+        AppFrame(TAB_SETTINGS, {}) {
+            SettingsContent(
+                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30, themeMode = ThemeMode.HELLSCAPE), nano = NanoStatus.Available, assistantHeld = true),
+                SettingsActions(), initialTab = SettingsTab.SYSTEM, scroll = ScrollState(950),
+            )
+        }
+    }
+
+    /** HellScape Status: burning panels, cut tabs and the ember primary actions. */
+    @Test fun statusHellscape() = hellscape("status_live") {
+        AppFrame(TAB_STATUS, {}) {
+            StatusContent(
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                gemmaState = "Ready on GPU", online = true,
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+            )
+        }
+    }
+
+    /** HellScape keyboard: cut macro tiles and chips over a charred base. */
+    @Test fun imeHellscape() = hellscape("ime_keyboard", imeKeyboard(tone = Tone.FORMAL, structuredJson = false))
+    // ---------------------------------------------------------------------------------------------
+    // Cold Occult: cold blue-black console shell, ember only on active signals / primary action.
+    // ---------------------------------------------------------------------------------------------
+
+    /** Cold Occult Hub: hairline gradient panels, cold orbit rings, ember only on active route/core. */
+    @Test fun hubColdOccult() = coldOccult("hub") {
+        AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) }
+    }
+
+    /** Cold Occult Hub at 360dp: labels and tiles stay readable and touch targets stay 48dp. */
+    @Test fun hubColdOccultNarrow() = coldOccult("hub_narrow") {
+        Box(Modifier.width(360.dp)) { AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) } }
+    }
+
+    /** Cold Occult Chat: panel bubbles, dark composer well, square send action and status strip. */
+    @Test fun chatColdOccult() = coldOccult("chat") {
+        chat(
+            listOf(
+                MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
+                MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
+                MessageEntity(3, Role.USER.name, "Summarize the Cloudflare Access docs on service tokens"),
+                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "OWUI"),
+                MessageEntity(5, Role.USER.name, "What's 18% of 64?"),
+                MessageEntity(6, Role.ASSISTANT.name, "11.52", engine = "GEMMA", fallbackFrom = "NANO", routeReason = "short plain chat: on-device; switched: Gemini Nano failed: no reply within 20 s"),
+                MessageEntity(7, Role.USER.name, "Read my notes back"),
+                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the home server is unreachable.", isError = true),
+            ),
+            streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
+            choice = ModelChoice.Remote("qwen3:32b"),
+        )
+    }
+
+    /** Cold Occult Settings: the System tab with the 6-option theme picker including Cold Occult. */
+    @Test fun settingsColdOccult() = coldOccult("settings_theme") {
+        AppFrame(TAB_SETTINGS, {}) {
+            SettingsContent(
+                SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30, themeMode = ThemeMode.COLD_OCCULT), nano = NanoStatus.Available, assistantHeld = true),
+                SettingsActions(), initialTab = SettingsTab.SYSTEM, scroll = ScrollState(950),
+            )
+        }
+    }
+
+    /** Cold Occult Status: hairline panels, cold tabs, square slider and ember primary actions. */
+    @Test fun statusColdOccult() = coldOccult("status_live") {
+        AppFrame(TAB_STATUS, {}) {
+            StatusContent(
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                gemmaState = "Ready on GPU", online = true,
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+            )
+        }
+    }
+
+    /** Cold Occult keyboard: cut tile shape, cold chips, ember only on the active primary action. */
+    @Test fun imeColdOccult() = coldOccult("ime_keyboard", imeKeyboard(tone = Tone.FORMAL, structuredJson = false))
+
 }

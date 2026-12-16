@@ -1,4 +1,5 @@
 package dev.lattice.edge.ui.theme
+import androidx.compose.ui.graphics.toArgb
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -6,7 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Tactile Instrument (lattice-instrument v1.0.0) — docs/design-tokens.json
+// Tactile Instrument, HellScape and Cold Occult (lattice-instrument v1.2.0) — docs/design-tokens.json
 
 /** Tactile Instrument Dark — precision slate surfaces, cobalt primary, WCAG 2.2 AA verified. */
 val InstrumentDarkColors = darkColorScheme(
@@ -77,6 +78,10 @@ data class InstrumentExtendedColors(
     val codeBackground: Color,
     /** Aero 2000 is on: panels take the gunmetal gradient, bevelled corners and the holographic strip. */
     val aero: Boolean = false,
+    /** HellScape is on: panels take the charred gradient, jagged cuts and burning ember strip. */
+    val hellscape: Boolean = false,
+    /** Cold Occult is on: cold blue-black console shell with ember only on active signals. */
+    val coldOccult: Boolean = false,
 )
 
 val InstrumentDarkExtended = InstrumentExtendedColors(
@@ -119,7 +124,39 @@ data class ExtendedColors(
 )
 
 @Suppress("DEPRECATION")
-internal fun InstrumentExtendedColors.toLegacyExtended(): ExtendedColors = if (dark) {
+internal fun InstrumentExtendedColors.toLegacyExtended(): ExtendedColors = if (hellscape) {
+    ExtendedColors(
+        warning = signalCaution,
+        onWarning = Color(0xFF1A0806),
+        haloEmerald = signalLocal,
+        haloCyan = signalRemote,
+        haloAmber = signalCaution,
+        haloCoral = signalFault,
+        primaryTint = Color(0xFF3A1E1F),
+        tileOn = Color(0xFF3D1208),
+        onTileOn = Color(0xFFFFD9C9),
+        tileBadge = Color(0xFFFF6B3D),
+        onTileBadge = Color(0xFF1A0806),
+        tileCode = Color(0xFFD2BDB6),
+        dark = true,
+    )
+} else if (coldOccult) {
+    ExtendedColors(
+        warning = signalCaution,
+        onWarning = ColdOccultPalette.page,
+        haloEmerald = signalLocal,
+        haloCyan = signalRemote,
+        haloAmber = signalCaution,
+        haloCoral = signalFault,
+        primaryTint = ColdOccultPalette.raised,
+        tileOn = ColdOccultPalette.wine,
+        onTileOn = ColdOccultPalette.goldPale,
+        tileBadge = ColdOccultPalette.ember,
+        onTileBadge = ColdOccultPalette.page,
+        tileCode = ColdOccultPalette.mist,
+        dark = true,
+    )
+} else if (dark) {
     ExtendedColors(
         warning = signalCaution,
         onWarning = Color(0xFF07162E),
@@ -197,4 +234,152 @@ val AeroExtended = InstrumentExtendedColors(
     signalFault = Color(0xFFFB7185),
     codeBackground = Color(0xFF090F17),
     aero = true,
+)
+
+// HellScape (infernal dark): charred cinder surfaces, molten ember primary, sulfur caution, bile local
+// signal, wraith remote signal and blood fault. Dark only. Tokens: semantic.hellscape in docs/design-tokens.json.
+
+/** HellScape colour scheme: cinder surface ladder, ember primary, sulfur, bile, wraith and blood signals. */
+val HellscapeColors = darkColorScheme(
+    surface = Color(0xFF120A0B),
+    surfaceDim = Color(0xFF0B0506),
+    surfaceBright = Color(0xFF2E1819),
+    surfaceContainerLowest = Color(0xFF0B0506),
+    surfaceContainerLow = Color(0xFF1A0E0F),
+    surfaceContainer = Color(0xFF241314),
+    surfaceContainerHigh = Color(0xFF2E1819),
+    surfaceContainerHighest = Color(0xFF3A1E1F),
+    onSurface = Color(0xFFF7EDE8),
+    onSurfaceVariant = Color(0xFFD2BDB6),
+    outline = Color(0xFF8C6A63),
+    outlineVariant = Color(0xFF4A2627),
+    primary = Color(0xFFFF6B3D),
+    onPrimary = Color(0xFF1A0806),
+    primaryContainer = Color(0xFF3D1208),
+    onPrimaryContainer = Color(0xFFFFD9C9),
+    inversePrimary = Color(0xFFFFB59E),
+    secondary = Color(0xFFA3E635),
+    onSecondary = Color(0xFF1A0806),
+    secondaryContainer = Color(0xFF26330B),
+    onSecondaryContainer = Color(0xFFD9F99D),
+    tertiary = Color(0xFF93C5FD),
+    onTertiary = Color(0xFF1A0806),
+    tertiaryContainer = Color(0xFF1C2A44),
+    onTertiaryContainer = Color(0xFFDBEAFE),
+    error = Color(0xFFFF5C5C),
+    onError = Color(0xFF1A0806),
+    errorContainer = Color(0xFF5A1414),
+    onErrorContainer = Color(0xFFFFDAD6),
+    background = Color(0xFF120A0B),
+    onBackground = Color(0xFFF7EDE8),
+    surfaceVariant = Color(0xFF2E1819),
+    surfaceTint = Color(0xFFFF6B3D),
+    inverseSurface = Color(0xFFF7EDE8),
+    inverseOnSurface = Color(0xFF2A1617),
+    scrim = Color(0xFF000000),
+)
+
+val HellscapeExtended = InstrumentExtendedColors(
+    dark = true,
+    signalLocal = Color(0xFFA3E635),
+    signalRemote = Color(0xFF93C5FD),
+    signalCaution = Color(0xFFFFC857),
+    signalFault = Color(0xFFFF5C5C),
+    codeBackground = Color(0xFF0B0506),
+    hellscape = true,
+)
+// Cold Occult (dark only, 2026-12-15): cold blue-black console shell with ember only on active
+// signals. Every value comes from docs/design-tokens.json (semantic mode `cold-occult`).
+
+/** Single Kotlin home for the Cold Occult token values (mirrors docs/design-tokens.json primitives). */
+object ColdOccultPalette {
+    /** --ds-cold-void: recessed code well and deepest ink. */
+    val void = Color(0xFF07090E)
+    /** --ds-cold-page: base console canvas and ink on bright primaries. */
+    val page = Color(0xFF0A0C10)
+    /** --ds-cold-panel-bottom: panel gradient base and sunken well. */
+    val panelBottom = Color(0xFF0B1019)
+    /** --ds-cold-panel: panel gradient top and card fill. */
+    val panel = Color(0xFF0E1523)
+    /** --ds-cold-raised: raised field and chip fill. */
+    val raised = Color(0xFF151C2A)
+    /** --ds-cold-hairline: decorative 1dp hairline. */
+    val hairline = Color(0xFF1E293B)
+    /** --ds-cold-outline: tappable control outline (>= 3:1). */
+    val outline = Color(0xFF64748B)
+    /** --ds-cold-frost: primary body text (>= 4.5:1). */
+    val frost = Color(0xFFE2E8F0)
+    /** --ds-cold-mist: secondary body text (>= 4.5:1). */
+    val mist = Color(0xFF94A3B8)
+    /** --ds-cold-ember: active signal and primary action. */
+    val ember = Color(0xFFF97316)
+    /** --ds-cold-ember-hot: primary action gradient edge. */
+    val emberHot = Color(0xFFDB371F)
+    /** --ds-cold-gold: secondary active highlight. */
+    val gold = Color(0xFFFBBF24)
+    /** --ds-cold-gold-pale: selected chip and live readout text. */
+    val goldPale = Color(0xFFFDE68A)
+    /** --ds-cold-wine: selected chip deep wine fill. */
+    val wine = Color(0xFF451628)
+    /** --ds-cold-neon: secondary neon accent. */
+    val neon = Color(0xFFEC4899)
+    /** --ds-cold-local: local on-device engine signal. */
+    val local = Color(0xFF10B981)
+    /** --ds-cold-remote: remote cloud engine signal. */
+    val remote = Color(0xFF38BDF8)
+    /** --ds-cold-caution: caution signal. */
+    val caution = Color(0xFFF59E0B)
+    /** --ds-cold-fault: fault and error signal. */
+    val fault = Color(0xFFFB7185)
+    /** Android window background for the Cold Occult page canvas. */
+    val pageArgb: Int get() = page.toArgb()
+}
+
+val ColdOccultColors = darkColorScheme(
+    surface = ColdOccultPalette.page,
+    surfaceDim = ColdOccultPalette.void,
+    surfaceBright = ColdOccultPalette.raised,
+    surfaceContainerLowest = ColdOccultPalette.void,
+    surfaceContainerLow = ColdOccultPalette.panelBottom,
+    surfaceContainer = ColdOccultPalette.panel,
+    surfaceContainerHigh = ColdOccultPalette.raised,
+    surfaceContainerHighest = ColdOccultPalette.raised,
+    onSurface = ColdOccultPalette.frost,
+    onSurfaceVariant = ColdOccultPalette.mist,
+    outline = ColdOccultPalette.outline,
+    outlineVariant = ColdOccultPalette.hairline,
+    primary = ColdOccultPalette.ember,
+    onPrimary = ColdOccultPalette.page,
+    primaryContainer = ColdOccultPalette.wine,
+    onPrimaryContainer = ColdOccultPalette.goldPale,
+    inversePrimary = ColdOccultPalette.gold,
+    secondary = ColdOccultPalette.neon,
+    onSecondary = ColdOccultPalette.page,
+    secondaryContainer = ColdOccultPalette.wine,
+    onSecondaryContainer = ColdOccultPalette.goldPale,
+    tertiary = ColdOccultPalette.gold,
+    onTertiary = ColdOccultPalette.page,
+    tertiaryContainer = ColdOccultPalette.panel,
+    onTertiaryContainer = ColdOccultPalette.goldPale,
+    error = ColdOccultPalette.fault,
+    onError = ColdOccultPalette.page,
+    errorContainer = ColdOccultPalette.wine,
+    onErrorContainer = ColdOccultPalette.frost,
+    background = ColdOccultPalette.page,
+    onBackground = ColdOccultPalette.frost,
+    surfaceVariant = ColdOccultPalette.panel,
+    surfaceTint = ColdOccultPalette.ember,
+    inverseSurface = ColdOccultPalette.frost,
+    inverseOnSurface = ColdOccultPalette.panel,
+    scrim = ColdOccultPalette.void,
+)
+
+val ColdOccultExtended = InstrumentExtendedColors(
+    dark = true,
+    signalLocal = ColdOccultPalette.local,
+    signalRemote = ColdOccultPalette.remote,
+    signalCaution = ColdOccultPalette.caution,
+    signalFault = ColdOccultPalette.fault,
+    codeBackground = ColdOccultPalette.void,
+    coldOccult = true,
 )

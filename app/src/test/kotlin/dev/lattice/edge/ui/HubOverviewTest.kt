@@ -62,6 +62,12 @@ class HubOverviewTest {
         assertEquals(ThemeMode.SYSTEM, ThemeMode.fromStored("nonsense"))
     }
 
+    @Test fun hellscape_theme_round_trips_through_storage() {
+        assertEquals(ThemeMode.HELLSCAPE, ThemeMode.fromStored("HELLSCAPE"))
+        assertEquals(ThemeMode.HELLSCAPE, ThemeMode.HELLSCAPE.canonical())
+        assertFalse(ThemeMode.HELLSCAPE == ThemeMode.SYSTEM)
+    }
+
     @Test fun answering_engine_is_second_in_order_after_a_fallback() {
         assertEquals(EngineId.OWUI, hubAnsweringEngine(decision, fellBack = false))
         assertEquals(EngineId.GEMMA, hubAnsweringEngine(decision, fellBack = true))

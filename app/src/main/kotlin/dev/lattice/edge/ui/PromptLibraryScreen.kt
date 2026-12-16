@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -56,6 +57,7 @@ import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.SignalKind
+import dev.lattice.edge.ui.theme.isHellscape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -210,7 +212,7 @@ fun PromptLibraryScreen(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Filter prompts or tags") },
                     singleLine = true,
-                    shape = RectangleShape,
+                    shape = if (isHellscape()) MaterialTheme.shapes.extraSmall else RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
                 )
             }
@@ -418,19 +420,21 @@ private fun MacroDialog(
 ) {
     var name by remember(initialName) { mutableStateOf(initialName.take(ImportValidator.MAX_TITLE)) }
     var fragment by remember(initialFragment) { mutableStateOf(initialFragment.take(ImportValidator.MAX_FRAGMENT)) }
+    val dialogShape = if (isHellscape()) MaterialTheme.shapes.large else RectangleShape
+    val fieldShape = if (isHellscape()) MaterialTheme.shapes.extraSmall else RectangleShape
     AlertDialog(
-        shape = RectangleShape,
+        shape = dialogShape,
         onDismissRequest = onDismiss,
         title = { Text(dialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     name, { if (it.length <= ImportValidator.MAX_TITLE) name = it },
-                    label = { Text("Name") }, singleLine = true, shape = RectangleShape,
+                    label = { Text("Name") }, singleLine = true, shape = fieldShape,
                 )
                 OutlinedTextField(
                     fragment, { if (it.length <= ImportValidator.MAX_FRAGMENT) fragment = it },
-                    label = { Text("Fragment") }, minLines = 3, maxLines = 6, shape = RectangleShape,
+                    label = { Text("Fragment") }, minLines = 3, maxLines = 6, shape = fieldShape,
                 )
             }
         },
@@ -466,24 +470,26 @@ fun SavePromptDialog(
     var body by remember(initialBody) { mutableStateOf(initialBody.take(ImportValidator.MAX_BODY)) }
     var tags by remember(initialTags) { mutableStateOf(initialTags) }
     var keepOnPhone by remember(initialAllowCloud) { mutableStateOf(!initialAllowCloud) }
+    val dialogShape = if (isHellscape()) MaterialTheme.shapes.large else RectangleShape
+    val fieldShape = if (isHellscape()) MaterialTheme.shapes.extraSmall else RectangleShape
 
     AlertDialog(
-        shape = RectangleShape,
+        shape = dialogShape,
         onDismissRequest = onDismiss,
         title = { Text(dialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     title, { if (it.length <= ImportValidator.MAX_TITLE) title = it },
-                    label = { Text("Title") }, singleLine = true, shape = RectangleShape,
+                    label = { Text("Title") }, singleLine = true, shape = fieldShape,
                 )
                 OutlinedTextField(
                     body, { if (it.length <= ImportValidator.MAX_BODY) body = it },
-                    label = { Text("Prompt body") }, minLines = 3, maxLines = 6, shape = RectangleShape,
+                    label = { Text("Prompt body") }, minLines = 3, maxLines = 6, shape = fieldShape,
                 )
                 OutlinedTextField(
                     tags, { tags = it },
-                    label = { Text("Tags (comma-separated)") }, singleLine = true, shape = RectangleShape,
+                    label = { Text("Tags (comma-separated)") }, singleLine = true, shape = fieldShape,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -513,10 +519,12 @@ fun SavePromptDialog(
 @Composable
 private fun ActionChip(label: String, filled: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val shape = if (isHellscape()) MaterialTheme.shapes.small else RectangleShape
     Box(
         Modifier
-            .background(if (filled) cs.primary else cs.surfaceContainerLow, RectangleShape)
-            .then(if (!filled) Modifier.border(1.dp, cs.outline, RectangleShape) else Modifier)
+            .clip(shape)
+            .background(if (filled) cs.primary else cs.surfaceContainerLow, shape)
+            .then(if (!filled) Modifier.border(1.dp, cs.outline, shape) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {

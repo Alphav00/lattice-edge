@@ -1,4 +1,10 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.ColdOccultChipShape
+import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
+import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.ColdOccultTileShape
+import dev.lattice.edge.ui.theme.coldOccultChrome
+import dev.lattice.edge.ui.theme.isColdOccult
 
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
@@ -83,13 +89,19 @@ import dev.lattice.edge.ui.theme.AeroChipShape
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.HellscapeChipShape
+import dev.lattice.edge.ui.theme.HellscapePalette
+import dev.lattice.edge.ui.theme.HellscapeTileShape
 import dev.lattice.edge.ui.theme.InstrumentMood
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.theme.aeroChrome
 import dev.lattice.edge.ui.theme.aeroPressScale
 import dev.lattice.edge.ui.theme.color
+import dev.lattice.edge.ui.theme.hellscapeChrome
+import dev.lattice.edge.ui.theme.hellscapePressScale
 import dev.lattice.edge.ui.theme.isAero
+import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.moodFor
 import dev.lattice.edge.ui.theme.moodRing
 import dev.lattice.edge.ui.theme.pressFeedback
@@ -365,7 +377,14 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             Row(
                 Modifier
                     .clip(MaterialTheme.shapes.small)
-                    .then(if (isAero()) Modifier.aeroChrome(AeroChipShape) else Modifier)
+                    .then(
+                        when {
+                            isColdOccult() -> Modifier.coldOccultChrome(ColdOccultChipShape, selected = false)
+                            isAero() -> Modifier.aeroChrome(AeroChipShape)
+                            isHellscape() -> Modifier.hellscapeChrome(HellscapeChipShape)
+                            else -> Modifier
+                        },
+                    )
                     .padding(horizontal = 10.dp, vertical = 6.dp)
                     .clearAndSetSemantics { contentDescription = "Default route: $word" },
                 verticalAlignment = Alignment.CenterVertically,
@@ -517,14 +536,35 @@ private fun SignalReadout(label: String, value: String, route: SignalRoute?, sig
 fun HubStage(nodes: List<HubNode>, core: @Composable (coreSize: Dp) -> Unit, onOpen: (HubTarget) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
+    val hellscape = isHellscape()
+    val cold = isColdOccult()
     val reduced = rememberReducedMotion()
     val outerSpin = rememberSpin(enabled = !reduced, periodMs = 56_000, label = "ringOuter")
     val innerSpin = rememberSpin(enabled = !reduced, periodMs = 36_000, reverse = true, label = "ringInner")
     val count = nodes.size
-    val outerColor = if (aero) AeroPalette.aqua.copy(alpha = 0.32f) else cs.outline.copy(alpha = 0.6f)
-    val innerColor = if (aero) AeroPalette.violet.copy(alpha = 0.28f) else cs.outlineVariant
-    val spokeColor = cs.outlineVariant
-    val glow = if (aero) AeroPalette.aqua.copy(alpha = 0.12f) else Color.Transparent
+    val outerColor = when {
+        cold -> ColdOccultPalette.remote.copy(alpha = 0.30f)
+        aero -> AeroPalette.aqua.copy(alpha = 0.32f)
+        hellscape -> HellscapePalette.ember.copy(alpha = 0.34f)
+        else -> cs.outline.copy(alpha = 0.6f)
+    }
+    val innerColor = when {
+        cold -> ColdOccultPalette.outline.copy(alpha = 0.35f)
+        aero -> AeroPalette.violet.copy(alpha = 0.28f)
+        hellscape -> HellscapePalette.sulfur.copy(alpha = 0.26f)
+        else -> cs.outlineVariant
+    }
+    val spokeColor = when {
+        cold -> ColdOccultPalette.hairline
+        hellscape -> HellscapePalette.blood.copy(alpha = 0.28f)
+        else -> cs.outlineVariant
+    }
+    val glow = when {
+        cold -> Color.Transparent
+        aero -> AeroPalette.aqua.copy(alpha = 0.12f)
+        hellscape -> HellscapePalette.ember.copy(alpha = 0.14f)
+        else -> Color.Transparent
+    }
     // Written in the measure pass, read in the draw pass: the orbit radius and the core's radius in px.
     val ringRadius = remember { mutableFloatStateOf(0f) }
     val coreRadius = remember { mutableFloatStateOf(0f) }
@@ -621,32 +661,61 @@ private val CORE_FLOOR = 96.dp
 private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Modifier = Modifier, maxWidth: Dp = 132.dp) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
+    val hellscape = isHellscape()
+    val cold = isColdOccult()
     val interaction = remember { MutableInteractionSource() }
-    val shape = if (aero) AeroTileShape else MaterialTheme.shapes.small
+    val shape = when {
+        cold -> ColdOccultTileShape
+        aero -> AeroTileShape
+        hellscape -> HellscapeTileShape
+        else -> MaterialTheme.shapes.small
+    }
     val valueInk = when (node.signal) {
         SignalKind.FAULT -> SignalKind.FAULT.color()
         SignalKind.CAUTION -> SignalKind.CAUTION.color()
         else -> when (node.route) {
             SignalRoute.LOCAL -> SignalKind.LOCAL.color()
             SignalRoute.REMOTE -> SignalKind.REMOTE.color()
-            // Aero: counts take the mock-up's violet ("reserved" tiles); elsewhere they stay neutral.
-            null -> if (aero) AeroPalette.violet else cs.onSurfaceVariant
+            // Aero: counts take the mock-up's violet; HellScape: sulfur; elsewhere neutral.
+            null -> when {
+                aero -> AeroPalette.violet
+                hellscape -> HellscapePalette.sulfur
+                else -> cs.onSurfaceVariant
+            }
             else -> cs.onSurfaceVariant
         }
     }
-    // Aero tiles carry their hue in the edge too (the mock-up's accent / positive / reserved borders).
+    // Framed tiles carry their hue in the edge too (the mock-up's accent / positive / reserved borders).
     val edge = when {
+        cold -> when {
+            node.signal == SignalKind.FAULT -> ColdOccultPalette.fault
+            node.signal == SignalKind.CAUTION -> ColdOccultPalette.caution
+            node.route == SignalRoute.LOCAL -> ColdOccultPalette.local
+            node.route == SignalRoute.REMOTE -> ColdOccultPalette.remote
+            else -> ColdOccultPalette.outline
+        }
         node.signal == SignalKind.FAULT || node.signal == SignalKind.CAUTION -> valueInk.copy(alpha = 0.55f)
-        node.route == SignalRoute.IDLE -> AeroPalette.borderMetal
+        node.route == SignalRoute.IDLE -> if (hellscape) HellscapePalette.borderMetal else AeroPalette.borderMetal
         else -> valueInk.copy(alpha = 0.45f)
     }
     Column(
         modifier
             .sizeIn(minWidth = 88.dp, minHeight = InstrumentSpacing.minTouchTarget, maxWidth = maxOf(maxWidth, 88.dp))
-            .then(if (aero) Modifier.aeroPressScale(interaction) else Modifier)
+            .then(
+                when {
+                    aero -> Modifier.aeroPressScale(interaction)
+                    hellscape -> Modifier.hellscapePressScale(interaction)
+                    else -> Modifier
+                },
+            )
             .pressFeedback(interaction)
             .then(
-                if (aero) Modifier.aeroChrome(shape, border = edge) else Modifier.clip(shape).background(cs.surfaceContainerHigh).border(1.dp, cs.outlineVariant, shape),
+                when {
+                    cold -> Modifier.coldOccultChrome(shape, selected = false, edgeOverride = edge)
+                    aero -> Modifier.aeroChrome(shape, border = edge)
+                    hellscape -> Modifier.hellscapeChrome(shape, border = edge)
+                    else -> Modifier.clip(shape).background(cs.surfaceContainerHigh).border(1.dp, cs.outlineVariant, shape)
+                },
             )
             .clickable(interaction, null, role = Role.Button, onClickLabel = "Open ${node.title}") { onOpen(node.target) }
             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -654,7 +723,11 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(node.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1)
+        Text(
+            if (cold) node.title.uppercase() else node.title,
+            style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1,
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (node.route != null || node.signal != null) {
                 // Tiles are a raised fill, where `outline` falls under 3:1: the idle ring takes on-surface-variant.
@@ -678,6 +751,8 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
 private fun HubCore(diameter: Dp, name: String, routeWord: String, route: SignalRoute, model: String, mood: InstrumentMood, lastTurn: String) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
+    val hellscape = isHellscape()
+    val cold = isColdOccult()
     Column(
         Modifier
             // Never under the stage's share, and it grows with the text at large font scales (a circle that fits).
@@ -685,22 +760,39 @@ private fun HubCore(diameter: Dp, name: String, routeWord: String, route: Signal
             .moodRing(mood, CircleShape, active = true, strokeWidth = 2.5.dp)
             .clip(CircleShape)
             .drawWithCache {
-                val fill = if (aero) {
-                    Brush.radialGradient(
+                val fill = when {
+                    cold -> Brush.radialGradient(
+                        0f to ColdOccultPalette.panel, 0.55f to ColdOccultPalette.panelBottom, 1f to ColdOccultPalette.void,
+                        center = Offset(size.width * 0.38f, size.height * 0.28f), radius = size.width * 0.9f,
+                    )
+                    aero -> Brush.radialGradient(
                         0f to Color(0xFF243957), 0.6f to Color(0xFF131D2E), 1f to Color(0xFF0B111A),
                         center = Offset(size.width * 0.38f, size.height * 0.28f), radius = size.width * 0.9f,
                     )
-                } else {
-                    Brush.linearGradient(listOf(cs.surfaceContainerHigh, cs.surfaceContainer))
+                    hellscape -> Brush.radialGradient(
+                        0f to HellscapePalette.coreTop, 0.6f to HellscapePalette.coreMid, 1f to HellscapePalette.scorch,
+                        center = Offset(size.width * 0.38f, size.height * 0.28f), radius = size.width * 0.9f,
+                    )
+                    else -> Brush.linearGradient(listOf(cs.surfaceContainerHigh, cs.surfaceContainer))
                 }
                 val glass = Brush.radialGradient(
-                    0f to Color.White.copy(alpha = if (aero) 0.14f else 0.06f), 1f to Color.Transparent,
+                    0f to if (cold) ColdOccultPalette.frost.copy(alpha = 0.07f)
+                    else Color.White.copy(alpha = if (aero || hellscape) 0.14f else 0.06f),
+                    1f to Color.Transparent,
                     center = Offset(size.width * 0.36f, size.height * 0.22f), radius = size.width * 0.32f,
                 )
                 onDrawBehind {
                     drawCircle(fill)
                     drawCircle(glass)
-                    if (aero) drawCircle(Color.White.copy(alpha = 0.15f), radius = size.minDimension / 2f - 4.dp.toPx(), style = Stroke(2.dp.toPx()))
+                    when {
+                        cold -> {
+                            // Glow is reserved for the active core (and the primary action).
+                            drawCircle(ColdOccultPalette.ember.copy(alpha = 0.12f), radius = size.minDimension / 2f - 3.dp.toPx(), style = Stroke(5.dp.toPx()))
+                            drawCircle(ColdOccultPalette.ember.copy(alpha = 0.50f), radius = size.minDimension / 2f - 5.dp.toPx(), style = Stroke(1.dp.toPx()))
+                        }
+                        aero -> drawCircle(Color.White.copy(alpha = 0.15f), radius = size.minDimension / 2f - 4.dp.toPx(), style = Stroke(2.dp.toPx()))
+                        hellscape -> drawCircle(HellscapePalette.emberLight.copy(alpha = 0.22f), radius = size.minDimension / 2f - 4.dp.toPx(), style = Stroke(2.dp.toPx()))
+                    }
                 }
             }
             .padding(10.dp)
@@ -738,10 +830,22 @@ private fun HubCore(diameter: Dp, name: String, routeWord: String, route: Signal
 @Composable
 private fun WireGlobe(modifier: Modifier) {
     val aero = isAero()
+    val hellscape = isHellscape()
+    val cold = isColdOccult()
     val cs = MaterialTheme.colorScheme
     val spin = rememberSpin(enabled = true, periodMs = 4_800, label = "globe")
-    val from = if (aero) AeroPalette.aqua else cs.primary
-    val to = if (aero) AeroPalette.violet else cs.tertiary
+    val from = when {
+        cold -> ColdOccultPalette.frost
+        aero -> AeroPalette.aqua
+        hellscape -> HellscapePalette.ember
+        else -> cs.primary
+    }
+    val to = when {
+        cold -> ColdOccultPalette.remote
+        aero -> AeroPalette.violet
+        hellscape -> HellscapePalette.sulfur
+        else -> cs.tertiary
+    }
     Box(
         modifier
             .graphicsLayer()
@@ -812,11 +916,18 @@ private fun HubKitChip(onClick: () -> Unit) {
         Modifier
             .heightIn(min = InstrumentSpacing.minTouchTarget)
             .clip(MaterialTheme.shapes.small)
-            .then(if (isAero()) Modifier.aeroChrome(AeroChipShape) else Modifier)
+            .then(
+                when {
+                    isColdOccult() -> Modifier.coldOccultChrome(ColdOccultChipShape, selected = false)
+                    isAero() -> Modifier.aeroChrome(AeroChipShape)
+                    isHellscape() -> Modifier.hellscapeChrome(HellscapeChipShape)
+                    else -> Modifier
+                },
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Kit", style = CodeStyle, color = cs.onSurface, maxLines = 1)
+        Text(if (isColdOccult()) "KIT" else "Kit", style = if (isColdOccult()) ColdOccultLabelStyle else CodeStyle, color = cs.onSurface, maxLines = 1)
     }
 }

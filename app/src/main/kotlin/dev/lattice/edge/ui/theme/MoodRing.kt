@@ -102,19 +102,19 @@ fun InstrumentMood.palette(): MoodRingPalette {
         )
         InstrumentMood.CAUTION -> MoodRingPalette(
             lead = ext.signalCaution,
-            mid = Color(0xFFF97316),
+            mid = if (ext.coldOccult) ColdOccultPalette.ember else Color(0xFFF97316),
             tail = ext.signalCaution.copy(alpha = 0.5f),
             cycleMs = 2200,
         )
         InstrumentMood.FAULT -> MoodRingPalette(
             lead = ext.signalFault,
-            mid = Color(0xFFEF4444),
+            mid = if (ext.coldOccult) ColdOccultPalette.neon else Color(0xFFEF4444),
             tail = ext.signalFault.copy(alpha = 0.45f),
             cycleMs = 1800,
         )
         InstrumentMood.VFX_CHARGE -> MoodRingPalette(
-            lead = Color(0xFFFF2A4B),
-            mid = Color(0xFFFFD60A),
+            lead = if (ext.coldOccult) ColdOccultPalette.emberHot else Color(0xFFFF2A4B),
+            mid = if (ext.coldOccult) ColdOccultPalette.gold else Color(0xFFFFD60A),
             tail = cs.primary,
             cycleMs = 1600,
         )

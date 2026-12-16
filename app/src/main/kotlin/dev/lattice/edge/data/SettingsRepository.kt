@@ -47,6 +47,10 @@ enum class ThemeMode {
     INSTRUMENT_LIGHT,
     /** Aero 2000: the Y2K scene-culture dark theme (gunmetal, aqua, bevelled panels, prismatic edges). */
     AERO_2000,
+    /** HellScape: the infernal dark theme (charred cinder, ember, sulfur, jagged panels, burning edges). */
+    HELLSCAPE,
+    /** Cold Occult: cold blue-black console shell with ember only on active signals. */
+    COLD_OCCULT,
     @Deprecated("Migrated to INSTRUMENT_DARK", ReplaceWith("INSTRUMENT_DARK"))
     OBSIDIAN,
     @Deprecated("Migrated to INSTRUMENT_LIGHT", ReplaceWith("INSTRUMENT_LIGHT"))
@@ -61,6 +65,8 @@ enum class ThemeMode {
         INSTRUMENT_DARK, OBSIDIAN, HORUS_DARK -> INSTRUMENT_DARK
         INSTRUMENT_LIGHT, PLAZA, HORUS -> INSTRUMENT_LIGHT
         AERO_2000 -> AERO_2000
+        HELLSCAPE -> HELLSCAPE
+        COLD_OCCULT -> COLD_OCCULT
     }
 
     companion object {
@@ -68,6 +74,8 @@ enum class ThemeMode {
             "INSTRUMENT_DARK", "OBSIDIAN", "HORUS_DARK" -> INSTRUMENT_DARK
             "INSTRUMENT_LIGHT", "PLAZA", "HORUS" -> INSTRUMENT_LIGHT
             "AERO_2000" -> AERO_2000
+            "HELLSCAPE" -> HELLSCAPE
+            "COLD_OCCULT" -> COLD_OCCULT
             else -> SYSTEM
         }
     }

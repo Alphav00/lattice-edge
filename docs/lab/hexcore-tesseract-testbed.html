@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HexCore — 16-Node Coupled Tesseract (Shared Physics)</title>
+  <link rel="icon" href="data:," />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            aero: {
+              lowest: '#090B0E',
+              base: '#0B111A',
+              panel: 'rgba(13, 20, 31, 0.72)',
+              border: 'rgba(148, 163, 184, 0.16)',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Dark Aero 2000 subtle glass & technical scrollbar styling */
+    body {
+      background-color: #090B0E;
+      background-image:
+        radial-gradient(circle at 18% 15%, rgba(56, 189, 248, 0.06), transparent 42%),
+        radial-gradient(circle at 82% 85%, rgba(255, 46, 0, 0.05), transparent 45%),
+        linear-gradient(180deg, #090B0E 0%, #0B111A 100%);
+      color: #E2E8F0;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    .aero-glass {
+      background: linear-gradient(180deg, rgba(18, 28, 43, 0.72) 0%, rgba(11, 17, 26, 0.84) 100%);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.07),
+        0 12px 32px rgba(0, 0, 0, 0.48);
+    }
+
+    /* Custom range slider for technical precision */
+    input[type="range"].aero-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.18);
+      outline: none;
+    }
+    input[type="range"].aero-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #E2E8F0;
+      border: 2px solid #0B111A;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].aero-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+    }
+    input[type="range"].aero-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #E2E8F0;
+      border: 2px solid #0B111A;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+      cursor: pointer;
+    }
+
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-sky-500/30 selection:text-sky-200">
+
+  <!-- Main Cockpit Shell -->
+  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-4 lg:py-5 flex flex-col gap-4">
+
+    <!-- Top Header Bar -->
+    <header class="aero-glass rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-orange-500/25 to-red-600/25 border border-orange-400/30 flex items-center justify-center shadow-inner">
+          <svg class="w-4 h-4 text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"></polygon>
+            <polygon points="12 7 16.5 9.5 16.5 14.5 12 17 7.5 14.5 7.5 9.5 12 7"></polygon>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-slate-100 leading-tight">
+            HexCore <span class="text-slate-400 font-normal">— 16-Node Coupled Tesseract</span>
+          </h1>
+          <p class="text-[11px] font-mono text-slate-400">
+            Lab physics: TesseractConstants.kt · fixed 1/120 s step · Thomas drive b 0.18
+          </p>
+        </div>
+      </div>
+
+      <!-- Quick Status Pill -->
+      <div class="flex items-center gap-2 text-[11px] font-mono">
+        <span id="statusBadge" class="px-2.5 py-1 rounded-full bg-orange-500/15 border border-orange-400/30 text-orange-300">
+          HELLFIRE_CORE
+        </span>
+        <span id="fpsBadge" class="px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/70 text-slate-300">
+          60 FPS
+        </span>
+      </div>
+    </header>
+
+    <!-- Two-Column Responsive Main Area -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+      <!-- Left Column: Primary Avatar Viewport + Live Scale Preview -->
+      <section class="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
+
+        <!-- Main Viewport Card -->
+        <div class="aero-glass rounded-2xl p-3 sm:p-4 relative overflow-hidden">
+          <!-- Telemetry Overlay (Top-Left) -->
+          <div class="pointer-events-none absolute top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-1 text-[10px] sm:text-[11px] font-mono text-slate-300/90 bg-slate-950/60 backdrop-blur-md px-2.5 py-2 rounded-xl border border-slate-700/40">
+            <div class="flex items-center gap-2">
+              <span class="text-slate-500">MODEL</span>
+              <span class="text-sky-300">16 bodies · 32 edges · step 1/120 s</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span><span class="text-slate-500">SPEED</span> <span id="telSpeed" class="text-sky-300">0.00</span></span>
+              <span><span class="text-slate-500">TENSION</span> <span id="telTension" class="text-amber-300">0.00</span></span>
+              <span><span class="text-slate-500">RIM</span> <span id="telRim" class="text-rose-300">0.00</span></span>
+              <span><span class="text-slate-500">BLOOM</span> <span id="telBloom" class="text-emerald-300">0.26</span></span>
+            </div>
+          </div>
+
+          <!-- Shared Model Hint (Top-Right) -->
+          <div class="pointer-events-none absolute top-3 right-3 sm:top-4 sm:right-4 z-10 hidden sm:flex items-center gap-1.5 text-[10px] font-mono text-slate-400 bg-slate-950/55 px-2.5 py-1.5 rounded-xl border border-slate-700/40">
+            <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
+            Same equations &amp; constants as Kotlin
+          </div>
+
+          <!-- Square Responsive Canvas Container -->
+          <div id="canvasWrap" class="w-full max-w-[580px] aspect-square mx-auto relative select-none">
+            <canvas id="hexCanvas" class="w-full h-full rounded-xl"></canvas>
+          </div>
+        </div>
+
+        <!-- Live Badge Scale Preview Strip -->
+        <div class="aero-glass rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-4">
+            <div class="flex items-center gap-3">
+              <div class="p-1 rounded-full bg-slate-950/80 border border-slate-700/60 shadow-inner">
+                <canvas id="preview64" width="64" height="64" class="w-16 h-16 rounded-full"></canvas>
+              </div>
+              <div class="text-xs">
+                <div class="font-semibold text-slate-200">64 × 64 px</div>
+                <div class="text-[11px] font-mono text-slate-400">Profile / HUD Badge</div>
+              </div>
+            </div>
+
+            <div class="h-10 w-px bg-slate-700/50 hidden sm:block"></div>
+
+            <div class="flex items-center gap-3">
+              <div class="p-1 rounded-full bg-slate-950/80 border border-slate-700/60 shadow-inner">
+                <canvas id="preview48" width="48" height="48" class="w-12 h-12 rounded-full"></canvas>
+              </div>
+              <div class="text-xs">
+                <div class="font-semibold text-slate-200">48 × 48 px</div>
+                <div class="text-[11px] font-mono text-slate-400">Compact Avatar</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-[11px] font-mono text-slate-400">
+            16 Vertices · 32 Edges · 1:1 Live Mirror
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Controls Cockpit -->
+      <aside class="lg:col-span-5 xl:col-span-4 aero-glass rounded-2xl p-4 flex flex-col gap-4">
+
+        <!-- Action Buttons Row -->
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnPause" type="button"
+            class="py-2 px-3 rounded-xl text-xs font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 border border-slate-600/40 transition">
+            Pause
+          </button>
+
+          <button id="btnMute" type="button"
+            class="py-2 px-3 rounded-xl text-xs font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 border border-slate-600/40 transition flex items-center justify-center gap-1.5">
+            <span id="muteIcon">🔇</span>
+            <span id="muteLabel">Muted</span>
+          </button>
+
+          <button id="btnRestart" type="button"
+            class="col-span-2 py-2.5 px-3 rounded-xl font-semibold text-xs sm:text-sm tracking-wide text-white bg-gradient-to-r from-orange-600 to-rose-600 hover:from-orange-500 hover:to-rose-500 active:scale-[0.98] transition shadow-lg shadow-orange-950/50 border border-orange-400/30 flex items-center justify-center gap-2">
+            <span>↺ Restart from t = 0</span>
+          </button>
+
+          <button id="btnReduced" type="button"
+            class="col-span-2 py-2 px-3 rounded-xl text-xs font-medium bg-slate-900/70 hover:bg-slate-800/80 text-slate-300 border border-slate-700/50 transition flex items-center justify-between">
+            <span>Reduced Motion</span>
+            <span id="reducedState" class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">OFF</span>
+          </button>
+        </div>
+
+        <!-- HexCore State / Palette Chips -->
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">HexCore State / Palette</label>
+            <span class="text-[10px] font-mono text-slate-500">display only</span>
+          </div>
+          <div id="stateChips" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-1.5">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Visual Sliders (display only; physics is fixed) -->
+        <div class="flex flex-col gap-3 pt-1 border-t border-slate-700/40">
+          <!-- Trail Length -->
+          <div class="flex flex-col gap-1">
+            <div class="flex justify-between text-xs">
+              <span class="text-slate-300">Trail Length <span class="text-[10px] font-mono text-slate-500">(samples @ 30 Hz)</span></span>
+              <span id="valTrail" class="font-mono text-sky-300">42</span>
+            </div>
+            <input id="slTrail" type="range" min="0" max="60" step="1" value="42" class="aero-slider" />
+          </div>
+
+          <!-- Bloom Alpha Cap (<= 0.26) -->
+          <div class="flex flex-col gap-1">
+            <div class="flex justify-between text-xs">
+              <span class="text-slate-300">Bloom Alpha Cap <span class="text-[10px] font-mono text-slate-500">(&le;0.26)</span></span>
+              <span id="valBloom" class="font-mono text-emerald-300">0.26</span>
+            </div>
+            <input id="slBloom" type="range" min="0" max="0.26" step="0.01" value="0.26" class="aero-slider" />
+          </div>
+        </div>
+
+        <!-- Shared Physics constants (generated from Kotlin) -->
+        <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-700/40">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Shared Physics Constants</label>
+            <span class="text-[10px] font-mono text-slate-500">TesseractConstants.kt</span>
+          </div>
+          <pre id="constList" class="text-[10px] leading-relaxed font-mono text-slate-400 bg-slate-950/60 border border-slate-800/70 rounded-xl px-3 py-2 whitespace-pre-wrap"></pre>
+        </div>
+
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 0. LAB PHYSICS CORE (single source of truth: Kotlin TesseractConstants)
+      // =========================================================================
+      // BEGIN TESSERACT PHYSICS
+      // Lab model port. The constants between the marker lines are generated from
+      // fixtures/tesseract/TesseractConstants.kt, the single source of truth:
+      //   python tools/tesseract_sync.py
+      // Check that the page still runs and matches the fixture:
+      //   python tools/tesseract_lab_check.py
+
+      // BEGIN TESSERACT CONSTANTS (generated from TesseractConstants.kt)
+      const TESSERACT = {
+        STEP_SECONDS: 1.0 / 120.0,
+        STEP_EPSILON: 0.0001,
+        MAX_STEPS_PER_ADVANCE: 8,
+        IDLE_PACE: 0.35,
+        BODY_COUNT: 16,
+        EDGE_COUNT: 32,
+        WALL_STRENGTH: 0.8,
+        PUSH_STRENGTH: 1.0,
+        PUSH_DECAY: 0.92,
+        BASE_RADIUS: 1.0,
+        VIEW_DISTANCE: 4.0,
+        TETHER_STIFFNESS: 0.6,
+        DRAG: 0.08,
+        DRIVE_AMPLITUDE: 0.25,
+        THOMAS_B: 0.18,
+        WALL_START: 0.5,
+        RATE_XY: 0.3,
+        RATE_XW: 0.17,
+        RATE_YW: 0.23,
+        RATE_ZW: 0.11,
+        MOD_XY: 0.9,
+        MOD_XW: 0.7,
+        MOD_YW: 0.8,
+        MOD_ZW: 0.6,
+        FRAME_CLOCK: 1.0,
+        BODY_CLOCK: 1.0,
+        LUNGE_EXPONENT: 2.0,
+        CORE_COUPLING: 0.4,
+        HEXCORE_BLOOM_ALPHA_CAP: 0.35,
+      };
+      // END TESSERACT CONSTANTS
+
+      class TesseractAttractor {
+        constructor() {
+          const values = TESSERACT.BODY_COUNT * 3;
+          this.pos = TesseractAttractor.staticCorners();
+          this.vel = new Float64Array(values);
+          this.acc = new Float64Array(values);
+          this.ideal = new Float64Array(values);
+
+          // Shared Thomas state: sets the speed of the four rotation planes.
+          this.frameDrive = [0.9, 1.1, 0.7];
+
+          // One small Thomas state per body: the individual strange-attractor phase offset.
+          this.bodyDrive = new Float64Array(values);
+          for (let i = 0; i < TESSERACT.BODY_COUNT; i++) {
+            const a = 2.0 * Math.PI * (i + 0.5) / TESSERACT.BODY_COUNT;
+            this.bodyDrive[i * 3] = 0.9 + 0.55 * Math.cos(a);
+            this.bodyDrive[i * 3 + 1] = 1.1 + 0.55 * Math.sin(a);
+            this.bodyDrive[i * 3 + 2] = 0.7 + 0.35 * Math.sin(2.0 * a + 0.6);
+          }
+
+          this.angleXY = 0.0;
+          this.angleXW = 0.0;
+          this.angleYW = 0.0;
+          this.angleZW = 0.0;
+          this.accumulator = 0.0;
+
+          // The corners co-move with the turning frame, so each body starts with the
+          // velocity of its corner at t = 0 (no cold start).
+          const s0 = this.unit(this.frameDrive[0]);
+          const s1 = this.unit(this.frameDrive[1]);
+          const s2 = this.unit(this.frameDrive[2]);
+          this.angleXY = (TESSERACT.RATE_XY + TESSERACT.MOD_XY * s0) * TESSERACT.STEP_SECONDS;
+          this.angleXW = (TESSERACT.RATE_XW + TESSERACT.MOD_XW * s1) * TESSERACT.STEP_SECONDS;
+          this.angleYW = (TESSERACT.RATE_YW + TESSERACT.MOD_YW * s2) * TESSERACT.STEP_SECONDS;
+          this.angleZW = (TESSERACT.RATE_ZW + TESSERACT.MOD_ZW * s0 * s2) * TESSERACT.STEP_SECONDS;
+          this.updateIdeal();
+          for (let i = 0; i < values; i++) {
+            this.vel[i] = (this.ideal[i] - this.pos[i]) / TESSERACT.STEP_SECONDS;
+          }
+          this.angleXY = 0.0;
+          this.angleXW = 0.0;
+          this.angleYW = 0.0;
+          this.angleZW = 0.0;
+          this.updateIdeal();
+        }
+
+        unit(v) {
+          return Math.max(-1.0, Math.min(1.0, v * 0.5));
+        }
+
+        copyPositions(dst) {
+          if (dst.length < this.pos.length) throw new Error('destination needs at least 48 values');
+          for (let i = 0; i < this.pos.length; i++) dst[i] = this.pos[i];
+        }
+
+        copyVelocities(dst) {
+          if (dst.length < this.vel.length) throw new Error('destination needs at least 48 values');
+          for (let i = 0; i < this.vel.length; i++) dst[i] = this.vel[i];
+        }
+
+        advance(elapsedSeconds) {
+          if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0.0) return;
+          this.accumulator = Math.min(
+            this.accumulator + elapsedSeconds,
+            TESSERACT.MAX_STEPS_PER_ADVANCE * TESSERACT.STEP_SECONDS
+          );
+          let steps = 0;
+          while (steps < TESSERACT.MAX_STEPS_PER_ADVANCE &&
+                 this.accumulator + TESSERACT.STEP_EPSILON >= TESSERACT.STEP_SECONDS) {
+            this.step();
+            this.accumulator -= TESSERACT.STEP_SECONDS;
+            steps++;
+          }
+          if (this.accumulator <= TESSERACT.STEP_EPSILON || steps === TESSERACT.MAX_STEPS_PER_ADVANCE) {
+            this.accumulator = 0.0;
+          }
+        }
+
+        step() {
+          const dt = TESSERACT.STEP_SECONDS;
+          this.stepFrameDrive();
+          this.stepBodyDrive();
+          const s0 = this.unit(this.frameDrive[0]);
+          const s1 = this.unit(this.frameDrive[1]);
+          const s2 = this.unit(this.frameDrive[2]);
+          this.angleXY += (TESSERACT.RATE_XY + TESSERACT.MOD_XY * s0) * dt;
+          this.angleXW += (TESSERACT.RATE_XW + TESSERACT.MOD_XW * s1) * dt;
+          this.angleYW += (TESSERACT.RATE_YW + TESSERACT.MOD_YW * s2) * dt;
+          this.angleZW += (TESSERACT.RATE_ZW + TESSERACT.MOD_ZW * s0 * s2) * dt;
+          this.updateIdeal();
+
+          const n = TESSERACT.BODY_COUNT;
+
+          // Tether and individual chaotic push for every body.
+          for (let i = 0; i < n; i++) {
+            const k = i * 3;
+            let ax = TESSERACT.TETHER_STIFFNESS * (this.ideal[k] - this.pos[k]);
+            let ay = TESSERACT.TETHER_STIFFNESS * (this.ideal[k + 1] - this.pos[k + 1]);
+            let az = TESSERACT.TETHER_STIFFNESS * (this.ideal[k + 2] - this.pos[k + 2]);
+            const tx = this.bodyDrive[k];
+            const ty = this.bodyDrive[k + 1];
+            const tz = this.bodyDrive[k + 2];
+            const len = Math.sqrt(tx * tx + ty * ty + tz * tz);
+            if (len > 1e-12) {
+              const s = TESSERACT.DRIVE_AMPLITUDE / len;
+              ax += tx * s;
+              ay += ty * s;
+              az += tz * s;
+            }
+            this.acc[k] = ax;
+            this.acc[k + 1] = ay;
+            this.acc[k + 2] = az;
+          }
+
+          // Short-range soft push: bodies never merge into one point.
+          for (let a = 0; a < n; a++) {
+            const ia = a * 3;
+            for (let b = a + 1; b < n; b++) {
+              const ib = b * 3;
+              const dx = this.pos[ib] - this.pos[ia];
+              const dy = this.pos[ib + 1] - this.pos[ia + 1];
+              const dz = this.pos[ib + 2] - this.pos[ia + 2];
+              const r2 = dx * dx + dy * dy + dz * dz;
+              if (r2 < 1.0) {
+                const push = TESSERACT.PUSH_STRENGTH * Math.pow(TESSERACT.PUSH_DECAY, r2) / (r2 + 1e-6);
+                this.acc[ia] -= push * dx;
+                this.acc[ia + 1] -= push * dy;
+                this.acc[ia + 2] -= push * dz;
+                this.acc[ib] += push * dx;
+                this.acc[ib + 1] += push * dy;
+                this.acc[ib + 2] += push * dz;
+              }
+            }
+          }
+
+          // Containment wall, then semi-implicit Euler with linear drag.
+          for (let i = 0; i < n; i++) {
+            const k = i * 3;
+            const px = this.pos[k];
+            const py = this.pos[k + 1];
+            const pz = this.pos[k + 2];
+            let ax = this.acc[k];
+            let ay = this.acc[k + 1];
+            let az = this.acc[k + 2];
+            const r = Math.sqrt(px * px + py * py + pz * pz);
+            if (r > TESSERACT.WALL_START) {
+              const e = r - TESSERACT.WALL_START;
+              const f = -TESSERACT.WALL_STRENGTH * e * e * e / r;
+              ax += f * px;
+              ay += f * py;
+              az += f * pz;
+            }
+            const vx = this.vel[k] + (ax - TESSERACT.DRAG * this.vel[k]) * dt;
+            const vy = this.vel[k + 1] + (ay - TESSERACT.DRAG * this.vel[k + 1]) * dt;
+            const vz = this.vel[k + 2] + (az - TESSERACT.DRAG * this.vel[k + 2]) * dt;
+            this.vel[k] = vx;
+            this.vel[k + 1] = vy;
+            this.vel[k + 2] = vz;
+            this.pos[k] = px + vx * dt;
+            this.pos[k + 1] = py + vy * dt;
+            this.pos[k + 2] = pz + vz * dt;
+          }
+        }
+
+        stepFrameDrive() {
+          const b = TESSERACT.THOMAS_B;
+          const x = this.frameDrive[0];
+          const y = this.frameDrive[1];
+          const z = this.frameDrive[2];
+          this.frameDrive[0] = x + (Math.sin(y) - b * x) * TESSERACT.STEP_SECONDS;
+          this.frameDrive[1] = y + (Math.sin(z) - b * y) * TESSERACT.STEP_SECONDS;
+          this.frameDrive[2] = z + (Math.sin(x) - b * z) * TESSERACT.STEP_SECONDS;
+        }
+
+        stepBodyDrive() {
+          const b = TESSERACT.THOMAS_B;
+          const dt = TESSERACT.STEP_SECONDS;
+          for (let i = 0; i < TESSERACT.BODY_COUNT * 3; i += 3) {
+            const x = this.bodyDrive[i];
+            const y = this.bodyDrive[i + 1];
+            const z = this.bodyDrive[i + 2];
+            this.bodyDrive[i] = x + (Math.sin(y) - b * x) * dt;
+            this.bodyDrive[i + 1] = y + (Math.sin(z) - b * y) * dt;
+            this.bodyDrive[i + 2] = z + (Math.sin(x) - b * z) * dt;
+          }
+        }
+
+        updateIdeal() {
+          const cxy = Math.cos(this.angleXY), sxy = Math.sin(this.angleXY);
+          const cxw = Math.cos(this.angleXW), sxw = Math.sin(this.angleXW);
+          const cyw = Math.cos(this.angleYW), syw = Math.sin(this.angleYW);
+          const czw = Math.cos(this.angleZW), szw = Math.sin(this.angleZW);
+          for (let v = 0; v < TESSERACT.BODY_COUNT; v++) {
+            const c = v * 4;
+            const x0 = TesseractAttractor.CORNERS[c];
+            const y0 = TesseractAttractor.CORNERS[c + 1];
+            const z0 = TesseractAttractor.CORNERS[c + 2];
+            const w0 = TesseractAttractor.CORNERS[c + 3];
+
+            // XY plane.
+            const x1 = x0 * cxy - y0 * sxy;
+            const y1 = x0 * sxy + y0 * cxy;
+
+            // XW plane.
+            const x2 = x1 * cxw - w0 * sxw;
+            const w1 = x1 * sxw + w0 * cxw;
+
+            // YW plane.
+            const y2 = y1 * cyw - w1 * syw;
+            const w2 = y1 * syw + w1 * cyw;
+
+            // ZW plane.
+            const z2 = z0 * czw - w2 * szw;
+            const w3 = z0 * szw + w2 * czw;
+
+            const s = TESSERACT.VIEW_DISTANCE / (TESSERACT.VIEW_DISTANCE - w3) * TESSERACT.BASE_RADIUS;
+            const k = v * 3;
+            this.ideal[k] = x2 * s;
+            this.ideal[k + 1] = y2 * s;
+            this.ideal[k + 2] = z2 * s;
+          }
+        }
+
+        static staticCorners() {
+          const out = new Float64Array(TESSERACT.BODY_COUNT * 3);
+          for (let v = 0; v < TESSERACT.BODY_COUNT; v++) {
+            const c = v * 4;
+            const x = TesseractAttractor.CORNERS[c];
+            const y = TesseractAttractor.CORNERS[c + 1];
+            const z = TesseractAttractor.CORNERS[c + 2];
+            const w = TesseractAttractor.CORNERS[c + 3];
+            const s = TESSERACT.VIEW_DISTANCE / (TESSERACT.VIEW_DISTANCE - w) * TESSERACT.BASE_RADIUS;
+            out[v * 3] = x * s;
+            out[v * 3 + 1] = y * s;
+            out[v * 3 + 2] = z * s;
+          }
+          return out;
+        }
+      }
+
+      TesseractAttractor.CORNERS = (() => {
+        const c = new Float64Array(TESSERACT.BODY_COUNT * 4);
+        for (let v = 0; v < TESSERACT.BODY_COUNT; v++) {
+          for (let b = 0; b < 4; b++) {
+            c[v * 4 + b] = ((v >> b) & 1) === 1 ? 0.5 : -0.5;
+          }
+        }
+        return c;
+      })();
+
+      TesseractAttractor.EDGES = (() => {
+        const out = [];
+        for (let a = 0; a < TESSERACT.BODY_COUNT; a++) {
+          for (let b = a + 1; b < TESSERACT.BODY_COUNT; b++) {
+            const x = a ^ b;
+            if (x !== 0 && (x & (x - 1)) === 0) out.push(a, b);
+          }
+        }
+        return Int16Array.from(out);
+      })();
+      // END TESSERACT PHYSICS
+
+      // =========================================================================
+      // 1. PALETTES & HEXCORE STATE DEFINITIONS (display only)
+      // =========================================================================
+      const PALETTES = {
+        HELLFIRE_CORE: {
+          label: 'HELLFIRE_CORE',
+          dot: '#FF2E00',
+          outer: [255, 46, 0],       // #FF2E00 crimson-red
+          inner: [255, 154, 31],     // #FF9A1F incandescent amber-gold
+          core:  [255, 244, 214],    // white-hot core
+          rim:   [255, 86, 36],
+          iridescent: false,
+          jitter: 0
+        },
+        SOUL_NEON: {
+          label: 'SOUL_NEON',
+          dot: '#EC4899',
+          outer: [56, 189, 248],
+          inner: [236, 72, 153],
+          core:  [253, 242, 255],
+          rim:   [168, 85, 247],
+          iridescent: true,
+          stops: [
+            [56, 189, 248],  // #38BDF8 cyan
+            [168, 85, 247],  // #A855F7 violet
+            [236, 72, 153],  // #EC4899 magenta
+            [253, 186, 116]  // #FDBA74 warm peach
+          ],
+          jitter: 0
+        },
+        IDLE: {
+          label: 'IDLE',
+          dot: '#38BDF8',
+          outer: [56, 189, 248],     // #38BDF8 sky cyan
+          inner: [37, 99, 235],      // deep sapphire
+          core:  [224, 242, 254],
+          rim:   [56, 189, 248],
+          iridescent: false,
+          jitter: 0
+        },
+        LOCAL_ACTIVE: {
+          label: 'LOCAL_ACTIVE',
+          dot: '#10B981',
+          outer: [16, 185, 129],     // #10B981 emerald
+          inner: [110, 231, 183],    // mint
+          core:  [236, 253, 245],
+          rim:   [52, 211, 153],
+          iridescent: false,
+          jitter: 0
+        },
+        REMOTE_ACTIVE: {
+          label: 'REMOTE_ACTIVE',
+          dot: '#818CF8',
+          outer: [129, 140, 248],    // #818CF8 indigo
+          inner: [168, 85, 247],     // violet
+          core:  [238, 242, 255],
+          rim:   [129, 140, 248],
+          iridescent: false,
+          jitter: 0
+        },
+        TOOL_RUNNING: {
+          label: 'TOOL_RUNNING',
+          dot: '#F59E0B',
+          outer: [245, 158, 11],     // #F59E0B amber
+          inner: [253, 224, 71],     // gold
+          core:  [254, 252, 232],
+          rim:   [251, 191, 36],
+          iridescent: false,
+          jitter: 0
+        },
+        ERROR: {
+          label: 'ERROR',
+          dot: '#F43F5E',
+          outer: [244, 63, 94],      // #F43F5E crimson tear
+          inner: [190, 18, 60],      // deep blood rose
+          core:  [255, 228, 230],
+          rim:   [251, 113, 133],
+          iridescent: false,
+          jitter: 0.022
+        }
+      };
+
+      // =========================================================================
+      // 2. DISPLAY CONFIG (render only; never changes the shared physics)
+      // =========================================================================
+      const DISPLAY = {
+        LENS_K: 1.1,          // hyperbolic display lens: matches the audit clip
+        GRAZE_START: 0.86,    // ring arc when a node reaches this screen radius
+        DEPTH_Z: 0.80,
+        TRAIL_HZ: 30          // trail sample rate in simulated seconds
+      };
+      const TRAIL_DT = 1.0 / DISPLAY.TRAIL_HZ;
+
+      const config = {
+        paletteKey: 'HELLFIRE_CORE',
+        trailLength: 42,
+        bloomCap: 0.26,
+        paused: false,
+        reducedMotion: false,
+        muted: true // Muted by default per Material Satanism spec
+      };
+
+      // =========================================================================
+      // 3. WEB AUDIO SYNTHESIS (MUTED BY DEFAULT, SINGLE SWITCH)
+      // =========================================================================
+      let audioCtx = null;
+      let lastSizzleTime = 0;
+
+      function ensureAudio() {
+        if (config.muted) return null;
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return null;
+          audioCtx = new Ctx();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      // -6.5 dB bandpassed static sizzle on high-speed rim grazes
+      function playRimSizzle(intensity) {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        if (now - lastSizzleTime < 0.14) return;
+        lastSizzleTime = now;
+
+        const dur = 0.075;
+        const bufferSize = Math.floor(ctx.sampleRate * dur);
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+        }
+
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(4200, now);
+        filter.Q.setValueAtTime(2.4, now);
+
+        // -6.5 dB relative gain (~0.473) scaled softly for comfortable web playback
+        const gain = ctx.createGain();
+        const peak = 0.473 * 0.16 * Math.min(1, intensity);
+        gain.gain.setValueAtTime(peak, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        src.start(now);
+      }
+
+      // =========================================================================
+      // 4. COLOR HELPERS
+      // =========================================================================
+      const BG = [11, 17, 26];
+      const BACK = [49, 46, 129];
+      const HOT = [224, 250, 255];
+
+      function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+
+      function lerpRGB(c1, c2, t) {
+        const k = clamp01(t);
+        return [
+          Math.round(c1[0] + (c2[0] - c1[0]) * k),
+          Math.round(c1[1] + (c2[1] - c1[1]) * k),
+          Math.round(c1[2] + (c2[2] - c1[2]) * k)
+        ];
+      }
+
+      function mix(c1, c2, t) { return lerpRGB(c1, c2, t); }
+
+      function sampleIridescent(stops, t) {
+        const clamped = clamp01(t);
+        const scaled = clamped * (stops.length - 1);
+        const idx = Math.min(stops.length - 2, Math.floor(scaled));
+        return lerpRGB(stops[idx], stops[idx + 1], scaled - idx);
+      }
+
+      function depthColor(baseRGB, d) {
+        if (d < 0.5) return mix(mix(baseRGB, BACK, 0.55), baseRGB, d / 0.5);
+        return mix(baseRGB, HOT, 0.50 * (d - 0.5) / 0.5);
+      }
+
+      function rgbA(c, a) {
+        return `rgba(${c[0]},${c[1]},${c[2]},${clamp01(a).toFixed(3)})`;
+      }
+
+      function bodyBaseColor(pal, i, speedNorm) {
+        if (pal.iridescent) {
+          return sampleIridescent(pal.stops, clamp01((i / 15) * 0.72 + speedNorm * 0.28));
+        }
+        return i < TESSERACT.BODY_COUNT / 2 ? pal.inner : pal.outer;
+      }
+
+      // =========================================================================
+      // 5. SIMULATION STATE (driven only by TesseractAttractor)
+      // =========================================================================
+      const N_BODIES = TESSERACT.BODY_COUNT;
+      const N_VALUES = N_BODIES * 3;
+      const TANH_LENS = Math.tanh(DISPLAY.LENS_K);
+
+      let attractor = new TesseractAttractor();
+      const POS = new Float64Array(N_VALUES);
+      const VEL = new Float64Array(N_VALUES);
+
+      const pts = [];
+      for (let i = 0; i < N_BODIES; i++) {
+        pts.push({ sx: 0, sy: 0, z: 0, d: 0, sr: 0, speed: 0, base: [0, 0, 0], color: [0, 0, 0] });
+      }
+      const trails = [];
+      for (let i = 0; i < N_BODIES; i++) trails.push([]);
+
+      let centroidNow = { x: 0, y: 0 };
+      let centroid0 = null;
+      let trailClock = 0;
+      let meanSpeed = 0;
+      let maxTension = 0;
+      let peakRimGraze = 0;
+      let rimArcs = [];
+
+      // Internal parallax starfield (2 layers), strictly inside the ring.
+      const stars = [];
+      for (let i = 0; i < 68; i++) {
+        const layer = i < 42 ? 0 : 1; // 0 = far, 1 = near
+        const rr = 0.97 * Math.sqrt(Math.random());
+        const aa = Math.random() * Math.PI * 2;
+        stars.push({
+          x: rr * Math.cos(aa),
+          y: rr * Math.sin(aa),
+          size: layer === 0 ? (0.6 + Math.random() * 0.6) : (1.0 + Math.random() * 1.0),
+          alpha: layer === 0 ? (0.20 + Math.random() * 0.22) : (0.34 + Math.random() * 0.30),
+          layer,
+          phase: Math.random() * 6.28
+        });
+      }
+
+      // =========================================================================
+      // 6. CANVAS SETUP & LIVE MIRROR PREVIEWS
+      // =========================================================================
+      const mainCanvas = document.getElementById('hexCanvas');
+      const mainCtx = mainCanvas.getContext('2d');
+      const prev64 = document.getElementById('preview64');
+      const ctx64 = prev64.getContext('2d');
+      const prev48 = document.getElementById('preview48');
+      const ctx48 = prev48.getContext('2d');
+
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let canvasSize = 520;
+
+      function resizeCanvas() {
+        const wrap = document.getElementById('canvasWrap');
+        const rect = wrap.getBoundingClientRect();
+        canvasSize = Math.max(240, Math.floor(Math.min(rect.width, rect.height)));
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        mainCanvas.width = Math.floor(canvasSize * dpr);
+        mainCanvas.height = Math.floor(canvasSize * dpr);
+        mainCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+
+      // =========================================================================
+      // 7. FRAME DATA: PROJECT PHYSICS OUTPUT, TRAILS, ARCS, TENSION
+      // =========================================================================
+      function computeFrame() {
+        attractor.copyPositions(POS);
+        attractor.copyVelocities(VEL);
+        const pal = PALETTES[config.paletteKey];
+        let sxSum = 0, sySum = 0, speedSum = 0;
+        maxTension = 0;
+        peakRimGraze = 0;
+        rimArcs = [];
+
+        for (let i = 0; i < N_BODIES; i++) {
+          const k = i * 3;
+          const x = POS[k], y = POS[k + 1], z = POS[k + 2];
+          const vx = VEL[k], vy = VEL[k + 1], vz = VEL[k + 2];
+          const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+          const speedNorm = clamp01((speed - 0.12) / 0.95);
+
+          const rho = Math.hypot(x, y);
+          let sr = 0, kk = 1;
+          if (rho > 1e-9) {
+            sr = Math.tanh(DISPLAY.LENS_K * rho) / TANH_LENS;
+            kk = sr / rho;
+          }
+          const p = pts[i];
+          p.sx = x * kk;
+          p.sy = y * kk;
+          p.z = z;
+          p.sr = sr;
+          p.d = clamp01((z + DISPLAY.DEPTH_Z) / (2 * DISPLAY.DEPTH_Z));
+          p.speed = speed;
+          p.base = bodyBaseColor(pal, i, speedNorm);
+          p.color = depthColor(p.base, p.d);
+
+          sxSum += x;
+          sySum += y;
+          speedSum += speed;
+
+          if (sr > DISPLAY.GRAZE_START && !config.reducedMotion) {
+            const inten = clamp01((sr - DISPLAY.GRAZE_START) / (0.97 - DISPLAY.GRAZE_START));
+            if (inten > peakRimGraze) peakRimGraze = inten;
+            if (inten > 0.05) {
+              rimArcs.push({
+                angle: Math.atan2(-p.sy, p.sx),
+                intensity: inten,
+                color: p.color,
+                speed
+              });
+            }
+          }
+        }
+        meanSpeed = speedSum / N_BODIES;
+        centroidNow.x = sxSum / N_BODIES;
+        centroidNow.y = sySum / N_BODIES;
+        if (centroid0 === null) centroid0 = { x: centroidNow.x, y: centroidNow.y };
+
+        // Edge tension: relative speed and mean speed of the two endpoints.
+        const edges = TesseractAttractor.EDGES;
+        for (let e = 0; e < edges.length; e += 2) {
+          const a = edges[e], b = edges[e + 1];
+          const ia = a * 3, ib = b * 3;
+          const rvx = VEL[ia] - VEL[ib];
+          const rvy = VEL[ia + 1] - VEL[ib + 1];
+          const rvz = VEL[ia + 2] - VEL[ib + 2];
+          const rel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
+          const ms = 0.5 * (pts[a].speed + pts[b].speed);
+          const t = clamp01((Math.max(rel, 0.75 * ms) - 0.55) / 0.85);
+          if (t > maxTension) maxTension = t;
+        }
+
+        // Rim sizzle on fast, deep grazes (audio is muted by default).
+        if (!config.muted && !config.reducedMotion && !config.paused && rimArcs.length > 0) {
+          let best = 0;
+          for (let i = 0; i < rimArcs.length; i++) {
+            const arc = rimArcs[i];
+            if (arc.intensity > 0.65 && arc.speed > 1.2 && arc.intensity > best) best = arc.intensity;
+          }
+          if (best > 0) playRimSizzle(best);
+        }
+      }
+
+      function sampleTrails() {
+        if (config.reducedMotion || config.trailLength < 2) return;
+        for (let i = 0; i < N_BODIES; i++) {
+          const p = pts[i];
+          const tr = trails[i];
+          tr.push({ sx: p.sx, sy: p.sy, d: p.d });
+          while (tr.length > config.trailLength) tr.shift();
+        }
+      }
+
+      function clearTrails() {
+        for (let i = 0; i < N_BODIES; i++) trails[i].length = 0;
+        trailClock = 0;
+      }
+
+      function resetSimulation() {
+        attractor = new TesseractAttractor();
+        clearTrails();
+        centroid0 = null;
+        computeFrame();
+      }
+
+      // =========================================================================
+      // 8. RENDER ENGINE (display only: depth cue, lens, trails, rim arcs)
+      // =========================================================================
+      function render(nowMs) {
+        const pal = PALETTES[config.paletteKey];
+        const w = canvasSize;
+        const h = canvasSize;
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const R = w * 0.43; // Emblem radius = 1.0
+        const k = Math.max(0.8, w / 580);
+        const bloomAlpha = config.reducedMotion ? Math.min(0.12, config.bloomCap) : config.bloomCap;
+        const bloomScale = bloomAlpha / 0.26;
+        const nowSec = nowMs * 0.001;
+
+        mainCtx.clearRect(0, 0, w, h);
+
+        // 1. Subtle technical degree ticks outside containment ring.
+        mainCtx.save();
+        mainCtx.translate(cx, cy);
+        mainCtx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+        mainCtx.lineWidth = 1;
+        for (let deg = 0; deg < 360; deg += 15) {
+          const rad = (deg * Math.PI) / 180;
+          const major = deg % 45 === 0;
+          const r0 = R + 6;
+          const r1 = R + (major ? 14 : 10);
+          mainCtx.beginPath();
+          mainCtx.moveTo(Math.cos(rad) * r0, Math.sin(rad) * r0);
+          mainCtx.lineTo(Math.cos(rad) * r1, Math.sin(rad) * r1);
+          mainCtx.stroke();
+        }
+        mainCtx.restore();
+
+        // 2. Containment ring base.
+        mainCtx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
+        mainCtx.lineWidth = 1.5;
+        mainCtx.beginPath();
+        mainCtx.arc(cx, cy, R, 0, Math.PI * 2);
+        mainCtx.stroke();
+
+        // 3. Clip strictly inside circular avatar containment frame (radius = R).
+        mainCtx.save();
+        mainCtx.beginPath();
+        mainCtx.arc(cx, cy, R, 0, Math.PI * 2);
+        mainCtx.clip();
+
+        // Dark Aero void substrate inside badge.
+        const bgGrad = mainCtx.createRadialGradient(cx, cy, R * 0.05, cx, cy, R);
+        bgGrad.addColorStop(0, '#0E1624');
+        bgGrad.addColorStop(0.65, '#0B111A');
+        bgGrad.addColorStop(1, '#07090D');
+        mainCtx.fillStyle = bgGrad;
+        mainCtx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+        // Ambient core glow strictly capped by bloomAlpha.
+        if (bloomAlpha > 0.005) {
+          const amb = mainCtx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.85);
+          amb.addColorStop(0, rgbA(pal.outer, bloomAlpha * 0.55));
+          amb.addColorStop(0.55, rgbA(pal.inner, bloomAlpha * 0.22));
+          amb.addColorStop(1, 'rgba(0,0,0,0)');
+          mainCtx.fillStyle = amb;
+          mainCtx.fillRect(cx - R, cy - R, R * 2, R * 2);
+        }
+
+        // 4. Internal parallax starfield: drifts opposite the centroid motion.
+        const cdx = centroidNow.x - (centroid0 ? centroid0.x : centroidNow.x);
+        const cdy = centroidNow.y - (centroid0 ? centroid0.y : centroidNow.y);
+        for (let i = 0; i < stars.length; i++) {
+          const st = stars[i];
+          const kpar = st.layer === 0 ? 0.45 : 0.85;
+          const x = st.x - kpar * cdx;
+          const y = st.y - kpar * cdy;
+          if (x * x + y * y > 0.975 * 0.975) continue;
+          const tw = 0.72 + 0.28 * Math.sin(nowSec * 0.11 + st.phase);
+          mainCtx.fillStyle = `rgba(226, 232, 240, ${(st.alpha * tw).toFixed(2)})`;
+          mainCtx.beginPath();
+          mainCtx.arc(cx + x * R, cy - y * R, st.size * k, 0, Math.PI * 2);
+          mainCtx.fill();
+        }
+
+        // 5. Soft halos under edges and trails.
+        if (bloomAlpha > 0.004) {
+          for (let i = 0; i < N_BODIES; i++) {
+            const p = pts[i];
+            const px = cx + p.sx * R;
+            const py = cy - p.sy * R;
+            const r = (2.0 + 3.2 * p.d) * k;
+            const layers = [
+              [4.4, 0.026 + 0.034 * p.d],
+              [2.7, 0.048 + 0.048 * p.d],
+              [1.65, 0.09 + 0.07 * p.d]
+            ];
+            for (let l = 0; l < layers.length; l++) {
+              const rr = r * layers[l][0];
+              mainCtx.fillStyle = rgbA(mix(BG, p.color, layers[l][1] * bloomScale), 1);
+              mainCtx.beginPath();
+              mainCtx.arc(px, py, rr, 0, Math.PI * 2);
+              mainCtx.fill();
+            }
+          }
+        }
+
+        // 6. Edges: faint lattice, plasma on high-tension edges.
+        const edges = TesseractAttractor.EDGES;
+        const edgeBase = lerpRGB(pal.inner, pal.outer, 0.5);
+        for (let e = 0; e < edges.length; e += 2) {
+          const a = edges[e], b = edges[e + 1];
+          const pa = pts[a], pb = pts[b];
+          const ia = a * 3, ib = b * 3;
+          const rvx = VEL[ia] - VEL[ib];
+          const rvy = VEL[ia + 1] - VEL[ib + 1];
+          const rvz = VEL[ia + 2] - VEL[ib + 2];
+          const rel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
+          const ms = 0.5 * (pa.speed + pb.speed);
+          const tension = clamp01((Math.max(rel, 0.75 * ms) - 0.55) / 0.85);
+          const dm = 0.5 * (pa.d + pb.d);
+          const x1 = cx + pa.sx * R, y1 = cy - pa.sy * R;
+          const x2 = cx + pb.sx * R, y2 = cy - pb.sy * R;
+          if (tension > 0.20) {
+            const alpha = 0.22 + 0.58 * tension;
+            const col = mix(edgeBase, pal.core, 0.35 + 0.45 * tension);
+            mainCtx.strokeStyle = rgbA(col, alpha);
+            mainCtx.lineWidth = (tension > 0.45 ? 2.0 : 1.2) * k;
+            mainCtx.beginPath();
+            mainCtx.moveTo(x1, y1);
+            mainCtx.lineTo(x2, y2);
+            mainCtx.stroke();
+          } else {
+            const alpha = 0.10 + 0.17 * dm;
+            const col = mix(BACK, mix(edgeBase, [170, 200, 230], 0.25), 0.35 + 0.55 * dm);
+            mainCtx.strokeStyle = rgbA(col, alpha);
+            mainCtx.lineWidth = Math.max(1, 1.0 * k);
+            mainCtx.beginPath();
+            mainCtx.moveTo(x1, y1);
+            mainCtx.lineTo(x2, y2);
+            mainCtx.stroke();
+          }
+        }
+
+        // 7. Velocity-reactive comet trails (sampled at 30 Hz of simulated time).
+        if (!config.reducedMotion && config.trailLength > 1) {
+          mainCtx.lineCap = 'round';
+          for (let i = 0; i < N_BODIES; i++) {
+            const tr = trails[i];
+            const n = Math.min(tr.length, config.trailLength);
+            if (n < 2) continue;
+            const start = tr.length - n;
+            const speedNorm = clamp01((pts[i].speed - 0.12) / 0.95);
+            const gain = 0.30 + 0.70 * speedNorm;
+            for (let t = 1; t < n; t++) {
+              const p0 = tr[start + t - 1];
+              const p1 = tr[start + t];
+              const frac = t / (n - 1);
+              const alpha = 0.92 * Math.pow(frac, 1.35) * gain;
+              const col = depthColor(pts[i].base, p1.d);
+              mainCtx.strokeStyle = rgbA(col, alpha);
+              mainCtx.lineWidth = (frac > 0.66 ? 2.0 : 1.0) * k;
+              mainCtx.beginPath();
+              mainCtx.moveTo(cx + p0.sx * R, cy - p0.sy * R);
+              mainCtx.lineTo(cx + p1.sx * R, cy - p1.sy * R);
+              mainCtx.stroke();
+            }
+          }
+        }
+
+        // 8. Cores, sorted far to near (painter's algorithm).
+        const order = [];
+        for (let i = 0; i < N_BODIES; i++) order.push(i);
+        order.sort((a, b) => pts[a].z - pts[b].z);
+        for (let oi = 0; oi < order.length; oi++) {
+          const i = order[oi];
+          const p = pts[i];
+          let px = cx + p.sx * R;
+          let py = cy - p.sy * R;
+          if (pal.jitter > 0 && !config.reducedMotion) {
+            px += (Math.random() * 2 - 1) * pal.jitter * R;
+            py += (Math.random() * 2 - 1) * pal.jitter * R;
+          }
+          const r = (2.0 + 3.2 * p.d) * k;
+          mainCtx.fillStyle = rgbA(p.color, 0.80 + 0.18 * p.d);
+          mainCtx.beginPath();
+          mainCtx.arc(px, py, r, 0, Math.PI * 2);
+          mainCtx.fill();
+          mainCtx.fillStyle = rgbA(pal.core, 0.40 + 0.50 * p.d);
+          mainCtx.beginPath();
+          mainCtx.arc(px, py, r * 0.42, 0, Math.PI * 2);
+          mainCtx.fill();
+        }
+
+        mainCtx.restore(); // End circular clip
+
+        // 9. Frame-graze resonance arcs on the ring (bloom stays under the cap).
+        for (let i = 0; i < rimArcs.length; i++) {
+          const arc = rimArcs[i];
+          const half = ((9.0 + 19.0 * arc.intensity) * Math.PI) / 180;
+          if (bloomAlpha > 0.004) {
+            mainCtx.strokeStyle = rgbA(arc.color, Math.min(bloomAlpha, 0.24 * arc.intensity));
+            mainCtx.lineWidth = 7 * k;
+            mainCtx.beginPath();
+            mainCtx.arc(cx, cy, R, arc.angle - half, arc.angle + half);
+            mainCtx.stroke();
+          }
+          mainCtx.strokeStyle = rgbA(mix(arc.color, pal.core, 0.45), 0.95 * arc.intensity);
+          mainCtx.lineWidth = (arc.intensity > 0.55 ? 3.0 : 2.0) * k;
+          mainCtx.beginPath();
+          mainCtx.arc(cx, cy, R, arc.angle - half * 0.8, arc.angle + half * 0.8);
+          mainCtx.stroke();
+        }
+
+        // 10. Mirror live frame into 64x64 and 48x48 badge previews (cropped to the ring).
+        const cropX = (cx - R - 4) * dpr;
+        const cropY = (cy - R - 4) * dpr;
+        const cropS = (R * 2 + 8) * dpr;
+
+        ctx64.clearRect(0, 0, 64, 64);
+        ctx64.drawImage(mainCanvas, cropX, cropY, cropS, cropS, 0, 0, 64, 64);
+
+        ctx48.clearRect(0, 0, 48, 48);
+        ctx48.drawImage(mainCanvas, cropX, cropY, cropS, cropS, 0, 0, 48, 48);
+      }
+
+      // =========================================================================
+      // 9. UI BINDINGS & TELEMETRY LOOP
+      // =========================================================================
+      const elStatusBadge = document.getElementById('statusBadge');
+      const elFpsBadge = document.getElementById('fpsBadge');
+      const elTelSpeed = document.getElementById('telSpeed');
+      const elTelTension = document.getElementById('telTension');
+      const elTelRim = document.getElementById('telRim');
+      const elTelBloom = document.getElementById('telBloom');
+
+      // Shared constants read-out (straight from TESSERACT).
+      document.getElementById('constList').textContent = [
+        `${TESSERACT.BODY_COUNT} bodies · ${TESSERACT.EDGE_COUNT} edges · step 1/${Math.round(1 / TESSERACT.STEP_SECONDS)} s · catch-up ${TESSERACT.MAX_STEPS_PER_ADVANCE} steps`,
+        `TETHER ${TESSERACT.TETHER_STIFFNESS} · DRAG ${TESSERACT.DRAG} · DRIVE ${TESSERACT.DRIVE_AMPLITUDE} · THOMAS_B ${TESSERACT.THOMAS_B}`,
+        `WALL ${TESSERACT.WALL_START} / ${TESSERACT.WALL_STRENGTH} · PUSH ${TESSERACT.PUSH_DECAY} / ${TESSERACT.PUSH_STRENGTH}`,
+        `RATES ${TESSERACT.RATE_XY} ${TESSERACT.RATE_XW} ${TESSERACT.RATE_YW} ${TESSERACT.RATE_ZW} · MOD ${TESSERACT.MOD_XY} ${TESSERACT.MOD_XW} ${TESSERACT.MOD_YW} ${TESSERACT.MOD_ZW}`,
+        `BASE ${TESSERACT.BASE_RADIUS} · VIEW ${TESSERACT.VIEW_DISTANCE} · IDLE_PACE ${TESSERACT.IDLE_PACE}`,
+        `display: lens k ${DISPLAY.LENS_K} · graze > ${DISPLAY.GRAZE_START} · depth z ±${DISPLAY.DEPTH_Z}`
+      ].join('\n');
+
+      // Build state/palette chips.
+      const stateChipsEl = document.getElementById('stateChips');
+      function renderStateChips() {
+        stateChipsEl.innerHTML = '';
+        Object.keys(PALETTES).forEach((key) => {
+          const p = PALETTES[key];
+          const active = config.paletteKey === key;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `px-2.5 py-1.5 rounded-xl text-[11px] font-mono text-left flex items-center gap-2 border transition ${
+            active
+              ? 'bg-slate-800/95 border-sky-400/60 text-white shadow-sm'
+              : 'bg-slate-900/60 border-slate-700/40 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+          }`;
+          btn.innerHTML = `<span class="w-2 h-2 rounded-full shrink-0" style="background:${p.dot};box-shadow:0 0 6px ${p.dot}"></span><span class="truncate">${p.label}</span>`;
+          btn.addEventListener('click', () => {
+            config.paletteKey = key;
+            elStatusBadge.textContent = p.label;
+            elStatusBadge.className = 'px-2.5 py-1 rounded-full border';
+            elStatusBadge.style.borderColor = p.dot + '66';
+            elStatusBadge.style.backgroundColor = p.dot + '22';
+            elStatusBadge.style.color = p.dot;
+            renderStateChips();
+          });
+          stateChipsEl.appendChild(btn);
+        });
+      }
+      renderStateChips();
+
+      // Buttons.
+      const btnPause = document.getElementById('btnPause');
+      btnPause.addEventListener('click', () => {
+        config.paused = !config.paused;
+        btnPause.textContent = config.paused ? 'Resume' : 'Pause';
+      });
+
+      const btnMute = document.getElementById('btnMute');
+      const muteIcon = document.getElementById('muteIcon');
+      const muteLabel = document.getElementById('muteLabel');
+      btnMute.addEventListener('click', () => {
+        config.muted = !config.muted;
+        muteIcon.textContent = config.muted ? '🔇' : '🔊';
+        muteLabel.textContent = config.muted ? 'Muted' : 'Audio On';
+        btnMute.classList.toggle('border-emerald-400/50', !config.muted);
+        btnMute.classList.toggle('text-emerald-300', !config.muted);
+        if (!config.muted) ensureAudio();
+      });
+
+      document.getElementById('btnRestart').addEventListener('click', resetSimulation);
+
+      const btnReduced = document.getElementById('btnReduced');
+      const reducedState = document.getElementById('reducedState');
+      btnReduced.addEventListener('click', () => {
+        config.reducedMotion = !config.reducedMotion;
+        reducedState.textContent = config.reducedMotion ? 'ON (PAUSED)' : 'OFF';
+        reducedState.className = config.reducedMotion
+          ? 'font-mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300'
+          : 'font-mono text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400';
+        if (config.reducedMotion) clearTrails();
+      });
+
+      // Visual sliders (display only).
+      const slTrail = document.getElementById('slTrail');
+      const valTrail = document.getElementById('valTrail');
+      slTrail.addEventListener('input', () => {
+        config.trailLength = parseInt(slTrail.value, 10);
+        valTrail.textContent = `${config.trailLength}`;
+        for (let i = 0; i < N_BODIES; i++) {
+          const tr = trails[i];
+          if (tr.length > config.trailLength) tr.splice(0, tr.length - config.trailLength);
+        }
+      });
+
+      const slBloom = document.getElementById('slBloom');
+      const valBloom = document.getElementById('valBloom');
+      slBloom.addEventListener('input', () => {
+        config.bloomCap = parseFloat(slBloom.value);
+        valBloom.textContent = config.bloomCap.toFixed(2);
+      });
+
+      // Main animation loop: the module advances in fixed 1/120 s steps.
+      let lastTime = performance.now();
+      let fpsSmooth = 60;
+      let uiTick = 0;
+
+      // Returning from a hidden tab must not replay the time that passed.
+      document.addEventListener('visibilitychange', () => {
+        lastTime = performance.now();
+        trailClock = 0;
+      });
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const dt = Math.min(0.05, Math.max(0.001, rawDt));
+
+        // Pause under Reduced motion, as the module requires. A hidden tab already stops
+        // requestAnimationFrame; on return, lastTime is reset so time does not jump.
+        const running = !config.paused && !config.reducedMotion;
+        if (running) {
+          attractor.advance(dt);
+          trailClock += dt;
+          while (trailClock >= TRAIL_DT) {
+            computeFrame();
+            sampleTrails();
+            trailClock -= TRAIL_DT;
+          }
+        }
+        computeFrame();
+        render(now);
+
+        // Telemetry ~10 times/sec.
+        fpsSmooth = fpsSmooth * 0.9 + (1 / dt) * 0.1;
+        uiTick += dt;
+        if (uiTick > 0.1) {
+          uiTick = 0;
+          elFpsBadge.textContent = `${Math.round(fpsSmooth)} FPS`;
+          elTelSpeed.textContent = meanSpeed.toFixed(2);
+          elTelTension.textContent = maxTension.toFixed(2);
+          elTelRim.textContent = peakRimGraze.toFixed(2);
+          const effBloom = config.reducedMotion ? Math.min(0.12, config.bloomCap) : config.bloomCap;
+          elTelBloom.textContent = effBloom.toFixed(2);
+        }
+      }
+
+      window.onload = function () {
+        resizeCanvas();
+        resetSimulation();
+        lastTime = performance.now();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>

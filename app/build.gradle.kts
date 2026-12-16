@@ -33,6 +33,7 @@ android {
         }
         getByName("debug") {
             assets.srcDir("$projectDir/schemas")
+            kotlin.srcDir("$projectDir/../fixtures/tesseract")
         }
         getByName("androidTest") {
             kotlin.srcDir("src/sharedTest/kotlin")
