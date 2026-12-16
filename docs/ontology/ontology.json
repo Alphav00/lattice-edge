@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 153,
-      "lines": 20644
+      "files": 154,
+      "lines": 20714
     },
     "app": {
-      "files": 138,
-      "lines": 36978
+      "files": 139,
+      "lines": 37249
     }
   },
   "layers": [
@@ -58,8 +58,8 @@
   "layer_stats": {
     "surface": {
       "subsystems": 9,
-      "files": 71,
-      "lines": 23818
+      "files": 72,
+      "lines": 24089
     },
     "app": {
       "subsystems": 20,
@@ -78,8 +78,8 @@
     },
     "domain": {
       "subsystems": 12,
-      "files": 89,
-      "lines": 10959
+      "files": 90,
+      "lines": 11029
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1389
     }
   },
-  "node_count": 1321,
-  "edge_count": 1546,
+  "node_count": 1327,
+  "edge_count": 1552,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -2735,12 +2735,13 @@
         "core/src/main/kotlin/dev/lattice/edge/avatar/CompanionName.kt",
         "core/src/main/kotlin/dev/lattice/edge/avatar/CompanionSounds.kt",
         "core/src/main/kotlin/dev/lattice/edge/avatar/EdgeDock.kt",
+        "core/src/main/kotlin/dev/lattice/edge/avatar/HexCoreState.kt",
         "core/src/main/kotlin/dev/lattice/edge/avatar/OverlayMacros.kt",
         "core/src/main/kotlin/dev/lattice/edge/avatar/Roam.kt",
         "core/src/main/kotlin/dev/lattice/edge/avatar/RoamTrail.kt"
       ],
-      "file_count": 13,
-      "line_count": 1644
+      "file_count": 14,
+      "line_count": 1714
     },
     {
       "id": "pkg:core:decision",
@@ -3238,6 +3239,28 @@
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/avatar/EdgeDock.kt",
       "line": 95
+    },
+    {
+      "id": "sym:core:avatar:HEXCORE_BLOOM_CAP",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "avatar",
+      "label": "HEXCORE_BLOOM_CAP",
+      "symbol_kind": "val",
+      "file": "core/src/main/kotlin/dev/lattice/edge/avatar/HexCoreState.kt",
+      "line": 3
+    },
+    {
+      "id": "sym:core:avatar:HexCoreState",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "avatar",
+      "label": "HexCoreState",
+      "symbol_kind": "enum",
+      "file": "core/src/main/kotlin/dev/lattice/edge/avatar/HexCoreState.kt",
+      "line": 11
     },
     {
       "id": "sym:core:avatar:HideReason",
@@ -8822,7 +8845,7 @@
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 707,
+        "line": 754,
         "symbol": "private fun ask("
       },
       "steps": [
@@ -8840,7 +8863,7 @@
       "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. The eight newest targets are saved as safe-box fractions; each target stays 96 dp from the two newest. Roam-off clears the trail and glides back to the saved dock; Forget trail clears it without turning Roam off.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 461,
+        "line": 503,
         "symbol": "private fun restartRoam("
       },
       "steps": [
@@ -8903,7 +8926,7 @@
         "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt"
       ],
       "file_count": 8,
-      "line_count": 2665
+      "line_count": 2807
     },
     {
       "id": "pkg:app:service",
@@ -8975,10 +8998,11 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/components/HubUiTokens.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/components/InstrumentComponents.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
+        "app/src/main/kotlin/dev/lattice/edge/ui/components/MotifMarks.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/components/ScrollStrip.kt"
       ],
-      "file_count": 11,
-      "line_count": 2417
+      "file_count": 12,
+      "line_count": 2533
     },
     {
       "id": "pkg:app:ui.decide",
@@ -9039,7 +9063,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Type.kt"
       ],
       "file_count": 10,
-      "line_count": 2368
+      "line_count": 2381
     },
     {
       "id": "pkg:app:widget",
@@ -9438,7 +9462,7 @@
       "label": "AvatarBubble",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 193
+      "line": 252
     },
     {
       "id": "sym:app:overlay:AvatarFace",
@@ -9460,7 +9484,7 @@
       "label": "AvatarOverlay",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-      "line": 89
+      "line": 91
     },
     {
       "id": "sym:app:overlay:AvatarPanel",
@@ -9471,7 +9495,7 @@
       "label": "AvatarPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 251
+      "line": 328
     },
     {
       "id": "sym:app:overlay:AvatarSprite",
@@ -9537,7 +9561,7 @@
       "label": "HIDE_LABEL_MAX",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 469
+      "line": 564
     },
     {
       "id": "sym:app:overlay:HexBack",
@@ -9658,7 +9682,7 @@
       "label": "PanelState",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 221
+      "line": 298
     },
     {
       "id": "sym:app:overlay:Pink",
@@ -9702,7 +9726,7 @@
       "label": "ScreenCloudSwitch",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 422
+      "line": 517
     },
     {
       "id": "sym:app:overlay:ScreenContextSession",
@@ -10200,6 +10224,17 @@
       "line": 85
     },
     {
+      "id": "sym:app:ui.components:LatticeCoreMark",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.components",
+      "label": "LatticeCoreMark",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/MotifMarks.kt",
+      "line": 27
+    },
+    {
       "id": "sym:app:ui.components:Led",
       "kind": "symbol",
       "layer": "surface",
@@ -10385,6 +10420,28 @@
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
       "line": 630
+    },
+    {
+      "id": "sym:app:ui.components:WaveformHexMark",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.components",
+      "label": "WaveformHexMark",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/MotifMarks.kt",
+      "line": 67
+    },
+    {
+      "id": "sym:app:ui.components:hexPath",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.components",
+      "label": "hexPath",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/MotifMarks.kt",
+      "line": 104
     },
     {
       "id": "sym:app:ui.components:hubDurationMs",
@@ -12035,6 +12092,17 @@
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Hellscape.kt",
       "line": 45
+    },
+    {
+      "id": "sym:app:ui.theme:HexCoreTokens",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.theme",
+      "label": "HexCoreTokens",
+      "symbol_kind": "object",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Aero.kt",
+      "line": 374
     },
     {
       "id": "sym:app:ui.theme:InfernalTesseractOverlay",
@@ -18176,6 +18244,21 @@
     },
     {
       "from": "pkg:app:ui.components",
+      "to": "sym:app:ui.components:LatticeCoreMark",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.components",
+      "to": "sym:app:ui.components:WaveformHexMark",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.components",
+      "to": "sym:app:ui.components:hexPath",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.components",
       "to": "sym:app:ui.components:Modifier",
       "kind": "contains"
     },
@@ -18786,6 +18869,11 @@
     },
     {
       "from": "pkg:app:ui.theme",
+      "to": "sym:app:ui.theme:HexCoreTokens",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.theme",
       "to": "sym:app:ui.theme:ColdOccultPanelShape",
       "kind": "contains"
     },
@@ -19257,6 +19345,16 @@
     {
       "from": "pkg:core:avatar",
       "to": "sym:core:avatar:OverlayGuard",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:avatar",
+      "to": "sym:core:avatar:HEXCORE_BLOOM_CAP",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:avatar",
+      "to": "sym:core:avatar:HexCoreState",
       "kind": "contains"
     },
     {
@@ -23642,7 +23740,7 @@
       {
         "from": "pkg:app:overlay",
         "to": "pkg:core:avatar",
-        "import_count": 26
+        "import_count": 27
       },
       {
         "from": "pkg:app:overlay",
@@ -24052,7 +24150,7 @@
       {
         "from": "pkg:app:ui.components",
         "to": "pkg:app:ui.theme",
-        "import_count": 57
+        "import_count": 58
       },
       {
         "from": "pkg:app:ui.components",
@@ -24546,7 +24644,7 @@
         "to": "pkg:app:data",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt:52 -> dev.lattice.edge.data.ThemeMode"
+          "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt:54 -> dev.lattice.edge.data.ThemeMode"
         ]
       },
       {

@@ -338,7 +338,7 @@
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 707,
+        "line": 754,
         "symbol": "private fun ask("
       },
       "steps": [
@@ -355,7 +355,7 @@
       "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. The eight newest targets are saved as safe-box fractions; each target stays 96 dp from the two newest. Roam-off clears the trail and glides back to the saved dock; Forget trail clears it without turning Roam off.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 461,
+        "line": 503,
         "symbol": "private fun restartRoam("
       },
       "steps": [

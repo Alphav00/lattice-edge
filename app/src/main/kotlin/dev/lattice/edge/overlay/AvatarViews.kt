@@ -89,6 +89,11 @@ fun AvatarFace(
     level: (() -> Float)? = null,
     /** Draw the bottom-right status dot on the avatar face (off when the host places its own status light). */
     showStatusDot: Boolean = true,
+    nextFrame: Int = frame,
+    frameBlend: Float = 0f,
+    outgoingPose: AvatarPose? = null,
+    outgoingFrame: Int = 0,
+    crossfadeAlpha: Float = 0f,
 ) {
     val effectiveMode = when {
         avatarMode == AvatarMode.SPRITE && atlas != null -> AvatarMode.SPRITE
@@ -113,7 +118,16 @@ fun AvatarFace(
     ) {
         Canvas(Modifier.size(size)) {
             if (effectiveMode == AvatarMode.SPRITE && atlas != null) {
-                drawAtlasPortrait(atlas, pose, frame)
+                drawAtlasPortrait(
+                    atlas = atlas,
+                    pose = pose,
+                    frame = frame,
+                    nextFrame = nextFrame,
+                    frameBlend = frameBlend,
+                    outgoingPose = outgoingPose,
+                    outgoingFrame = outgoingFrame,
+                    crossfadeAlpha = crossfadeAlpha,
+                )
             } else {
                 drawOrb(pose, frame)
             }
@@ -130,16 +144,61 @@ internal fun DrawScope.drawStatusDot(pose: AvatarPose) {
     drawCircle(Color(pose.dot), r, c)
 }
 
-private fun DrawScope.drawAtlasPortrait(atlas: AvatarSprite, pose: AvatarPose, frame: Int) {
-    val (sx, sy, s) = atlas.layout.portrait(pose, frame).toList()
+private fun DrawScope.drawAtlasPortrait(
+    atlas: AvatarSprite,
+    pose: AvatarPose,
+    frame: Int,
+    nextFrame: Int = frame,
+    frameBlend: Float = 0f,
+    outgoingPose: AvatarPose? = null,
+    outgoingFrame: Int = 0,
+    crossfadeAlpha: Float = 0f,
+) {
+    val dst = IntSize(size.width.toInt(), size.height.toInt())
     drawCircle(Brush.linearGradient(listOf(Color(0xFFE6DFFF), Color(0xFFFFE0EE))))
-    drawImage(
-        atlas.image,
-        srcOffset = IntOffset(sx, sy),
-        srcSize = IntSize(s, s),
-        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-        filterQuality = FilterQuality.None,
-    )
+    val fadeOut = crossfadeAlpha.coerceIn(0f, 1f)
+    if (outgoingPose != null && fadeOut > 0.001f) {
+        val (ox, oy, os) = atlas.layout.portrait(outgoingPose, outgoingFrame).toList()
+        drawImage(
+            atlas.image,
+            srcOffset = IntOffset(ox, oy),
+            srcSize = IntSize(os, os),
+            dstSize = dst,
+            alpha = fadeOut,
+            filterQuality = FilterQuality.None,
+        )
+    }
+    val incomingAlpha = if (outgoingPose != null && fadeOut > 0.001f) 1f - fadeOut else 1f
+    val blend = frameBlend.coerceIn(0f, 1f)
+    val (sx, sy, s) = atlas.layout.portrait(pose, frame).toList()
+    if (blend > 0.001f && nextFrame != frame) {
+        val (nx, ny, ns) = atlas.layout.portrait(pose, nextFrame).toList()
+        drawImage(
+            atlas.image,
+            srcOffset = IntOffset(sx, sy),
+            srcSize = IntSize(s, s),
+            dstSize = dst,
+            alpha = incomingAlpha * (1f - blend),
+            filterQuality = FilterQuality.None,
+        )
+        drawImage(
+            atlas.image,
+            srcOffset = IntOffset(nx, ny),
+            srcSize = IntSize(ns, ns),
+            dstSize = dst,
+            alpha = incomingAlpha * blend,
+            filterQuality = FilterQuality.None,
+        )
+    } else {
+        drawImage(
+            atlas.image,
+            srcOffset = IntOffset(sx, sy),
+            srcSize = IntSize(s, s),
+            dstSize = dst,
+            alpha = incomingAlpha,
+            filterQuality = FilterQuality.None,
+        )
+    }
 }
 
 /** Original built-in avatar: a candy orb with a face whose expression follows the pose. */
@@ -199,6 +258,11 @@ fun AvatarBubble(
     modifier: Modifier = Modifier,
     avatarMode: AvatarMode = AvatarMode.DEFAULT,
     mood: InstrumentMood = InstrumentMood.CALM,
+    nextFrame: Int = frame,
+    frameBlend: Float = 0f,
+    outgoingPose: AvatarPose? = null,
+    outgoingFrame: Int = 0,
+    crossfadeAlpha: Float = 0f,
 ) {
     val borderBrush = if (avatarMode == AvatarMode.HEXCORE) {
         Brush.verticalGradient(listOf(HexCyan, HexViolet))
@@ -213,7 +277,20 @@ fun AvatarBubble(
             .border(2.dp, borderBrush, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        AvatarFace(name, pose, frame, atlas, size - 6.dp, avatarMode = avatarMode, mood = mood)
+        AvatarFace(
+            name = name,
+            pose = pose,
+            frame = frame,
+            atlas = atlas,
+            size = size - 6.dp,
+            avatarMode = avatarMode,
+            mood = mood,
+            nextFrame = nextFrame,
+            frameBlend = frameBlend,
+            outgoingPose = outgoingPose,
+            outgoingFrame = outgoingFrame,
+            crossfadeAlpha = crossfadeAlpha,
+        )
     }
 }
 
@@ -282,6 +359,11 @@ fun AvatarPanel(
     onScreenCloudCancel: () -> Unit = {},
     avatarMode: AvatarMode = AvatarMode.DEFAULT,
     mood: InstrumentMood = InstrumentMood.CALM,
+    nextFrame: Int = frame,
+    frameBlend: Float = 0f,
+    outgoingPose: AvatarPose? = null,
+    outgoingFrame: Int = 0,
+    crossfadeAlpha: Float = 0f,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(
@@ -295,7 +377,20 @@ fun AvatarPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarFace(name, pose, frame, atlas, 44.dp, avatarMode = avatarMode, mood = mood)
+            AvatarFace(
+                name = name,
+                pose = pose,
+                frame = frame,
+                atlas = atlas,
+                size = 44.dp,
+                avatarMode = avatarMode,
+                mood = mood,
+                nextFrame = nextFrame,
+                frameBlend = frameBlend,
+                outgoingPose = outgoingPose,
+                outgoingFrame = outgoingFrame,
+                crossfadeAlpha = crossfadeAlpha,
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

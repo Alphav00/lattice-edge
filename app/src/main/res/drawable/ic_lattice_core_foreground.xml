@@ -1,13 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Lattice core: outer hexagon, inner hexagon, six spokes and a bright core, inside the 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FF38BDF8" android:strokeWidth="3.2" android:strokeLineJoin="miter"
-        android:pathData="M54,25 L79.1,39.5 L79.1,68.5 L54,83 L28.9,68.5 L28.9,39.5 Z" />
-    <path android:strokeColor="#FF818CF8" android:strokeWidth="2.4" android:strokeLineJoin="miter"
-        android:pathData="M54,38 L67.9,46 L67.9,62 L54,70 L40.1,62 L40.1,46 Z" />
-    <path android:strokeColor="#9938BDF8" android:strokeWidth="1.4"
-        android:pathData="M54,25 L54,38 M79.1,39.5 L67.9,46 M79.1,68.5 L67.9,62 M54,83 L54,70 M28.9,68.5 L40.1,62 M28.9,39.5 L40.1,46" />
-    <path android:fillColor="#FF00F0FF" android:pathData="M54,48 A6,6 0 1,1 53.99,48 Z" />
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Lattice Core hexagon within 66dp adaptive icon safe zone -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFE7B54A"
+        android:strokeWidth="4.5"
+        android:strokeLineJoin="round"
+        android:pathData="M54,24L79.98,39V69L54,84L28.02,69V39L54,24Z" />
+    <!-- Inner counter-rotated lattice ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFE7B54A"
+        android:strokeAlpha="0.78"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:pathData="M54,36L69.59,45V63L54,72L38.41,63V45L54,36Z" />
+    <!-- Central HexCore node -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M54,48A6,6 0,1 1,54 60A6,6 0,1 1,54 48Z" />
+    <path
+        android:fillColor="#FFE0F2FE"
+        android:pathData="M54,51A3,3 0,1 1,54 57A3,3 0,1 1,54 51Z" />
 </vector>

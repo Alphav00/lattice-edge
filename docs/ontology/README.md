@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 55 | A package, with its files and line count |
-| `symbol` | 1193 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1199 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,7 +67,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1233 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1239 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 213 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
@@ -80,11 +80,11 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 71 | 23818 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 0 | Surface | 9 | 72 | 24089 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
 | 1 | App orchestration | 20 | 64 | 12468 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 34 | 4004 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 24 | 4459 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 12 | 89 | 10959 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
+| 4 | Domain | 12 | 90 | 11029 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 5 | 8 | 1389 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -128,7 +128,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Keyboard refine run | `app/.../ime/LatticeImeService.kt:278` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
 | Keyboard apply write | `app/.../ime/ImeController.kt:409` | Diff against the range that was read, single-use approval, write |
 | Chat turn | `app/.../chat/ChatRepository.kt:187` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
-| Val overlay ask | `app/.../overlay/AvatarOverlay.kt:707` | Zero-placeholder gate, screen capture and redaction, then the chat |
+| Val overlay ask | `app/.../overlay/AvatarOverlay.kt:754` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
 | Assist invocation | `app/.../assist/HexCoreAssist.kt:55` | The assist session reads the focused screen once, applies the screen rules, and opens `HexCoreAssistActivity` for a text answer, read aloud when "Read replies aloud" is on. `MainActivity` stays the ACTION_ASSIST fallback. |
 | Nightly dream | `app/.../dream/DreamWorker.kt:51` | Take the lease, pick an engine, run the dream, store the proposals |
@@ -140,7 +140,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Decide from a photo | `app/.../decision/DecisionService.kt:53` | The on-device decision model answers a schema-checked question set |
 | Start on boot | `app/.../service/BootReceiver.kt:13` | Start the assistant service, or fall back to a notification |
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:28` | Read the session and theme, render the state |
-| Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:461` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |
+| Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:503` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |
 
 The assist invocation flow starts at the voice interaction session; `MainActivity` remains the
 `ACTION_ASSIST` fallback. Both are on the scope commit.
