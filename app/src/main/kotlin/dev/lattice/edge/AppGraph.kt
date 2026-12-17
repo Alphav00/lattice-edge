@@ -80,6 +80,12 @@ import kotlin.coroutines.CoroutineContext
 import java.io.File
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
+/**
+ * CC.1 near-duplicate threshold for debug builds. A placeholder, NOT tuned: CC.4 has not scored real chats
+ * with the phone's embedder. High on purpose, so only very close repeats are pruned while it is tested.
+ */
+private const val DEBUG_PRUNE_DUPLICATE_AT = 0.97f
+
 class AppGraph(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -279,6 +285,10 @@ class AppGraph(val app: Application) {
     }
 
     val network = AndroidNetworkMonitor(app)
+    /** One on-device embedder, shared by memory search and the CC.1 context prune. */
+    private val memoryEmbedder = AicoreMemoryEmbedder()
+    private val debuggable = (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
     val router = Router(
         engines = mapOf(
             EngineId.NANO to nano,
@@ -295,6 +305,11 @@ class AppGraph(val app: Application) {
         },
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
+        // CC.1 prune, on-device embeddings only. No embedding model ready = no pruning.
+        pruneEmbed = { text -> if (memoryEmbedder.signature() == null) null else memoryEmbedder.embed(text, title = null) },
+        // UNTUNED placeholder, debug builds only: CC.4 has not scored real chats, so release builds keep pruning off.
+        pruneDuplicateAt = { if (debuggable) DEBUG_PRUNE_DUPLICATE_AT else null },
+        onPrune = { engine, groups, messages -> debugLog.add("context_prune", engine.name, detail = "removed $groups turn groups ($messages messages)") },
     )
     init {
         // Memory pressure: keep only the heavy engine used last, so a second model kept alongside
@@ -344,7 +359,7 @@ class AppGraph(val app: Application) {
     val wiki = WikiPages(memoryStore)
 
     /** Semantic search for the chat memory block: vectors in a cache file, the phone's own embedding model. */
-    val memorySearch = MemorySearchIndex(File(app.filesDir, "memory-vectors.bin"), AicoreMemoryEmbedder(), appScope, debugLog)
+    val memorySearch = MemorySearchIndex(File(app.filesDir, "memory-vectors.bin"), memoryEmbedder, appScope, debugLog)
 
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,

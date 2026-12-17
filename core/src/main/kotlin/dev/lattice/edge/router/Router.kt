@@ -2,6 +2,7 @@ package dev.lattice.edge.router
 
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
+import dev.lattice.edge.engine.ContextPrune
 import dev.lattice.edge.engine.NanoPolicy
 import dev.lattice.edge.engine.OwuiEphemeral
 import dev.lattice.edge.engine.PromptParts
@@ -201,6 +202,18 @@ class Router(
      * unit tests on virtual time deterministic.
      */
     private val probeDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    /**
+     * CC.1 prune: embeds one turn group's text on the device, or null when no embedding model is ready.
+     * Null (the default) means no pruning at all.
+     */
+    private val pruneEmbed: (suspend (String) -> FloatArray?)? = null,
+    /**
+     * The near-duplicate threshold in (0, 1], read each turn. Null (the default) turns pruning off. No value
+     * is tuned yet: CC.4 has not scored real chats, so any value set here is a placeholder.
+     */
+    private val pruneDuplicateAt: suspend () -> Float? = { null },
+    /** One prune: the engine, turn groups removed and messages removed (activity log `context_prune`). */
+    private val onPrune: (EngineId, Int, Int) -> Unit = { _, _, _ -> },
 ) {
     /** Engines whose last probe timed out, with the monotonic time until which they are skipped. */
     private val probeCooldown = java.util.concurrent.ConcurrentHashMap<EngineId, Long>()
@@ -574,7 +587,7 @@ class Router(
      * block and the SYSTEM messages stay whole and old turns go first. Engines without a window
      * (Open WebUI, Nano with its own character budget) get it unchanged.
      */
-    private fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
+    private suspend fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
         val counter = RealTokenCounter(engine)
         val window = engine.contextTokens
         if (window == null) {
@@ -582,9 +595,49 @@ class Router(
             return ContextBudget.Fit(history, 0, 0, 0, if (counter.failed) ContextBudget.estimate(history) else total)
         }
         val w = ContextBudget.windowFor(window, engine.replyTokens)
-        val fit = ContextBudget.fit(history, w, tokenCounter = counter::count)
+        val source = pruned(engine.id, history, w)
+        val fit = ContextBudget.fit(source, w, tokenCounter = counter::count)
         // One fit never mixes real counts with estimates: if the counter gave out part way, size it all again.
-        return if (counter.failed) ContextBudget.fit(history, w) else fit
+        return if (counter.failed) ContextBudget.fit(source, w) else fit
+    }
+
+    /**
+     * CC.1: [history] with older near-duplicate turn groups removed ([ContextPrune.dropDuplicates]), or
+     * [history] itself. Runs only for a history estimated over [w]'s input budget, with an embedder present
+     * and a threshold set; no embedder, no threshold, an embed failure or nothing similar changes nothing.
+     * Only engines with a window get here, so Open WebUI never sees a pruned history.
+     */
+    private suspend fun pruned(id: EngineId, history: List<ChatMsg>, w: ContextBudget.Window): List<ChatMsg> {
+        val embed = pruneEmbed ?: return history
+        val at = runCatching { pruneDuplicateAt() }.getOrNull() ?: return history
+        if (at.isNaN() || at <= 0f || at > 1f) return history
+        if (ContextBudget.estimate(history) <= w.inputBudget) return history
+        val candidates = ContextPrune.candidates(history)
+        if (candidates.size < 2) return history
+        val vectors = HashMap<Int, FloatArray>()
+        try {
+            for (g in candidates) {
+                val text = ContextPrune.groupText(history, g)
+                val v = synchronized(pruneVectors) { pruneVectors[text] } ?: embed(text)?.also { synchronized(pruneVectors) { pruneVectors[text] = it } }
+                if (v != null) vectors[g.first] = v
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return history
+        }
+        if (vectors.size < 2) return history
+        val r = ContextPrune.dropDuplicates(history, { g -> vectors[g.first] }, at)
+        if (r.pruned) onPrune(id, r.removedGroups, r.removedMessages)
+        return r.history
+    }
+
+    /**
+     * Turn-group vectors by group text, newest use kept. Keyed by text because stored messages carry no id
+     * yet; the same exchange embeds once per app run, and an edited exchange gets a new key.
+     */
+    private val pruneVectors = object : LinkedHashMap<String, FloatArray>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?) = size > PRUNE_CACHE_MAX
     }
 
     /**
@@ -681,6 +734,9 @@ class Router(
     companion object {
         /** Probes that answer but take at least this long are still logged, to spot slow services. */
         const val SLOW_PROBE_LOG_MS = 500L
+
+        /** Turn-group vectors kept for the CC.1 prune; older ones are embedded again when needed. */
+        const val PRUNE_CACHE_MAX = 512
 
         /** Rough size estimate: ~4 characters per token. */
         fun estimateTokens(history: List<ChatMsg>): Int = history.sumOf { it.content.length } / 4 + 1
