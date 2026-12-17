@@ -77,6 +77,7 @@ jobs:
           ./gradlew --no-daemon -q buildEnvironment > build/dep-reports/buildEnvironment.txt
           ./gradlew --no-daemon -q :app:dependencies > build/dep-reports/app-all-configurations.txt
           ./gradlew --no-daemon -q :core:dependencies > build/dep-reports/core-all-configurations.txt
+          ./gradlew --no-daemon -q :qa-harness:dependencies > build/dep-reports/qa-harness-all-configurations.txt
           python3 scripts/check-vulnerable-deps.py build/dep-reports/*.txt
 
       - name: Decode persistent debug keystore
@@ -195,6 +196,17 @@ jobs:
         with:
           name: lattice-edge-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # The QA harness instruments the app, so the platform only starts it when the test APK
+      # carries the same certificate as the app build (the key decoded above). Shipping the APK
+      # is what makes a device run possible at all.
+      - name: Upload QA harness test APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: lattice-edge-qa-harness-apk
+          path: qa-harness/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 

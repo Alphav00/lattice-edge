@@ -1,0 +1,9 @@
+{
+  "schema": "lattice.qa.golden/1",
+  "vectors": [
+    { "id": "arith-add", "prompt": "What is 2 + 2? Answer with the number only.", "expected": "4", "match": "prefix" },
+    { "id": "arith-mul", "prompt": "What is 6 times 7? Answer with the number only.", "expected": "42", "match": "prefix" },
+    { "id": "primes-five", "prompt": "List the first five prime numbers, separated by commas.", "expected": "2, 3, 5, 7", "match": "contains" },
+    { "id": "prime-check", "prompt": "Is 17 a prime number? Answer yes or no.", "expected": "yes", "match": "prefix" }
+  ]
+}
