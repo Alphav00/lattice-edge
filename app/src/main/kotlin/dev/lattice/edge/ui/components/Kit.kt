@@ -57,9 +57,18 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.TextStyle
+import dev.lattice.edge.ui.theme.aeroChrome
+import dev.lattice.edge.ui.theme.hellscapeChrome
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -509,6 +518,97 @@ private fun PanelHead(title: String, meta: String?, aero: Boolean, hellscape: Bo
     }
 }
 
+/** Folder-tab corners: rounded across the top, square where the tab meets its card. */
+private val FolderTabShape: Shape = RoundedCornerShape(topStart = InstrumentSpacing.md, topEnd = InstrumentSpacing.md)
+
+/**
+ * One card that holds several views behind folder tabs (Hub: Telemetry, Signals, Runtime). The open
+ * tab stands taller ([InstrumentSize.control]) in the card's own finish so it reads as the front
+ * folder; the others sit lower ([InstrumentSize.dockTab]) and recessed. Each tab is a 48dp touch
+ * target, the strip is a selectable group and each tab a tab, so TalkBack reads "Signals, tab, 2 of 3".
+ * [meta] is a short note at the end of the strip about the open view.
+ */
+@Composable
+fun FolderPanel(
+    tabs: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    meta: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
+    val hellscape = isHellscape()
+    val aero = isAero()
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.sm).selectableGroup(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xxs),
+        ) {
+            tabs.forEachIndexed { i, label ->
+                val on = i == selected
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .heightIn(min = InstrumentSpacing.minTouchTarget)
+                        .selectable(on, interaction, null, role = Role.Tab) { onSelect(i) }
+                        .semantics { stateDescription = "${i + 1} of ${tabs.size}" },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        Modifier
+                            .height(if (on) InstrumentSize.control else InstrumentSize.dockTab)
+                            .pressFeedback(interaction)
+                            .then(
+                                when {
+                                    cold && on -> Modifier.coldOccultPanel(FolderTabShape)
+                                    cold -> Modifier.coldOccultChrome(FolderTabShape)
+                                    hellscape -> Modifier.hellscapeChrome(FolderTabShape, selected = on)
+                                    aero -> Modifier.aeroChrome(FolderTabShape, selected = on)
+                                    on -> Modifier.clip(FolderTabShape).background(panelColor()).border(InstrumentSize.hairline, cs.outlineVariant, FolderTabShape)
+                                    else -> Modifier.clip(FolderTabShape).background(wellColor()).border(InstrumentSize.hairline, cs.outlineVariant, FolderTabShape)
+                                },
+                            )
+                            .padding(horizontal = InstrumentSpacing.md),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (cold || hellscape || aero) label.uppercase() else label,
+                            style = when {
+                                cold -> ColdOccultLabelStyle.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                                hellscape || aero -> CodeStyle.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, letterSpacing = 1.sp)
+                                else -> MaterialTheme.typography.labelLarge.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                            },
+                            color = when {
+                                !on -> cs.onSurfaceVariant
+                                cold -> ColdOccultPalette.goldPale
+                                hellscape -> HellscapePalette.ember
+                                aero -> AeroPalette.aqua
+                                else -> cs.onSurface
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (meta != null) {
+                Text(
+                    if (cold) meta.uppercase() else meta,
+                    style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(bottom = InstrumentSpacing.sm, end = InstrumentSpacing.xs),
+                )
+            }
+        }
+        Panel(content = content)
+    }
+}
+
 /** Small section label above a group of panels. Sentence case, not caps. */
 @Composable
 fun GroupLabel(text: String, modifier: Modifier = Modifier) {
@@ -522,42 +622,211 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Segmented control (Auto / Local / Remote, backends, themes). `radius-sm` track with no inset:
- * each segment fills the track's height and is at least 48dp tall (`touch-min`), measured on the
- * segment, which is the touch area. The selected segment adds a 2dp `primary` border and bold ink so
- * the choice never relies on the fill alone. Labels wrap to two lines before they ellipsize. The
- * track is a `selectableGroup` and each segment a radio button, so TalkBack reads "1 of 3, selected".
+ * The one control shape: Material 3's full-round ends (button, segmented button and icon button
+ * all use `CornerFull`). Every theme draws its own fill and edge on this same outline, so a row
+ * of controls always lines up.
+ */
+val ControlShape: Shape = RoundedCornerShape(percent = 50)
+
+/** Emphasis of a control, after Material 3's button kinds. */
+enum class ControlStyle {
+    /** Primary action: the theme's strongest fill. */
+    FILLED,
+    /** Secondary action: a raised tonal fill. */
+    TONAL,
+    /** Low emphasis or a toggle/picker: transparent with a 1dp outline. */
+    OUTLINED,
+}
+
+/**
+ * Fill and edge of a control in the active theme. [selected] marks a toggle that is on or the
+ * chosen value (Material 3 uses the secondary container for that); [style] is the button kind.
+ */
+@Composable
+fun Modifier.controlChrome(style: ControlStyle, selected: Boolean = false, enabled: Boolean = true, shape: Shape = ControlShape): Modifier {
+    val cs = MaterialTheme.colorScheme
+    val strong = enabled && (selected || style == ControlStyle.FILLED)
+    return when {
+        isColdOccult() -> when {
+            enabled && style == ControlStyle.FILLED && !selected -> this
+                .coldOccultPrimaryGlow(shape)
+                .clip(shape)
+                .background(ColdOccultPalette.ember, shape)
+                .border(InstrumentSize.hairline, ColdOccultPalette.emberHot, shape)
+            style == ControlStyle.OUTLINED && !selected -> this
+                .clip(shape)
+                .background(ColdOccultPalette.void.copy(alpha = if (enabled) 1f else 0.5f), shape)
+                .border(InstrumentSize.hairline, ColdOccultPalette.outline, shape)
+            else -> this.coldOccultChrome(shape, selected = strong)
+        }
+        isHellscape() -> this.hellscapeChrome(shape, selected = strong)
+        isAero() -> this.aeroChrome(shape, selected = strong)
+        else -> {
+            val fill = when {
+                !enabled -> cs.onSurface.copy(alpha = 0.12f)
+                style == ControlStyle.FILLED && !selected -> cs.primary
+                selected -> cs.secondaryContainer
+                style == ControlStyle.TONAL -> cs.surfaceContainerHigh
+                else -> Color.Transparent
+            }
+            this.clip(shape).background(fill, shape).then(
+                if (style == ControlStyle.OUTLINED && !selected) Modifier.border(InstrumentSize.hairline, cs.outline, shape) else Modifier,
+            )
+        }
+    }
+}
+
+/** Ink (label and glyph colour) that goes with [controlChrome] for the same arguments. */
+@Composable
+fun controlInk(style: ControlStyle, selected: Boolean = false, enabled: Boolean = true): Color {
+    val cs = MaterialTheme.colorScheme
+    return when {
+        !enabled -> cs.onSurface.copy(alpha = 0.38f)
+        isColdOccult() -> when {
+            selected -> ColdOccultPalette.goldPale
+            style == ControlStyle.FILLED -> cs.onPrimary
+            else -> cs.onSurface
+        }
+        isHellscape() || isAero() -> cs.onSurface
+        style == ControlStyle.FILLED && !selected -> cs.onPrimary
+        selected -> cs.onSecondaryContainer
+        else -> cs.onSurface
+    }
+}
+
+/** Label style of every control: Material 3 label large; Cold Occult's tracked mono caps. */
+@Composable
+fun controlLabelStyle(bold: Boolean = false): TextStyle =
+    if (isColdOccult()) ColdOccultLabelStyle.copy(fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)
+    else MaterialTheme.typography.labelLarge.copy(fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)
+
+/**
+ * The base of every button-like control: a 40dp ([InstrumentSize.control]) [ControlShape] pill
+ * inside a 48dp touch target, 16dp side padding and an 8dp gap between glyph and label (Material 3
+ * small button). Buttons, toggles, pickers and icon keys are all built on this, so they share one
+ * height, one shape and one edge in every theme.
+ */
+@Composable
+fun ControlButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: ControlStyle = ControlStyle.TONAL,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    role: Role = Role.Button,
+    onClickLabel: String? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.xs),
+    content: @Composable RowScope.(ink: Color) -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val ink = controlInk(style, selected, enabled)
+    Row(
+        modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = InstrumentSize.control)
+            .widthIn(min = InstrumentSize.control)
+            .pressFeedback(interaction)
+            .controlChrome(style, selected, enabled)
+            .clickable(interaction, null, enabled = enabled, role = role, onClickLabel = onClickLabel, onClick = onClick)
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm, Alignment.CenterHorizontally),
+    ) { content(ink) }
+}
+
+/** A text button on the shared control base. [filled] = primary action; else tonal. */
+@Composable
+fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    style: ControlStyle = if (filled) ControlStyle.FILLED else ControlStyle.TONAL,
+) {
+    ControlButton(onClick, modifier, style = style, selected = selected, enabled = enabled) { ink ->
+        Text(
+            if (isColdOccult()) text.uppercase() else text,
+            style = controlLabelStyle(bold = filled || selected || isColdOccult()),
+            color = ink,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Icon-only control: a 40dp circle on the shared control base (Material 3 small icon button),
+ * 48dp touch target. [glyph] draws in the given ink inside a 20dp box; [contentDescription] is
+ * what TalkBack reads.
+ */
+@Composable
+fun ControlIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: ControlStyle = ControlStyle.TONAL,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    glyph: @Composable (ink: Color) -> Unit,
+) {
+    ControlButton(
+        onClick,
+        modifier.semantics { this.contentDescription = contentDescription },
+        style = style, selected = selected, enabled = enabled, onClickLabel = contentDescription,
+        contentPadding = PaddingValues(InstrumentSpacing.none),
+    ) { ink -> Box(Modifier.size(InstrumentSize.iconMd), contentAlignment = Alignment.Center) { glyph(ink) } }
+}
+
+/**
+ * Segmented control (Auto / Local / Remote, backends, themes): Material 3's segmented button. One
+ * 40dp [ControlShape] track with a 1dp outline and 1dp dividers, inside a 48dp touch row; the chosen
+ * segment takes the selected fill and bold ink, so the choice never relies on colour alone. Labels
+ * wrap to two lines before they ellipsize. The track is a `selectableGroup` and each segment a radio
+ * button, so TalkBack reads "1 of 3, selected".
  */
 @Composable
 fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val cold = isColdOccult()
-    val shape = if (cold) ColdOccultChipShape else MaterialTheme.shapes.small
+    val hellscape = isHellscape()
+    val aero = isAero()
+    val edge = if (cold) ColdOccultPalette.outline else cs.outline
     Row(
         modifier
+            .minimumInteractiveComponentSize()
             .height(IntrinsicSize.Min)
+            .heightIn(min = InstrumentSize.control)
             .selectableGroup()
-            .clip(shape)
-            .background(if (cold) ColdOccultPalette.void else wellColor())
-            .border(InstrumentSize.hairline, if (cold) ColdOccultPalette.outline else cs.outlineVariant, shape),
+            .clip(ControlShape)
+            .then(
+                when {
+                    cold -> Modifier.background(ColdOccultPalette.void, ControlShape)
+                    hellscape -> Modifier.hellscapeChrome(ControlShape)
+                    aero -> Modifier.aeroChrome(ControlShape)
+                    else -> Modifier
+                },
+            )
+            .border(InstrumentSize.hairline, edge, ControlShape),
     ) {
-        options.forEach { o ->
+        options.forEachIndexed { i, o ->
             val on = o == selected
-            val bg by animateColorAsState(if (on) cs.primaryContainer else Color.Transparent, label = "seg")
+            if (i > 0) Box(Modifier.width(InstrumentSize.hairline).fillMaxHeight().background(edge))
             val interaction = remember { MutableInteractionSource() }
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .heightIn(min = InstrumentSpacing.minTouchTarget)
                     .pressFeedback(interaction)
-                    .clip(shape)
-                    .background(bg)
                     .then(
                         when {
-                            cold && on -> Modifier.border(InstrumentSize.hairline, ColdOccultPalette.ember, shape)
-                            on -> Modifier.border(InstrumentSize.stroke, cs.primary, shape)
-                            else -> Modifier
+                            !on -> Modifier
+                            cold -> Modifier.background(ColdOccultPalette.wine)
+                            hellscape -> Modifier.hellscapeChrome(RectangleShape, selected = true)
+                            aero -> Modifier.aeroChrome(RectangleShape, selected = true)
+                            else -> Modifier.background(cs.secondaryContainer)
                         },
                     )
                     .selectable(on, interaction, null, role = Role.RadioButton) { onSelect(o) }
@@ -566,63 +835,19 @@ fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSele
             ) {
                 Text(
                     if (cold) label(o).uppercase() else label(o),
-                    style = if (cold) ColdOccultLabelStyle.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium) else MaterialTheme.typography.labelLarge,
-                    color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    style = controlLabelStyle(bold = on),
+                    color = when {
+                        !on -> cs.onSurfaceVariant
+                        cold -> ColdOccultPalette.goldPale
+                        hellscape || aero -> cs.onSurface
+                        else -> cs.onSecondaryContainer
+                    },
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-    }
-}
-
-/**
- * Button. Filled = primary action; tonal = secondary. `radius-sm` corners and a 48dp minimum
- * touch target (`touch-min`). The label wraps to two lines before it ellipsizes; the height grows.
- */
-@Composable
-fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false, enabled: Boolean = true) {
-    val cs = MaterialTheme.colorScheme
-    val cold = isColdOccult()
-    val interaction = remember { MutableInteractionSource() }
-    val bg = when { !enabled -> cs.surfaceContainerHigh.copy(alpha = 0.5f); filled -> cs.primary; else -> cs.surfaceContainerHigh }
-    val fg = when { !enabled -> cs.onSurface.copy(alpha = 0.38f); filled -> cs.onPrimary; else -> cs.onSurface }
-    val shape = if (cold) ColdOccultChipShape else MaterialTheme.shapes.small
-    Box(
-        modifier
-            .heightIn(min = InstrumentSpacing.minTouchTarget)
-            .widthIn(min = InstrumentSpacing.minTouchTarget)
-            .pressFeedback(interaction)
-            .then(if (cold && filled && enabled) Modifier.coldOccultPrimaryGlow(shape) else Modifier)
-            .clip(shape)
-            .then(
-                when {
-                    cold && filled && enabled -> Modifier
-                        .background(ColdOccultPalette.ember, shape)
-                        .border(InstrumentSize.hairline, ColdOccultPalette.emberHot, shape)
-                    cold && filled -> Modifier
-                        .background(ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
-                        .border(InstrumentSize.hairline, ColdOccultPalette.outline, shape)
-                    cold -> Modifier
-                        .background(if (enabled) ColdOccultPalette.raised else ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
-                        .border(InstrumentSize.hairline, ColdOccultPalette.outline, shape)
-                    else -> Modifier.background(bg)
-                },
-            )
-            .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = InstrumentSpacing.lgPlus, vertical = InstrumentSpacing.sm),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            if (cold) text.uppercase() else text,
-            style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.labelLarge,
-            color = if (cold) when { !enabled -> cs.onSurface.copy(alpha = 0.38f); filled -> cs.onPrimary; else -> cs.onSurface } else fg,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

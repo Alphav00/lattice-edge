@@ -1,4 +1,5 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.components.ControlShape
 import dev.lattice.edge.ui.theme.ColdOccultChipShape
 import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
 import dev.lattice.edge.ui.theme.ColdOccultPalette
@@ -69,6 +70,8 @@ import dev.lattice.edge.ui.theme.HellscapeGlimmer
 import dev.lattice.edge.ui.theme.HellscapePalette
 import dev.lattice.edge.ui.theme.HellscapeTileShape
 import dev.lattice.edge.ui.theme.InfernalTesseractOverlay
+import dev.lattice.edge.ui.theme.LocalHexAnchor
+import dev.lattice.edge.ui.theme.HexAnchor
 import dev.lattice.edge.ui.theme.LocalAeroDrift
 import dev.lattice.edge.ui.theme.PrismaticGlimmer
 import dev.lattice.edge.ui.theme.isPrism
@@ -265,7 +268,9 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
     val prism = isPrism()
     val drift = rememberSpin(enabled = prism || hellscape, periodMs = 14_000, label = "glimmer")
     // One shimmer clock for the frame: the glimmers drift and every themed panel's edge sheen runs on it.
-    CompositionLocalProvider(LocalAeroDrift provides drift) {
+    // Hex's home: the Hub's core writes it, the HellScape tesseract starts each Hub visit there.
+    val hexAnchor = remember { HexAnchor() }
+    CompositionLocalProvider(LocalAeroDrift provides drift, LocalHexAnchor provides hexAnchor) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(
                 Modifier.fillMaxSize().then(
@@ -298,8 +303,11 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
     }
 }
 
-/** Dock bar height: a 48dp touch row for the tab labels plus a 2dp inset (was 58-60dp + 10-14dp margins). */
-private val DockHeight = 52.dp
+/** Dock bar height: one 48dp touch row and nothing else (was 72dp, then 56-60dp). */
+private val DockHeight = InstrumentSpacing.minTouchTarget
+
+/** Air above and below a dock tab's visible box: (48 - 32) / 2, so the box is the label plus 8dp. */
+private val DockTabInset = (InstrumentSpacing.minTouchTarget - InstrumentSize.dockTab) / 2
 
 /** Below this tab width (six tabs on a ~360dp phone) Cold Occult's tracked caps drop their tracking. */
 private val DockNarrowSlot = InstrumentSpacing.xxl * 2
@@ -319,25 +327,23 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                     cold -> Modifier
                         .coldOccultWindowChrome(ColdOccultPalette.panel, ColdOccultPalette.void)
                         .border(1.dp, ColdOccultPalette.hairline, RectangleShape)
-                        .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs)
+                        .padding(horizontal = InstrumentSpacing.sm)
                         .height(DockHeight)
                     aero -> Modifier
                         .aeroWindowChrome(AeroPalette.dockTop, AeroPalette.dockBottom)
                         .border(1.dp, AeroPalette.borderMetal, RectangleShape)
-                        .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs)
+                        .padding(horizontal = InstrumentSpacing.sm)
                         .height(DockHeight)
                     hellscape -> Modifier
                         .hellscapeWindowChrome(HellscapePalette.dockTop, HellscapePalette.dockBottom)
                         .border(1.dp, HellscapePalette.borderMetal, RectangleShape)
-                        .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs)
+                        .padding(horizontal = InstrumentSpacing.sm)
                         .height(DockHeight)
                     else -> Modifier
-                        .padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, bottom = InstrumentSpacing.xs)
-                        .height(DockHeight)
-                        .clip(RectangleShape)
                         .background(cs.surfaceContainerLow)
                         .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
-                        .padding(InstrumentSpacing.xxs)
+                        .padding(horizontal = InstrumentSpacing.sm)
+                        .height(DockHeight)
                 },
             ),
     ) {
@@ -346,13 +352,15 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
         val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = DockEasing), label = "dock")
         if (!cold) {
             Box(
-                Modifier.offset(x = x).width(slot).fillMaxHeight().then(
-                    when {
-                        aero -> Modifier.padding(horizontal = 2.dp).aeroChrome(AeroTileShape, selected = true)
-                        hellscape -> Modifier.padding(horizontal = 2.dp).hellscapeChrome(HellscapeTileShape, selected = true)
-                        else -> Modifier.clip(RectangleShape).background(cs.primaryContainer)
-                    },
-                ),
+                Modifier.offset(x = x).width(slot).fillMaxHeight()
+                    .padding(horizontal = InstrumentSpacing.xxs, vertical = DockTabInset)
+                    .then(
+                        when {
+                            aero -> Modifier.aeroChrome(AeroTileShape, selected = true)
+                            hellscape -> Modifier.hellscapeChrome(HellscapeTileShape, selected = true)
+                            else -> Modifier.clip(ControlShape).background(cs.secondaryContainer)
+                        },
+                    ),
             )
         }
         Row(Modifier.fillMaxSize().selectableGroup()) {
@@ -363,15 +371,11 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        // The whole 48dp slot is the touch target; only the 32dp box inside it is drawn.
+                        .selectable(on, interaction, null, role = Role.Tab) { onTab(i) }
                         .pressFeedback(interaction)
-                        .then(
-                            if (cold) {
-                                Modifier.padding(horizontal = 2.dp).coldOccultChrome(ColdOccultChipShape, selected = on)
-                            } else {
-                                Modifier.clip(RectangleShape)
-                            },
-                        )
-                        .selectable(on, interaction, null, role = Role.Tab) { onTab(i) },
+                        .padding(horizontal = InstrumentSpacing.xxs, vertical = DockTabInset)
+                        .then(if (cold) Modifier.coldOccultChrome(ColdOccultChipShape, selected = on) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -382,7 +386,7 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = when {
                             cold -> if (on) ColdOccultPalette.goldPale else cs.onSurfaceVariant
-                            on -> if (hellscape) cs.onSurface else cs.onPrimaryContainer
+                            on -> if (hellscape || aero) cs.onSurface else cs.onSecondaryContainer
                             else -> cs.onSurfaceVariant
                         },
                         maxLines = 1,

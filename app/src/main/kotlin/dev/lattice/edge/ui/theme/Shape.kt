@@ -22,6 +22,8 @@ val InstrumentShapes = Shapes(
  * is not layout and is exempt.
  */
 object InstrumentSpacing {
+    /** No gap: a control whose content is centred on its own box. */
+    val none = 0.dp
     val xxs = 2.dp
     val xs = 4.dp
     val sm = 8.dp
@@ -46,4 +48,12 @@ object InstrumentSize {
     val iconLg = 24.dp
     /** Material 3 two-/three-line list item minimum height. */
     val listItemMin = 72.dp
+    /**
+     * Height of every button, segmented button, icon button and chip: Material 3's small button,
+     * segmented button and small icon button container (40dp). The touch target stays 48dp
+     * (minimumInteractiveComponentSize), so a row of controls is 48dp tall with 4dp of air.
+     */
+    val control = 40.dp
+    /** A dock tab's visible box: the label plus 8dp above and below, inside the 48dp touch row. */
+    val dockTab = 32.dp
 }

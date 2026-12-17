@@ -1,11 +1,15 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.components.ControlIconButton
+import androidx.compose.ui.semantics.stateDescription
+import dev.lattice.edge.ui.components.controlLabelStyle
+import dev.lattice.edge.ui.components.ControlStyle
+import dev.lattice.edge.ui.components.ControlButton
 import dev.lattice.edge.ui.theme.ColdOccultChipShape
 import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
 import dev.lattice.edge.ui.theme.ColdOccultPalette
 import dev.lattice.edge.ui.theme.ColdOccultPanelShape
 import dev.lattice.edge.ui.theme.ColdOccultTileShape
 import dev.lattice.edge.ui.theme.coldOccultPanel
-import dev.lattice.edge.ui.theme.coldOccultPrimaryGlow
 import dev.lattice.edge.ui.theme.coldOccultWell
 import dev.lattice.edge.ui.theme.isColdOccult
 
@@ -27,9 +31,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.AnnotatedString
-import dev.lattice.edge.ui.theme.signalBorder
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -112,7 +114,6 @@ import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.HellscapePalette
-import dev.lattice.edge.ui.theme.HellscapeChipShape
 import dev.lattice.edge.ui.theme.HellscapePanelShape
 import dev.lattice.edge.ui.theme.HellscapeTileShape
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
@@ -157,7 +158,6 @@ import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.RouteBadge
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.rememberReducedMotion
-import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.tts.PlaybackState
 import dev.lattice.edge.tts.SpeechController
 import androidx.compose.ui.graphics.Path
@@ -688,7 +688,11 @@ fun ChatContent(
         ) {
             if (gen != null) {
                 // Decision preset for this chat; thinking and sampling live in Chat settings.
-                PillButton(if (decideOn) "Decide on" else "Decide", { onDecide(!decideOn) }, filled = decideOn)
+                PillButton(
+                    "Decide", { onDecide(!decideOn) },
+                    Modifier.semantics { stateDescription = if (decideOn) "On" else "Off" },
+                    selected = decideOn, style = ControlStyle.OUTLINED,
+                )
             }
             PrivatePill(privateMode, onPrivate)
         }
@@ -886,56 +890,23 @@ fun ChatContent(
     }
 }
 
-/** Private toggle as a pill: emerald (on-device) when on. */
+/**
+ * Private toggle on the shared control base: outlined when off, the selected fill when on, with
+ * the lock glyph closing. TalkBack reads it as a switch, "Private on/off".
+ */
 @Composable
 private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val cold = isColdOccult()
-    val interaction = remember { MutableInteractionSource() }
-    val ink = when {
-        cold -> if (on) ColdOccultPalette.goldPale else cs.onSurfaceVariant
-        on -> SignalKind.LOCAL.ink()
-        else -> cs.onSurfaceVariant
-    }
-    val shape: Shape = when {
-        cold -> ColdOccultChipShape
-        isHellscape() -> HellscapeChipShape
-        else -> RectangleShape
-    }
-    Row(
-        Modifier
-            .heightIn(min = InstrumentSpacing.minTouchTarget)
-            .pressFeedback(interaction)
-            .then(if (!cold && on) Modifier.signalBorder(SignalKind.LOCAL, shape) else Modifier)
-            .clip(shape)
-            .background(
-                when {
-                    cold -> if (on) ColdOccultPalette.wine else ColdOccultPalette.raised
-                    on -> cs.surfaceContainerHigh
-                    else -> cs.surfaceContainerLowest
-                },
-            )
-            .border(
-                1.dp,
-                when {
-                    cold -> if (on) ColdOccultPalette.ember else ColdOccultPalette.outline
-                    on -> ink
-                    else -> cs.outlineVariant
-                },
-                shape,
-            )
-            .clickable(interaction, null, role = SemRole.Switch) { onChange(!on) }
-            .semantics { contentDescription = if (on) "Private on" else "Private off" }
-            .padding(horizontal = InstrumentSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LockGlyph(ink, closed = on)
-        Spacer(Modifier.width(InstrumentSpacing.sm))
-        Text(
-            if (cold) "PRIVATE" else "Private",
-            style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelLarge,
-            color = ink,
-        )
+    ControlButton(
+        onClick = { onChange(!on) },
+        modifier = Modifier.semantics { contentDescription = if (on) "Private on" else "Private off" },
+        style = ControlStyle.OUTLINED,
+        selected = on,
+        role = SemRole.Switch,
+        contentPadding = PaddingValues(start = InstrumentSpacing.md, end = InstrumentSpacing.lg),
+    ) { ink ->
+        // On-device green marks the lock when Private is on, outside Cold Occult's gold ink.
+        LockGlyph(if (on && !isColdOccult()) SignalKind.LOCAL.ink() else ink, closed = on)
+        Text(if (isColdOccult()) "PRIVATE" else "Private", style = controlLabelStyle(bold = on), color = ink, maxLines = 1)
     }
 }
 
@@ -965,32 +936,18 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
         is ModelChoice.Local -> choice.engine to choice.engine.label
         is ModelChoice.Remote -> EngineId.OWUI to (models.firstOrNull { it.id == choice.modelId }?.name ?: choice.modelId)
     }
-    val cold = isColdOccult()
-    val triggerShape: Shape = if (cold) ColdOccultChipShape else RectangleShape
     Box(modifier) {
-        Row(
-            Modifier
-                .heightIn(min = InstrumentSpacing.minTouchTarget)
-                .then(
-                    if (cold) {
-                        Modifier
-                            .clip(triggerShape)
-                            .background(ColdOccultPalette.raised, triggerShape)
-                            .border(InstrumentSize.hairline, ColdOccultPalette.outline, triggerShape)
-                    } else {
-                        Modifier.clip(triggerShape)
-                    },
-                )
-                .clickable(role = SemRole.DropdownList, onClickLabel = "Choose model") { open = true }
-                .semantics { contentDescription = "Model: $label" }
-                .padding(horizontal = if (cold) InstrumentSpacing.md else InstrumentSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        ControlButton(
+            onClick = { open = true },
+            modifier = Modifier.semantics { contentDescription = "Model: $label" },
+            style = ControlStyle.OUTLINED,
+            role = SemRole.DropdownList,
+            onClickLabel = "Choose model",
+            contentPadding = PaddingValues(start = InstrumentSpacing.md, end = InstrumentSpacing.md),
+        ) { ink ->
             val halo = when (engine) { null -> SignalKind.CAUTION; EngineId.OWUI -> SignalKind.REMOTE; else -> SignalKind.LOCAL }
             EngineSigil(engine, halo.ink(), 9.dp)
-            Spacer(Modifier.width(InstrumentSpacing.sm))
-            Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(InstrumentSpacing.sm))
+            Text(label, style = controlLabelStyle(), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             val chev = cs.onSurfaceVariant
             Canvas(Modifier.size(10.dp, 6.dp)) {
                 drawLine(chev, Offset(0f, 0f), Offset(size.width / 2, size.height), 3f, StrokeCap.Round)
@@ -1460,57 +1417,15 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
             )
         }
         Spacer(Modifier.width(InstrumentSpacing.sm))
-        // Stop sits next to Send while a turn runs (UI.1). The turn ends at the engine when it is tapped.
+        // Stop sits next to Send while a turn runs (UI.1): the same 40dp icon control, tonal, square glyph.
         if (onStop != null) {
-            val stopInteraction = remember { MutableInteractionSource() }
-            Row(
-                Modifier
-                    .heightIn(min = InstrumentSpacing.minTouchTarget)
-                    .clip(RectangleShape)
-                    .background(cs.errorContainer)
-                    .clickable(stopInteraction, null, role = SemRole.Button, onClick = onStop)
-                    .padding(horizontal = InstrumentSpacing.md)
-                    .semantics { contentDescription = "Stop the running turn" },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Stop", style = CodeStyle, color = cs.onErrorContainer)
+            ControlIconButton("Stop the running turn", onStop, style = ControlStyle.TONAL) { ink ->
+                Canvas(Modifier.size(InstrumentSize.iconSm)) { drawRect(ink) }
             }
             Spacer(Modifier.width(InstrumentSpacing.sm))
         }
-        val interaction = remember { MutableInteractionSource() }
-        val sendShape: Shape = when {
-            useCold -> ColdOccultChipShape
-            useHellscapeGlass -> HellscapeTileShape
-            else -> RectangleShape
-        }
-        Box(
-            Modifier
-                .size(InstrumentSpacing.minTouchTarget)
-                .pressFeedback(interaction)
-                .then(if (useCold && canSend) Modifier.coldOccultPrimaryGlow(sendShape) else Modifier)
-                .then(if (!useCold && canSend) Modifier.signalBorder(SignalKind.REMOTE, sendShape) else Modifier)
-                .clip(sendShape)
-                .then(
-                    if (useCold) {
-                        Modifier
-                            .background(
-                                SolidColor(if (canSend) ColdOccultPalette.ember else ColdOccultPalette.raised),
-                                sendShape,
-                            )
-                            .border(InstrumentSize.hairline, if (canSend) ColdOccultPalette.emberHot else ColdOccultPalette.outline, sendShape)
-                    } else {
-                        Modifier.background(if (canSend) cs.primary else cs.surfaceContainerHighest)
-                    },
-                )
-                .clickable(interaction, null, enabled = canSend, role = SemRole.Button, onClick = onSend)
-                .semantics { contentDescription = "Send" },
-            contentAlignment = Alignment.Center,
-        ) {
-            val ink = when {
-                canSend -> cs.onPrimary
-                useCold -> ColdOccultPalette.outline
-                else -> cs.outline
-            }
+        // Send is the shared icon control: filled (primary) when there is text, disabled otherwise.
+        ControlIconButton("Send", onSend, style = ControlStyle.FILLED, enabled = canSend) { ink ->
             Canvas(Modifier.size(18.dp)) {
                 val w = size.width; val sw = w * 0.13f
                 drawLine(ink, Offset(w / 2, w * 0.85f), Offset(w / 2, w * 0.15f), sw, StrokeCap.Round)

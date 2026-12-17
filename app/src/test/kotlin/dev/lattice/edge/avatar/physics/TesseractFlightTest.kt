@@ -83,4 +83,18 @@ class TesseractFlightTest {
             prevX = x; prevY = y
         }
     }
+
+    @Test fun hex_rests_in_the_core_then_eases_onto_the_path() {
+        assertEquals(0f, HexLaunch.away(0.0))
+        assertEquals(0f, HexLaunch.away(HexLaunch.HOLD_SECONDS))
+        assertEquals(0f, HexLaunch.away(-3.0))
+        assertEquals(0f, HexLaunch.away(Double.NaN))
+        val mid = HexLaunch.away(HexLaunch.HOLD_SECONDS + HexLaunch.LEAVE_SECONDS / 2)
+        assertEquals(0.5f, mid, 1e-4f)
+        assertEquals(1f, HexLaunch.away(HexLaunch.HOLD_SECONDS + HexLaunch.LEAVE_SECONDS))
+        assertEquals(1f, HexLaunch.away(60.0))
+        var last = 0f
+        var t = 0.0
+        while (t < 6.0) { val a = HexLaunch.away(t); assertTrue(a >= last); last = a; t += 0.05 }
+    }
 }

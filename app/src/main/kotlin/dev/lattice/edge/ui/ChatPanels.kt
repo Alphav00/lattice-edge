@@ -1,5 +1,7 @@
 package dev.lattice.edge.ui
 
+import androidx.compose.ui.graphics.Color
+import dev.lattice.edge.ui.components.ControlIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -134,32 +136,30 @@ internal fun SessionBar(
                 modifier = Modifier.semantics { contentDescription = "Context window $contextWindow tokens" },
             )
         }
-        if (onSettings != null) ChatDeckButton(label = "Settings", onClick = onSettings)
+        if (onSettings != null) ChatSettingsKey(onSettings)
         trailing()
-        Box(
-            Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape).background(cs.surfaceContainerHigh)
-                .clickable(role = Role.Button, onClick = onNew).semantics { contentDescription = "New chat" },
-            contentAlignment = Alignment.Center,
-        ) { Text("+", style = MaterialTheme.typography.titleMedium, color = cs.onSurface) }
+        ControlIconButton("New chat", onNew) { ink -> PlusGlyph(ink) }
+    }
+}
+
+/** "+" drawn as two rounded strokes so it sits on the same optical centre as the other glyphs. */
+@Composable
+private fun PlusGlyph(ink: Color) {
+    Canvas(Modifier.size(InstrumentSize.iconMd)) {
+        val w = size.width
+        val stroke = w * 0.1f
+        drawLine(ink, Offset(w * 0.15f, w / 2), Offset(w * 0.85f, w / 2), stroke, StrokeCap.Round)
+        drawLine(ink, Offset(w / 2, w * 0.15f), Offset(w / 2, w * 0.85f), stroke, StrokeCap.Round)
     }
 }
 
 /**
- * Square 48dp key with a "tune" glyph (three sliders) that opens the chat's settings sheet
- * ([ChatDeckPanel]). It sits at the end of the mode row so the header stays two rows tall.
+ * Tune key (three sliders) that opens the chat's settings sheet ([ChatDeckPanel]): the shared
+ * icon control, so it matches New chat and the mode row. It sits at the end of the mode row.
  */
 @Composable
 internal fun ChatSettingsKey(onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val ink = cs.onSurface
-    Box(
-        Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape)
-            .background(panelColor())
-            .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
-            .clickable(role = Role.Button, onClickLabel = "Chat settings", onClick = onClick)
-            .semantics { contentDescription = "Chat settings" },
-        contentAlignment = Alignment.Center,
-    ) {
+    ControlIconButton("Chat settings", onClick) { ink ->
         Canvas(Modifier.size(InstrumentSize.iconMd)) {
             val w = size.width
             val stroke = w * 0.09f
@@ -169,25 +169,6 @@ internal fun ChatSettingsKey(onClick: () -> Unit) {
                 drawCircle(ink, knob, Offset(w * x, w * y))
             }
         }
-    }
-}
-
-/**
- * The one button that opens the chat's settings sheet ([ChatDeckPanel]). Its [label] is fixed text;
- * the fallback rule, the thinking toggle and sampling are shown in the sheet, not on the button.
- */
-@Composable
-internal fun ChatDeckButton(label: String, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.heightIn(min = 36.dp).clip(RectangleShape)
-            .background(panelColor())
-            .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = InstrumentSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = CodeStyle, color = cs.onSurface, maxLines = 1)
     }
 }
 

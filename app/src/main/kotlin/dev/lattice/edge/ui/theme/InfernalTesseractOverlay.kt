@@ -12,6 +12,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import dev.lattice.edge.avatar.physics.HexLaunch
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -43,6 +50,28 @@ private val InfernoEdge = Color(0xFFFF6B3D)
 private val InfernoCore = Color(0xFFFFC857)
 
 /**
+ * Hex's home on screen: the Hub's core reports its centre and radius here (root coordinates) while
+ * it is shown, and bumps [arrivals] each time the Hub opens. The tesseract overlay starts every
+ * visit inside the core, then flies out (see [HexLaunch]).
+ */
+@Stable
+class HexAnchor {
+    var center by mutableStateOf<Offset?>(null)
+    var radius by mutableFloatStateOf(0f)
+    /** True while the Hub's core is on screen. */
+    var active by mutableStateOf(false)
+    /** Counts Hub openings; a change restarts the launch from the core. */
+    var arrivals by mutableIntStateOf(0)
+        private set
+
+    fun arrive() { active = true; arrivals++ }
+    fun leave() { active = false }
+}
+
+/** The app frame's [HexAnchor]; the Hub's core writes it, the HellScape overlay reads it. */
+val LocalHexAnchor = staticCompositionLocalOf { HexAnchor() }
+
+/**
  * HellScape background layer: the infernal tesseract flies behind the content and the dock, so it
  * never covers text or controls. It is decorative: no pointer input, no semantics, and it never
  * blocks a tap. The 4D frame comes from the shared [TesseractAvatarState]; the screen position comes
@@ -53,11 +82,16 @@ private val InfernoCore = Color(0xFFFFC857)
  * animation details stay inside the canvas, so only this layer redraws.
  */
 @Composable
-fun InfernalTesseractOverlay(modifier: Modifier = Modifier) {
+fun InfernalTesseractOverlay(modifier: Modifier = Modifier, anchor: HexAnchor = LocalHexAnchor.current) {
     if (!isHellscape()) return
     val reduced = rememberReducedMotion() || LocalInspectionMode.current
-    val state = remember { TesseractAvatarState(trailLength = 24) }
+    // Longer comet trails (Chi 2026-12-17: "a little bit more trailing").
+    val state = remember { TesseractAvatarState(trailLength = 48) }
     val flight = remember { TesseractFlight() }
+    // Seconds since the Hub last opened; the launch from the core runs on this clock.
+    val launch = remember { doubleArrayOf(0.0) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(anchor.arrivals) { launch[0] = 0.0 }
     var tick by remember { mutableIntStateOf(0) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -92,6 +126,7 @@ fun InfernalTesseractOverlay(modifier: Modifier = Modifier) {
                 last = now
                 state.advance(dt)
                 flight.advance(dt)
+                launch[0] += dt
                 tick++
             }
         }
@@ -100,6 +135,7 @@ fun InfernalTesseractOverlay(modifier: Modifier = Modifier) {
     Canvas(
         modifier
             .fillMaxSize()
+            .onGloballyPositioned { origin = it.positionInRoot() }
             .clearAndSetSemantics { }
             .graphicsLayer { alpha = if (reduced) 0.35f else 0.65f },
     ) {
@@ -107,7 +143,8 @@ fun InfernalTesseractOverlay(modifier: Modifier = Modifier) {
         // of the screen. The glint phase follows the same flight clock.
         val now = if (reduced) 0.0 else flight.timeSeconds
         val phase = if (reduced) 0f else ((now / 5.2) * 2.0 * PI).toFloat()
-        drawInfernalOverlay(state, flight, now, phase, tick, reduced)
+        val home = anchor.center?.takeIf { anchor.active || !reduced }?.let { HexHome(it - origin, anchor.radius) }
+        drawInfernalOverlay(state, flight, now, phase, tick, reduced, home, if (reduced) 0.0 else launch[0])
     }
 }
 
@@ -118,23 +155,38 @@ private fun DrawScope.drawInfernalOverlay(
     glintPhase: Float,
     tick: Int,
     reduced: Boolean,
+    home: HexHome?,
+    launchSeconds: Double,
 ) {
     val minSide = size.minDimension
     val baseR = minSide * 0.13f
-    val emblemR = if (reduced) minSide * 0.085f else baseR * flight.scaleAt(time)
-    val center = if (reduced) {
-        Offset(size.width * 0.78f, size.height * 0.24f)
-    } else {
-        flightCenter(flight, time, emblemR)
+    // At home Hex fits inside the core (a little inside its rim); on the path it takes its flight size.
+    val homeR = home?.let { (it.radius * 0.62f).coerceAtMost(baseR) }
+    val away = if (home == null) 1f else HexLaunch.away(launchSeconds)
+    val emblemR = when {
+        reduced && homeR != null -> homeR
+        reduced -> minSide * 0.085f
+        homeR != null -> lerpF(homeR, baseR * flight.scaleAt(time), away)
+        else -> baseR * flight.scaleAt(time)
+    }
+    // Where Hex is [back] seconds ago: the flight path, blended from home while it leaves the core.
+    val at: (Double) -> Offset = { back ->
+        val path = flightCenter(flight, time - back, emblemR)
+        if (home == null) path else lerp(home.center, path, HexLaunch.away(launchSeconds - back))
+    }
+    val center = when {
+        reduced && home != null -> home.center
+        reduced -> Offset(size.width * 0.78f, size.height * 0.24f)
+        else -> at(0.0)
     }
     val bloom = if (reduced) minOf(0.10f, TesseractAvatarState.BLOOM_CAP) else TesseractAvatarState.BLOOM_CAP
 
     if (!reduced) {
-        drawFlightTrail(flight, time, emblemR)
+        drawFlightTrail(at, emblemR)
         // Small embers shed along the wake.
-        for (i in 1..5) {
-            val p = flightCenter(flight, time - i * 0.11, emblemR)
-            val fade = (1f - i / 6f)
+        for (i in 1..EMBERS) {
+            val p = at(i * 0.11)
+            val fade = (1f - i / (EMBERS + 1f))
             drawCircle(
                 color = if (i % 2 == 0) HellscapePalette.sulfur else HellscapePalette.ember,
                 radius = (emblemR * 0.035f * fade).coerceAtLeast(1.2f),
@@ -172,12 +224,24 @@ private fun DrawScope.flightCenter(flight: TesseractFlight, t: Double, emblemR: 
     )
 }
 
-private fun DrawScope.drawFlightTrail(flight: TesseractFlight, t: Double, emblemR: Float) {
-    val steps = 22
-    val stepSeconds = 0.07
-    var previous = flightCenter(flight, t - steps * stepSeconds, emblemR)
+/** Hex's home: the Hub core's centre and radius in this overlay's pixels. */
+private class HexHome(val center: Offset, val radius: Float)
+
+/** Embers shed along the wake (was 5). */
+private const val EMBERS = 9
+
+/** Samples in the flight trail and the seconds between them: about 3 s of wake (was 22 x 0.07 s). */
+private const val TRAIL_STEPS = 44
+private const val TRAIL_STEP_SECONDS = 0.07
+
+private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+private fun DrawScope.drawFlightTrail(at: (Double) -> Offset, emblemR: Float) {
+    val steps = TRAIL_STEPS
+    val stepSeconds = TRAIL_STEP_SECONDS
+    var previous = at(steps * stepSeconds)
     for (i in steps - 1 downTo 0) {
-        val next = flightCenter(flight, t - i * stepSeconds, emblemR)
+        val next = at(i * stepSeconds)
         val fresh = 1f - i / steps.toFloat()
         val glowWidth = (emblemR * 0.20f * fresh).coerceAtLeast(1f)
         drawLine(

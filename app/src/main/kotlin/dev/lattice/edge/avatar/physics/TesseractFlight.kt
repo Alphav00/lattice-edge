@@ -68,3 +68,22 @@ class TesseractFlight {
         const val MAX = 0.92
     }
 }
+
+/**
+ * How far Hex has left its home (the Hub's core) since the Hub opened: 0 while it rests in the
+ * core for [HOLD_SECONDS], then an ease-in-out to 1 over [LEAVE_SECONDS], after which it is on the
+ * normal [TesseractFlight] path. Pure so a JVM test can pin the shape.
+ */
+object HexLaunch {
+    const val HOLD_SECONDS = 1.6
+    const val LEAVE_SECONDS = 2.4
+
+    /** 0 (home) .. 1 (on the flight path) at [secondsSinceOpen]; non-finite or negative counts as 0. */
+    fun away(secondsSinceOpen: Double): Float {
+        val s = if (secondsSinceOpen.isFinite()) secondsSinceOpen else 0.0
+        val x = ((s - HOLD_SECONDS) / LEAVE_SECONDS).coerceIn(0.0, 1.0)
+        // Smoothstep: leaves gently and joins the path without a kink.
+        return (x * x * (3.0 - 2.0 * x)).toFloat()
+    }
+}
+
