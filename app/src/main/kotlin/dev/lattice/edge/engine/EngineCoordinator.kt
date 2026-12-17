@@ -27,12 +27,20 @@ class EngineCoordinator(
      * a replaced file, dreaming, the keyboard) and a load can be cancelled, so [loaded] alone can drift.
      */
     private val isLoaded: (EngineId) -> Boolean = { true },
+    /**
+     * Before a heavy engine that holds no model starts loading: a message when memory clearly cannot take
+     * it ([MemoryAdmission]), else null. The load then fails fast with that message (#145).
+     */
+    private val admit: suspend (EngineId) -> String? = { null },
+    /** Clock for the idle unload ([releaseIdle]); elapsed-realtime milliseconds in the app. */
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     constructor(
         gemma: GemmaEngine,
         gguf: GgufEngine,
         fitsAlongside: suspend (EngineId) -> Boolean = { false },
         note: (String) -> Unit = {},
+        admit: suspend (EngineId) -> String? = { null },
     ) : this(
         releaseGemma = { gemma.release() },
         releaseGguf = { gguf.release() },
@@ -41,6 +49,7 @@ class EngineCoordinator(
         fitsAlongside = fitsAlongside,
         note = note,
         isLoaded = { id -> if (id == EngineId.GEMMA) gemma.isLoaded else gguf.isLoaded },
+        admit = admit,
     )
 
     private val lock = Mutex()
@@ -49,6 +58,8 @@ class EngineCoordinator(
     /** Engines seen holding a model at a [prepareFor]; only these can be dropped as "released on its own". */
     private val seenLoaded = HashSet<EngineId>()
     @Volatile private var activeHeavyLocal: EngineId? = null
+    /** When each heavy engine was last asked to run (every turn passes [prepareFor]). */
+    private val lastUsed = HashMap<EngineId, Long>()
 
     /** The heavy local engine loaded or picked last (read only; dreaming refuses when it is not Gemma). */
     val activeHeavy: EngineId? get() = activeHeavyLocal
@@ -121,10 +132,29 @@ class EngineCoordinator(
             }
         }
         if (heavy) {
+            lastUsed[engineId] = now()
+            // A cold load only, after the other engine was released above, so the memory it held counts as free.
+            // Still listed in [loaded] means loaded or a load still running: its memory is already in use.
+            if (engineId !in loaded && !isLoaded(engineId)) {
+                val refusal = admitOrNull(engineId)
+                if (refusal != null) {
+                    note("memory: ${engineId.name} not loaded: $refusal")
+                    throw IllegalStateException(refusal)
+                }
+            }
             loaded.remove(engineId)
             loaded.add(engineId)
             activeHeavyLocal = engineId
         }
+    }
+
+    /** The admission check; an error in the check itself never blocks a load, but a cancel still cancels. */
+    private suspend fun admitOrNull(id: EngineId): String? = try {
+        admit(id)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     /** The budget check; an error means "does not fit", but a cancel still cancels. */
@@ -140,19 +170,51 @@ class EngineCoordinator(
      * Memory pressure: releases every heavy engine but the one used last. The release itself waits for a
      * running turn, so it runs outside the coordinator lock: a fallback load must not queue behind it.
      */
-    suspend fun shedExtra() {
+    suspend fun shedExtra() = shed(keepLast = true, why = "memory pressure")
+
+    /**
+     * The app went to the background under memory pressure: releases every heavy engine, the last one too.
+     * Each release waits for a running turn (the engines' own locks), so no turn is cut off; the next ask
+     * loads the model again.
+     */
+    suspend fun shedAll() = shed(keepLast = false, why = "app in background, memory pressure")
+
+    /**
+     * Releases heavy engines not asked to run for [idleMs] (#145), so a model does not sit in memory for
+     * hours. The pick stays: the next ask loads the model again. A turn that starts during the release
+     * waits for it and then reloads.
+     */
+    suspend fun releaseIdle(idleMs: Long) {
+        val t = now()
+        val idle = lock.withLock {
+            loaded.filter { t - (lastUsed[it] ?: t) >= idleMs }
+                .also { loaded.removeAll(it.toSet()); seenLoaded.removeAll(it.toSet()) }
+        }
+        if (idle.isEmpty()) return
+        note("idle: unloaded ${idle.joinToString { it.name }}")
+        idle.forEach { releaseOne(it) }
+    }
+
+    private suspend fun releaseOne(id: EngineId) = when (id) {
+        EngineId.GEMMA -> releaseGemma()
+        EngineId.GGUF -> releaseGguf()
+        else -> Unit
+    }
+
+    private suspend fun shed(keepLast: Boolean, why: String) {
         val extra = lock.withLock {
-            val keep = activeHeavyLocal
+            val keep = if (keepLast) activeHeavyLocal else null
             loaded.filter { it != keep }.also { loaded.removeAll(it.toSet()); seenLoaded.removeAll(it.toSet()) }
         }
         if (extra.isEmpty()) return
-        note("memory pressure: released ${extra.joinToString { it.name }}")
-        extra.forEach { id ->
-            when (id) {
-                EngineId.GEMMA -> releaseGemma()
-                EngineId.GGUF -> releaseGguf()
-                else -> Unit
-            }
-        }
+        note("$why: released ${extra.joinToString { it.name }}")
+        extra.forEach { releaseOne(it) }
+    }
+
+    companion object {
+        /** A heavy engine not asked to run for this long is unloaded (#145). */
+        const val IDLE_UNLOAD_MS = 10 * 60_000L
+        /** How often the app checks for idle engines. */
+        const val IDLE_CHECK_MS = 60_000L
     }
 }

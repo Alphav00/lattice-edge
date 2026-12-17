@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 160,
-      "lines": 21695
+      "files": 161,
+      "lines": 21743
     },
     "app": {
       "files": 140,
-      "lines": 38172
+      "lines": 38268
     }
   },
   "layers": [
@@ -64,12 +64,12 @@
     "app": {
       "subsystems": 20,
       "files": 65,
-      "lines": 12896
+      "lines": 12992
     },
     "engine": {
       "subsystems": 3,
-      "files": 36,
-      "lines": 4510
+      "files": 37,
+      "lines": 4558
     },
     "integration": {
       "subsystems": 5,
@@ -92,8 +92,8 @@
       "lines": 1394
     }
   },
-  "node_count": 1352,
-  "edge_count": 1581,
+  "node_count": 1353,
+  "edge_count": 1582,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -728,7 +728,7 @@
         "app/src/main/kotlin/dev/lattice/edge/engine/TurnMarkerFilter.kt"
       ],
       "file_count": 9,
-      "line_count": 1970
+      "line_count": 2032
     },
     {
       "id": "pkg:app:horus",
@@ -835,7 +835,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 556
+      "line_count": 590
     },
     {
       "id": "pkg:app:tools",
@@ -2544,7 +2544,7 @@
       "label": "AppGraph",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 88
+      "line": 89
     },
     {
       "id": "sym:app:root:ChatterboxSecrets",
@@ -2555,7 +2555,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 532
+      "line": 566
     },
     {
       "id": "sym:app:root:Context",
@@ -5855,6 +5855,7 @@
         "core/src/main/kotlin/dev/lattice/edge/engine/LiteRtModels.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/LocalEngineContract.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/LocalPrompt.kt",
+        "core/src/main/kotlin/dev/lattice/edge/engine/MemoryAdmission.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/MemoryBudget.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/ModelSwitch.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/NanoStatus.kt",
@@ -5870,8 +5871,8 @@
         "core/src/main/kotlin/dev/lattice/edge/engine/StreamChunkNormalizer.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/TurnStats.kt"
       ],
-      "file_count": 30,
-      "line_count": 3300
+      "file_count": 31,
+      "line_count": 3348
     },
     {
       "id": "pkg:core:router",
@@ -6135,6 +6136,17 @@
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/engine/LocalEngineContract.kt",
       "line": 31
+    },
+    {
+      "id": "sym:core:engine:MemoryAdmission",
+      "kind": "symbol",
+      "layer": "engine",
+      "module": "core",
+      "package": "engine",
+      "label": "MemoryAdmission",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/engine/MemoryAdmission.kt",
+      "line": 13
     },
     {
       "id": "sym:core:engine:MemoryBudget",
@@ -20338,6 +20350,11 @@
     },
     {
       "from": "pkg:core:engine",
+      "to": "sym:core:engine:MemoryAdmission",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:engine",
       "to": "sym:core:engine:MemoryBudget",
       "kind": "contains"
     },
@@ -24264,7 +24281,7 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:core:engine",
-        "import_count": 9
+        "import_count": 10
       },
       {
         "from": "pkg:app:root",
@@ -25167,8 +25184,8 @@
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:38 -> dev.lattice.edge.engine.EngineCoordinator",
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:39 -> dev.lattice.edge.engine.GemmaEngine",
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:41 -> dev.lattice.edge.engine.GgufEngine",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:44 -> dev.lattice.edge.engine.LitertlmSwitcher",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:46 -> dev.lattice.edge.engine.NanoEngine"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:45 -> dev.lattice.edge.engine.LitertlmSwitcher",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:47 -> dev.lattice.edge.engine.NanoEngine"
         ]
       },
       {
@@ -25176,8 +25193,8 @@
         "to": "pkg:app:mcp",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:51 -> dev.lattice.edge.mcp.CompositeToolRunner",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:53 -> dev.lattice.edge.mcp.McpRegistry"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:52 -> dev.lattice.edge.mcp.CompositeToolRunner",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:54 -> dev.lattice.edge.mcp.McpRegistry"
         ]
       },
       {

@@ -40,6 +40,7 @@ import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.MemoryAdmission
 import dev.lattice.edge.engine.MemoryBudget
 import dev.lattice.edge.engine.LitertlmSwitcher
 import dev.lattice.edge.engine.LocalPrompt
@@ -227,7 +228,30 @@ class AppGraph(val app: Application) {
         // Keep a small LiteRT-LM and a GGUF loaded side by side when memory allows.
         fitsAlongside = { id -> heavyFits(id) },
         note = { line -> debugLog.add("memory", detail = line) },
+        admit = { id -> heavyAdmission(id) },
     )
+
+    /** Why the [id] engine's model must not start loading now ([MemoryAdmission], #145), or null to load. */
+    private suspend fun heavyAdmission(id: EngineId): String? {
+        val (file, ctxTokens) = when (id) {
+            EngineId.GEMMA -> gemma.activeModelFile() to gemma.contextTokens
+            EngineId.GGUF -> {
+                gguf.prepareContextWindow()
+                gguf.activeModelFile() to gguf.contextTokens
+            }
+            else -> return null
+        }
+        val am = app.getSystemService(ActivityManager::class.java) ?: return null
+        val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        return when (val v = MemoryAdmission.check(file.length(), ctxTokens, mi.availMem, mi.totalMem, mi.threshold, mi.lowMemory)) {
+            is MemoryAdmission.Verdict.Refuse -> v.message
+            is MemoryAdmission.Verdict.Warn -> {
+                debugLog.add("memory", id.name, detail = "tight load: needs ${v.neededBytes / 1_000_000} MB, ${v.availBytes / 1_000_000} MB free")
+                null
+            }
+            MemoryAdmission.Verdict.Ok -> null
+        }
+    }
 
     /** The load time of [engineName]'s latest turn (#144 loadMs), or null when it did not load. */
     fun engineLoadMs(engineName: String): Long? = when (engineName) {
@@ -382,7 +406,10 @@ class AppGraph(val app: Application) {
                 // UI_HIDDEN alone does not shed: the keyboard may still be using both engines.
                 val pressure = level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-                if (pressure) appScope.launch { coordinator.shedExtra(); speech.trimNeural() }
+                // In the background list the app is not on screen: drop every model (each release waits for a
+                // running turn). On screen, keep the one in use (#145).
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) appScope.launch { coordinator.shedAll(); speech.trimNeural() }
+                else if (pressure) appScope.launch { coordinator.shedExtra(); speech.trimNeural() }
             }
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             @Deprecated("Deprecated in Java")
@@ -395,6 +422,13 @@ class AppGraph(val app: Application) {
     init {
         // How the process ended last time: native crash, ANR, low-memory kill.
         journal.start()
+        // A heavy model nobody asked for in 10 minutes is unloaded (#145); the next ask loads it again.
+        appScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(EngineCoordinator.IDLE_CHECK_MS)
+                coordinator.releaseIdle(EngineCoordinator.IDLE_UNLOAD_MS)
+            }
+        }
         ExitReasons.record(app, debugLog)
         // Engine load states (loading, "Ready on GPU", load failures). Download
         // progress lines carry a percent sign and would flood the list, so they are skipped.
