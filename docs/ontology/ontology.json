@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 159,
-      "lines": 21649
+      "files": 160,
+      "lines": 21695
     },
     "app": {
       "files": 140,
-      "lines": 38155
+      "lines": 38172
     }
   },
   "layers": [
@@ -64,12 +64,12 @@
     "app": {
       "subsystems": 20,
       "files": 65,
-      "lines": 12879
+      "lines": 12896
     },
     "engine": {
       "subsystems": 3,
       "files": 36,
-      "lines": 4494
+      "lines": 4510
     },
     "integration": {
       "subsystems": 5,
@@ -78,8 +78,8 @@
     },
     "domain": {
       "subsystems": 12,
-      "files": 91,
-      "lines": 11209
+      "files": 92,
+      "lines": 11239
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1394
     }
   },
-  "node_count": 1351,
-  "edge_count": 1580,
+  "node_count": 1352,
+  "edge_count": 1581,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -317,7 +317,7 @@
       "summary": "A model file the user picked is copied while it is hashed, checked against the pinned allowlist, and only then replaces the active model.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt",
-        "line": 63,
+        "line": 74,
         "symbol": "fun import("
       },
       "steps": [
@@ -691,7 +691,7 @@
         "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt"
       ],
       "file_count": 2,
-      "line_count": 532
+      "line_count": 548
     },
     {
       "id": "pkg:app:dream",
@@ -728,7 +728,7 @@
         "app/src/main/kotlin/dev/lattice/edge/engine/TurnMarkerFilter.kt"
       ],
       "file_count": 9,
-      "line_count": 1969
+      "line_count": 1970
     },
     {
       "id": "pkg:app:horus",
@@ -2850,13 +2850,14 @@
       "label": "download",
       "summary": "Model artifact verification: the pinned allowlist, the streaming hasher and the verification decision.",
       "files": [
+        "core/src/main/kotlin/dev/lattice/edge/download/ImportGate.kt",
         "core/src/main/kotlin/dev/lattice/edge/download/ModelAllowlist.kt",
         "core/src/main/kotlin/dev/lattice/edge/download/ModelArtifactVerifier.kt",
         "core/src/main/kotlin/dev/lattice/edge/download/ModelCatalog.kt",
         "core/src/main/kotlin/dev/lattice/edge/download/ModelVerificationDecision.kt"
       ],
-      "file_count": 4,
-      "line_count": 515
+      "file_count": 5,
+      "line_count": 545
     },
     {
       "id": "pkg:core:dream",
@@ -3760,6 +3761,17 @@
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/download/ModelCatalog.kt",
       "line": 15
+    },
+    {
+      "id": "sym:core:download:ImportGate",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "download",
+      "label": "ImportGate",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/download/ImportGate.kt",
+      "line": 11
     },
     {
       "id": "sym:core:download:ModelAllowlist",
@@ -5859,7 +5871,7 @@
         "core/src/main/kotlin/dev/lattice/edge/engine/TurnStats.kt"
       ],
       "file_count": 30,
-      "line_count": 3294
+      "line_count": 3300
     },
     {
       "id": "pkg:core:router",
@@ -5877,7 +5889,7 @@
         "core/src/main/kotlin/dev/lattice/edge/router/ToolIntent.kt"
       ],
       "file_count": 5,
-      "line_count": 1077
+      "line_count": 1087
     },
     {
       "id": "pkg:core:vision",
@@ -5924,7 +5936,7 @@
       "label": "ChatEngine",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/engine/ChatEngine.kt",
-      "line": 37
+      "line": 43
     },
     {
       "id": "sym:core:engine:ChatMsg",
@@ -6507,7 +6519,7 @@
       "label": "FallbackPolicy",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 86
+      "line": 87
     },
     {
       "id": "sym:core:router:FallbackWaits",
@@ -6529,7 +6541,7 @@
       "label": "OffDeviceToolGate",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 892
+      "line": 902
     },
     {
       "id": "sym:core:router:ReplyTracker",
@@ -6551,7 +6563,7 @@
       "label": "RouteDecision",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 154
+      "line": 155
     },
     {
       "id": "sym:core:router:RouteRequest",
@@ -6562,7 +6574,7 @@
       "label": "RouteRequest",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 884
+      "line": 894
     },
     {
       "id": "sym:core:router:Router",
@@ -6573,7 +6585,7 @@
       "label": "Router",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 185
+      "line": 186
     },
     {
       "id": "sym:core:router:RouterConfig",
@@ -6584,7 +6596,7 @@
       "label": "RouterConfig",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 56
+      "line": 57
     },
     {
       "id": "sym:core:router:RouterEvent",
@@ -6595,7 +6607,7 @@
       "label": "RouterEvent",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 163
+      "line": 164
     },
     {
       "id": "sym:core:router:SlowEngines",
@@ -6639,7 +6651,7 @@
       "label": "frameBlockFor",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 877
+      "line": 887
     },
     {
       "id": "sym:core:router:interface",
@@ -6650,7 +6662,7 @@
       "label": "interface",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 52
+      "line": 53
     },
     {
       "id": "sym:core:vision:BlockCause",
@@ -19907,6 +19919,11 @@
     {
       "from": "pkg:core:defense",
       "to": "sym:core:defense:Threat",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:download",
+      "to": "sym:core:download:ImportGate",
       "kind": "contains"
     },
     {

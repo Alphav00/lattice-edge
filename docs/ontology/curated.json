@@ -423,7 +423,7 @@
       "summary": "A model file the user picked is copied while it is hashed, checked against the pinned allowlist, and only then replaces the active model.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt",
-        "line": 63,
+        "line": 74,
         "symbol": "fun import("
       },
       "steps": [
