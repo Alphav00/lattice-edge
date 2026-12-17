@@ -58,6 +58,12 @@ import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import java.util.UUID
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.height
+import dev.lattice.edge.ui.components.MoreButton
+import dev.lattice.edge.chat.EditRefused
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -249,6 +255,36 @@ fun ChatScreen(
             }
         }
     }
+    // Regenerate / edit / delete (UI.2): one at a time under the same gate as a send, never while a
+    // reply streams. A refusal (not the newest reply, row gone) shows as a short note.
+    val runEdit: (suspend () -> Unit) -> Unit = remember(graph) {
+        { op ->
+            if (graph.chat.streaming.value != null) {
+                reactionNote = RetryGate.WAIT
+            } else {
+                graph.speech.stopAll()
+                retryGate.beginSend()
+                graph.appScope.launch {
+                    try {
+                        op()
+                    } catch (e: EditRefused) {
+                        reactionNote = e.message
+                    } finally {
+                        retryGate.end()
+                    }
+                }
+            }
+        }
+    }
+    val regenerate: (Long) -> Unit = remember(graph) {
+        { id -> runEdit { graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.regenerate(id) } } }
+    }
+    val editMessage: (Long, String) -> Unit = remember(graph) {
+        { id, text -> runEdit { graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.edit(id, text) } } }
+    }
+    val deleteMessage: (Long) -> Unit = remember(graph) {
+        { id -> runEdit { graph.chat.deleteMessage(id) } }
+    }
     val proposeMemory by rememberUpdatedState(onProposeMemory)
     // Runs one effect for [messageId] through dispatchReactionEffects, which holds the precedence:
     // [replyText] is the reply as it was when Chi tapped, read from the row by its id at the tap,
@@ -410,6 +446,9 @@ fun ChatScreen(
             }
         },
         onRetry = retry,
+        onRegenerate = regenerate,
+        onEditMessage = editMessage,
+        onDeleteMessage = deleteMessage,
         onSendToInbox = { messageId, text, isUser ->
             scope.launch {
                 val id = if (isUser) {
@@ -501,10 +540,33 @@ fun ChatContent(
     onToggleOverlay: (() -> Unit)? = null,
     /** One-tap local retry for failed OWUI / empty replies, routed through RetryGate. */
     onRetry: ((Long) -> Unit)? = null,
+    /** Regenerate the newest reply (UI.2); null hides it. */
+    onRegenerate: ((Long) -> Unit)? = null,
+    /** Replace one of Chi's messages and everything after it, then send the new text (UI.2); null hides it. */
+    onEditMessage: ((Long, String) -> Unit)? = null,
+    /** Delete a reply, or a message of Chi's with its replies (UI.2); null hides it. */
+    onDeleteMessage: ((Long) -> Unit)? = null,
     /** Sends a message to the persistent ScratchPad Inbox. */
     onSendToInbox: ((messageId: Long, text: String, isUser: Boolean) -> Unit)? = null,
 ) {
     var editingGen by remember { mutableStateOf(false) }
+    // UI.2 dialogs: the row being edited (with its draft) and the row waiting for a delete confirmation.
+    var editTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    var deleteTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    editTarget?.let { m ->
+        EditMessageDialog(
+            original = m.content,
+            onDismiss = { editTarget = null },
+            onSend = { text -> editTarget = null; onEditMessage?.invoke(m.id, text) },
+        )
+    }
+    deleteTarget?.let { m ->
+        DeleteMessageDialog(
+            withReplies = m.role == Role.USER.name,
+            onDismiss = { deleteTarget = null },
+            onConfirm = { deleteTarget = null; onDeleteMessage?.invoke(m.id) },
+        )
+    }
     var input by rememberSaveable { mutableStateOf(initialInput) }
     LaunchedEffect(prefillInput) {
         if (!prefillInput.isNullOrBlank()) {
@@ -676,6 +738,13 @@ fun ChatContent(
                         },
                         onSendToInbox = onSendToInbox?.let { sendInbox ->
                             { txt -> sendInbox(it.id, txt, it.role == Role.USER.name) }
+                        },
+                        // UI.2: nothing while a reply streams; Regenerate on the newest reply only.
+                        actions = if (streaming != null) emptyList() else buildList {
+                            val isUser = it.role == Role.USER.name
+                            if (!isUser && it.id == newestAssistant && onRegenerate != null) add("Regenerate" to { onRegenerate(it.id) })
+                            if (isUser && onEditMessage != null) add("Edit" to { editTarget = it })
+                            if (onDeleteMessage != null) add("Delete" to { deleteTarget = it })
                         },
                     )
                 }
@@ -913,9 +982,11 @@ private fun Message(
     react: ReactTarget? = null,
     onRetry: (() -> Unit)? = null,
     onSendToInbox: ((String) -> Unit)? = null,
+    /** Regenerate / Edit / Delete (UI.2), shown in this row's "More" menu; empty hides the menu. */
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     if (m.role == Role.USER.name) {
-        UserBubble(m.content, onCopy, onSavePrompt, onSendToInbox)
+        UserBubble(m.content, onCopy, onSavePrompt, onSendToInbox, actions)
     } else {
         val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
         val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
@@ -940,8 +1011,57 @@ private fun Message(
             reactions = reactions,
             // Error rows take no reactions.
             react = if (m.isError) null else react,
+            actions = actions,
         )
     }
+}
+
+/** A row's "More" key (three dots) and its menu: Regenerate, Edit, Delete (UI.2). */
+@Composable
+private fun MessageActions(actions: List<Pair<String, () -> Unit>>) {
+    if (actions.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        MoreButton { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.forEach { (label, run) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; run() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditMessageDialog(original: String, onDismiss: () -> Unit, onSend: (String) -> Unit) {
+    var draft by rememberSaveable(original) { mutableStateOf(original) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit message") },
+        text = {
+            Column {
+                Text(
+                    "Sending replaces this message and everything after it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), maxLines = 8)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSend(draft) }, enabled = draft.isNotBlank()) { Text("Send") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun DeleteMessageDialog(withReplies: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete message?") },
+        text = { Text(if (withReplies) "This message and the replies to it are deleted. This cannot be undone." else "This reply is deleted. This cannot be undone.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -950,12 +1070,14 @@ private fun UserBubble(
     onCopy: (String) -> Unit,
     onSavePrompt: ((String) -> Unit)? = null,
     onSendToInbox: ((String) -> Unit)? = null,
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
     val useCold = isColdOccult()
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        MessageActions(actions)
         if (onSendToInbox != null && text.isNotBlank()) {
             ActionTagChip("Inbox") { onSendToInbox(text) }
             Spacer(Modifier.width(4.dp))
@@ -1009,6 +1131,8 @@ private fun AssistantBlock(
     reactions: List<String> = emptyList(),
     /** React key and row; null hides them (streaming and error rows). */
     react: ReactTarget? = null,
+    /** Regenerate / Delete (UI.2) in a "More" menu; empty hides it (and the streaming reply). */
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     val cs = MaterialTheme.colorScheme
     var reactOpen by rememberSaveable { mutableStateOf(false) }
@@ -1053,6 +1177,7 @@ private fun AssistantBlock(
             }
             if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
             if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
+            MessageActions(actions)
         }
         switchReason?.let {
             Text(

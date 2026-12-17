@@ -129,6 +129,24 @@ interface MessageDao {
     @Query("UPDATE messages SET routeReason = :reason WHERE id = :id")
     suspend fun setRouteReason(id: Long, reason: String)
 
+    /** All of a session's rows in id order, errors included (what the chat shows; for edit and delete). */
+    @Query("SELECT * FROM messages WHERE sessionId = :session ORDER BY id")
+    suspend fun sessionRows(session: Long): List<MessageEntity>
+
+    @Query("DELETE FROM message_reactions WHERE messageId IN (:ids)")
+    suspend fun deleteReactionsFor(ids: List<Long>)
+
+    @Query("DELETE FROM messages WHERE id IN (:ids)")
+    suspend fun deleteRows(ids: List<Long>)
+
+    /** Deletes these messages and their reactions in one transaction (regenerate, edit, delete). */
+    @Transaction
+    suspend fun deleteMessages(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        deleteReactionsFor(ids)
+        deleteRows(ids)
+    }
+
     @Query("DELETE FROM message_reactions WHERE messageId IN (SELECT id FROM messages WHERE sessionId = :session)")
     suspend fun clearSessionReactions(session: Long)
 

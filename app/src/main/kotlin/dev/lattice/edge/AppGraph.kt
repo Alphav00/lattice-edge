@@ -353,6 +353,8 @@ class AppGraph(val app: Application) {
         loadMsOf = ::engineLoadMs,
         frameJson = { decisions.frameJson() },
         mcpServerOf = mcpRegistry::serverNameOf,
+        // Regenerate, edit or delete: the next Open WebUI turn starts a new server chat (key: activeSessionId).
+        onHistoryChanged = { session -> owuiChatStore.delete(session.toString()) },
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },
