@@ -422,9 +422,10 @@ class GemmaEngine(
         val streamJob = coroutineContext.job
         // Mutual exclusion with GGUF before any load, outside this engine's locks (see [Runtime.beforeLoad]).
         runtime.beforeLoad()
-        // One conversation per native Engine, held through the cleanup below (see [convLock]). A user
+        // One chat conversation per native Engine, held through the cleanup below (see [convLock]). A user
         // cancel while waiting here exits before any conversation is touched, so nothing is cancelled twice.
-        convLock.withLock {
+        // [foregroundLock] also tells a running background job ([background]) to step aside at once.
+        foregroundLock {
             turnLoadMs = null
             val (eng, loadedOn, modelPath) = lock.withLock { Triple(ensureEngine(), engineBackend, loadedPath) }
             val options = optionsProvider().cappedAt(turn.maxTokens).clamped()
@@ -617,6 +618,84 @@ class GemmaEngine(
         ).also {
             it.seen = priorTurns.map(ConversationReuse::fingerprint)
             it.tokens = ContextBudget.estimate(sysText) + ContextBudget.MESSAGE_OVERHEAD + ContextBudget.estimate(priorTurns)
+        }
+    }
+
+    /** Chat turns waiting for [convLock]; a background job stops generating as soon as this is above 0. */
+    private val foregroundWaiting = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** [convLock] for a chat turn: counted in [foregroundWaiting] while it waits, so background work yields. */
+    private suspend inline fun <T> foregroundLock(action: () -> T): T {
+        foregroundWaiting.incrementAndGet()
+        try {
+            convLock.lock()
+        } finally {
+            foregroundWaiting.decrementAndGet()
+        }
+        try {
+            return action()
+        } finally {
+            convLock.unlock()
+        }
+    }
+
+    /** Why the last background job could not open its conversation, for the Debug measurement; null after one that could. */
+    @Volatile var backgroundRefusal: String? = null
+        private set
+
+    /**
+     * Background work on the weights already loaded for chat (Chi 2026-12-17: one model for chatting, one in
+     * the background for compression and memory formation). Opens a second, tool-free Conversation on the same
+     * Engine, so the weights are shared and only its own KV cache is added; the kept chat conversation stays.
+     * LiteRT-LM decodes one conversation at a time per Engine, so this runs under [convLock], in the gaps
+     * between turns, and steps aside (cancelProcess, null) the moment a chat turn asks for the lock.
+     *
+     * Null when no model is loaded (this never loads one), a chat turn is waiting, the second conversation is
+     * refused ([backgroundRefusal] says why), or it fails. The caller falls back to Gemini Nano.
+     */
+    suspend fun background(prompt: String, maxTokens: Int): String? {
+        if (engine == null || foregroundWaiting.get() > 0) return null
+        if (!convLock.tryLock()) return null
+        try {
+            val eng = lock.withLock { engine } ?: return null
+            if (foregroundWaiting.get() > 0) return null
+            val conv = try {
+                eng.createConversation(
+                    ConversationConfig(
+                        systemInstruction = Contents.of("You are a careful note-taker. Answer only in the format asked."),
+                        maxOutputToken = maxTokens,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                backgroundRefusal = t.message ?: t.javaClass.simpleName
+                return null
+            }
+            backgroundRefusal = null
+            val out = StringBuilder()
+            var yielded = false
+            try {
+                withContext(Dispatchers.IO) {
+                    conv.sendMessageAsync(prompt).collect { msg ->
+                        out.append(msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text })
+                        if (!yielded && foregroundWaiting.get() > 0) {
+                            yielded = true
+                            runCatching { conv.cancelProcess() }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                runCatching { conv.cancelProcess() }
+                throw e
+            } catch (t: Throwable) {
+                return null
+            } finally {
+                withContext(NonCancellable) { runCatching { conv.close() } }
+            }
+            return if (yielded) null else out.toString().trim().ifEmpty { null }
+        } finally {
+            convLock.unlock()
         }
     }
 

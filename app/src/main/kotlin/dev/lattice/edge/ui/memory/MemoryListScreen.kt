@@ -78,6 +78,7 @@ fun MemoryListContent(
     onScratchPad: (() -> Unit)? = null,
     /** Opens Memory > Wiki; null hides the link. */
     onWiki: (() -> Unit)? = null,
+    onSuggestions: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Scaffold(
@@ -130,6 +131,9 @@ fun MemoryListContent(
             }
             if (onScratchPad != null) {
                 item(key = "scratch-link") { MemoryLinkRow("Scratch pad: notes the assistant and you jotted down", onScratchPad) }
+            }
+            if (onSuggestions != null) {
+                item(key = "suggest-link") { MemoryLinkRow("Suggestions: facts noticed while you chatted, waiting for your OK", onSuggestions) }
             }
             if (onWiki != null) {
                 item(key = "wiki-link") { MemoryLinkRow("Wiki: your pages", onWiki) }

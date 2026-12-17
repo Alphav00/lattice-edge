@@ -44,6 +44,7 @@ fun MemoryStoreScreen(
     wiki: WikiPages? = null,
     proposal: MemoryProposal? = null,
     onProposalOpened: () -> Unit = {},
+    suggestions: dev.lattice.edge.dream.MemorySuggestions? = null,
 ) {
     val scope = rememberCoroutineScope()
     // Saveable so the route stack and an unsaved draft survive rotation, theme and font-scale changes.
@@ -110,6 +111,11 @@ fun MemoryStoreScreen(
         )
         return
     }
+    if (suggestions != null && section == SECTION_SUGGEST) {
+        BackHandler { section = null }
+        MemorySuggestionsScreen(suggestions, onBack = { section = null })
+        return
+    }
     if (wiki != null && section == SECTION_WIKI) {
         WikiScreen(
             wiki,
@@ -171,6 +177,7 @@ fun MemoryStoreScreen(
             onReactions = if (reactions != null) ({ reactionsOpen = true }) else null,
             onScratchPad = if (scratchPad != null) ({ section = SECTION_SCRATCH }) else null,
             onWiki = if (wiki != null) ({ section = SECTION_WIKI }) else null,
+            onSuggestions = if (suggestions != null) ({ section = SECTION_SUGGEST }) else null,
         )
         is MemoryRoute.Record -> {
             val rec = state.record?.takeIf { it.recordId == route.recordId }
@@ -239,6 +246,7 @@ fun MemoryStoreScreen(
 
 private const val SECTION_SCRATCH = "scratch"
 private const val SECTION_WIKI = "wiki"
+private const val SECTION_SUGGEST = "suggest"
 
 private fun copyToClipboard(ctx: Context, label: String, text: String) {
     ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))

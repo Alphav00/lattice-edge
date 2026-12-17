@@ -68,6 +68,13 @@ fun LearningSection(graph: AppGraph) {
             }
         }
         Panel {
+            ToggleRow(
+                "Learn while chatting",
+                "After each reply, the background model on this phone suggests facts to remember. Nothing is saved until you tap Keep in Memory > Suggestions.",
+                s.learnWhileChatting, { save(s.copy(learnWhileChatting = it)) },
+            )
+        }
+        Panel {
             Text("Dreaming", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
             Text(
                 "Looks over recent chats and notes, proposes emoji meanings and wiki pages for you to review, and tidies duplicate scratch notes (undo stays possible).",

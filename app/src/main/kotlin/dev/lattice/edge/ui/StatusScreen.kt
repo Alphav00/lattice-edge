@@ -271,6 +271,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         onClearJournal = { graph.journal.clear(); journalSummary = JournalStore.NOTHING_SAVED },
         ram = ram,
         memorySearch = memorySearchStatus,
+        debugExtra = { BackgroundModelPanel(graph) },
         constants = remember(settings?.fallbackWaitSeconds, settings?.avatarSizeDp) {
             systemConstantChecks(settings?.fallbackWaitSeconds, settings?.avatarSizeDp, settings?.companionSounds)
         },
@@ -675,6 +676,8 @@ fun StatusContent(
     ram: List<RamRow>? = null,
     /** One line on memory search, shown in the RAM panel. */
     memorySearch: String? = null,
+    /** Extra panels at the end of the Debug tab (the background model); empty in snapshot tests. */
+    debugExtra: @Composable () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
@@ -741,7 +744,7 @@ fun StatusContent(
                 StatusTab.NETWORK -> StatusNetworkPane(online)
                 StatusTab.ROUTE -> StatusRoutePane(decision, engines, litertlmFile, cs)
                 StatusTab.COMPANION -> StatusCompanionPane(avatar)
-                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs, constants, ram, memorySearch)
+                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs, constants, ram, memorySearch, debugExtra)
             }
         }
 
@@ -896,6 +899,7 @@ private fun StatusDebugPane(
     constants: List<ConstantCheck>? = null,
     ram: List<RamRow>? = null,
     memorySearch: String? = null,
+    debugExtra: @Composable () -> Unit = {},
 ) {
     // Debug panel (#61): loads, first-token and total times, fallbacks, errors, and how the
     // app's process ended last time. Timings and error text only; no prompt or reply text.
@@ -940,6 +944,7 @@ private fun StatusDebugPane(
         }
         if (constants != null) SystemConstantsPanel(constants, cs)
         if (ram != null) RamPanel(ram, memorySearch, cs)
+        debugExtra()
     }
 }
 

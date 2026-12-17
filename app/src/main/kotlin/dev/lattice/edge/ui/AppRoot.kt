@@ -164,6 +164,7 @@ fun AppRoot(
                 wiki = graph.wiki,
                 proposal = proposal,
                 onProposalOpened = { proposal = null },
+                suggestions = graph.memorySuggestions,
             )
         }
     } else {

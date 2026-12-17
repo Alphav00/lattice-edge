@@ -14,6 +14,8 @@ import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.memory.AicoreMemoryEmbedder
 import dev.lattice.edge.data.memory.MemorySearchIndex
+import dev.lattice.edge.dream.BackgroundModel
+import dev.lattice.edge.dream.LiveMemoryFormer
 import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.data.memory.WikiPages
 import dev.lattice.edge.data.ScratchPad
@@ -339,22 +341,10 @@ class AppGraph(val app: Application) {
 
     val network = AndroidNetworkMonitor(app)
     /**
-     * CC.3: one summary on Gemini Nano, or null when Nano is not ready or fails. On the phone only: Nano runs in
-     * AICore and never touches the network. Tokens are joined; a Nano error ends the summary with null.
+     * The background model (Chi 2026-12-17): context summaries and memory formation run on a second conversation
+     * over the loaded Gemma weights, between turns, with Gemini Nano as the fallback. On the phone only.
      */
-    private suspend fun summariseOnNano(prompt: String): String? {
-        if (!nano.available()) return null
-        val out = StringBuilder()
-        var failed = false
-        nano.stream(listOf(dev.lattice.edge.model.ChatMsg(dev.lattice.edge.model.Role.USER, prompt)), emptyList()).collect { ev ->
-            when (ev) {
-                is dev.lattice.edge.model.ChatEvent.Token -> out.append(ev.text)
-                is dev.lattice.edge.model.ChatEvent.Error -> failed = true
-                else -> Unit
-            }
-        }
-        return if (failed) null else out.toString().trim().ifEmpty { null }
-    }
+    val backgroundModel = BackgroundModel(gemma, nano, debugLog)
 
     /** One on-device embedder, shared by memory search and the CC.1 context prune. */
     private val memoryEmbedder = AicoreMemoryEmbedder()
@@ -388,9 +378,9 @@ class AppGraph(val app: Application) {
         // CC.3: old turns that no longer fit are summarised after the turn by Gemini Nano (AICore, a separate
         // system service, so it never competes with Gemma or GGUF for the chat). No Nano = old turns are dropped.
         compressor = ContextCompressor(),
-        summarise = { prompt -> summariseOnNano(prompt) },
+        summarise = { prompt -> backgroundModel.run(prompt, ContextCompressor.SUMMARY_TOKENS, "summary")?.text },
         compressScope = appScope,
-        onCompress = { engine, exchanges -> debugLog.add("context_summary", engine.name, detail = "summarised $exchanges older exchanges on Nano") },
+        onCompress = { engine, exchanges -> debugLog.add("context_summary", engine.name, detail = "summarised $exchanges older exchanges on the background model") },
     )
     init {
         settings.flow.onEach { searxngUrlNow = it.searxngUrl }.launchIn(appScope)
@@ -465,6 +455,8 @@ class AppGraph(val app: Application) {
         mcpServerOf = mcpRegistry::serverNameOf,
         // Regenerate, edit or delete: the next Open WebUI turn starts a new server chat (key: activeSessionId).
         onHistoryChanged = { session -> owuiChatStore.delete(session.toString()) },
+        // Memory formation in the gap after each turn (proposals only; Chi keeps or dismisses them).
+        onTurnStored = { session -> liveMemoryFormer.afterTurn(session) },
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },
@@ -475,6 +467,12 @@ class AppGraph(val app: Application) {
     val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached }, paused = ::owuiPaused, pauseGeneration = { owuiPauseGeneration })
     val dreamStore = RoomDreamStore(db, records = { memoryStore.list(includeTombstones = true) }, cutoff = { settings.dreamCutoffMessageId() })
     val dreamRunner = DreamRunner(dreamStore)
+    /** Memory > Suggestions: the proposals [liveMemoryFormer] makes, kept or dismissed by Chi. */
+    val memorySuggestions = dev.lattice.edge.dream.MemorySuggestions(db.memoryProposalDao(), memoryStore)
+    /** Memory formation while chatting, on the background model (lazy: [chat] is built first and refers to it). */
+    val liveMemoryFormer: LiveMemoryFormer by lazy {
+        LiveMemoryFormer(appScope, backgroundModel, db.messageDao(), memoryStore, dreamStore, settings, debugLog)
+    }
 
     init {
         // Nightly dreaming follows Settings > Learning (scheduled, updated or cancelled on each change).

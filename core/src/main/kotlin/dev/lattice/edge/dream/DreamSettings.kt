@@ -29,6 +29,11 @@ data class DreamSettings(
     val journalDays: Int = DEFAULT_JOURNAL_DAYS,
     /** When Dreaming was last set to NIGHTLY (millis), for the missed-run counter; 0 when never. */
     val nightlySince: Long = 0L,
+    /**
+     * "Learn while chatting": after each chat turn the background model proposes memory facts (on the phone
+     * only). Proposals wait for Chi's tap; this switch only stops them being made.
+     */
+    val learnWhileChatting: Boolean = true,
 ) {
     fun clamped(): DreamSettings = copy(
         maxProposals = maxProposals.coerceIn(1, 50),

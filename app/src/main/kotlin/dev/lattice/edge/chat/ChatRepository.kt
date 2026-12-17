@@ -127,6 +127,11 @@ class ChatRepository(
      * instead of continuing one that still holds the removed messages.
      */
     private val onHistoryChanged: suspend (Long) -> Unit = {},
+    /**
+     * Called with the session after a turn's reply is stored without error and outside Private mode: the
+     * background model forms memory proposals in the gap that follows (LiveMemoryFormer). Must return at once.
+     */
+    private val onTurnStored: (Long) -> Unit = {},
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -406,6 +411,7 @@ class ChatRepository(
                 _streaming.value = null
             }
         }
+        if (!stored.isError && !turnPrivate) runCatching { onTurnStored(session) }
         return stored
     }
 

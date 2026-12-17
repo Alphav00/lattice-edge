@@ -86,6 +86,9 @@ class ContextCompressor(private val maxEntries: Int = 64) {
         const val PROMPT_CHARS_PER_MESSAGE = 400
         /** One block's summary is cut to this length. */
         const val MAX_SUMMARY_CHARS = 600
+
+        /** Output tokens a summary may use: [MAX_SUMMARY_CHARS] at about 4 characters a token, with room to spare. */
+        const val SUMMARY_TOKENS = 200
         /** First words of the summary block; the chat and the debug log recognise it by this. */
         const val SUMMARY_HEADER = "Earlier in this conversation"
 
