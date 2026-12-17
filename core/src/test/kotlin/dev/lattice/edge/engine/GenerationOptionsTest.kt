@@ -65,7 +65,8 @@ class GenerationOptionsTest {
         val app = GenerationOptions(contextTokens = 8192)
         assertEquals(8192, app.overriddenBy(null).contextTokens)
         assertEquals(4096, app.overriddenBy(GenerationOptions(contextTokens = 4096)).contextTokens)
-        assertNull(app.overriddenBy(GenerationOptions()).contextTokens)
+        // A chat that sets nothing keeps the app default, like every other field.
+        assertEquals(8192, app.overriddenBy(GenerationOptions()).contextTokens)
     }
 
     @Test fun context_size_is_clamped_into_the_known_windows() {
