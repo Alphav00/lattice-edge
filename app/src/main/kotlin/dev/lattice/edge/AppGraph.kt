@@ -344,7 +344,14 @@ class AppGraph(val app: Application) {
      * The background model (Chi 2026-12-17): context summaries and memory formation run on a second conversation
      * over the loaded Gemma weights, between turns, with Gemini Nano as the fallback. On the phone only.
      */
-    val backgroundModel = BackgroundModel(gemma, nano, debugLog)
+    val backgroundModel = BackgroundModel(gemma, nano, debugLog, admitSecond = { ctx -> secondConversationAdmission(ctx) })
+
+    /** #145 for the background model: may a second conversation's KV cache join the loaded chat model now? */
+    private fun secondConversationAdmission(contextTokens: Int): String? {
+        val am = app.getSystemService(ActivityManager::class.java) ?: return null
+        val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        return MemoryAdmission.secondConversation(contextTokens, mi.availMem, mi.totalMem, mi.threshold, mi.lowMemory)
+    }
 
     /** One on-device embedder, shared by memory search and the CC.1 context prune. */
     private val memoryEmbedder = AicoreMemoryEmbedder()

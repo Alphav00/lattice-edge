@@ -32,6 +32,8 @@ class BackgroundModel(
     private val gemma: GemmaEngine,
     private val nano: NanoEngine,
     private val debugLog: DebugLog? = null,
+    /** Memory check for the second conversation (#145, [dev.lattice.edge.engine.MemoryAdmission.secondConversation]); null to go ahead. */
+    private val admitSecond: (contextTokens: Int) -> String? = { null },
 ) {
     data class Result(val text: String, val engine: String, val ms: Long)
 
@@ -42,7 +44,7 @@ class BackgroundModel(
     /** [prompt]'s answer from the shared Gemma weights, else Nano; null when neither answers. */
     suspend fun run(prompt: String, maxTokens: Int, job: String): Result? = mutex.withLock {
         val t0 = SystemClock.elapsedRealtime()
-        val viaGemma = runCatching { gemma.background(prompt, maxTokens) }.getOrElse { if (it is CancellationException) throw it else null }
+        val viaGemma = runCatching { gemma.background(prompt, maxTokens, admitSecond) }.getOrElse { if (it is CancellationException) throw it else null }
         val result = if (viaGemma != null) {
             Result(viaGemma, ENGINE_GEMMA, SystemClock.elapsedRealtime() - t0)
         } else {
@@ -54,6 +56,9 @@ class BackgroundModel(
         debugLog?.add("background", result?.engine, result?.ms, detail = "$job chars=${result?.text?.length ?: 0}$refusal")
         result
     }
+
+    /** One request on the shared Gemma weights only, with the same memory check (the Debug measurement). */
+    suspend fun gemmaOnly(prompt: String, maxTokens: Int): String? = gemma.background(prompt, maxTokens, admitSecond)
 
     /** One request on Gemini Nano; null when Nano is not available or fails. */
     suspend fun nanoText(prompt: String): String? {

@@ -167,7 +167,7 @@ class GemmaEngine(
         }
         return try {
             runtime.beforeLoad()
-            convLock.withLock { lock.withLock { ensureEngine() } }
+            foregroundLock { lock.withLock { ensureEngine() } }
             null
         } catch (e: CancellationException) {
             throw e
@@ -192,7 +192,7 @@ class GemmaEngine(
         val file = activeModelFile()
         if (validateModelFile(file) != null) return null
         runtime.beforeLoad()
-        return convLock.withLock { lock.withLock {
+        return foregroundLock { lock.withLock {
             closeEngine()
             _state.value = "Not loaded"
             val backend = backendFor(runtime.backend())
@@ -216,7 +216,7 @@ class GemmaEngine(
     }
 
     /** Frees native memory; also required before replacing the model file. */
-    suspend fun release() = convLock.withLock { lock.withLock {
+    suspend fun release() = foregroundLock { lock.withLock {
         closeEngine()
         _state.value = "Not loaded"
     } }
@@ -225,7 +225,7 @@ class GemmaEngine(
      * Releases native resources and deletes [file] (plus any partial download) from disk. Only that
      * one file is removed; the caller clears or moves the active path afterwards.
      */
-    suspend fun deleteModel(file: File): Boolean = convLock.withLock { lock.withLock {
+    suspend fun deleteModel(file: File): Boolean = foregroundLock { lock.withLock {
         closeEngine()
         val partFile = File(file.parentFile, "${file.name}.part")
         if (partFile.exists()) runCatching { partFile.delete() }
@@ -621,10 +621,10 @@ class GemmaEngine(
         }
     }
 
-    /** Chat turns waiting for [convLock]; a background job stops generating as soon as this is above 0. */
+    /** Chat turns, loads and releases waiting for [convLock]; a background job stops generating as soon as this is above 0. */
     private val foregroundWaiting = java.util.concurrent.atomic.AtomicInteger(0)
 
-    /** [convLock] for a chat turn: counted in [foregroundWaiting] while it waits, so background work yields. */
+    /** [convLock] for a chat turn, a load or a release: counted in [foregroundWaiting] while it waits, so background work yields. */
     private suspend inline fun <T> foregroundLock(action: () -> T): T {
         foregroundWaiting.incrementAndGet()
         try {
@@ -650,15 +650,24 @@ class GemmaEngine(
      * LiteRT-LM decodes one conversation at a time per Engine, so this runs under [convLock], in the gaps
      * between turns, and steps aside (cancelProcess, null) the moment a chat turn asks for the lock.
      *
-     * Null when no model is loaded (this never loads one), a chat turn is waiting, the second conversation is
-     * refused ([backgroundRefusal] says why), or it fails. The caller falls back to Gemini Nano.
+     * Null when no model is loaded (this never loads one, so #145's load check and idle unload are untouched:
+     * background work never marks the model as used), a chat turn is waiting, [admit] says the second
+     * conversation's memory does not fit, the second conversation is refused ([backgroundRefusal] says why),
+     * or it fails. The caller falls back to Gemini Nano. A release (idle unload, memory-pressure shed, model
+     * switch or delete) waits through [foregroundLock] like a chat turn, so the job steps aside for it too.
      */
-    suspend fun background(prompt: String, maxTokens: Int): String? {
+    suspend fun background(prompt: String, maxTokens: Int, admit: (contextTokens: Int) -> String? = { null }): String? {
         if (engine == null || foregroundWaiting.get() > 0) return null
         if (!convLock.tryLock()) return null
         try {
             val eng = lock.withLock { engine } ?: return null
             if (foregroundWaiting.get() > 0) return null
+            // #145: the second conversation's KV cache is new memory; refused when it does not fit (Nano instead).
+            val memory = runCatching { admit(contextTokens) }.getOrNull()
+            if (memory != null) {
+                backgroundRefusal = "memory: $memory"
+                return null
+            }
             val conv = try {
                 eng.createConversation(
                     ConversationConfig(

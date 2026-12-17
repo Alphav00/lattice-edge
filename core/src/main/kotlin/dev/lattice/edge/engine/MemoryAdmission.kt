@@ -44,5 +44,33 @@ object MemoryAdmission {
         return Verdict.Ok
     }
 
+    /**
+     * Whether background work may open a second conversation on a model already loaded for chat (the
+     * background model, Chi 2026-12-17). The weights are shared, so only that conversation's KV cache is new:
+     * [contextTokens] times [MemoryBudget.KV_BYTES_PER_TOKEN] (the engine's whole window, the conservative
+     * case). Stricter than a cold load because this work is optional and Gemini Nano can do it instead: refused
+     * when the system reports low memory, or when it would leave less than [MemoryBudget.reserveBytes] free.
+     * Null to go ahead; unknown (non-positive) memory figures go ahead, as in [check].
+     */
+    fun secondConversation(
+        contextTokens: Int?,
+        availBytes: Long,
+        totalBytes: Long,
+        lowMemoryThresholdBytes: Long,
+        lowMemory: Boolean,
+    ): String? {
+        if (lowMemory) return "the phone reports low memory"
+        if (availBytes <= 0 || totalBytes <= 0) return null
+        val need = (contextTokens?.takeIf { it > 0 } ?: DEFAULT_WINDOW).toLong() * MemoryBudget.KV_BYTES_PER_TOKEN
+        val reserve = MemoryBudget.reserveBytes(totalBytes, lowMemoryThresholdBytes)
+        if (availBytes - need < reserve) {
+            return "a second conversation needs about ${need / 1_000_000} MB and would leave less than ${reserve / 1_000_000} MB free (${availBytes / 1_000_000} MB free now)"
+        }
+        return null
+    }
+
+    /** Window assumed for [secondConversation] when the engine's is unknown. */
+    const val DEFAULT_WINDOW = 4096
+
     private fun gb(bytes: Long): String = String.format(java.util.Locale.US, "%.1f", bytes / 1_000_000_000.0)
 }
