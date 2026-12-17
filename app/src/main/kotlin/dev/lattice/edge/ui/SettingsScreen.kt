@@ -239,6 +239,7 @@ class SettingsActions(
     val onIdentityLine: (String) -> Unit = {},
     val onAgentsMd: (String) -> Unit = {},
     val onSendPhoneToolsToOwui: (Boolean) -> Unit = {},
+    val onOwuiPaused: (Boolean) -> Unit = {},
     val onSelectChoice: (ModelChoice) -> Unit = {},
     val onImportGguf: () -> Unit = {},
     val onLoadGguf: () -> Unit = {},
@@ -482,12 +483,17 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onOpenVexLab = { ctx.startLabActivity("dev.lattice.edge.vexlab.VexLabActivity") },
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
+                    val before = graph.settings.snapshot()
+                    val changed = url.trim() != before.owuiBaseUrl || listOf(id, secret, key).any { it.isNotBlank() }
                     graph.settings.setOwuiBaseUrl(url)
                     if (id.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_ID, id.trim())
                     if (secret.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_SECRET, secret.trim())
                     if (key.isNotBlank()) graph.secrets.put(SecretKey.OWUI_API_KEY, key.trim())
                     graph.owui.invalidateHealth()
-                    testResult = "Saved"
+                    // Saving a new, complete connection means the user wants Open WebUI: end the pause.
+                    val resume = resumeOwuiOnSave(before.owuiPaused, changed, graph.owuiConfig().complete)
+                    if (resume) graph.settings.setOwuiPaused(false)
+                    testResult = if (resume) "Saved. Open WebUI is on again." else "Saved"
                 }
             },
             onTestConnection = {
@@ -582,6 +588,13 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
             onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
+            onOwuiPaused = { v ->
+                scope.launch {
+                    graph.settings.setOwuiPaused(v)
+                    // Turning the pause off must not reuse a health answer from before it.
+                    graph.owui.invalidateHealth()
+                }
+            },
             onSelectChoice = { c -> scope.launch { graph.settings.setChoice(c) } },
             onImportGguf = { ggufPicker.launch(arrayOf("*/*")) },
             onLoadGguf = {
@@ -783,6 +796,14 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
         }
     }
 }
+
+/**
+ * Whether saving the Open WebUI connection ends the pause: only when it is paused, the user entered
+ * something new, and the result is a complete connection (https URL, service token, API key).
+ * Pressing Save on an unchanged card keeps the pause.
+ */
+internal fun resumeOwuiOnSave(paused: Boolean, changed: Boolean, complete: Boolean): Boolean =
+    paused && changed && complete
 
 /** Models tab: the on-device runtimes, the home server and the fallback chain. */
 @Composable
@@ -1348,9 +1369,17 @@ private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
     var cfSecret by remember { mutableStateOf("") }
     var owuiKey by remember { mutableStateOf("") }
     val allSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET, SecretKey.OWUI_API_KEY))
-    Panel(accent = if (allSaved) SignalKind.REMOTE else SignalKind.CAUTION) {
-        CardTitle(EngineId.OWUI, "Open WebUI", "Through Cloudflare Access", if (allSaved) SignalKind.REMOTE else SignalKind.CAUTION)
-        Spacer(Modifier.height(14.dp))
+    val paused = ui.settings.owuiPaused
+    val accent = if (allSaved && !paused) SignalKind.REMOTE else SignalKind.CAUTION
+    Panel(accent = accent) {
+        CardTitle(EngineId.OWUI, "Open WebUI", if (paused) "Paused" else "Through Cloudflare Access", accent)
+        Spacer(Modifier.height(10.dp))
+        ToggleRow(
+            "Pause Open WebUI",
+            "Chat and the keyboard answer on the phone only and never wait for the server. Test connection still works.",
+            paused, actions.onOwuiPaused,
+        )
+        Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(),

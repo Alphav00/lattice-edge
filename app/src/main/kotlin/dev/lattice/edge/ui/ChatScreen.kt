@@ -350,6 +350,7 @@ fun ChatScreen(
         prefillInput = prefillInput,
         onConsumedPrefill = onConsumedPrefill,
         localModelError = localModelError,
+        owuiPausedNote = settings.owuiPaused && (settings.routeMode == RouteMode.REMOTE || settings.choice is ModelChoice.Remote),
         onSaveToLibrary = { title, body, tags, allowCloud ->
             val now = System.currentTimeMillis()
             scope.launch(Dispatchers.IO) {
@@ -473,6 +474,8 @@ fun ChatContent(
     onConsumedPrefill: () -> Unit = {},
     onSaveToLibrary: (title: String, body: String, tags: String, allowCloud: Boolean) -> Unit = { _, _, _, _ -> },
     localModelError: String? = null,
+    /** Open WebUI is paused while this chat asks for it (Remote mode or a cloud model): say so above the composer. */
+    owuiPausedNote: Boolean = false,
     gen: ChatGenUi? = null,
     /** Read-aloud state (#112): the reply being read shows Stop instead of Speak. */
     playback: PlaybackState = PlaybackState.Idle,
@@ -709,6 +712,22 @@ fun ChatContent(
                     localModelError,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
+        if (owuiPausedNote) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    OWUI_PAUSED_NOTE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
         }
@@ -1664,3 +1683,7 @@ private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorSche
         )
     }
 }
+
+/** Shown in Chat when Open WebUI is paused but the chat asks for it. */
+internal const val OWUI_PAUSED_NOTE =
+    "Open WebUI is paused, so replies run on this phone. Turn it back on in Settings > Models > Open WebUI."

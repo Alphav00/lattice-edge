@@ -68,6 +68,34 @@ class DecisionModelsTest {
         assertNull(DecisionModels.invalidReason(DecisionModels.BYTES, 'L'.code))
     }
 
+    /** A sparse file of [length] bytes that starts with [head]; no real disk is used past the header. */
+    private fun sparse(name: String, head: String, length: Long = DecisionModels.MIN_BYTES + 1): File =
+        tmp.newFile(name).also { f ->
+            java.io.RandomAccessFile(f, "rw").use { it.write(head.toByteArray(Charsets.US_ASCII)); it.setLength(length) }
+        }
+
+    /** #266: a wrong file named like the decision model must fail validation, so it never replaces a working one. */
+    @Test fun validate_refuses_files_without_the_litertlm_header() {
+        assertNotNull(DecisionModels.validate(sparse("embeddinggemma-x.gguf", "GGUF\u0003\u0000\u0000\u0000")))
+        assertNotNull(DecisionModels.validate(sparse("embeddinggemma-x.tflite", "\u0018\u0000\u0000\u0000TFL3")))
+        assertNotNull(DecisionModels.validate(sparse("embeddinggemma-x.pdf", "%PDF-1.7")))
+        assertNotNull(DecisionModels.validate(sparse("embeddinggemma-x.litertlm", "LITERT")))
+    }
+
+    @Test fun validate_accepts_a_litertlm_bundle_of_plausible_size() {
+        assertNull(DecisionModels.validate(sparse(DecisionModels.FILE_NAME, "LITERTLM\u0001\u0000\u0000\u0000")))
+    }
+
+    @Test fun validate_still_refuses_a_truncated_litertlm_file() {
+        assertNotNull(DecisionModels.validate(sparse("t.litertlm", "LITERTLM", length = 1_000)))
+    }
+
+    @Test fun header_reason_needs_all_eight_magic_bytes() {
+        assertNull(DecisionModels.headerReason("LITERTLM".toByteArray()))
+        assertNotNull(DecisionModels.headerReason("LITERTL".toByteArray()))
+        assertNotNull(DecisionModels.headerReason(ByteArray(0)))
+    }
+
     @Test fun sha256_is_lower_case_hex_of_the_content() {
         val f = tmp.newFile("a.bin").also { it.writeText("abc") }
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", DecisionModels.sha256(f))

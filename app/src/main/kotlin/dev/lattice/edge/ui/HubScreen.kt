@@ -309,15 +309,17 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
         onPauseOrDispose { }
     }
     // The engine probe runs once per visit, and again when the model file or the Gemma state changes (#113).
-    LaunchedEffect(gemmaState, settings?.litertlmModelPath) {
+    LaunchedEffect(gemmaState, settings?.litertlmModelPath, settings?.owuiPaused) {
         val f = graph.activeLitertlmFile()
         litertlmFile = if (f.isFile) f.name else null
-        engines = mapOf(
+        val probed = mapOf(
             EngineId.NANO to graph.nano.available(),
             EngineId.GEMMA to graph.gemma.available(),
             EngineId.GGUF to graph.gguf.available(),
             EngineId.OWUI to (online && graph.owui.available()),
         )
+        // A paused Open WebUI is off on purpose: the Hub counts only the engines that may answer.
+        engines = if (settings?.owuiPaused == true) probed - EngineId.OWUI else probed
     }
 
     val (fellBack, failed) = hubOutcome(decision, debugEvents)

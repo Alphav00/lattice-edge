@@ -461,7 +461,7 @@ class GgufEngine(
         emit(ChatEvent.Done)
     }.catch { e ->
         if (e is CancellationException) throw e
-        emit(ChatEvent.Error("GGUF: ${friendlyError(e)}", e))
+        emit(ChatEvent.Error(errorText(e), e))
     }.flowOn(Dispatchers.Default)
 
     /**
@@ -583,6 +583,15 @@ class GgufEngine(
             val tensorCount = buf.long
             val kvCount = buf.long
             return GgufHeader(version = version, tensorCount = tensorCount, kvCount = kvCount)
+        }
+
+        /**
+         * The chat error for [t]: [friendlyError] with one "GGUF: " in front. Most of the engine's own
+         * messages already start with "GGUF" (such as "GGUF decode failed"), so they are not prefixed again.
+         */
+        fun errorText(t: Throwable): String {
+            val text = friendlyError(t)
+            return if (text.startsWith("GGUF", ignoreCase = true)) text else "GGUF: $text"
         }
 
         fun friendlyError(t: Throwable): String {

@@ -75,6 +75,8 @@ class ImeEngines(graph: AppGraph) {
         },
         toolRunner = null,
         optionsProvider = { graph.currentGenOptions() },
+        paused = graph::owuiPaused,
+        pauseGeneration = { graph.owuiPauseGeneration },
     )
 
     val router = Router(
@@ -87,5 +89,6 @@ class ImeEngines(graph: AppGraph) {
         network = graph.network,
         tools = emptyList(),
         onLateFailure = { engine, msg -> graph.debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
+        remotePaused = graph::owuiPaused,
     )
 }
