@@ -4,7 +4,7 @@
   "modules": {
     "core": {
       "files": 158,
-      "lines": 21452
+      "lines": 21484
     },
     "app": {
       "files": 140,
@@ -79,7 +79,7 @@
     "domain": {
       "subsystems": 12,
       "files": 90,
-      "lines": 11055
+      "lines": 11087
     },
     "gate": {
       "subsystems": 1,
@@ -2936,7 +2936,7 @@
         "core/src/main/kotlin/dev/lattice/edge/memory/MemoryWiki.kt"
       ],
       "file_count": 7,
-      "line_count": 1781
+      "line_count": 1813
     },
     {
       "id": "pkg:core:screen",

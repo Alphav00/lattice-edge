@@ -84,7 +84,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | 1 | App orchestration | 20 | 65 | 12735 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 36 | 4451 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 26 | 4719 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 12 | 90 | 11055 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
+| 4 | Domain | 12 | 90 | 11087 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 5 | 8 | 1394 | The wire model, the hash, the markdown parser, the debug log |
 

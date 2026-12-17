@@ -83,7 +83,7 @@ class MemorySearchIndex(
 
     /** The scores for one turn, or null (with [status] saying why) when the model or the question's vector is missing. */
     private suspend fun score(records: List<MemoryRecord>, text: String, now: Instant): Map<String, Float>? {
-        val eligible = MemoryContext.eligible(records, now)
+        val eligible = MemoryContext.searchable(records, now)
         if (eligible.isEmpty()) return null
         val signature = signatureOrNull()
         if (signature == null) {
@@ -102,7 +102,7 @@ class MemorySearchIndex(
         val scores = MemorySearch.relevance(eligible, current, signature, query)
         val hits = scores.values.count { it >= MemorySearch.MIN_SCORE }
         val top = String.format(Locale.ROOT, "%.2f", scores.values.maxOrNull() ?: 0f)
-        _status.value = "On: $signature, ${eligible.size - stale} of ${eligible.size} memories indexed, " +
+        _status.value = "On: $signature, ${eligible.size - stale} of ${eligible.size} memories, pages and reactions indexed, " +
             "$hits matched the last question (best score $top, bar ${MemorySearch.MIN_SCORE})"
         debugLog?.add("memory", detail = "search: ${scores.size} scored, $hits matched, top $top, $stale to index")
         return scores
@@ -124,7 +124,7 @@ class MemorySearchIndex(
                 withTimeoutOrNull(MemorySearch.INDEX_TIMEOUT_MS) {
                     val todo = mutex.withLock { MemorySearch.stale(eligible, load(), signature) }
                     for (r in todo) {
-                        val vector = embedder.embed(MemorySearch.docText(r), title = MemorySearch.cutText(r.key)) ?: continue
+                        val vector = embedder.embed(MemorySearch.docText(r), title = MemorySearch.titleOf(r)) ?: continue
                         mutex.withLock { index = load() + (r.recordId to MemoryVector(MemorySearch.stamp(r, signature), vector)) }
                         added++
                     }

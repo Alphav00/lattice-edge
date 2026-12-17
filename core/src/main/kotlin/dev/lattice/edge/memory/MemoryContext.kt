@@ -150,6 +150,15 @@ object MemoryContext {
     fun eligible(records: List<MemoryRecord>, now: Instant, namespaces: List<String> = DEFAULT_NAMESPACES): List<MemoryRecord> =
         pick(records, now, namespaces)
 
+    /**
+     * Everything [MemorySearch] indexes and ranks: the [eligible] records, then the in-chat wiki pages
+     * ([wikiPick]), then the lexicon entries the block may show. Order decides which vectors are kept
+     * when the cache is full ([MemorySearch.prune]).
+     */
+    fun searchable(records: List<MemoryRecord>, now: Instant, namespaces: List<String> = DEFAULT_NAMESPACES): List<MemoryRecord> =
+        (pick(records, now, namespaces) + wikiPick(records, now).map { it.record } + lexiconPick(records, now).map { it.record })
+            .distinctBy { it.recordId }
+
     /** Kept records in block order (every rule except the local-only one and the cap). */
     private fun pick(records: List<MemoryRecord>, now: Instant, namespaces: List<String>): List<MemoryRecord> = records
         .filter { it.active && it.verification.status == MemoryVerificationStatus.VERIFIED && !isExpired(it, now) }
@@ -216,10 +225,11 @@ object MemoryContext {
         // that match the question move ahead of the newest-first order; pinned records stay first.
         val picked = MemorySearch.rerank(pick(records, now, namespaces), relevance, { hasTag(it, TAG_PINNED) })
         val localOnly = picked.filter { isLocalOnly(it) }
-        val wiki = wikiPick(records, now)
+        // In-chat wiki pages that match the question move ahead the same way (pinned pages stay first).
+        val wiki = MemorySearch.rerankBy(wikiPick(records, now), relevance, { it.record.recordId }, { hasTag(it.record, TAG_PINNED) })
         val withLexicon = reactions?.lexicon == true
         val counts = reactions?.useCounts.orEmpty()
-        val lexLocal = if (withLexicon) lexiconRender(records, now, includeLocalOnly = true, useCounts = counts) else LexiconText.NONE
+        val lexLocal = if (withLexicon) lexiconRender(records, now, includeLocalOnly = true, useCounts = counts, relevance = relevance) else LexiconText.NONE
         val last = reactions?.let { lastReactionLine(it.lastReaction) }
         val localOnlyMeanings = if (withLexicon) {
             lexiconPick(records, now).filter { it.localOnly }
@@ -239,7 +249,7 @@ object MemoryContext {
         // Another record or page can quote a local-only value: the cloud block masks it as the Router masks the history.
         val redactOrder = localOnlyValues.sortedByDescending { it.length }
         val mask: (String) -> String = { redactInOrder(it, redactOrder) }
-        val lexCloud = if (withLexicon) lexiconRender(records, now, includeLocalOnly = false, useCounts = counts, mask = mask) else LexiconText.NONE
+        val lexCloud = if (withLexicon) lexiconRender(records, now, includeLocalOnly = false, useCounts = counts, mask = mask, relevance = relevance) else LexiconText.NONE
         val cloudWiki = wiki.filter { !it.localOnly }
         val nano = renderWith(picked, wiki, NANO_MAX_CHARS, lexLocal, last)
         val local = renderWith(picked, wiki, LOCAL_MAX_CHARS, lexLocal, last)
@@ -317,10 +327,13 @@ object MemoryContext {
         useCounts: Map<String, Int>,
         maxChars: Int = LEXICON_MAX_CHARS,
         mask: (String) -> String = { it },
+        relevance: Map<String, Float>? = null,
     ): LexiconText {
-        val entries = lexiconPick(records, now)
+        // Most used first; entries that match the question (see [MemorySearch]) go ahead of that order.
+        val byUse = lexiconPick(records, now)
             .filter { includeLocalOnly || !it.localOnly }
             .sortedWith(compareByDescending<LexiconEntry> { useCounts[it.emoji] ?: 0 }.thenBy { it.emoji })
+        val entries = MemorySearch.rerankBy(byUse, relevance, { it.record.recordId }, { false })
         val sb = StringBuilder(LEXICON_PREFIX)
         var used = 0
         for (e in entries) {
