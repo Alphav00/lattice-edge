@@ -253,6 +253,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     StatusContent(
         running = running,
         engines = engines,
+        owuiPaused = settings?.owuiPaused == true,
         gemmaState = gemmaState,
         ggufState = ggufState,
         litertlmFile = litertlmFile,
@@ -666,6 +667,8 @@ fun StatusContent(
     voice: VoiceBackendUi? = null,
     /** The tab shown first; the snapshot tests use it to open the pane they cover. */
     initialTab: StatusTab = StatusTab.ENGINES,
+    /** Settings > Models > Open WebUI > Paused: its tile reads "Paused" instead of "Offline". */
+    owuiPaused: Boolean = false,
     /** The Hex system constants against their baseline, on the Debug tab; null hides the panel (snapshot tests). */
     constants: List<ConstantCheck>? = null,
     /** RAM figures for the Debug tab; null hides the panel (snapshot tests). */
@@ -733,7 +736,7 @@ fun StatusContent(
             )
 
             when (selected) {
-                StatusTab.ENGINES -> StatusEnginesPane(engines, gemmaState, ggufState, appVersion, litertlmFile)
+                StatusTab.ENGINES -> StatusEnginesPane(engines, gemmaState, ggufState, appVersion, litertlmFile, owuiPaused)
                 StatusTab.VOICE -> StatusVoicePane(voice)
                 StatusTab.NETWORK -> StatusNetworkPane(online)
                 StatusTab.ROUTE -> StatusRoutePane(decision, engines, litertlmFile, cs)
@@ -790,6 +793,7 @@ private fun StatusEnginesPane(
     ggufState: String?,
     appVersion: String?,
     litertlmFile: String?,
+    owuiPaused: Boolean = false,
 ) {
     // Two columns: the LiteRT-LM tile carries the active file name, which needs the width.
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -803,7 +807,7 @@ private fun StatusEnginesPane(
     }
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        EngineTile(EngineId.OWUI, engines[EngineId.OWUI], Modifier.weight(1f).fillMaxHeight())
+        EngineTile(EngineId.OWUI, engines[EngineId.OWUI], Modifier.weight(1f).fillMaxHeight(), paused = owuiPaused)
         if (EngineId.GGUF in engines) EngineTile(EngineId.GGUF, engines[EngineId.GGUF], Modifier.weight(1f).fillMaxHeight())
         else Spacer(Modifier.weight(1f))
     }
@@ -1198,18 +1202,25 @@ private fun EngineTile(
     title: String = engine.short,
     subtitle: String = if (engine.local) "on-device" else "home server",
     readyText: String = "Ready",
+    /** Turned off on purpose (Open WebUI paused): a calm "Paused", not a fault. */
+    paused: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
-    val halo = when (ok) { null -> SignalKind.CAUTION; false -> SignalKind.FAULT; true -> if (engine.local) SignalKind.LOCAL else SignalKind.REMOTE }
-    val state = when (ok) { null -> "Checking"; true -> readyText; false -> "Offline" }
+    val halo = when {
+        paused -> SignalKind.CAUTION
+        ok == null -> SignalKind.CAUTION
+        ok == false -> SignalKind.FAULT
+        else -> if (engine.local) SignalKind.LOCAL else SignalKind.REMOTE
+    }
+    val state = when { paused -> "Paused"; ok == null -> "Checking"; ok -> readyText; else -> "Offline" }
     Panel(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             EngineSigil(engine, if (ok == true) halo.ink() else cs.onSurfaceVariant, 14.dp)
             Spacer(Modifier.weight(1f))
             Led(
-                signal = if (ok == false) SignalKind.FAULT else null,
-                route = when { ok == null -> SignalRoute.IDLE; engine.local -> SignalRoute.LOCAL; else -> SignalRoute.REMOTE },
-                busy = ok == null, size = 9.dp,
+                signal = if (ok == false && !paused) SignalKind.FAULT else null,
+                route = when { paused || ok == null -> SignalRoute.IDLE; engine.local -> SignalRoute.LOCAL; else -> SignalRoute.REMOTE },
+                busy = ok == null && !paused, size = 9.dp,
             )
         }
         Spacer(Modifier.height(18.dp))

@@ -400,6 +400,7 @@ class ImeController(
         return when {
             // The router's "offline" is the phone's network, not the server.
             why.contains("offline") -> " · phone offline"
+            why.contains("Open WebUI paused") -> " · Open WebUI paused"
             why.contains("health check failed") -> " · OWUI not reachable"
             else -> ""
         }

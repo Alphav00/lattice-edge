@@ -89,6 +89,11 @@ data class AppSettings(
     val owuiBaseUrl: String = DEFAULT_OWUI_BASE_URL,
     /** Default OWUI model id used when Auto routes to OWUI. */
     val owuiModel: String = "",
+    /**
+     * Open WebUI paused: no route, probe or model list uses it, and errors never ask to connect it.
+     * On by default while the home server is paused (Chi, 2026-12-17); turn off in Settings > Models.
+     */
+    val owuiPaused: Boolean = true,
     val routeMode: RouteMode = RouteMode.AUTO,
     val privateMode: Boolean = false,
     /**
@@ -205,6 +210,7 @@ class SettingsRepository(private val ctx: Context) {
     private object K {
         val baseUrl = stringPreferencesKey("owui_base_url")
         val model = stringPreferencesKey("owui_model")
+        val owuiPaused = booleanPreferencesKey("owui_paused")
         val mode = stringPreferencesKey("route_mode")
         val private = booleanPreferencesKey("private_mode")
         val appFunctions = booleanPreferencesKey("app_functions_enabled")
@@ -276,6 +282,7 @@ class SettingsRepository(private val ctx: Context) {
         return AppSettings(
             owuiBaseUrl = this[K.baseUrl] ?: d.owuiBaseUrl,
             owuiModel = this[K.model] ?: d.owuiModel,
+            owuiPaused = this[K.owuiPaused] ?: d.owuiPaused,
             routeMode = this[K.mode]?.let { runCatching { RouteMode.valueOf(it) }.getOrNull() } ?: d.routeMode,
             privateMode = this[K.private] ?: d.privateMode,
             appFunctionsEnabled = this[K.appFunctions] ?: d.appFunctionsEnabled,
@@ -331,6 +338,7 @@ class SettingsRepository(private val ctx: Context) {
 
     suspend fun setOwuiBaseUrl(v: String) = ctx.settingsStore.edit { it[K.baseUrl] = v.trim() }
     suspend fun setOwuiModel(v: String) = ctx.settingsStore.edit { it[K.model] = v }
+    suspend fun setOwuiPaused(v: Boolean) = ctx.settingsStore.edit { it[K.owuiPaused] = v }
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
     suspend fun setAppFunctionsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.appFunctions] = v }

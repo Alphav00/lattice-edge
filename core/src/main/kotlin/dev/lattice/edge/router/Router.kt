@@ -201,6 +201,11 @@ class Router(
      * unit tests on virtual time deterministic.
      */
     private val probeDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    /**
+     * Settings > Open WebUI > Paused. While true Open WebUI is left out of every route, pinned or not,
+     * and never probed, so a paused server adds no wait and no error asks the user to connect it.
+     */
+    private val remotePaused: suspend () -> Boolean = { false },
 ) {
     /** Engines whose last probe timed out, with the monotonic time until which they are skipped. */
     private val probeCooldown = java.util.concurrent.ConcurrentHashMap<EngineId, Long>()
@@ -242,8 +247,11 @@ class Router(
         val gemmaForTools = needsTools && gemmaSupportsTools()
         val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal, nanoFits(req.history))
         val online = network.isOnline()
+        val paused = remotePaused()
+        // Reason text: the keyboard header reads "paused" and "health check failed" from it.
+        val owuiDown = if (paused) "Open WebUI paused" else "OWUI health check failed"
 
-        suspend fun owuiHealthy() = online && isAvailable(EngineId.OWUI)
+        suspend fun owuiHealthy() = !paused && online && isAvailable(EngineId.OWUI)
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
         fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
 
@@ -264,12 +272,12 @@ class Router(
             )
             req.mode == RouteMode.REMOTE ->
                 if (!online) localOnly("Remote picked but offline")
-                else if (!owuiHealthy()) localOnly("Remote picked but OWUI health check failed")
+                else if (!owuiHealthy()) localOnly("Remote picked but $owuiDown")
                 else remoteFirst("user override: Remote")
             !online -> localOnly("offline")
             req.choice is ModelChoice.Remote || tokens > config.localTokenLimit -> {
                 val why = if (req.choice is ModelChoice.Remote) "cloud model picked" else "long context (~$tokens tokens)"
-                if (owuiHealthy()) remoteFirst(why) else localOnly("$why, but OWUI health check failed")
+                if (owuiHealthy()) remoteFirst(why) else localOnly("$why, but $owuiDown")
             }
             else -> RouteDecision(
                 local + EngineId.OWUI,
@@ -287,7 +295,10 @@ class Router(
         val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && !imageTurn && !localOverride && online && owuiHealthy()) {
             RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
         } else decision
-        val final = applyFallback(base, req)
+        val pinned = applyFallback(base, req)
+        val final = if (paused && EngineId.OWUI in pinned.order) {
+            pinned.copy(order = pinned.order.filter { it != EngineId.OWUI }, reason = pinned.reason + "; Open WebUI paused")
+        } else pinned
         _last.value = final
         return final
     }
@@ -366,7 +377,7 @@ class Router(
             return@flow
         }
         if (d.order.isEmpty()) {
-            emit(RouterEvent.Event(null, ChatEvent.Error("No engine available (${d.reason}). Download a model in Settings or connect OWUI.")))
+            emit(RouterEvent.Event(null, ChatEvent.Error(noEngineMessage(d.reason, remotePaused()))))
             return@flow
         }
         var previous: EngineId? = null
@@ -679,6 +690,15 @@ class Router(
     }
 
     companion object {
+        /**
+         * What the user reads when no engine can take the turn. It points at the on-device model, which is
+         * the fix in every case. While Open WebUI is paused it is not named at all (the route reason, which
+         * says "Open WebUI paused", stays in Status > Last route).
+         */
+        internal fun noEngineMessage(reason: String, owuiPaused: Boolean): String =
+            if (owuiPaused) "No on-device model is ready. Download or pick one in Settings > Models."
+            else "No engine available ($reason). Download or pick an on-device model in Settings > Models, or set up Open WebUI there."
+
         /** Probes that answer but take at least this long are still logged, to spot slow services. */
         const val SLOW_PROBE_LOG_MS = 500L
 

@@ -56,10 +56,37 @@ object DecisionModels {
         else -> null
     }
 
+    /**
+     * The first bytes of every LiteRT-LM bundle, the published decision model included (checked
+     * 2026-12-17 with a ranged read of [URL]: "LITERTLM" then a version word).
+     */
+    private val LITERTLM_MAGIC = "LITERTLM".toByteArray(Charsets.US_ASCII)
+
+    /**
+     * Why a file with this [header] is not a LiteRT-LM bundle, or null when it is (#266). A .gguf, .tflite,
+     * PDF or other file given an "embeddinggemma" name passes the size check but fails here, so an import
+     * can never replace a working decision model with it.
+     */
+    fun headerReason(header: ByteArray): String? =
+        if (header.size >= LITERTLM_MAGIC.size && header.copyOf(LITERTLM_MAGIC.size).contentEquals(LITERTLM_MAGIC)) null
+        else "File is not a LiteRT-LM model (.litertlm header missing)"
+
     fun validate(file: File): String? {
         if (!file.isFile) return "Model file not found"
-        val first = runCatching { FileInputStream(file).use { it.read() } }.getOrElse { return "Cannot read model file" }
-        return invalidReason(file.length(), first)
+        val header = runCatching {
+            FileInputStream(file).use { input ->
+                val buf = ByteArray(LITERTLM_MAGIC.size)
+                var n = 0
+                while (n < buf.size) {
+                    val r = input.read(buf, n, buf.size - n)
+                    if (r < 0) break
+                    n += r
+                }
+                buf.copyOf(n)
+            }
+        }.getOrElse { return "Cannot read model file" }
+        val first = header.firstOrNull()?.toInt()?.and(0xFF) ?: -1
+        return invalidReason(file.length(), first) ?: headerReason(header)
     }
 
     /** Lower-case hex SHA-256 of [file], read in blocks. */

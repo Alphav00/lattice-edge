@@ -94,6 +94,12 @@ class OwuiEngine(
     private val optionsProvider: () -> GenerationOptions = { GenerationOptions() },
     /** Whole-call limit for the /api/models read in [isOllamaModel]; a timeout counts as a failed lookup. */
     private val ollamaLookupTimeoutMs: Long = OLLAMA_LOOKUP_TIMEOUT_MS,
+    /**
+     * Settings > Open WebUI > Paused. While true the engine makes no request of its own: [available] is
+     * false without a health call, [listModels] is empty and [stream] ends with [PAUSED]. An explicit
+     * [testConnection] still runs, so the user can check the server before turning the pause off.
+     */
+    private val paused: suspend () -> Boolean = { false },
 ) : ChatEngine {
 
     override val id: EngineId = EngineId.OWUI
@@ -118,6 +124,7 @@ class OwuiEngine(
     }
 
     override suspend fun available(): Boolean {
+        if (paused()) return false
         val cfg = configProvider() ?: return false
         if (!cfg.complete || cfg.model.isBlank()) return false
         val now = clock()
@@ -152,6 +159,7 @@ class OwuiEngine(
     suspend fun listModels(): List<OwuiModel> = fetchModels(client)
 
     private suspend fun fetchModels(http: OkHttpClient): List<OwuiModel> = withContext(Dispatchers.IO) {
+        if (paused()) return@withContext emptyList()
         val cfg = configProvider()?.takeIf { it.complete } ?: return@withContext emptyList()
         http.newCall(request(cfg, "/api/models").get().build()).execute().use { r ->
             if (isAccessRejection(r)) error(ACCESS_REJECTED)
@@ -192,6 +200,7 @@ class OwuiEngine(
         stream(history, tools, TurnContext())
 
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = flow {
+        if (paused()) { emit(ChatEvent.Error(PAUSED)); return@flow }
         val cfg = configProvider()
         if (cfg == null || !cfg.complete || cfg.model.isBlank()) {
             emit(ChatEvent.Error("Open WebUI is not configured")); return@flow
@@ -416,6 +425,7 @@ class OwuiEngine(
         /** How long an Ollama model lookup may take before it is cancelled and counted as failed. */
         const val OLLAMA_LOOKUP_TIMEOUT_MS = 10_000L
         const val ACCESS_REJECTED = "Access rejected: check service token"
+        const val PAUSED = "Open WebUI is paused (Settings > Models > Open WebUI)"
         private val JSON_TYPE = "application/json".toMediaType()
 
         /** 10 s connect, 120 s read, redirects not followed (see [CfAccess.noRedirectClientBuilder]). */

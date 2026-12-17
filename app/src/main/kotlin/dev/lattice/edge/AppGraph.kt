@@ -255,6 +255,7 @@ class AppGraph(val app: Application) {
         sessionIdProvider = ::activeSessionId,
         chatStore = owuiChatStore,
         optionsProvider = { genOptionsCached },
+        paused = ::owuiPaused,
     )
 
     init {
@@ -295,6 +296,7 @@ class AppGraph(val app: Application) {
         },
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
+        remotePaused = ::owuiPaused,
     )
     init {
         // Memory pressure: keep only the heavy engine used last, so a second model kept alongside
@@ -360,7 +362,7 @@ class AppGraph(val app: Application) {
         ),
     )
     /** Open WebUI for dreams only: no phone tools, no Open WebUI chat record (runs under OwuiEphemeral). */
-    val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached })
+    val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached }, paused = ::owuiPaused)
     val dreamStore = RoomDreamStore(db, records = { memoryStore.list(includeTombstones = true) }, cutoff = { settings.dreamCutoffMessageId() })
     val dreamRunner = DreamRunner(dreamStore)
 
@@ -407,6 +409,9 @@ class AppGraph(val app: Application) {
         speech.neuralStatus.drop(1).onEach { debugLog.add("tts_neural", TtsProvider.NEURAL.label, detail = it.label) }
             .launchIn(appScope)
     }
+
+    /** Settings > Models > Open WebUI > Paused, read fresh for every route and request. */
+    suspend fun owuiPaused(): Boolean = settings.snapshot().owuiPaused
 
     suspend fun owuiConfig(): OwuiConfig {
         val s = settings.snapshot()
