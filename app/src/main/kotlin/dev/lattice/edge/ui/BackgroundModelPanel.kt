@@ -36,9 +36,16 @@ fun BackgroundModelPanel(graph: AppGraph) {
             if (running) return@PillButton
             running = true
             graph.appScope.launch {
-                result = runCatching { BackgroundEval(graph.app, graph.gemma, graph.backgroundModel).run { result = it } }
-                    .getOrElse { "Measurement failed: ${it.message ?: it.javaClass.simpleName}" }
-                running = false
+                try {
+                    result = BackgroundEval(graph.app, graph.gemma, graph.backgroundModel).run { result = it }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    result = "Measurement failed: ${e.message ?: e.javaClass.simpleName}"
+                } finally {
+                    // Always, also when the app scope cancels the run (Gemini audit finding 6).
+                    running = false
+                }
             }
         }, enabled = !running)
         result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xs)) }

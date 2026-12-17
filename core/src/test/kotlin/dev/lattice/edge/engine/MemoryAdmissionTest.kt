@@ -60,4 +60,9 @@ class MemoryAdmissionTest {
         assertEquals(null, small)
         assertTrue(large != null)
     }
+
+    @Test fun a_second_conversation_fails_closed_when_memory_figures_are_unknown() {
+        assertEquals(MemoryAdmission.MEMORY_UNKNOWN, MemoryAdmission.secondConversation(4096, availBytes = 0, totalBytes = 12 * gb, lowMemoryThresholdBytes = threshold, lowMemory = false))
+        assertEquals(MemoryAdmission.MEMORY_UNKNOWN, MemoryAdmission.secondConversation(4096, availBytes = 4 * gb, totalBytes = 0, lowMemoryThresholdBytes = threshold, lowMemory = false))
+    }
 }

@@ -29,6 +29,11 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -622,15 +627,17 @@ class GemmaEngine(
     }
 
     /** Chat turns, loads and releases waiting for [convLock]; a background job stops generating as soon as this is above 0. */
-    private val foregroundWaiting = java.util.concurrent.atomic.AtomicInteger(0)
+    // A flow, not a counter, so a background job in native prefill (no token yet) is cancelled the moment one
+    // arrives (Gemini audit 2026-12-17 finding 2), not only when its next token is emitted.
+    private val foregroundWaiting = MutableStateFlow(0)
 
     /** [convLock] for a chat turn, a load or a release: counted in [foregroundWaiting] while it waits, so background work yields. */
     private suspend inline fun <T> foregroundLock(action: () -> T): T {
-        foregroundWaiting.incrementAndGet()
+        foregroundWaiting.update { it + 1 }
         try {
             convLock.lock()
         } finally {
-            foregroundWaiting.decrementAndGet()
+            foregroundWaiting.update { it - 1 }
         }
         try {
             return action()
@@ -657,13 +664,13 @@ class GemmaEngine(
      * switch or delete) waits through [foregroundLock] like a chat turn, so the job steps aside for it too.
      */
     suspend fun background(prompt: String, maxTokens: Int, admit: (contextTokens: Int) -> String? = { null }): String? {
-        if (engine == null || foregroundWaiting.get() > 0) return null
+        if (engine == null || foregroundWaiting.value > 0) return null
         if (!convLock.tryLock()) return null
         try {
             val eng = lock.withLock { engine } ?: return null
-            if (foregroundWaiting.get() > 0) return null
+            if (foregroundWaiting.value > 0) return null
             // #145: the second conversation's KV cache is new memory; refused when it does not fit (Nano instead).
-            val memory = runCatching { admit(contextTokens) }.getOrNull()
+            val memory = runCatching { admit(contextTokens) }.getOrElse { "check failed: ${it.javaClass.simpleName}" }
             if (memory != null) {
                 backgroundRefusal = "memory: $memory"
                 return null
@@ -683,26 +690,38 @@ class GemmaEngine(
             }
             backgroundRefusal = null
             val out = StringBuilder()
-            var yielded = false
+            val yielded = java.util.concurrent.atomic.AtomicBoolean(false)
             try {
-                withContext(Dispatchers.IO) {
-                    conv.sendMessageAsync(prompt).collect { msg ->
-                        out.append(msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text })
-                        if (!yielded && foregroundWaiting.get() > 0) {
-                            yielded = true
-                            runCatching { conv.cancelProcess() }
+                coroutineScope {
+                    // Steps aside at once, in prefill too: cancelProcess as soon as anything waits for the lock.
+                    val watcher = launch {
+                        foregroundWaiting.first { it > 0 }
+                        yielded.set(true)
+                        runCatching { conv.cancelProcess() }
+                    }
+                    try {
+                        withContext(Dispatchers.IO) {
+                            conv.sendMessageAsync(prompt).collect { msg ->
+                                out.append(msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text })
+                            }
                         }
+                    } finally {
+                        watcher.cancel()
                     }
                 }
             } catch (e: CancellationException) {
                 runCatching { conv.cancelProcess() }
+                // A stream ended by our own cancelProcess may surface as a cancellation: that is a yield, not ours.
+                if (yielded.get() && currentCoroutineContext().isActive) return null
                 throw e
             } catch (t: Throwable) {
+                // Gemini audit finding 7: a failure after the conversation opened is recorded, not silent.
+                if (!yielded.get()) backgroundRefusal = "failed: ${t.message?.take(80) ?: t.javaClass.simpleName}"
                 return null
             } finally {
                 withContext(NonCancellable) { runCatching { conv.close() } }
             }
-            return if (yielded) null else out.toString().trim().ifEmpty { null }
+            return if (yielded.get()) null else out.toString().trim().ifEmpty { null }
         } finally {
             convLock.unlock()
         }
