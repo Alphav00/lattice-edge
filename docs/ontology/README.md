@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 55 | A package, with its files and line count |
-| `symbol` | 1216 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1223 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,7 +67,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1256 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1263 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 217 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
@@ -80,11 +80,11 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 72 | 24378 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 65 | 12844 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
-| 2 | Engines and routing | 3 | 36 | 4451 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
+| 0 | Surface | 9 | 72 | 24584 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 20 | 65 | 12879 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 2 | Engines and routing | 3 | 36 | 4494 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 26 | 4719 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 12 | 91 | 11162 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
+| 4 | Domain | 12 | 91 | 11209 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 5 | 8 | 1394 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -126,7 +126,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Flow | Entry point | Path |
 | :--- | :--- | :--- |
 | Keyboard refine run | `app/.../ime/LatticeImeService.kt:278` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
-| Keyboard apply write | `app/.../ime/ImeController.kt:409` | Diff against the range that was read, single-use approval, write |
+| Keyboard apply write | `app/.../ime/ImeController.kt:410` | Diff against the range that was read, single-use approval, write |
 | Chat turn | `app/.../chat/ChatRepository.kt:193` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
 | Val overlay ask | `app/.../overlay/AvatarOverlay.kt:754` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
@@ -171,7 +171,7 @@ One node per stored name, not per file: the keyboard keeps its cloud settings an
 
 | Surface | File | Keys | Holds |
 | :--- | :--- | ---: | :--- |
-| `settings` | `app/.../data/SettingsRepository.kt` | 58 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the SearXNG address, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream, the MCP servers and the debug stream |
+| `settings` | `app/.../data/SettingsRepository.kt` | 59 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the SearXNG address, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream, the MCP servers and the debug stream |
 | `secrets` | `app/.../data/SecretStore.kt` | 4 | The Cloudflare Access pair, the Open WebUI key and the Chatterbox key, written by name and each sealed with Tink under a Keystore key |
 | `lattice_ime_cloud` | `app/.../ime/ImeController.kt` | 4 | The keyboard engine choice, the keyboard model pick, the allow-everywhere flag and its timestamp |
 | `lattice_ime_views` | `app/.../ime/ImeController.kt` | 1 | The macro set version. The last drawer view per host package is written under the package name, so no literal key is in the source |
