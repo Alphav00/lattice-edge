@@ -41,9 +41,20 @@ class ModelImporter(
         val partPath: String,
     )
 
+    /** One import at a time, so the GGUF part-file sweep never deletes a file another import is copying. */
+    private val gate = ImportGate()
+
     init {
-        // A GGUF part file left by a killed import or an unanswered trust prompt (#288).
-        scope.launch(Dispatchers.IO) { cleanupStaleImports(File(ctx.filesDir, "models")) }
+        // A GGUF part file left by a killed import or an unanswered trust prompt (#288). Skipped when
+        // an import has already started: that import's own sweep does the same job.
+        scope.launch(Dispatchers.IO) { gate.runIfIdle { cleanupStaleImports(File(ctx.filesDir, "models")) } }
+    }
+
+    /** Runs an import on the IO dispatcher, or says another import is running instead of racing it. */
+    private fun launchImport(block: suspend () -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            if (!gate.runIfIdle(block)) _status.value = ImportGate.BUSY
+        }
     }
 
     private val _status = MutableStateFlow<String?>(null)
@@ -61,10 +72,10 @@ class ModelImporter(
     private data class CopiedArtifact(val bytes: Long, val sha256: String, val headerSample: ByteArray)
 
     fun import(uri: Uri) {
-        scope.launch(Dispatchers.IO) {
+        launchImport {
             val displayName = resolveDisplayName(uri)
-            NeuralTtsModels.bundleFor(displayName)?.let { importNeuralVoice(uri, it); return@launch }
-            if (DecisionModels.isDecisionBundle(displayName)) { importDecisionModel(uri); return@launch }
+            NeuralTtsModels.bundleFor(displayName)?.let { importNeuralVoice(uri, it); return@launchImport }
+            if (DecisionModels.isDecisionBundle(displayName)) { importDecisionModel(uri); return@launchImport }
             // Some providers give no display name or one without .litertlm; the header check below
             // still rejects a file that is not a .litertlm model.
             val name = LiteRtModels.sanitizeName(displayName) ?: FALLBACK_LITERTLM_NAME
@@ -107,7 +118,7 @@ class ModelImporter(
     }
 
     fun importGguf(uri: Uri, trustUnpinned: Boolean = false) {
-        scope.launch(Dispatchers.IO) {
+        launchImport {
             val modelsDir = File(ctx.filesDir, "models")
             modelsDir.mkdirs()
             cleanupStaleImports(modelsDir)
@@ -168,8 +179,11 @@ class ModelImporter(
 
     fun confirmPendingGgufImport() {
         val pending = _pendingGgufTrust.value ?: return
-        _pendingGgufTrust.value = null
-        scope.launch(Dispatchers.IO) {
+        // While another import runs, the prompt stays up so it can be confirmed afterwards.
+        launchImport {
+            // A newer GGUF import replaced this prompt (and swept its part file) before the gate opened.
+            if (_pendingGgufTrust.value != pending) return@launchImport
+            _pendingGgufTrust.value = null
             val part = File(pending.partPath)
             val target = File(pending.targetPath)
             try {
@@ -187,7 +201,9 @@ class ModelImporter(
         val pending = _pendingGgufTrust.value ?: return
         _pendingGgufTrust.value = null
         scope.launch(Dispatchers.IO) {
-            File(pending.partPath).delete()
+            // While another import runs it may be copying into the same part path, so leave the file:
+            // that import's sweep, or the next start-up sweep, removes a stale one.
+            gate.runIfIdle { File(pending.partPath).delete() }
             _status.value = "GGUF import cancelled"
         }
     }
@@ -246,8 +262,8 @@ class ModelImporter(
 
     /**
      * Copies the decision model (EmbeddingGemma 2 740M, by its published file name) to models/decision/,
-     * replacing the old file. It never becomes the chat model. Only the size and first byte are checked, so
-     * a build you trust that is not the published one can still be imported.
+     * replacing the old file. It never becomes the chat model. Only the size and the LITERTLM header are
+     * checked, so a build you trust that is not the published one can still be imported.
      */
     private fun importDecisionModel(uri: Uri) {
         val target = File(DecisionModels.dir(File(ctx.filesDir, "models")), DecisionModels.FILE_NAME)
