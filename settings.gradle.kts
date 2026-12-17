@@ -24,4 +24,6 @@ include(":core")
 include(":tui")
 if (!providers.gradleProperty("coreOnly").map { it.toBoolean() }.getOrElse(false)) {
     include(":app")
+    // Separate test module (:qa-harness) that instruments :app on a device; it holds no product code.
+    include(":qa-harness")
 }
