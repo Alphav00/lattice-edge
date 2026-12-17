@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 158,
-      "lines": 21484
+      "files": 159,
+      "lines": 21559
     },
     "app": {
       "files": 140,
-      "lines": 37801
+      "lines": 37914
     }
   },
   "layers": [
@@ -59,12 +59,12 @@
     "surface": {
       "subsystems": 9,
       "files": 72,
-      "lines": 24374
+      "lines": 24378
     },
     "app": {
       "subsystems": 20,
       "files": 65,
-      "lines": 12735
+      "lines": 12844
     },
     "engine": {
       "subsystems": 3,
@@ -78,8 +78,8 @@
     },
     "domain": {
       "subsystems": 12,
-      "files": 90,
-      "lines": 11087
+      "files": 91,
+      "lines": 11162
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1394
     }
   },
-  "node_count": 1342,
-  "edge_count": 1571,
+  "node_count": 1344,
+  "edge_count": 1573,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -572,7 +572,7 @@
         "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt"
       ],
       "file_count": 2,
-      "line_count": 240
+      "line_count": 327
     },
     {
       "id": "pkg:app:chat",
@@ -727,7 +727,7 @@
         "app/src/main/kotlin/dev/lattice/edge/engine/TurnMarkerFilter.kt"
       ],
       "file_count": 9,
-      "line_count": 1938
+      "line_count": 1960
     },
     {
       "id": "pkg:app:horus",
@@ -893,7 +893,7 @@
       "label": "AssistHandoff",
       "symbol_kind": "object",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 49
+      "line": 51
     },
     {
       "id": "sym:app:assist:HexCoreAssistActivity",
@@ -904,7 +904,7 @@
       "label": "HexCoreAssistActivity",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt",
-      "line": 39
+      "line": 45
     },
     {
       "id": "sym:app:assist:HexCoreAssistSession",
@@ -915,7 +915,7 @@
       "label": "HexCoreAssistSession",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 55
+      "line": 73
     },
     {
       "id": "sym:app:assist:HexCoreRecognitionService",
@@ -926,7 +926,7 @@
       "label": "HexCoreRecognitionService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 40
+      "line": 42
     },
     {
       "id": "sym:app:assist:HexCoreSessionService",
@@ -937,7 +937,7 @@
       "label": "HexCoreSessionService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 32
+      "line": 34
     },
     {
       "id": "sym:app:assist:HexCoreVoiceService",
@@ -948,7 +948,18 @@
       "label": "HexCoreVoiceService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 30
+      "line": 32
+    },
+    {
+      "id": "sym:app:assist:scaledForModel",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "assist",
+      "label": "scaledForModel",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
+      "line": 66
     },
     {
       "id": "sym:app:chat:ChatEdits",
@@ -2169,7 +2180,7 @@
       "label": "NanoEngine",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/engine/NanoEngine.kt",
-      "line": 34
+      "line": 36
     },
     {
       "id": "sym:app:engine:ThinkBlockStripper",
@@ -2954,12 +2965,13 @@
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenContext.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenContextPayload.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenDenyList.kt",
+        "core/src/main/kotlin/dev/lattice/edge/screen/ScreenPicture.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenRedactor.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenSnapshot.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt"
       ],
-      "file_count": 10,
-      "line_count": 795
+      "file_count": 11,
+      "line_count": 870
     },
     {
       "id": "pkg:core:tools",
@@ -5573,6 +5585,17 @@
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenSnapshot.kt",
       "line": 11
+    },
+    {
+      "id": "sym:core:screen:ScreenPicture",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "screen",
+      "label": "ScreenPicture",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenPicture.kt",
+      "line": 17
     },
     {
       "id": "sym:core:screen:ScreenPrep",
@@ -8788,10 +8811,10 @@
       "kind": "flow",
       "layer": "surface",
       "label": "Assist invocation",
-      "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, and opens HexCoreAssistActivity for a text answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
+      "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, keeps the gesture's screenshot in memory, and opens HexCoreAssistActivity, which has Gemini Nano describe the picture on the phone and adds it to the screen text for an on-device answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-        "line": 55,
+        "line": 73,
         "symbol": "class HexCoreAssistSession("
       },
       "steps": [
@@ -9031,7 +9054,7 @@
         "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt"
       ],
       "file_count": 8,
-      "line_count": 2807
+      "line_count": 2811
     },
     {
       "id": "pkg:app:service",
@@ -9809,7 +9832,7 @@
       "label": "ScreenAsk",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 25
+      "line": 29
     },
     {
       "id": "sym:app:overlay:ScreenCloudRow",
@@ -9820,7 +9843,7 @@
       "label": "ScreenCloudRow",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 28
+      "line": 32
     },
     {
       "id": "sym:app:overlay:ScreenCloudSwitch",
@@ -9842,7 +9865,7 @@
       "label": "ScreenContextSession",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 36
+      "line": 40
     },
     {
       "id": "sym:app:overlay:ScreenSnapshotPort",
@@ -9919,7 +9942,7 @@
       "label": "refusedStatus",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 115
+      "line": 119
     },
     {
       "id": "sym:app:overlay:screenAsk",
@@ -9930,7 +9953,7 @@
       "label": "screenAsk",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 96
+      "line": 100
     },
     {
       "id": "sym:app:service:AssistantService",
@@ -15571,6 +15594,11 @@
     {
       "from": "pkg:app:assist",
       "to": "sym:app:assist:AssistHandoff",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:assist",
+      "to": "sym:app:assist:scaledForModel",
       "kind": "contains"
     },
     {
@@ -21445,6 +21473,11 @@
     },
     {
       "from": "pkg:core:screen",
+      "to": "sym:core:screen:ScreenPicture",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:screen",
       "to": "sym:core:screen:ScreenRefusal",
       "kind": "contains"
     },
@@ -23526,7 +23559,7 @@
       {
         "from": "pkg:app:assist",
         "to": "pkg:core:screen",
-        "import_count": 2
+        "import_count": 4
       },
       {
         "from": "pkg:app:chat",
@@ -24801,7 +24834,7 @@
       {
         "from": "pkg:core:screen",
         "to": "pkg:core:memory",
-        "import_count": 3
+        "import_count": 4
       },
       {
         "from": "pkg:core:screen",

@@ -3,6 +3,7 @@ package dev.lattice.edge.assist
 import android.app.KeyguardManager
 import android.app.assist.AssistStructure
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +16,7 @@ import android.view.View
 import dev.lattice.edge.graph
 import dev.lattice.edge.overlay.ScreenAsk
 import dev.lattice.edge.overlay.screenAsk
+import dev.lattice.edge.screen.ScreenPicture
 import dev.lattice.edge.screen.ScreenSnapshot
 import dev.lattice.edge.screen.ScreenSource
 import java.util.concurrent.atomic.AtomicReference
@@ -50,7 +52,23 @@ object AssistHandoff {
     private val slot = AtomicReference<ScreenAsk?>(null)
     fun put(ask: ScreenAsk) = slot.set(ask)
     fun take(): ScreenAsk? = slot.getAndSet(null)
+
+    /**
+     * The gesture's screenshot, downscaled to [ScreenPicture.MAX_SIDE_PX], in memory only. It can arrive
+     * before or after the screen text; the panel takes it, and uses it only when its ask allows a picture.
+     */
+    private val picture = AtomicReference<Bitmap?>(null)
+    fun putPicture(b: Bitmap?) = picture.set(b)
+    fun takePicture(): Bitmap? = picture.getAndSet(null)
 }
+
+/** [b] as a software ARGB_8888 bitmap whose long side is at most [maxSide]; null when it cannot be copied. */
+internal fun scaledForModel(b: Bitmap, maxSide: Int = ScreenPicture.MAX_SIDE_PX): Bitmap? = runCatching {
+    val soft = if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
+    val long = maxOf(soft.width, soft.height)
+    if (long <= maxSide) soft
+    else Bitmap.createScaledBitmap(soft, soft.width * maxSide / long, soft.height * maxSide / long, true)
+}.getOrNull()
 
 class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInteractionSession(service) {
     private val main = Handler(Looper.getMainLooper())
@@ -64,6 +82,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         super.onShow(args, showFlags)
         showing++
         handled = false
+        AssistHandoff.putPicture(null)
         main.removeCallbacks(noAssist)
         // Never over the lock screen (the metadata already says so; this is the backstop).
         if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) { handled = true; hide(); return }
@@ -89,6 +108,14 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
             graph.debugLog.add("assist", detail = ask.blocks?.logWords() ?: "no screen")
             main.post { if (shown == showing) open(ask) }
         }
+    }
+
+    /**
+     * The system sends a screenshot with the gesture when the user allows it ("Use screenshot" in the
+     * assistant settings). Kept in memory only, downscaled; never over the lock screen (onShow hides first).
+     */
+    override fun onHandleScreenshot(screenshot: Bitmap?) {
+        AssistHandoff.putPicture(screenshot?.let { scaledForModel(it) })
     }
 
     override fun onHide() {
