@@ -47,12 +47,17 @@ data class ChatMsg(
      * message; the Router drops such a row from the history it sends to Open WebUI, whatever [localOnly] says.
      */
     val imageDerived: Boolean = false,
+    /**
+     * A SYSTEM message carrying summaries of older turns that no longer fit (CC.3), added by the Router for one
+     * engine only (never stored). Placed and kept like [memory].
+     */
+    val summary: Boolean = false,
 ) {
     /** The number of image attachments. */
     val imageCount: Int get() = attachments.count { it.kind == AttachmentKind.IMAGE }
 
-    /** True for a turn-only context block ([memory] or [screen]) that sits after the system text. */
-    val isContextBlock: Boolean get() = memory || screen
+    /** True for a turn-only context block ([memory], [screen] or [summary]) that sits after the system text. */
+    val isContextBlock: Boolean get() = memory || screen || summary
 }
 
 /** Streaming output of an engine. */

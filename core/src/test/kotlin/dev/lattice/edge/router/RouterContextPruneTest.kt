@@ -44,7 +44,7 @@ class RouterContextPruneTest {
         mapOf(EngineId.GEMMA to engine), network = { false }, tools = emptyList(),
         pruneEmbed = embed?.let { e -> { t: String -> calls.embeds++; e(t) } },
         pruneDuplicateAt = { at },
-        onPrune = { id, g, m -> calls.prunes += Triple(id, g, m) },
+        onPrune = { id, g, m, _ -> calls.prunes += Triple(id, g, m) },
     )
 
     @Test fun an_over_budget_history_loses_older_repeats_and_keeps_system_and_the_last_question() = runTest {
@@ -106,5 +106,67 @@ class RouterContextPruneTest {
         val first = calls.embeds
         r.run(RouteRequest(chat, private = true)).toList()
         assertEquals(first, calls.embeds)
+    }
+
+    /** CC.2: an old exchange that answers the current question is kept although newest-first would drop it. */
+    @Test fun an_old_exchange_relevant_to_the_question_is_kept_first() = runTest {
+        val needle = listOf(ChatMsg(Role.USER, "t50 my locker code is 4417"), ChatMsg(Role.ASSISTANT, "t50 noted 4417"))
+        val history = listOf(chat.first()) + needle + chat.drop(1).dropLast(1) + ChatMsg(Role.USER, "t50 what is my locker code")
+        val plain = Fake(4096)
+        Router(mapOf(EngineId.GEMMA to plain), network = { false }, tools = emptyList()).run(RouteRequest(history, private = true)).toList()
+        assertTrue("newest-first alone drops it", plain.history.none { it.content.contains("4417") })
+        val gemma = Fake(4096)
+        val r = Router(
+            mapOf(EngineId.GEMMA to gemma), network = { false }, tools = emptyList(),
+            pruneEmbed = { vector(it) }, pruneRelevantAt = { 0.45f },
+        )
+        r.run(RouteRequest(history, private = true)).toList()
+        assertTrue(gemma.history.any { it.content == "t50 my locker code is 4417" })
+        assertTrue(gemma.history.any { it.content == "t50 noted 4417" })
+        assertEquals("sys", gemma.history.first().content)
+        assertEquals("t50 what is my locker code", gemma.history.last().content)
+        // Order is kept: the old exchange stays before the newer turns.
+        assertEquals(1, gemma.history.indexOfFirst { it.content.contains("4417") })
+    }
+
+    /** CC.3: dropped blocks are summarised after the turn, and the next turn carries the summary. */
+    @Test fun left_out_blocks_are_summarised_off_the_turn_and_come_back_next_turn() = runTest {
+        val gemma = Fake(4096)
+        val prompts = ArrayList<String>()
+        val compressed = ArrayList<Int>()
+        val events = ArrayList<RouterEvent>()
+        val r = Router(
+            mapOf(EngineId.GEMMA to gemma), network = { false }, tools = emptyList(),
+            compressor = dev.lattice.edge.engine.ContextCompressor(),
+            summarise = { p -> prompts += p; "Summary " + prompts.size },
+            compressScope = this,
+            onCompress = { _, n -> compressed += n },
+        )
+        r.run(RouteRequest(chat, private = true)).toList(events)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(6, 6), compressed)
+        assertTrue(prompts.all { it.contains("User: t") })
+        assertTrue(events.filterIsInstance<RouterEvent.ContextTrimmed>().single().summarised == 0)
+        events.clear()
+        r.run(RouteRequest(chat, private = true)).toList(events)
+        val summary = gemma.history.single { it.summary }
+        assertEquals(1, gemma.history.indexOf(summary))
+        assertTrue(summary.content.contains("Summary 1") && summary.content.contains("Summary 2"))
+        assertEquals(12, events.filterIsInstance<RouterEvent.ContextTrimmed>().single().summarised)
+        assertEquals("last", gemma.history.last().content)
+    }
+
+    @Test fun a_failing_summariser_leaves_the_plain_fit() = runTest {
+        val plain = Fake(4096)
+        Router(mapOf(EngineId.GEMMA to plain), network = { false }, tools = emptyList()).run(RouteRequest(chat, private = true)).toList()
+        val gemma = Fake(4096)
+        val r = Router(
+            mapOf(EngineId.GEMMA to gemma), network = { false }, tools = emptyList(),
+            compressor = dev.lattice.edge.engine.ContextCompressor(), summarise = { error("nano down") }, compressScope = this,
+        )
+        r.run(RouteRequest(chat, private = true)).toList()
+        testScheduler.advanceUntilIdle()
+        r.run(RouteRequest(chat, private = true)).toList()
+        assertEquals(plain.history, gemma.history)
     }
 }

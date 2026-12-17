@@ -14,7 +14,9 @@ import kotlin.math.ceil
  * last USER message keeps its tail (never less than [MIN_USER_TOKENS]); then the SYSTEM message is cut
  * further. The remaining room is filled newest first with whole USER/ASSISTANT turns; the oldest go
  * first, and a reply is never left at the front without the USER message it answered. A turn group that
- * does not fit whole is kept as a tail when at least [MIN_PARTIAL_TOKENS] of room are left. Old turns are dropped, never summarised.
+ * does not fit whole is kept as a tail when at least [MIN_PARTIAL_TOKENS] of room are left. Groups named in
+ * `keepFirst` (relevant to the current question, CC.2) are kept whole before that newest-first fill.
+ * Old turns are dropped here; the Router may hand a summary of them in as a SYSTEM message (CC.3).
  *
  * An image costs [IMAGE_TOKENS] and is never cut: trimming only shortens text, so a message keeps its images
  * whole or is dropped whole with them. When the pinned messages and their images still exceed the window,
@@ -108,6 +110,12 @@ object ContextBudget {
         window: Window,
         perMessageOverhead: Int = MESSAGE_OVERHEAD,
         tokenCounter: (String) -> Int? = { null },
+        /**
+         * CC.2: indices of USER messages whose turn groups are kept first, in this order, when room is short
+         * (the groups relevant to the current question, from [ContextPrune.fillOrder]). A listed group is kept
+         * only whole; the rest of the room is then filled newest first as before. Empty = newest first only.
+         */
+        keepFirst: List<Int> = emptyList(),
     ): Fit {
         // With a real tokenizer every size below is a token count, not an estimate (#301).
         fun est(text: String): Int = tokenCounter(text) ?: estimate(text)
@@ -194,7 +202,21 @@ object ContextBudget {
         }
         val keep = BooleanArray(out.size) { pinned[it] }
         var room = budget - pinnedCost
+        if (keepFirst.isNotEmpty()) {
+            val byFirst = groups.associateBy { it.first() }
+            for (first in keepFirst) {
+                val g = byFirst[first] ?: continue
+                if (out[first].role != Role.USER || keep[first]) continue
+                val cost = g.sumOf { estMsg(out[it]) }
+                if (cost <= room) {
+                    g.forEach { keep[it] = true }
+                    room -= cost
+                }
+            }
+        }
         for (g in groups.asReversed()) {
+            // Already kept as relevant (CC.2): its room is spent, move on to the next newest.
+            if (keep[g.first()]) continue
             // A group that starts with a reply has lost its USER message: never put it at the front.
             if (out[g.first()].role != Role.USER) break
             val cost = g.sumOf { estMsg(out[it]) }

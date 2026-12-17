@@ -33,8 +33,8 @@ data class ToolBinding(
         /** The ML Kit Prompt API adapter in this app has no tool-calling path, so Nano binds none. */
         val NANO_BINDABLE: Set<String> = emptySet()
 
-        /** The LiteRT-LM adapter binds every on-device tool in [LocalTools]. */
-        val GEMMA_BINDABLE: Set<String> = LocalTools.specs.mapTo(LinkedHashSet()) { it.name }
+        /** The LiteRT-LM adapter binds every built-in tool in [LocalTools], the network ones included (S2). */
+        val GEMMA_BINDABLE: Set<String> = (LocalTools.specs + LocalTools.networkSpecs).mapTo(LinkedHashSet()) { it.name }
 
         fun bind(requested: List<ToolSpec>, bindable: Set<String>): ToolBinding {
             val seen = HashSet<String>()

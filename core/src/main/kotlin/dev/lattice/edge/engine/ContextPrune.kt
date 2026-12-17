@@ -19,10 +19,23 @@ import dev.lattice.edge.model.Role
  * embedder, running only for a history that would not fit, and the no-model / no-download path (no vectors
  * given means nothing is pruned).
  *
- * Thresholds are parameters with no default on purpose. They come from the held-out evaluation (CC.4)
- * on real embeddings; a fake embedder in a test says nothing about them.
+ * Thresholds are parameters, measured on real embeddings by the CC.4 evaluation ([DUPLICATE_AT],
+ * [RELEVANT_AT]; fixtures/context-eval, scripts/context_eval_embed.py); a fake embedder says nothing about them.
  */
 object ContextPrune {
+    /**
+     * Rule 1 threshold, measured with EmbeddingGemma-300m (retrieval-query prompt, 768 dims) on the CC.4
+     * fixture: re-asked questions score 0.757 at least (median 0.924); the closest different-topic pair
+     * ("sort a list" vs "sort a dict") scores 0.570. 0.80 merges 98.6 % of re-asks and no different topic.
+     */
+    const val DUPLICATE_AT = 0.80f
+
+    /**
+     * Rule 2 threshold, same model and fixture: a question scores 0.549 at least (median 0.653) against the
+     * turn that holds its answer and 0.348 at most against any other turn. 0.45 sits between the two.
+     */
+    const val RELEVANT_AT = 0.45f
+
     /** One turn group: a USER message and the replies that follow it, as indices into the history. */
     data class Group(val indices: List<Int>) {
         val first: Int get() = indices.first()
@@ -118,5 +131,15 @@ object ContextPrune {
             .sortedWith(compareByDescending<Scored> { it.score }.thenByDescending { it.age })
         val rest = scored.filterNot { it.score != null && it.score >= relevantAt }.sortedByDescending { it.age }
         return (relevant + rest).map { it.group }
+    }
+
+    /** Only the relevant head of [fillOrder]: groups scoring at least [relevantAt], best first. */
+    fun relevant(history: List<ChatMsg>, vectorOf: (Group) -> FloatArray?, query: FloatArray, relevantAt: Float): List<Group> {
+        require(relevantAt > 0f && relevantAt <= 1f) { "relevantAt must be in (0, 1]: $relevantAt" }
+        return candidates(history)
+            .mapIndexedNotNull { age, g -> vectorOf(g)?.let { Scored(g, MemorySearch.cosine(query, it), age) } }
+            .filter { it.score!! >= relevantAt }
+            .sortedWith(compareByDescending<Scored> { it.score }.thenByDescending { it.age })
+            .map { it.group }
     }
 }

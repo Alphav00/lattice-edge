@@ -131,6 +131,7 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.chat.switchReasonOf
 import dev.lattice.edge.chat.memoryNoteOf
+import dev.lattice.edge.chat.summaryNoteOf
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.RetryGate
 import dev.lattice.edge.chat.gatedEffectKeys
@@ -928,7 +929,7 @@ private fun Message(
             text = m.content, engine = engine, fallbackFrom = from,
             failed = m.isError, live = false,
             reasoning = m.reasoning, toolCalls = toolCalls,
-            switchReason = switchReasonOf(m.routeReason), memoryNote = memoryNoteOf(m.routeReason),
+            switchReason = switchReasonOf(m.routeReason), memoryNote = listOfNotNull(memoryNoteOf(m.routeReason), summaryNoteOf(m.routeReason)).joinToString(" · ").ifEmpty { null },
             onCopy = onCopy, onSavePrompt = onSavePrompt,
             onSendToInbox = onSendToInbox,
             onRetry = onRetry,

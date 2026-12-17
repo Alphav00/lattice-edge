@@ -235,6 +235,8 @@ class ChatRepository(
         dreamLease?.chatStarted()
         // Messages the answering engine's window left out (#143), shown as "trimmed: N" in the route reason.
         var trimmed: Int? = null
+        // Older exchanges that reached the model as a summary (CC.3), shown as "summarised: N" in the route reason.
+        var summarised: Int? = null
         try {
             val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
                 conversationId = "chat:$session", toolsWanted = s.chatPresets[session] == ChatPreset.DECISION,
@@ -253,7 +255,7 @@ class ChatRepository(
                         engine = ev.engine, reason = ev.decision.reason,
                         onDeviceOnly = LocalOnlyRows.taints(screen != null, historyHadMarked, ev.engine == EngineId.OWUI),
                     )
-                    is RouterEvent.ContextTrimmed -> { trimmed = ev.turns; reply }
+                    is RouterEvent.ContextTrimmed -> { trimmed = ev.turns; summarised = ev.summarised.takeIf { it > 0 }; reply }
                     is RouterEvent.FellBack -> { trimmed = null; reply.copy(
                         text = tracker.text, reasoning = "", toolCalls = emptyList(),
                         engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
@@ -309,7 +311,7 @@ class ChatRepository(
                         fallbackFrom = reply.fallbackFrom?.name,
                         routeReason = listOfNotNull(
                             reply.reason, reply.switchReason?.let { SWITCH_PREFIX + it }, reply.toolNote?.let { "tools: $it" },
-                            memoryUsed?.let { MEMORY_PREFIX + it }, trimmed?.let { "trimmed: $it" },
+                            memoryUsed?.let { MEMORY_PREFIX + it }, trimmed?.let { "trimmed: $it" }, summarised?.let { SUMMARY_PREFIX + it },
                             LocalOnlyRows.MARKER.takeIf { taint },
                         ).joinToString("; "),
                         isError = stored.isError,

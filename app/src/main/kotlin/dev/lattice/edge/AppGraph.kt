@@ -32,6 +32,8 @@ import dev.lattice.edge.dream.DreamLease
 import dev.lattice.edge.dream.DreamRunner
 import dev.lattice.edge.dream.DreamWorker
 import dev.lattice.edge.dream.RoomDreamStore
+import dev.lattice.edge.engine.ContextCompressor
+import dev.lattice.edge.engine.ContextPrune
 import dev.lattice.edge.engine.EngineBenchmarker
 import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
@@ -52,6 +54,9 @@ import dev.lattice.edge.mcp.McpRegistry
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.net.AndroidNetworkMonitor
+import dev.lattice.edge.net.CfAccess
+import dev.lattice.edge.net.WebFetch
+import dev.lattice.edge.net.WebSearchAccess
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
@@ -80,12 +85,6 @@ import kotlin.coroutines.CoroutineContext
 import java.io.File
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
-/**
- * CC.1 near-duplicate threshold for debug builds. A placeholder, NOT tuned: CC.4 has not scored real chats
- * with the phone's embedder. High on purpose, so only very close repeats are pruned while it is tested.
- */
-private const val DEBUG_PRUNE_DUPLICATE_AT = 0.97f
-
 class AppGraph(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -137,7 +136,27 @@ class AppGraph(val app: Application) {
         privateMode = { settings.snapshot().privateMode },
         decide = decisions::run,
         frame = decisions::frameTool,
+        fetchUrl = { url -> webFetch.fetchUrl(url) },
+        webSearch = { query -> searchOnSearxng(query) },
     )
+
+    /** S2: fetch_url and web_search, run on the phone (no server in between). */
+    private val webFetch = WebFetch()
+
+    /** The SearXNG address as last saved; read by the Router's (non-suspending) tool offer each turn. */
+    @Volatile private var searxngUrlNow: String = ""
+
+    private suspend fun searchOnSearxng(query: String): String {
+        val s = settings.snapshot()
+        val headers = if (WebSearchAccess.sameSite(s.searxngUrl, s.owuiBaseUrl)) {
+            val id = secrets.get(SecretKey.CF_CLIENT_ID)
+            val secret = secrets.get(SecretKey.CF_CLIENT_SECRET)
+            if (id.isNotBlank() && secret.isNotBlank()) mapOf(CfAccess.HEADER_CF_ID to id, CfAccess.HEADER_CF_SECRET to secret) else emptyMap()
+        } else {
+            emptyMap()
+        }
+        return webFetch.search(s.searxngUrl, query, headers)
+    }
 
     /** The user's MCP servers (Settings > Connections); local tools stay on the phone. */
     val mcpRegistry = McpRegistry(
@@ -285,9 +304,26 @@ class AppGraph(val app: Application) {
     }
 
     val network = AndroidNetworkMonitor(app)
+    /**
+     * CC.3: one summary on Gemini Nano, or null when Nano is not ready or fails. On the phone only: Nano runs in
+     * AICore and never touches the network. Tokens are joined; a Nano error ends the summary with null.
+     */
+    private suspend fun summariseOnNano(prompt: String): String? {
+        if (!nano.available()) return null
+        val out = StringBuilder()
+        var failed = false
+        nano.stream(listOf(dev.lattice.edge.model.ChatMsg(dev.lattice.edge.model.Role.USER, prompt)), emptyList()).collect { ev ->
+            when (ev) {
+                is dev.lattice.edge.model.ChatEvent.Token -> out.append(ev.text)
+                is dev.lattice.edge.model.ChatEvent.Error -> failed = true
+                else -> Unit
+            }
+        }
+        return if (failed) null else out.toString().trim().ifEmpty { null }
+    }
+
     /** One on-device embedder, shared by memory search and the CC.1 context prune. */
     private val memoryEmbedder = AicoreMemoryEmbedder()
-    private val debuggable = (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     val router = Router(
         engines = mapOf(
@@ -298,19 +334,33 @@ class AppGraph(val app: Application) {
         ),
         network = network,
         tools = LocalTools.specs,
-        extraTools = { mcpRegistry.availableTools() },
+        // S2: the network tools join the off-device set, so a private turn is never offered them.
+        extraTools = { WebSearchAccess.offered(searxngUrlNow) + mcpRegistry.availableTools() },
         probeDispatcher = kotlinx.coroutines.Dispatchers.IO,
         onProbe = { engine, ms, timedOut ->
             debugLog.add("route_wait", engine.name, durationMs = ms, detail = if (timedOut) "timeout, skipped 60 s" else "slow")
         },
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
-        // CC.1 prune, on-device embeddings only. No embedding model ready = no pruning.
+        // CC.1/CC.2 prune, on-device embeddings only. No embedding model ready = no pruning, newest-first as before.
         pruneEmbed = { text -> if (memoryEmbedder.signature() == null) null else memoryEmbedder.embed(text, title = null) },
-        // UNTUNED placeholder, debug builds only: CC.4 has not scored real chats, so release builds keep pruning off.
-        pruneDuplicateAt = { if (debuggable) DEBUG_PRUNE_DUPLICATE_AT else null },
-        onPrune = { engine, groups, messages -> debugLog.add("context_prune", engine.name, detail = "removed $groups turn groups ($messages messages)") },
+        // Measured on real embeddings (CC.4, fixtures/context-eval); see ContextPrune.DUPLICATE_AT / RELEVANT_AT.
+        pruneDuplicateAt = { ContextPrune.DUPLICATE_AT },
+        pruneRelevantAt = { ContextPrune.RELEVANT_AT },
+        onPrune = { engine, groups, messages, relevant ->
+            debugLog.add("context_prune", engine.name, detail = "removed $groups near-duplicate turn groups ($messages messages); kept $relevant older relevant groups")
+        },
+        // CC.3: old turns that no longer fit are summarised after the turn by Gemini Nano (AICore, a separate
+        // system service, so it never competes with Gemma or GGUF for the chat). No Nano = old turns are dropped.
+        compressor = ContextCompressor(),
+        summarise = { prompt -> summariseOnNano(prompt) },
+        compressScope = appScope,
+        onCompress = { engine, exchanges -> debugLog.add("context_summary", engine.name, detail = "summarised $exchanges older exchanges on Nano") },
     )
+    init {
+        settings.flow.onEach { searxngUrlNow = it.searxngUrl }.launchIn(appScope)
+    }
+
     init {
         // Memory pressure: keep only the heavy engine used last, so a second model kept alongside
         // (MemoryBudget) never gets the app killed.

@@ -230,6 +230,8 @@ class SettingsActions(
     /** Runs the AICore check again (#265): a failed check may pass, AICore's own refusal stays. */
     val onNanoCheckAgain: () -> Unit = {},
     val onTools: (Boolean) -> Unit = {},
+    /** S2: saves the SearXNG address web_search uses (empty turns web_search off). */
+    val onSaveSearxng: (String) -> Unit = {},
     val onTheme: (ThemeMode) -> Unit = {},
     val onBattery: () -> Unit = {},
     val onFallbackEnabled: (Boolean) -> Unit = {},
@@ -538,6 +540,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onNanoDownload = { scope.launch { graph.nano.download().collect { line -> nanoNote = line; if (line.startsWith("Gemini Nano ready")) nano = graph.nano.status() } } },
             onNanoCheckAgain = { nanoNote = null; refreshNano() },
             onTools = { v -> scope.launch { graph.settings.setToolsEnabled(v) } },
+            onSaveSearxng = { v -> scope.launch { graph.settings.setSearxngUrl(v) } },
             onTheme = { m -> scope.launch { graph.settings.setThemeMode(m) } },
             onBattery = { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
             onFallbackEnabled = { v -> scope.launch { graph.settings.setFallbackEnabled(v) } },
@@ -775,6 +778,8 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 "On-device tools", "Timers, links and notes. Each action asks first.",
                 ui.settings.toolsEnabled, actions.onTools,
             )
+            Spacer(Modifier.height(10.dp))
+            WebSearchField(ui.settings.searxngUrl, actions.onSaveSearxng)
             Spacer(Modifier.height(10.dp))
             ToggleRow(
                 "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
@@ -1387,6 +1392,34 @@ private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
         }
         Spacer(Modifier.height(8.dp))
         Readout("Default model", ui.settings.owuiModel.ifBlank { "none, pick one in Chat" })
+    }
+}
+
+/**
+ * S2: the user's SearXNG address for web_search. Reading pages (fetch_url) needs no setup; searching needs
+ * the user's own server, so nothing is searched through a service the user did not choose.
+ */
+@Composable
+private fun WebSearchField(saved: String, onSave: (String) -> Unit) {
+    var url by remember(saved) { mutableStateOf(saved) }
+    val valid = url.isBlank() || url.trim().startsWith("https://")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Web search", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "Your own SearXNG server, used by web_search. Pages are read on the phone. Both ask first and are off in Private mode.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            url, { url = it }, Modifier.fillMaxWidth(),
+            label = { Text("SearXNG address") },
+            placeholder = { Text("https://search.example.com") },
+            isError = !valid,
+            supportingText = if (!valid) ({ Text("Must start with https://") }) else null,
+            singleLine = true, shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        )
+        PillButton(if (saved.isNotBlank() && url.trim() == saved) "Saved" else "Save", { if (valid) onSave(url) }, filled = valid && url.trim() != saved)
     }
 }
 
