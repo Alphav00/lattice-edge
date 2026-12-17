@@ -3,8 +3,8 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 154,
-      "lines": 20714
+      "files": 155,
+      "lines": 20832
     },
     "app": {
       "files": 139,
@@ -68,8 +68,8 @@
     },
     "engine": {
       "subsystems": 3,
-      "files": 34,
-      "lines": 4004
+      "files": 35,
+      "lines": 4122
     },
     "integration": {
       "subsystems": 5,
@@ -92,8 +92,8 @@
       "lines": 1389
     }
   },
-  "node_count": 1327,
-  "edge_count": 1552,
+  "node_count": 1328,
+  "edge_count": 1554,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -5759,6 +5759,7 @@
       "files": [
         "core/src/main/kotlin/dev/lattice/edge/engine/ChatEngine.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/ContextBudget.kt",
+        "core/src/main/kotlin/dev/lattice/edge/engine/ContextPrune.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/ConversationReuse.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/CpuTopology.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/EngineBench.kt",
@@ -5786,8 +5787,8 @@
         "core/src/main/kotlin/dev/lattice/edge/engine/StreamChunkNormalizer.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/TurnStats.kt"
       ],
-      "file_count": 28,
-      "line_count": 2987
+      "file_count": 29,
+      "line_count": 3105
     },
     {
       "id": "pkg:core:router",
@@ -5885,6 +5886,17 @@
       "label": "ContextBudget",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/engine/ContextBudget.kt",
+      "line": 25
+    },
+    {
+      "id": "sym:core:engine:ContextPrune",
+      "kind": "symbol",
+      "layer": "engine",
+      "module": "core",
+      "package": "engine",
+      "label": "ContextPrune",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/engine/ContextPrune.kt",
       "line": 25
     },
     {
@@ -19869,6 +19881,11 @@
     },
     {
       "from": "pkg:core:engine",
+      "to": "sym:core:engine:ContextPrune",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:engine",
       "to": "sym:core:engine:ConversationReuse",
       "kind": "contains"
     },
@@ -22439,6 +22456,11 @@
     },
     {
       "from": "pkg:core:engine",
+      "to": "pkg:core:memory",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:core:engine",
       "to": "pkg:core:model",
       "kind": "depends_on"
     },
@@ -24354,8 +24376,13 @@
       },
       {
         "from": "pkg:core:engine",
+        "to": "pkg:core:memory",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:core:engine",
         "to": "pkg:core:model",
-        "import_count": 20
+        "import_count": 22
       },
       {
         "from": "pkg:core:engine",
