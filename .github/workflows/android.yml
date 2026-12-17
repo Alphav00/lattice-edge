@@ -37,6 +37,11 @@ jobs:
           raise SystemExit(1 if errors else 0)
           PY
 
+      # WO-U2: layout sizes come from InstrumentSpacing / InstrumentSize. Raw `N.dp` literals may only
+      # go down, per file, against docs/ui/dp-baseline.json.
+      - name: Ratchet raw dp literals against the token baseline
+        run: python3 scripts/check_dp_literals.py
+
       # The lab checks: every token alias resolves, the page matches the Kotlin source it is
       # generated from, the page physics matches that source, and the page really draws and
       # moves in a real browser.

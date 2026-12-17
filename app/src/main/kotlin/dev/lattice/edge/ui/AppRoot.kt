@@ -83,6 +83,8 @@ import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.rememberSpin
 import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.ui.theme.pressFeedback
+import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.theme.InstrumentSize
 
 /** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. Horus is last. */
 private val tabs = listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
@@ -295,6 +297,12 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
     }
 }
 
+/** Dock bar height: a 48dp touch row for the tab labels plus a 2dp inset (was 58-60dp + 10-14dp margins). */
+private val DockHeight = 52.dp
+
+/** Below this tab width (six tabs on a ~360dp phone) Cold Occult's tracked caps drop their tracking. */
+private val DockNarrowSlot = InstrumentSpacing.xxl * 2
+
 @Composable
 private fun Dock(tab: Int, onTab: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -310,25 +318,25 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                     cold -> Modifier
                         .coldOccultWindowChrome(ColdOccultPalette.panel, ColdOccultPalette.void)
                         .border(1.dp, ColdOccultPalette.hairline, RectangleShape)
-                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
-                        .height(60.dp)
+                        .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs)
+                        .height(DockHeight)
                     aero -> Modifier
                         .aeroWindowChrome(AeroPalette.dockTop, AeroPalette.dockBottom)
                         .border(1.dp, AeroPalette.borderMetal, RectangleShape)
-                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
-                        .height(60.dp)
+                        .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs)
+                        .height(DockHeight)
                     hellscape -> Modifier
                         .hellscapeWindowChrome(HellscapePalette.dockTop, HellscapePalette.dockBottom)
                         .border(1.dp, HellscapePalette.borderMetal, RectangleShape)
-                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
-                        .height(60.dp)
+                        .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs)
+                        .height(DockHeight)
                     else -> Modifier
-                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
-                        .height(58.dp)
+                        .padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, bottom = InstrumentSpacing.xs)
+                        .height(DockHeight)
                         .clip(RectangleShape)
                         .background(cs.surfaceContainerLow)
-                        .border(1.dp, cs.outlineVariant, RectangleShape)
-                        .padding(5.dp)
+                        .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
+                        .padding(InstrumentSpacing.xxs)
                 },
             ),
     ) {
@@ -368,7 +376,8 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                     Text(
                         if (cold) label.uppercase() else label,
                         // Six tabs: labelMedium on one line; a label that does not fit ends in an ellipsis.
-                        style = if (cold) ColdOccultLabelStyle.copy(letterSpacing = 0.9.sp) else MaterialTheme.typography.labelMedium,
+                        // Cold Occult mono caps: tracking drops to 0 on narrow phones (slot < 64dp) so "SETTINGS" fits at 360dp.
+                        style = if (cold) ColdOccultLabelStyle.copy(letterSpacing = if (slot < DockNarrowSlot) 0.sp else 0.4.sp) else MaterialTheme.typography.labelMedium,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = when {
                             cold -> if (on) ColdOccultPalette.goldPale else cs.onSurfaceVariant

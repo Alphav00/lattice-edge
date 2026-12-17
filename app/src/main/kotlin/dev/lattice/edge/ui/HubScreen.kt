@@ -116,6 +116,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.flow.map
+import dev.lattice.edge.ui.theme.InstrumentSize
 
 /*
  * Hub: the central screen from the "Y2K Scene Hub" mock-up (Chi, 2026-12-09). Six nodes orbit a core; each
@@ -135,9 +136,11 @@ data class HubNode(
     val route: SignalRoute? = null,
     val signal: SignalKind? = null,
     val busy: Boolean = false,
+    /** What a screen reader says for [value], when the tile shows a shorter form ("2/4" is read "2 of 4"). */
+    val spokenValue: String = value,
 ) {
     val spoken: String get() = buildString {
-        append(title); append(", "); append(value)
+        append(title); append(", "); append(spokenValue.replace('\n', ' '))
         when (route) {
             SignalRoute.LOCAL -> append(", on-device")
             SignalRoute.REMOTE -> append(", cloud")
@@ -242,18 +245,18 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
     val ready = ui.engines.count { it.value }
     val localReady = ui.engines.any { it.key.local && it.value }
     val remoteReady = ui.engines.any { !it.key.local && it.value }
+    // AUD-003: name every engine that is down, so the Hub says what is not ready, in engine order with short
+    // names. The tile shows "2/4 ready" so the count holds one line at 360dp and the names get the rest;
+    // the spoken text says "2 of 4 ready". With none ready the fault mark says it all.
+    val offNames = ui.engines.filterValues { !it }.keys.sortedBy { it.ordinal }.joinToString(", ") { it.short }
+    val offLine = if (ready in 1 until known) "$offNames off" else null
     return listOf(
         HubNode(HubTarget.CHAT, "Chat", chatValue, chatRoute, chatSignal),
         HubNode(HubTarget.PROMPTS, "Prompts", count(ui.prompts, "saved", "saved")),
         HubNode(HubTarget.MEMORY, "Memory", count(ui.memories, "entry", "entries")),
         HubNode(
             HubTarget.STATUS, "Status",
-            when {
-                known == 0 -> "Probing"
-                // AUD-003: name the engine when exactly one is down, so the Hub says what is not ready.
-                known - ready == 1 -> "$ready of $known ready · ${ui.engines.entries.first { !it.value }.key.label} offline"
-                else -> "$ready of $known ready"
-            },
+            if (known == 0) "Probing" else listOfNotNull("$ready/$known ready", offLine).joinToString("\n"),
             route = when {
                 known == 0 -> SignalRoute.IDLE
                 localReady -> SignalRoute.LOCAL
@@ -262,6 +265,7 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
             },
             signal = if (known > 0 && ready == 0) SignalKind.FAULT else null,
             busy = known == 0,
+            spokenValue = if (known == 0) "Probing" else listOfNotNull("$ready of $known ready", offLine).joinToString(", "),
         ),
         HubNode(HubTarget.SETTINGS, "Settings", if (ui.privateMode) "Private on" else "Private off"),
         HubNode(
@@ -357,22 +361,22 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
     val cs = MaterialTheme.colorScheme
     val nodes = hubNodes(ui)
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = InstrumentSpacing.xl)) {
         ScreenHeader("Hub", "Everything in one place. Tap a node to open it.") {
             if (ui.sharingLog) {
                 Row(
                     Modifier
                         .clip(MaterialTheme.shapes.small)
                         .background(cs.primaryContainer)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm)
                         .clearAndSetSemantics { contentDescription = "Sharing log" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Led(signal = null, route = SignalRoute.REMOTE, size = 8.dp)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(InstrumentSpacing.sm))
                     Text("Sharing log", style = CodeStyle, color = cs.onPrimaryContainer, maxLines = 1)
                 }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(InstrumentSpacing.sm))
             }
             val word = hubRouteWord(ui.routeMode, ui.privateMode)
             HubKitChip(onClick = { onOpen(HubTarget.KIT) })
@@ -387,12 +391,12 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                             else -> Modifier
                         },
                     )
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm)
                     .clearAndSetSemantics { contentDescription = "Default route: $word" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Led(signal = null, route = hubRouteShape(ui.routeMode, ui.privateMode), size = 8.dp)
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(InstrumentSpacing.sm))
                 Text(word, style = CodeStyle, color = cs.onSurface, maxLines = 1)
             }
         }
@@ -418,11 +422,11 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                 )
             },
             onOpen = onOpen,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lg),
         )
-        ui.voice?.let { HubVoiceStrip(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        ui.voice?.let { HubVoiceStrip(it, Modifier.padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.xs)) }
 
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
             Panel(title = "Telemetry", meta = if (ui.telemetry.streaming) "live" else "signals") {
                 TelemetryBody(ui, timeOf)
             }
@@ -493,7 +497,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                 if (ui.companionName.isNotBlank()) Readout("Companion", ui.companionName)
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                 PillButton("Open chat", { onOpen(HubTarget.CHAT) }, Modifier.weight(1f), filled = true)
                 PillButton("Settings", { onOpen(HubTarget.SETTINGS) }, Modifier.weight(1f))
             }
@@ -512,14 +516,14 @@ private fun rememberTimeFormat(): (Long) -> String {
 private fun SignalReadout(label: String, value: String, route: SignalRoute?, signal: SignalKind?) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).clearAndSetSemantics { contentDescription = "$label $value" },
+        Modifier.fillMaxWidth().padding(vertical = InstrumentSpacing.xs).clearAndSetSemantics { contentDescription = "$label $value" },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Led(signal = signal, route = route, size = 9.dp)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Text(
                 value, style = CodeStyle, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
             )
@@ -651,8 +655,8 @@ fun HubStage(nodes: List<HubNode>, core: @Composable (coreSize: Dp) -> Unit, onO
 /** Core diameter as a share of the stage side (the mock-up's 38cqw). */
 private const val CORE_FRACTION = 0.38f
 
-/** Widest a tile may be, as a share of the stage side, so two side tiles and the core fit across. */
-private const val TILE_MAX_FRACTION = 0.30f
+/** Widest a tile may be, as a share of the stage side. Room for a two-word value at the system font size; the core shrinks if a tile comes close (see coreMax). */
+private const val TILE_MAX_FRACTION = 0.34f
 
 /** Clear space between the core and the nearest tile, and the smallest the core may shrink to. */
 private val CORE_GAP = 6.dp
@@ -716,11 +720,11 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
                     cold -> Modifier.coldOccultChrome(shape, selected = false, edgeOverride = edge)
                     aero -> Modifier.aeroChrome(shape, border = edge)
                     hellscape -> Modifier.hellscapeChrome(shape, border = edge)
-                    else -> Modifier.clip(shape).background(cs.surfaceContainerHigh).border(1.dp, cs.outlineVariant, shape)
+                    else -> Modifier.clip(shape).background(cs.surfaceContainerHigh).border(InstrumentSize.hairline, cs.outlineVariant, shape)
                 },
             )
             .clickable(interaction, null, role = Role.Button, onClickLabel = "Open ${node.title}") { onOpen(node.target) }
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs)
             .clearAndSetSemantics { contentDescription = node.spoken },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -734,9 +738,10 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
             if (node.route != null || node.signal != null) {
                 // Tiles are a raised fill, where `outline` falls under 3:1: the idle ring takes on-surface-variant.
                 Led(signal = node.signal, route = node.route, busy = node.busy, size = 8.dp, idleColor = cs.onSurfaceVariant)
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(InstrumentSpacing.xs))
             }
-            Text(node.value, style = CodeStyle, color = valueInk, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            // Three lines: a two-line value (Status names the engines that are off) may wrap once more in a narrow tile.
+            Text(node.value, style = CodeStyle, color = valueInk, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
 }
@@ -797,23 +802,25 @@ private fun HubCore(diameter: Dp, name: String, routeWord: String, route: Signal
                     }
                 }
             }
-            .padding(10.dp)
+            .padding(InstrumentSpacing.md)
             .clearAndSetSemantics { contentDescription = listOf(name, routeWord, "Model $model", lastTurn).filter { it.isNotBlank() }.joinToString(". ") },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         if (LocalDensity.current.fontScale <= 1.15f) {
-            WireGlobe(Modifier.size(diameter * 0.36f))
-            Spacer(Modifier.height(2.dp))
+            // The globe takes only the height the text leaves (weighted, not filled), so when the orbit shrinks
+            // the core on a narrow screen the globe shrinks first and the name and route never clip.
+            WireGlobe(Modifier.weight(1f, fill = false).sizeIn(maxWidth = diameter * 0.36f, maxHeight = diameter * 0.36f).aspectRatio(1f))
+            Spacer(Modifier.height(InstrumentSpacing.xxs))
         }
         Text(
             name.uppercase(), style = CodeStyle.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
             color = cs.onSurface, maxLines = 2, textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(InstrumentSpacing.xxs))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Led(signal = null, route = route, size = 8.dp)
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(InstrumentSpacing.xs))
             Text(
                 routeWord, style = MaterialTheme.typography.labelSmall,
                 color = if (route == SignalRoute.REMOTE) SignalKind.REMOTE.color() else SignalKind.LOCAL.color(),
@@ -927,7 +934,7 @@ private fun HubKitChip(onClick: () -> Unit) {
                 },
             )
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(if (isColdOccult()) "KIT" else "Kit", style = if (isColdOccult()) ColdOccultLabelStyle else CodeStyle, color = cs.onSurface, maxLines = 1)

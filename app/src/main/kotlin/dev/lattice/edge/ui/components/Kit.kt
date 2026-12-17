@@ -92,6 +92,7 @@ import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.ui.theme.signalBorder
 import kotlin.math.PI
+import dev.lattice.edge.ui.theme.InstrumentSize
 
 // Shared building blocks for the Obsidian / Plaza screens. Colors come only from the theme tokens.
 
@@ -305,9 +306,9 @@ fun RouteBadge(
     Row(
         modifier
             .semantics(mergeDescendants = true) {}
-            .border(1.dp, edge, shape)
+            .border(InstrumentSize.hairline, edge, shape)
             .background(cs.surfaceContainerHigh, shape)
-            .padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = InstrumentSpacing.sm, end = InstrumentSpacing.md, top = InstrumentSpacing.xs, bottom = InstrumentSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SignalGlyph(
@@ -318,10 +319,10 @@ fun RouteBadge(
             size = 9.dp,
             pulse = rememberPulse(live, 700, 0.35f, "sigil"),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(InstrumentSpacing.sm))
         Text(label, style = CodeStyle, color = ink, maxLines = 1)
         reason?.let {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Text(it, style = CodeStyle, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -362,7 +363,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
         val cs = MaterialTheme.colorScheme
         Column(modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lgPlus, end = InstrumentSpacing.lg, top = InstrumentSpacing.lg, bottom = InstrumentSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -370,7 +371,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
                         Box(
                             Modifier.size(6.dp).clip(MaterialTheme.shapes.extraSmall).background(ColdOccultPalette.gold),
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(InstrumentSpacing.sm))
                         Text(
                             title.uppercase(),
                             style = ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold),
@@ -380,7 +381,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
                     subtitle?.let {
                         Text(
                             it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp, start = 14.dp),
+                            modifier = Modifier.padding(top = InstrumentSpacing.xs, start = InstrumentSpacing.lg),
                         )
                     }
                 }
@@ -390,11 +391,11 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
         }
         return
     }
-    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(start = InstrumentSpacing.lgPlus, end = InstrumentSpacing.lg, top = InstrumentSpacing.lgPlus, bottom = InstrumentSpacing.md), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.6).sp), color = MaterialTheme.colorScheme.onSurface)
             subtitle?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs))
             }
         }
         trailing()
@@ -430,13 +431,13 @@ fun Panel(
             when {
                 cold -> Modifier.coldOccultPanel(shape, edge)
                 aero -> Modifier.aeroPanel(shape).then(
-                    if (accent != null) Modifier.border(1.dp, edge, shape) else Modifier,
+                    if (accent != null) Modifier.border(InstrumentSize.hairline, edge, shape) else Modifier,
                 )
                 hellscape -> Modifier.hellscapePanel(shape).then(
-                    if (accent != null) Modifier.border(1.dp, edge, shape) else Modifier,
+                    if (accent != null) Modifier.border(InstrumentSize.hairline, edge, shape) else Modifier,
                 )
                 // Instrument Dark: the plain panel plus the Prism holographic edge.
-                else -> Modifier.clip(shape).background(panelColor()).prismEdge().border(1.dp, edge, shape)
+                else -> Modifier.clip(shape).background(panelColor()).prismEdge().border(InstrumentSize.hairline, edge, shape)
             },
         )
     if (title == null) {
@@ -475,7 +476,7 @@ private fun PanelHead(title: String, meta: String?, aero: Boolean, hellscape: Bo
             )
             .padding(
                 start = InstrumentSpacing.lg, end = InstrumentSpacing.lg,
-                top = if (headed) 10.dp else InstrumentSpacing.lg, bottom = if (headed) 10.dp else 0.dp,
+                top = if (headed) InstrumentSpacing.md else InstrumentSpacing.lg, bottom = if (headed) InstrumentSpacing.md else 0.dp,
             )
             .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
@@ -516,7 +517,7 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
         if (cold) text.uppercase() else text,
         style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(start = if (cold) 20.dp else 22.dp, top = 18.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = if (cold) InstrumentSpacing.lgPlus else InstrumentSpacing.xl, top = InstrumentSpacing.lgPlus, bottom = InstrumentSpacing.sm),
     )
 }
 
@@ -538,7 +539,7 @@ fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSele
             .selectableGroup()
             .clip(shape)
             .background(if (cold) ColdOccultPalette.void else wellColor())
-            .border(1.dp, if (cold) ColdOccultPalette.outline else cs.outlineVariant, shape),
+            .border(InstrumentSize.hairline, if (cold) ColdOccultPalette.outline else cs.outlineVariant, shape),
     ) {
         options.forEach { o ->
             val on = o == selected
@@ -554,13 +555,13 @@ fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSele
                     .background(bg)
                     .then(
                         when {
-                            cold && on -> Modifier.border(1.dp, ColdOccultPalette.ember, shape)
-                            on -> Modifier.border(2.dp, cs.primary, shape)
+                            cold && on -> Modifier.border(InstrumentSize.hairline, ColdOccultPalette.ember, shape)
+                            on -> Modifier.border(InstrumentSize.stroke, cs.primary, shape)
                             else -> Modifier
                         },
                     )
                     .selectable(on, interaction, null, role = Role.RadioButton) { onSelect(o) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = InstrumentSpacing.xs, vertical = InstrumentSpacing.xs),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -600,18 +601,18 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
                 when {
                     cold && filled && enabled -> Modifier
                         .background(ColdOccultPalette.ember, shape)
-                        .border(1.dp, ColdOccultPalette.emberHot, shape)
+                        .border(InstrumentSize.hairline, ColdOccultPalette.emberHot, shape)
                     cold && filled -> Modifier
                         .background(ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
-                        .border(1.dp, ColdOccultPalette.outline, shape)
+                        .border(InstrumentSize.hairline, ColdOccultPalette.outline, shape)
                     cold -> Modifier
                         .background(if (enabled) ColdOccultPalette.raised else ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
-                        .border(1.dp, ColdOccultPalette.outline, shape)
+                        .border(InstrumentSize.hairline, ColdOccultPalette.outline, shape)
                     else -> Modifier.background(bg)
                 },
             )
             .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = InstrumentSpacing.lgPlus, vertical = InstrumentSpacing.sm),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -642,7 +643,7 @@ fun ToggleRow(title: String, detail: String?, checked: Boolean, onChange: (Boole
             )
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(InstrumentSpacing.md))
         PillSwitch(checked)
     }
 }
@@ -662,8 +663,8 @@ fun PillSwitch(checked: Boolean) {
                 .size(48.dp, 28.dp)
                 .clip(shape)
                 .background(if (checked) ColdOccultPalette.wine else ColdOccultPalette.raised, shape)
-                .border(1.dp, if (checked) ColdOccultPalette.ember else ColdOccultPalette.outline, shape)
-                .padding(horizontal = 6.dp),
+                .border(InstrumentSize.hairline, if (checked) ColdOccultPalette.ember else ColdOccultPalette.outline, shape)
+                .padding(horizontal = InstrumentSpacing.sm),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
             Box(
@@ -681,8 +682,8 @@ fun PillSwitch(checked: Boolean) {
             .size(52.dp, 32.dp)
             .clip(CircleShape)
             .background(track)
-            .then(if (checked) Modifier else Modifier.border(2.dp, cs.outline, CircleShape))
-            .padding(horizontal = if (checked) 4.dp else 8.dp),
+            .then(if (checked) Modifier else Modifier.border(InstrumentSize.stroke, cs.outline, CircleShape))
+            .padding(horizontal = if (checked) InstrumentSpacing.xs else InstrumentSpacing.sm),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(Modifier.size(if (checked) 24.dp else 16.dp).clip(CircleShape).background(if (checked) cs.onPrimary else cs.onSurfaceVariant))
@@ -698,7 +699,7 @@ fun ProgressPill(fraction: Float?, halo: SignalKind, modifier: Modifier = Modifi
     val cs = MaterialTheme.colorScheme
     val reduced = rememberReducedMotion()
     val c = halo.color()
-    Box(modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(wellColor()).border(1.dp, cs.outline, CircleShape)) {
+    Box(modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(wellColor()).border(InstrumentSize.hairline, cs.outline, CircleShape)) {
         if (fraction != null) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0.02f, 1f)).clip(CircleShape).background(c))
         } else {
@@ -733,9 +734,9 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
             )
             // AUD-008: a Readout that can be tapped is a touch target, so it gets the 48 dp minimum.
             .then(if (tappable) Modifier.heightIn(min = InstrumentSpacing.minTouchTarget) else Modifier)
-            .padding(vertical = 3.dp),
+            .padding(vertical = InstrumentSpacing.xs),
         verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
     ) {
         Text(
             if (cold) label.uppercase() else label,
@@ -795,12 +796,12 @@ fun CopiedToast(visible: Boolean, modifier: Modifier = Modifier) {
         Row(
             Modifier.signalBorder(SignalKind.LOCAL, MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small).background(cs.surfaceContainerHighest)
                 .semantics { contentDescription = "Copied to clipboard" }
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = InstrumentSpacing.lgPlus, vertical = InstrumentSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Local-signal dot (done, on the device); the word "Copied" carries the meaning.
             Box(Modifier.size(8.dp).clip(CircleShape).background(SignalKind.LOCAL.ink()))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Text("Copied", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
         }
     }
@@ -822,14 +823,14 @@ fun FallbackControls(
         if (enabled) "If an engine fails or stays silent, the next one answers." else "Stays on the first engine and shows its error.",
         enabled, onEnabled,
     )
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(InstrumentSpacing.lg))
     Text("Start with", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(InstrumentSpacing.sm))
     PillSegments(listOf(null) + availableEngines, pin, { it?.short ?: "Auto" }, onPin, Modifier.fillMaxWidth())
     if (enabled) {
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(InstrumentSpacing.lg))
         Text("Wait for a first reply", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         val options = (FallbackWaits + waitSeconds).distinct().sorted()
         PillSegments(options, waitSeconds, { "$it s" }, onWait, Modifier.fillMaxWidth())
     }

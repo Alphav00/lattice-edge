@@ -60,11 +60,8 @@ fun LatticeEdgeTheme(
         }
     }
 
-    // App text runs 10% smaller than the system size (on top of the user's own font scale).
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    @Suppress("DEPRECATION")
+    // Text follows the phone's own font size setting; the app applies no extra scale (accessibility).
     CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * APP_TEXT_SCALE),
         LocalInstrumentColors provides extended,
         LocalExtendedColors provides extended.toLegacyExtended(),
     ) {
@@ -86,6 +83,3 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
-
-/** App-wide text size factor (user report 2026-12-15: text too large). */
-const val APP_TEXT_SCALE = 0.9f

@@ -54,6 +54,11 @@ import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.SignalKind
 import java.text.DateFormat
 import java.util.Date
+import dev.lattice.edge.ui.theme.InstrumentSize
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 
 enum class ChatOverlay { NONE, SESSIONS, DECK }
 
@@ -88,26 +93,68 @@ class ChatSessionActions(
     val onFallback: (Long, FallbackUi?) -> Unit = { _, _ -> },
 )
 
-/** Top line of Chat: the chat's name opens the switcher, the round key starts a new chat. */
+/**
+ * Top line of Chat (one 48dp row): the chat's name opens the switcher, [trailing] holds the per-chat
+ * toggles (Decide, Private), and the square key starts a new chat.
+ */
 @Composable
-internal fun SessionBar(title: String, open: Boolean, onOpen: () -> Unit, onNew: () -> Unit) {
+internal fun SessionBar(
+    title: String,
+    open: Boolean,
+    onOpen: () -> Unit,
+    onNew: () -> Unit,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = InstrumentSpacing.sm, end = InstrumentSpacing.lg, top = InstrumentSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+    ) {
         Row(
             Modifier.weight(1f).clip(RectangleShape).clickable(role = Role.Button, onClick = onOpen)
                 .semantics { contentDescription = "Chats. Current: $title" }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(8.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Text(if (open) "Close" else "Chats", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
+        trailing()
         Box(
             Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape).background(cs.surfaceContainerHigh)
                 .clickable(role = Role.Button, onClick = onNew).semantics { contentDescription = "New chat" },
             contentAlignment = Alignment.Center,
         ) { Text("+", style = MaterialTheme.typography.titleLarge, color = cs.onSurface) }
+    }
+}
+
+/**
+ * Square 48dp key with a "tune" glyph (three sliders) that opens the chat's settings sheet
+ * ([ChatDeckPanel]). It sits at the end of the mode row so the header stays two rows tall.
+ */
+@Composable
+internal fun ChatSettingsKey(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val ink = cs.onSurface
+    Box(
+        Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape)
+            .background(panelColor())
+            .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
+            .clickable(role = Role.Button, onClickLabel = "Chat settings", onClick = onClick)
+            .semantics { contentDescription = "Chat settings" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(InstrumentSize.iconMd)) {
+            val w = size.width
+            val stroke = w * 0.09f
+            val knob = w * 0.12f
+            listOf(0.2f to 0.32f, 0.5f to 0.68f, 0.8f to 0.45f).forEach { (y, x) ->
+                drawLine(ink, Offset(0f, w * y), Offset(w, w * y), stroke, StrokeCap.Round)
+                drawCircle(ink, knob, Offset(w * x, w * y))
+            }
+        }
     }
 }
 
@@ -121,9 +168,9 @@ internal fun ChatDeckButton(label: String, onClick: () -> Unit) {
     Row(
         Modifier.heightIn(min = 36.dp).clip(RectangleShape)
             .background(panelColor())
-            .border(1.dp, cs.outlineVariant, RectangleShape)
+            .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = InstrumentSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = CodeStyle, color = cs.onSurface, maxLines = 1)
@@ -136,8 +183,8 @@ internal fun SessionsPanel(ui: ChatSessionsUi, a: ChatSessionActions, onClose: (
     var confirm by remember { mutableStateOf<Pair<String, SessionSummary>?>(null) }
     LazyColumn(
         modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.lg, bottom = InstrumentSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
     ) {
         if (ui.list.isEmpty()) {
             item {
@@ -197,9 +244,9 @@ private fun SessionRow(s: SessionSummary, current: Boolean, onOpen: () -> Unit, 
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (current) cs.primaryContainer else panelColor())
-            .border(1.dp, if (current) cs.primary.copy(alpha = 0.6f) else cs.outlineVariant.copy(alpha = 0.7f), shape)
+            .border(InstrumentSize.hairline, if (current) cs.primary.copy(alpha = 0.6f) else cs.outlineVariant.copy(alpha = 0.7f), shape)
             .clickable(role = Role.Button, onClick = onOpen)
-            .padding(start = 18.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = InstrumentSpacing.lgPlus, end = InstrumentSpacing.xs, top = InstrumentSpacing.md, bottom = InstrumentSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -241,10 +288,10 @@ internal fun ChatDeckPanel(
     val id = ui.current?.id
     val o = ui.override
     val thinkingOff = gen?.thinkingOff() == true
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
         Panel(accent = SignalKind.REMOTE) {
             Text("Fallback for this chat", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
             ToggleRow(
                 "Use the app default",
                 if (o == null) "Set in Settings. Change it there for every chat." else "This chat has its own rule.",
@@ -252,7 +299,7 @@ internal fun ChatDeckPanel(
                 { useDefault -> if (id != null) a.onFallback(id, if (useDefault) null else ui.defaults) },
             )
             if (o != null && id != null) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(InstrumentSpacing.lg))
                 FallbackControls(
                     o.enabled, o.pin, o.waitSeconds,
                     onEnabled = { a.onFallback(id, o.copy(enabled = it)) },
@@ -267,15 +314,15 @@ internal fun ChatDeckPanel(
         if (gen != null) {
             Panel {
                 Text("Reply", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(InstrumentSpacing.md))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PillButton(if (thinkingOff) "Think off" else "Think", {
                         gen.onSave(gen.thinkingToggled())
                     }, filled = thinkingOff)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(InstrumentSpacing.sm))
                     PillButton(samplingLabel(gen.chat != null), onEditSampling, filled = gen.chat != null)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(InstrumentSpacing.sm))
                 Text(
                     "Thinking and sampling apply to this chat only; the app defaults are in Settings.",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,

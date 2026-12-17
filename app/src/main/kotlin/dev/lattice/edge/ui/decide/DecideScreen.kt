@@ -97,6 +97,8 @@ import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.thinFilm
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.theme.InstrumentSize
 
 /*
  * The decision helper's own screen (Chi 2026-12-11/12): tabs for Yes / No, Choice and Score; the answer
@@ -146,12 +148,12 @@ fun DecideScreen(
             .fillMaxSize()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 24.dp),
+            .padding(bottom = InstrumentSpacing.xl),
     ) {
         var confirmReset by rememberSaveable { mutableStateOf(false) }
         ScreenHeader("Decide", "On this phone. Nothing leaves it.") {
             PillButton("Reset", { confirmReset = true }, enabled = !ui.running)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             PillButton("Close", onClose)
         }
         if (confirmReset) {
@@ -169,18 +171,18 @@ fun DecideScreen(
         PillSegments(
             options = DecideMode.entries, selected = draft.mode, label = { it.label },
             onSelect = { m -> service.editDraft { it.copy(mode = m) } },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lg),
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
 
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
             if (!installed) {
                 Panel(accent = SignalKind.CAUTION, title = "Model needed") {
                     Text(
                         "The decision model (EmbeddingGemma 2, about 485 MB) is not on this phone yet. You can set up a decision now and run it once the model is added.",
                         style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(InstrumentSpacing.md))
                     PillButton("Get it in Settings", onOpenSettings, filled = true)
                 }
             }
@@ -241,19 +243,19 @@ private fun ResultCard(result: DecideResult, threshold: Float) {
                 style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.6).sp),
                 color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            Text(view.detail, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            Text(view.detail, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs))
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(InstrumentSpacing.lg))
         ProbabilityBars(view.bars, view.threshold)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         Text(
             "Confidence ${DecideView.pct(view.confidence)}",
             style = CodeStyle, color = cs.onSurfaceVariant,
         )
         view.change?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xs))
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         PillButton(if (showJson) "Hide JSON" else "JSON", { showJson = !showJson })
         if (showJson) {
             // The verdict at the current slider position, so the JSON always matches the bars above it.
@@ -262,7 +264,7 @@ private fun ResultCard(result: DecideResult, threshold: Float) {
                 Text(
                     DecisionFormat.toJson(answer),
                     style = CodeStyle, color = cs.onSurface,
-                    modifier = Modifier.padding(top = 8.dp).fillMaxWidth().background(wellColor()).padding(10.dp),
+                    modifier = Modifier.padding(top = InstrumentSpacing.sm).fillMaxWidth().background(wellColor()).padding(InstrumentSpacing.md),
                 )
             }
         }
@@ -283,7 +285,7 @@ private fun ProbabilityBars(bars: List<DecideBar>, threshold: Float?) {
     val prism = isPrism()
     val drift = LocalAeroDrift.current
     val track = if (cold) ColdOccultChipShape else RoundedCornerShape(3.dp)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
         bars.forEach { bar ->
             val pct = bar.percent
             Column(Modifier.clearAndSetSemantics {
@@ -304,14 +306,14 @@ private fun ProbabilityBars(bars: List<DecideBar>, threshold: Float?) {
                     } ?: Spacer(Modifier.weight(1f))
                     Text(pct, style = CodeStyle, color = if (bar.chosen) cs.primary else cs.onSurfaceVariant)
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(InstrumentSpacing.xs))
                 BoxWithConstraints(
                     Modifier
                         .fillMaxWidth()
                         .height(12.dp)
                         .clip(track)
                         .background(wellColor())
-                        .border(1.dp, cs.outlineVariant, track),
+                        .border(InstrumentSize.hairline, cs.outlineVariant, track),
                 ) {
                     val fill = bar.p.coerceIn(0f, 1f)
                     val primary = if (bar.chosen) cs.primary else cs.primary.copy(alpha = 0.45f)
@@ -387,22 +389,22 @@ private fun SituationCard(
             label = "What is going on? Key facts first.",
             minLines = 3, maxLines = 8,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         if (photo != null) {
             val bitmap = remember(photo) { BitmapFactory.decodeByteArray(photo, 0, photo.size)?.asImageBitmap() }
             if (bitmap != null) {
                 Image(
                     bitmap, contentDescription = "The photo the model will judge",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(RoundedCornerShape(4.dp)).border(1.dp, cs.outlineVariant, RoundedCornerShape(4.dp)),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(RoundedCornerShape(4.dp)).border(InstrumentSize.hairline, cs.outlineVariant, RoundedCornerShape(4.dp)),
                 )
                 Text(
                     "${bitmap.width} × ${bitmap.height}, as the model sees it. Not saved.",
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xs, bottom = InstrumentSpacing.sm),
                 )
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
             PillButton("Camera", onCamera)
             PillButton("Gallery", onGallery)
             if (photo != null) PillButton("Remove photo", onRemovePhoto)
@@ -422,7 +424,7 @@ private fun YesNoCard(draft: DecideDraft, service: DecisionService) {
         )
         Text(
             "One affirmative statement works best. Ask a separate question for each exception.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xs, bottom = InstrumentSpacing.sm),
         )
         InstrumentSlider(
             label = "Answer yes at or above",
@@ -448,21 +450,21 @@ private fun OptionsCard(draft: DecideDraft, service: DecisionService) {
     Panel(title = "Options", meta = "${draft.options.size} of ${DecisionArgs.MAX_OPTIONS}") {
         Text(
             "Name each option and say what it means with concrete words. Bare names are hard to tell apart.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.sm),
         )
         draft.options.forEachIndexed { i, opt ->
-            Column(Modifier.padding(bottom = 10.dp)) {
+            Column(Modifier.padding(bottom = InstrumentSpacing.md)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DecideField(
                         opt.key, { t -> service.editDraft { d -> d.copy(options = d.options.replaced(i, d.options[i].copy(key = t.take(DecisionArgs.MAX_KEY_CHARS)))) } },
                         label = "Option ${i + 1}", minLines = 1, maxLines = 1, modifier = Modifier.weight(1f),
                     )
                     if (draft.options.size > DecisionArgs.MIN_OPTIONS) {
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(InstrumentSpacing.sm))
                         PillButton("Remove", { service.editDraft { d -> d.copy(options = d.options.filterIndexed { j, _ -> j != i }) } })
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(InstrumentSpacing.sm))
                 DecideField(
                     opt.description, { t -> service.editDraft { d -> d.copy(options = d.options.replaced(i, d.options[i].copy(description = t.take(DecisionArgs.MAX_DESCRIPTION_CHARS)))) } },
                     label = "What it means", minLines = 1, maxLines = 3,
@@ -481,16 +483,16 @@ private fun LevelsCard(draft: DecideDraft, service: DecisionService) {
     Panel(title = "Score levels", meta = "lowest first") {
         Text(
             "Describe every level in full. Level 1 is the lowest.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.sm),
         )
         draft.levels.forEachIndexed { i, level ->
-            Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(bottom = InstrumentSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 DecideField(
                     level, { t -> service.editDraft { d -> d.copy(levels = d.levels.replaced(i, t.take(DecisionArgs.MAX_DESCRIPTION_CHARS))) } },
                     label = "Level ${i + 1}", minLines = 1, maxLines = 3, modifier = Modifier.weight(1f),
                 )
                 if (draft.levels.size > 2) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(InstrumentSpacing.sm))
                     PillButton("Remove", { service.editDraft { d -> d.copy(levels = d.levels.filterIndexed { j, _ -> j != i }) } })
                 }
             }

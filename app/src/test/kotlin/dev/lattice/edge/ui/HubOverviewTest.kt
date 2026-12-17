@@ -93,9 +93,22 @@ class HubOverviewTest {
         assertTrue(probing.busy)
         assertEquals(SignalRoute.IDLE, probing.route)
         val none = hubNodes(HubUi(engines = mapOf(EngineId.GEMMA to false, EngineId.OWUI to false))).first { it.target == HubTarget.STATUS }
-        assertEquals("0 of 2 ready", none.value)
+        assertEquals("0/2 ready", none.value)
+        assertTrue(none.spoken.startsWith("Status, 0 of 2 ready"))
         assertEquals(SignalKind.FAULT, none.signal)
         assertFalse(none.busy)
+    }
+
+    @Test fun status_node_names_every_offline_engine_on_its_own_line() {
+        val one = hubNodes(HubUi(engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true))).first { it.target == HubTarget.STATUS }
+        assertEquals("1/2 ready\nNano off", one.value)
+        val two = hubNodes(
+            HubUi(engines = mapOf(EngineId.OWUI to false, EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to false)),
+        ).first { it.target == HubTarget.STATUS }
+        // Engine order, not map order; short names so two fit the tile's second line.
+        assertEquals("2/4 ready\nGGUF, OWUI off", two.value)
+        // The tile's short count is read in full.
+        assertTrue(two.spoken.startsWith("Status, 2 of 4 ready, GGUF, OWUI off"))
     }
 
     @Test fun keyboard_node_is_idle_until_enabled() {

@@ -156,6 +156,7 @@ import dev.lattice.edge.tts.SpeechController
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlinx.coroutines.launch
+import dev.lattice.edge.ui.theme.InstrumentSize
 
 @Composable
 fun ChatScreen(
@@ -588,32 +589,28 @@ fun ChatContent(
             open = overlay == ChatOverlay.SESSIONS,
             onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
             onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
-        )
-        // Control deck: two rows. Route mode and privacy stay visible because they change what every
-        // message does; the model picker stays visible for the same reason. Everything else (fallback
-        // order, sampling parameters, the thinking toggle) moves into one settings sheet, so the
-        // chat header is two rows instead of three stacked ones.
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        ) {
+            if (gen != null) {
+                // Decision preset for this chat; thinking and sampling live in Chat settings.
+                PillButton(if (decideOn) "Decide on" else "Decide", { onDecide(!decideOn) }, filled = decideOn)
+            }
+            PrivatePill(privateMode, onPrivate)
+        }
+        // Control deck: the header is two 48dp rows. Route mode, privacy and the model stay visible
+        // because they change what every message does. Everything else (fallback order, sampling, the
+        // thinking toggle) lives in the settings sheet behind the tune key at the end of this row.
+        Row(
+            Modifier.fillMaxWidth().padding(start = InstrumentSpacing.md, end = InstrumentSpacing.md, top = InstrumentSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+        ) {
             PillSegments(
                 options = RouteMode.entries, selected = routeMode,
                 label = { it.name.lowercase().replaceFirstChar(Char::uppercase) },
                 onSelect = onRouteMode, modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(10.dp))
-            PrivatePill(privateMode, onPrivate)
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            ModelPicker(choice, models, onPick)
-            Spacer(Modifier.weight(1f))
-            if (gen != null) {
-                // Decision preset for this chat; thinking and sampling live in Chat settings.
-                PillButton(if (decideOn) "Decide on" else "Decide", { onDecide(!decideOn) }, filled = decideOn)
-                Spacer(Modifier.width(8.dp))
-            }
-            ChatDeckButton(
-                label = "Chat settings",
-                onClick = { overlay = ChatOverlay.DECK },
-            )
+            ModelPicker(choice, models, onPick, Modifier.widthIn(max = ModelPickerMaxWidth))
+            ChatSettingsKey(onClick = { overlay = ChatOverlay.DECK })
         }
         if (gen != null && editingGen) {
             GenerationOptionsDialog(
@@ -646,8 +643,8 @@ fun ChatContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.lg, bottom = InstrumentSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.lg),
             ) {
                 items(messages, key = { it.id }) {
                     // Each row gets only its own reactions and a remembered ReactTarget, so a streamed
@@ -703,9 +700,9 @@ fun ChatContent(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.xs)
                     .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -758,9 +755,9 @@ fun ChatContent(
             color = MaterialTheme.colorScheme.inverseOnSurface,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 140.dp, start = 24.dp, end = 24.dp)
+                .padding(bottom = 140.dp, start = InstrumentSpacing.xl, end = InstrumentSpacing.xl)
                 .background(MaterialTheme.colorScheme.inverseSurface)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm),
         )
     }
     val pendingAsk = reactUi?.ask
@@ -802,7 +799,7 @@ private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
     }
     Row(
         Modifier
-            .heightIn(min = if (cold) 48.dp else 46.dp)
+            .heightIn(min = InstrumentSpacing.minTouchTarget)
             .pressFeedback(interaction)
             .then(if (!cold && on) Modifier.signalBorder(SignalKind.LOCAL, shape) else Modifier)
             .clip(shape)
@@ -824,11 +821,11 @@ private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
             )
             .clickable(interaction, null, role = SemRole.Switch) { onChange(!on) }
             .semantics { contentDescription = if (on) "Private on" else "Private off" }
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = InstrumentSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LockGlyph(ink, closed = on)
-        Spacer(Modifier.width(7.dp))
+        Spacer(Modifier.width(InstrumentSpacing.sm))
         Text(
             if (cold) "PRIVATE" else "Private",
             style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelLarge,
@@ -851,8 +848,11 @@ private fun LockGlyph(color: androidx.compose.ui.graphics.Color, closed: Boolean
     }
 }
 
+/** The model picker shares the mode row with Auto/Local/Remote and the tune key; past this it ellipsizes. */
+private val ModelPickerMaxWidth = 112.dp
+
 @Composable
-private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (ModelChoice) -> Unit) {
+private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (ModelChoice) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
     val (engine, label) = when (choice) {
@@ -862,31 +862,30 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
     }
     val cold = isColdOccult()
     val triggerShape: Shape = if (cold) ColdOccultChipShape else RectangleShape
-    Box {
+    Box(modifier) {
         Row(
             Modifier
-                .heightIn(min = if (cold) 48.dp else 36.dp)
-                .widthIn(max = 220.dp)
+                .heightIn(min = InstrumentSpacing.minTouchTarget)
                 .then(
                     if (cold) {
                         Modifier
                             .clip(triggerShape)
                             .background(ColdOccultPalette.raised, triggerShape)
-                            .border(1.dp, ColdOccultPalette.outline, triggerShape)
+                            .border(InstrumentSize.hairline, ColdOccultPalette.outline, triggerShape)
                     } else {
                         Modifier.clip(triggerShape)
                     },
                 )
-                .clickable(role = SemRole.DropdownList) { open = true }
-                .padding(horizontal = if (cold) 10.dp else 4.dp),
+                .clickable(role = SemRole.DropdownList, onClickLabel = "Choose model") { open = true }
+                .semantics { contentDescription = "Model: $label" }
+                .padding(horizontal = if (cold) InstrumentSpacing.md else InstrumentSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val halo = when (engine) { null -> SignalKind.CAUTION; EngineId.OWUI -> SignalKind.REMOTE; else -> SignalKind.LOCAL }
             EngineSigil(engine, halo.ink(), 9.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Model ", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             val chev = cs.onSurfaceVariant
             Canvas(Modifier.size(10.dp, 6.dp)) {
                 drawLine(chev, Offset(0f, 0f), Offset(size.width / 2, size.height), 3f, StrokeCap.Round)
@@ -974,17 +973,17 @@ private fun UserBubble(
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
     val useCold = isColdOccult()
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lg), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
         if (onSendToInbox != null && text.isNotBlank()) {
             ActionTagChip("Inbox") { onSendToInbox(text) }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(InstrumentSpacing.xs))
         }
         if (onSavePrompt != null && text.isNotBlank()) {
             SavePromptChip { onSavePrompt(text) }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(InstrumentSpacing.xs))
         }
         CopyButton { onCopy(text) }
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(InstrumentSpacing.xs))
         SelectionContainer(
             modifier = Modifier
                 .weight(1f, fill = false)
@@ -996,10 +995,10 @@ private fun UserBubble(
                         else -> Modifier
                             .clip(RectangleShape)
                             .background(cs.surfaceContainerHigh)
-                            .border(1.dp, cs.outlineVariant, RectangleShape)
+                            .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
                     },
                 )
-                .padding(horizontal = 16.dp, vertical = 11.dp),
+                .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
         ) {
             Text(
                 text,
@@ -1031,16 +1030,16 @@ private fun AssistantBlock(
 ) {
     val cs = MaterialTheme.colorScheme
     var reactOpen by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(end = 28.dp)) {
+    Column(Modifier.fillMaxWidth().padding(end = InstrumentSpacing.xxl)) {
         // AUD-006: the badge side is weighted, so Compose measures the actions first at full size and
         // the badge and memory note take what is left (ellipsized) instead of squeezing the last action.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = 12.dp))
+                RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = InstrumentSpacing.md))
                 memoryNote?.let {
                     Text(
                         it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = InstrumentSpacing.sm),
                     )
                 }
             }
@@ -1054,15 +1053,15 @@ private fun AssistantBlock(
                     },
                     onClick = onRetry,
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(InstrumentSpacing.xs))
             }
             if (onSendToInbox != null && text.isNotBlank()) {
                 ActionTagChip("Inbox") { onSendToInbox(text) }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(InstrumentSpacing.xs))
             }
             if (onSavePrompt != null && text.isNotBlank()) {
                 SavePromptChip { onSavePrompt(text) }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(InstrumentSpacing.xs))
             }
             if (react != null && text.isNotBlank()) {
                 ReactButton(reactOpen) {
@@ -1077,7 +1076,7 @@ private fun AssistantBlock(
             Text(
                 "Switched because $it",
                 style = MaterialTheme.typography.bodySmall, color = SignalKind.CAUTION.ink(),
-                modifier = Modifier.padding(start = 14.dp, top = 4.dp),
+                modifier = Modifier.padding(start = InstrumentSpacing.lg, top = InstrumentSpacing.xs),
             )
         }
         val useAeroGlass = isAero()
@@ -1085,7 +1084,7 @@ private fun AssistantBlock(
         val useCold = isColdOccult()
         Column(
             Modifier
-                .padding(top = 6.dp)
+                .padding(top = InstrumentSpacing.sm)
                 .then(if (onCopy != null && text.isNotEmpty()) Modifier.combinedClickable(onLongClickLabel = "Copy", onLongClick = { onCopy(text) }, onClick = {}) else Modifier)
                 .then(
                     when {
@@ -1103,13 +1102,13 @@ private fun AssistantBlock(
                             .then(if (failed) Modifier else Modifier.prismEdge())
                     },
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
         ) {
             if (!reasoning.isNullOrBlank() || toolCalls.isNotEmpty()) {
                 ReasoningAndToolsCard(reasoning = reasoning, toolCalls = toolCalls, live = live)
             } else {
                 toolNote?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.sm))
                 }
             }
             SelectionContainer {
@@ -1185,23 +1184,23 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
         isHellscape() -> MaterialTheme.shapes.small
         else -> RectangleShape
     }
-    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
+    Column(modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.xl), verticalArrangement = Arrangement.Center) {
         Text(if (decideOn) "What are you deciding?" else "Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
         Text(
             "Each reply is tagged with the engine that wrote it.",
             style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp, bottom = 22.dp),
+            modifier = Modifier.padding(top = InstrumentSpacing.sm, bottom = InstrumentSpacing.xl),
         )
         RouteLine(EngineId.NANO, "Short questions", "On this phone", enabled = true)
         RouteLine(EngineId.GEMMA, "Timers, links, notes", "On this phone", enabled = true)
         RouteLine(EngineId.OWUI, "Long chats, cloud models", if (privateMode) "Off while Private is on" else "Your home server", enabled = !privateMode, last = true)
-        Spacer(Modifier.padding(top = 22.dp))
+        Spacer(Modifier.padding(top = InstrumentSpacing.xl))
         if (decideOn) {
             // The decision helper's own screen: tabs, bars, threshold, options and photos.
             PillButton("Open the Decide screen", onOpenDecide, filled = true)
-            Spacer(Modifier.padding(top = 12.dp))
+            Spacer(Modifier.padding(top = InstrumentSpacing.md))
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
             val suggestions = if (decideOn) {
                 listOf("Help me choose between two options", "Should I do it now or wait?", "What am I missing about this choice?")
             } else {
@@ -1215,9 +1214,9 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
                     modifier = Modifier
                         .clip(suggestionShape)
                         .background(if (cold) ColdOccultPalette.raised else cs.surfaceContainerHigh, suggestionShape)
-                        .then(if (cold) Modifier.border(1.dp, ColdOccultPalette.outline, suggestionShape) else Modifier)
+                        .then(if (cold) Modifier.border(InstrumentSize.hairline, ColdOccultPalette.outline, suggestionShape) else Modifier)
                         .clickable(role = SemRole.Button) { onSuggestion(s) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
                 )
             }
         }
@@ -1231,14 +1230,14 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
     val halo = if (engine.local) SignalKind.LOCAL else SignalKind.REMOTE
     Row(Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f), verticalAlignment = Alignment.Top) {
         Column(Modifier.width(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.padding(top = 5.dp)) { EngineSigil(engine, halo.ink(), 12.dp) }
-            if (!last) Box(Modifier.padding(vertical = 4.dp).width(2.dp).heightIn(min = 30.dp).background(cs.outlineVariant))
+            Box(Modifier.padding(top = InstrumentSpacing.xs)) { EngineSigil(engine, halo.ink(), 12.dp) }
+            if (!last) Box(Modifier.padding(vertical = InstrumentSpacing.xs).width(2.dp).heightIn(min = 30.dp).background(cs.outlineVariant))
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f).padding(bottom = if (last) 0.dp else 10.dp)) {
+        Spacer(Modifier.width(InstrumentSpacing.lg))
+        Column(Modifier.weight(1f).padding(bottom = if (last) 0.dp else InstrumentSpacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(engine.label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(InstrumentSpacing.sm))
                 Text(where, style = MaterialTheme.typography.labelSmall, color = halo.ink())
             }
             Text(task, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -1256,7 +1255,7 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
+            .padding(start = InstrumentSpacing.md, end = InstrumentSpacing.md, top = InstrumentSpacing.xs, bottom = InstrumentSpacing.xs)
             .then(
                 when {
                     useCold -> Modifier.coldOccultWell(ColdOccultChipShape, ColdOccultPalette.outline)
@@ -1265,13 +1264,13 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
                     else -> Modifier
                         .clip(RectangleShape)
                         .background(cs.surfaceContainerHigh)
-                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                        .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
                 },
             )
-            .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.xs, top = InstrumentSpacing.xs, bottom = InstrumentSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+        Box(Modifier.weight(1f).padding(vertical = InstrumentSpacing.sm)) {
             if (value.isEmpty()) Text("Message", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
             BasicTextField(
                 value, onValueChange,
@@ -1281,7 +1280,7 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(InstrumentSpacing.sm))
         val interaction = remember { MutableInteractionSource() }
         val sendShape: Shape = when {
             useCold -> ColdOccultChipShape
@@ -1290,7 +1289,7 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
         }
         Box(
             Modifier
-                .size(48.dp)
+                .size(InstrumentSpacing.minTouchTarget)
                 .pressFeedback(interaction)
                 .then(if (useCold && canSend) Modifier.coldOccultPrimaryGlow(sendShape) else Modifier)
                 .then(if (!useCold && canSend) Modifier.signalBorder(SignalKind.REMOTE, sendShape) else Modifier)
@@ -1302,7 +1301,7 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
                                 SolidColor(if (canSend) ColdOccultPalette.ember else ColdOccultPalette.raised),
                                 sendShape,
                             )
-                            .border(1.dp, if (canSend) ColdOccultPalette.emberHot else ColdOccultPalette.outline, sendShape)
+                            .border(InstrumentSize.hairline, if (canSend) ColdOccultPalette.emberHot else ColdOccultPalette.outline, sendShape)
                     } else {
                         Modifier.background(if (canSend) cs.primary else cs.surfaceContainerHighest)
                     },
@@ -1341,11 +1340,11 @@ private fun ReasoningAndToolsCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp)
+            .padding(bottom = InstrumentSpacing.sm)
             .background(cs.surfaceContainerLow, RectangleShape)
-            .border(1.dp, cs.outline, RectangleShape)
+            .border(InstrumentSize.hairline, cs.outline, RectangleShape)
             .clickable { expanded = !expanded }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(header, style = CodeStyle, color = cs.primary, modifier = Modifier.weight(1f))
@@ -1357,21 +1356,21 @@ private fun ReasoningAndToolsCard(
                     reasoning.trim(),
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = InstrumentSpacing.sm),
                 )
             }
             toolCalls.forEach { tc ->
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
+                        .padding(top = InstrumentSpacing.sm)
                         .background(cs.surfaceContainerLowest, RectangleShape)
-                        .border(1.dp, cs.outlineVariant, RectangleShape)
-                        .padding(8.dp),
+                        .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
+                        .padding(InstrumentSpacing.sm),
                 ) {
                     Text("CALL ${tc.name}" + (tc.server?.let { " · via $it" } ?: ""), style = CodeStyle, color = cs.tertiary)
                     if (tc.arguments.isNotBlank() && tc.arguments != "{}") {
-                        Text(tc.arguments, style = CodeStyle, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                        Text(tc.arguments, style = CodeStyle, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs))
                     }
                     tc.result?.let { out -> ToolResultText(out) }
 
@@ -1403,7 +1402,7 @@ private fun ToolResultText(out: String) {
             append(out.substring(last))
         }
     }
-    Text(text, style = CodeStyle, color = cs.onSurface, modifier = Modifier.padding(top = 4.dp))
+    Text(text, style = CodeStyle, color = cs.onSurface, modifier = Modifier.padding(top = InstrumentSpacing.xs))
 }
 
 @Composable
@@ -1415,29 +1414,29 @@ private fun PendingConfirmationBanner(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.xs)
             .background(cs.surfaceContainerHigh, RectangleShape)
-            .border(1.dp, cs.primary, RectangleShape)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .border(InstrumentSize.hairline, cs.primary, RectangleShape)
+            .padding(InstrumentSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
     ) {
         requests.forEach { req ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                 Text("APPROVAL REQUIRED: ${req.tool}", style = CodeStyle, color = cs.primary)
                 Text(req.summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                     Box(
                         Modifier
                             .background(cs.primary, RectangleShape)
                             .clickable(role = SemRole.Button) { onAnswer(req.id, true) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm),
                     ) { Text("Allow", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary) }
                     Box(
                         Modifier
                             .background(cs.surfaceContainerLow, RectangleShape)
-                            .border(1.dp, cs.outline, RectangleShape)
+                            .border(InstrumentSize.hairline, cs.outline, RectangleShape)
                             .clickable(role = SemRole.Button) { onAnswer(req.id, false) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm),
                     ) { Text("Deny", style = MaterialTheme.typography.labelLarge, color = cs.onSurface) }
                 }
             }
@@ -1460,9 +1459,9 @@ private fun SavePromptChip(onClick: () -> Unit) {
             .minimumInteractiveComponentSize()
             .clip(shape)
             .background(if (cold) ColdOccultPalette.raised else cs.surfaceContainerLow, shape)
-            .border(1.dp, if (cold) ColdOccultPalette.outline else cs.outline, shape)
+            .border(InstrumentSize.hairline, if (cold) ColdOccultPalette.outline else cs.outline, shape)
             .clickable(role = SemRole.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs),
     ) {
         Text(
             if (cold) "SAVE" else "Save",
@@ -1540,7 +1539,7 @@ private fun Modifier.aeroGlassCard(
             )
         }
     }
-    .border(1.dp, if (failed) AeroPalette.rose.copy(alpha = 0.65f) else AeroPalette.borderMetal, shape)
+    .border(InstrumentSize.hairline, if (failed) AeroPalette.rose.copy(alpha = 0.65f) else AeroPalette.borderMetal, shape)
 
 @Composable
 private fun ChatTelemetryStrip(
@@ -1585,7 +1584,7 @@ private fun ChatTelemetryStrip(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            .padding(start = InstrumentSpacing.md, end = InstrumentSpacing.md, top = InstrumentSpacing.xs)
             .then(
                 when {
                     cold -> Modifier.coldOccultPanel(
@@ -1597,14 +1596,14 @@ private fun ChatTelemetryStrip(
                     else -> Modifier
                         .clip(RectangleShape)
                         .background(cs.surfaceContainerLow)
-                        .border(1.dp, cs.outlineVariant, RectangleShape)
+                        .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
                 },
             )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Led(signal = signalKind, route = signalRoute, busy = streaming != null, size = 8.dp)
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(InstrumentSpacing.sm))
         Text(
             text = routeSummary,
             style = if (cold) ColdOccultLabelStyle else CodeStyle,
@@ -1613,7 +1612,7 @@ private fun ChatTelemetryStrip(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(InstrumentSpacing.sm))
         Text(
             text = statusBadge,
             style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else CodeStyle.copy(fontWeight = FontWeight.Bold),
@@ -1630,7 +1629,7 @@ private fun ChatTelemetryStrip(
             },
         )
         if (onToggleOverlay != null) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             ActionTagChip(
                 label = if (overlayActive) "$companionName ON" else companionName,
                 accent = if (overlayActive) (if (useAeroGlass) AeroPalette.aqua else cs.primary) else cs.onSurfaceVariant,
@@ -1674,7 +1673,7 @@ private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorSche
                 shape,
             )
             .clickable(role = SemRole.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs),
     ) {
         Text(
             if (cold) label.uppercase() else label,
