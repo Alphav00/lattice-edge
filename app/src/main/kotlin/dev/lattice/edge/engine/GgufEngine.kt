@@ -445,6 +445,7 @@ class GgufEngine(
                     // already in [sys]; drop the oldest turns and try again rather than fail (#297).
                     val shorter = dropOldestTurns(turns, e.droppedTokens)
                     if (shorter == null || ++attempt > MAX_FIT_RETRIES) throw e
+                    turn.onRefit(turns.size - shorter.size)
                     turns = shorter
                     continue
                 }

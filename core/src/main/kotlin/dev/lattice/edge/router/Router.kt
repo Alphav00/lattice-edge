@@ -48,6 +48,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 fun interface NetworkMonitor {
     fun isOnline(): Boolean
@@ -492,7 +493,11 @@ class Router(
                     return@flow
                 }
                 if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount, summarised))
-                val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens, turnToolBudget)
+                // Messages the engine dropped on its own after this fit (GGUF re-fit); added to the notice.
+                val refit = AtomicInteger(0)
+                var refitShown = 0
+                val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens, turnToolBudget,
+                    onRefit = { n -> if (n > 0) refit.addAndGet(n) })
                 var failure: String? = null
                 var timedOut = false
                 // Not coroutineScope: that would wait for the engine to finish, and an engine's shutdown
@@ -543,6 +548,11 @@ class Router(
                         val ev = r.getOrNull() ?: break
                         first = false
                         if (ev is ChatEvent.Error) { failure = ev.message; break }
+                        val dropped = refit.get()
+                        if (dropped > refitShown) {
+                            refitShown = dropped
+                            emit(RouterEvent.ContextTrimmed(id, (if (fit.trimmed) fit.noticeCount else 0) + dropped, if (fit.trimmed) summarised else 0))
+                        }
                         emit(RouterEvent.Event(id, ev))
                         if (ev is ChatEvent.Done) break
                     }
