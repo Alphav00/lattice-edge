@@ -793,7 +793,7 @@ fun MoreButton(onClick: () -> Unit) {
             .semantics { contentDescription = "More actions" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.requiredSize(15.dp)) {
+        Canvas(Modifier.requiredSize(InstrumentSize.iconSm)) {
             val r = size.width * 0.09f
             for (i in 0..2) drawCircle(ink, radius = r, center = Offset(size.width * (0.18f + 0.32f * i), size.height / 2))
         }

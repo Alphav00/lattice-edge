@@ -819,9 +819,9 @@ fun ChatContent(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.xs)
                     .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -1098,7 +1098,7 @@ private fun EditMessageDialog(original: String, onDismiss: () -> Unit, onSend: (
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(InstrumentSpacing.sm))
                 OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), maxLines = 8)
             }
         },
@@ -1246,7 +1246,7 @@ private fun AssistantBlock(
             Text(
                 "Earlier messages were summarised on this phone to fit ($it)",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(start = 14.dp, top = 4.dp),
+                modifier = Modifier.padding(start = InstrumentSpacing.md, top = InstrumentSpacing.xs),
             )
         }
         val useAeroGlass = isAero()
@@ -1416,7 +1416,7 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
 }
 
 /** The room the composer takes, so the toast and the note above it clear it (UI.4). */
-private val COMPOSER_STRIP_HEIGHT = 64.dp
+private val COMPOSER_STRIP_HEIGHT = InstrumentSpacing.xxl * 2
 
 /** Pill composer with a round send key, like the keyboard mockups' enter key. */
 

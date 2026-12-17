@@ -1496,7 +1496,7 @@ private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
 private fun WebSearchField(saved: String, onSave: (String) -> Unit) {
     var url by remember(saved) { mutableStateOf(saved) }
     val valid = url.isBlank() || url.trim().startsWith("https://")
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
         Text("Web search", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         Text(
             "Your own SearXNG server, used by web_search. Pages are read on the phone. Both ask first and are off in Private mode.",
