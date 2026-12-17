@@ -1246,7 +1246,7 @@ private fun AssistantBlock(
             Text(
                 "Earlier messages were summarised on this phone to fit ($it)",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(start = InstrumentSpacing.md, top = InstrumentSpacing.xs),
+                modifier = Modifier.padding(start = InstrumentSpacing.md + InstrumentSpacing.xxs, top = InstrumentSpacing.xs),
             )
         }
         val useAeroGlass = isAero()
