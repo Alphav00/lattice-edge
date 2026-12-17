@@ -47,11 +47,19 @@ class ContextPruneTest {
         for ((i, m) in r.history.withIndex()) if (m.role == Role.ASSISTANT) assertEquals(Role.USER, r.history[i - 1].role)
     }
 
-    @Test fun a_group_that_repeats_the_current_question_is_dropped() {
+    @Test fun a_group_that_repeats_the_current_question_stays_because_it_holds_the_answer() {
         val h = listOf(u("what is my locker number"), a("214"), u("how do I cook rice"), a("simmer"), u("what is my locker number?"))
         val v = vectors(h, mapOf("what is my locker number" to east, "how do I cook rice" to north, "what is my locker number?" to nearEast))
         val r = ContextPrune.dropDuplicates(h, v, 0.95f)
-        assertEquals(listOf("how do I cook rice", "simmer", "what is my locker number?"), r.history.map { it.content })
+        assertSame(h, r.history)
+        assertTrue(r.history.any { it.content == "214" })
+    }
+
+    @Test fun fill_order_ranks_the_group_that_repeats_the_current_question_first() {
+        val h = listOf(u("what is my locker number"), a("214"), u("how do I cook rice"), a("simmer"), u("what is my locker number?"))
+        val v = vectors(h, mapOf("what is my locker number" to east, "how do I cook rice" to north))
+        val order = ContextPrune.fillOrder(h, v, query = nearEast, relevantAt = 0.9f).map { h[it.first].content }
+        assertEquals(listOf("what is my locker number", "how do I cook rice"), order)
     }
 
     @Test fun nothing_is_pruned_without_vectors_and_the_same_list_comes_back() {
@@ -93,6 +101,7 @@ class ContextPruneTest {
         val h = listOf(u("q"), a("r"), u("now"))
         for (bad in listOf(0f, -0.5f, 1.01f, Float.NaN)) {
             try { ContextPrune.dropDuplicates(h, { null }, bad); fail("accepted $bad") } catch (_: IllegalArgumentException) { }
+            try { ContextPrune.fillOrder(h, { null }, null, bad); fail("fillOrder accepted $bad") } catch (_: IllegalArgumentException) { }
         }
     }
 

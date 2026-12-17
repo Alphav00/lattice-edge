@@ -63,17 +63,20 @@ object ContextPrune {
     }
 
     /**
-     * Rule 1: drop a candidate group that is a near-duplicate of a NEWER group that stays, so the newest
-     * wording is kept. A group at or above [duplicateAt] cosine similarity to the current turn counts too
-     * (a question asked again). A group with no vector is kept and is not compared against.
+     * Rule 1: drop a candidate group that is a near-duplicate of a NEWER candidate group that stays, so the
+     * newest wording is kept. A group with no vector is kept and is not compared against.
      * [duplicateAt] must be in (0, 1].
+     *
+     * The current turn is deliberately NOT a comparison point: it is only the new question, with no answer
+     * yet, so an older exchange that asked the same thing holds the very answer the user is asking for
+     * again. Dropping it would lose that answer exactly when it is needed. Relevance to the current question
+     * is Rule 2's job ([fillOrder]), which ranks such a group first instead of removing it.
      */
     fun dropDuplicates(history: List<ChatMsg>, vectorOf: (Group) -> FloatArray?, duplicateAt: Float): Result {
         require(duplicateAt > 0f && duplicateAt <= 1f) { "duplicateAt must be in (0, 1]: $duplicateAt" }
         val candidates = candidates(history)
         if (candidates.isEmpty()) return Result(history, 0, 0)
         val keptVectors = ArrayList<FloatArray>()
-        tail(history)?.let { t -> vectorOf(t)?.let { keptVectors += it } }
         val remove = BooleanArray(history.size)
         var removedGroups = 0
         for (g in candidates.asReversed()) {
@@ -107,6 +110,7 @@ object ContextPrune {
      * [ContextBudget.fit] does today. A group with no vector counts as not relevant.
      */
     fun fillOrder(history: List<ChatMsg>, vectorOf: (Group) -> FloatArray?, query: FloatArray?, relevantAt: Float): List<Group> {
+        require(relevantAt > 0f && relevantAt <= 1f) { "relevantAt must be in (0, 1]: $relevantAt" }
         val candidates = candidates(history)
         if (query == null) return candidates.asReversed()
         val scored = candidates.mapIndexed { age, g -> Scored(g, vectorOf(g)?.let { MemorySearch.cosine(query, it) }, age) }
