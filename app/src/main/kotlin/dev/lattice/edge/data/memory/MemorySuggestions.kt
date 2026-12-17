@@ -1,8 +1,10 @@
-package dev.lattice.edge.dream
+package dev.lattice.edge.data.memory
 
 import dev.lattice.edge.data.MemoryProposalDao
 import dev.lattice.edge.data.MemoryProposalEntity
-import dev.lattice.edge.data.memory.MemoryStoreRepository
+import dev.lattice.edge.dream.MemoryFormation
+import dev.lattice.edge.dream.ProposalKind
+import dev.lattice.edge.dream.ProposalStatus
 import dev.lattice.edge.memory.MemoryCreateRequest
 import dev.lattice.edge.memory.MemoryResult
 import dev.lattice.edge.memory.MemorySourceType
@@ -17,7 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
 data class MemorySuggestion(val id: Long, val key: String, val value: String, val createdAt: Long)
 
 /**
- * Memory > Suggestions: the facts the background model proposed while chatting ([LiveMemoryFormer]).
+ * Memory > Suggestions: the facts the background model proposed while chatting (dev.lattice.edge.dream.LiveMemoryFormer).
  * Keep writes the fact as Chi's own memory (explicit_user_input, the learning loop's rule: an accepted
  * proposal is Chi's word); Dismiss rejects it, and [RejectionRule] keeps it from coming back for 30 days.
  */

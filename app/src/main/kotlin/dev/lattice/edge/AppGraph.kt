@@ -468,10 +468,10 @@ class AppGraph(val app: Application) {
     val dreamStore = RoomDreamStore(db, records = { memoryStore.list(includeTombstones = true) }, cutoff = { settings.dreamCutoffMessageId() })
     val dreamRunner = DreamRunner(dreamStore)
     /** Memory > Suggestions: the proposals [liveMemoryFormer] makes, kept or dismissed by Chi. */
-    val memorySuggestions = dev.lattice.edge.dream.MemorySuggestions(db.memoryProposalDao(), memoryStore)
+    val memorySuggestions = dev.lattice.edge.data.memory.MemorySuggestions(db.memoryProposalDao(), memoryStore)
     /** Memory formation while chatting, on the background model (lazy: [chat] is built first and refers to it). */
     val liveMemoryFormer: LiveMemoryFormer by lazy {
-        LiveMemoryFormer(appScope, backgroundModel, db.messageDao(), memoryStore, dreamStore, settings, debugLog)
+        LiveMemoryFormer(appScope, backgroundModel, db.messageDao(), { memoryStore.list() }, dreamStore, settings, debugLog)
     }
 
     init {

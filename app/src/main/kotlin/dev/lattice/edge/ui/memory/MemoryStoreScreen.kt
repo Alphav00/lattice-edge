@@ -44,7 +44,7 @@ fun MemoryStoreScreen(
     wiki: WikiPages? = null,
     proposal: MemoryProposal? = null,
     onProposalOpened: () -> Unit = {},
-    suggestions: dev.lattice.edge.dream.MemorySuggestions? = null,
+    suggestions: dev.lattice.edge.data.memory.MemorySuggestions? = null,
 ) {
     val scope = rememberCoroutineScope()
     // Saveable so the route stack and an unsaved draft survive rotation, theme and font-scale changes.

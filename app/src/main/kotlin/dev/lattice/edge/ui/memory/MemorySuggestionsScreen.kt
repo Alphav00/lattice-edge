@@ -24,8 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.lattice.edge.dream.MemorySuggestion
-import dev.lattice.edge.dream.MemorySuggestions
+import dev.lattice.edge.data.memory.MemorySuggestion
+import dev.lattice.edge.data.memory.MemorySuggestions
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import kotlinx.coroutines.launch

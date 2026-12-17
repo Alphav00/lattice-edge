@@ -321,7 +321,7 @@
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-        "line": 193,
+        "line": 198,
         "symbol": "suspend fun send("
       },
       "steps": [

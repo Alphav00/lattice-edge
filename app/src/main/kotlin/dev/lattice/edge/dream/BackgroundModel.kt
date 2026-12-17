@@ -4,7 +4,6 @@ import android.os.SystemClock
 import dev.lattice.edge.data.MessageDao
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SettingsRepository
-import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.NanoEngine
@@ -88,7 +87,7 @@ class LiveMemoryFormer(
     private val scope: CoroutineScope,
     private val model: BackgroundModel,
     private val messages: MessageDao,
-    private val memory: MemoryStoreRepository,
+    private val records: suspend () -> List<dev.lattice.edge.memory.MemoryRecord>,
     private val store: DreamStore,
     private val settings: SettingsRepository,
     private val debugLog: DebugLog? = null,
@@ -118,7 +117,7 @@ class LiveMemoryFormer(
         val cutoff = settings.dreamCutoffMessageId() ?: 0L
         val exchanges = exchanges(messages.sessionRows(sessionId).filter { it.id > cutoff })
         if (exchanges.isEmpty()) return
-        val known = memory.list().filter { it.active }.associate { it.key to MemoryText.of(it) }
+        val known = records().filter { it.active }.associate { it.key to MemoryText.of(it) }
         val prompt = MemoryFormation.prompt(exchanges, known.keys)
         val now = clock()
         val answer = model.run(prompt, MAX_TOKENS, "memory") ?: return
