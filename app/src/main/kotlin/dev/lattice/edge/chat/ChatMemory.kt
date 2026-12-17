@@ -121,11 +121,11 @@ fun memoryNoteOf(routeReason: String?): String? =
 internal const val MEMORY_PREFIX = "memory: "
 
 /**
- * CC.3: "N older summarised" when the answering engine got older exchanges as an on-phone summary, from the
+ * CC.3: "N older" (exchanges summarised) when the answering engine got older exchanges as an on-phone summary, from the
  * "summarised: N" part of the route reason; null otherwise.
  */
 fun summaryNoteOf(routeReason: String?): String? =
     routeReason?.split("; ")?.firstOrNull { it.startsWith(SUMMARY_PREFIX) }
-        ?.removePrefix(SUMMARY_PREFIX)?.toIntOrNull()?.let { "$it older summarised" }
+        ?.removePrefix(SUMMARY_PREFIX)?.toIntOrNull()?.let { "$it older" }
 
 internal const val SUMMARY_PREFIX = "summarised: "

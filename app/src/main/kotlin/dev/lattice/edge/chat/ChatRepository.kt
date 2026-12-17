@@ -121,6 +121,12 @@ class ChatRepository(
     private val frameJson: suspend () -> String? = { null },
     /** The MCP server name for a qualified tool name, or null for a local tool. */
     private val mcpServerOf: (String) -> String? = { null },
+    /**
+     * Called after regenerate, edit or delete changed a session's stored history (UI.2), with the lock held.
+     * The app drops that session's Open WebUI chat link, so the next cloud turn starts a new server chat
+     * instead of continuing one that still holds the removed messages.
+     */
+    private val onHistoryChanged: suspend (Long) -> Unit = {},
 ) {
     /** The current session id, or 0 before the first chat exists. */
     val currentSessionId: Flow<Long> = settings.flow.map { it.currentSessionId }.distinctUntilChanged()
@@ -199,6 +205,75 @@ class ChatRepository(
         // A new chat is named after its first message.
         if (sessionRow != null && sessionRow.title == "New chat") sessions.update(sessionRow.copy(title = text.trim().take(40)))
         sessions.touch(session)
+        runTurn(session, s, userId, text, systemExtra, screen, turnPrivate)
+    }
+
+    /**
+     * Regenerate (UI.2): answers the USER message before [replyId] again, replacing the newest reply.
+     * The question keeps its marks: one asked privately or marked on-device only is answered privately
+     * (Open WebUI stays off) whatever Private mode says now. Throws [EditRefused] when [ChatEdits] refuses.
+     */
+    suspend fun regenerate(replyId: Long): StoredReply = oneAtATime.withLock {
+        val session = ensureSession()
+        val plan = ChatEdits.regenerate(dao.sessionRows(session), replyId)
+        if (plan is ChatEdits.Plan.Refused) throw EditRefused(plan.reason)
+        plan as ChatEdits.Plan.Go
+        val user = requireNotNull(plan.user)
+        applyEdit(session, "regenerate", plan.deleteIds)
+        val s = settings.snapshot()
+        runTurn(session, s, user.id, user.content, null, null, keepsPrivate(user, s))
+    }
+
+    /**
+     * Edit (UI.2): replaces the USER message [userMsgId] and everything after it with [newText], sent as a
+     * new turn. The new row keeps the old one's marks (private, on-device only). Throws [EditRefused].
+     */
+    suspend fun edit(userMsgId: Long, newText: String): StoredReply = oneAtATime.withLock {
+        val session = ensureSession()
+        val plan = ChatEdits.edit(dao.sessionRows(session), userMsgId, newText)
+        if (plan is ChatEdits.Plan.Refused) throw EditRefused(plan.reason)
+        plan as ChatEdits.Plan.Go
+        val old = requireNotNull(plan.user)
+        applyEdit(session, "edit", plan.deleteIds)
+        val s = settings.snapshot()
+        val private = keepsPrivate(old, s)
+        val userId = dao.insert(MessageEntity(
+            role = Role.USER.name, content = newText, sessionId = session,
+            routeReason = LocalOnlyRows.MARKER.takeIf { LocalOnlyRows.isMarked(old.routeReason) },
+            isPrivate = private,
+        ))
+        sessions.touch(session)
+        runTurn(session, s, userId, newText, null, null, private)
+    }
+
+    /**
+     * Delete (UI.2): a reply goes alone; a USER message goes with its replies. Returns the rows removed.
+     * Waits for a running turn to finish (the UI offers Delete only when nothing streams). Throws [EditRefused].
+     */
+    suspend fun deleteMessage(id: Long): Int = oneAtATime.withLock {
+        val session = ensureSession()
+        val plan = ChatEdits.delete(dao.sessionRows(session), id)
+        if (plan is ChatEdits.Plan.Refused) throw EditRefused(plan.reason)
+        plan as ChatEdits.Plan.Go
+        applyEdit(session, "delete", plan.deleteIds)
+        plan.deleteIds.size
+    }
+
+    private suspend fun applyEdit(session: Long, what: String, ids: List<Long>) {
+        dao.deleteMessages(ids)
+        onHistoryChanged(session)
+        debugLog?.add("history", detail = "$what: ${ids.size} rows removed")
+    }
+
+    /** A question asked privately or marked on-device only stays private when answered again. */
+    private fun keepsPrivate(user: MessageEntity, s: AppSettings): Boolean =
+        s.privateMode || user.isPrivate || LocalOnlyRows.isMarked(user.routeReason)
+
+    /** Routes the turn whose USER row [userId] is already stored, streams it and stores the reply. */
+    private suspend fun runTurn(
+        session: Long, s: AppSettings, userId: Long, text: String,
+        systemExtra: String?, screen: ScreenContextBlocks?, turnPrivate: Boolean,
+    ): StoredReply {
         // The open decision stays out of the stored rows. The Router attaches it to the engines that may
         // see it: on-device always, Open WebUI only after the user agreed. It goes in only when the chat
         // is the Decision helper, or the message points at the same decision (two points, not one word).
@@ -331,7 +406,7 @@ class ChatRepository(
                 _streaming.value = null
             }
         }
-        stored
+        return stored
     }
 
     private companion object { const val HISTORY_LIMIT = 40 }

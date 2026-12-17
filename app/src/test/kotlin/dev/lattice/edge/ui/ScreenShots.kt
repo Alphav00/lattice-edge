@@ -127,11 +127,27 @@ class ScreenShots {
     private fun chat(
         messages: List<MessageEntity>, streaming: StreamingReply? = null, private: Boolean = false, mode: RouteMode = RouteMode.AUTO,
         choice: ModelChoice = ModelChoice.Auto, sessions: ChatSessionsUi = sessionsUi, overlay: ChatOverlay = ChatOverlay.NONE, copied: Boolean = false,
-        gen: ChatGenUi? = null,
+        gen: ChatGenUi? = null, edits: Boolean = false,
     ) = AppFrame(TAB_CHAT, {}) {
         ChatContent(
             messages, streaming, mode, private, choice, models, {}, {}, {}, {}, sessions, ChatSessionActions(),
             initialOverlay = overlay, initialCopied = copied, gen = gen,
+            onRegenerate = if (edits) ({ _ -> }) else null,
+            onEditMessage = if (edits) ({ _, _ -> }) else null,
+            onDeleteMessage = if (edits) ({ _ -> }) else null,
+        )
+    }
+
+    /** UI.2: each row's More key (Regenerate on the newest reply only, Edit on the user's messages, Delete on all). */
+    @Test fun chatRowActions() = both("chat_row_actions") {
+        chat(
+            listOf(
+                MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
+                MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
+                MessageEntity(3, Role.USER.name, "What's 18% of 64?"),
+                MessageEntity(4, Role.ASSISTANT.name, "11.52", engine = "GEMMA", routeReason = "on-device; memory: 2; summarised: 12"),
+            ),
+            edits = true,
         )
     }
 
