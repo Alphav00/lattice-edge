@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 55 | A package, with its files and line count |
-| `symbol` | 1199 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1200 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,8 +67,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1239 | A subsystem holds a symbol, entity or preference set |
-| `depends_on` | 213 | A subsystem imports another subsystem |
+| `contains` | 1240 | A subsystem holds a symbol, entity or preference set |
+| `depends_on` | 214 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
@@ -82,7 +82,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | ---: | :--- | ---: | ---: | ---: | :--- |
 | 0 | Surface | 9 | 72 | 24089 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
 | 1 | App orchestration | 20 | 64 | 12468 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
-| 2 | Engines and routing | 3 | 34 | 4004 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
+| 2 | Engines and routing | 3 | 35 | 4122 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 24 | 4459 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
 | 4 | Domain | 12 | 90 | 11029 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
