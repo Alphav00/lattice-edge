@@ -102,6 +102,11 @@ data class AppSettings(
      */
     val appFunctionsEnabled: Boolean = false,
     val toolsEnabled: Boolean = true,
+    /**
+     * S2: the user's own SearXNG address for web_search (empty = web_search is not offered). https only.
+     * The saved Cloudflare Access token goes with it only when it shares the Open WebUI address's domain.
+     */
+    val searxngUrl: String = "",
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
     /** Gemma speculative decoding (#148); opt-in in Settings, default OFF until the phone gate passes. */
     val gemmaSpeculative: SpeculativeMode = SpeculativeMode.DEFAULT,
@@ -209,6 +214,7 @@ data class AppSettings(
 class SettingsRepository(private val ctx: Context) {
     private object K {
         val baseUrl = stringPreferencesKey("owui_base_url")
+        val searxngUrl = stringPreferencesKey("searxng_url")
         val model = stringPreferencesKey("owui_model")
         val owuiPaused = booleanPreferencesKey("owui_paused")
         val mode = stringPreferencesKey("route_mode")
@@ -281,6 +287,7 @@ class SettingsRepository(private val ctx: Context) {
         val roamOn = this[K.avatarRoam] ?: d.avatarRoam
         return AppSettings(
             owuiBaseUrl = this[K.baseUrl] ?: d.owuiBaseUrl,
+            searxngUrl = this[K.searxngUrl] ?: d.searxngUrl,
             owuiModel = this[K.model] ?: d.owuiModel,
             owuiPaused = this[K.owuiPaused] ?: d.owuiPaused,
             routeMode = this[K.mode]?.let { runCatching { RouteMode.valueOf(it) }.getOrNull() } ?: d.routeMode,
@@ -337,6 +344,7 @@ class SettingsRepository(private val ctx: Context) {
     }
 
     suspend fun setOwuiBaseUrl(v: String) = ctx.settingsStore.edit { it[K.baseUrl] = v.trim() }
+    suspend fun setSearxngUrl(v: String) = ctx.settingsStore.edit { it[K.searxngUrl] = v.trim() }
     suspend fun setOwuiModel(v: String) = ctx.settingsStore.edit { it[K.model] = v }
     suspend fun setOwuiPaused(v: Boolean) = ctx.settingsStore.edit { it[K.owuiPaused] = v }
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }

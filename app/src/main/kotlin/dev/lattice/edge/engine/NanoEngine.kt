@@ -11,8 +11,10 @@ import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
+import com.google.mlkit.genai.prompt.ImagePart
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
+import android.graphics.Bitmap
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -119,6 +121,26 @@ class NanoEngine(
     }.catch { e ->
         if (e is CancellationException) throw e
         emit(ChatEvent.Error("Gemini Nano: ${e.message ?: e.javaClass.simpleName}", e))
+    }
+
+    /**
+     * Gemini Nano's answer to [prompt] about [image], or null when Nano is not available now or the call
+     * fails. One request, no history, no tools. Used to describe a screenshot (HexCore sees and acts); the
+     * caller owns [image] and its timeout.
+     */
+    suspend fun describeImage(image: Bitmap, prompt: String, maxTokens: Int): String? {
+        if (!available()) return null
+        return try {
+            val request = generateContentRequest(ImagePart(image), TextPart(prompt)) {
+                maxOutputTokens = maxTokens
+                temperature = 0.2f
+            }
+            model.generateContent(request).candidates.firstOrNull()?.text?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** Nano has a small context: keep the newest turns that fit in ~[NanoPolicy.maxPromptChars]. */

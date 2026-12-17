@@ -85,4 +85,24 @@ class RouterContextFitTest {
         assertEquals(Role.SYSTEM, gguf.history.first().role)
         assertEquals("last", gguf.history.last().content)
     }
+
+    @Test fun a_smaller_context_size_shrinks_the_history_the_engine_sees() = runTest {
+        val gemma = Fake(EngineId.GEMMA, 8192)
+        val r = Router(mapOf(EngineId.GEMMA to gemma), network = { false }, tools = emptyList())
+        r.run(RouteRequest(longChat, private = true, conversationId = "chat:7")).toList()
+        val full = gemma.history.size
+        r.run(RouteRequest(longChat, private = true, conversationId = "chat:8", contextTokens = 2048)).toList()
+        val capped = gemma.history.size
+        assertTrue("capped=$capped full=$full", capped < full)
+        assertEquals("last", gemma.history.last().content)
+    }
+
+    @Test fun a_context_size_larger_than_the_engine_window_does_not_grow_it() = runTest {
+        val gemma = Fake(EngineId.GEMMA, 2048)
+        val r = Router(mapOf(EngineId.GEMMA to gemma), network = { false }, tools = emptyList())
+        r.run(RouteRequest(longChat, private = true, conversationId = "chat:9")).toList()
+        val full = gemma.history.size
+        r.run(RouteRequest(longChat, private = true, conversationId = "chat:10", contextTokens = 32768)).toList()
+        assertEquals(full, gemma.history.size)
+    }
 }

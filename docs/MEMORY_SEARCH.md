@@ -20,6 +20,12 @@ caps apply, and `local-only` records still never reach Open WebUI.
 - A chat turn embeds only the question (at most 1.5 seconds, finding the model included; a phone
   without the model is asked again only after a minute) and compares it with the stored vectors
   in plain code. Records scoring 0.30 or more move up, best first.
+- Wiki pages marked "Use in chat" and reaction lexicon entries are indexed and ranked the same way:
+  a page as its title and body, an entry as "emoji = meaning". A matching page moves ahead of newer
+  pages, and a matching entry ahead of more used ones. Pinned pages stay first.
+- The 0.30 bar was measured with the public EmbeddingGemma-300m weights (`scripts/memory_search_eval.py`,
+  17 records, pages and entries against 20 questions): 88% of true matches pass it, with 2 false hits
+  in 324 unrelated pairs. A false hit only reorders the block; it adds nothing that was not eligible.
 - Nothing runs between turns. There is no background service and no timer.
 - If the phone has no embedding model, or anything fails, the block keeps its newest-first order.
   The app never starts a model download for this.
@@ -47,12 +53,14 @@ They are estimates until measured with a real model.
 2. In Settings > Memory add three records: "dog" = "My dog is called Juno", "tea" = "I drink green
    tea", "car" = "My car is blue".
 3. With memory in chat on, send any message, wait for the reply, then send "What is my pet's name?".
-4. Open Status > Debug again. The memory search line should read "On", with 3 of 3 memories indexed
+4. Open Status > Debug again. The memory search line should read "On", with 3 of 3 memories, pages and reactions indexed
    and at least 1 matched. If it reads "Off: no embedding model on this phone", the phone does not
    offer the model and chat behaves as before.
 5. The reply should name Juno.
+6. In Memory > Wiki add a page "Bread recipe" with body "500 g flour, 350 g water, 10 g salt" and turn
+   on "Use in chat". Send any message, wait for the reply, then ask "How much salt goes in my bread?".
+   The reply should say 10 g.
 
 ## Not in this change
 
-A separate small model for the memory layer, a tool for calling larger models on purpose, and search
-over wiki pages and the reaction lexicon.
+A separate small model for the memory layer and a tool for calling larger models on purpose.

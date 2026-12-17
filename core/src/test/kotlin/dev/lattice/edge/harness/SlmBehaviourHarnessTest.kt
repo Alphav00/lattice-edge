@@ -278,10 +278,10 @@ class SlmBehaviourHarnessTest {
             eq(LocalTools.specs.size, binding.unbound.size, "unbound tool count")
         },
         Scenario("tool.binding_filters", "only requested bindable tools may be offered") {
-            val requested = listOf(LocalTools.spec(LocalTools.GET_TIME)!!, ToolSpec("web_search", "not on the phone"))
+            val requested = listOf(LocalTools.spec(LocalTools.GET_TIME)!!, ToolSpec("weather_lookup", "not on the phone"))
             val binding = ToolBinding.forGemma(requested)
             eq(listOf(LocalTools.GET_TIME), binding.bound.map { it.name }, "bound tools")
-            eq(listOf("web_search"), binding.unbound, "unbound tools")
+            eq(listOf("weather_lookup"), binding.unbound, "unbound tools")
         },
         Scenario("tool.budget_single_stream", "one stream must stop after its budget") {
             val runner = RecordingRunner()

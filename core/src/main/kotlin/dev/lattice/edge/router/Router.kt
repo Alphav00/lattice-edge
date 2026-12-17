@@ -2,6 +2,8 @@ package dev.lattice.edge.router
 
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
+import dev.lattice.edge.engine.ContextCompressor
+import dev.lattice.edge.engine.ContextPrune
 import dev.lattice.edge.engine.NanoPolicy
 import dev.lattice.edge.engine.OwuiEphemeral
 import dev.lattice.edge.engine.PromptParts
@@ -9,6 +11,7 @@ import dev.lattice.edge.engine.PromptSized
 import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.memory.MemoryContextBlocks
+import dev.lattice.edge.memory.MemorySearch
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -136,6 +139,12 @@ data class RouteRequest(
     /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
     val maxTokens: Int? = null,
     /**
+     * The context window the user set for this chat: null = the engine's own window. A smaller
+     * value than the engine loaded is honoured when the history is fitted; a larger one is not,
+     * because the engine cannot hold it.
+     */
+    val contextTokens: Int? = null,
+    /**
      * The chat asks for tools on every turn, keyword or not (the Decide switch reaches the `decide` tool).
      * Counts only while [toolsEnabled] is on, so screen and keyboard turns still get none.
      */
@@ -158,7 +167,7 @@ sealed interface RouterEvent {
     data class FellBack(val from: EngineId, val to: EngineId, val reason: String, val prompt: PromptSized? = null) : RouterEvent
     data class Event(val engine: EngineId?, val event: ChatEvent) : RouterEvent
     /** [engine]'s context window could not take the whole history: [turns] messages were left out or cut (#143). */
-    data class ContextTrimmed(val engine: EngineId, val turns: Int) : RouterEvent
+    data class ContextTrimmed(val engine: EngineId, val turns: Int, val summarised: Int = 0) : RouterEvent
 }
 
 /**
@@ -208,6 +217,41 @@ class Router(
      * and never probed, so a paused server adds no wait and no error asks the user to connect it.
      */
     private val remotePaused: suspend () -> Boolean = { false },
+    /**
+     * CC.1 prune: embeds one turn group's text on the device, or null when no embedding model is ready.
+     * Null (the default) means no pruning at all.
+     */
+    private val pruneEmbed: (suspend (String) -> FloatArray?)? = null,
+    /**
+     * The near-duplicate threshold in (0, 1], read each turn. Null (the default) turns pruning off.
+     * Measured value: [ContextPrune.DUPLICATE_AT] (CC.4, fixtures/context-eval).
+     */
+    private val pruneDuplicateAt: suspend () -> Float? = { null },
+    /**
+     * CC.2 relevance threshold in (0, 1]: older turn groups at least this similar to the current question are
+     * kept first when room is short. Null (the default) keeps plain newest-first filling.
+     * Measured value: [ContextPrune.RELEVANT_AT].
+     */
+    private val pruneRelevantAt: suspend () -> Float? = { null },
+    /**
+     * One prune: the engine, turn groups removed as near-duplicates, messages removed, and older groups kept
+     * for relevance (activity log `context_prune`).
+     */
+    private val onPrune: (EngineId, Int, Int, Int) -> Unit = { _, _, _, _ -> },
+    /**
+     * CC.3 compressor: summaries of old turn blocks that no longer fit. Null (the default) = old turns are only
+     * dropped, as before.
+     */
+    private val compressor: ContextCompressor? = null,
+    /**
+     * Summarises one block prompt ([ContextCompressor.prompt]) ON THE PHONE, or null when it cannot. Must not use
+     * the engine that answers the chat (the app passes Gemini Nano through AICore, a separate system service).
+     */
+    private val summarise: (suspend (String) -> String?)? = null,
+    /** Where summaries run, after the fit and off the turn: an app-wide scope. Null = never summarise. */
+    private val compressScope: CoroutineScope? = null,
+    /** One block summarised (engine of the turn that asked, exchanges in the block) for the activity log. */
+    private val onCompress: (EngineId, Int) -> Unit = { _, _ -> },
 ) {
     /** Engines whose last probe timed out, with the monotonic time until which they are skipped. */
     private val probeCooldown = java.util.concurrent.ConcurrentHashMap<EngineId, Long>()
@@ -431,9 +475,9 @@ class Router(
                 }
                 val history = historyFor(id, req)
                 // The engine's tokenizer is native and can block; the fit must not run on the UI thread (#329).
-                val fit = withContext(tokenDispatcher) { fitFor(engine, history) }
+                val (fit, summarised) = withContext(tokenDispatcher) { fitFor(engine, history, req.contextTokens) }
                 // Sizing is for stats only: if it fails, the start event still goes out, without a size.
-                val sized = runCatching { promptSized(engine, fit) }.getOrNull()
+                val sized = runCatching { promptSized(engine, fit, req.contextTokens) }.getOrNull()
                 if (previous == null) emit(RouterEvent.Started(id, d, sized))
                 else emit(RouterEvent.FellBack(previous, id, lastError, sized))
 
@@ -447,7 +491,7 @@ class Router(
                     emit(RouterEvent.Event(id, ChatEvent.Error("The images do not fit the model window (about ${fit.estTokens} tokens). Send the text only, or attach fewer.")))
                     return@flow
                 }
-                if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
+                if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount, summarised))
                 val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens, turnToolBudget)
                 var failure: String? = null
                 var timedOut = false
@@ -589,17 +633,125 @@ class Router(
      * block and the SYSTEM messages stay whole and old turns go first. Engines without a window
      * (Open WebUI, Nano with its own character budget) get it unchanged.
      */
-    private fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
+    /** The fitted history for [engine], and how many older exchanges came in as a summary (CC.3). */
+    private suspend fun fitFor(engine: ChatEngine, history: List<ChatMsg>, cap: Int? = null): Pair<ContextBudget.Fit, Int> {
         val counter = RealTokenCounter(engine)
-        val window = engine.contextTokens
+        // The user's context size may shrink the window; it can never grow it past what the engine loaded.
+        val window = engine.contextTokens?.let { if (cap == null) it else minOf(it, cap) }
         if (window == null) {
             val total = ContextBudget.estimate(history, tokenCounter = counter::count)
-            return ContextBudget.Fit(history, 0, 0, 0, if (counter.failed) ContextBudget.estimate(history) else total)
+            return ContextBudget.Fit(history, 0, 0, 0, if (counter.failed) ContextBudget.estimate(history) else total) to 0
         }
         val w = ContextBudget.windowFor(window, engine.replyTokens)
-        val fit = ContextBudget.fit(history, w, tokenCounter = counter::count)
+        var (source, keepFirst) = pruned(engine.id, history, w)
+        var summarised = 0
+        val c = compressor
+        if (c != null && ContextBudget.estimate(history) > w.inputBudget) {
+            // Summaries take at most a fifth of the prompt room (about 4 characters a token).
+            c.summaryMessage(history, maxChars = w.inputBudget * 4 / 5)?.let { (msg, n) ->
+                val at = source.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) source.size else it }
+                source = c.withSummary(source, msg)
+                keepFirst = keepFirst.map { if (it >= at) it + 1 else it }
+                summarised = n
+            }
+        }
+        val fit = ContextBudget.fit(source, w, tokenCounter = counter::count, keepFirst = keepFirst)
         // One fit never mixes real counts with estimates: if the counter gave out part way, size it all again.
-        return if (counter.failed) ContextBudget.fit(history, w) else fit
+        val out = if (counter.failed) ContextBudget.fit(source, w, keepFirst = keepFirst) else fit
+        if (c != null) scheduleSummaries(c, engine.id, history, out.history)
+        // A summary the fit could not keep did not reach the model.
+        return out to (if (out.history.any { it.summary }) summarised else 0)
+    }
+
+    /** Only one summary job runs at a time; later turns find what it stored. */
+    private val summarising = AtomicBoolean(false)
+
+    /**
+     * CC.3: summarises, off the turn, the blocks of [history] that the fit left out completely and that have no
+     * summary yet, oldest first. Nothing happens without a summariser and a scope, or while a job runs.
+     */
+    private fun scheduleSummaries(c: ContextCompressor, id: EngineId, history: List<ChatMsg>, kept: List<ChatMsg>) {
+        val run = summarise ?: return
+        val scope = compressScope ?: return
+        val todo = c.blocksToSummarise(history, kept)
+        if (todo.isEmpty() || !summarising.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                for (b in todo.take(MAX_SUMMARIES_PER_TURN)) {
+                    val text = try {
+                        run(ContextCompressor.prompt(b))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    } ?: break
+                    c.remember(b, text)
+                    onCompress(id, b.groups)
+                }
+            } finally {
+                summarising.set(false)
+            }
+        }
+    }
+
+    /**
+     * CC.1 + CC.2: [history] with older near-duplicate turn groups removed ([ContextPrune.dropDuplicates]),
+     * and the USER indices (into the returned history) of older groups relevant to the current question,
+     * best first ([ContextPrune.fillOrder]), for [ContextBudget.fit] to keep before the newest-first fill.
+     * Runs only for a history estimated over [w]'s input budget, with an embedder present and a threshold
+     * set; no embedder, no threshold, an embed failure or nothing similar changes nothing. Only engines with
+     * a window get here, so Open WebUI never sees a pruned history.
+     */
+    private suspend fun pruned(id: EngineId, history: List<ChatMsg>, w: ContextBudget.Window): Pair<List<ChatMsg>, List<Int>> {
+        val none = history to emptyList<Int>()
+        val embed = pruneEmbed ?: return none
+        val dupAt = runCatching { pruneDuplicateAt() }.getOrNull()?.takeIf { it > 0f && it <= 1f }
+        val relAt = runCatching { pruneRelevantAt() }.getOrNull()?.takeIf { it > 0f && it <= 1f }
+        if (dupAt == null && relAt == null) return none
+        if (ContextBudget.estimate(history) <= w.inputBudget) return none
+        val candidates = ContextPrune.candidates(history)
+        if (candidates.isEmpty()) return none
+        suspend fun vectorFor(text: String): FloatArray? =
+            synchronized(pruneVectors) { pruneVectors[text] } ?: embed(text)?.also { synchronized(pruneVectors) { pruneVectors[text] = it } }
+        val vectors = HashMap<String, FloatArray>()
+        var query: FloatArray? = null
+        try {
+            for (g in candidates) {
+                val text = ContextPrune.groupText(history, g)
+                vectorFor(text)?.let { vectors[text] = it }
+            }
+            if (relAt != null) {
+                val lastUser = history.indexOfLast { it.role == Role.USER }
+                query = vectorFor(MemorySearch.cutText(history[lastUser].content))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return none
+        }
+        if (vectors.isEmpty()) return none
+        // Vectors are looked up by group text, so they stay right after Rule 1 shifts the indices.
+        val r = if (dupAt != null && vectors.size >= 2) {
+            ContextPrune.dropDuplicates(history, { g -> vectors[ContextPrune.groupText(history, g)] }, dupAt)
+        } else {
+            ContextPrune.Result(history, 0, 0)
+        }
+        val out = r.history
+        val keepFirst = if (relAt != null && query != null) {
+            ContextPrune.relevant(out, { g -> vectors[ContextPrune.groupText(out, g)] }, query, relAt).map { it.first }
+        } else {
+            emptyList()
+        }
+        if (r.pruned || keepFirst.isNotEmpty()) onPrune(id, r.removedGroups, r.removedMessages, keepFirst.size)
+        return out to keepFirst
+    }
+
+    /**
+     * Turn-group vectors by group text, newest use kept. Keyed by text because stored messages carry no id
+     * yet; the same exchange embeds once per app run, and an edited exchange gets a new key.
+     */
+    private val pruneVectors = object : LinkedHashMap<String, FloatArray>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?) = size > PRUNE_CACHE_MAX
     }
 
     /**
@@ -625,11 +777,12 @@ class Router(
     }
 
     /** [fit]'s size by part (#144). Numbers only; reading the backend word must not fail the turn. */
-    private fun promptSized(engine: ChatEngine, fit: ContextBudget.Fit): PromptSized {
+    private fun promptSized(engine: ChatEngine, fit: ContextBudget.Fit, cap: Int? = null): PromptSized {
         val parts = PromptParts.of(fit.history).mapValues { it.value.tokens }
         val backend = runCatching { engine.backendLabel }.getOrNull()
         val file = runCatching { engine.modelFileLabel }.getOrNull()?.let(TurnStats::fileWord)?.takeIf { it.isNotEmpty() }
-        return PromptSized(parts, parts.values.sum(), engine.contextTokens, fit.noticeCount, backend, file)
+        val window = engine.contextTokens?.let { if (cap == null) it else minOf(it, cap) }
+        return PromptSized(parts, parts.values.sum(), window, fit.noticeCount, backend, file)
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
@@ -705,6 +858,12 @@ class Router(
 
         /** Probes that answer but take at least this long are still logged, to spot slow services. */
         const val SLOW_PROBE_LOG_MS = 500L
+
+        /** Blocks summarised after one turn at most; the rest wait for the next turn (CC.3). */
+        const val MAX_SUMMARIES_PER_TURN = 2
+
+        /** Turn-group vectors kept for the CC.1 prune; older ones are embedded again when needed. */
+        const val PRUNE_CACHE_MAX = 512
 
         /** Rough size estimate: ~4 characters per token. */
         fun estimateTokens(history: List<ChatMsg>): Int = history.sumOf { it.content.length } / 4 + 1

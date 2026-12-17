@@ -321,7 +321,7 @@
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-        "line": 187,
+        "line": 193,
         "symbol": "suspend fun send("
       },
       "steps": [
@@ -386,10 +386,10 @@
       "id": "assist_invocation",
       "name": "Assist invocation",
       "layer": "surface",
-      "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, and opens HexCoreAssistActivity for a text answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
+      "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, keeps the gesture's screenshot in memory, and opens HexCoreAssistActivity, which has Gemini Nano describe the picture on the phone and adds it to the screen text for an on-device answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-        "line": 55,
+        "line": 73,
         "symbol": "class HexCoreAssistSession("
       },
       "steps": [

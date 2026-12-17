@@ -21,8 +21,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What the overlay does with the screen for one ask. [blocks] is null when nothing goes with the question. */
-class ScreenAsk(val blocks: ScreenContextBlocks?, val status: String?)
+/**
+ * What the overlay does with the screen for one ask. [blocks] is null when nothing goes with the question.
+ * [pictureAllowed] is true only when the screen's privacy rules let it be read at all ([screenAsk] said
+ * Ready): only then may a screenshot from the assist gesture be described and added (ScreenPicture).
+ */
+class ScreenAsk(val blocks: ScreenContextBlocks?, val status: String?, val pictureAllowed: Boolean = false)
 
 /** The panel's per-app "screen to Open WebUI" switch (#123 cloud slice): which app, and whether its rule is on. */
 data class ScreenCloudRow(val hostPackage: String, val appName: String, val allowed: Boolean)
@@ -103,10 +107,10 @@ internal suspend fun screenAsk(ctx: Context, snap: ScreenSnapshot): ScreenAsk {
     return when (val p = ScreenTurn.prepare(snap, neverAi, ctx.packageName, deny, rules, s.privateMode)) {
         is ScreenPrep.Refused -> ScreenAsk(null, refusedStatus(p.reason))
         is ScreenPrep.Ready -> {
-            if (p.blocks.local.isEmpty) ScreenAsk(null, "Nothing readable on this screen.")
+            if (p.blocks.local.isEmpty) ScreenAsk(null, "Nothing readable on this screen.", pictureAllowed = true)
             else {
                 val app = snap.appLabel?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                ScreenAsk(p.blocks, "Using this screen$app. " + if (p.blocks.cloudAllowed) "May go to Open WebUI." else "On-device.")
+                ScreenAsk(p.blocks, "Using this screen$app. " + if (p.blocks.cloudAllowed) "May go to Open WebUI." else "On-device.", pictureAllowed = true)
             }
         }
     }

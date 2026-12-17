@@ -58,6 +58,12 @@ import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import java.util.UUID
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.height
+import dev.lattice.edge.ui.components.MoreButton
+import dev.lattice.edge.chat.EditRefused
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -131,6 +137,7 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.chat.switchReasonOf
 import dev.lattice.edge.chat.memoryNoteOf
+import dev.lattice.edge.chat.summaryNoteOf
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.RetryGate
 import dev.lattice.edge.chat.gatedEffectKeys
@@ -190,6 +197,8 @@ fun ChatScreen(
     // Every turn Chat starts holds this while it runs, so a Retry never doubles a turn (see RetryGate).
     val retryGate = remember { RetryGate() }
     val currentMessages by rememberUpdatedState(messages)
+    // The turn that is running now, so the user can stop it (UI.1).
+    var turnJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // App scope: the reply keeps streaming if the user switches tabs.
     // A new turn stops read-aloud; with auto-speak on (off by default) the reply is read sentence by sentence as it streams (#126).
@@ -198,7 +207,8 @@ fun ChatScreen(
         { text ->
             graph.speech.stopAll()
             retryGate.beginSend()
-            graph.appScope.launch {
+            // The job is kept so the user can stop this turn: cancelling it ends the turn at the engine.
+            turnJob = graph.appScope.launch {
                 try {
                     graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(text) }
                 } finally {
@@ -219,7 +229,7 @@ fun ChatScreen(
                 }
                 is RetryGate.Decision.Go -> {
                     graph.speech.stopAll()
-                    graph.appScope.launch {
+                    turnJob = graph.appScope.launch {
                         try {
                             graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
@@ -239,7 +249,7 @@ fun ChatScreen(
                 }
                 is RetryGate.Decision.Go -> {
                     graph.speech.stopAll()
-                    graph.appScope.launch {
+                    turnJob = graph.appScope.launch {
                         try {
                             graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
@@ -249,6 +259,36 @@ fun ChatScreen(
                 }
             }
         }
+    }
+    // Regenerate / edit / delete (UI.2): one at a time under the same gate as a send, never while a
+    // reply streams. A refusal (not the newest reply, row gone) shows as a short note.
+    val runEdit: (suspend () -> Unit) -> Unit = remember(graph) {
+        { op ->
+            if (graph.chat.streaming.value != null) {
+                reactionNote = RetryGate.WAIT
+            } else {
+                graph.speech.stopAll()
+                retryGate.beginSend()
+                graph.appScope.launch {
+                    try {
+                        op()
+                    } catch (e: EditRefused) {
+                        reactionNote = e.message
+                    } finally {
+                        retryGate.end()
+                    }
+                }
+            }
+        }
+    }
+    val regenerate: (Long) -> Unit = remember(graph) {
+        { id -> runEdit { graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.regenerate(id) } } }
+    }
+    val editMessage: (Long, String) -> Unit = remember(graph) {
+        { id, text -> runEdit { graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.edit(id, text) } } }
+    }
+    val deleteMessage: (Long) -> Unit = remember(graph) {
+        { id -> runEdit { graph.chat.deleteMessage(id) } }
     }
     val proposeMemory by rememberUpdatedState(onProposeMemory)
     // Runs one effect for [messageId] through dispatchReactionEffects, which holds the precedence:
@@ -332,6 +372,17 @@ fun ChatScreen(
     LaunchedEffect(Unit) { graph.chat.ensureSession() }
     LaunchedEffect(Unit) { models = runCatching { graph.owui.listModels() }.getOrDefault(emptyList()) }
 
+    // The context size the user set for this chat, and the window the chosen engine really has.
+    val contextCap = current?.id?.let { sid -> settings.genDefaults.overriddenBy(settings.chatGenOptions[sid]).contextTokens }
+    val engineWindow: Int? = when (val c = settings.choice) {
+        is ModelChoice.Local -> when (c.engine) {
+            EngineId.GEMMA -> if (graph.gemma.isLoaded) graph.gemma.contextTokens else null
+            EngineId.GGUF -> if (graph.gguf.isLoaded) graph.gguf.contextTokens else null
+            else -> null
+        }
+        else -> null
+    }
+
     ChatContent(
         messages = messages,
         streaming = streaming,
@@ -343,6 +394,11 @@ fun ChatScreen(
         onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
         onSend = send,
+        // Stop the running turn (UI.1): cancelling the job ends it at the engine, and the
+        // read-aloud of the reply stops with it.
+        onStop = { turnJob?.cancel(); graph.speech.stopAll() },
+        // The window an on-device turn will really use: the engine's own, shrunk by the user's size.
+        contextWindow = engineWindow?.let { w -> contextCap?.let { minOf(w, it) } ?: w },
         playback = playback,
         onSpeak = { text, onDeviceOnly -> graph.speech.toggle(SpeechController.chatId(text), text, onDeviceOnly) },
         onStopSpeech = { graph.speech.stopAll() },
@@ -383,9 +439,13 @@ fun ChatScreen(
             onFallback = { id, o -> scope.launch { graph.chat.setSessionFallback(id, o?.enabled, o?.let { it.pin?.name ?: "AUTO" }, o?.waitSeconds) } },
         ),
         gen = current?.id?.let { sid ->
-            ChatGenUi(settings.chatGenOptions[sid], settings.genDefaults) { o ->
+            ChatGenUi(settings.chatGenOptions[sid], settings.genDefaults, { o ->
                 scope.launch { graph.settings.setChatGenOptions(sid, o) }
-            }
+            }, { v ->
+                // The context size is one field of this chat's own options; the rest is kept.
+                val kept = settings.chatGenOptions[sid] ?: GenerationOptions()
+                scope.launch { graph.settings.setChatGenOptions(sid, kept.copy(contextTokens = v)) }
+            })
         },
         reactions = reactionsUi,
         decideOn = current?.id?.let { settings.chatPresets[it] == ChatPreset.DECISION } == true,
@@ -412,6 +472,9 @@ fun ChatScreen(
             }
         },
         onRetry = retry,
+        onRegenerate = regenerate,
+        onEditMessage = editMessage,
+        onDeleteMessage = deleteMessage,
         onSendToInbox = { messageId, text, isUser ->
             scope.launch {
                 val id = if (isUser) {
@@ -440,9 +503,14 @@ data class ChatGenUi(
     val chat: GenerationOptions?,
     val defaults: GenerationOptions,
     val onSave: (GenerationOptions) -> Unit,
+    /** Saves the context size for this chat; null means the app default. */
+    val onContextSize: (Int?) -> Unit = {},
 ) {
     /** True when thinking is off for this chat: its own choice if it has one, else the app default. */
     fun thinkingOff(): Boolean = defaults.overriddenBy(chat).thinking == false
+
+    /** The context size in force for this chat: its own choice, else the app default. */
+    fun contextSize(): Int? = defaults.overriddenBy(chat).contextTokens
 
     /** This chat's options after one tap on the thinking toggle; the other options are kept. */
     fun thinkingToggled(): GenerationOptions = (chat ?: GenerationOptions()).copy(thinking = thinkingOff())
@@ -505,10 +573,37 @@ fun ChatContent(
     onToggleOverlay: (() -> Unit)? = null,
     /** One-tap local retry for failed OWUI / empty replies, routed through RetryGate. */
     onRetry: ((Long) -> Unit)? = null,
+    /** Regenerate the newest reply (UI.2); null hides it. */
+    onRegenerate: ((Long) -> Unit)? = null,
+    /** Replace one of Chi's messages and everything after it, then send the new text (UI.2); null hides it. */
+    onEditMessage: ((Long, String) -> Unit)? = null,
+    /** Delete a reply, or a message of Chi's with its replies (UI.2); null hides it. */
+    onDeleteMessage: ((Long) -> Unit)? = null,
     /** Sends a message to the persistent ScratchPad Inbox. */
     onSendToInbox: ((messageId: Long, text: String, isUser: Boolean) -> Unit)? = null,
+    /** Stops the running turn (UI.1); null hides the control. */
+    onStop: (() -> Unit)? = null,
+    /** The context window an on-device turn will really use, in tokens; null shows nothing. */
+    contextWindow: Int? = null,
 ) {
     var editingGen by remember { mutableStateOf(false) }
+    // UI.2 dialogs: the row being edited (with its draft) and the row waiting for a delete confirmation.
+    var editTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    var deleteTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    editTarget?.let { m ->
+        EditMessageDialog(
+            original = m.content,
+            onDismiss = { editTarget = null },
+            onSend = { text -> editTarget = null; onEditMessage?.invoke(m.id, text) },
+        )
+    }
+    deleteTarget?.let { m ->
+        DeleteMessageDialog(
+            withReplies = m.role == Role.USER.name,
+            onDismiss = { deleteTarget = null },
+            onConfirm = { deleteTarget = null; onDeleteMessage?.invoke(m.id) },
+        )
+    }
     var input by rememberSaveable { mutableStateOf(initialInput) }
     LaunchedEffect(prefillInput) {
         if (!prefillInput.isNullOrBlank()) {
@@ -589,6 +684,7 @@ fun ChatContent(
             open = overlay == ChatOverlay.SESSIONS,
             onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
             onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
+            contextWindow = contextWindow,
         ) {
             if (gen != null) {
                 // Decision preset for this chat; thinking and sampling live in Chat settings.
@@ -677,6 +773,13 @@ fun ChatContent(
                         onSendToInbox = onSendToInbox?.let { sendInbox ->
                             { txt -> sendInbox(it.id, txt, it.role == Role.USER.name) }
                         },
+                        // UI.2: nothing while a reply streams; Regenerate on the newest reply only.
+                        actions = if (streaming != null) emptyList() else buildList {
+                            val isUser = it.role == Role.USER.name
+                            if (!isUser && it.id == newestAssistant && onRegenerate != null) add("Regenerate" to { onRegenerate(it.id) })
+                            if (isUser && onEditMessage != null) add("Edit" to { editTarget = it })
+                            if (onDeleteMessage != null) add("Delete" to { deleteTarget = it })
+                        },
                     )
                 }
                 streaming?.let { s ->
@@ -739,9 +842,11 @@ fun ChatContent(
             onValueChange = { input = it },
             canSend = input.isNotBlank() && streaming == null,
             onSend = { val t = input.trim(); input = ""; onSend(t) },
+            // While a turn runs the composer shows Stop next to Send (UI.1).
+            onStop = onStop?.takeIf { streaming != null },
         )
     }
-    CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = COMPOSER_STRIP_HEIGHT))
     val reactUi = reactions
     val note = reactUi?.note
     if (reactUi != null && note != null) {
@@ -755,7 +860,7 @@ fun ChatContent(
             color = MaterialTheme.colorScheme.inverseOnSurface,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 140.dp, start = InstrumentSpacing.xl, end = InstrumentSpacing.xl)
+                .padding(bottom = COMPOSER_STRIP_HEIGHT + InstrumentSpacing.xxxl, start = InstrumentSpacing.xl, end = InstrumentSpacing.xl)
                 .background(MaterialTheme.colorScheme.inverseSurface)
                 .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm),
         )
@@ -931,9 +1036,11 @@ private fun Message(
     react: ReactTarget? = null,
     onRetry: (() -> Unit)? = null,
     onSendToInbox: ((String) -> Unit)? = null,
+    /** Regenerate / Edit / Delete (UI.2), shown in this row's "More" menu; empty hides the menu. */
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     if (m.role == Role.USER.name) {
-        UserBubble(m.content, onCopy, onSavePrompt, onSendToInbox)
+        UserBubble(m.content, onCopy, onSavePrompt, onSendToInbox, actions)
     } else {
         val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
         val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
@@ -946,7 +1053,7 @@ private fun Message(
             text = m.content, engine = engine, fallbackFrom = from,
             failed = m.isError, live = false,
             reasoning = m.reasoning, toolCalls = toolCalls,
-            switchReason = switchReasonOf(m.routeReason), memoryNote = memoryNoteOf(m.routeReason),
+            switchReason = switchReasonOf(m.routeReason), memoryNote = memoryNoteOf(m.routeReason), summaryNote = summaryNoteOf(m.routeReason),
             onCopy = onCopy, onSavePrompt = onSavePrompt,
             onSendToInbox = onSendToInbox,
             onRetry = onRetry,
@@ -958,8 +1065,57 @@ private fun Message(
             reactions = reactions,
             // Error rows take no reactions.
             react = if (m.isError) null else react,
+            actions = actions,
         )
     }
+}
+
+/** A row's "More" key (three dots) and its menu: Regenerate, Edit, Delete (UI.2). */
+@Composable
+private fun MessageActions(actions: List<Pair<String, () -> Unit>>) {
+    if (actions.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        MoreButton { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.forEach { (label, run) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; run() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditMessageDialog(original: String, onDismiss: () -> Unit, onSend: (String) -> Unit) {
+    var draft by rememberSaveable(original) { mutableStateOf(original) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit message") },
+        text = {
+            Column {
+                Text(
+                    "Sending replaces this message and everything after it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), maxLines = 8)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSend(draft) }, enabled = draft.isNotBlank()) { Text("Send") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun DeleteMessageDialog(withReplies: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete message?") },
+        text = { Text(if (withReplies) "This message and the replies to it are deleted. This cannot be undone." else "This reply is deleted. This cannot be undone.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -968,12 +1124,14 @@ private fun UserBubble(
     onCopy: (String) -> Unit,
     onSavePrompt: ((String) -> Unit)? = null,
     onSendToInbox: ((String) -> Unit)? = null,
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
     val useCold = isColdOccult()
     Row(Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lg), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        MessageActions(actions)
         if (onSendToInbox != null && text.isNotBlank()) {
             ActionTagChip("Inbox") { onSendToInbox(text) }
             Spacer(Modifier.width(InstrumentSpacing.xs))
@@ -1023,10 +1181,14 @@ private fun AssistantBlock(
     speaking: Boolean = false, onSpeak: ((String) -> Unit)? = null,
     /** "memory: N" when the answering engine was given N Memory Store records and lexicon entries. */
     memoryNote: String? = null,
+    /** CC.3: "N older" when older exchanges reached the engine as an on-phone summary. */
+    summaryNote: String? = null,
     /** Emoji on this reply, oldest first. */
     reactions: List<String> = emptyList(),
     /** React key and row; null hides them (streaming and error rows). */
     react: ReactTarget? = null,
+    /** Regenerate / Delete (UI.2) in a "More" menu; empty hides it (and the streaming reply). */
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     val cs = MaterialTheme.colorScheme
     var reactOpen by rememberSaveable { mutableStateOf(false) }
@@ -1071,12 +1233,20 @@ private fun AssistantBlock(
             }
             if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
             if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
+            MessageActions(actions)
         }
         switchReason?.let {
             Text(
                 "Switched because $it",
                 style = MaterialTheme.typography.bodySmall, color = SignalKind.CAUTION.ink(),
                 modifier = Modifier.padding(start = InstrumentSpacing.lg, top = InstrumentSpacing.xs),
+            )
+        }
+        summaryNote?.let {
+            Text(
+                "Earlier messages were summarised on this phone to fit ($it)",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(start = 14.dp, top = 4.dp),
             )
         }
         val useAeroGlass = isAero()
@@ -1245,9 +1415,18 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
     }
 }
 
+/** The room the composer takes, so the toast and the note above it clear it (UI.4). */
+private val COMPOSER_STRIP_HEIGHT = 64.dp
+
 /** Pill composer with a round send key, like the keyboard mockups' enter key. */
+
+/**
+ * The row at the base of the chat. [onStop] is offered while a turn runs (UI.1): tapping it ends
+ * that turn at the engine. The row is kept short (UI.4) so the message list keeps the screen with
+ * the keyboard up.
+ */
 @Composable
-private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
+private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit, onStop: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
@@ -1276,11 +1455,28 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
                 value, onValueChange,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
                 cursorBrush = SolidColor(cs.primary),
-                maxLines = 5,
+                maxLines = 3,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
             )
         }
         Spacer(Modifier.width(InstrumentSpacing.sm))
+        // Stop sits next to Send while a turn runs (UI.1). The turn ends at the engine when it is tapped.
+        if (onStop != null) {
+            val stopInteraction = remember { MutableInteractionSource() }
+            Row(
+                Modifier
+                    .heightIn(min = InstrumentSpacing.minTouchTarget)
+                    .clip(RectangleShape)
+                    .background(cs.errorContainer)
+                    .clickable(stopInteraction, null, role = SemRole.Button, onClick = onStop)
+                    .padding(horizontal = InstrumentSpacing.md)
+                    .semantics { contentDescription = "Stop the running turn" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Stop", style = CodeStyle, color = cs.onErrorContainer)
+            }
+            Spacer(Modifier.width(InstrumentSpacing.sm))
+        }
         val interaction = remember { MutableInteractionSource() }
         val sendShape: Shape = when {
             useCold -> ColdOccultChipShape

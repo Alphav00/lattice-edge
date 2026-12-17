@@ -783,6 +783,23 @@ fun CopyButton(onClick: () -> Unit) {
     }
 }
 
+/** "More" key: three dots, the same 48 dp target as [CopyButton]; opens a row's action menu. */
+@Composable
+fun MoreButton(onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        Modifier.requiredSize(InstrumentSpacing.minTouchTarget).clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "More actions" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.requiredSize(15.dp)) {
+            val r = size.width * 0.09f
+            for (i in 0..2) drawCircle(ink, radius = r, center = Offset(size.width * (0.18f + 0.32f * i), size.height / 2))
+        }
+    }
+}
+
 /** Brief "Copied" pill. Fades unless reduced motion is on, where it just appears and goes. */
 @Composable
 fun CopiedToast(visible: Boolean, modifier: Modifier = Modifier) {

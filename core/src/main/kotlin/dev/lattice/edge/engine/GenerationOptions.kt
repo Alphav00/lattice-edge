@@ -25,6 +25,12 @@ data class GenerationOptions(
     val stop: List<String> = emptyList(),
     /** Model thinking/reasoning (#51): null = model default, false = off, true = on. */
     val thinking: Boolean? = null,
+    /**
+     * The context window this chat may use for on-device turns: null = the engine's own window.
+     * A smaller value than the engine loaded is honoured - the history is fitted to it - and a
+     * larger one is not, because the engine cannot hold it.
+     */
+    val contextTokens: Int? = null,
 ) {
     val isDefault: Boolean get() = this == GenerationOptions()
 
@@ -38,6 +44,7 @@ data class GenerationOptions(
         seed = chat.seed ?: seed,
         stop = chat.stop.ifEmpty { stop },
         thinking = chat.thinking ?: thinking,
+        contextTokens = chat.contextTokens ?: contextTokens,
     )
 
     /** Returns a copy whose [maxTokens] is capped at [cap] (preserving any smaller user-set limit, #95). */
@@ -58,6 +65,7 @@ data class GenerationOptions(
         seed = seed?.coerceAtLeast(0),
         stop = stop.filter { it.isNotEmpty() }.take(MAX_STOP),
         thinking = thinking,
+        contextTokens = contextTokens?.coerceIn(RANGES.contextTokens),
     )
 
     /**
@@ -94,6 +102,8 @@ data class GenerationOptions(
         val topK = 1..200
         val maxTokens = 1..32768
         val repeatPenalty = 1.0..2.0
+        /** The context windows a chat may ask for: 1k to 32k, the steps the RAM panel shows. */
+        val contextTokens = 1024..32768
     }
 
     companion object {
