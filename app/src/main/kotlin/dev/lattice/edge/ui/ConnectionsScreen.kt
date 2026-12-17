@@ -432,7 +432,7 @@ fun ConnectionsContent(ui: ConnectionsUi, actions: ConnectionsActions) {
             NavGlyph("←", "Back", actions.onClose)
             Text(
                 "Connections",
-                style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.6).sp),
+                style = MaterialTheme.typography.titleLarge,
                 color = cs.onSurface,
                 modifier = Modifier.weight(1f).padding(start = 6.dp),
                 maxLines = 1,
@@ -648,7 +648,7 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
             NavGlyph("✕", "Close", actions.onClose)
             Text(
                 ui.title,
-                style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.6).sp),
+                style = MaterialTheme.typography.titleLarge,
                 color = cs.onSurface,
                 modifier = Modifier.weight(1f).padding(start = 6.dp),
                 maxLines = 1,

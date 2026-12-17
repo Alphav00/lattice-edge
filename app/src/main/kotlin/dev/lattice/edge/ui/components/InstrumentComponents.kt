@@ -221,8 +221,8 @@ fun InstrumentSlider(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = if (cold) label.uppercase() else label,
-                style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelLarge,
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
                 color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
             )
             Text(

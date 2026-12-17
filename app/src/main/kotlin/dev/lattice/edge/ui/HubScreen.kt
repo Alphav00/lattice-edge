@@ -492,8 +492,8 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Open chat", { onOpen(HubTarget.CHAT) }, Modifier.weight(1f), filled = true)
-                PillButton("Settings", { onOpen(HubTarget.SETTINGS) }, Modifier.weight(1f))
+                PillButton("Open chat", { onOpen(HubTarget.CHAT) }, Modifier.weight(1f), filled = true, fillWidth = true)
+                PillButton("Settings", { onOpen(HubTarget.SETTINGS) }, Modifier.weight(1f), fillWidth = true)
             }
         }
     }
@@ -724,8 +724,8 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            if (cold) node.title.uppercase() else node.title,
-            style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.labelMedium,
+            node.title,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
