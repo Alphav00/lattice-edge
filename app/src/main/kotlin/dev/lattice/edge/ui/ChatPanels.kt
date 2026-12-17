@@ -126,6 +126,7 @@ internal fun SessionBar(
             Spacer(Modifier.width(8.dp))
             ChatDeckButton(label = "Settings", onClick = onSettings)
         }
+        Spacer(Modifier.width(8.dp))
         Box(
             Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape).background(cs.surfaceContainerHigh)
                 .clickable(role = Role.Button, onClick = onNew).semantics { contentDescription = "New chat" },

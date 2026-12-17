@@ -357,8 +357,9 @@ fun ChatScreen(
         onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
         onSend = send,
-        // Stop the running turn (UI.1): cancelling the job ends it at the engine.
-        onStop = { turnJob?.cancel() },
+        // Stop the running turn (UI.1): cancelling the job ends it at the engine, and the
+        // read-aloud of the reply stops with it.
+        onStop = { turnJob?.cancel(); graph.speech.stopAll() },
         // The window an on-device turn will really use: the engine's own, shrunk by the user's size.
         contextWindow = engineWindow?.let { w -> contextCap?.let { minOf(w, it) } ?: w },
         playback = playback,
@@ -1259,16 +1260,17 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
     }
 }
 
-/** Pill composer with a round send key, like the keyboard mockups' enter key. */
-@Composable
 /** The room the composer takes, so the toast and the note above it clear it (UI.4). */
 private val COMPOSER_STRIP_HEIGHT = 60.dp
+
+/** Pill composer with a round send key, like the keyboard mockups' enter key. */
 
 /**
  * The row at the base of the chat. [onStop] is offered while a turn runs (UI.1): tapping it ends
  * that turn at the engine. The row is kept short (UI.4) so the message list keeps the screen with
  * the keyboard up.
  */
+@Composable
 private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit, onStop: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
@@ -1308,7 +1310,7 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
             val stopInteraction = remember { MutableInteractionSource() }
             Row(
                 Modifier
-                    .heightIn(min = 40.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RectangleShape)
                     .background(cs.errorContainer)
                     .clickable(stopInteraction, null, role = SemRole.Button, onClick = onStop)
