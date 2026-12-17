@@ -136,6 +136,12 @@ data class RouteRequest(
     /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
     val maxTokens: Int? = null,
     /**
+     * The context window the user set for this chat: null = the engine's own window. A smaller
+     * value than the engine loaded is honoured when the history is fitted; a larger one is not,
+     * because the engine cannot hold it.
+     */
+    val contextTokens: Int? = null,
+    /**
      * The chat asks for tools on every turn, keyword or not (the Decide switch reaches the `decide` tool).
      * Counts only while [toolsEnabled] is on, so screen and keyboard turns still get none.
      */
@@ -416,9 +422,9 @@ class Router(
                 }
                 val history = historyFor(id, req)
                 // The engine's tokenizer is native and can block; the fit must not run on the UI thread (#329).
-                val fit = withContext(tokenDispatcher) { fitFor(engine, history) }
+                val fit = withContext(tokenDispatcher) { fitFor(engine, history, req.contextTokens) }
                 // Sizing is for stats only: if it fails, the start event still goes out, without a size.
-                val sized = runCatching { promptSized(engine, fit) }.getOrNull()
+                val sized = runCatching { promptSized(engine, fit, req.contextTokens) }.getOrNull()
                 if (previous == null) emit(RouterEvent.Started(id, d, sized))
                 else emit(RouterEvent.FellBack(previous, id, lastError, sized))
 
@@ -574,9 +580,10 @@ class Router(
      * block and the SYSTEM messages stay whole and old turns go first. Engines without a window
      * (Open WebUI, Nano with its own character budget) get it unchanged.
      */
-    private fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
+    private fun fitFor(engine: ChatEngine, history: List<ChatMsg>, cap: Int? = null): ContextBudget.Fit {
         val counter = RealTokenCounter(engine)
-        val window = engine.contextTokens
+        // The user's context size may shrink the window; it can never grow it past what the engine loaded.
+        val window = engine.contextTokens?.let { if (cap == null) it else minOf(it, cap) }
         if (window == null) {
             val total = ContextBudget.estimate(history, tokenCounter = counter::count)
             return ContextBudget.Fit(history, 0, 0, 0, if (counter.failed) ContextBudget.estimate(history) else total)
@@ -610,11 +617,12 @@ class Router(
     }
 
     /** [fit]'s size by part (#144). Numbers only; reading the backend word must not fail the turn. */
-    private fun promptSized(engine: ChatEngine, fit: ContextBudget.Fit): PromptSized {
+    private fun promptSized(engine: ChatEngine, fit: ContextBudget.Fit, cap: Int? = null): PromptSized {
         val parts = PromptParts.of(fit.history).mapValues { it.value.tokens }
         val backend = runCatching { engine.backendLabel }.getOrNull()
         val file = runCatching { engine.modelFileLabel }.getOrNull()?.let(TurnStats::fileWord)?.takeIf { it.isNotEmpty() }
-        return PromptSized(parts, parts.values.sum(), engine.contextTokens, fit.noticeCount, backend, file)
+        val window = engine.contextTokens?.let { if (cap == null) it else minOf(it, cap) }
+        return PromptSized(parts, parts.values.sum(), window, fit.noticeCount, backend, file)
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"

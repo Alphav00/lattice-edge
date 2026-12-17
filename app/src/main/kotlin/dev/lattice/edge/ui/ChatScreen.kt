@@ -189,6 +189,8 @@ fun ChatScreen(
     // Every turn Chat starts holds this while it runs, so a Retry never doubles a turn (see RetryGate).
     val retryGate = remember { RetryGate() }
     val currentMessages by rememberUpdatedState(messages)
+    // The turn that is running now, so the user can stop it (UI.1).
+    var turnJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // App scope: the reply keeps streaming if the user switches tabs.
     // A new turn stops read-aloud; with auto-speak on (off by default) the reply is read sentence by sentence as it streams (#126).
@@ -197,7 +199,8 @@ fun ChatScreen(
         { text ->
             graph.speech.stopAll()
             retryGate.beginSend()
-            graph.appScope.launch {
+            // The job is kept so the user can stop this turn: cancelling it ends the turn at the engine.
+            turnJob = graph.appScope.launch {
                 try {
                     graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(text) }
                 } finally {
@@ -218,7 +221,7 @@ fun ChatScreen(
                 }
                 is RetryGate.Decision.Go -> {
                     graph.speech.stopAll()
-                    graph.appScope.launch {
+                    turnJob = graph.appScope.launch {
                         try {
                             graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
@@ -238,7 +241,7 @@ fun ChatScreen(
                 }
                 is RetryGate.Decision.Go -> {
                     graph.speech.stopAll()
-                    graph.appScope.launch {
+                    turnJob = graph.appScope.launch {
                         try {
                             graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
@@ -331,6 +334,17 @@ fun ChatScreen(
     LaunchedEffect(Unit) { graph.chat.ensureSession() }
     LaunchedEffect(Unit) { models = runCatching { graph.owui.listModels() }.getOrDefault(emptyList()) }
 
+    // The context size the user set for this chat, and the window the chosen engine really has.
+    val contextCap = current?.id?.let { sid -> settings.genDefaults.overriddenBy(settings.chatGenOptions[sid]).contextTokens }
+    val engineWindow: Int? = when (val c = settings.choice) {
+        is ModelChoice.Local -> when (c.engine) {
+            EngineId.GEMMA -> if (graph.gemma.isLoaded) graph.gemma.contextTokens else null
+            EngineId.GGUF -> if (graph.gguf.isLoaded) graph.gguf.contextTokens else null
+            else -> null
+        }
+        else -> null
+    }
+
     ChatContent(
         messages = messages,
         streaming = streaming,
@@ -342,6 +356,10 @@ fun ChatScreen(
         onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
         onSend = send,
+        // Stop the running turn (UI.1): cancelling the job ends it at the engine.
+        onStop = { turnJob?.cancel() },
+        // The window an on-device turn will really use: the engine's own, shrunk by the user's size.
+        contextWindow = engineWindow?.let { w -> contextCap?.let { minOf(w, it) } ?: w },
         playback = playback,
         onSpeak = { text, onDeviceOnly -> graph.speech.toggle(SpeechController.chatId(text), text, onDeviceOnly) },
         onStopSpeech = { graph.speech.stopAll() },
@@ -381,9 +399,13 @@ fun ChatScreen(
             onFallback = { id, o -> scope.launch { graph.chat.setSessionFallback(id, o?.enabled, o?.let { it.pin?.name ?: "AUTO" }, o?.waitSeconds) } },
         ),
         gen = current?.id?.let { sid ->
-            ChatGenUi(settings.chatGenOptions[sid], settings.genDefaults) { o ->
+            ChatGenUi(settings.chatGenOptions[sid], settings.genDefaults, { o ->
                 scope.launch { graph.settings.setChatGenOptions(sid, o) }
-            }
+            }, { v ->
+                // The context size is one field of this chat's own options; the rest is kept.
+                val kept = settings.chatGenOptions[sid] ?: GenerationOptions()
+                scope.launch { graph.settings.setChatGenOptions(sid, kept.copy(contextTokens = v)) }
+            })
         },
         reactions = reactionsUi,
         decideOn = current?.id?.let { settings.chatPresets[it] == ChatPreset.DECISION } == true,
@@ -438,9 +460,14 @@ data class ChatGenUi(
     val chat: GenerationOptions?,
     val defaults: GenerationOptions,
     val onSave: (GenerationOptions) -> Unit,
+    /** Saves the context size for this chat; null means the app default. */
+    val onContextSize: (Int?) -> Unit = {},
 ) {
     /** True when thinking is off for this chat: its own choice if it has one, else the app default. */
     fun thinkingOff(): Boolean = defaults.overriddenBy(chat).thinking == false
+
+    /** The context size in force for this chat: its own choice, else the app default. */
+    fun contextSize(): Int? = defaults.overriddenBy(chat).contextTokens
 
     /** This chat's options after one tap on the thinking toggle; the other options are kept. */
     fun thinkingToggled(): GenerationOptions = (chat ?: GenerationOptions()).copy(thinking = thinkingOff())
@@ -503,6 +530,10 @@ fun ChatContent(
     onRetry: ((Long) -> Unit)? = null,
     /** Sends a message to the persistent ScratchPad Inbox. */
     onSendToInbox: ((messageId: Long, text: String, isUser: Boolean) -> Unit)? = null,
+    /** Stops the running turn (UI.1); null hides the control. */
+    onStop: (() -> Unit)? = null,
+    /** The context window an on-device turn will really use, in tokens; null shows nothing. */
+    contextWindow: Int? = null,
 ) {
     var editingGen by remember { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf(initialInput) }
@@ -585,12 +616,15 @@ fun ChatContent(
             open = overlay == ChatOverlay.SESSIONS,
             onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
             onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
+            // The title bar carries the settings and the window the next turn will use (UI.4, UI.3).
+            onSettings = { overlay = ChatOverlay.DECK },
+            contextWindow = contextWindow,
         )
         // Control deck: two rows. Route mode and privacy stay visible because they change what every
         // message does; the model picker stays visible for the same reason. Everything else (fallback
         // order, sampling parameters, the thinking toggle) moves into one settings sheet, so the
         // chat header is two rows instead of three stacked ones.
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PillSegments(
                 options = RouteMode.entries, selected = routeMode,
                 label = { it.name.lowercase().replaceFirstChar(Char::uppercase) },
@@ -599,18 +633,13 @@ fun ChatContent(
             Spacer(Modifier.width(10.dp))
             PrivatePill(privateMode, onPrivate)
         }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             ModelPicker(choice, models, onPick)
             Spacer(Modifier.weight(1f))
             if (gen != null) {
                 // Decision preset for this chat; thinking and sampling live in Chat settings.
                 PillButton(if (decideOn) "Decide on" else "Decide", { onDecide(!decideOn) }, filled = decideOn)
-                Spacer(Modifier.width(8.dp))
             }
-            ChatDeckButton(
-                label = "Chat settings",
-                onClick = { overlay = ChatOverlay.DECK },
-            )
         }
         if (gen != null && editingGen) {
             GenerationOptionsDialog(
@@ -723,9 +752,11 @@ fun ChatContent(
             onValueChange = { input = it },
             canSend = input.isNotBlank() && streaming == null,
             onSend = { val t = input.trim(); input = ""; onSend(t) },
+            // While a turn runs the composer shows Stop next to Send (UI.1).
+            onStop = onStop?.takeIf { streaming != null },
         )
     }
-    CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = COMPOSER_STRIP_HEIGHT))
     val reactUi = reactions
     val note = reactUi?.note
     if (reactUi != null && note != null) {
@@ -739,7 +770,7 @@ fun ChatContent(
             color = MaterialTheme.colorScheme.inverseOnSurface,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 140.dp, start = 24.dp, end = 24.dp)
+                .padding(bottom = COMPOSER_STRIP_HEIGHT + 40.dp, start = 24.dp, end = 24.dp)
                 .background(MaterialTheme.colorScheme.inverseSurface)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
@@ -1229,7 +1260,15 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
 
 /** Pill composer with a round send key, like the keyboard mockups' enter key. */
 @Composable
-private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
+/** The room the composer takes, so the toast and the note above it clear it (UI.4). */
+private val COMPOSER_STRIP_HEIGHT = 60.dp
+
+/**
+ * The row at the base of the chat. [onStop] is offered while a turn runs (UI.1): tapping it ends
+ * that turn at the engine. The row is kept short (UI.4) so the message list keeps the screen with
+ * the keyboard up.
+ */
+private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit, onStop: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
@@ -1237,7 +1276,7 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
             .then(
                 when {
                     useCold -> Modifier.coldOccultWell(ColdOccultChipShape, ColdOccultPalette.outline)
@@ -1249,20 +1288,37 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
                         .border(1.dp, cs.outlineVariant, RectangleShape)
                 },
             )
-            .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+        Box(Modifier.weight(1f).padding(vertical = 4.dp)) {
             if (value.isEmpty()) Text("Message", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
             BasicTextField(
                 value, onValueChange,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
                 cursorBrush = SolidColor(cs.primary),
-                maxLines = 5,
+                maxLines = 3,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
             )
         }
         Spacer(Modifier.width(8.dp))
+        // Stop sits next to Send while a turn runs (UI.1). The turn ends at the engine when it is tapped.
+        if (onStop != null) {
+            val stopInteraction = remember { MutableInteractionSource() }
+            Row(
+                Modifier
+                    .heightIn(min = 40.dp)
+                    .clip(RectangleShape)
+                    .background(cs.errorContainer)
+                    .clickable(stopInteraction, null, role = SemRole.Button, onClick = onStop)
+                    .padding(horizontal = 12.dp)
+                    .semantics { contentDescription = "Stop the running turn" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Stop", style = CodeStyle, color = cs.onErrorContainer)
+            }
+            Spacer(Modifier.width(6.dp))
+        }
         val interaction = remember { MutableInteractionSource() }
         val sendShape: Shape = when {
             useCold -> ColdOccultChipShape
@@ -1566,7 +1622,7 @@ private fun ChatTelemetryStrip(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp)
             .then(
                 when {
                     cold -> Modifier.coldOccultPanel(
@@ -1581,7 +1637,7 @@ private fun ChatTelemetryStrip(
                         .border(1.dp, cs.outlineVariant, RectangleShape)
                 },
             )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Led(signal = signalKind, route = signalRoute, busy = streaming != null, size = 8.dp)

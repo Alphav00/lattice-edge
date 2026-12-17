@@ -238,7 +238,9 @@ class ChatRepository(
         try {
             val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
                 conversationId = "chat:$session", toolsWanted = s.chatPresets[session] == ChatPreset.DECISION,
-                frame = openFrame?.render(now), frameCloudOk = openFrame?.cloudOk == true)
+                frame = openFrame?.render(now), frameCloudOk = openFrame?.cloudOk == true,
+                // The context size the user set for this chat; the Router fits the history to it.
+                contextTokens = s.genDefaults.overriddenBy(s.chatGenOptions[session]).contextTokens)
             val withMemory = memory?.attach(base, s.memoryInChat) ?: base
             val req = if (screen == null) withMemory else {
                 debugLog?.add("screen", detail = screen.logWords())

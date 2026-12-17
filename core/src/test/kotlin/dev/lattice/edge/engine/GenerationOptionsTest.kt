@@ -60,4 +60,17 @@ class GenerationOptionsTest {
         assertEquals(false, GenerationOptions(thinking = true).overriddenBy(off).thinking)
         assertEquals(true, GenerationOptions(thinking = true).overriddenBy(GenerationOptions()).thinking)
     }
+
+    @Test fun context_size_is_a_field_like_any_other() {
+        val app = GenerationOptions(contextTokens = 8192)
+        assertEquals(8192, app.overriddenBy(null).contextTokens)
+        assertEquals(4096, app.overriddenBy(GenerationOptions(contextTokens = 4096)).contextTokens)
+        assertNull(app.overriddenBy(GenerationOptions()).contextTokens)
+    }
+
+    @Test fun context_size_is_clamped_into_the_known_windows() {
+        assertEquals(32768, GenerationOptions(contextTokens = 99_999).clamped().contextTokens)
+        assertEquals(1024, GenerationOptions(contextTokens = 10).clamped().contextTokens)
+        assertNull(GenerationOptions().clamped().contextTokens)
+    }
 }
