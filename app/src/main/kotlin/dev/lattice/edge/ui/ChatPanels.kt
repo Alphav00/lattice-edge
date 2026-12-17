@@ -90,24 +90,47 @@ class ChatSessionActions(
 
 /** Top line of Chat: the chat's name opens the switcher, the round key starts a new chat. */
 @Composable
-internal fun SessionBar(title: String, open: Boolean, onOpen: () -> Unit, onNew: () -> Unit) {
+internal fun SessionBar(
+    title: String,
+    open: Boolean,
+    onOpen: () -> Unit,
+    onNew: () -> Unit,
+    /** Opens this chat's settings sheet; null hides the button (UI.4: the title bar carries it). */
+    onSettings: (() -> Unit)? = null,
+    /** The context window an on-device turn will really use, in tokens; null shows nothing (UI.3). */
+    contextWindow: Int? = null,
+) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).clip(RectangleShape).clickable(role = Role.Button, onClick = onOpen)
                 .semantics { contentDescription = "Chats. Current: $title" }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(8.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(6.dp))
             Text(if (open) "Close" else "Chats", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+        }
+        // The window the next on-device turn will really use (UI.3), next to the title.
+        if (contextWindow != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "ctx ${contextWindow / 1000}k",
+                style = CodeStyle,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.semantics { contentDescription = "Context window $contextWindow tokens" },
+            )
+        }
+        if (onSettings != null) {
+            Spacer(Modifier.width(8.dp))
+            ChatDeckButton(label = "Settings", onClick = onSettings)
         }
         Box(
             Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape).background(cs.surfaceContainerHigh)
                 .clickable(role = Role.Button, onClick = onNew).semantics { contentDescription = "New chat" },
             contentAlignment = Alignment.Center,
-        ) { Text("+", style = MaterialTheme.typography.titleLarge, color = cs.onSurface) }
+        ) { Text("+", style = MaterialTheme.typography.titleMedium, color = cs.onSurface) }
     }
 }
 
@@ -242,6 +265,24 @@ internal fun ChatDeckPanel(
     val o = ui.override
     val thinkingOff = gen?.thinkingOff() == true
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (gen != null) {
+            Panel {
+                Text("Context size", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "The window an on-device turn may use. The engine's own window is the limit; a smaller one is honoured.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Default", { gen.onContextSize(null) }, filled = gen.contextSize() == null)
+                    PillButton("4k", { gen.onContextSize(4096) }, filled = gen.contextSize() == 4096)
+                    PillButton("8k", { gen.onContextSize(8192) }, filled = gen.contextSize() == 8192)
+                    PillButton("16k", { gen.onContextSize(16384) }, filled = gen.contextSize() == 16384)
+                    PillButton("32k", { gen.onContextSize(32768) }, filled = gen.contextSize() == 32768)
+                }
+            }
+        }
         Panel(accent = SignalKind.REMOTE) {
             Text("Fallback for this chat", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
             Spacer(Modifier.height(10.dp))
