@@ -355,49 +355,37 @@ fun Led(signal: SignalKind?, route: SignalRoute?, busy: Boolean = false, size: D
     )
 }
 
-/** Screen title block: one big Jakarta Black line and a quiet sentence under it. */
+/** Screen title block: MD3 titleLarge (22sp) and a quiet sentence under it. */
 @Composable
 fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
-    if (isColdOccult()) {
-        val cs = MaterialTheme.colorScheme
-        Column(modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(6.dp).clip(MaterialTheme.shapes.extraSmall).background(ColdOccultPalette.gold),
-                        )
+    val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (cold) {
+                        Box(Modifier.size(6.dp).clip(MaterialTheme.shapes.extraSmall).background(ColdOccultPalette.gold))
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            title.uppercase(),
-                            style = ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold),
-                            color = cs.onSurface,
-                        )
                     }
-                    subtitle?.let {
-                        Text(
-                            it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp, start = 14.dp),
-                        )
-                    }
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                trailing()
+                subtitle?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                }
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(ColdOccultPalette.hairline))
+            trailing()
         }
-        return
-    }
-    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.6).sp), color = MaterialTheme.colorScheme.onSurface)
-            subtitle?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-        trailing()
+        if (cold) Box(Modifier.fillMaxWidth().height(1.dp).background(ColdOccultPalette.hairline))
     }
 }
 
@@ -521,68 +509,80 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Segmented control (Auto / Local / Remote, backends, themes). `radius-sm` track with no inset:
- * each segment fills the track's height and is at least 48dp tall (`touch-min`), measured on the
- * segment, which is the touch area. The selected segment adds a 2dp `primary` border and bold ink so
- * the choice never relies on the fill alone. Labels wrap to two lines before they ellipsize. The
- * track is a `selectableGroup` and each segment a radio button, so TalkBack reads "1 of 3, selected".
+ * Segmented control (Auto / Local / Remote, backends, themes). MD3 Expressive: a 40dp visual group
+ * inside a 48dp touch target. Each segment is a radio button in a selectable group, so TalkBack
+ * reads "1 of 3, selected". Labels use labelLarge (14sp) in sentence case for every theme.
  */
 @Composable
-fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val cold = isColdOccult()
     val shape = if (cold) ColdOccultChipShape else MaterialTheme.shapes.small
-    Row(
-        modifier
-            .height(IntrinsicSize.Min)
-            .selectableGroup()
-            .clip(shape)
-            .background(if (cold) ColdOccultPalette.void else wellColor())
-            .border(1.dp, if (cold) ColdOccultPalette.outline else cs.outlineVariant, shape),
-    ) {
-        options.forEach { o ->
-            val on = o == selected
-            val bg by animateColorAsState(if (on) cs.primaryContainer else Color.Transparent, label = "seg")
-            val interaction = remember { MutableInteractionSource() }
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .heightIn(min = InstrumentSpacing.minTouchTarget)
-                    .pressFeedback(interaction)
-                    .clip(shape)
-                    .background(bg)
-                    .then(
-                        when {
-                            cold && on -> Modifier.border(1.dp, ColdOccultPalette.ember, shape)
-                            on -> Modifier.border(2.dp, cs.primary, shape)
-                            else -> Modifier
-                        },
-                    )
-                    .selectable(on, interaction, null, role = Role.RadioButton) { onSelect(o) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (cold) label(o).uppercase() else label(o),
-                    style = if (cold) ColdOccultLabelStyle.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium) else MaterialTheme.typography.labelLarge,
-                    color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    Box(modifier.heightIn(min = InstrumentSpacing.minTouchTarget), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(shape)
+                .background(if (cold) ColdOccultPalette.void else wellColor())
+                .border(1.dp, if (cold) ColdOccultPalette.outline else cs.outlineVariant, shape),
+        )
+        Row(
+            Modifier.fillMaxWidth().height(InstrumentSpacing.minTouchTarget).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEach { o ->
+                val on = o == selected
+                val bg by animateColorAsState(if (on) cs.primaryContainer else Color.Transparent, label = "seg")
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .selectable(on, interaction, null, role = Role.RadioButton) { onSelect(o) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .pressFeedback(interaction)
+                            .clip(shape)
+                            .background(bg)
+                            .then(
+                                when {
+                                    cold && on -> Modifier.border(1.dp, ColdOccultPalette.ember, shape)
+                                    on -> Modifier.border(2.dp, cs.primary, shape)
+                                    else -> Modifier
+                                },
+                            )
+                            .padding(horizontal = if (compact) 6.dp else 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label(o),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 /**
- * Button. Filled = primary action; tonal = secondary. `radius-sm` corners and a 48dp minimum
- * touch target (`touch-min`). The label wraps to two lines before it ellipsizes; the height grows.
+ * Button. Filled = primary action; tonal = secondary. MD3 Expressive: 40dp visual height inside a
+ * 48dp touch target, 16dp side padding, labelLarge (14sp) in sentence case for every theme. The
+ * label wraps to two lines before it ellipsizes. Set [fillWidth] when the caller passes a width
+ * modifier (fillMaxWidth or weight) so the visual fills the touch target.
  */
 @Composable
-fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false, enabled: Boolean = true) {
+fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false, enabled: Boolean = true, fillWidth: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val cold = isColdOccult()
     val interaction = remember { MutableInteractionSource() }
@@ -593,35 +593,43 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
         modifier
             .heightIn(min = InstrumentSpacing.minTouchTarget)
             .widthIn(min = InstrumentSpacing.minTouchTarget)
-            .pressFeedback(interaction)
-            .then(if (cold && filled && enabled) Modifier.coldOccultPrimaryGlow(shape) else Modifier)
-            .clip(shape)
-            .then(
-                when {
-                    cold && filled && enabled -> Modifier
-                        .background(ColdOccultPalette.ember, shape)
-                        .border(1.dp, ColdOccultPalette.emberHot, shape)
-                    cold && filled -> Modifier
-                        .background(ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
-                        .border(1.dp, ColdOccultPalette.outline, shape)
-                    cold -> Modifier
-                        .background(if (enabled) ColdOccultPalette.raised else ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
-                        .border(1.dp, ColdOccultPalette.outline, shape)
-                    else -> Modifier.background(bg)
-                },
-            )
-            .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            if (cold) text.uppercase() else text,
-            style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.labelLarge,
-            color = if (cold) when { !enabled -> cs.onSurface.copy(alpha = 0.38f); filled -> cs.onPrimary; else -> cs.onSurface } else fg,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(
+            Modifier
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .heightIn(min = 40.dp)
+                .widthIn(min = 48.dp)
+                .pressFeedback(interaction)
+                .then(if (cold && filled && enabled) Modifier.coldOccultPrimaryGlow(shape) else Modifier)
+                .clip(shape)
+                .then(
+                    when {
+                        cold && filled && enabled -> Modifier
+                            .background(ColdOccultPalette.ember, shape)
+                            .border(1.dp, ColdOccultPalette.emberHot, shape)
+                        cold && filled -> Modifier
+                            .background(ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
+                            .border(1.dp, ColdOccultPalette.outline, shape)
+                        cold -> Modifier
+                            .background(if (enabled) ColdOccultPalette.raised else ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
+                            .border(1.dp, ColdOccultPalette.outline, shape)
+                        else -> Modifier.background(bg)
+                    },
+                )
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (cold) when { !enabled -> cs.onSurface.copy(alpha = 0.38f); filled -> cs.onPrimary; else -> cs.onSurface } else fg,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -633,11 +641,10 @@ fun ToggleRow(title: String, detail: String?, checked: Boolean, onChange: (Boole
         modifier.fillMaxWidth().heightIn(min = InstrumentSpacing.minTouchTarget).toggleable(checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val cold = isColdOccult()
         Column(Modifier.weight(1f)) {
             Text(
-                if (cold) title.uppercase() else title,
-                style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.titleSmall,
+                title,
+                style = MaterialTheme.typography.titleSmall,
                 color = cs.onSurface,
             )
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
@@ -778,6 +785,23 @@ fun CopyButton(onClick: () -> Unit) {
             val st = Stroke(width = size.width * 0.11f)
             drawRoundRect(ink, topLeft = Offset(size.width - s, 0f), size = androidx.compose.ui.geometry.Size(s, s), cornerRadius = r, style = st)
             drawRoundRect(ink, topLeft = Offset(0f, size.height - s), size = androidx.compose.ui.geometry.Size(s, s), cornerRadius = r, style = st)
+        }
+    }
+}
+
+/** "More" key: three dots, the same 48 dp target as [CopyButton]; opens a row's action menu. */
+@Composable
+fun MoreButton(onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        Modifier.requiredSize(InstrumentSpacing.minTouchTarget).clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "More actions" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.requiredSize(15.dp)) {
+            val r = size.width * 0.09f
+            for (i in 0..2) drawCircle(ink, radius = r, center = Offset(size.width * (0.18f + 0.32f * i), size.height / 2))
         }
     }
 }

@@ -238,7 +238,7 @@ private fun ResultCard(result: DecideResult, threshold: Float) {
         Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
             Text(
                 view.headline,
-                style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.6).sp),
+                style = MaterialTheme.typography.titleLarge,
                 color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             Text(view.detail, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))

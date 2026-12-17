@@ -1165,7 +1165,7 @@ private fun StatusActionBar(onRefresh: () -> Unit, onCopyLog: () -> Unit, canCop
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            PillButton("Refresh", onRefresh, Modifier.weight(1f), filled = true)
+            PillButton("Refresh", onRefresh, Modifier.weight(1f), filled = true, fillWidth = true)
             // The tonal fill matches the bar, so a hairline marks the button's edge.
             PillButton(
                 "Copy log", onCopyLog,

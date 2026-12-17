@@ -60,7 +60,7 @@ val InstrumentTypography = Typography(
     headlineLarge = style(28.sp, 36.sp, FontWeight.Bold, letterSpacing = (-0.4).sp),
     headlineMedium = style(24.sp, 32.sp, FontWeight.Bold, letterSpacing = (-0.2).sp),
     headlineSmall = style(20.sp, 28.sp, FontWeight.Bold),
-    titleLarge = style(20.sp, 28.sp, FontWeight.SemiBold),
+    titleLarge = style(22.sp, 28.sp, FontWeight.SemiBold),
     titleMedium = style(16.sp, 24.sp, FontWeight.SemiBold),
     titleSmall = style(14.sp, 20.sp, FontWeight.SemiBold),
     // AUD-013: Plus Jakarta Sans has a narrow space (0.17 em), so at body sizes words ran together
@@ -87,8 +87,8 @@ val CelImpactStyle = style(
     family = InstrumentSans,
     letterSpacing = (-1.2).sp,
 )
-/** Cold Occult uppercase mono label: 11sp JetBrains Mono, +0.11em tracking, tabular digits. */
-val ColdOccultLabelStyle = style(11.sp, 16.sp, FontWeight.SemiBold, InstrumentMono, tabular = true).copy(letterSpacing = 1.2.sp)
+/** Cold Occult mono label: MD3 labelMedium 12sp JetBrains Mono, tabular digits. */
+val ColdOccultLabelStyle = style(12.sp, 16.sp, FontWeight.SemiBold, InstrumentMono, tabular = true).copy(letterSpacing = 0.6.sp)
 
 /** Cold Occult live value: 12sp JetBrains Mono tabular digits, right-aligned beside labels. */
 val ColdOccultValueStyle = style(12.sp, 16.sp, FontWeight.SemiBold, InstrumentMono, tabular = true).copy(letterSpacing = 0.3.sp)

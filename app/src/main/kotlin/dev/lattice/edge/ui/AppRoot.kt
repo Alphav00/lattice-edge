@@ -18,6 +18,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -278,7 +280,9 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
                 if (hellscape) InfernalTesseractOverlay()
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     Box(Modifier.weight(1f)) { content() }
-                    Box {
+                    // With the keyboard up the dock gives its room to the screen (UI.4); it returns when the keyboard goes.
+                    val keyboardUp = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+                    if (!keyboardUp) Box {
                         Dock(tab, onTab)
                         when {
                             hellscape -> HellscapeGlimmer(top = false, drift = drift)
@@ -310,25 +314,25 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                     cold -> Modifier
                         .coldOccultWindowChrome(ColdOccultPalette.panel, ColdOccultPalette.void)
                         .border(1.dp, ColdOccultPalette.hairline, RectangleShape)
-                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
+                        .padding(start = 4.dp, end = 4.dp, bottom = 2.dp, top = 2.dp)
                         .height(60.dp)
                     aero -> Modifier
                         .aeroWindowChrome(AeroPalette.dockTop, AeroPalette.dockBottom)
                         .border(1.dp, AeroPalette.borderMetal, RectangleShape)
-                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
+                        .padding(start = 4.dp, end = 4.dp, bottom = 2.dp, top = 2.dp)
                         .height(60.dp)
                     hellscape -> Modifier
                         .hellscapeWindowChrome(HellscapePalette.dockTop, HellscapePalette.dockBottom)
                         .border(1.dp, HellscapePalette.borderMetal, RectangleShape)
-                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
+                        .padding(start = 4.dp, end = 4.dp, bottom = 2.dp, top = 2.dp)
                         .height(60.dp)
                     else -> Modifier
-                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
-                        .height(58.dp)
+                        .padding(start = 8.dp, end = 8.dp, bottom = 2.dp, top = 2.dp)
+                        .height(60.dp)
                         .clip(RectangleShape)
                         .background(cs.surfaceContainerLow)
                         .border(1.dp, cs.outlineVariant, RectangleShape)
-                        .padding(5.dp)
+                        .padding(2.dp)
                 },
             ),
     ) {
@@ -366,9 +370,9 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (cold) label.uppercase() else label,
-                        // Six tabs: labelMedium on one line; a label that does not fit ends in an ellipsis.
-                        style = if (cold) ColdOccultLabelStyle.copy(letterSpacing = 0.9.sp) else MaterialTheme.typography.labelMedium,
+                        label,
+                        // Six tabs: labelMedium (12sp) on one line; a label that does not fit ends in an ellipsis.
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = when {
                             cold -> if (on) ColdOccultPalette.goldPale else cs.onSurfaceVariant

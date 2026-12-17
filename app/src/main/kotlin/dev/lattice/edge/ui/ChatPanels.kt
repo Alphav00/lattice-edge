@@ -17,7 +17,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import dev.lattice.edge.ui.theme.pressFeedback
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -88,45 +97,98 @@ class ChatSessionActions(
     val onFallback: (Long, FallbackUi?) -> Unit = { _, _ -> },
 )
 
-/** Top line of Chat: the chat's name opens the switcher, the round key starts a new chat. */
+/** Compact MD3 app bar for Chat: 64dp tall, titleMedium title, labelMedium subtitle, 48dp icon buttons. */
 @Composable
-internal fun SessionBar(title: String, open: Boolean, onOpen: () -> Unit, onNew: () -> Unit) {
+internal fun ChatAppBar(
+    title: String,
+    subtitle: String,
+    statusColor: Color,
+    open: Boolean,
+    onOpen: () -> Unit,
+    onNew: () -> Unit,
+    onSettings: (() -> Unit)? = null,
+    contextWindow: Int? = null,
+) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().height(64.dp).padding(start = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Row(
-            Modifier.weight(1f).clip(RectangleShape).clickable(role = Role.Button, onClick = onOpen)
+            Modifier.weight(1f).heightIn(min = 48.dp).clip(RectangleShape)
+                .clickable(role = Role.Button, onClick = onOpen)
                 .semantics { contentDescription = "Chats. Current: $title" }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(statusColor))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = subtitle + (contextWindow?.let { " · ctx ${it / 1000}k" } ?: ""),
+                        style = CodeStyle,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics {
+                            if (contextWindow != null) contentDescription = "Context window $contextWindow tokens"
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.width(6.dp))
             Text(if (open) "Close" else "Chats", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
-        Box(
-            Modifier.size(InstrumentSpacing.minTouchTarget).clip(RectangleShape).background(cs.surfaceContainerHigh)
-                .clickable(role = Role.Button, onClick = onNew).semantics { contentDescription = "New chat" },
-            contentAlignment = Alignment.Center,
-        ) { Text("+", style = MaterialTheme.typography.titleLarge, color = cs.onSurface) }
+        if (onSettings != null) {
+            AppBarIconButton("Chat settings", onSettings) { GearGlyph(cs.onSurface) }
+        }
+        AppBarIconButton("New chat", onNew) { PlusGlyph(cs.onSurface) }
     }
 }
 
-/**
- * The one button that opens the chat's settings sheet ([ChatDeckPanel]). Its [label] is fixed text;
- * the fallback rule, the thinking toggle and sampling are shown in the sheet, not on the button.
- */
 @Composable
-internal fun ChatDeckButton(label: String, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.heightIn(min = 36.dp).clip(RectangleShape)
-            .background(panelColor())
-            .border(1.dp, cs.outlineVariant, RectangleShape)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun AppBarIconButton(description: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(48.dp).clickable(interaction, null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = CodeStyle, color = cs.onSurface, maxLines = 1)
+        Box(Modifier.size(40.dp).pressFeedback(interaction), contentAlignment = Alignment.Center) { icon() }
+    }
+}
+
+@Composable
+private fun GearGlyph(color: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val r = size.minDimension * 0.28f
+        val stroke = size.minDimension * 0.09f
+        drawCircle(color, radius = r, center = c, style = Stroke(width = stroke))
+        drawCircle(color, radius = r * 0.32f, center = c)
+        for (i in 0 until 8) {
+            val a = Math.toRadians((i * 45).toDouble())
+            val dx = kotlin.math.cos(a).toFloat()
+            val dy = kotlin.math.sin(a).toFloat()
+            drawLine(
+                color,
+                Offset(c.x + dx * r * 1.15f, c.y + dy * r * 1.15f),
+                Offset(c.x + dx * r * 1.75f, c.y + dy * r * 1.75f),
+                stroke,
+                StrokeCap.Round,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlusGlyph(color: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val s = size.minDimension * 0.09f
+        drawLine(color, Offset(size.width / 2f, size.height * 0.18f), Offset(size.width / 2f, size.height * 0.82f), s, StrokeCap.Round)
+        drawLine(color, Offset(size.width * 0.18f, size.height / 2f), Offset(size.width * 0.82f, size.height / 2f), s, StrokeCap.Round)
     }
 }
 
@@ -236,12 +298,36 @@ internal fun ChatDeckPanel(
     onEditSampling: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The Decide preset for this chat; it left the header row to keep the header short (UI.4). */
+    decideOn: Boolean = false,
+    onDecide: ((Boolean) -> Unit)? = null,
+    overlayActive: Boolean = false,
+    companionName: String = "",
+    onToggleOverlay: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val id = ui.current?.id
     val o = ui.override
     val thinkingOff = gen?.thinkingOff() == true
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (gen != null) {
+            Panel {
+                Text("Context size", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "The window an on-device turn may use. The engine's own window is the limit; a smaller one is honoured.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Default", { gen.onContextSize(null) }, filled = gen.contextSize() == null)
+                    PillButton("4k", { gen.onContextSize(4096) }, filled = gen.contextSize() == 4096)
+                    PillButton("8k", { gen.onContextSize(8192) }, filled = gen.contextSize() == 8192)
+                    PillButton("16k", { gen.onContextSize(16384) }, filled = gen.contextSize() == 16384)
+                    PillButton("32k", { gen.onContextSize(32768) }, filled = gen.contextSize() == 32768)
+                }
+            }
+        }
         Panel(accent = SignalKind.REMOTE) {
             Text("Fallback for this chat", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
             Spacer(Modifier.height(10.dp))
@@ -274,11 +360,25 @@ internal fun ChatDeckPanel(
                     }, filled = thinkingOff)
                     Spacer(Modifier.width(8.dp))
                     PillButton(samplingLabel(gen.chat != null), onEditSampling, filled = gen.chat != null)
+                    if (onDecide != null) {
+                        Spacer(Modifier.width(8.dp))
+                        PillButton(if (decideOn) "Decide on" else "Decide", { onDecide(!decideOn) }, filled = decideOn)
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Thinking and sampling apply to this chat only; the app defaults are in Settings.",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+        }
+        if (onToggleOverlay != null) {
+            Panel {
+                ToggleRow(
+                    "$companionName overlay",
+                    "Show $companionName on top of other apps.",
+                    overlayActive,
+                    { onToggleOverlay() },
                 )
             }
         }

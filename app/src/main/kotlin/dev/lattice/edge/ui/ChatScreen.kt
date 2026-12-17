@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -58,6 +59,12 @@ import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import java.util.UUID
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.height
+import dev.lattice.edge.ui.components.MoreButton
+import dev.lattice.edge.chat.EditRefused
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -189,6 +196,8 @@ fun ChatScreen(
     // Every turn Chat starts holds this while it runs, so a Retry never doubles a turn (see RetryGate).
     val retryGate = remember { RetryGate() }
     val currentMessages by rememberUpdatedState(messages)
+    // The turn that is running now, so the user can stop it (UI.1).
+    var turnJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // App scope: the reply keeps streaming if the user switches tabs.
     // A new turn stops read-aloud; with auto-speak on (off by default) the reply is read sentence by sentence as it streams (#126).
@@ -197,7 +206,8 @@ fun ChatScreen(
         { text ->
             graph.speech.stopAll()
             retryGate.beginSend()
-            graph.appScope.launch {
+            // The job is kept so the user can stop this turn: cancelling it ends the turn at the engine.
+            turnJob = graph.appScope.launch {
                 try {
                     graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(text) }
                 } finally {
@@ -218,7 +228,7 @@ fun ChatScreen(
                 }
                 is RetryGate.Decision.Go -> {
                     graph.speech.stopAll()
-                    graph.appScope.launch {
+                    turnJob = graph.appScope.launch {
                         try {
                             graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
@@ -238,7 +248,7 @@ fun ChatScreen(
                 }
                 is RetryGate.Decision.Go -> {
                     graph.speech.stopAll()
-                    graph.appScope.launch {
+                    turnJob = graph.appScope.launch {
                         try {
                             graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(d.text) }
                         } finally {
@@ -248,6 +258,36 @@ fun ChatScreen(
                 }
             }
         }
+    }
+    // Regenerate / edit / delete (UI.2): one at a time under the same gate as a send, never while a
+    // reply streams. A refusal (not the newest reply, row gone) shows as a short note.
+    val runEdit: (suspend () -> Unit) -> Unit = remember(graph) {
+        { op ->
+            if (graph.chat.streaming.value != null) {
+                reactionNote = RetryGate.WAIT
+            } else {
+                graph.speech.stopAll()
+                retryGate.beginSend()
+                graph.appScope.launch {
+                    try {
+                        op()
+                    } catch (e: EditRefused) {
+                        reactionNote = e.message
+                    } finally {
+                        retryGate.end()
+                    }
+                }
+            }
+        }
+    }
+    val regenerate: (Long) -> Unit = remember(graph) {
+        { id -> runEdit { graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.regenerate(id) } } }
+    }
+    val editMessage: (Long, String) -> Unit = remember(graph) {
+        { id, text -> runEdit { graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.edit(id, text) } } }
+    }
+    val deleteMessage: (Long) -> Unit = remember(graph) {
+        { id -> runEdit { graph.chat.deleteMessage(id) } }
     }
     val proposeMemory by rememberUpdatedState(onProposeMemory)
     // Runs one effect for [messageId] through dispatchReactionEffects, which holds the precedence:
@@ -331,6 +371,17 @@ fun ChatScreen(
     LaunchedEffect(Unit) { graph.chat.ensureSession() }
     LaunchedEffect(Unit) { models = runCatching { graph.owui.listModels() }.getOrDefault(emptyList()) }
 
+    // The context size the user set for this chat, and the window the chosen engine really has.
+    val contextCap = current?.id?.let { sid -> settings.genDefaults.overriddenBy(settings.chatGenOptions[sid]).contextTokens }
+    val engineWindow: Int? = when (val c = settings.choice) {
+        is ModelChoice.Local -> when (c.engine) {
+            EngineId.GEMMA -> if (graph.gemma.isLoaded) graph.gemma.contextTokens else null
+            EngineId.GGUF -> if (graph.gguf.isLoaded) graph.gguf.contextTokens else null
+            else -> null
+        }
+        else -> null
+    }
+
     ChatContent(
         messages = messages,
         streaming = streaming,
@@ -342,6 +393,11 @@ fun ChatScreen(
         onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
         onSend = send,
+        // Stop the running turn (UI.1): cancelling the job ends it at the engine, and the
+        // read-aloud of the reply stops with it.
+        onStop = { turnJob?.cancel(); graph.speech.stopAll() },
+        // The window an on-device turn will really use: the engine's own, shrunk by the user's size.
+        contextWindow = engineWindow?.let { w -> contextCap?.let { minOf(w, it) } ?: w },
         playback = playback,
         onSpeak = { text, onDeviceOnly -> graph.speech.toggle(SpeechController.chatId(text), text, onDeviceOnly) },
         onStopSpeech = { graph.speech.stopAll() },
@@ -381,9 +437,13 @@ fun ChatScreen(
             onFallback = { id, o -> scope.launch { graph.chat.setSessionFallback(id, o?.enabled, o?.let { it.pin?.name ?: "AUTO" }, o?.waitSeconds) } },
         ),
         gen = current?.id?.let { sid ->
-            ChatGenUi(settings.chatGenOptions[sid], settings.genDefaults) { o ->
+            ChatGenUi(settings.chatGenOptions[sid], settings.genDefaults, { o ->
                 scope.launch { graph.settings.setChatGenOptions(sid, o) }
-            }
+            }, { v ->
+                // The context size is one field of this chat's own options; the rest is kept.
+                val kept = settings.chatGenOptions[sid] ?: GenerationOptions()
+                scope.launch { graph.settings.setChatGenOptions(sid, kept.copy(contextTokens = v)) }
+            })
         },
         reactions = reactionsUi,
         decideOn = current?.id?.let { settings.chatPresets[it] == ChatPreset.DECISION } == true,
@@ -410,6 +470,9 @@ fun ChatScreen(
             }
         },
         onRetry = retry,
+        onRegenerate = regenerate,
+        onEditMessage = editMessage,
+        onDeleteMessage = deleteMessage,
         onSendToInbox = { messageId, text, isUser ->
             scope.launch {
                 val id = if (isUser) {
@@ -438,9 +501,14 @@ data class ChatGenUi(
     val chat: GenerationOptions?,
     val defaults: GenerationOptions,
     val onSave: (GenerationOptions) -> Unit,
+    /** Saves the context size for this chat; null means the app default. */
+    val onContextSize: (Int?) -> Unit = {},
 ) {
     /** True when thinking is off for this chat: its own choice if it has one, else the app default. */
     fun thinkingOff(): Boolean = defaults.overriddenBy(chat).thinking == false
+
+    /** The context size in force for this chat: its own choice, else the app default. */
+    fun contextSize(): Int? = defaults.overriddenBy(chat).contextTokens
 
     /** This chat's options after one tap on the thinking toggle; the other options are kept. */
     fun thinkingToggled(): GenerationOptions = (chat ?: GenerationOptions()).copy(thinking = thinkingOff())
@@ -501,10 +569,37 @@ fun ChatContent(
     onToggleOverlay: (() -> Unit)? = null,
     /** One-tap local retry for failed OWUI / empty replies, routed through RetryGate. */
     onRetry: ((Long) -> Unit)? = null,
+    /** Regenerate the newest reply (UI.2); null hides it. */
+    onRegenerate: ((Long) -> Unit)? = null,
+    /** Replace one of Chi's messages and everything after it, then send the new text (UI.2); null hides it. */
+    onEditMessage: ((Long, String) -> Unit)? = null,
+    /** Delete a reply, or a message of Chi's with its replies (UI.2); null hides it. */
+    onDeleteMessage: ((Long) -> Unit)? = null,
     /** Sends a message to the persistent ScratchPad Inbox. */
     onSendToInbox: ((messageId: Long, text: String, isUser: Boolean) -> Unit)? = null,
+    /** Stops the running turn (UI.1); null hides the control. */
+    onStop: (() -> Unit)? = null,
+    /** The context window an on-device turn will really use, in tokens; null shows nothing. */
+    contextWindow: Int? = null,
 ) {
     var editingGen by remember { mutableStateOf(false) }
+    // UI.2 dialogs: the row being edited (with its draft) and the row waiting for a delete confirmation.
+    var editTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    var deleteTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    editTarget?.let { m ->
+        EditMessageDialog(
+            original = m.content,
+            onDismiss = { editTarget = null },
+            onSend = { text -> editTarget = null; onEditMessage?.invoke(m.id, text) },
+        )
+    }
+    deleteTarget?.let { m ->
+        DeleteMessageDialog(
+            withReplies = m.role == Role.USER.name,
+            onDismiss = { deleteTarget = null },
+            onConfirm = { deleteTarget = null; onDeleteMessage?.invoke(m.id) },
+        )
+    }
     var input by rememberSaveable { mutableStateOf(initialInput) }
     LaunchedEffect(prefillInput) {
         if (!prefillInput.isNullOrBlank()) {
@@ -568,49 +663,41 @@ fun ChatContent(
             ),
     ) {
     Column(Modifier.fillMaxSize().imePadding()) {
-        ChatTelemetryStrip(
-            decision = decision,
-            streaming = streaming,
-            routeMode = routeMode,
-            privateMode = privateMode,
-            localModelError = localModelError,
-            overlayActive = overlayActive,
-            companionName = companionName,
-            onToggleOverlay = onToggleOverlay,
-            useAeroGlass = useAeroGlass,
-            useHellscapeGlass = useHellscapeGlass,
-        )
-        SessionBar(
+        val activeEngine = streaming?.engine ?: decision?.order?.firstOrNull()
+        val statusColor = when {
+            localModelError != null -> MaterialTheme.colorScheme.error
+            streaming != null -> if (activeEngine == EngineId.OWUI) SignalKind.REMOTE.ink() else SignalKind.LOCAL.ink()
+            decision == null -> MaterialTheme.colorScheme.onSurfaceVariant
+            decision.order.isEmpty() -> SignalKind.CAUTION.ink()
+            activeEngine == EngineId.OWUI -> SignalKind.REMOTE.ink()
+            else -> SignalKind.LOCAL.ink()
+        }
+        val routeSummary = when {
+            streaming != null -> "LIVE · ${streaming.engine?.short ?: routeMode.name.lowercase()}"
+            decision != null -> "${decision.order.firstOrNull()?.short ?: "None"} · ${decision.reason}"
+            else -> "Awaiting turn · ${routeMode.name.lowercase()}"
+        }
+        ChatAppBar(
             title = sessions.current?.title ?: "New chat",
+            subtitle = routeSummary,
+            statusColor = statusColor,
             open = overlay == ChatOverlay.SESSIONS,
             onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
             onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
+            onSettings = { overlay = ChatOverlay.DECK },
+            contextWindow = contextWindow,
         )
-        // Control deck: two rows. Route mode and privacy stay visible because they change what every
-        // message does; the model picker stays visible for the same reason. Everything else (fallback
-        // order, sampling parameters, the thinking toggle) moves into one settings sheet, so the
-        // chat header is two rows instead of three stacked ones.
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // One compact control row (48dp): route mode, model and private switch.
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             PillSegments(
                 options = RouteMode.entries, selected = routeMode,
                 label = { it.name.lowercase().replaceFirstChar(Char::uppercase) },
-                onSelect = onRouteMode, modifier = Modifier.weight(1f),
+                onSelect = onRouteMode, modifier = Modifier.weight(1f), compact = true,
             )
-            Spacer(Modifier.width(10.dp))
-            PrivatePill(privateMode, onPrivate)
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            ModelPicker(choice, models, onPick)
-            Spacer(Modifier.weight(1f))
-            if (gen != null) {
-                // Decision preset for this chat; thinking and sampling live in Chat settings.
-                PillButton(if (decideOn) "Decide on" else "Decide", { onDecide(!decideOn) }, filled = decideOn)
-                Spacer(Modifier.width(8.dp))
-            }
-            ChatDeckButton(
-                label = "Chat settings",
-                onClick = { overlay = ChatOverlay.DECK },
-            )
+            Spacer(Modifier.width(6.dp))
+            ModelPicker(choice, models, onPick, compact = true)
+            Spacer(Modifier.width(6.dp))
+            PrivatePill(privateMode, onPrivate, compact = true)
         }
         if (gen != null && editingGen) {
             GenerationOptionsDialog(
@@ -627,9 +714,13 @@ fun ChatContent(
         } else if (overlay == ChatOverlay.DECK) {
             ChatDeckPanel(
                 sessions, sessionActions, gen,
+                decideOn = decideOn, onDecide = onDecide,
                 onEditSampling = { overlay = ChatOverlay.NONE; editingGen = true },
                 onClose = { overlay = ChatOverlay.NONE },
                 modifier = Modifier.weight(1f),
+                overlayActive = overlayActive,
+                companionName = companionName,
+                onToggleOverlay = onToggleOverlay,
             )
         } else if (messages.isEmpty() && streaming == null) {
             ChatEmptyState(
@@ -677,6 +768,13 @@ fun ChatContent(
                         onSendToInbox = onSendToInbox?.let { sendInbox ->
                             { txt -> sendInbox(it.id, txt, it.role == Role.USER.name) }
                         },
+                        // UI.2: nothing while a reply streams; Regenerate on the newest reply only.
+                        actions = if (streaming != null) emptyList() else buildList {
+                            val isUser = it.role == Role.USER.name
+                            if (!isUser && it.id == newestAssistant && onRegenerate != null) add("Regenerate" to { onRegenerate(it.id) })
+                            if (isUser && onEditMessage != null) add("Edit" to { editTarget = it })
+                            if (onDeleteMessage != null) add("Delete" to { deleteTarget = it })
+                        },
                     )
                 }
                 streaming?.let { s ->
@@ -723,9 +821,11 @@ fun ChatContent(
             onValueChange = { input = it },
             canSend = input.isNotBlank() && streaming == null,
             onSend = { val t = input.trim(); input = ""; onSend(t) },
+            // While a turn runs the composer shows Stop next to Send (UI.1).
+            onStop = onStop?.takeIf { streaming != null },
         )
     }
-    CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+    CopiedToast(copied, Modifier.align(Alignment.BottomCenter).padding(bottom = COMPOSER_STRIP_HEIGHT))
     val reactUi = reactions
     val note = reactUi?.note
     if (reactUi != null && note != null) {
@@ -739,7 +839,7 @@ fun ChatContent(
             color = MaterialTheme.colorScheme.inverseOnSurface,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 140.dp, start = 24.dp, end = 24.dp)
+                .padding(bottom = COMPOSER_STRIP_HEIGHT + 40.dp, start = 24.dp, end = 24.dp)
                 .background(MaterialTheme.colorScheme.inverseSurface)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
@@ -767,7 +867,7 @@ fun ChatContent(
 
 /** Private toggle as a pill: emerald (on-device) when on. */
 @Composable
-private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
+private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit, compact: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val cold = isColdOccult()
     val interaction = remember { MutableInteractionSource() }
@@ -781,40 +881,44 @@ private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
         isHellscape() -> HellscapeChipShape
         else -> RectangleShape
     }
-    Row(
+    Box(
         Modifier
-            .heightIn(min = if (cold) 48.dp else 46.dp)
-            .pressFeedback(interaction)
-            .then(if (!cold && on) Modifier.signalBorder(SignalKind.LOCAL, shape) else Modifier)
-            .clip(shape)
-            .background(
-                when {
-                    cold -> if (on) ColdOccultPalette.wine else ColdOccultPalette.raised
-                    on -> cs.surfaceContainerHigh
-                    else -> cs.surfaceContainerLowest
-                },
-            )
-            .border(
-                1.dp,
-                when {
-                    cold -> if (on) ColdOccultPalette.ember else ColdOccultPalette.outline
-                    on -> ink
-                    else -> cs.outlineVariant
-                },
-                shape,
-            )
+            .minimumInteractiveComponentSize()
             .clickable(interaction, null, role = SemRole.Switch) { onChange(!on) }
-            .semantics { contentDescription = if (on) "Private on" else "Private off" }
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .semantics { contentDescription = if (on) "Private on" else "Private off" },
+        contentAlignment = Alignment.Center,
     ) {
-        LockGlyph(ink, closed = on)
-        Spacer(Modifier.width(7.dp))
-        Text(
-            if (cold) "PRIVATE" else "Private",
-            style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelLarge,
-            color = ink,
-        )
+        Row(
+            Modifier
+                .height(40.dp)
+                .pressFeedback(interaction)
+                .then(if (!cold && on) Modifier.signalBorder(SignalKind.LOCAL, shape) else Modifier)
+                .clip(shape)
+                .background(
+                    when {
+                        cold -> if (on) ColdOccultPalette.wine else ColdOccultPalette.raised
+                        on -> cs.surfaceContainerHigh
+                        else -> cs.surfaceContainerLowest
+                    },
+                )
+                .border(
+                    1.dp,
+                    when {
+                        cold -> if (on) ColdOccultPalette.ember else ColdOccultPalette.outline
+                        on -> ink
+                        else -> cs.outlineVariant
+                    },
+                    shape,
+                )
+                .padding(horizontal = if (compact) 12.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LockGlyph(ink, closed = on)
+            if (!compact) {
+                Spacer(Modifier.width(7.dp))
+                Text("Private", style = MaterialTheme.typography.labelLarge, color = ink)
+            }
+        }
     }
 }
 
@@ -833,7 +937,7 @@ private fun LockGlyph(color: androidx.compose.ui.graphics.Color, closed: Boolean
 }
 
 @Composable
-private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (ModelChoice) -> Unit) {
+private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (ModelChoice) -> Unit, compact: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
     val (engine, label) = when (choice) {
@@ -844,34 +948,40 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
     val cold = isColdOccult()
     val triggerShape: Shape = if (cold) ColdOccultChipShape else RectangleShape
     Box {
-        Row(
+        Box(
             Modifier
-                .heightIn(min = if (cold) 48.dp else 36.dp)
-                .widthIn(max = 220.dp)
-                .then(
-                    if (cold) {
-                        Modifier
-                            .clip(triggerShape)
-                            .background(ColdOccultPalette.raised, triggerShape)
-                            .border(1.dp, ColdOccultPalette.outline, triggerShape)
-                    } else {
-                        Modifier.clip(triggerShape)
-                    },
-                )
-                .clickable(role = SemRole.DropdownList) { open = true }
-                .padding(horizontal = if (cold) 10.dp else 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .minimumInteractiveComponentSize()
+                .clickable(role = SemRole.DropdownList) { open = true },
+            contentAlignment = Alignment.Center,
         ) {
+            Row(
+                Modifier
+                    .height(if (compact) 32.dp else 40.dp)
+                    .widthIn(max = if (compact) 130.dp else 220.dp)
+                    .then(
+                        if (cold) {
+                            Modifier
+                                .clip(triggerShape)
+                                .background(ColdOccultPalette.raised, triggerShape)
+                                .border(1.dp, ColdOccultPalette.outline, triggerShape)
+                        } else {
+                            Modifier.clip(triggerShape)
+                        },
+                    )
+                    .padding(horizontal = if (cold) 10.dp else 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             val halo = when (engine) { null -> SignalKind.CAUTION; EngineId.OWUI -> SignalKind.REMOTE; else -> SignalKind.LOCAL }
             EngineSigil(engine, halo.ink(), 9.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Model ", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Spacer(Modifier.width(if (compact) 6.dp else 8.dp))
+            if (!compact) Text("Model ", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(6.dp))
             val chev = cs.onSurfaceVariant
             Canvas(Modifier.size(10.dp, 6.dp)) {
                 drawLine(chev, Offset(0f, 0f), Offset(size.width / 2, size.height), 3f, StrokeCap.Round)
                 drawLine(chev, Offset(size.width / 2, size.height), Offset(size.width, 0f), 3f, StrokeCap.Round)
+            }
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -913,9 +1023,11 @@ private fun Message(
     react: ReactTarget? = null,
     onRetry: (() -> Unit)? = null,
     onSendToInbox: ((String) -> Unit)? = null,
+    /** Regenerate / Edit / Delete (UI.2), shown in this row's "More" menu; empty hides the menu. */
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     if (m.role == Role.USER.name) {
-        UserBubble(m.content, onCopy, onSavePrompt, onSendToInbox)
+        UserBubble(m.content, onCopy, onSavePrompt, onSendToInbox, actions)
     } else {
         val engine = m.engine?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
         val from = m.fallbackFrom?.let { runCatching { EngineId.valueOf(it) }.getOrNull() }
@@ -940,8 +1052,57 @@ private fun Message(
             reactions = reactions,
             // Error rows take no reactions.
             react = if (m.isError) null else react,
+            actions = actions,
         )
     }
+}
+
+/** A row's "More" key (three dots) and its menu: Regenerate, Edit, Delete (UI.2). */
+@Composable
+private fun MessageActions(actions: List<Pair<String, () -> Unit>>) {
+    if (actions.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        MoreButton { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.forEach { (label, run) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; run() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditMessageDialog(original: String, onDismiss: () -> Unit, onSend: (String) -> Unit) {
+    var draft by rememberSaveable(original) { mutableStateOf(original) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit message") },
+        text = {
+            Column {
+                Text(
+                    "Sending replaces this message and everything after it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), maxLines = 8)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSend(draft) }, enabled = draft.isNotBlank()) { Text("Send") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun DeleteMessageDialog(withReplies: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete message?") },
+        text = { Text(if (withReplies) "This message and the replies to it are deleted. This cannot be undone." else "This reply is deleted. This cannot be undone.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -950,12 +1111,14 @@ private fun UserBubble(
     onCopy: (String) -> Unit,
     onSavePrompt: ((String) -> Unit)? = null,
     onSendToInbox: ((String) -> Unit)? = null,
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
     val useCold = isColdOccult()
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
+        MessageActions(actions)
         if (onSendToInbox != null && text.isNotBlank()) {
             ActionTagChip("Inbox") { onSendToInbox(text) }
             Spacer(Modifier.width(4.dp))
@@ -984,7 +1147,7 @@ private fun UserBubble(
         ) {
             Text(
                 text,
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                style = MaterialTheme.typography.bodyMedium,
                 color = if (useAeroGlass) AeroPalette.iceText else cs.onSurface,
             )
         }
@@ -1009,6 +1172,8 @@ private fun AssistantBlock(
     reactions: List<String> = emptyList(),
     /** React key and row; null hides them (streaming and error rows). */
     react: ReactTarget? = null,
+    /** Regenerate / Delete (UI.2) in a "More" menu; empty hides it (and the streaming reply). */
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     val cs = MaterialTheme.colorScheme
     var reactOpen by rememberSaveable { mutableStateOf(false) }
@@ -1053,6 +1218,7 @@ private fun AssistantBlock(
             }
             if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
             if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
+            MessageActions(actions)
         }
         switchReason?.let {
             Text(
@@ -1094,7 +1260,7 @@ private fun AssistantBlock(
                 }
             }
             SelectionContainer {
-                val bodyStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)
+                val bodyStyle = MaterialTheme.typography.bodyMedium
                 if (failed || text.isEmpty()) {
                     Text(
                         text.ifEmpty { if (engine == null) "Choosing an engine" else "Thinking" },
@@ -1167,10 +1333,10 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
         else -> RectangleShape
     }
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
-        Text(if (decideOn) "What are you deciding?" else "Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
+        Text(if (decideOn) "What are you deciding?" else "Ask anything.", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
         Text(
             "Each reply is tagged with the engine that wrote it.",
-            style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp, bottom = 22.dp),
         )
         RouteLine(EngineId.NANO, "Short questions", "On this phone", enabled = true)
@@ -1189,17 +1355,22 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
                 listOf("Set a 10 minute timer", "Remember my locker is 214", "Explain this error")
             }
             suggestions.forEach { s ->
-                Text(
-                    s,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = cs.onSurface,
-                    modifier = Modifier
-                        .clip(suggestionShape)
-                        .background(if (cold) ColdOccultPalette.raised else cs.surfaceContainerHigh, suggestionShape)
-                        .then(if (cold) Modifier.border(1.dp, ColdOccultPalette.outline, suggestionShape) else Modifier)
-                        .clickable(role = SemRole.Button) { onSuggestion(s) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
+                Box(
+                    Modifier.minimumInteractiveComponentSize().clickable(role = SemRole.Button) { onSuggestion(s) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .heightIn(min = 32.dp)
+                            .clip(suggestionShape)
+                            .background(if (cold) ColdOccultPalette.raised else cs.surfaceContainerHigh, suggestionShape)
+                            .then(if (cold) Modifier.border(1.dp, ColdOccultPalette.outline, suggestionShape) else Modifier)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(s, style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                    }
+                }
             }
         }
     }
@@ -1227,9 +1398,18 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
     }
 }
 
+/** The room the composer takes, so the toast and the note above it clear it (UI.4). */
+private val COMPOSER_STRIP_HEIGHT = 52.dp
+
 /** Pill composer with a round send key, like the keyboard mockups' enter key. */
+
+/**
+ * The row at the base of the chat. [onStop] is offered while a turn runs (UI.1): tapping it ends
+ * that turn at the engine. The row is kept short (UI.4) so the message list keeps the screen with
+ * the keyboard up.
+ */
 @Composable
-private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit) {
+private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit, onStop: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
@@ -1237,7 +1417,7 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
             .then(
                 when {
                     useCold -> Modifier.coldOccultWell(ColdOccultChipShape, ColdOccultPalette.outline)
@@ -1249,20 +1429,37 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
                         .border(1.dp, cs.outlineVariant, RectangleShape)
                 },
             )
-            .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+        Box(Modifier.weight(1f).padding(vertical = 4.dp)) {
             if (value.isEmpty()) Text("Message", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
             BasicTextField(
                 value, onValueChange,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
                 cursorBrush = SolidColor(cs.primary),
-                maxLines = 5,
+                maxLines = 3,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
             )
         }
         Spacer(Modifier.width(8.dp))
+        // Stop sits next to Send while a turn runs (UI.1). The turn ends at the engine when it is tapped.
+        if (onStop != null) {
+            val stopInteraction = remember { MutableInteractionSource() }
+            Row(
+                Modifier
+                    .heightIn(min = 40.dp)
+                    .clip(RectangleShape)
+                    .background(cs.errorContainer)
+                    .clickable(stopInteraction, null, role = SemRole.Button, onClick = onStop)
+                    .padding(horizontal = 12.dp)
+                    .semantics { contentDescription = "Stop the running turn" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Stop", style = CodeStyle, color = cs.onErrorContainer)
+            }
+            Spacer(Modifier.width(6.dp))
+        }
         val interaction = remember { MutableInteractionSource() }
         val sendShape: Shape = when {
             useCold -> ColdOccultChipShape
@@ -1271,7 +1468,7 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
         }
         Box(
             Modifier
-                .size(48.dp)
+                .size(40.dp)
                 .pressFeedback(interaction)
                 .then(if (useCold && canSend) Modifier.coldOccultPrimaryGlow(sendShape) else Modifier)
                 .then(if (!useCold && canSend) Modifier.signalBorder(SignalKind.REMOTE, sendShape) else Modifier)
@@ -1435,21 +1632,21 @@ private fun SavePromptChip(onClick: () -> Unit) {
         isHellscape() -> HellscapeTileShape
         else -> RectangleShape
     }
-    // F-02: the chip keeps its look; the touch target is reserved to 48 dp around it.
     Box(
-        Modifier
-            .minimumInteractiveComponentSize()
-            .clip(shape)
-            .background(if (cold) ColdOccultPalette.raised else cs.surfaceContainerLow, shape)
-            .border(1.dp, if (cold) ColdOccultPalette.outline else cs.outline, shape)
-            .clickable(role = SemRole.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.minimumInteractiveComponentSize().clickable(role = SemRole.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            if (cold) "SAVE" else "Save",
-            style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelSmall,
-            color = cs.primary,
-        )
+        Box(
+            Modifier
+                .heightIn(min = 32.dp)
+                .clip(shape)
+                .background(if (cold) ColdOccultPalette.raised else cs.surfaceContainerLow, shape)
+                .border(1.dp, if (cold) ColdOccultPalette.outline else cs.outline, shape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Save", style = MaterialTheme.typography.labelMedium, color = cs.primary)
+        }
     }
 }
 
@@ -1524,105 +1721,7 @@ private fun Modifier.aeroGlassCard(
     .border(1.dp, if (failed) AeroPalette.rose.copy(alpha = 0.65f) else AeroPalette.borderMetal, shape)
 
 @Composable
-private fun ChatTelemetryStrip(
-    decision: RouteDecision?,
-    streaming: StreamingReply?,
-    routeMode: RouteMode,
-    privateMode: Boolean,
-    localModelError: String?,
-    overlayActive: Boolean,
-    companionName: String,
-    onToggleOverlay: (() -> Unit)?,
-    useAeroGlass: Boolean,
-    useHellscapeGlass: Boolean,
-) {
-    val cs = MaterialTheme.colorScheme
-    val cold = isColdOccult()
-    val activeEngine = streaming?.engine ?: decision?.order?.firstOrNull()
-    val signalRoute = routeOf(activeEngine)
-    val signalKind = when {
-        localModelError != null -> SignalKind.FAULT
-        streaming != null -> if (activeEngine == EngineId.OWUI) SignalKind.REMOTE else SignalKind.LOCAL
-        decision == null -> null
-        decision.order.isEmpty() -> SignalKind.CAUTION
-        activeEngine == EngineId.OWUI -> SignalKind.REMOTE
-        else -> SignalKind.LOCAL
-    }
-    val routeSummary = when {
-        streaming != null -> "LIVE · ${streaming.engine?.short ?: routeMode.name.lowercase()}"
-        decision != null -> {
-            val head = decision.order.firstOrNull()?.short ?: "NONE"
-            "$head · ${decision.reason}"
-        }
-        else -> "Route: awaiting turn (${routeMode.name.lowercase()})"
-    }
-    val statusBadge = when {
-        localModelError != null -> "FAULT"
-        streaming != null -> "STREAM"
-        privateMode -> "PRIVATE"
-        decision != null && decision.order.isNotEmpty() -> "READY"
-        else -> "IDLE"
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp)
-            .then(
-                when {
-                    cold -> Modifier.coldOccultPanel(
-                        ColdOccultTileShape,
-                        edge = if (localModelError != null) ColdOccultPalette.fault else ColdOccultPalette.hairline,
-                    )
-                    useAeroGlass -> Modifier.aeroGlassCard(shape = AeroTileShape, edgeOnRight = false, failed = localModelError != null)
-                    useHellscapeGlass -> Modifier.hellscapeGlassCard(shape = HellscapeTileShape, edgeOnRight = false, failed = localModelError != null)
-                    else -> Modifier
-                        .clip(RectangleShape)
-                        .background(cs.surfaceContainerLow)
-                        .border(1.dp, cs.outlineVariant, RectangleShape)
-                },
-            )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Led(signal = signalKind, route = signalRoute, busy = streaming != null, size = 8.dp)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = routeSummary,
-            style = if (cold) ColdOccultLabelStyle else CodeStyle,
-            color = if (useAeroGlass) AeroPalette.iceText else cs.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = statusBadge,
-            style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else CodeStyle.copy(fontWeight = FontWeight.Bold),
-            color = when {
-                localModelError != null -> cs.error
-                useAeroGlass -> AeroPalette.aqua
-                useHellscapeGlass -> HellscapePalette.ember
-                cold -> when {
-                    streaming != null -> ColdOccultPalette.ember
-                    statusBadge == "READY" -> ColdOccultPalette.goldPale
-                    else -> cs.onSurfaceVariant
-                }
-                else -> cs.primary
-            },
-        )
-        if (onToggleOverlay != null) {
-            Spacer(Modifier.width(8.dp))
-            ActionTagChip(
-                label = if (overlayActive) "$companionName ON" else companionName,
-                accent = if (overlayActive) (if (useAeroGlass) AeroPalette.aqua else cs.primary) else cs.onSurfaceVariant,
-                onClick = onToggleOverlay,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
+private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorScheme.primary, compact: Boolean = false, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
@@ -1633,34 +1732,35 @@ private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorSche
         else -> AeroTileShape
     }
     Box(
-        Modifier
-            .minimumInteractiveComponentSize()
-            .clip(shape)
-            .background(
-                when {
-                    cold -> ColdOccultPalette.raised
-                    useAeroGlass -> AeroPalette.panelBottom
-                    useHellscapeGlass -> HellscapePalette.glassBottom
-                    else -> cs.surfaceContainerLow
-                },
-            )
-            .border(
-                1.dp,
-                when {
-                    cold -> if (accent == cs.primary) ColdOccultPalette.ember else ColdOccultPalette.outline
-                    useAeroGlass -> AeroPalette.borderMetal
-                    useHellscapeGlass -> HellscapePalette.borderMetal
-                    else -> cs.outline
-                },
-                shape,
-            )
-            .clickable(role = SemRole.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.minimumInteractiveComponentSize().clickable(role = SemRole.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            if (cold) label.uppercase() else label,
-            style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelSmall,
-            color = accent, maxLines = 1,
-        )
+        Box(
+            Modifier
+                .heightIn(min = 32.dp)
+                .clip(shape)
+                .background(
+                    when {
+                        cold -> ColdOccultPalette.raised
+                        useAeroGlass -> AeroPalette.panelBottom
+                        useHellscapeGlass -> HellscapePalette.glassBottom
+                        else -> cs.surfaceContainerLow
+                    },
+                )
+                .border(
+                    1.dp,
+                    when {
+                        cold -> if (accent == cs.primary) ColdOccultPalette.ember else ColdOccultPalette.outline
+                        useAeroGlass -> AeroPalette.borderMetal
+                        useHellscapeGlass -> HellscapePalette.borderMetal
+                        else -> cs.outline
+                    },
+                    shape,
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1)
+        }
     }
 }

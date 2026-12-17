@@ -913,9 +913,9 @@ private fun LabEntryCard(actions: SettingsActions) {
             modifier = Modifier.padding(top = 4.dp),
         )
         Spacer(Modifier.height(10.dp))
-        PillButton("Leeds Voice Lab — synthetic audio", actions.onOpenVoiceLab, Modifier.fillMaxWidth(), filled = true)
+        PillButton("Leeds Voice Lab — synthetic audio", actions.onOpenVoiceLab, Modifier.fillMaxWidth(), filled = true, fillWidth = true)
         Spacer(Modifier.height(8.dp))
-        PillButton("Vex Lab — decision adviser", actions.onOpenVexLab, Modifier.fillMaxWidth())
+        PillButton("Vex Lab — decision adviser", actions.onOpenVexLab, Modifier.fillMaxWidth(), fillWidth = true)
     }
 }
 
@@ -1583,7 +1583,7 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
             val current = ui.voices.firstOrNull { it.name == s.ttsVoice }?.label
                 ?: if (s.ttsVoice.isBlank()) "Default voice" else s.ttsVoice
             Box(Modifier.weight(1f)) {
-                PillButton(current, { open = true }, Modifier.fillMaxWidth())
+                PillButton(current, { open = true }, Modifier.fillMaxWidth(), fillWidth = true)
                 DropdownMenu(open, { open = false }) {
                     DropdownMenuItem({ Text("Default voice") }, { open = false; actions.onTtsVoice("") })
                     ui.voices.forEach { v ->
@@ -1618,7 +1618,7 @@ private fun TtsEngineRow(active: ActiveTtsEngine?, saved: String, onEngine: (Str
         else -> active?.engines?.firstOrNull { it.name == saved }?.label ?: saved
     }
     Box(Modifier.fillMaxWidth()) {
-        PillButton("Engine: $current", { open = true }, Modifier.fillMaxWidth())
+        PillButton("Engine: $current", { open = true }, Modifier.fillMaxWidth(), fillWidth = true)
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem({ Text(defaultText) }, { open = false; onEngine("") })
             active?.engines.orEmpty().forEach { e ->
