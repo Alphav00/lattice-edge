@@ -147,6 +147,8 @@ data class RouteDecision(
     val reason: String,
     val needsTools: Boolean,
     val atMillis: Long = System.currentTimeMillis(),
+    /** Open WebUI was paused when this route was made; [Router.run] words its no-engine error from it. */
+    val owuiPaused: Boolean = false,
 )
 
 sealed interface RouterEvent {
@@ -279,8 +281,9 @@ class Router(
                 val why = if (req.choice is ModelChoice.Remote) "cloud model picked" else "long context (~$tokens tokens)"
                 if (owuiHealthy()) remoteFirst(why) else localOnly("$why, but $owuiDown")
             }
+            // A paused Open WebUI is not a fallback at all, so a normal on-device turn says nothing about it.
             else -> RouteDecision(
-                local + EngineId.OWUI,
+                if (paused) local else local + EngineId.OWUI,
                 when {
                     gemmaForTools -> "tools needed: Gemma"
                     needsTools -> "tools needed, but the active LiteRT-LM model takes none: on-device"
@@ -296,9 +299,10 @@ class Router(
             RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
         } else decision
         val pinned = applyFallback(base, req)
+        // Only an Open WebUI pin can still put it in the order here; the pause wins over the pin.
         val final = if (paused && EngineId.OWUI in pinned.order) {
-            pinned.copy(order = pinned.order.filter { it != EngineId.OWUI }, reason = pinned.reason + "; Open WebUI paused")
-        } else pinned
+            pinned.copy(order = pinned.order.filter { it != EngineId.OWUI }, reason = pinned.reason + "; Open WebUI paused", owuiPaused = true)
+        } else pinned.copy(owuiPaused = paused)
         _last.value = final
         return final
     }
@@ -377,7 +381,7 @@ class Router(
             return@flow
         }
         if (d.order.isEmpty()) {
-            emit(RouterEvent.Event(null, ChatEvent.Error(noEngineMessage(d.reason, remotePaused()))))
+            emit(RouterEvent.Event(null, ChatEvent.Error(noEngineMessage(d.reason, d.owuiPaused))))
             return@flow
         }
         var previous: EngineId? = null

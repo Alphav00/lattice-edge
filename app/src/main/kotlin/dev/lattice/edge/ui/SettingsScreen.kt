@@ -483,12 +483,17 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onOpenVexLab = { ctx.startLabActivity("dev.lattice.edge.vexlab.VexLabActivity") },
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
+                    val before = graph.settings.snapshot()
+                    val changed = url.trim() != before.owuiBaseUrl || listOf(id, secret, key).any { it.isNotBlank() }
                     graph.settings.setOwuiBaseUrl(url)
                     if (id.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_ID, id.trim())
                     if (secret.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_SECRET, secret.trim())
                     if (key.isNotBlank()) graph.secrets.put(SecretKey.OWUI_API_KEY, key.trim())
                     graph.owui.invalidateHealth()
-                    testResult = "Saved"
+                    // Saving a new, complete connection means the user wants Open WebUI: end the pause.
+                    val resume = resumeOwuiOnSave(before.owuiPaused, changed, graph.owuiConfig().complete)
+                    if (resume) graph.settings.setOwuiPaused(false)
+                    testResult = if (resume) "Saved. Open WebUI is on again." else "Saved"
                 }
             },
             onTestConnection = {
@@ -791,6 +796,14 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
         }
     }
 }
+
+/**
+ * Whether saving the Open WebUI connection ends the pause: only when it is paused, the user entered
+ * something new, and the result is a complete connection (https URL, service token, API key).
+ * Pressing Save on an unchanged card keeps the pause.
+ */
+internal fun resumeOwuiOnSave(paused: Boolean, changed: Boolean, complete: Boolean): Boolean =
+    paused && changed && complete
 
 /** Models tab: the on-device runtimes, the home server and the fallback chain. */
 @Composable

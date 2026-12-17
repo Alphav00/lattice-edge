@@ -49,6 +49,29 @@ class RouterOwuiPausedTest {
         assertEquals(0, owui.probes)
     }
 
+    /** Gemini finding 1: a normal on-device turn must not say "Open WebUI paused" (the keyboard header reads it). */
+    @Test fun paused_auto_chat_reason_does_not_mention_the_pause() = runTest {
+        val d = router(paused = true).decide(RouteRequest(hi))
+        assertFalse(d.reason, d.reason.contains("paused"))
+        assertTrue(d.owuiPaused)
+    }
+
+    /** Gemini finding 4: the no-engine error uses the pause read once by decide(), not a second read. */
+    @Test fun no_engine_error_uses_the_pause_state_of_its_own_route() = runTest {
+        var reads = 0
+        val engines = mapOf<EngineId, dev.lattice.edge.engine.ChatEngine>(
+            EngineId.NANO to FakeEngine(EngineId.NANO, up = false),
+            EngineId.GEMMA to FakeEngine(EngineId.GEMMA, up = false),
+            EngineId.OWUI to FakeEngine(EngineId.OWUI),
+        )
+        // Paused on the first read only: a second read would see it unpaused.
+        val r = Router(engines, network = { true }, tools = LocalTools.specs, remotePaused = { reads++ == 0 })
+        val err = r.run(RouteRequest(hi)).toList().filterIsInstance<RouterEvent.Event>()
+            .map { it.event }.filterIsInstance<ChatEvent.Error>().single()
+        assertEquals(Router.noEngineMessage("", owuiPaused = true), err.message)
+        assertEquals(1, reads)
+    }
+
     @Test fun unpaused_auto_chat_keeps_owui_as_last_fallback() = runTest {
         val d = router(paused = false).decide(RouteRequest(hi))
         assertEquals(EngineId.OWUI, d.order.last())

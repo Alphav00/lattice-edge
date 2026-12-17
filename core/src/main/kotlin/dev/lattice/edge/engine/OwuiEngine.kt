@@ -100,6 +100,11 @@ class OwuiEngine(
      * [testConnection] still runs, so the user can check the server before turning the pause off.
      */
     private val paused: suspend () -> Boolean = { false },
+    /**
+     * Changes each time the pause is turned on or off. Every instance (chat, keyboard, dreaming) keeps
+     * its own health cache, so each one drops it on a change instead of trusting an answer from before.
+     */
+    private val pauseGeneration: () -> Long = { 0L },
 ) : ChatEngine {
 
     override val id: EngineId = EngineId.OWUI
@@ -108,6 +113,7 @@ class OwuiEngine(
 
     @Volatile private var healthAt: Long = 0
     @Volatile private var healthOk: Boolean = false
+    @Volatile private var seenPauseGeneration: Long = 0L
     /** model id -> owned_by, from the last /api/models read. */
     @Volatile private var ownedByCache: Map<String, String?> = emptyMap()
     /**
@@ -125,6 +131,9 @@ class OwuiEngine(
 
     override suspend fun available(): Boolean {
         if (paused()) return false
+        // The pause was turned on or off since the last check: a health answer from before it is stale.
+        val gen = pauseGeneration()
+        if (gen != seenPauseGeneration) { seenPauseGeneration = gen; healthAt = 0 }
         val cfg = configProvider() ?: return false
         if (!cfg.complete || cfg.model.isBlank()) return false
         val now = clock()

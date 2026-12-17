@@ -19,14 +19,19 @@ class OwuiPausedTest {
     // Test-only dummy values; not real credentials. Every request is counted and refused before the network.
     private val client = OkHttpClient.Builder().addInterceptor { requests++; throw java.io.IOException("blocked in test") }.build()
 
-    private fun engine(paused: Boolean) = OwuiEngine(
+    private var generation = 0L
+
+    private fun engine(paused: Boolean) = engine { paused }
+
+    private fun engine(paused: () -> Boolean) = OwuiEngine(
         configProvider = {
             configReads++
             OwuiConfig("https://owui.invalid", "test-client-id.access", "test-client-secret", "test-owui-key", "llama3")
         },
         toolRunner = null,
         client = client,
-        paused = { paused },
+        paused = { paused() },
+        pauseGeneration = { generation },
     )
 
     @Test fun paused_is_unavailable_without_a_request() = runTest {
@@ -56,5 +61,19 @@ class OwuiPausedTest {
     @Test fun unpaused_health_check_does_ask_the_server() = runTest {
         assertFalse(engine(paused = false).available())
         assertEquals(1, requests)
+    }
+
+    /** Gemini finding 3: a health answer from before a pause change is dropped, on every engine instance. */
+    @Test fun a_pause_change_drops_the_cached_health_answer() = runTest {
+        var paused = false
+        val e = engine { paused }
+        assertFalse(e.available())
+        assertFalse(e.available())
+        assertEquals("second check is served from the 30 s cache", 1, requests)
+        paused = true; generation++
+        assertFalse(e.available())
+        paused = false; generation++
+        assertFalse(e.available())
+        assertEquals("the check after the pause ends asks the server again", 2, requests)
     }
 }

@@ -76,6 +76,7 @@ class ImeEngines(graph: AppGraph) {
         toolRunner = null,
         optionsProvider = { graph.currentGenOptions() },
         paused = graph::owuiPaused,
+        pauseGeneration = { graph.owuiPauseGeneration },
     )
 
     val router = Router(

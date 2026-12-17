@@ -248,6 +248,12 @@ class AppGraph(val app: Application) {
         ),
         log = { engine, detail -> debugLog.add("bench", engine, detail = detail) },
     )
+
+    /** Bumped each time Settings > Models > Open WebUI > Paused changes (see OwuiEngine.pauseGeneration). */
+    @Volatile var owuiPauseGeneration: Long = 0L
+        private set
+    @Volatile private var lastOwuiPaused: Boolean? = null
+
     val owui = OwuiEngine(
         configProvider = ::owuiConfig,
         toolRunner = compositeToolRunner,
@@ -256,6 +262,7 @@ class AppGraph(val app: Application) {
         chatStore = owuiChatStore,
         optionsProvider = { genOptionsCached },
         paused = ::owuiPaused,
+        pauseGeneration = { owuiPauseGeneration },
     )
 
     init {
@@ -264,6 +271,8 @@ class AppGraph(val app: Application) {
             currentSessionIdCached = it.currentSessionId
             genOptionsCached = it.genDefaults.overriddenBy(it.chatGenOptions[it.currentSessionId])
             identityLineCached = it.identityLine
+            if (lastOwuiPaused != null && lastOwuiPaused != it.owuiPaused) owuiPauseGeneration++
+            lastOwuiPaused = it.owuiPaused
         }.launchIn(appScope)
 
         // A path change alone only re-checks the model; releasing here would unload a model that a
@@ -362,7 +371,7 @@ class AppGraph(val app: Application) {
         ),
     )
     /** Open WebUI for dreams only: no phone tools, no Open WebUI chat record (runs under OwuiEphemeral). */
-    val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached }, paused = ::owuiPaused)
+    val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached }, paused = ::owuiPaused, pauseGeneration = { owuiPauseGeneration })
     val dreamStore = RoomDreamStore(db, records = { memoryStore.list(includeTombstones = true) }, cutoff = { settings.dreamCutoffMessageId() })
     val dreamRunner = DreamRunner(dreamStore)
 
