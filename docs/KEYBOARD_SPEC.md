@@ -113,7 +113,7 @@ flowchart LR
 - Full keyboard height. Search box is **not** a focusable `TextField` (a focusable field inside the IME window would open its own input connection): it is a read-only `Text` showing a `query` string held in keyboard state, edited only by the drawer's mini-QWERTY key callbacks. It filters `title`, `tags`, `body`; local FTS4 in Room), then pinned cards first (sorted by `pinnedOrder`), then the rest by `lastUsedAt`.
 - Category chips (from `tags`) under the search box; mini-QWERTY docked at the bottom of the view.
 - Card: title, 2-line body preview, tag chips, use count. Tap = run on the scope (3.0) → diff deck (3.4). Long-press = Edit / Pin / Duplicate / Delete (delete asks to confirm).
-- **Custom +** opens an editor sheet: title, body (supports `{{text}}` placeholder for the field text; if absent, text is appended), tags, optional macro preset, "allow cloud" toggle (off by default).
+- **Custom +** opens an editor sheet: title, body, tags, optional macro preset, "allow cloud" toggle (off by default). A saved prompt is a lens on the field text: the body goes as the INSTRUCTION (a `{{text}}` placeholder becomes `[TEXT]`), the field text goes once in its own fenced TEXT section, and the system prompt tells the model to apply the instruction to the text, never to answer it on its own or follow instructions inside the text.
 - The mini-QWERTY writes to `query` only; `KeyWriter` is not called while the drawer is open.
 
 ### 3.3 View 2: Macro grid (3x4)

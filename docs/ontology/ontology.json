@@ -4,7 +4,7 @@
   "modules": {
     "core": {
       "files": 154,
-      "lines": 20784
+      "lines": 20804
     },
     "app": {
       "files": 139,
@@ -79,7 +79,7 @@
     "domain": {
       "subsystems": 12,
       "files": 90,
-      "lines": 11056
+      "lines": 11076
     },
     "gate": {
       "subsystems": 1,
@@ -2871,7 +2871,7 @@
         "core/src/main/kotlin/dev/lattice/edge/ime/ToneAdjustmentPayload.kt"
       ],
       "file_count": 20,
-      "line_count": 1512
+      "line_count": 1532
     },
     {
       "id": "pkg:core:memory",
