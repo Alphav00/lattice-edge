@@ -40,11 +40,14 @@ class GraphRunner(
     private val incoming = graph.forwardEdges.groupBy { it.to }
     private val advice = Advocate.simulate(graph, rules)
 
+    /** Pins a thread to the exact graph it started with, so a resume can never continue it with another one. */
+    val graphSha256: String = LogRecord.sha256(graph.toString())
+
     fun start(threadId: String, input: String): RunOutcome {
         require(store.read(threadId).isEmpty()) { "Thread $threadId already has a log; resume it instead." }
         if (advice.verdict == Verdict.REFUSE) return RunOutcome.Refused(advice)
         val t = RunThread(threadId, store, mutableListOf())
-        t.write(RUN, NodeState.READY, input, "graph=${graph.id} v${graph.version} started=${clock()}")
+        t.write(RUN, NodeState.READY, input, "graph=${graph.id} v${graph.version} sha=$graphSha256 started=${clock()}")
         return drive(t)
     }
 
@@ -53,6 +56,12 @@ class GraphRunner(
         if (records.isEmpty()) return RunOutcome.Stopped("No log for thread $threadId.")
         LogVerifier.verify(records)?.let { return RunOutcome.Stopped("The log failed its check: $it Nothing was run.") }
         val t = RunThread(threadId, store, records.toMutableList())
+        pinProblem(t)?.let { return RunOutcome.Stopped(it) }
+        // A stop is final. A thread that ended (budget, rejection, no matching path) never runs again,
+        // so re-running the same command can never call a seat or re-ask a gate Chi already answered.
+        t.records.firstOrNull { it.state == NodeState.ERROR }?.let {
+            return RunOutcome.Stopped("This thread ended at ${it.nodeId} (${it.note}). Nothing was run. Start a new --thread to run again.")
+        }
         if (answer != null) {
             val state = t.state(answer.nodeId)
             if (state != NodeState.AWAITING_APPROVAL && state != NodeState.HELD) {
@@ -77,8 +86,16 @@ class GraphRunner(
         return drive(t)
     }
 
+    /** Old logs (no sha) are checked by id and version; new logs by the graph's sha256. */
+    private fun pinProblem(t: RunThread): String? {
+        val note = t.records.firstOrNull { it.nodeId == RUN }?.note ?: return "The log has no start record. Nothing was run."
+        val sha = note.substringAfterLast(" sha=", "").substringBefore(" ")
+        val same = if (sha.isNotEmpty()) sha == graphSha256 else note.startsWith("graph=${graph.id} v${graph.version} ")
+        return if (same) null else "This thread was started with a different graph. Nothing was run. Use a new --thread for this graph."
+    }
+
     private fun drive(t: RunThread): RunOutcome {
-        val started = t.records.first { it.nodeId == RUN }.note.substringAfter("started=").toLongOrNull() ?: clock()
+        val started = t.records.first { it.nodeId == RUN }.note.substringAfterLast("started=").toLongOrNull() ?: clock()
         val sinks = mutableListOf<String>()
         var pos = 0
         while (pos < order.size) {
@@ -173,6 +190,10 @@ class GraphRunner(
             t.write(id, NodeState.HELD, input, "seat ${node.seat} unreachable; dropped back to hold")
             return RunOutcome.Parked(id, "Seat ${node.seat} is unreachable, so $id is on hold.")
         }
+        if (node.kind in SPENDING && t.tokens() >= graph.limits.maxTokens) {
+            t.write(id, NodeState.ERROR, null, "budget spent before the call")
+            return RunOutcome.Stopped("The token budget is spent, so $id was not called. Stopped.")
+        }
         val retries = node.limits.maxRetries ?: graph.limits.maxRetries
         var attempt = 0
         while (true) {
@@ -218,8 +239,19 @@ class GraphRunner(
         fun approved(nodeId: String) = last(nodeId)?.note == APPROVED
         fun nodeRuns() = records.count { it.state == NodeState.RUNNING }
         fun loopsUsed(edge: RunnerEdge) = records.count { it.note == loopNote(edge) }
-        fun tokens() = records.sumOf { r -> r.note.substringAfter("tokens=", "").substringBefore(" ").toLongOrNull() ?: 0L }
-        fun cost() = records.sumOf { r -> r.note.substringAfter("cost=", "").toDoubleOrNull() ?: 0.0 }
+        // Spend is read only from notes the runner itself writes for a worker step's result, never from
+        // text a graph or a seat supplies (a gate's ask, a graph id, an error message).
+        private fun spendNote(r: LogRecord): String? {
+            val kind = graph.nodeById[r.nodeId]?.kind ?: return null
+            if (kind !in WORKERS) return null
+            return when {
+                r.state == NodeState.DONE && r.note.startsWith("tokens=") -> r.note
+                r.state == NodeState.ERROR && r.note.startsWith("budget spent tokens=") -> r.note.removePrefix("budget spent ")
+                else -> null
+            }
+        }
+        fun tokens() = records.sumOf { r -> spendNote(r)?.removePrefix("tokens=")?.substringBefore(" ")?.toLongOrNull() ?: 0L }
+        fun cost() = records.sumOf { r -> spendNote(r)?.substringAfter(" cost=", "")?.toDoubleOrNull() ?: 0.0 }
 
         fun inputFor(nodeId: String): String =
             incoming[nodeId].orEmpty().filter { edgeActive(it) }.joinToString("\n") { output(it.from) ?: "" }
@@ -237,6 +269,8 @@ class GraphRunner(
     private companion object {
         const val RUN = "@run"
         const val APPROVED = "approved by Chi"
+        val WORKERS = setOf(NodeKind.MODEL, NodeKind.TOOL, NodeKind.DECIDE, NodeKind.SUBGRAPH)
+        val SPENDING = setOf(NodeKind.MODEL, NodeKind.DECIDE, NodeKind.SUBGRAPH)
         val FINAL = setOf(NodeState.DONE, NodeState.SKIPPED, NodeState.MUTED, NodeState.BYPASSED)
         val OUTPUT_STATES = setOf(NodeState.DONE, NodeState.BYPASSED)
     }

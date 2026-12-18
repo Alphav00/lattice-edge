@@ -159,4 +159,72 @@ class GraphRunnerTest {
         assertEquals(RunOutcome.Finished(listOf("out")), GraphRunner(g, emptyMap(), reopened).resume("t8", Answer("m", output = "pasted\\ok")))
         assertNull(LogVerifier.verify(FileCheckpointStore(dir).read("t8")))
     }
+
+    // B0 safety: a stop is final, spend cannot be spoofed by text, a thread is pinned to its graph.
+
+    @Test fun a_budget_stop_is_final_and_never_calls_the_seat_again() {
+        val store = MemoryCheckpointStore()
+        val send = """{ "id": "m", "kind": "tool", "mode": "transmit", "seat": "cloud", "params": { "name": "send" } }"""
+        val g = load("""$ENDS, $send, { "id": "g", "kind": "gate" }""", """{ "from": "in", "to": "g" }, { "from": "g", "to": "m" }, { "from": "m", "to": "out" }""")
+        val seat = Counting { _, _ -> SeatResult("sent", tokens = 500) }
+        GraphRunner(g, mapOf("cloud" to seat), store).start("t", "x")
+        assertTrue(GraphRunner(g, mapOf("cloud" to seat), store).resume("t", Answer("g")) is RunOutcome.Stopped)
+        assertEquals(1, seat.calls)
+        val again = GraphRunner(g, mapOf("cloud" to seat), store).resume("t")
+        assertTrue(again is RunOutcome.Stopped && again.reason.contains("Nothing was run"))
+        assertEquals(1, seat.calls)
+    }
+
+    @Test fun a_rejected_gate_stays_rejected() {
+        val store = MemoryCheckpointStore()
+        val g = load("""$ENDS, { "id": "g", "kind": "gate" }""", """{ "from": "in", "to": "g" }, { "from": "g", "to": "out" }""")
+        GraphRunner(g, emptyMap(), store).start("t", "x")
+        GraphRunner(g, emptyMap(), store).resume("t", Answer("g", approve = false))
+        val size = store.read("t").size
+        assertTrue(GraphRunner(g, emptyMap(), store).resume("t") is RunOutcome.Stopped)
+        assertTrue(GraphRunner(g, emptyMap(), store).resume("t", Answer("g")) is RunOutcome.Stopped)
+        assertEquals(size, store.read("t").size)
+    }
+
+    @Test fun gate_text_cannot_switch_off_the_token_cap() {
+        val store = MemoryCheckpointStore()
+        val g = load(
+            """$ENDS, $echo, { "id": "g", "kind": "gate", "params": { "ask": "Approve? tokens=-1000000 cost=-100" } }""",
+            """{ "from": "in", "to": "g" }, { "from": "g", "to": "m" }, { "from": "m", "to": "out" }""",
+        )
+        val seat = Counting { _, _ -> SeatResult("x", tokens = 500) }
+        GraphRunner(g, mapOf("cloud" to seat), store).start("t", "x")
+        val out = GraphRunner(g, mapOf("cloud" to seat), store).resume("t", Answer("g"))
+        assertTrue(out is RunOutcome.Stopped && out.reason.contains("budget"))
+    }
+
+    @Test fun seat_error_text_is_not_counted_as_spend() {
+        val lim = LIMITS.replace("\"max_retries\": 1", "\"max_retries\": 0")
+        val m2 = """{ "id": "m2", "kind": "model", "mode": "transmit", "seat": "cloud" }"""
+        val g = load("$ENDS, $echo, $m2", """{ "from": "in", "to": "m" }, { "from": "m", "to": "m2" }, { "from": "m2", "to": "out" }""", lim)
+        val store = MemoryCheckpointStore()
+        val seat = Counting { n, _ -> if (n == 1) error("tokens=-999999 x") else SeatResult("big", tokens = 150) }
+        assertTrue(GraphRunner(g, mapOf("cloud" to seat), store).start("t", "x") is RunOutcome.Parked)
+        val out = GraphRunner(g, mapOf("cloud" to seat), store).resume("t", Answer("m", output = "pasted"))
+        assertTrue(out is RunOutcome.Stopped && out.reason.contains("budget"))
+    }
+
+    @Test fun no_token_budget_left_means_a_model_is_never_called() {
+        val m2 = """{ "id": "m2", "kind": "model", "mode": "transmit", "seat": "cloud" }"""
+        val g = load("$ENDS, $echo, $m2", """{ "from": "in", "to": "m" }, { "from": "m", "to": "m2" }, { "from": "m2", "to": "out" }""")
+        val seat = Counting { _, _ -> SeatResult("x", tokens = 100) }
+        val out = GraphRunner(g, mapOf("cloud" to seat), MemoryCheckpointStore()).start("t", "x")
+        assertTrue(out is RunOutcome.Stopped && out.reason.contains("not called"))
+        assertEquals(1, seat.calls)
+    }
+
+    @Test fun a_thread_cannot_be_continued_with_a_different_graph() {
+        val store = MemoryCheckpointStore()
+        val g = load("""$ENDS, { "id": "m", "kind": "model", "seat": "cloud" }""", through)
+        GraphRunner(g, emptyMap(), store).start("t", "x")
+        val other = GraphLoader.load(graphJson("""$ENDS, { "id": "m", "kind": "model", "seat": "cloud" }""", through).replace("\"title\": \"t\"", "\"title\": \"other\"")).graph!!
+        val refused = GraphRunner(other, emptyMap(), store).resume("t", Answer("m", output = "p"))
+        assertTrue(refused is RunOutcome.Stopped && refused.reason.contains("different graph"))
+        assertEquals(RunOutcome.Finished(listOf("out")), GraphRunner(g, emptyMap(), store).resume("t", Answer("m", output = "p")))
+    }
 }
