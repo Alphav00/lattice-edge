@@ -51,7 +51,8 @@ class HubOverviewTest {
 
     @Test fun failed_reply_keeps_the_route_and_adds_the_fault_mark() {
         val chat = hubNodes(HubUi(sessions = 2, decision = decision, failed = true)).first { it.target == HubTarget.CHAT }
-        assertEquals("2 sessions\nOWUI", chat.value)
+        assertEquals("2 chats", chat.value)
+        assertEquals("2 chats, OWUI", chat.spokenValue)
         assertEquals(SignalRoute.REMOTE, chat.route)
         assertEquals(SignalKind.FAULT, chat.signal)
     }
@@ -77,10 +78,10 @@ class HubOverviewTest {
     @Test fun chat_node_carries_route_and_state_counts_carry_none() {
         val nodes = hubNodes(HubUi(sessions = 1, prompts = 12, memories = 0, decision = decision, fellBack = true))
         val chat = nodes.first { it.target == HubTarget.CHAT }
-        assertEquals("1 session\nGemma", chat.value)
+        assertEquals("1 chat", chat.value)
         assertEquals(SignalRoute.LOCAL, chat.route)
         assertEquals(SignalKind.CAUTION, chat.signal)
-        assertEquals("Chat, 1 session Gemma, on-device, caution", chat.spoken)
+        assertEquals("Chat, 1 chat, Gemma, on-device, caution", chat.spoken)
         val prompts = nodes.first { it.target == HubTarget.PROMPTS }
         assertEquals("12 saved", prompts.value)
         assertNull(prompts.route)

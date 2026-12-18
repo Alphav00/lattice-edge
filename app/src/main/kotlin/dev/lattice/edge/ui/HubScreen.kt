@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -72,7 +71,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
@@ -85,7 +83,6 @@ import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsRouting
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
-import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.Readout
 import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.SignalRoute
@@ -242,8 +239,10 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
     // The shape is the last reply's route, so the word beside it names that reply's engine, not the count alone.
     val chatRoute = if (engine == null) null else routeOf(engine)
-    // Count and engine on their own lines, so a narrow tile never breaks after a dangling separator.
-    val chatValue = count(ui.sessions, "session", "sessions") + (engine?.let { "\n${it.short}" } ?: "")
+    // UI-34: the tile shows the count alone on one line; the route shape beside it says on-device or cloud, the
+    // Signals folder names the engine, and the spoken text keeps it ("1 chat, Gemma").
+    val chatValue = count(ui.sessions, "chat", "chats")
+    val chatSpoken = chatValue + (engine?.let { ", ${it.short}" } ?: "")
     val chatSignal = when {
         ui.failed -> SignalKind.FAULT
         ui.fellBack -> SignalKind.CAUTION
@@ -259,7 +258,7 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
     val offNames = ui.engines.filterValues { !it }.keys.sortedBy { it.ordinal }.joinToString(", ") { it.short }
     val offLine = if (ready in 1 until known) "$offNames off" else null
     return listOf(
-        HubNode(HubTarget.CHAT, "Chat", chatValue, chatRoute, chatSignal),
+        HubNode(HubTarget.CHAT, "Chat", chatValue, chatRoute, chatSignal, spokenValue = chatSpoken),
         HubNode(HubTarget.PROMPTS, "Prompts", count(ui.prompts, "saved", "saved")),
         HubNode(HubTarget.MEMORY, "Memory", count(ui.memories, "entry", "entries")),
         HubNode(
@@ -446,7 +445,8 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                 selected = folder,
                 onSelect = { folder = it },
                 meta = when (folder) {
-                    0 -> if (ui.telemetry.streaming) "live" else "idle"
+                    // UI-38: the live/idle state is shown once, inside the Telemetry body's header.
+                    0 -> "this session"
                     1 -> "Router and Status"
                     else -> "from Settings"
                 },
@@ -518,11 +518,6 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                         if (ui.companionName.isNotBlank()) Readout("Companion", ui.companionName)
                     }
                 }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
-                PillButton("Open chat", { onOpen(HubTarget.CHAT) }, Modifier.weight(1f), filled = true)
-                PillButton("Settings", { onOpen(HubTarget.SETTINGS) }, Modifier.weight(1f))
             }
         }
     }
@@ -856,26 +851,10 @@ private fun HubCore(diameter: Dp, name: String, routeWord: String, route: Signal
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        // HellScape shows Hex itself through the core, so the wire globe steps aside there.
-        if (!hellscape && LocalDensity.current.fontScale <= 1.15f) {
-            // The globe takes only the height the text leaves (weighted, not filled), so when the orbit shrinks
-            // the core on a narrow screen the globe shrinks first and the name and route never clip.
-            WireGlobe(Modifier.weight(1f, fill = false).sizeIn(maxWidth = diameter * 0.36f, maxHeight = diameter * 0.36f).aspectRatio(1f))
-            Spacer(Modifier.height(InstrumentSpacing.xxs))
-        }
-        Text(
-            name.uppercase(), style = CodeStyle.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
-            color = cs.onSurface, maxLines = 2, textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(InstrumentSpacing.xxs))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Led(signal = null, route = route, size = 8.dp)
-            Spacer(Modifier.width(InstrumentSpacing.xs))
-            Text(
-                routeWord, style = MaterialTheme.typography.labelSmall,
-                color = if (route == SignalRoute.REMOTE) SignalKind.REMOTE.color() else SignalKind.LOCAL.color(),
-                maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
-            )
+        // UI-32: no words in the core (they ran across the ring). HellScape shows Hex through the glass; the other
+        // themes show the wire globe. The route lives in the header chip; the name, route and model are spoken.
+        if (!hellscape) {
+            WireGlobe(Modifier.size(diameter * 0.56f))
         }
     }
 }

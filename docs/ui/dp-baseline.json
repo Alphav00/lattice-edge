@@ -12,7 +12,7 @@
     "dev/lattice/edge/ui/CockpitScreen.kt": 17,
     "dev/lattice/edge/ui/ConnectionsScreen.kt": 10,
     "dev/lattice/edge/ui/GenerationOptionsEditor.kt": 4,
-    "dev/lattice/edge/ui/HubScreen.kt": 12,
+    "dev/lattice/edge/ui/HubScreen.kt": 11,
     "dev/lattice/edge/ui/HubTelemetry.kt": 7,
     "dev/lattice/edge/ui/HubVoiceUi.kt": 4,
     "dev/lattice/edge/ui/LearningSettings.kt": 11,
@@ -44,5 +44,5 @@
     "dev/lattice/edge/ui/memory/WikiScreen.kt": 31,
     "dev/lattice/edge/widget/LatticeWidget.kt": 1
   },
-  "total": 627
+  "total": 626
 }

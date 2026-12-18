@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 152,
-      "lines": 40923
+      "lines": 40902
     }
   },
   "layers": [
@@ -59,7 +59,7 @@
     "surface": {
       "subsystems": 9,
       "files": 79,
-      "lines": 26227
+      "lines": 26206
     },
     "app": {
       "subsystems": 20,
@@ -9421,7 +9421,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 24,
-      "line_count": 11435
+      "line_count": 11414
     },
     {
       "id": "pkg:app:ui.components",
@@ -13770,7 +13770,7 @@
       "label": "CORE_FLOOR",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 689
+      "line": 684
     },
     {
       "id": "sym:app:ui:CORE_FRACTION",
@@ -13781,7 +13781,7 @@
       "label": "CORE_FRACTION",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 682
+      "line": 677
     },
     {
       "id": "sym:app:ui:CORE_GAP",
@@ -13792,7 +13792,7 @@
       "label": "CORE_GAP",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 688
+      "line": 683
     },
     {
       "id": "sym:app:ui:CardTitle",
@@ -14353,7 +14353,7 @@
       "label": "GLOBE_POINTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 957
+      "line": 936
     },
     {
       "id": "sym:app:ui:GLOBE_RINGS",
@@ -14364,7 +14364,7 @@
       "label": "GLOBE_RINGS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 953
+      "line": 932
     },
     {
       "id": "sym:app:ui:GLOBE_SEG",
@@ -14375,7 +14375,7 @@
       "label": "GLOBE_SEG",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 954
+      "line": 933
     },
     {
       "id": "sym:app:ui:GemmaCard",
@@ -14463,7 +14463,7 @@
       "label": "HEX_GLASS_ALPHA",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 784
+      "line": 779
     },
     {
       "id": "sym:app:ui:HUB_FOLDERS",
@@ -14474,7 +14474,7 @@
       "label": "HUB_FOLDERS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 532
+      "line": 527
     },
     {
       "id": "sym:app:ui:HUB_WINDOW_CHARS",
@@ -14485,7 +14485,7 @@
       "label": "HUB_WINDOW_CHARS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 195
+      "line": 192
     },
     {
       "id": "sym:app:ui:HexColours",
@@ -14573,7 +14573,7 @@
       "label": "HubContent",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 368
+      "line": 367
     },
     {
       "id": "sym:app:ui:HubCore",
@@ -14584,7 +14584,7 @@
       "label": "HubCore",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 787
+      "line": 782
     },
     {
       "id": "sym:app:ui:HubNode",
@@ -14595,7 +14595,7 @@
       "label": "HubNode",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 139
+      "line": 136
     },
     {
       "id": "sym:app:ui:HubNodeTile",
@@ -14606,7 +14606,7 @@
       "label": "HubNodeTile",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 693
+      "line": 688
     },
     {
       "id": "sym:app:ui:HubScreen",
@@ -14617,7 +14617,7 @@
       "label": "HubScreen",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 298
+      "line": 297
     },
     {
       "id": "sym:app:ui:HubShowcaseScreen",
@@ -14639,7 +14639,7 @@
       "label": "HubStage",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 568
+      "line": 563
     },
     {
       "id": "sym:app:ui:HubTarget",
@@ -14650,7 +14650,7 @@
       "label": "HubTarget",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 136
+      "line": 133
     },
     {
       "id": "sym:app:ui:HubTelemetry",
@@ -14672,7 +14672,7 @@
       "label": "HubUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 166
+      "line": 163
     },
     {
       "id": "sym:app:ui:HubVoiceStrip",
@@ -15596,7 +15596,7 @@
       "label": "SignalReadout",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 542
+      "line": 537
     },
     {
       "id": "sym:app:ui:SkillsTab",
@@ -15860,7 +15860,7 @@
       "label": "TILE_MAX_FRACTION",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 685
+      "line": 680
     },
     {
       "id": "sym:app:ui:TableView",
@@ -16080,7 +16080,7 @@
       "label": "WireGlobe",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 890
+      "line": 869
     },
     {
       "id": "sym:app:ui:WriteToolConfirmContent",
@@ -16212,7 +16212,7 @@
       "label": "count",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 234
+      "line": 231
     },
     {
       "id": "sym:app:ui:debugTag",
@@ -16311,7 +16311,7 @@
       "label": "hubAnsweringEngine",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 227
+      "line": 224
     },
     {
       "id": "sym:app:ui:hubMillis",
@@ -16333,7 +16333,7 @@
       "label": "hubNodes",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 241
+      "line": 238
     },
     {
       "id": "sym:app:ui:hubNumber",
@@ -16344,7 +16344,7 @@
       "label": "hubNumber",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 232
+      "line": 229
     },
     {
       "id": "sym:app:ui:hubOutcome",
@@ -16355,7 +16355,7 @@
       "label": "hubOutcome",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 214
+      "line": 211
     },
     {
       "id": "sym:app:ui:hubRouteShape",
@@ -16366,7 +16366,7 @@
       "label": "hubRouteShape",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 206
+      "line": 203
     },
     {
       "id": "sym:app:ui:hubRouteWord",
@@ -16377,7 +16377,7 @@
       "label": "hubRouteWord",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 198
+      "line": 195
     },
     {
       "id": "sym:app:ui:hubTelemetry",
@@ -16443,7 +16443,7 @@
       "label": "keyboardEnabled",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 292
+      "line": 291
     },
     {
       "id": "sym:app:ui:lastRouteOverview",
@@ -16553,7 +16553,7 @@
       "label": "rememberTimeFormat",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 535
+      "line": 530
     },
     {
       "id": "sym:app:ui:resumeOwuiOnSave",
@@ -26080,7 +26080,7 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:ui.components",
-        "import_count": 120
+        "import_count": 119
       },
       {
         "from": "pkg:app:ui",
@@ -26981,7 +26981,7 @@
           "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt:66 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/ConnectionsScreen.kt:57 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:47 -> dev.lattice.edge.AppGraph",
-          "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt:78 -> dev.lattice.edge.AppGraph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt:76 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/HubVoiceUi.kt:54 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt:30 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:14 -> dev.lattice.edge.graph",
