@@ -193,8 +193,9 @@ class Fold(private val graph: RunnerGraph) {
 
         /** A loop reset (C5): the node is pending again, its outputs unknown, and nothing downstream is ready. */
         fun reset(v: String) {
-            d[v] = SpecState.Resolution.PENDING; m.remove(v); q -= v; priv.remove(v)
-            if (v in staticPrivate) priv += v
+            // I6: re-entering a loop clears the node's human authorization, so a gate inside the loop
+            // asks again. Priv is kept: a taint, once present, never washes out (I7).
+            d[v] = SpecState.Resolution.PENDING; m.remove(v); q -= v; p -= v
             outs[v].orEmpty().forEach { lv[it.key()] = SpecState.Liveness.UNKNOWN; if (d[it.to] == SpecState.Resolution.PENDING) q -= it.to }
         }
     }

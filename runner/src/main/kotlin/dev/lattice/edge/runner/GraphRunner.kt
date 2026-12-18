@@ -219,11 +219,6 @@ class GraphRunner(
                 continue
             }
             val input = if (node.kind == NodeKind.INPUT) t.runInput() else t.inputFor(v)
-            when (node.bypass) { // C6: modes outside the spec, kept
-                Bypass.MUTED -> { if (!t.write(v, NodeState.MUTED, null, "muted")) return storeFailed(v); continue }
-                Bypass.BYPASS -> { if (!t.write(v, NodeState.BYPASSED, input, "bypassed")) return storeFailed(v); continue }
-                Bypass.NONE -> Unit
-            }
             // Step 7: A(G, S)(v), refuse first; P never overrides refuse.
             val (verdict, reasons) = verdict(s, node)
             if (verdict == Verdict.REFUSE) {
@@ -233,6 +228,13 @@ class GraphRunner(
             if ((node.kind == NodeKind.GATE || node.kind == NodeKind.HUMAN) && v !in s.p) {
                 if (!t.write(v, NodeState.AWAITING_APPROVAL, null, node.params["ask"] ?: "gate")) return storeFailed(v)
                 continue
+            }
+            // C6: bypass and mute come only after refuse and the gate check, and never apply to a gate,
+            // so neither can skip a refusal, a gate, or (checked above) an in-flight send.
+            if (node.kind != NodeKind.GATE && node.kind != NodeKind.HUMAN) when (node.bypass) {
+                Bypass.MUTED -> { if (!t.write(v, NodeState.MUTED, null, "muted")) return storeFailed(v); continue }
+                Bypass.BYPASS -> { if (!t.write(v, NodeState.BYPASSED, input, "bypassed")) return storeFailed(v); continue }
+                Bypass.NONE -> Unit
             }
             // Step 8: ask, then every budget, before anything runs.
             if (verdict == Verdict.ASK && v !in s.p) {

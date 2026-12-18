@@ -35,6 +35,9 @@ object RenderPlanner {
     fun strata(graph: RunnerGraph): Map<String, Int> {
         val forward = graph.forwardEdges
         val ids = graph.nodes.map { it.id }
+        val known = ids.toHashSet()
+        // Fail closed: an edge to or from a node that is not in the graph would stall Kahn (Sprint 5 audit).
+        forward.firstOrNull { it.from !in known || it.to !in known }?.let { throw IllegalArgumentException("Dangling edge ${it.from} -> ${it.to}: both ends must be nodes of the graph.") }
         val incoming = ids.associateWith { id -> forward.count { it.to == id } }.toMutableMap()
         val depth = ids.associateWith { 0 }.toMutableMap()
         val queue = ArrayDeque(ids.filter { incoming[it] == 0 })
@@ -56,7 +59,7 @@ object RenderPlanner {
     fun layout(graph: RunnerGraph): List<Placed> {
         val s = strata(graph)
         // row(v) = rank of v among nodes of equal depth, in the spec's "<" order (T24, T27).
-        val order = GraphValidator.minHeapOrder(graph) ?: graph.nodes.map { it.id }
+        val order = requireNotNull(GraphValidator.minHeapOrder(graph)) { "Graph ${graph.id} has a cycle or a dangling edge; it has no layout." }
         val rank = HashMap<String, Int>()
         val rows = HashMap<Int, Int>()
         order.forEach { id -> rank[id] = rows.merge(s.getValue(id), 1, Int::plus)!! - 1 }
@@ -68,6 +71,8 @@ object RenderPlanner {
 
     fun plan(graph: RunnerGraph, view: Viewport, panning: Boolean = false): RenderPlan {
         require(view.zoom.isFinite() && view.zoom > 0) { "zoom must be a positive number" }
+        require(view.x.isFinite() && view.y.isFinite()) { "viewport x and y must be finite numbers" }
+        require(view.width.isFinite() && view.width > 0 && view.height.isFinite() && view.height > 0) { "viewport width and height must be finite numbers above 0" }
         val all = layout(graph)
         val w = view.width / view.zoom
         val h = view.height / view.zoom

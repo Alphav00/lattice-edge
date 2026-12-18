@@ -95,7 +95,9 @@ object GraphValidator {
      */
     fun minHeapOrder(graph: RunnerGraph): List<String>? {
         val index = graph.nodes.withIndex().associate { (i, n) -> n.id to i }
-        val forward = graph.forwardEdges.filter { it.from in index && it.to in index }
+        // Fail closed (Sprint 5 audit): a dangling edge means there is no order, not a quietly shorter one.
+        if (graph.forwardEdges.any { it.from !in index || it.to !in index }) return null
+        val forward = graph.forwardEdges
         val indegree = index.keys.associateWith { 0 }.toMutableMap()
         forward.forEach { indegree[it.to] = indegree.getValue(it.to) + 1 }
         val next = forward.groupBy({ it.from }, { it.to })
