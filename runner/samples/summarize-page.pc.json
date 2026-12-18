@@ -11,21 +11,24 @@
     "max_tokens": 4000,
     "max_cost_usd": 0.05,
     "total_wall_seconds": 120,
-    "max_node_runs": 8
+    "max_node_runs": 14
   },
   "nodes": [
     { "id": "url", "kind": "input", "params": { "field": "url" } },
-    { "id": "fetch", "kind": "tool", "params": { "name": "fetch_url" } },
-    { "id": "ask", "kind": "prompt", "params": { "template": "Summarize in 5 bullets with quotes: {{fetch}}" } },
-    { "id": "summarize", "kind": "model", "params": { "route": "cloud" }, "limits": { "max_tokens": 1500 } },
-    { "id": "guard", "kind": "gate", "params": { "rule": "no_private_data_off_device" } },
-    { "id": "result", "kind": "output" }
+    { "id": "fetch", "kind": "tool", "mode": "transmit", "seat": "fetch_url", "params": { "name": "fetch_url" } },
+    { "id": "ask", "kind": "prompt" },
+    { "id": "summarize", "kind": "model", "mode": "transmit", "seat": "cloud", "limits": { "max_tokens": 1500 } },
+    { "id": "audit", "kind": "model", "mode": "transmit", "seat": "cloud", "limits": { "max_tokens": 800 } },
+    { "id": "check", "kind": "branch", "params": { "on": "audit" } },
+    { "id": "result", "kind": "sink", "params": { "reason": "summary passed audit" } }
   ],
   "edges": [
     { "from": "url", "to": "fetch" },
     { "from": "fetch", "to": "ask" },
-    { "from": "ask", "to": "guard" },
-    { "from": "guard", "to": "summarize" },
-    { "from": "summarize", "to": "result" }
+    { "from": "ask", "to": "summarize" },
+    { "from": "summarize", "to": "audit" },
+    { "from": "audit", "to": "check" },
+    { "from": "check", "to": "result", "condition": "pass" },
+    { "from": "check", "to": "summarize", "type": "loopBack", "condition": "fail", "budget": { "max_iterations": 2 } }
   ]
 }

@@ -27,13 +27,19 @@ enum class ProblemCode {
     EDGE_LABEL_NOT_ON_BRANCH,
     DUPLICATE_BRANCH_LABEL,
     NO_INPUT,
-    NO_OUTPUT,
+    NO_SINK,
     UNREACHABLE,
+    DEAD_END,
     FAN_OUT,
     NODE_LIMIT_LOOSER,
-    LOOP_UNBOUNDED,
+    LOOP_UNBUDGETED,
+    DROP_OFF_NOT_SINK,
+    SINK_HAS_OUTPUT,
+    FAT_TAIL_UNGUARDED,
+    CUSTOM_UNNAMED,
     SUBGRAPH_UNPINNED,
-    BAD_ROUTE,
+    BAD_SEAT,
+    TRANSMIT_NO_SEAT,
     MISSING_CAPABILITY,
     TOO_MANY_NODES,
 }
@@ -152,11 +158,32 @@ object GraphLoader {
                     "The $where has kind ${kindWire?.let { "\"$it\"" } ?: "nothing"}; known kinds: ${NodeKind.entries.joinToString { it.wire }}.",
                 )
             }
+            val mode = obj.string("mode")?.let { m ->
+                NodeMode.of(m) ?: null.also { problems += GraphProblem(ProblemCode.BAD_VALUE, "The $where has mode \"$m\"; use hold or transmit.") }
+            } ?: NodeMode.HOLD
+            val bypass = obj.string("bypass")?.let { b ->
+                Bypass.of(b) ?: null.also { problems += GraphProblem(ProblemCode.BAD_VALUE, "The $where has bypass \"$b\"; use none, bypass or muted.") }
+            } ?: Bypass.NONE
             val params = readParams(obj["params"], where, problems)
             val needs = (obj["needs"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }?.toSet()
                 ?: emptySet()
             val limits = (obj["limits"] as? JsonObject)?.let { readPartial(it, where, problems) } ?: PartialLimits()
-            if (nodeId.isNullOrBlank() || kind == null) null else RunnerNode(nodeId, kind, params, needs, limits)
+            if (nodeId.isNullOrBlank() || kind == null) {
+                null
+            } else {
+                RunnerNode(
+                    id = nodeId,
+                    kind = kind,
+                    name = obj.string("name") ?: nodeId,
+                    seat = obj.string("seat"),
+                    mode = mode,
+                    bypass = bypass,
+                    vaultRef = obj.string("vault_ref"),
+                    params = params,
+                    needs = needs,
+                    limits = limits,
+                )
+            }
         }
     }
 
@@ -190,7 +217,33 @@ object GraphLoader {
                 problems += GraphProblem(ProblemCode.MISSING_FIELD, "Edge #${index + 1} needs both \"from\" and \"to\".")
                 null
             } else {
-                RunnerEdge(from, to, obj.string("label"))
+                val typeWire = obj.string("type") ?: "flow"
+                val type = EdgeType.of(typeWire)
+                if (type == null) {
+                    problems += GraphProblem(
+                        ProblemCode.BAD_VALUE,
+                        "Edge $from -> $to has type \"$typeWire\"; known: ${EdgeType.entries.joinToString { it.wire }}.",
+                    )
+                    return@mapIndexedNotNull null
+                }
+                val budget = (obj["budget"] as? JsonObject)?.let { b ->
+                    EdgeBudget(
+                        maxIterations = b.long("max_iterations")?.toInt(),
+                        maxTokens = b.long("max_tokens"),
+                        maxSeconds = b.long("max_seconds"),
+                        noProgressDelta = (b["no_progress_delta"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull,
+                    )
+                }
+                RunnerEdge(
+                    from = from,
+                    to = to,
+                    type = type,
+                    condition = obj.string("condition"),
+                    budget = budget,
+                    probability = (obj["probability"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull,
+                    customName = obj.string("custom_name"),
+                    customLoop = (obj["loop"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                )
             }
         }
     }

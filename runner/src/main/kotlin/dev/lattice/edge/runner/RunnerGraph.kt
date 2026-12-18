@@ -4,8 +4,9 @@ package dev.lattice.edge.runner
 const val GRAPH_FORMAT = "lattice-runner/graph@1"
 
 /**
- * The node kinds of graph format 1. The node life (prep, exec, post) and the labelled edges out of
- * a [BRANCH] node follow PocketFlow (github.com/the-pocket/PocketFlow), ported as an idea, not code.
+ * The model follows Chi's "Lattice Runner Design Document v1.0" (section 9, data model): typed
+ * edges, hold or transmit per node, an append-only prompt vault, and loops that are declared
+ * constructs, never free cycles. Kinds are this Runner's addition so a host can tell what a node does.
  */
 enum class NodeKind(val wire: String) {
     INPUT("input"),
@@ -14,15 +15,55 @@ enum class NodeKind(val wire: String) {
     TOOL("tool"),
     DECIDE("decide"),
     BRANCH("branch"),
-    LOOP("loop"),
-    HUMAN("human"),
     GATE("gate"),
+    HUMAN("human"),
     SUBGRAPH("subgraph"),
-    OUTPUT("output"),
+    SINK("sink"),
     ;
 
     companion object {
         fun of(wire: String): NodeKind? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/**
+ * Hold (default): the run pauses with the vault version ready and Chi copies it out. Transmit: the
+ * node sends that version to its seat. A failed transmit drops back to hold; the vault is canonical.
+ */
+enum class NodeMode(val wire: String) {
+    HOLD("hold"),
+    TRANSMIT("transmit"),
+    ;
+
+    companion object {
+        fun of(wire: String): NodeMode? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** Bypass passes input through untouched; muted blocks downstream. Kept apart, as in ComfyUI. */
+enum class Bypass(val wire: String) {
+    NONE("none"),
+    BYPASS("bypass"),
+    MUTED("muted"),
+    ;
+
+    companion object {
+        fun of(wire: String): Bypass? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** The five typed signals plus custom (design doc 2.2). */
+enum class EdgeType(val wire: String) {
+    FLOW("flow"),
+    LOOP_BACK("loopBack"),
+    DROP_OFF("dropOff"),
+    RUMINATION("rumination"),
+    FAT_TAIL("fatTail"),
+    CUSTOM("custom"),
+    ;
+
+    companion object {
+        fun of(wire: String): EdgeType? = entries.firstOrNull { it.wire == wire }
     }
 }
 
@@ -73,17 +114,51 @@ data class PartialLimits(
     val maxNodeRuns: Int? = null,
 )
 
-/** One node. [params] holds kind-specific string values; [needs] lists host capabilities. */
+/**
+ * One node. [seat] is who does the job (a model route, a tool, a person). [vaultRef] is the sha256
+ * of the vault version the node points at. [params] holds kind-specific string values.
+ */
 data class RunnerNode(
     val id: String,
     val kind: NodeKind,
+    val name: String = id,
+    val seat: String? = null,
+    val mode: NodeMode = NodeMode.HOLD,
+    val bypass: Bypass = Bypass.NONE,
+    val vaultRef: String? = null,
     val params: Map<String, String> = emptyMap(),
     val needs: Set<String> = emptySet(),
     val limits: PartialLimits = PartialLimits(),
 )
 
-/** An edge from [from] to [to]. Only edges out of a branch node carry a [label]. */
-data class RunnerEdge(val from: String, val to: String, val label: String? = null)
+/**
+ * Budget for a loop-back or rumination edge. Loop-back needs [maxIterations]; rumination needs all
+ * four budgets (iterations, tokens, time, no-progress threshold), per design doc 3.2.
+ */
+data class EdgeBudget(
+    val maxIterations: Int? = null,
+    val maxTokens: Long? = null,
+    val maxSeconds: Long? = null,
+    val noProgressDelta: Double? = null,
+)
+
+/**
+ * A typed edge. [condition] is the branch label, the loop exit condition or the fat-tail trigger.
+ * [customName] names a custom edge type; [customLoop] gives it loop semantics (and loop guards).
+ */
+data class RunnerEdge(
+    val from: String,
+    val to: String,
+    val type: EdgeType = EdgeType.FLOW,
+    val condition: String? = null,
+    val budget: EdgeBudget? = null,
+    val probability: Double? = null,
+    val customName: String? = null,
+    val customLoop: Boolean = false,
+) {
+    /** Loop edges are iteration constructs over a loop header; they are left out of the DAG check. */
+    val isLoop: Boolean get() = type == EdgeType.LOOP_BACK || type == EdgeType.RUMINATION || (type == EdgeType.CUSTOM && customLoop)
+}
 
 /** A loaded graph. Load it with [GraphLoader] and check it with [GraphValidator] before running. */
 data class RunnerGraph(
@@ -96,4 +171,5 @@ data class RunnerGraph(
     val edges: List<RunnerEdge>,
 ) {
     val nodeById: Map<String, RunnerNode> by lazy { nodes.associateBy { it.id } }
+    val forwardEdges: List<RunnerEdge> by lazy { edges.filterNot { it.isLoop } }
 }

@@ -2,32 +2,35 @@ package dev.lattice.edge.runner
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
+internal const val LIMITS = """
+    "limits": { "max_retries": 1, "max_depth": 1, "max_fan_out": 2, "max_tokens": 100,
+                "max_cost_usd": 0, "total_wall_seconds": 10, "max_node_runs": 10 }
+"""
+
+internal fun graphJson(nodes: String, edges: String, limitsJson: String = LIMITS) = """
+    { "format": "$GRAPH_FORMAT", "id": "g", "version": 1, "title": "t", "owner_goal": "o",
+      $limitsJson, "nodes": [ $nodes ], "edges": [ $edges ] }
+"""
+
+internal const val ENDS = """{ "id": "in", "kind": "input" }, { "id": "out", "kind": "sink" }"""
+internal const val IN_OUT = """{ "from": "in", "to": "out" }"""
+
+internal fun samplesDir(): File = listOf(File("samples"), File("runner/samples")).first { it.isDirectory }
+
 class GraphValidatorTest {
-    private val limits = """
-        "limits": { "max_retries": 1, "max_depth": 1, "max_fan_out": 2, "max_tokens": 100,
-                    "max_cost_usd": 0, "total_wall_seconds": 10, "max_node_runs": 10 }
-    """.trimIndent()
-
-    private fun graph(nodes: String, edges: String, limitsJson: String = limits) = """
-        { "format": "$GRAPH_FORMAT", "id": "g", "version": 1, "title": "t", "owner_goal": "o",
-          $limitsJson, "nodes": [ $nodes ], "edges": [ $edges ] }
-    """.trimIndent()
-
-    private val ends = """{ "id": "in", "kind": "input" }, { "id": "out", "kind": "output" }"""
-
-    private fun codes(text: String, host: HostProfile? = null): List<ProblemCode> {
+    private fun problems(text: String, host: HostProfile? = null): List<GraphProblem> {
         val loaded = GraphLoader.load(text)
-        val problems = loaded.graph?.let { GraphValidator.validate(it, host) } ?: loaded.problems
-        return problems.map { it.code }
+        return loaded.graph?.let { GraphValidator.validate(it, host) } ?: loaded.problems
     }
 
+    private fun codes(text: String, host: HostProfile? = null) = problems(text, host).map { it.code }
+
     @Test fun clean_graph_has_no_problems() {
-        assertEquals(emptyList<ProblemCode>(), codes(graph(ends, """{ "from": "in", "to": "out" }""")))
+        assertEquals(emptyList<ProblemCode>(), codes(graphJson(ENDS, IN_OUT)))
     }
 
     @Test fun not_json_is_refused() {
@@ -35,135 +38,139 @@ class GraphValidatorTest {
     }
 
     @Test fun wrong_format_is_refused() {
-        val text = graph(ends, """{ "from": "in", "to": "out" }""").replace(GRAPH_FORMAT, "other@9")
-        assertTrue(ProblemCode.WRONG_FORMAT in codes(text))
+        assertTrue(ProblemCode.WRONG_FORMAT in codes(graphJson(ENDS, IN_OUT).replace(GRAPH_FORMAT, "other@9")))
     }
 
-    @Test fun unknown_kind_is_refused() {
-        val text = graph("""$ends, { "id": "x", "kind": "teleport" }""", """{ "from": "in", "to": "out" }""")
-        assertTrue(ProblemCode.UNKNOWN_KIND in codes(text))
+    @Test fun unknown_kind_mode_and_edge_type_are_refused() {
+        assertTrue(ProblemCode.UNKNOWN_KIND in codes(graphJson("""$ENDS, { "id": "x", "kind": "teleport" }""", IN_OUT)))
+        assertTrue(ProblemCode.BAD_VALUE in codes(graphJson("""{ "id": "in", "kind": "input", "mode": "shout" }, { "id": "out", "kind": "sink" }""", IN_OUT)))
+        assertTrue(ProblemCode.BAD_VALUE in codes(graphJson(ENDS, """{ "from": "in", "to": "out", "type": "wormhole" }""")))
     }
 
     @Test fun every_missing_limit_is_named() {
-        val text = graph(ends, """{ "from": "in", "to": "out" }""", """"limits": { "max_retries": 1 }""")
-        val missing = GraphLoader.load(text).problems.filter { it.code == ProblemCode.MISSING_LIMIT }
+        val missing = GraphLoader.load(graphJson(ENDS, IN_OUT, """"limits": { "max_retries": 1 }""")).problems
+            .filter { it.code == ProblemCode.MISSING_LIMIT }
         assertEquals(RunLimits.FIELDS.size - 1, missing.size)
-    }
-
-    @Test fun absent_limits_block_is_refused() {
-        val text = graph(ends, """{ "from": "in", "to": "out" }""", """"no_limits": true""")
-        assertTrue(ProblemCode.MISSING_LIMIT in codes(text))
+        assertTrue(ProblemCode.MISSING_LIMIT in codes(graphJson(ENDS, IN_OUT, """"no_limits": true""")))
     }
 
     @Test fun negative_or_text_limit_is_refused() {
-        val bad = limits.replace("\"max_tokens\": 100", "\"max_tokens\": \"lots\"").replace("\"max_retries\": 1", "\"max_retries\": -1")
-        val found = codes(graph(ends, """{ "from": "in", "to": "out" }""", bad))
-        assertEquals(2, found.count { it == ProblemCode.BAD_VALUE })
+        val bad = LIMITS.replace("\"max_tokens\": 100", "\"max_tokens\": \"lots\"").replace("\"max_retries\": 1", "\"max_retries\": -1")
+        assertEquals(2, codes(graphJson(ENDS, IN_OUT, bad)).count { it == ProblemCode.BAD_VALUE })
     }
 
-    @Test fun cycle_outside_a_loop_is_refused() {
-        val nodes = """$ends, { "id": "a", "kind": "prompt" }, { "id": "b", "kind": "prompt" }"""
+    @Test fun free_cycle_names_the_exact_path() {
+        val nodes = """$ENDS, { "id": "a", "kind": "prompt" }, { "id": "b", "kind": "prompt" }"""
         val edges = """{ "from": "in", "to": "a" }, { "from": "a", "to": "b" }, { "from": "b", "to": "a" }, { "from": "b", "to": "out" }"""
-        val problems = GraphValidator.validate(GraphLoader.load(graph(nodes, edges)).graph!!)
-        val cycle = problems.single { it.code == ProblemCode.CYCLE }
+        val cycle = problems(graphJson(nodes, edges)).single { it.code == ProblemCode.CYCLE }
         assertTrue(cycle.message, cycle.message.contains("a -> b -> a"))
     }
 
-    @Test fun dangling_edge_is_refused() {
-        assertTrue(ProblemCode.DANGLING_EDGE in codes(graph(ends, """{ "from": "in", "to": "out" }, { "from": "in", "to": "ghost" }""")))
+    @Test fun budgeted_loop_back_is_not_a_cycle() {
+        val nodes = """$ENDS, { "id": "a", "kind": "prompt" }, { "id": "b", "kind": "branch" }"""
+        val base = """{ "from": "in", "to": "a" }, { "from": "a", "to": "b" }, { "from": "b", "to": "out", "condition": "pass" }"""
+        val loop = """{ "from": "b", "to": "a", "type": "loopBack", "condition": "fail", "budget": { "max_iterations": 3 } }"""
+        assertEquals(emptyList<ProblemCode>(), codes(graphJson(nodes, "$base, $loop")))
+        val noBudget = """{ "from": "b", "to": "a", "type": "loopBack", "condition": "fail" }"""
+        assertTrue(ProblemCode.LOOP_UNBUDGETED in codes(graphJson(nodes, "$base, $noBudget")))
+        val downstream = """{ "from": "a", "to": "b", "type": "loopBack", "condition": "x", "budget": { "max_iterations": 1 } }"""
+        assertTrue(ProblemCode.BAD_VALUE in codes(graphJson(nodes, "$base, $downstream")))
     }
 
-    @Test fun duplicate_node_is_refused() {
-        assertTrue(ProblemCode.DUPLICATE_NODE in codes(graph("""$ends, { "id": "out", "kind": "output" }""", """{ "from": "in", "to": "out" }""")))
+    @Test fun rumination_needs_all_four_budgets() {
+        val nodes = """$ENDS, { "id": "a", "kind": "prompt" }"""
+        val base = """{ "from": "in", "to": "a" }, { "from": "a", "to": "out" }"""
+        val full = """{ "from": "a", "to": "a", "type": "rumination", "budget": { "max_iterations": 2, "max_tokens": 50, "max_seconds": 5, "no_progress_delta": 0.05 } }"""
+        assertEquals(emptyList<ProblemCode>(), codes(graphJson(nodes, "$base, $full")))
+        val partial = """{ "from": "a", "to": "a", "type": "rumination", "budget": { "max_iterations": 2 } }"""
+        assertTrue(ProblemCode.LOOP_UNBUDGETED in codes(graphJson(nodes, "$base, $partial")))
     }
 
-    @Test fun branch_edges_need_unique_labels() {
-        val nodes = """$ends, { "id": "br", "kind": "branch" }"""
-        val unlabelled = codes(graph(nodes, """{ "from": "in", "to": "br" }, { "from": "br", "to": "out" }"""))
-        assertTrue(ProblemCode.BRANCH_EDGE_UNLABELLED in unlabelled)
-        val twice = codes(
-            graph(
-                """$ends, { "id": "br", "kind": "branch" }, { "id": "out2", "kind": "output" }""",
-                """{ "from": "in", "to": "br" }, { "from": "br", "to": "out", "label": "y" }, { "from": "br", "to": "out2", "label": "y" }""",
-            ),
-        )
-        assertTrue(ProblemCode.DUPLICATE_BRANCH_LABEL in twice)
+    @Test fun drop_off_must_end_at_a_sink_and_sinks_have_no_output() {
+        val nodes = """$ENDS, { "id": "a", "kind": "prompt" }"""
+        val bad = """{ "from": "in", "to": "a", "type": "dropOff" }, { "from": "a", "to": "out" }"""
+        assertTrue(ProblemCode.DROP_OFF_NOT_SINK in codes(graphJson(nodes, bad)))
+        val leaky = """$IN_OUT, { "from": "out", "to": "a" }, { "from": "in", "to": "a" }, { "from": "a", "to": "out" }"""
+        assertTrue(ProblemCode.SINK_HAS_OUTPUT in codes(graphJson(nodes, leaky)))
     }
 
-    @Test fun label_on_a_plain_edge_is_refused() {
-        assertTrue(ProblemCode.EDGE_LABEL_NOT_ON_BRANCH in codes(graph(ends, """{ "from": "in", "to": "out", "label": "go" }""")))
+    @Test fun every_path_reaches_a_sink_or_a_gate() {
+        val nodes = """$ENDS, { "id": "a", "kind": "prompt" }, { "id": "g", "kind": "gate" }"""
+        val dead = codes(graphJson(nodes, """$IN_OUT, { "from": "in", "to": "a" }"""))
+        assertTrue(ProblemCode.DEAD_END in dead)
+        val parked = codes(graphJson(nodes, """$IN_OUT, { "from": "in", "to": "a" }, { "from": "a", "to": "g" }"""))
+        assertEquals(emptyList<ProblemCode>(), parked)
     }
 
-    @Test fun graph_needs_input_and_output_and_reachable_nodes() {
-        val found = codes(graph("""{ "id": "a", "kind": "prompt" }""", ""))
+    @Test fun fat_tail_needs_a_trigger_and_a_gate() {
+        val nodes = """$ENDS, { "id": "g", "kind": "gate" }, { "id": "p", "kind": "prompt" }"""
+        val good = """$IN_OUT, { "from": "in", "to": "g", "type": "fatTail", "probability": 0.02 }, { "from": "g", "to": "out" }"""
+        assertEquals(emptyList<ProblemCode>(), codes(graphJson(nodes.replace(""", { "id": "p", "kind": "prompt" }""", ""), good)))
+        val ungated = """$IN_OUT, { "from": "in", "to": "p", "type": "fatTail", "probability": 0.02 }, { "from": "p", "to": "out" }"""
+        assertTrue(ProblemCode.FAT_TAIL_UNGUARDED in codes(graphJson(nodes.replace(""", { "id": "g", "kind": "gate" }""", ""), ungated)))
+    }
+
+    @Test fun custom_edge_needs_a_name() {
+        assertTrue(ProblemCode.CUSTOM_UNNAMED in codes(graphJson(ENDS, """{ "from": "in", "to": "out", "type": "custom" }""")))
+        assertEquals(emptyList<ProblemCode>(), codes(graphJson(ENDS, """{ "from": "in", "to": "out", "type": "custom", "custom_name": "whisper" }""")))
+    }
+
+    @Test fun dangling_and_duplicate_are_refused() {
+        assertTrue(ProblemCode.DANGLING_EDGE in codes(graphJson(ENDS, """$IN_OUT, { "from": "in", "to": "ghost" }""")))
+        assertTrue(ProblemCode.DUPLICATE_NODE in codes(graphJson("""$ENDS, { "id": "out", "kind": "sink" }""", IN_OUT)))
+    }
+
+    @Test fun branch_edges_need_unique_conditions_and_flow_edges_none() {
+        val nodes = """$ENDS, { "id": "br", "kind": "branch" }, { "id": "out2", "kind": "sink" }"""
+        assertTrue(ProblemCode.BRANCH_EDGE_UNLABELLED in codes(graphJson(nodes, """{ "from": "in", "to": "br" }, { "from": "br", "to": "out" }, { "from": "br", "to": "out2", "condition": "n" }""")))
+        assertTrue(ProblemCode.DUPLICATE_BRANCH_LABEL in codes(graphJson(nodes, """{ "from": "in", "to": "br" }, { "from": "br", "to": "out", "condition": "y" }, { "from": "br", "to": "out2", "condition": "y" }""")))
+        assertTrue(ProblemCode.EDGE_LABEL_NOT_ON_BRANCH in codes(graphJson(ENDS, """{ "from": "in", "to": "out", "condition": "go" }""")))
+    }
+
+    @Test fun graph_needs_input_sink_and_reachable_nodes() {
+        val found = codes(graphJson("""{ "id": "a", "kind": "gate" }""", ""))
         assertTrue(ProblemCode.NO_INPUT in found)
-        assertTrue(ProblemCode.NO_OUTPUT in found)
-        val orphan = codes(graph("""$ends, { "id": "lost", "kind": "prompt" }""", """{ "from": "in", "to": "out" }"""))
-        assertTrue(ProblemCode.UNREACHABLE in orphan)
+        assertTrue(ProblemCode.NO_SINK in found)
+        assertTrue(ProblemCode.UNREACHABLE in codes(graphJson("""$ENDS, { "id": "lost", "kind": "gate" }""", IN_OUT)))
     }
 
-    @Test fun fan_out_above_limit_is_refused() {
-        val nodes = """$ends, { "id": "a", "kind": "output" }, { "id": "b", "kind": "output" }"""
-        val edges = """{ "from": "in", "to": "out" }, { "from": "in", "to": "a" }, { "from": "in", "to": "b" }"""
-        assertTrue(ProblemCode.FAN_OUT in codes(graph(nodes, edges)))
+    @Test fun limits_fan_out_and_node_count_hold() {
+        val fan = """$ENDS, { "id": "a", "kind": "sink" }, { "id": "b", "kind": "sink" }"""
+        assertTrue(ProblemCode.FAN_OUT in codes(graphJson(fan, """$IN_OUT, { "from": "in", "to": "a" }, { "from": "in", "to": "b" }""")))
+        val looser = """{ "id": "in", "kind": "input", "limits": { "max_tokens": 999 } }, { "id": "out", "kind": "sink" }"""
+        assertTrue(ProblemCode.NODE_LIMIT_LOOSER in codes(graphJson(looser, IN_OUT)))
+        assertTrue(ProblemCode.TOO_MANY_NODES in codes(graphJson(ENDS, IN_OUT, LIMITS.replace("\"max_node_runs\": 10", "\"max_node_runs\": 1"))))
     }
 
-    @Test fun node_limit_may_only_tighten() {
-        val nodes = """{ "id": "in", "kind": "input", "limits": { "max_tokens": 999 } }, { "id": "out", "kind": "output" }"""
-        assertTrue(ProblemCode.NODE_LIMIT_LOOSER in codes(graph(nodes, """{ "from": "in", "to": "out" }""")))
-    }
-
-    @Test fun loop_needs_a_bound_and_a_pinned_body() {
-        val nodes = """$ends, { "id": "l", "kind": "loop", "params": { "body": "inner" } }"""
-        val found = codes(graph(nodes, """{ "from": "in", "to": "l" }, { "from": "l", "to": "out" }"""))
-        assertTrue(ProblemCode.LOOP_UNBOUNDED in found)
-        assertTrue(ProblemCode.SUBGRAPH_UNPINNED in found)
-    }
-
-    @Test fun subgraph_must_be_pinned_by_sha256() {
+    @Test fun seats_pins_and_transmit_are_checked() {
+        val m = """$ENDS, { "id": "m", "kind": "model", "mode": "transmit", "seat": "anywhere" }"""
+        val through = """{ "from": "in", "to": "m" }, { "from": "m", "to": "out" }"""
+        assertTrue(ProblemCode.BAD_SEAT in codes(graphJson(m, through)))
+        val t = """$ENDS, { "id": "m", "kind": "tool", "mode": "transmit", "params": { "name": "x" } }"""
+        assertTrue(ProblemCode.TRANSMIT_NO_SEAT in codes(graphJson(t, through)))
         val sha = "a".repeat(64)
-        val ok = """$ends, { "id": "s", "kind": "subgraph", "params": { "graph_id": "x", "sha256": "$sha" } }"""
-        val edges = """{ "from": "in", "to": "s" }, { "from": "s", "to": "out" }"""
-        assertEquals(emptyList<ProblemCode>(), codes(graph(ok, edges)))
-        assertTrue(ProblemCode.SUBGRAPH_UNPINNED in codes(graph(ok.replace(sha, "abc"), edges)))
+        val s = """$ENDS, { "id": "m", "kind": "subgraph", "params": { "graph_id": "x", "sha256": "$sha" } }"""
+        assertEquals(emptyList<ProblemCode>(), codes(graphJson(s, through)))
+        assertTrue(ProblemCode.SUBGRAPH_UNPINNED in codes(graphJson(s.replace(sha, "abc"), through)))
     }
 
-    @Test fun model_route_must_be_known() {
-        val nodes = """$ends, { "id": "m", "kind": "model", "params": { "route": "anywhere" } }"""
-        assertTrue(ProblemCode.BAD_ROUTE in codes(graph(nodes, """{ "from": "in", "to": "m" }, { "from": "m", "to": "out" }""")))
-    }
-
-    @Test fun host_without_capability_is_refused_and_never_swapped() {
-        val nodes = """$ends, { "id": "m", "kind": "model", "params": { "route": "on_device" } }"""
-        val text = graph(nodes, """{ "from": "in", "to": "m" }, { "from": "m", "to": "out" }""")
-        assertEquals(emptyList<ProblemCode>(), codes(text, HostProfile.PIXEL))
-        val pc = GraphValidator.validate(GraphLoader.load(text).graph!!, HostProfile.PC)
-        val problem = pc.single()
-        assertEquals(ProblemCode.MISSING_CAPABILITY, problem.code)
-        assertTrue(problem.message, problem.message.contains(HostProfile.MODEL_ON_DEVICE))
-    }
-
-    @Test fun too_many_nodes_for_max_node_runs_is_refused() {
-        val tight = limits.replace("\"max_node_runs\": 10", "\"max_node_runs\": 1")
-        assertTrue(ProblemCode.TOO_MANY_NODES in codes(graph(ends, """{ "from": "in", "to": "out" }""", tight)))
+    @Test fun transmit_never_swaps_seats_but_hold_is_portable() {
+        val transmit = """$ENDS, { "id": "m", "kind": "model", "mode": "transmit", "seat": "on_device" }"""
+        val through = """{ "from": "in", "to": "m" }, { "from": "m", "to": "out" }"""
+        assertEquals(emptyList<ProblemCode>(), codes(graphJson(transmit, through), HostProfile.PIXEL))
+        val pc = problems(graphJson(transmit, through), HostProfile.PC).single()
+        assertEquals(ProblemCode.MISSING_CAPABILITY, pc.code)
+        assertTrue(pc.message, pc.message.contains(HostProfile.MODEL_ON_DEVICE))
+        val hold = transmit.replace("\"mode\": \"transmit\"", "\"mode\": \"hold\"")
+        assertEquals(emptyList<ProblemCode>(), codes(graphJson(hold, through), HostProfile.PC))
     }
 
     @Test fun sample_graphs_are_clean_on_their_hosts() {
-        val dir = listOf(File("samples"), File("runner/samples")).first { it.isDirectory }
-        val pc = GraphLoader.load(File(dir, "summarize-page.pc.json").readText())
+        val pc = GraphLoader.load(File(samplesDir(), "summarize-page.pc.json").readText())
         assertNotNull(pc.problems.toString(), pc.graph)
         assertEquals(emptyList<GraphProblem>(), GraphValidator.validate(pc.graph!!, HostProfile.PC))
-        val pixel = GraphLoader.load(File(dir, "snap-decide.pixel.json").readText())
+        val pixel = GraphLoader.load(File(samplesDir(), "snap-decide.pixel.json").readText())
         assertEquals(emptyList<GraphProblem>(), GraphValidator.validate(pixel.graph!!, HostProfile.PIXEL))
-        assertTrue(GraphValidator.validate(pixel.graph!!, HostProfile.GOLDEN).any { it.code == ProblemCode.MISSING_CAPABILITY })
-    }
-
-    @Test fun cli_reports_exit_codes() {
-        val dir = listOf(File("samples"), File("runner/samples")).first { it.isDirectory }
-        val lines = mutableListOf<String>()
-        assertEquals(0, runCli(listOf("check", File(dir, "summarize-page.pc.json").path, "--host", "pc"), lines::add))
-        assertEquals(1, runCli(listOf("check", File(dir, "summarize-page.pc.json").path, "--host", "golden"), lines::add))
-        assertEquals(2, runCli(listOf("run"), lines::add))
-        assertNull(lines.firstOrNull { it.isBlank() })
+        assertTrue(GraphValidator.validate(pixel.graph!!, HostProfile.PC).any { it.code == ProblemCode.MISSING_CAPABILITY })
     }
 }
