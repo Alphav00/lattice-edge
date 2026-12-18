@@ -13,6 +13,7 @@ import dev.lattice.edge.chat.ChatMemory
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.RetiredSettings
 import dev.lattice.edge.data.memory.AicoreMemoryEmbedder
 import dev.lattice.edge.data.memory.MemorySearchIndex
 import dev.lattice.edge.dream.BackgroundModel
@@ -390,6 +391,10 @@ class AppGraph(val app: Application) {
     @Volatile private var recordChoiceMade = false
 
     init {
+        // N1/N2: one-time removal of what Open WebUI and Chatterbox left in settings and secrets.
+        appScope.launch(Dispatchers.IO) {
+            runCatching { RetiredSettings.run(app, settings, secrets) }
+        }
         appScope.launch(Dispatchers.IO) {
             // A switch flipped before this read wins over the saved value.
             if (debugPrefs.getBoolean(KEY_RECORD_REQUESTS, false) && !recordChoiceMade) requestRecorder.setEnabled(true)

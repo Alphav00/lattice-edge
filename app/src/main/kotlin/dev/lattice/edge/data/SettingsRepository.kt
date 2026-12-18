@@ -253,6 +253,9 @@ class SettingsRepository(private val ctx: Context) {
         val debugShareTool = stringPreferencesKey("debug_share_tool")
     }
 
+    /** The settings file, for the one-time cleanup of retired keys ([RetiredSettings]). */
+    internal val store: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> get() = ctx.settingsStore
+
     val flow: Flow<AppSettings> = ctx.settingsStore.data.map { it.toSettings() }
 
     suspend fun snapshot(): AppSettings = flow.first()

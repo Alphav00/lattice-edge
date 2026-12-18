@@ -7,8 +7,8 @@
       "lines": 21558
     },
     "app": {
-      "files": 158,
-      "lines": 40748
+      "files": 159,
+      "lines": 40842
     }
   },
   "layers": [
@@ -63,8 +63,8 @@
     },
     "app": {
       "subsystems": 20,
-      "files": 71,
-      "lines": 13986
+      "files": 72,
+      "lines": 14080
     },
     "engine": {
       "subsystems": 3,
@@ -92,8 +92,8 @@
       "lines": 1580
     }
   },
-  "node_count": 1460,
-  "edge_count": 1697,
+  "node_count": 1461,
+  "edge_count": 1698,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -582,12 +582,13 @@
         "app/src/main/kotlin/dev/lattice/edge/data/Dreaming.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/HexStyle.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/MessageReactions.kt",
+        "app/src/main/kotlin/dev/lattice/edge/data/RetiredSettings.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/ScratchPad.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/SecretStore.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt"
       ],
-      "file_count": 7,
-      "line_count": 1478
+      "file_count": 8,
+      "line_count": 1567
     },
     {
       "id": "pkg:app:data.memory",
@@ -817,7 +818,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 607
+      "line_count": 612
     },
     {
       "id": "pkg:app:tools",
@@ -1814,6 +1815,17 @@
       "line": 10
     },
     {
+      "id": "sym:app:data:RetiredSettings",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "data",
+      "label": "RetiredSettings",
+      "symbol_kind": "object",
+      "file": "app/src/main/kotlin/dev/lattice/edge/data/RetiredSettings.kt",
+      "line": 20
+    },
+    {
       "id": "sym:app:data:ScratchPad",
       "kind": "symbol",
       "layer": "app",
@@ -2658,7 +2670,7 @@
       "label": "AppGraph",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 91
+      "line": 92
     },
     {
       "id": "sym:app:root:Context",
@@ -2680,7 +2692,7 @@
       "label": "KEY_RECORD_REQUESTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 578
+      "line": 583
     },
     {
       "id": "sym:app:root:LatticeApp",
@@ -17198,6 +17210,11 @@
     },
     {
       "from": "pkg:app:data",
+      "to": "sym:app:data:RetiredSettings",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:data",
       "to": "sym:app:data:NoteSource",
       "kind": "contains"
     },
@@ -26028,7 +26045,7 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:app:data",
-        "import_count": 5
+        "import_count": 6
       },
       {
         "from": "pkg:app:root",
@@ -26967,10 +26984,11 @@
         "reason": "back edge in the canonical package order",
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:15 -> dev.lattice.edge.data.AppDatabase",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:22 -> dev.lattice.edge.data.ScratchPad",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:23 -> dev.lattice.edge.data.SecretKey",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:24 -> dev.lattice.edge.data.SecretStore",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:25 -> dev.lattice.edge.data.SettingsRepository"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:16 -> dev.lattice.edge.data.RetiredSettings",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:23 -> dev.lattice.edge.data.ScratchPad",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:24 -> dev.lattice.edge.data.SecretKey",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:25 -> dev.lattice.edge.data.SecretStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:26 -> dev.lattice.edge.data.SettingsRepository"
         ]
       },
       {
@@ -26978,10 +26996,10 @@
         "to": "pkg:app:data.memory",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:16 -> dev.lattice.edge.data.memory.AicoreMemoryEmbedder",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:17 -> dev.lattice.edge.data.memory.MemorySearchIndex",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:20 -> dev.lattice.edge.data.memory.MemoryStoreRepository",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:21 -> dev.lattice.edge.data.memory.WikiPages"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:17 -> dev.lattice.edge.data.memory.AicoreMemoryEmbedder",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:18 -> dev.lattice.edge.data.memory.MemorySearchIndex",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:21 -> dev.lattice.edge.data.memory.MemoryStoreRepository",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:22 -> dev.lattice.edge.data.memory.WikiPages"
         ]
       },
       {
@@ -26989,10 +27007,10 @@
         "to": "pkg:app:debug",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:27 -> dev.lattice.edge.debug.DebugStreamCollector",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:28 -> dev.lattice.edge.debug.DebugStore",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:29 -> dev.lattice.edge.debug.ExitReasons",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:31 -> dev.lattice.edge.debug.JournalStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:28 -> dev.lattice.edge.debug.DebugStreamCollector",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:29 -> dev.lattice.edge.debug.DebugStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:30 -> dev.lattice.edge.debug.ExitReasons",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:32 -> dev.lattice.edge.debug.JournalStore",
           "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt:7 -> dev.lattice.edge.debug.StrictModeWatch"
         ]
       },
@@ -27001,7 +27019,7 @@
         "to": "pkg:app:download",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:34 -> dev.lattice.edge.download.ModelImporter"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:35 -> dev.lattice.edge.download.ModelImporter"
         ]
       },
       {
@@ -27009,10 +27027,10 @@
         "to": "pkg:app:dream",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:18 -> dev.lattice.edge.dream.BackgroundModel",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:19 -> dev.lattice.edge.dream.LiveMemoryFormer",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:37 -> dev.lattice.edge.dream.DreamWorker",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:38 -> dev.lattice.edge.dream.RoomDreamStore"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:19 -> dev.lattice.edge.dream.BackgroundModel",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:20 -> dev.lattice.edge.dream.LiveMemoryFormer",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:38 -> dev.lattice.edge.dream.DreamWorker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:39 -> dev.lattice.edge.dream.RoomDreamStore"
         ]
       },
       {
@@ -27020,12 +27038,12 @@
         "to": "pkg:app:engine",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:41 -> dev.lattice.edge.engine.EngineBenchmarker",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:42 -> dev.lattice.edge.engine.EngineCoordinator",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:43 -> dev.lattice.edge.engine.GemmaEngine",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:45 -> dev.lattice.edge.engine.GgufEngine",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:49 -> dev.lattice.edge.engine.LitertlmSwitcher",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:51 -> dev.lattice.edge.engine.NanoEngine"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:42 -> dev.lattice.edge.engine.EngineBenchmarker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:43 -> dev.lattice.edge.engine.EngineCoordinator",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:44 -> dev.lattice.edge.engine.GemmaEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:46 -> dev.lattice.edge.engine.GgufEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:50 -> dev.lattice.edge.engine.LitertlmSwitcher",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:52 -> dev.lattice.edge.engine.NanoEngine"
         ]
       },
       {
@@ -27033,8 +27051,8 @@
         "to": "pkg:app:mcp",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:54 -> dev.lattice.edge.mcp.CompositeToolRunner",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:56 -> dev.lattice.edge.mcp.McpRegistry"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:55 -> dev.lattice.edge.mcp.CompositeToolRunner",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:57 -> dev.lattice.edge.mcp.McpRegistry"
         ]
       },
       {
