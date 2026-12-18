@@ -71,3 +71,16 @@ class FormalV12Test {
         assertEquals(Detail.MAP_ONLY, RenderPlanner.plan(g, Viewport(0.0, 0.0, 400.0, 400.0, 0.8)).detail)
     }
 }
+
+class T24RowOrderTest {
+    // File order z, q, a, y, b. FIFO Kahn would give z, y, a, q, b; the min-heap by file index gives z, a, y, q, b.
+    @Test fun rows_follow_min_heap_kahn_order() {
+        val g = RunnerGraph("g", 1, "t", "o", RunLimits(1, 1, 3, 100, 0.0, 10, 10),
+            listOf(RunnerNode("z", NodeKind.INPUT), RunnerNode("q", NodeKind.PROMPT), RunnerNode("a", NodeKind.PROMPT), RunnerNode("y", NodeKind.INPUT), RunnerNode("b", NodeKind.PROMPT)),
+            listOf(RunnerEdge("z", "a"), RunnerEdge("y", "b"), RunnerEdge("y", "q")))
+        assertEquals(listOf("z", "a", "y", "q", "b"), GraphValidator.minHeapOrder(g))
+        val p = RenderPlanner.layout(g).associateBy { it.id }
+        // depth 1 nodes in "<" order: a, q, b
+        assertEquals(listOf("a", "q", "b"), listOf("q", "a", "b").sortedBy { p.getValue(it).y })
+    }
+}

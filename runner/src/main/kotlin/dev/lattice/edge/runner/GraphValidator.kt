@@ -89,6 +89,30 @@ object GraphValidator {
         return node.needs + implied
     }
 
+    /**
+     * Spec v1.3.1 order "<" (T27): Kahn over forward edges, always popping the ready node with the
+     * smallest file index. Null when a cycle stops it.
+     */
+    fun minHeapOrder(graph: RunnerGraph): List<String>? {
+        val index = graph.nodes.withIndex().associate { (i, n) -> n.id to i }
+        val forward = graph.forwardEdges.filter { it.from in index && it.to in index }
+        val indegree = index.keys.associateWith { 0 }.toMutableMap()
+        forward.forEach { indegree[it.to] = indegree.getValue(it.to) + 1 }
+        val next = forward.groupBy({ it.from }, { it.to })
+        val ready = java.util.PriorityQueue<String>(compareBy { index.getValue(it) })
+        ready.addAll(indegree.filterValues { it == 0 }.keys)
+        val order = mutableListOf<String>()
+        while (ready.isNotEmpty()) {
+            val id = ready.poll()
+            order += id
+            next[id].orEmpty().forEach { to ->
+                indegree[to] = indegree.getValue(to) - 1
+                if (indegree[to] == 0) ready.add(to)
+            }
+        }
+        return order.takeIf { it.size == index.size }
+    }
+
     /** Kahn's order over forward edges; null when a cycle stops it. */
     fun topologicalOrder(graph: RunnerGraph): List<String>? {
         val forward = graph.forwardEdges.filter { it.from in graph.nodeById && it.to in graph.nodeById }

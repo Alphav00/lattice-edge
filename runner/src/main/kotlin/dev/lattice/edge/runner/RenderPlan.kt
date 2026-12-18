@@ -55,11 +55,14 @@ object RenderPlanner {
 
     fun layout(graph: RunnerGraph): List<Placed> {
         val s = strata(graph)
+        // row(v) = rank of v among nodes of equal depth, in the spec's "<" order (T24, T27).
+        val order = GraphValidator.minHeapOrder(graph) ?: graph.nodes.map { it.id }
+        val rank = HashMap<String, Int>()
         val rows = HashMap<Int, Int>()
+        order.forEach { id -> rank[id] = rows.merge(s.getValue(id), 1, Int::plus)!! - 1 }
         return graph.nodes.map { n ->
             val st = s.getValue(n.id)
-            val row = rows.merge(st, 1, Int::plus)!! - 1
-            Placed(n.id, st, st * COLUMN, row * ROW + (st % 2) * STRATUM_OFFSET)
+            Placed(n.id, st, st * COLUMN, rank.getValue(n.id) * ROW + (st % 2) * STRATUM_OFFSET)
         }
     }
 
