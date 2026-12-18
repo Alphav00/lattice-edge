@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 55 | A package, with its files and line count |
-| `symbol` | 1297 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1299 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,7 +67,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1337 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1339 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 221 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
@@ -80,11 +80,11 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 77 | 25723 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 69 | 13730 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 0 | Surface | 9 | 77 | 25751 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 20 | 69 | 13776 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 37 | 4601 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 26 | 4719 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 12 | 94 | 11583 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
+| 4 | Domain | 12 | 95 | 11674 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 5 | 8 | 1394 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -132,12 +132,12 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
 | Assist invocation | `app/.../assist/HexCoreAssist.kt:73` | The assist session reads the focused screen once, applies the screen rules, and opens `HexCoreAssistActivity` for a text answer, read aloud when "Read replies aloud" is on. `MainActivity` stays the ACTION_ASSIST fallback. |
 | Nightly dream | `app/.../dream/DreamWorker.kt:51` | Take the lease, pick an engine, run the dream, store the proposals |
-| Model import | `app/.../download/ModelImporter.kt:78` | Copy while hashing, verify against the allowlist, replace the active model |
+| Model import | `app/.../download/ModelImporter.kt:96` | Copy while hashing, verify against the allowlist, replace the active model |
 | Model download | `app/.../download/ModelDownloadWorker.kt:47` | Fetch over HTTPS, hash as it streams, verify, replace the active model |
 | Memory Store edit | `app/.../data/memory/MemoryStoreRepository.kt:60` | Stage, validate, check for placeholders, read back for a receipt, activate |
 | Spoken reply | `app/.../tts/SpeechController.kt:47` | Choose the provider, speak, stop on a call, refuse Chatterbox in private mode |
 | Horus skill update | `app/.../horus/SkillStore.kt:64` | Fetch the signed bundle, check it against the pinned keys, write it |
-| Decide from a photo | `app/.../decision/DecisionService.kt:53` | The on-device decision model answers a schema-checked question set |
+| Decide from a photo | `app/.../decision/DecisionService.kt:52` | The on-device decision model answers a schema-checked question set |
 | Start on boot | `app/.../service/BootReceiver.kt:13` | Start the assistant service, or fall back to a notification |
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:28` | Read the session and theme, render the state |
 | Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:503` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |

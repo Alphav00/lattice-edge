@@ -9,6 +9,8 @@ import android.content.pm.ApplicationInfo
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import dev.lattice.edge.download.ImportCard
+import dev.lattice.edge.download.ImportStatus
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -163,6 +165,8 @@ data class SettingsUi(
     val gemmaState: String = "Not loaded",
     val download: DownloadUi? = null,
     val importStatus: String? = null,
+    /** [importStatus] with the card that owns it (#266 item 3); null in fixtures that set only the text. */
+    val importOwned: ImportStatus? = null,
     /** Gemini Nano's AICore state (#265); [NanoStatus.Checking] until the first check finishes. */
     val nano: NanoStatus = NanoStatus.Checking,
     /** The last Gemini Nano download line; it takes the place of the status line while it runs. */
@@ -320,6 +324,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
         .getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE)
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val importStatus by graph.importer.status.collectAsStateWithLifecycle()
+    val importOwned by graph.importer.owned.collectAsStateWithLifecycle()
     val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
     val decisionDownloads by WorkManager.getInstance(ctx)
         .getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE_DECISION)
@@ -360,6 +365,10 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.import(it) }
+    }
+    // The Decision card's own picker (#266 item 2): its file never goes through the chat model route.
+    val decisionPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { graph.importer.importDecision(it) }
     }
     val ggufPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.importGguf(it) }
@@ -484,13 +493,13 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint, labsAvailable = labsAvailable),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, importOwned, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint, labsAvailable = labsAvailable),
         actions = SettingsActions(
-            onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
+            onDecisionDownload = { graph.importer.clearFor(ImportCard.DECISION); ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
-            onDecisionImport = { picker.launch(arrayOf("*/*")) },
+            onDecisionImport = { decisionPicker.launch(arrayOf("*/*")) },
             onDecisionTry = { graph.decisions.tryIt() },
-            onDecisionDelete = { graph.decisions.delete() },
+            onDecisionDelete = { graph.importer.clearFor(ImportCard.DECISION); graph.decisions.delete() },
             onOpenDecide = onOpenDecide,
             onOpenConnections = onOpenConnections,
             onMakeAssistant = ::makeAssistant,
@@ -875,7 +884,7 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
         }
         GemmaCard(ui, actions)
         if (ui.gguf != null) {
-            GgufCard(ui.gguf, ui.importStatus, actions)
+            GgufCard(ui.gguf, ui.importFor(ImportCard.GGUF), actions)
         }
         NanoCard(ui.nano, ui.nanoNote, actions.onNanoDownload, actions.onNanoCheckAgain)
         DecisionCard(ui, actions)
@@ -1221,7 +1230,8 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
     var url by remember(ui.settings.modelUrl) { mutableStateOf(ui.settings.modelUrl) }
     val dl = ui.download
     val running = dl?.running == true
-    val importing = ui.importStatus?.startsWith("Import") == true && ui.importStatus.endsWith("...")
+    val importLine = ui.importFor(ImportCard.LITERTLM, ImportCard.VOICE)
+    val importing = importLine?.busy == true
     val ready = ui.gemmaState.startsWith("Ready")
     val halo = when {
         dl?.failed == true || ui.gemmaState.startsWith("Load failed") -> SignalKind.FAULT
@@ -1273,9 +1283,9 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
             ProgressPill(null, SignalKind.CAUTION)
             Spacer(Modifier.height(InstrumentSpacing.sm))
         }
-        ui.importStatus?.takeIf { "GGUF" !in it && "decision model" !in it }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall,
-                color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
+        importLine?.let {
+            Text(it.text, style = MaterialTheme.typography.bodySmall,
+                color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
         }
         // Your own file: one quiet row (Import / Paste link); the link field only opens when asked for.
         HorizontalDivider(thickness = InstrumentSize.hairline, color = cs.outlineVariant)
@@ -1369,9 +1379,11 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
     val dl = ui.decisionDownload
     val running = dl?.running == true
     val installed = ui.decision.installedMb
+    val importLine = ui.importFor(ImportCard.DECISION)
+    val importing = importLine?.busy == true
     val halo = when {
         dl?.failed == true && installed == null -> SignalKind.FAULT
-        running || ui.decision.testing -> SignalKind.CAUTION
+        running || importing || ui.decision.testing -> SignalKind.CAUTION
         installed != null -> SignalKind.LOCAL
         else -> null
     }
@@ -1392,14 +1404,19 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
             Readout("Model file", "${DecisionModels.FILE_NAME}, $installed MB", valueColor = SignalKind.LOCAL.ink())
             Spacer(Modifier.height(InstrumentSpacing.md))
         }
-        if (dl != null && (running || dl.failed)) {
+        // A failed download is old news once a model is installed (#266 item 6).
+        if (dl != null && (running || (dl.failed && installed == null))) {
             if (running) ProgressPill(dl.fraction, SignalKind.REMOTE)
             Text(dl.text, style = MaterialTheme.typography.bodySmall,
                 color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.sm, bottom = InstrumentSpacing.md))
         }
-        ui.importStatus?.takeIf { "decision model" in it }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall,
-                color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
+        if (importing) {
+            ProgressPill(null, SignalKind.CAUTION)
+            Spacer(Modifier.height(InstrumentSpacing.sm))
+        }
+        importLine?.let {
+            Text(it.text, style = MaterialTheme.typography.bodySmall,
+                color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
         }
         if (ui.decision.testing) {
             ProgressPill(null, SignalKind.CAUTION)
@@ -1644,7 +1661,7 @@ private fun ModelSwitcherCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActions) {
+private fun GgufCard(gguf: GgufUi, importStatus: ImportStatus?, actions: SettingsActions) {
     val cs = MaterialTheme.colorScheme
     val ready = gguf.state.startsWith("Ready")
     val halo = when {
@@ -1668,9 +1685,9 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
             Readout("Engine", gguf.state, valueColor = if (ready) SignalKind.LOCAL.ink() else cs.onSurface)
             Spacer(Modifier.height(InstrumentSpacing.md))
         }
-        importStatus?.takeIf { "GGUF" in it }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall,
-                color = if (it.startsWith("GGUF import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
+        importStatus?.let {
+            Text(it.text, style = MaterialTheme.typography.bodySmall,
+                color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
             PillButton("Import .gguf", actions.onImportGguf, filled = true)
@@ -1993,3 +2010,14 @@ private fun appLabel(ctx: Context, hostPackage: String): String =
     runCatching {
         ctx.packageManager.getApplicationInfo(hostPackage, 0).loadLabel(ctx.packageManager).toString()
     }.getOrNull()?.takeIf { it.isNotBlank() } ?: hostPackage
+
+/**
+ * The import line for one of [cards] (#266 item 3): the owned status when the importer gave one, else the
+ * bare text sorted by the old substring rule (fixtures), with the old failure colours.
+ */
+private fun SettingsUi.importFor(vararg cards: ImportCard): ImportStatus? {
+    val line = importOwned ?: importStatus?.let {
+        ImportStatus(ImportStatus.legacyCard(it), it, failed = it.startsWith("Import failed") || it.startsWith("GGUF import failed"))
+    }
+    return line?.takeIf { it.card in cards }
+}

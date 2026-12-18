@@ -3,7 +3,6 @@ package dev.lattice.edge.decision
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,7 +62,6 @@ class DecisionService(
         open = { file -> MediaPipeDecisionEngine.open(app, file) },
         onPhotoError = { t -> Log.w(TAG, "Photo decision failed: ${t.javaClass.simpleName}: ${t.message}") },
     )
-    private var idleJob: Job? = null
 
     private val _state = MutableStateFlow(DecisionUi(installedMb = installedMb()))
     val state: StateFlow<DecisionUi> = _state.asStateFlow()
@@ -128,8 +126,7 @@ class DecisionService(
                 }
             } finally {
                 _screen.update { if (it.running) it.copy(running = false) else it }
-                idleJob?.cancel()
-                idleJob = scope.launch { host.releaseWhenIdle() }
+                host.armIdleRelease(scope)
             }
         }
     }
@@ -168,15 +165,8 @@ class DecisionService(
     fun frameJson(): String? = prefs.getString(KEY_FRAME, null)
 
     /** Runs one decide call; the text is the answer JSON or one sentence saying why nothing ran. */
-    suspend fun run(args: Map<String, String?>): String {
-        try {
-            return host.run(args)
-        } finally {
-            // Also after a cancelled or failed call, which can leave the engine loaded.
-            idleJob?.cancel()
-            idleJob = scope.launch { host.releaseWhenIdle() }
-        }
-    }
+    /** The decide tool and Try it; the idle release is armed after every call, a failed or cancelled one too. */
+    suspend fun run(args: Map<String, String?>): String = host.runThenArm(args, scope)
 
     /** Runs a fixed sample decision through [run] and shows the answer in Settings. */
     fun tryIt() {

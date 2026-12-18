@@ -49,7 +49,16 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         if (!url.startsWith("https://")) return Result.failure(workDataOf(KEY_ERROR to "Model URL must start with https://"))
         Notifications.ensureChannels(applicationContext)
         setForeground(info("Starting...", null))
-        return withContext(Dispatchers.IO) { download(url) }
+        return withContext(Dispatchers.IO) {
+            try {
+                download(url)
+            } catch (e: java.io.IOException) {
+                // A dropped connection, DNS failure or timeout: try again a few times, then name the cause
+                // instead of "Download failed: unknown" (#266 item 6).
+                if (runAttemptCount < MAX_NETWORK_RETRIES) Result.retry()
+                else Result.failure(workDataOf(KEY_ERROR to networkError(e)))
+            }
+        }
     }
 
     private suspend fun download(url: String): Result {
@@ -61,7 +70,8 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         val decision = DecisionModels.isDecisionBundle(name)
         val target = if (decision) File(DecisionModels.dir(graph.modelsDir), DecisionModels.FILE_NAME) else File(graph.modelsDir, name)
         target.parentFile?.mkdirs()
-        val part = File(target.parentFile, target.name + ".part")
+        // Named after the URL's file, so two EmbeddingGemma builds never resume into one part file (#266 item 4).
+        val part = File(target.parentFile, "$name.part")
         val have = if (part.isFile) part.length() else 0L
 
         val client = OkHttpClient.Builder()
@@ -170,6 +180,15 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
     }
 
     companion object {
+        /** Network failures retried before the download fails with its cause. */
+        const val MAX_NETWORK_RETRIES = 3
+
+        /** The status text for a download that failed on the network: the exception's own words, never "unknown". */
+        internal fun networkError(e: java.io.IOException): String {
+            val why = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            return "Network error ($why). Check the connection and try again."
+        }
+
         const val UNIQUE = "gemma-model-download"
         /** The decision model downloads under its own work name, so it never shares progress with the chat model. */
         const val UNIQUE_DECISION = "decision-model-download"

@@ -423,7 +423,7 @@
       "summary": "A model file the user picked is copied while it is hashed, checked against the pinned allowlist, and only then replaces the active model.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt",
-        "line": 78,
+        "line": 96,
         "symbol": "fun import("
       },
       "steps": [
@@ -503,7 +503,7 @@
       "summary": "A photo is analysed by the on-device MediaPipe decision model. The questions, the schema and the draft live in core; the model runs in the app process.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
-        "line": 53,
+        "line": 52,
         "symbol": "class DecisionService("
       },
       "steps": [
