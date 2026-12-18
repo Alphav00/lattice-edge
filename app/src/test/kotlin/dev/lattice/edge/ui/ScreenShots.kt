@@ -362,7 +362,7 @@ class ScreenShots {
             StatusContent(
                 running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {},
                 litertlmFile = "gemma-4-E2B-it.litertlm",
             )
@@ -442,7 +442,7 @@ class ScreenShots {
             StatusContent(
                 running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {},
                 litertlmFile = "gemma-4-E2B-it.litertlm",
                 initialTab = StatusTab.ROUTE,
@@ -547,7 +547,7 @@ class ScreenShots {
                 StatusContent(
                     running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
                     gemmaState = "Ready on GPU", online = true,
-                    decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                    decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
                     onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
                 )
             }
@@ -619,7 +619,7 @@ class ScreenShots {
             StatusContent(
                 running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
@@ -675,7 +675,7 @@ class ScreenShots {
             StatusContent(
                 running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }

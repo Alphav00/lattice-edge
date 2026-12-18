@@ -311,7 +311,7 @@ class Router(
             screenLocalOnly -> localOnly("screen context: on-device only")
             localOverride -> localOnly(
                 if (needsTools && gemmaForTools) {
-                    "tools needed: Gemma" +
+                    "tools needed: LiteRT-LM" +
                         if (preferredLocal != null && preferredLocal != EngineId.GEMMA) {
                             " (picked ${preferredLocal.label} cannot use tools)"
                         } else ""
@@ -332,7 +332,7 @@ class Router(
             else -> RouteDecision(
                 if (paused) local else local + EngineId.OWUI,
                 when {
-                    gemmaForTools -> "tools needed: Gemma"
+                    gemmaForTools -> "tools needed: LiteRT-LM"
                     needsTools -> "tools needed, but the active LiteRT-LM model takes none: on-device"
                     else -> "short plain chat: on-device"
                 },
@@ -369,7 +369,7 @@ class Router(
                     else -> "; pin OWUI ignored: screen context"
                 }
             } else if (pin != EngineId.GEMMA && imageTurn) {
-                reason += "; pin ${pin.label} ignored: image needs Gemma"
+                reason += "; pin ${pin.label} ignored: image needs LiteRT-LM"
             } else if (imageTurn && order.isEmpty()) {
                 // Blocked or no Gemma ready: a pin must not put Gemma back in front of an image turn that may not run.
                 reason += "; pin ${pin.label} ignored: image turn not runnable"

@@ -104,7 +104,7 @@ fun LearningSection(graph: AppGraph) {
             )
             Text(
                 if (s.engine == DreamEngineChoice.ON_DEVICE) {
-                    "Gemma on this phone. Skipped when another on-device model is active. A chat message stops a dream at once."
+                    "LiteRT-LM on this phone. Skipped when another on-device model is active. A chat message stops a dream at once."
                 } else {
                     "Runs only on Wi-Fi or another unmetered network. Private notes, Private-mode chats, on-device-only replies and local-only memories are never sent."
                 },

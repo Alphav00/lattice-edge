@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 154,
-      "lines": 41376
+      "lines": 41377
     }
   },
   "layers": [
@@ -59,7 +59,7 @@
     "surface": {
       "subsystems": 9,
       "files": 80,
-      "lines": 26444
+      "lines": 26445
     },
     "app": {
       "subsystems": 20,
@@ -9511,7 +9511,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/components/ScrollStrip.kt"
       ],
       "file_count": 13,
-      "line_count": 2991
+      "line_count": 2992
     },
     {
       "id": "pkg:app:ui.decide",
@@ -10546,7 +10546,7 @@
       "label": "CardHeading",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 569
+      "line": 570
     },
     {
       "id": "sym:app:ui.components:CelDisplayText",
@@ -10590,7 +10590,7 @@
       "label": "CollapsibleCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 585
+      "line": 586
     },
     {
       "id": "sym:app:ui.components:ControlButton",
@@ -10601,7 +10601,7 @@
       "label": "ControlButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 844
+      "line": 845
     },
     {
       "id": "sym:app:ui.components:ControlIconButton",
@@ -10612,7 +10612,7 @@
       "label": "ControlIconButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 900
+      "line": 901
     },
     {
       "id": "sym:app:ui.components:ControlShape",
@@ -10623,7 +10623,7 @@
       "label": "ControlShape",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 740
+      "line": 741
     },
     {
       "id": "sym:app:ui.components:ControlStyle",
@@ -10634,7 +10634,7 @@
       "label": "ControlStyle",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 749
+      "line": 750
     },
     {
       "id": "sym:app:ui.components:CopiedToast",
@@ -10645,7 +10645,7 @@
       "label": "CopiedToast",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1164
+      "line": 1165
     },
     {
       "id": "sym:app:ui.components:CopyButton",
@@ -10656,7 +10656,7 @@
       "label": "CopyButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1127
+      "line": 1128
     },
     {
       "id": "sym:app:ui.components:EngineId",
@@ -10667,7 +10667,7 @@
       "label": "EngineId",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 150
+      "line": 151
     },
     {
       "id": "sym:app:ui.components:EngineSigil",
@@ -10678,7 +10678,7 @@
       "label": "EngineSigil",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 293
+      "line": 294
     },
     {
       "id": "sym:app:ui.components:FallbackControls",
@@ -10689,7 +10689,7 @@
       "label": "FallbackControls",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1191
+      "line": 1192
     },
     {
       "id": "sym:app:ui.components:FallbackWaits",
@@ -10700,7 +10700,7 @@
       "label": "FallbackWaits",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1187
+      "line": 1188
     },
     {
       "id": "sym:app:ui.components:FolderPanel",
@@ -10711,7 +10711,7 @@
       "label": "FolderPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 643
+      "line": 644
     },
     {
       "id": "sym:app:ui.components:FolderTabShape",
@@ -10722,7 +10722,7 @@
       "label": "FolderTabShape",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 633
+      "line": 634
     },
     {
       "id": "sym:app:ui.components:GroupLabel",
@@ -10733,7 +10733,7 @@
       "label": "GroupLabel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 725
+      "line": 726
     },
     {
       "id": "sym:app:ui.components:HubAccordion",
@@ -10997,7 +10997,7 @@
       "label": "Led",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 377
+      "line": 378
     },
     {
       "id": "sym:app:ui.components:LocalPanelBare",
@@ -11008,7 +11008,7 @@
       "label": "LocalPanelBare",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 552
+      "line": 553
     },
     {
       "id": "sym:app:ui.components:LocalSectionsOpen",
@@ -11019,7 +11019,7 @@
       "label": "LocalSectionsOpen",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 555
+      "line": 556
     },
     {
       "id": "sym:app:ui.components:Modifier",
@@ -11041,7 +11041,7 @@
       "label": "MoreButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1147
+      "line": 1148
     },
     {
       "id": "sym:app:ui.components:OpenPageRow",
@@ -11052,7 +11052,7 @@
       "label": "OpenPageRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1260
+      "line": 1261
     },
     {
       "id": "sym:app:ui.components:Panel",
@@ -11063,7 +11063,7 @@
       "label": "Panel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 445
+      "line": 446
     },
     {
       "id": "sym:app:ui.components:PanelHead",
@@ -11074,7 +11074,7 @@
       "label": "PanelHead",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 502
+      "line": 503
     },
     {
       "id": "sym:app:ui.components:PanelTitle",
@@ -11085,7 +11085,7 @@
       "label": "PanelTitle",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 559
+      "line": 560
     },
     {
       "id": "sym:app:ui.components:PillButton",
@@ -11096,7 +11096,7 @@
       "label": "PillButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 873
+      "line": 874
     },
     {
       "id": "sym:app:ui.components:PillSwitch",
@@ -11107,7 +11107,7 @@
       "label": "PillSwitch",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1016
+      "line": 1017
     },
     {
       "id": "sym:app:ui.components:ProgressPill",
@@ -11118,7 +11118,7 @@
       "label": "ProgressPill",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1057
+      "line": 1058
     },
     {
       "id": "sym:app:ui.components:Readout",
@@ -11129,7 +11129,7 @@
       "label": "Readout",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1080
+      "line": 1081
     },
     {
       "id": "sym:app:ui.components:RouteBadge",
@@ -11140,7 +11140,7 @@
       "label": "RouteBadge",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 313
+      "line": 314
     },
     {
       "id": "sym:app:ui.components:SLIDE_CONFIRM_FRACTION",
@@ -11162,7 +11162,7 @@
       "label": "ScreenHeader",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 395
+      "line": 396
     },
     {
       "id": "sym:app:ui.components:ScrollSelectedIntoView",
@@ -11184,7 +11184,7 @@
       "label": "SignalGlyph",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 208
+      "line": 209
     },
     {
       "id": "sym:app:ui.components:SignalKind",
@@ -11195,7 +11195,7 @@
       "label": "SignalKind",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 157
+      "line": 158
     },
     {
       "id": "sym:app:ui.components:SignalRoute",
@@ -11206,7 +11206,7 @@
       "label": "SignalRoute",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 183
+      "line": 184
     },
     {
       "id": "sym:app:ui.components:StripSpans",
@@ -11228,7 +11228,7 @@
       "label": "ToggleRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 990
+      "line": 991
     },
     {
       "id": "sym:app:ui.components:WaveformHexMark",
@@ -11250,7 +11250,7 @@
       "label": "controlInk",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 814
+      "line": 815
     },
     {
       "id": "sym:app:ui.components:controlLabelStyle",
@@ -11261,7 +11261,7 @@
       "label": "controlLabelStyle",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 833
+      "line": 834
     },
     {
       "id": "sym:app:ui.components:hexPath",
@@ -11283,7 +11283,7 @@
       "label": "hollowPrimary",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 746
+      "line": 747
     },
     {
       "id": "sym:app:ui.components:hubDurationMs",
@@ -11338,7 +11338,7 @@
       "label": "rememberPulse",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 194
+      "line": 195
     },
     {
       "id": "sym:app:ui.components:rememberReducedMotion",
@@ -11371,7 +11371,7 @@
       "label": "routeOf",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 175
+      "line": 176
     },
     {
       "id": "sym:app:ui.components:showcaseSections",
@@ -11448,7 +11448,7 @@
       "label": "stateMarkFor",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 268
+      "line": 269
     },
     {
       "id": "sym:app:ui.components:wellColor",

@@ -141,13 +141,14 @@ fun wellColor(): Color = if (LocalInstrumentColors.current.dark) MaterialTheme.c
 
 /**
  * The one engine naming table (MiniMax MM2-11): [title] wherever there is room (pickers, tiles, Settings),
- * [short] on badges and chips. The on-device LiteRT-LM engine is "Gemma" in both (Chi 2026-12-18); the
- * model file's own name is shown beside it where it matters. Core's EngineId.label stays for logs.
+ * [short] on badges and chips. The on-device engine is "LiteRT-LM" in both (Chi chose it 2026-12-18);
+ * "Gemma" names only a model file (catalog titles, file names), shown beside the engine where it matters.
+ * Core's EngineId.label stays for logs.
  */
-val EngineId.title: String get() = when (this) { EngineId.NANO -> "Gemini Nano"; EngineId.GEMMA -> "Gemma"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "Open WebUI" }
+val EngineId.title: String get() = when (this) { EngineId.NANO -> "Gemini Nano"; EngineId.GEMMA -> "LiteRT-LM"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "Open WebUI" }
 
-/** Short engine name used on badges: Nano, Gemma, GGUF, OWUI. */
-val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "Gemma"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "OWUI" }
+/** Short engine name used on badges: Nano, LiteRT-LM, GGUF, OWUI. */
+val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "LiteRT-LM"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "OWUI" }
 
 /**
  * Text-safe ink for a halo. The raw halo colors are tuned for glow; on the light Plaza surface the
@@ -305,7 +306,7 @@ fun EngineSigil(engine: EngineId?, tint: Color, size: Dp = 10.dp, pulse: Boolean
 
 /**
  * Route badge under an assistant reply. Order: route shape, state mark (diamond after a fallback,
- * square when it failed), engine word, reason. "Gemma after OWUI failed" is a dot, a diamond, then
+ * square when it failed), engine word, reason. "LiteRT-LM after OWUI failed" is a dot, a diamond, then
  * the words. `surfaceContainerHigh` fill with a 1dp border in the state colour, `radius-sm` corners;
  * while routing it is the idle ring with `onSurfaceVariant` ink and an `outline` border.
  */

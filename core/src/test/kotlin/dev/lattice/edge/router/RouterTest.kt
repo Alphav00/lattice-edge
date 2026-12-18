@@ -128,7 +128,7 @@ class RouterTest {
         val d = r.decide(RouteRequest(user("set a timer for 5 minutes")))
         assertTrue(d.needsTools)
         assertEquals(listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI), d.order)
-        assertFalse(d.reason.contains("tools needed: Gemma"))
+        assertFalse(d.reason.contains("tools needed: LiteRT-LM"))
     }
 
     @Test fun litertlm_engine_keeps_tools_when_the_model_supports_them() = runTest {

@@ -446,7 +446,7 @@ private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padd
         Pill("Use as Input", false) { a.useBufferAsInput() }
         Pill("Insert via Diff", false) { a.insertBuffer() }
     }
-    Text("Gemma: ${state.gemmaState} · Nano: ${state.nano.name.lowercase()} (retries next session)", fontSize = 12.sp, color = cs.onSurfaceVariant)
+    Text("LiteRT-LM: ${state.gemmaState} · Nano: ${state.nano.name.lowercase()} (retries next session)", fontSize = 12.sp, color = cs.onSurfaceVariant)
     CloudSection(state, a, rules)
     val pkg = a.hostPackage ?: return@Column
     Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalInstrumentColors.current.signalCaution)

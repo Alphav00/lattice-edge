@@ -306,7 +306,7 @@ class GemmaEngine(
                         } catch (cpuErr: Throwable) {
                             if (cpuErr is CancellationException) throw cpuErr
                             throw IllegalStateException(
-                                "Gemma failed on $first ($reason) and CPU fallback (${friendlyError(cpuErr, null)})",
+                                "LiteRT-LM failed on $first ($reason) and CPU fallback (${friendlyError(cpuErr, null)})",
                                 cpuErr,
                             )
                         }
@@ -421,7 +421,7 @@ class GemmaEngine(
      */
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = channelFlow {
         val lastUserIdx = history.indexOfLast { it.role == Role.USER }
-        if (lastUserIdx < 0) { send(ChatEvent.Error("Gemma: no user message")); return@channelFlow }
+        if (lastUserIdx < 0) { send(ChatEvent.Error("LiteRT-LM: no user message")); return@channelFlow }
         val binding = ToolBinding.forGemma(tools)
         // The tool thread checks the stream job, so no tool starts after Stop.
         val streamJob = coroutineContext.job
@@ -541,7 +541,7 @@ class GemmaEngine(
         send(ChatEvent.Done)
     }.catch { e ->
         if (e is CancellationException) throw e
-        emit(ChatEvent.Error("Gemma: ${friendlyError(e, requestedBackend ?: runCatching { runtime.backend() }.getOrNull())}", e))
+        emit(ChatEvent.Error("LiteRT-LM: ${friendlyError(e, requestedBackend ?: runCatching { runtime.backend() }.getOrNull())}", e))
     }.flowOn(Dispatchers.Default)
 
     /**
@@ -793,10 +793,10 @@ class GemmaEngine(
         private val LITERTLM_MAGIC = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D) // "LITERTLM"
 
         fun stallMessage(e: StreamStalledException): String = when (e.kind) {
-            StreamStalledException.Kind.FIRST -> "Gemma: no output within ${FIRST_TEXT_TIMEOUT_MS / 1000} s"
+            StreamStalledException.Kind.FIRST -> "LiteRT-LM: no output within ${FIRST_TEXT_TIMEOUT_MS / 1000} s"
             StreamStalledException.Kind.IDLE ->
-                "Gemma: no new output for ${IDLE_TIMEOUT_MS / 1000} s (after ${e.afterMs / 1000} s)"
-            StreamStalledException.Kind.TOTAL -> "Gemma: stopped at the ${TOTAL_TIMEOUT_MS / 60_000} min limit"
+                "LiteRT-LM: no new output for ${IDLE_TIMEOUT_MS / 1000} s (after ${e.afterMs / 1000} s)"
+            StreamStalledException.Kind.TOTAL -> "LiteRT-LM: stopped at the ${TOTAL_TIMEOUT_MS / 60_000} min limit"
         }
 
         fun isValidModelFile(file: File): Boolean = validateModelFile(file) == null

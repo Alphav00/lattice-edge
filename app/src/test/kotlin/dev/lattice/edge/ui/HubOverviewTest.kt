@@ -81,7 +81,7 @@ class HubOverviewTest {
         assertEquals("1 chat", chat.value)
         assertEquals(SignalRoute.LOCAL, chat.route)
         assertEquals(SignalKind.CAUTION, chat.signal)
-        assertEquals("Chat, 1 chat, Gemma, on-device, caution", chat.spoken)
+        assertEquals("Chat, 1 chat, LiteRT-LM, on-device, caution", chat.spoken)
         val prompts = nodes.first { it.target == HubTarget.PROMPTS }
         assertEquals("12 saved", prompts.value)
         assertNull(prompts.route)

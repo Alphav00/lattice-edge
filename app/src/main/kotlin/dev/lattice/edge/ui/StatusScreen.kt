@@ -434,7 +434,7 @@ fun StatusContent(
                 Panel(accent = if (running) SignalKind.LOCAL else SignalKind.CAUTION) {
                     ToggleRow(
                         "Always-on assistant",
-                        if (running) "Running. Reply from the notification." else "Standby. Turn on to keep Gemma warm.",
+                        if (running) "Running. Reply from the notification." else "Standby. Turn on to keep LiteRT-LM warm.",
                         running, onService,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -538,7 +538,7 @@ private fun StatusEnginesPane(
             Readout("App version", appVersion)
         }
         // The tiles above already say Ready; only a state they cannot show gets its own line (MM2-21).
-        if (!gemmaState.startsWith("Ready")) Readout("Gemma engine", gemmaState)
+        if (!gemmaState.startsWith("Ready")) Readout("LiteRT-LM engine", gemmaState)
         if (ggufState != null && !ggufState.startsWith("Ready")) {
             Readout("GGUF engine", ggufState)
         }
@@ -873,7 +873,7 @@ private fun StatusActionBar(onRefresh: () -> Unit, onCopyLog: () -> Unit, canCop
 }
 
 /** Tile title of the on-device LiteRT-LM engine (EngineId.GEMMA): its one name, EngineId.title (MM2-11). */
-private const val LITERTLM_TILE = "Gemma"
+private const val LITERTLM_TILE = "LiteRT-LM"
 
 /** How often Status re-reads the network state. */
 private const val NETWORK_POLL_MS = 3_000L

@@ -32,7 +32,7 @@ fun BackgroundModelPanel(graph: AppGraph) {
             "Summaries of older messages and memory suggestions run between turns on the chat model's own weights (a second conversation), or on Gemini Nano when that is not possible. $status",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = InstrumentSpacing.xs),
         )
-        PillButton(if (running) "Measuring…" else "Measure Nano vs Gemma (10 prompts)", onClick = {
+        PillButton(if (running) "Measuring…" else "Measure Nano vs LiteRT-LM (10 prompts)", onClick = {
             if (running) return@PillButton
             running = true
             graph.appScope.launch {

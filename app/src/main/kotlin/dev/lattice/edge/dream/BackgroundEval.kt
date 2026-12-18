@@ -40,7 +40,7 @@ class BackgroundEval(private val ctx: Context, private val gemma: GemmaEngine, p
             val t0 = SystemClock.elapsedRealtime()
             val nano = model.nanoText(p.prompt)
             rows += Row(p.id, "nano", nano?.let { SystemClock.elapsedRealtime() - t0 }, nano?.let { keeps(it, p.keep) }, pssMb(), nano)
-            onProgress("Prompt ${i + 1} of ${prompts.size}: Gemma background")
+            onProgress("Prompt ${i + 1} of ${prompts.size}: LiteRT-LM background")
             val t1 = SystemClock.elapsedRealtime()
             val bg = if (loadErr == null) model.gemmaOnly(p.prompt, ContextCompressor.SUMMARY_TOKENS) else null
             rows += Row(p.id, "gemma-background", bg?.let { SystemClock.elapsedRealtime() - t1 }, bg?.let { keeps(it, p.keep) }, pssMb(), bg)

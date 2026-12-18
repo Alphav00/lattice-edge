@@ -46,7 +46,7 @@ class FormFillPlanner(private val graph: AppGraph) {
         val memory = MemoryContext.blocks(records, now, relevance = FormFill.mergeRelevance(perField)).nano.text
         val prompt = FormFill.prompt(fields, memory, capture.appLabel)
         val answer = graph.backgroundModel.run(prompt, MAX_TOKENS, "formfill")
-            ?: return FormPlanResult.Failed("No on-device model could answer. Load Gemma in Chat, or check that Gemini Nano is ready.", FormFill.plan(fields, emptyMap()))
+            ?: return FormPlanResult.Failed("No on-device model could answer. Load LiteRT-LM in Chat, or check that Gemini Nano is ready.", FormFill.plan(fields, emptyMap()))
         val plan = FormFill.plan(fields, FormFill.parse(answer.text, fields))
         graph.debugLog.add(
             "formfill", answer.engine, answer.ms,

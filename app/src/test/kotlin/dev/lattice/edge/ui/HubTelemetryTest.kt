@@ -91,8 +91,8 @@ class HubTelemetryTest {
     @Test fun route_channel_shows_this_turn() {
         val ui = HubUi(decision = decision, telemetry = HubTelemetry(firstTokenMs = 400, replyMs = 2_100))
         val r = telemetryReadout(TelemetryChannel.ROUTE, ui)
-        assertEquals("ROUTE_LOCAL // gemma", r.heading)
-        assertEquals("Route channel: on-device, Gemma", r.spokenHeading)
+        assertEquals("ROUTE_LOCAL // litert-lm", r.heading)
+        assertEquals("Route channel: on-device, LiteRT-LM", r.spokenHeading)
         assertEquals(SignalRoute.LOCAL, r.route)
         assertNull(r.signal)
         assertEquals("WHOLE CHAT SENT", r.second.sub)
