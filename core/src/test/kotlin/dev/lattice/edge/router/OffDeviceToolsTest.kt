@@ -38,4 +38,27 @@ class OffDeviceToolsTest {
         OffDeviceToolGate.exit(); assertTrue(OffDeviceToolGate.open)
         OffDeviceToolGate.exit(); assertTrue(OffDeviceToolGate.open)
     }
+
+    @Test fun phone_only_memory_no_longer_takes_web_tools_away() {
+        val mem = dev.lattice.edge.memory.MemoryContextBlocks(
+            nano = dev.lattice.edge.memory.MemoryContextBlock.EMPTY,
+            local = dev.lattice.edge.memory.MemoryContextBlock("m", 1, 0),
+            localOnlyValues = setOf("locker 2141"),
+        )
+        assertTrue(RouteRequest(hi, memory = mem).offDeviceToolsAllowed())
+    }
+
+    @Test fun a_call_carrying_a_phone_only_value_is_caught() {
+        val v = setOf("Locker 2141", "Maple Street 9")
+        OffDeviceToolGate.mask(v)
+        try {
+            assertTrue(OffDeviceToolGate.carriesLocalOnly("""{"query":"where is locker 2141"}"""))
+            assertTrue(OffDeviceToolGate.carriesLocalOnly("""{"url":"https://x.example/?q=Maple%20Street%209"}"""))
+            assertTrue(OffDeviceToolGate.carriesLocalOnly("""{"url":"https://x.example/?q=Maple+Street+9"}"""))
+            assertFalse(OffDeviceToolGate.carriesLocalOnly("""{"query":"weather in Lisbon"}"""))
+        } finally {
+            OffDeviceToolGate.unmask(v)
+        }
+        assertFalse(OffDeviceToolGate.carriesLocalOnly("""{"query":"where is locker 2141"}"""))
+    }
 }

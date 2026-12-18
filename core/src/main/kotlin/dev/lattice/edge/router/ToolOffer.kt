@@ -34,7 +34,6 @@ data class ToolOffer(
             req.screen != null -> "this turn carries screen text"
             req.history.any { it.attachments.isNotEmpty() || it.imageDerived } -> "this chat has a picture (pictures never leave the phone)"
             req.history.any { it.localOnly } -> "this chat has a phone-only message"
-            !req.memory?.localOnlyValues.isNullOrEmpty() -> "a phone-only memory is in the prompt"
             else -> null
         }
 

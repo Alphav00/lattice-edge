@@ -362,9 +362,16 @@ class Router(
      */
     fun run(req: RouteRequest): Flow<RouterEvent> {
         val allowed = req.offDeviceToolsAllowed()
+        val masks = req.memory?.localOnlyValues.orEmpty()
         return runTurn(req)
-            .onStart { if (!allowed) OffDeviceToolGate.enter() }
-            .onCompletion { if (!allowed) OffDeviceToolGate.exit() }
+            .onStart {
+                if (!allowed) OffDeviceToolGate.enter()
+                if (masks.isNotEmpty()) OffDeviceToolGate.mask(masks)
+            }
+            .onCompletion {
+                if (!allowed) OffDeviceToolGate.exit()
+                if (masks.isNotEmpty()) OffDeviceToolGate.unmask(masks)
+            }
     }
 
     private fun runTurn(req: RouteRequest): Flow<RouterEvent> = flow {
@@ -835,12 +842,13 @@ internal fun frameBlockFor(frame: String?): String? = frame?.takeIf { it.isNotBl
 /**
  * Off-device tools (MCP, and the gate web_search and fetch_url check) may join this turn: not private, no screen
  * text, no local-only history row, no picture and no reply made from one (picture turns never leave the phone,
- * Chi 2026-12-17; found by the cloud-boundary table, hardening H7), and no local-only memory value in the prompt.
+ * Chi 2026-12-17; found by the cloud-boundary table, hardening H7). A local-only memory value in the prompt no
+ * longer takes the tools away (it is in almost every turn, so web tools never showed, Chi 2026-12-18): instead
+ * [OffDeviceToolGate.carriesLocalOnly] refuses any call whose arguments hold one.
  */
 internal fun RouteRequest.offDeviceToolsAllowed(): Boolean =
     !private && screen == null &&
-        history.none { it.localOnly || it.imageDerived || it.attachments.isNotEmpty() } &&
-        memory?.localOnlyValues.isNullOrEmpty()
+        history.none { it.localOnly || it.imageDerived || it.attachments.isNotEmpty() }
 
 /**
  * Closed while any turn that must stay on the phone is running. MCP tool runners check it before
@@ -852,4 +860,12 @@ object OffDeviceToolGate {
     fun enter() { closedBy.incrementAndGet() }
     fun exit() { closedBy.updateAndGet { (it - 1).coerceAtLeast(0) } }
     val open: Boolean get() = closedBy.get() == 0
+
+    // Local-only values of the turns running now (one entry per turn), checked against every off-device call.
+    private val masked = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
+    fun mask(values: Set<String>) { masked.add(values) }
+    fun unmask(values: Set<String>) { masked.remove(values) }
+
+    /** True when [arguments] (a tool call's JSON) holds a local-only value of a running turn ([LocalOnlyMatch]). */
+    fun carriesLocalOnly(arguments: String): Boolean = LocalOnlyMatch.carries(masked.flatten(), arguments)
 }
