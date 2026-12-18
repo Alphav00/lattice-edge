@@ -63,7 +63,6 @@ private val Pink = Color(0xFFFF5C9E)
 private val Mint = Color(0xFF19C37D)
 private val Ink = Color(0xFF1D1430)
 
-private val HexDeepGunmetal = Color(0xFF0B111A)
 private val HexCyan = AeroPalette.aqua
 private val HexViolet = AeroPalette.violet
 
@@ -273,7 +272,8 @@ fun AvatarBubble(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (avatarMode == AvatarMode.HEXCORE) HexDeepGunmetal else MaterialTheme.colorScheme.surface)
+            // UI-96 (Chi 14:58Z): HexCore's bubble has no backing disc, so the screen behind shows through his rings.
+            .background(if (avatarMode == AvatarMode.HEXCORE) Color.Transparent else MaterialTheme.colorScheme.surface)
             .border(2.dp, borderBrush, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -284,6 +284,8 @@ fun AvatarBubble(
             atlas = atlas,
             size = size - 6.dp,
             avatarMode = avatarMode,
+            // UI-105 (Chi 14:58Z): no status dot on HexCore; his rings and nodes carry the state.
+            showStatusDot = avatarMode != AvatarMode.HEXCORE,
             mood = mood,
             nextFrame = nextFrame,
             frameBlend = frameBlend,

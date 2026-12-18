@@ -60,6 +60,8 @@ fun LatticeEdgeTheme(
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !dark
             controller.isAppearanceLightNavigationBars = !dark
+            // UI-87 / PH-03: no system scrim under the gesture bar; the app's own background shows to the bottom edge.
+            window.isNavigationBarContrastEnforced = false
         }
     }
 

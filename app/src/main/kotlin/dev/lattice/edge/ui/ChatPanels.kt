@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -132,7 +133,8 @@ internal fun SessionBar(
                     Spacer(Modifier.width(InstrumentSpacing.xs))
                     ChevronGlyph(cs.primary, up = open)
                 }
-                status?.invoke()
+                // UI-103 / PH-18: the live line's height is always reserved, so the list never jumps when a reply starts.
+                if (status != null) status() else Text("", style = MaterialTheme.typography.labelMedium, modifier = Modifier.clearAndSetSemantics { })
             }
         }
         // The window the next on-device turn will really use (UI.3), next to the title.
@@ -317,7 +319,7 @@ internal fun ChatDeckPanel(
                 Text("Context size", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                 Spacer(Modifier.height(InstrumentSpacing.md))
                 Text(
-                    "How much of the chat an on-device reply can see. The model's own limit still applies; a smaller size here is used as set.",
+                    "How much of the chat an on-device reply can see. The model's own limit still applies; a smaller size you set here is used as it is.",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(InstrumentSpacing.md))
