@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 169,
-      "lines": 22626
+      "files": 170,
+      "lines": 22732
     },
     "app": {
-      "files": 154,
-      "lines": 41412
+      "files": 155,
+      "lines": 41580
     }
   },
   "layers": [
@@ -59,17 +59,17 @@
     "surface": {
       "subsystems": 9,
       "files": 80,
-      "lines": 26446
+      "lines": 26479
     },
     "app": {
       "subsystems": 20,
-      "files": 71,
-      "lines": 14255
+      "files": 72,
+      "lines": 14390
     },
     "engine": {
       "subsystems": 3,
-      "files": 38,
-      "lines": 4695
+      "files": 39,
+      "lines": 4730
     },
     "integration": {
       "subsystems": 5,
@@ -79,7 +79,7 @@
     "domain": {
       "subsystems": 12,
       "files": 98,
-      "lines": 11866
+      "lines": 11916
     },
     "gate": {
       "subsystems": 1,
@@ -89,11 +89,11 @@
     "foundation": {
       "subsystems": 5,
       "files": 9,
-      "lines": 1532
+      "lines": 1553
     }
   },
-  "node_count": 1458,
-  "edge_count": 1695,
+  "node_count": 1461,
+  "edge_count": 1698,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -611,7 +611,7 @@
         "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt"
       ],
       "file_count": 4,
-      "line_count": 918
+      "line_count": 929
     },
     {
       "id": "pkg:app:data",
@@ -665,10 +665,11 @@
       "files": [
         "app/src/main/kotlin/dev/lattice/edge/debug/DebugStore.kt",
         "app/src/main/kotlin/dev/lattice/edge/debug/DebugStreamCollector.kt",
-        "app/src/main/kotlin/dev/lattice/edge/debug/JournalStore.kt"
+        "app/src/main/kotlin/dev/lattice/edge/debug/JournalStore.kt",
+        "app/src/main/kotlin/dev/lattice/edge/debug/StrictModeWatch.kt"
       ],
-      "file_count": 3,
-      "line_count": 329
+      "file_count": 4,
+      "line_count": 439
     },
     {
       "id": "pkg:app:decision",
@@ -861,7 +862,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 670
+      "line_count": 684
     },
     {
       "id": "pkg:app:tools",
@@ -1063,7 +1064,7 @@
       "label": "ChatRepository",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 119
+      "line": 120
     },
     {
       "id": "sym:app:chat:EditRefused",
@@ -1118,7 +1119,7 @@
       "label": "SWITCH_PREFIX",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 111
+      "line": 112
     },
     {
       "id": "sym:app:chat:StreamingReply",
@@ -1129,7 +1130,7 @@
       "label": "StreamingReply",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 61
+      "line": 62
     },
     {
       "id": "sym:app:chat:ToolCallRecord",
@@ -1140,7 +1141,7 @@
       "label": "ToolCallRecord",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 52
+      "line": 53
     },
     {
       "id": "sym:app:chat:basePolicy",
@@ -1151,7 +1152,7 @@
       "label": "basePolicy",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 97
+      "line": 98
     },
     {
       "id": "sym:app:chat:effectiveFallback",
@@ -1162,7 +1163,7 @@
       "label": "effectiveFallback",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 82
+      "line": 83
     },
     {
       "id": "sym:app:chat:gatedEffectKeys",
@@ -1217,7 +1218,7 @@
       "label": "samplesBackend",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 95
+      "line": 96
     },
     {
       "id": "sym:app:chat:summaryNoteOf",
@@ -1239,7 +1240,7 @@
       "label": "switchReasonOf",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 108
+      "line": 109
     },
     {
       "id": "sym:app:chat:userTurnBefore",
@@ -1965,7 +1966,7 @@
       "label": "DebugStore",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/debug/DebugStore.kt",
-      "line": 10
+      "line": 18
     },
     {
       "id": "sym:app:debug:DebugStreamCollector",
@@ -1987,7 +1988,7 @@
       "label": "ExitReasons",
       "symbol_kind": "object",
       "file": "app/src/main/kotlin/dev/lattice/edge/debug/DebugStore.kt",
-      "line": 34
+      "line": 63
     },
     {
       "id": "sym:app:debug:JournalStore",
@@ -1999,6 +2000,17 @@
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/debug/JournalStore.kt",
       "line": 26
+    },
+    {
+      "id": "sym:app:debug:StrictModeWatch",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "debug",
+      "label": "StrictModeWatch",
+      "symbol_kind": "object",
+      "file": "app/src/main/kotlin/dev/lattice/edge/debug/StrictModeWatch.kt",
+      "line": 18
     },
     {
       "id": "sym:app:decision:DecidePhoto",
@@ -2724,7 +2736,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 643
+      "line": 644
     },
     {
       "id": "sym:app:root:Context",
@@ -2735,7 +2747,7 @@
       "label": "Context",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt",
-      "line": 16
+      "line": 29
     },
     {
       "id": "sym:app:root:KEY_RECORD_REQUESTS",
@@ -2746,7 +2758,7 @@
       "label": "KEY_RECORD_REQUESTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 654
+      "line": 655
     },
     {
       "id": "sym:app:root:LatticeApp",
@@ -2757,7 +2769,7 @@
       "label": "LatticeApp",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt",
-      "line": 6
+      "line": 9
     },
     {
       "id": "sym:app:tools:AndroidToolRunner",
@@ -3176,7 +3188,7 @@
         "core/src/main/kotlin/dev/lattice/edge/tools/ToolRunner.kt"
       ],
       "file_count": 4,
-      "line_count": 583
+      "line_count": 633
     },
     {
       "id": "sym:app:avatar.physics:HexLaunch",
@@ -6091,7 +6103,7 @@
       "label": "ToolArgs",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/tools/ToolBinding.kt",
-      "line": 166
+      "line": 216
     },
     {
       "id": "sym:core:tools:ToolBinding",
@@ -6102,7 +6114,7 @@
       "label": "ToolBinding",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/tools/ToolBinding.kt",
-      "line": 24
+      "line": 32
     },
     {
       "id": "sym:core:tools:ToolCallApprovals",
@@ -6124,7 +6136,7 @@
       "label": "ToolCallBudget",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/tools/ToolBinding.kt",
-      "line": 76
+      "line": 84
     },
     {
       "id": "sym:core:tools:ToolDispatch",
@@ -6135,7 +6147,7 @@
       "label": "ToolDispatch",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/tools/ToolBinding.kt",
-      "line": 99
+      "line": 107
     },
     {
       "id": "sym:core:tools:ToolExecutionContext",
@@ -6239,10 +6251,11 @@
         "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/SlowEngines.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/StoredReply.kt",
+        "core/src/main/kotlin/dev/lattice/edge/router/StreamThrottle.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/ToolIntent.kt"
       ],
-      "file_count": 6,
-      "line_count": 1181
+      "file_count": 7,
+      "line_count": 1216
     },
     {
       "id": "pkg:core:vision",
@@ -7007,6 +7020,17 @@
       "line": 10
     },
     {
+      "id": "sym:core:router:StreamThrottle",
+      "kind": "symbol",
+      "layer": "engine",
+      "module": "core",
+      "package": "router",
+      "label": "StreamThrottle",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/router/StreamThrottle.kt",
+      "line": 9
+    },
+    {
       "id": "sym:core:router:ToolIntent",
       "kind": "symbol",
       "layer": "engine",
@@ -7086,7 +7110,7 @@
         "core/src/main/kotlin/dev/lattice/edge/debug/RequestRecorder.kt"
       ],
       "file_count": 3,
-      "line_count": 530
+      "line_count": 551
     },
     {
       "id": "pkg:core:hash",
@@ -7221,7 +7245,7 @@
       "label": "TurnRecorder",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/debug/DebugLog.kt",
-      "line": 115
+      "line": 136
     },
     {
       "id": "sym:core:hash:Hashing",
@@ -9267,7 +9291,7 @@
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-        "line": 214,
+        "line": 215,
         "symbol": "suspend fun send("
       },
       "steps": [
@@ -9509,7 +9533,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 24,
-      "line_count": 11458
+      "line_count": 11491
     },
     {
       "id": "pkg:app:ui.components",
@@ -15886,6 +15910,17 @@
       "line": 549
     },
     {
+      "id": "sym:app:ui:StrictModePanel",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "StrictModePanel",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
+      "line": 993
+    },
+    {
       "id": "sym:app:ui:SystemConstantsPanel",
       "kind": "symbol",
       "layer": "surface",
@@ -17462,6 +17497,11 @@
     {
       "from": "pkg:app:debug",
       "to": "sym:app:debug:JournalStore",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:debug",
+      "to": "sym:app:debug:StrictModeWatch",
       "kind": "contains"
     },
     {
@@ -19767,6 +19807,11 @@
     {
       "from": "pkg:app:ui",
       "to": "sym:app:ui:RecordRequestsPanel",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:StrictModePanel",
       "kind": "contains"
     },
     {
@@ -23201,6 +23246,11 @@
     },
     {
       "from": "pkg:core:router",
+      "to": "sym:core:router:StreamThrottle",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:router",
       "to": "sym:core:router:ToolIntent",
       "kind": "contains"
     },
@@ -25512,7 +25562,7 @@
       {
         "from": "pkg:app:chat",
         "to": "pkg:core:router",
-        "import_count": 9
+        "import_count": 10
       },
       {
         "from": "pkg:app:chat",
@@ -26002,7 +26052,7 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:app:debug",
-        "import_count": 4
+        "import_count": 5
       },
       {
         "from": "pkg:app:root",
@@ -26952,7 +27002,8 @@
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:28 -> dev.lattice.edge.debug.DebugStreamCollector",
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:29 -> dev.lattice.edge.debug.DebugStore",
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:30 -> dev.lattice.edge.debug.ExitReasons",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:31 -> dev.lattice.edge.debug.JournalStore"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:31 -> dev.lattice.edge.debug.JournalStore",
+          "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt:7 -> dev.lattice.edge.debug.StrictModeWatch"
         ]
       },
       {

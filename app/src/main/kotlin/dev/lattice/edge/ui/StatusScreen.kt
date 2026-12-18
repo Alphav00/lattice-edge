@@ -236,7 +236,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         onClearJournal = { graph.journal.clear(); journalSummary = JournalStore.NOTHING_SAVED },
         ram = ram,
         memorySearch = memorySearchStatus,
-        debugExtra = { BackgroundModelPanel(graph); RecordRequestsPanel(graph) },
+        debugExtra = { BackgroundModelPanel(graph); RecordRequestsPanel(graph); StrictModePanel() },
         constants = remember(settings?.fallbackWaitSeconds, settings?.avatarSizeDp) {
             systemConstantChecks(settings?.fallbackWaitSeconds, settings?.avatarSizeDp, settings?.companionSounds)
         },
@@ -982,5 +982,38 @@ private fun RecordRequestsPanel(graph: dev.lattice.edge.AppGraph) {
             "Keeps the last 5 requests and replies per engine: system prompt, history, memory and screen blocks, tools, settings and the reply. Stays on this phone in the app's private files, never shared or uploaded. Read with adb: run-as dev.lattice.edge cat files/debug-requests/gemma.jsonl. Turning it off deletes them.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.xs),
         )
+    }
+}
+
+/**
+ * Status > Debug (hardening H1-H3): start-up time, and in debug builds what StrictMode caught on the main thread
+ * and in leak checks, grouped by the app's own line. Refresh re-reads the counts; Reset starts a new count.
+ */
+@Composable
+private fun StrictModePanel() {
+    val cs = MaterialTheme.colorScheme
+    var tick by remember { mutableStateOf(0) }
+    val sites = remember(tick) { dev.lattice.edge.debug.StrictModeWatch.top() }
+    val total = remember(tick) { dev.lattice.edge.debug.StrictModeWatch.total() }
+    Panel(Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
+        Text("Start-up and main thread", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        val graphMs = dev.lattice.edge.debug.StrictModeWatch.graphMs
+        val startMs = dev.lattice.edge.debug.StrictModeWatch.startMs
+        Text(
+            if (graphMs != null && startMs != null) "App graph $graphMs ms; process start to app ready $startMs ms." else "Start-up not measured yet.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        if (!dev.lattice.edge.debug.StrictModeWatch.installed) {
+            Text("StrictMode runs in debug builds only.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        } else {
+            Text("$total StrictMode hit(s) since start or reset.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            for (site in sites) {
+                Text("${site.count} x ${site.kind}: ${site.where}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
+                PillButton("Refresh", { tick++ })
+                PillButton("Reset", { dev.lattice.edge.debug.StrictModeWatch.reset(); tick++ })
+            }
+        }
     }
 }

@@ -32,6 +32,7 @@ import dev.lattice.edge.tools.LocalTools
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
 import dev.lattice.edge.router.ReplyTracker
+import dev.lattice.edge.router.StreamThrottle
 import dev.lattice.edge.router.StoredReply
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -321,6 +322,10 @@ class ChatRepository(
         var reply = StreamingReply(onDeviceOnly = screen != null || historyHadMarked)
         val thinkingOff = s.genDefaults.overriddenBy(s.chatGenOptions[session]).thinking == false
         val tracker = ReplyTracker(hideErrorText = screen != null)
+        // Hardening H4/H3: thinking is appended to a builder, and token events publish the reply at most once per
+        // StreamThrottle interval; any other event publishes at once with the text so far.
+        val reasoning = StringBuilder()
+        val throttle = StreamThrottle()
         val turnRecorder = debugLog?.let { TurnRecorder(it, maxErrorChars = if (screen != null) 0 else DebugLog.MAX_DETAIL, loadMsOf = loadMsOf) }
         var thrown: String? = null
         var cancelled = false
@@ -354,16 +359,16 @@ class ChatRepository(
                         onDeviceOnly = LocalOnlyRows.taints(screen != null, historyHadMarked, ev.engine == EngineId.OWUI),
                     )
                     is RouterEvent.ContextTrimmed -> { trimmed = ev.turns; summarised = ev.summarised.takeIf { it > 0 }; reply }
-                    is RouterEvent.FellBack -> { trimmed = null; reply.copy(
+                    is RouterEvent.FellBack -> { trimmed = null; reasoning.setLength(0); reply.copy(
                         text = tracker.text, reasoning = "", toolCalls = emptyList(),
                         engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
                         onDeviceOnly = LocalOnlyRows.taints(screen != null, historyHadMarked, ev.to == EngineId.OWUI),
                         switchReason = listOfNotNull(reply.switchReason, ev.reason.takeIf { screen == null }).joinToString(", then ").ifEmpty { null },
                     ) }
                     is RouterEvent.Event -> when (val e = ev.event) {
-                        is ChatEvent.Token -> reply.copy(text = tracker.text)
+                        is ChatEvent.Token -> reply
                         // Thinking off (#51): no reasoning block is shown or stored.
-                        is ChatEvent.Thinking -> if (thinkingOff) reply else reply.copy(reasoning = reply.reasoning + e.text)
+                        is ChatEvent.Thinking -> { if (!thinkingOff) reasoning.append(e.text); reply }
                         is ChatEvent.ToolCall -> reply.copy(
                             toolCalls = reply.toolCalls + ToolCallRecord(e.id, e.name, e.argumentsJson, server = mcpServerOf(e.name)),
                             toolNote = listOfNotNull(reply.toolNote, e.name).joinToString(", "),
@@ -382,7 +387,12 @@ class ChatRepository(
                         ChatEvent.Done -> reply
                     }
                 }
-                _streaming.value = reply
+                val streamed = ev is RouterEvent.Event && (ev.event is ChatEvent.Token || ev.event is ChatEvent.Thinking)
+                if (!streamed) throttle.mark()
+                if (!streamed || throttle.due()) {
+                    reply = reply.copy(text = tracker.text, reasoning = reasoning.toString())
+                    _streaming.value = reply
+                }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             cancelled = true
@@ -414,7 +424,8 @@ class ChatRepository(
                         ).joinToString("; "),
                         isError = stored.isError,
                         sessionId = session,
-                        reasoning = reply.reasoning.takeIf { it.isNotBlank() },
+                        // From the builder, not [reply]: the last thinking tokens may not have been published yet.
+                        reasoning = reasoning.toString().takeIf { it.isNotBlank() },
                         // The frame holds the user's own words and lives in the Decide store with its own
                         // TTL (#300). It is never copied into a message row: the tool name stays, the text does not.
                         toolCallsJson = reply.toolCalls.takeIf { it.isNotEmpty() }

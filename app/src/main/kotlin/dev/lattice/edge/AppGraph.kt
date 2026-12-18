@@ -105,7 +105,8 @@ class AppGraph(val app: Application) {
     private val debugStore = DebugStore(app)
     /** The same events, kept for days in a folder `adb pull` can reach (scripts/pull-journal.ps1). */
     val journal = JournalStore(app, session = java.lang.Long.toString(System.currentTimeMillis(), 36))
-    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save, sink = journal::append)
+    // The saved events are read on the store's thread (hardening H2), not here on the main thread.
+    val debugLog = DebugLog(persist = debugStore::save, sink = journal::append).also { debugStore.loadInto(it) }
 
     @Volatile private var sendPhoneToolsCached = false
     @Volatile private var currentSessionIdCached = 0L
