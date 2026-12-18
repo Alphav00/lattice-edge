@@ -167,19 +167,23 @@ class DecisionService(
      */
     private suspend fun explainResult(mode: DecideMode, result: DecideResult, threshold: Float, photo: ByteArray?) {
         val view = DecideView.of(result.answer, result.request, threshold)
-        val reason = try {
+        var reason: String? = null
+        try {
             val note = photo?.let { photoNote(it) }
-            DecideReason.parse(explain?.invoke(DecideReason.prompt(result.request, view, note), DecideReason.MAX_TOKENS))
+            reason = DecideReason.parse(explain?.invoke(DecideReason.prompt(result.request, view, note), DecideReason.MAX_TOKENS))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Decide reason failed: ${e.javaClass.simpleName}")
-            null
-        }
-        _screen.update { ui ->
-            val now = ui.results[mode]
-            if (now?.runId != result.runId) ui
-            else ui.copy(results = ui.results + (mode to now.copy(reasoning = false, reason = reason, reasonFor = reason?.let { view.headline })))
+        } finally {
+            // Also on a cancel (the scope ends, a new run starts): the card must not keep saying it is
+            // finding a reason. update is not suspending, so this runs even while cancelled.
+            val shown = reason
+            _screen.update { ui ->
+                val now = ui.results[mode]
+                if (now?.runId != result.runId) ui
+                else ui.copy(results = ui.results + (mode to now.copy(reasoning = false, reason = shown, reasonFor = shown?.let { view.headline })))
+            }
         }
     }
 

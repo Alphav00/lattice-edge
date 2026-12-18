@@ -64,6 +64,7 @@ import dev.lattice.edge.net.CfAccess
 import dev.lattice.edge.net.WebFetch
 import dev.lattice.edge.net.WebSearchAccess
 import dev.lattice.edge.router.Router
+import dev.lattice.edge.screen.PictureLease
 import dev.lattice.edge.screen.ScreenPicture
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
@@ -87,7 +88,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import java.io.File
@@ -373,15 +373,12 @@ class AppGraph(val app: Application) {
      */
     private suspend fun describeDecidePhoto(jpeg: ByteArray): String? = withContext(Dispatchers.Default) {
         val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return@withContext null
-        try {
-            ScreenPicture.clean(
-                withTimeoutOrNull(DecideReason.PHOTO_TIMEOUT_MS) {
-                    nano.describeImage(bitmap, DecideReason.PHOTO_PROMPT, DecideReason.PHOTO_MAX_TOKENS)
-                },
-            )
-        } finally {
-            bitmap.recycle()
-        }
+        // Freed only once Nano has finished with it: after a timeout or a cancel Nano may still be reading it.
+        ScreenPicture.clean(
+            PictureLease.describe(DecideReason.PHOTO_TIMEOUT_MS, release = { bitmap.recycle() }) {
+                nano.describeImage(bitmap, DecideReason.PHOTO_PROMPT, DecideReason.PHOTO_MAX_TOKENS)
+            },
+        )
     }
 
     val backgroundModel = BackgroundModel(gemma, nano, debugLog, admitSecond = { ctx -> secondConversationAdmission(ctx) })

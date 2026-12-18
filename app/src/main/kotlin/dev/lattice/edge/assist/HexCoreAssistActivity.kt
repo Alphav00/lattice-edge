@@ -36,9 +36,11 @@ import dev.lattice.edge.screen.FillPlan
 import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.overlay.FormFillPort
 import dev.lattice.edge.overlay.FormCapture
+import dev.lattice.edge.screen.PictureLease
 import dev.lattice.edge.screen.ScreenPicture
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -121,11 +123,12 @@ class HexCoreAssistActivity : ComponentActivity() {
         ear.stop()
         busy = true
         val textBlocks = ask.blocks
+        val label = appLabel(ask.host)
         val pending = picture
         graph.appScope.launch {
             // A described picture joins the screen text; the turn then stays on the phone.
             val described = pending?.let { withTimeoutOrNull(ScreenPicture.DESCRIBE_TIMEOUT_MS) { runCatching { it.await() }.getOrNull() } }
-            val blocks = described?.let { ScreenPicture.withPicture(textBlocks, null, it) } ?: textBlocks
+            val blocks = described?.let { ScreenPicture.withPicture(textBlocks, label, it) } ?: textBlocks
             val reply = runCatching {
                 graph.speech.sendSpoken(graph.chat.streaming, always = true) { graph.chat.send(q, screen = blocks) }
             }.getOrNull()
@@ -144,11 +147,12 @@ class HexCoreAssistActivity : ComponentActivity() {
 
     /**
      * Waits briefly for the gesture's screenshot, then has Gemini Nano describe it on the phone. Null when
-     * there is no screenshot ("Use screenshot" off), Nano is not available, or it fails. The bitmap is
-     * dropped after the call; only the description's length is logged.
+     * there is no screenshot ("Use screenshot" off), Nano is not available, or it fails. The bitmap is freed
+     * only once Nano has finished with it ([PictureLease]): after a timeout or a cancel Nano may still be
+     * reading it, so it is left to the garbage collector. Only the description's length is logged.
      */
     private suspend fun describe(): String? {
-        pictureStatus = "Reading the picture of the screen…"
+        showStatus("Reading the picture of the screen…")
         var bitmap = AssistHandoff.takePicture()
         var waited = 0L
         while (bitmap == null && waited < PICTURE_WAIT_MS) {
@@ -156,24 +160,28 @@ class HexCoreAssistActivity : ComponentActivity() {
             bitmap = AssistHandoff.takePicture()
         }
         if (bitmap == null) {
-            pictureStatus = "Text only: turn on \"Use screenshot\" in the assistant settings to add pictures."
+            showStatus("Text only: turn on \"Use screenshot\" in the assistant settings to add pictures.")
             return null
         }
-        val text = try {
-            withTimeoutOrNull(ScreenPicture.DESCRIBE_TIMEOUT_MS) {
-                graph.nano.describeImage(bitmap, ScreenPicture.PROMPT, ScreenPicture.MAX_TOKENS)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        } finally {
-            bitmap.recycle()
-        }
+        val picture = bitmap
+        var end: PictureLease.End? = null
+        val text = PictureLease.describe(
+            ScreenPicture.DESCRIBE_TIMEOUT_MS,
+            release = { picture.recycle() },
+            onEnd = { end = it },
+        ) { graph.nano.describeImage(picture, ScreenPicture.PROMPT, ScreenPicture.MAX_TOKENS) }
         val clean = ScreenPicture.clean(text)
-        pictureStatus = if (clean != null) "Text and picture of the screen. On-device only." else "Text only: Gemini Nano could not read the picture."
-        graph.debugLog.add("assist", detail = "picture ${if (clean != null) "chars=${clean.length}" else "none"}")
+        showStatus(if (clean != null) "Text and picture of the screen. On-device only." else "Text only: Gemini Nano could not read the picture.")
+        graph.debugLog.add("assist", detail = "picture ${if (clean != null) "chars=${clean.length}" else "none"} (${end?.name?.lowercase()})")
         return clean
+    }
+
+    /** [pictureStatus] is Compose state read by the panel: written on the main thread only. */
+    private suspend fun showStatus(text: String) = withContext(Dispatchers.Main.immediate) { pictureStatus = text }
+
+    /** The name the phone shows for [pkg] (for the picture line's header); null when it cannot be read. */
+    private fun appLabel(pkg: String?): String? = pkg?.let {
+        runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString() }.getOrNull()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

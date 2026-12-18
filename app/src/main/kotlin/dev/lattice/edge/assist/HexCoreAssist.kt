@@ -68,7 +68,11 @@ internal fun scaledForModel(b: Bitmap, maxSide: Int = ScreenPicture.MAX_SIDE_PX)
     val soft = if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
     val long = maxOf(soft.width, soft.height)
     if (long <= maxSide) soft
-    else Bitmap.createScaledBitmap(soft, soft.width * maxSide / long, soft.height * maxSide / long, true)
+    else Bitmap.createScaledBitmap(soft, soft.width * maxSide / long, soft.height * maxSide / long, true).also { scaled ->
+        // Our own software copy is only a step on the way: free it once the scaled one exists. The caller's
+        // bitmap is never freed here (the caller owns it).
+        if (soft !== b && scaled !== soft) soft.recycle()
+    }
 }.getOrNull()
 
 class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInteractionSession(service) {

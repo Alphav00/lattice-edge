@@ -56,6 +56,10 @@ class DecideReasonTest {
         assertNull(DecideReason.parse("  "))
         assertNull(DecideReason.parse("NONE"))
         assertNull(DecideReason.parse("none."))
+        assertNull(DecideReason.parse("None of the facts support this."))
+        assertNull(DecideReason.parse("none: nothing given says so"))
+        // A word that only starts with "none" is a real sentence.
+        assertEquals("Nonetheless the soil is dry.", DecideReason.parse("Nonetheless the soil is dry."))
         assertNull(DecideReason.parse("x".repeat(DecideReason.MAX_CHARS + 1)))
         assertNull(DecideReason.parse("As an AI language model I cannot know that."))
     }

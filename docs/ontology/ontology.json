@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 178,
-      "lines": 23373
+      "files": 179,
+      "lines": 23421
     },
     "app": {
       "files": 159,
-      "lines": 41915
+      "lines": 41928
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 20,
       "files": 72,
-      "lines": 14465
+      "lines": 14478
     },
     "engine": {
       "subsystems": 3,
@@ -78,8 +78,8 @@
     },
     "domain": {
       "subsystems": 14,
-      "files": 105,
-      "lines": 12521
+      "files": 106,
+      "lines": 12569
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1586
     }
   },
-  "node_count": 1514,
-  "edge_count": 1758,
+  "node_count": 1515,
+  "edge_count": 1759,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -595,7 +595,7 @@
         "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt"
       ],
       "file_count": 3,
-      "line_count": 668
+      "line_count": 680
     },
     {
       "id": "pkg:app:chat",
@@ -686,7 +686,7 @@
         "app/src/main/kotlin/dev/lattice/edge/decision/MediaPipeDecisionEngine.kt"
       ],
       "file_count": 3,
-      "line_count": 446
+      "line_count": 450
     },
     {
       "id": "pkg:app:defense",
@@ -863,7 +863,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 694
+      "line_count": 691
     },
     {
       "id": "pkg:app:tools",
@@ -955,7 +955,7 @@
       "label": "FormUi",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt",
-      "line": 396
+      "line": 404
     },
     {
       "id": "sym:app:assist:HexCoreAssistActivity",
@@ -966,7 +966,7 @@
       "label": "HexCoreAssistActivity",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt",
-      "line": 56
+      "line": 58
     },
     {
       "id": "sym:app:assist:HexCoreAssistSession",
@@ -977,7 +977,7 @@
       "label": "HexCoreAssistSession",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 74
+      "line": 78
     },
     {
       "id": "sym:app:assist:HexCoreRecognitionService",
@@ -2737,7 +2737,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 654
+      "line": 651
     },
     {
       "id": "sym:app:root:Context",
@@ -2759,7 +2759,7 @@
       "label": "KEY_RECORD_REQUESTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 665
+      "line": 662
     },
     {
       "id": "sym:app:root:LatticeApp",
@@ -3012,7 +3012,7 @@
         "core/src/main/kotlin/dev/lattice/edge/decision/FrameTool.kt"
       ],
       "file_count": 7,
-      "line_count": 1394
+      "line_count": 1398
     },
     {
       "id": "pkg:core:defense",
@@ -3180,6 +3180,7 @@
         "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/FormFill.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/LocalOnlyRows.kt",
+        "core/src/main/kotlin/dev/lattice/edge/screen/PictureLease.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/PilotRules.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenCloud.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenContext.kt",
@@ -3190,8 +3191,8 @@
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenSnapshot.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt"
       ],
-      "file_count": 13,
-      "line_count": 1144
+      "file_count": 14,
+      "line_count": 1188
     },
     {
       "id": "pkg:core:tools",
@@ -6094,6 +6095,17 @@
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/ConfirmationBroker.kt",
       "line": 8
+    },
+    {
+      "id": "sym:core:screen:PictureLease",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "screen",
+      "label": "PictureLease",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/screen/PictureLease.kt",
+      "line": 14
     },
     {
       "id": "sym:core:screen:PilotChoice",
@@ -9603,7 +9615,7 @@
       "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, keeps the gesture's screenshot in memory, and opens HexCoreAssistActivity, which has Gemini Nano describe the picture on the phone and adds it to the screen text for an on-device answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-        "line": 74,
+        "line": 78,
         "symbol": "class HexCoreAssistSession("
       },
       "steps": [
@@ -24163,6 +24175,11 @@
     },
     {
       "from": "pkg:core:screen",
+      "to": "sym:core:screen:PictureLease",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:screen",
       "to": "sym:core:screen:PilotNode",
       "kind": "contains"
     },
@@ -26419,7 +26436,7 @@
       {
         "from": "pkg:app:assist",
         "to": "pkg:core:screen",
-        "import_count": 7
+        "import_count": 8
       },
       {
         "from": "pkg:app:chat",
@@ -27074,7 +27091,7 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:core:screen",
-        "import_count": 1
+        "import_count": 2
       },
       {
         "from": "pkg:app:root",

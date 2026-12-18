@@ -85,6 +85,8 @@ object DecideReason {
             .trim()
         if (text.isEmpty() || text.trimEnd('.').equals(NONE, ignoreCase = true)) return null
         if (text.contains(NONE)) return null
+        // "None of the facts support this." is the model saying NONE in words (Gemini audit, Decide reason).
+        if (noneInWords.containsMatchIn(text)) return null
         text = sentenceEnd.split(text).first().trim().trim('"', '\u201C', '\u201D', '\'').trim()
         if (text.isEmpty()) return null
         if (text.length > MAX_CHARS) return null
@@ -93,6 +95,8 @@ object DecideReason {
         if (text.last() !in ".!?") text += "."
         return text.replaceFirstChar { it.uppercaseChar() }
     }
+
+    private val noneInWords = Regex("^none\\b", RegexOption.IGNORE_CASE)
 
     private val selfTalk = listOf("as an ai", "language model", "i cannot", "i can't", "i'm not able", "i am not able")
 }
