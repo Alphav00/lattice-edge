@@ -1,0 +1,31 @@
+{
+  "format": "lattice-runner/graph@1",
+  "id": "summarize-page",
+  "version": 1,
+  "title": "Summarize a web page",
+  "owner_goal": "Give Chi a short, sourced summary of one page without sending anything private off the machine.",
+  "limits": {
+    "max_retries": 1,
+    "max_depth": 1,
+    "max_fan_out": 2,
+    "max_tokens": 4000,
+    "max_cost_usd": 0.05,
+    "total_wall_seconds": 120,
+    "max_node_runs": 8
+  },
+  "nodes": [
+    { "id": "url", "kind": "input", "params": { "field": "url" } },
+    { "id": "fetch", "kind": "tool", "params": { "name": "fetch_url" } },
+    { "id": "ask", "kind": "prompt", "params": { "template": "Summarize in 5 bullets with quotes: {{fetch}}" } },
+    { "id": "summarize", "kind": "model", "params": { "route": "cloud" }, "limits": { "max_tokens": 1500 } },
+    { "id": "guard", "kind": "gate", "params": { "rule": "no_private_data_off_device" } },
+    { "id": "result", "kind": "output" }
+  ],
+  "edges": [
+    { "from": "url", "to": "fetch" },
+    { "from": "fetch", "to": "ask" },
+    { "from": "ask", "to": "guard" },
+    { "from": "guard", "to": "summarize" },
+    { "from": "summarize", "to": "result" }
+  ]
+}

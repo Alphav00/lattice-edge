@@ -1,0 +1,32 @@
+{
+  "format": "lattice-runner/graph@1",
+  "id": "snap-decide",
+  "version": 1,
+  "title": "Snap and decide",
+  "owner_goal": "Answer Chi's yes-or-no question about a photo on the phone, and ask her when unsure.",
+  "limits": {
+    "max_retries": 0,
+    "max_depth": 1,
+    "max_fan_out": 1,
+    "max_tokens": 800,
+    "max_cost_usd": 0,
+    "total_wall_seconds": 30,
+    "max_node_runs": 8
+  },
+  "nodes": [
+    { "id": "photo", "kind": "input", "params": { "field": "photo" } },
+    { "id": "describe", "kind": "model", "params": { "route": "on_device" } },
+    { "id": "verdict", "kind": "decide", "params": { "mode": "yes_no" } },
+    { "id": "route", "kind": "branch", "params": { "on": "verdict" } },
+    { "id": "confirm", "kind": "human", "params": { "ask": "Not sure. Is the answer yes?" } },
+    { "id": "answer", "kind": "output" }
+  ],
+  "edges": [
+    { "from": "photo", "to": "describe" },
+    { "from": "describe", "to": "verdict" },
+    { "from": "verdict", "to": "route" },
+    { "from": "route", "to": "answer", "label": "sure" },
+    { "from": "route", "to": "confirm", "label": "unsure" },
+    { "from": "confirm", "to": "answer" }
+  ]
+}
