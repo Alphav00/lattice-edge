@@ -8,7 +8,7 @@ import dev.lattice.edge.model.ToolSpec
 /**
  * Thin LiteRT-LM adapter for the shared [ToolBinding]: one native OpenAPI tool per bound
  * [ToolSpec], so Gemma sees only the tools requested for this call. The schema is the same
- * function schema Open WebUI gets ([toOpenApiFunctionJson]). LiteRT-LM calls [OpenApiTool.execute]
+ * OpenAPI function schema ([toOpenApiFunctionJson]). LiteRT-LM calls [OpenApiTool.execute]
  * synchronously on its own thread, so it blocks on [ToolDispatch.callBlocking], which runs the tool through the
  * shared [ToolRunner] (and may wait for the user's confirm dialog). The library gives no async form; the wait is
  * bounded by a timeout and ends at once when the reply is stopped (hardening H3).

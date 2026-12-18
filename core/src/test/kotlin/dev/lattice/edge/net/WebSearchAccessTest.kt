@@ -27,6 +27,13 @@ class WebSearchAccessTest {
         assertFalse(WebSearchAccess.sendsToken("", "id.access", "secret"))
     }
 
+    @Test fun the_scheme_case_does_not_matter_and_a_lone_half_never_sends() {
+        assertTrue(WebSearchAccess.isHttpsAddress(" HTTPS://search.example.com "))
+        assertFalse(WebSearchAccess.isHttpsAddress("http://search.example.com"))
+        assertTrue(WebSearchAccess.sendsToken("HTTPS://search.example.com", "id.access", "secret"))
+        assertFalse(WebSearchAccess.sendsToken("HTTPS://search.example.com", "id.access", ""))
+    }
+
     @Test fun network_tools_are_not_in_the_on_phone_set_but_gemma_can_bind_them() {
         assertTrue(LocalTools.specs.none { it.name in LocalTools.NETWORK })
         assertTrue(LocalTools.networkSpecs.all { it.sideEffect })

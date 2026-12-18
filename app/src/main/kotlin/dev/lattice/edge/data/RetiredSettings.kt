@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import dev.lattice.edge.net.WebSearchAccess
+import kotlinx.coroutines.flow.first
 
 /**
  * The one-time cleanup after Open WebUI and Chatterbox were removed (N1/N2). Old builds stored a server
@@ -37,7 +39,7 @@ object RetiredSettings {
      * user's own https search address. It stays only when such an address is saved; otherwise it served only
      * Open WebUI and Chatterbox, and goes.
      */
-    fun keepAccessToken(searxngUrl: String): Boolean = searxngUrl.trim().startsWith("https://")
+    fun keepAccessToken(searxngUrl: String): Boolean = WebSearchAccess.isHttpsAddress(searxngUrl)
 
     /** What was removed, for a debug line (counts only, never values). */
     data class Outcome(val prefKeysRemoved: Int, val secretsCleared: Int, val tokenCleared: Boolean, val alreadyDone: Boolean)
@@ -54,25 +56,22 @@ object RetiredSettings {
         deleteFile: (String) -> Unit,
     ): Outcome {
         val done = booleanPreferencesKey(DONE_KEY)
+        val before = store.data.first()
+        if (before[done] == true) return Outcome(0, 0, tokenCleared = false, alreadyDone = true)
+        val keepToken = keepAccessToken(before[stringPreferencesKey("searxng_url")].orEmpty())
+        // Destructive steps first, the DONE flag last: if any step throws, the flag stays unset and the next
+        // start runs the whole cleanup again (every step is safe to repeat).
+        clearSecrets(SECRET_NAMES)
+        if (!keepToken) clearToken()
+        PREF_FILES.forEach(deleteFile)
         var removed = 0
-        var alreadyDone = false
-        var keepToken = true
         store.edit { prefs ->
-            if (prefs[done] == true) {
-                alreadyDone = true
-                return@edit
-            }
-            keepToken = keepAccessToken(prefs[stringPreferencesKey("searxng_url")].orEmpty())
             PREF_KEYS.forEach { name ->
                 val key = prefs.asMap().keys.firstOrNull { it.name == name }
                 if (key != null) { prefs.remove(key); removed++ }
             }
             prefs[done] = true
         }
-        if (alreadyDone) return Outcome(0, 0, tokenCleared = false, alreadyDone = true)
-        clearSecrets(SECRET_NAMES)
-        if (!keepToken) clearToken()
-        PREF_FILES.forEach(deleteFile)
         return Outcome(removed, SECRET_NAMES.size, tokenCleared = !keepToken, alreadyDone = false)
     }
 

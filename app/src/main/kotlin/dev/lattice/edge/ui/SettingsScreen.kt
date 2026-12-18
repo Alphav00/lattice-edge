@@ -73,6 +73,7 @@ import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.engine.NanoStatus
 import dev.lattice.edge.engine.NanoStatusText
 import dev.lattice.edge.data.SecretKey
+import dev.lattice.edge.net.WebSearchAccess
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.decision.DecisionUi
@@ -1395,11 +1396,12 @@ private fun NanoCard(status: NanoStatus, note: String?, onDownload: () -> Unit, 
 private fun WebSearchField(ui: SettingsUi, actions: SettingsActions) {
     val saved = ui.settings.searxngUrl
     var url by remember(saved) { mutableStateOf(saved) }
-    val valid = url.isBlank() || url.trim().startsWith("https://")
+    val valid = url.isBlank() || WebSearchAccess.isHttpsAddress(url)
     // Secret fields start empty and are never pre-filled with stored values.
     var cfId by remember { mutableStateOf("") }
     var cfSecret by remember { mutableStateOf("") }
-    val tokenSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET))
+    // Either half counts, so a lone saved half can still be removed.
+    val tokenSaved = SecretKey.CF_CLIENT_ID in ui.savedSecrets || SecretKey.CF_CLIENT_SECRET in ui.savedSecrets
     Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
         Text("Web search", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         Text(

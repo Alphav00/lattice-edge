@@ -108,4 +108,29 @@ class RetiredSettingsTest {
         assertFalse(RetiredSettings.keepAccessToken(""))
         assertFalse(RetiredSettings.keepAccessToken("http://s.example"))
     }
+
+    @Test fun a_failed_step_leaves_the_flag_unset_so_the_next_start_finishes_the_cleanup() = runBlocking {
+        var fail = true
+        val failing = runCatching {
+            RetiredSettings.run(
+                store = repo.store,
+                clearSecrets = { if (fail) error("keystore busy") else cleared += it },
+                clearToken = { tokenCleared++ },
+                deleteFile = { deleted += it },
+            )
+        }
+        assertTrue(failing.isFailure)
+        val names = repo.store.data.first().asMap().keys.map { it.name }
+        assertFalse(RetiredSettings.DONE_KEY in names)
+        assertTrue("owui_base_url" in names)   // nothing was marked finished
+        fail = false
+        val retry = cleanup()
+        assertFalse(retry.alreadyDone)
+        assertEquals(RetiredSettings.SECRET_NAMES, cleared)
+        assertTrue(RetiredSettings.DONE_KEY in repo.store.data.first().asMap().keys.map { it.name })
+    }
+
+    @Test fun keep_rule_ignores_the_case_of_the_scheme() {
+        assertTrue(RetiredSettings.keepAccessToken("HTTPS://s.example"))
+    }
 }

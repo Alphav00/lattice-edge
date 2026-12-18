@@ -394,7 +394,14 @@ class AppGraph(val app: Application) {
     init {
         // N1/N2: one-time removal of what Open WebUI and Chatterbox left in settings and secrets.
         appScope.launch(Dispatchers.IO) {
-            runCatching { RetiredSettings.run(app, settings, secrets) }
+            // A failure is logged and leaves the DONE flag unset, so the cleanup runs again at the next start.
+            try {
+                RetiredSettings.run(app, settings, secrets)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                debugLog.add("startup", detail = "retired-settings cleanup failed (${e.javaClass.simpleName}); will retry next start")
+            }
         }
         appScope.launch(Dispatchers.IO) {
             // A switch flipped before this read wins over the saved value.

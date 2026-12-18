@@ -63,6 +63,10 @@ class OffDeviceBoundaryTest {
         Case("6 local-only value in memory", RouteRequest(quotedReply(), memory = memoryWithLocalOnly()), Tools.NEVER),
         Case("7 local-only row", RouteRequest(localOnlyRow()), Tools.NEVER),
         Case("8 control: a plain turn", RouteRequest(hello()), Tools.ALLOWED),
+        Case("9 private turn that also carries screen text", RouteRequest(hello(), private = true, screen = screen()), Tools.NEVER),
+        Case("10 screen text in Auto mode", RouteRequest(hello(), mode = RouteMode.AUTO, screen = screen()), Tools.NEVER),
+        Case("11 local-only value in memory, on-device mode", RouteRequest(quotedReply(), mode = RouteMode.LOCAL, memory = memoryWithLocalOnly()), Tools.NEVER),
+        Case("12 control: Auto mode plain turn", RouteRequest(hello(), mode = RouteMode.AUTO), Tools.ALLOWED),
     )
 
     @Test fun the_table_pins_what_must_never_leave_the_phone() = runTest {

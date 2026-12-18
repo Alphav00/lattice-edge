@@ -4,7 +4,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 
 /**
- * Prompt pieces for the on-device engines (Nano, Gemma, GGUF), and the system order Open WebUI shares.
+ * Prompt pieces for the on-device engines (Nano, Gemma, GGUF), and the system order they share.
  * SYSTEM messages in the history carry the keyboard's instructions (KEYBOARD_SPEC 2.2:
  * `[SYSTEM(prompt), USER(field text)]`), so they replace the engine's default system prompt.
  * The chat app sends no SYSTEM messages and keeps the default. LocalPromptTest pins that both
@@ -43,10 +43,10 @@ object LocalPrompt {
     }
 
     /**
-     * History for an engine that takes chat messages (Open WebUI). Without a memory block it is
+     * History for an engine that takes chat messages. Without a memory block it is
      * returned as is; with one, all system text becomes one leading SYSTEM message in [system]'s
      * order (system messages or [default], then the block), followed by the other turns.
-     * Open WebUI passes an empty [default], so it never receives the on-device identity line.
+     * An engine that passes an empty [default] never receives the on-device identity line.
      */
     fun mergeSystem(history: List<ChatMsg>, default: String): List<ChatMsg> {
         if (history.none { it.role == Role.SYSTEM && it.isContextBlock }) return history

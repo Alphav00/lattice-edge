@@ -15,6 +15,9 @@ object WebSearchAccess {
      * True when the search server's own Cloudflare Access token (Settings > Tools > Web search) may go with a
      * request: the address is https and both halves of the token are set. Nothing is borrowed from any other setting.
      */
+    /** True for an https address, whatever the case of the scheme ("HTTPS://x" counts). */
+    fun isHttpsAddress(searxngUrl: String): Boolean = searxngUrl.trim().toHttpUrlOrNull()?.isHttps == true
+
     fun sendsToken(searxngUrl: String, clientId: String, clientSecret: String): Boolean =
-        searxngUrl.trim().toHttpUrlOrNull()?.isHttps == true && clientId.isNotBlank() && clientSecret.isNotBlank()
+        isHttpsAddress(searxngUrl) && clientId.isNotBlank() && clientSecret.isNotBlank()
 }
