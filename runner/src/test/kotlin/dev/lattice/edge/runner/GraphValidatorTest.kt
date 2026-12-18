@@ -173,4 +173,14 @@ class GraphValidatorTest {
         assertEquals(emptyList<GraphProblem>(), GraphValidator.validate(pixel.graph!!, HostProfile.PIXEL))
         assertTrue(GraphValidator.validate(pixel.graph!!, HostProfile.PC).any { it.code == ProblemCode.MISSING_CAPABILITY })
     }
+    @Test fun release_replay_and_template_are_clean_and_always_ask_before_push() {
+        for (name in listOf("release-2026-12-17.replay.json", "release-loop.template.json")) {
+            val loaded = GraphLoader.load(File(samplesDir(), name).readText())
+            assertNotNull(name + loaded.problems, loaded.graph)
+            assertEquals(name, emptyList<GraphProblem>(), GraphValidator.validate(loaded.graph!!, HostProfile.PC))
+            val report = Advocate.simulate(loaded.graph!!)
+            // The push gate sits behind a fat-tail edge, so a dry run must stop and ask Chi.
+            assertEquals(name, Verdict.ASK, report.verdict)
+        }
+    }
 }
