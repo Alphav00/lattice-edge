@@ -183,4 +183,20 @@ class GraphValidatorTest {
             assertEquals(name, Verdict.ASK, report.verdict)
         }
     }
+
+    @Test fun ship_an_app_or_game_template_launches_only_through_chi() {
+        val loaded = GraphLoader.load(File(samplesDir(), "ship-app-or-game.template.json").readText())
+        val g = assertNotNull(loaded.problems.toString(), loaded.graph).let { loaded.graph!! }
+        assertEquals(emptyList<GraphProblem>(), GraphValidator.validate(g, HostProfile.PC))
+        val report = Advocate.simulate(g)
+        assertEquals(Verdict.ASK, report.verdict)
+        // The store submission is reached only through the launch gate, and that gate only by a fat-tail edge.
+        assertEquals(listOf("launch_gate"), g.forwardEdges.filter { it.to == "submit" }.map { it.from })
+        assertEquals(listOf(EdgeType.FAT_TAIL), g.edges.filter { it.to == "launch_gate" }.map { it.type })
+        assertEquals(SimState.AWAITING_APPROVAL, report.steps.first { it.nodeId == "launch_gate" }.state)
+        // Every step with side effects has a gate or Chi before it on every path, so none needs an extra ask.
+        g.nodes.filter { it.params["side_effect"] == "true" }.forEach { n ->
+            assertEquals(n.id, Verdict.ALLOW, report.steps.first { it.nodeId == n.id }.verdict)
+        }
+    }
 }
