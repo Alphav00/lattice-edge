@@ -95,14 +95,14 @@ class HubTelemetryTest {
         assertEquals("Route channel: on-device, Gemma", r.spokenHeading)
         assertEquals(SignalRoute.LOCAL, r.route)
         assertNull(r.signal)
-        assertEquals("NOTHING TRIMMED", r.second.sub)
+        assertEquals("WHOLE CHAT SENT", r.second.sub)
         assertEquals(SignalKind.CAUTION, telemetryReadout(TelemetryChannel.ROUTE, ui.copy(fellBack = true)).signal)
         assertEquals("400 ms", r.first.value)
         assertEquals("2.1 s", r.second.value)
-        assertEquals("ON-DEVICE FIRST · DIRECT", r.band)
+        assertEquals("DIRECT", r.band)
         val live = telemetryReadout(TelemetryChannel.ROUTE, ui.copy(telemetry = HubTelemetry(streaming = true, trimmed = 2)))
-        assertEquals("LIVE", live.second.value)
-        assertEquals("${hubNumber(2)} TRIMMED TO FIT", live.second.sub)
+        assertEquals("—", live.second.value)
+        assertEquals("${hubNumber(2)} OLDER TURNS LEFT OUT", live.second.sub)
         assertEquals("NO REPLY YET", telemetryReadout(TelemetryChannel.ROUTE, HubUi()).heading)
     }
 

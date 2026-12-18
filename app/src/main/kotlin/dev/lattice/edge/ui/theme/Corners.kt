@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
  * app at once. Letters match the wireframes v3 corner strip (plan/ui/wireframes/v3/corner-styles-*.png).
  */
 enum class CornerStyle(val letter: Char, val label: String) {
-    CUT('A', "Hellscape cut"),
+    CUT('A', "HellScape cut"),
     CHAMFER('B', "Full chamfer"),
     NOTCH('C', "Notch"),
     RUNE('D', "Rune"),

@@ -205,14 +205,16 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
                 first = TelemetryMetric("FIRST TOKEN", hubMillis(t.firstTokenMs), engine?.let { engineWord(it) } ?: ""),
                 second = TelemetryMetric(
                     "REPLY TIME",
-                    if (t.streaming) "LIVE" else hubMillis(t.replyMs),
+                    // While streaming the header badge already says LIVE; the time comes when the reply ends (MM2-23).
+                    if (t.streaming) hubMillis(null) else hubMillis(t.replyMs),
                     when {
-                        t.trimmed != null -> "${hubNumber(t.trimmed)} TRIMMED TO FIT"
-                        t.replyMs != null -> "NOTHING TRIMMED"
+                        t.trimmed != null -> "${hubNumber(t.trimmed)} OLDER TURNS LEFT OUT"
+                        t.replyMs != null -> "WHOLE CHAT SENT"
                         else -> ""
                     },
                 ),
-                band = hubRouteWord(ui.routeMode, ui.privateMode).uppercase(Locale.ROOT) + " · " + when {
+                // The route word is the header chip's job; the band says only what happened (MM2-20).
+                band = when {
                     ui.decision == null -> "WAITING"
                     t.streaming -> "STREAMING"
                     ui.failed -> "FAILED"

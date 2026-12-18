@@ -318,7 +318,7 @@ internal fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
         )
         if (ui.on) {
             GuardRow(
-                "Hide during calls",
+                "Hide during calls · Automatic",
                 if (ui.phoneGranted) "On. Uses phone state." else "Works for most calls without it. Allow phone state to catch every call.",
                 if (ui.phoneGranted) null else "Allow" to ui.onPhone,
             )
@@ -409,7 +409,14 @@ private fun BubbleSizeRow(sizeDp: Int, onSize: (Int) -> Unit) {
     var value by remember(sizeDp) { mutableStateOf(sizeDp.toFloat()) }
     val shown = EdgeDock.bubbleDp(value.roundToInt())
     Column(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm)) {
-        Text("Bubble size: $shown dp", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        // A size word, not an Android unit (MM2-26).
+        val third = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / 3
+        val word = when {
+            shown <= EdgeDock.MIN_BUBBLE_DP + third -> "Small"
+            shown >= EdgeDock.MAX_BUBBLE_DP - third -> "Large"
+            else -> "Medium"
+        }
+        Text("Bubble size: $word", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         if (isColdOccult()) {
             ColdOccultSlider(
                 value = value,

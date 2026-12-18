@@ -187,7 +187,7 @@ private fun MemoryHistoryRow(entry: MemoryHistoryEntry) {
     val what = operationWords(entry.operation)
     val versions = if (entry.fromVersion == entry.toVersion || entry.fromVersion == 0) "v${entry.toVersion}" else "v${entry.fromVersion} to v${entry.toVersion}"
     val time = memoryDateTime(parseIso(entry.timestamp))
-    val reason = entry.errorCode?.let { " ($it)" }.orEmpty()
+    val reason = entry.errorCode?.let { " (${errorWords(it)})" }.orEmpty()
     Row(
         Modifier
             .fillMaxWidth()

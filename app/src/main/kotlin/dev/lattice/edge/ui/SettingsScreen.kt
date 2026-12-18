@@ -1267,13 +1267,13 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         initiallyOpen = running || importing || halo == SignalKind.FAULT,
     ) {
         Text(
-            ui.litertlmFile?.let { if (LiteRtModels.supportsTools(it)) "$it, handles tools" else "$it, no tools" } ?: "Any .litertlm file",
+            ui.litertlmFile?.let { if (LiteRtModels.supportsTools(it)) "$it, handles tools" else "$it, no tools" } ?: "Any model file",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
         Spacer(Modifier.height(InstrumentSpacing.md))
         if (ui.modelFileMb == null && !running && !importing) {
             Text(
-                "No model on this phone yet. Download the .litertlm file or import one you already have.",
+                "No model on this phone yet. Download it, or import a model file you already have.",
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
             )
             Spacer(Modifier.height(InstrumentSpacing.md))
@@ -1388,8 +1388,8 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         PillSegments(Backend.entries, ui.settings.backend, { it.name }, actions.onBackend, Modifier.fillMaxWidth())
         Spacer(Modifier.height(InstrumentSpacing.md))
         ToggleRow(
-            "Faster replies (speculative decoding)",
-            "Uses multi-token prediction (MTP) on GPU when the .litertlm file has MTP heads. Reloads the engine on change; ignored on NPU and CPU, and falls back cleanly if unsupported.",
+            "Faster replies",
+            "Uses a faster GPU mode when the model supports it. The model reloads when you change this; on other models it has no effect.",
             ui.settings.gemmaSpeculative == SpeculativeMode.ON,
             { on -> actions.onGemmaSpeculative(if (on) SpeculativeMode.ON else SpeculativeMode.OFF) },
         )
@@ -1778,7 +1778,8 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
             is NeuralStatus.Failed -> {
                 Spacer(Modifier.height(InstrumentSpacing.xs))
                 Text(
-                    "Neural voice failed (${n.reason}). The system voice speaks until the model file is imported again.",
+                    // The raw reason (an exception name) stays in the log (MM2-15).
+                    "The neural voice file could not be loaded. The system voice speaks until it is imported again.",
                     style = MaterialTheme.typography.bodySmall, color = cs.error,
                 )
             }

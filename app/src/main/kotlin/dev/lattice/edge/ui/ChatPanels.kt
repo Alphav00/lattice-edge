@@ -291,7 +291,7 @@ internal fun ChatDeckPanel(
                 Text("Context size", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                 Spacer(Modifier.height(InstrumentSpacing.md))
                 Text(
-                    "The window an on-device turn may use. The engine's own window is the limit; a smaller one is honoured.",
+                    "How much of the chat an on-device reply can see. The model's own limit still applies; a smaller size here is used as set.",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(InstrumentSpacing.md))

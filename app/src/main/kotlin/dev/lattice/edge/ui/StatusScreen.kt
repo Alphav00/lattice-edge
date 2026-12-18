@@ -536,8 +536,9 @@ private fun StatusEnginesPane(
         if (appVersion != null) {
             Readout("App version", appVersion)
         }
-        Readout("LiteRT-LM engine", gemmaState)
-        if (ggufState != null) {
+        // The tiles above already say Ready; only a state they cannot show gets its own line (MM2-21).
+        if (!gemmaState.startsWith("Ready")) Readout("LiteRT-LM engine", gemmaState)
+        if (ggufState != null && !ggufState.startsWith("Ready")) {
             Readout("GGUF engine", ggufState)
         }
     }
@@ -926,9 +927,11 @@ private fun EngineTile(
 private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litertlmFile: String?) {
     val cs = MaterialTheme.colorScheme
     Panel(accent = SignalKind.REMOTE) {
-        Text(d.reason, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+        // Sentence case like every card title, and the time line does not repeat the reason (MM2-22).
+        Text(d.reason.replaceFirstChar { it.titlecase() }, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
         Text(
-            "At " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(d.atMillis)) + if (d.needsTools) ", tools needed" else "",
+            "At " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(d.atMillis)) +
+                if (d.needsTools && !d.reason.contains("tools", ignoreCase = true)) ", tools needed" else "",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
         Spacer(Modifier.height(14.dp))

@@ -299,8 +299,8 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Pill("Diff", state.drawerOpen && state.view == DrawerView.DIFF) { actions.drawer().show(DrawerView.DIFF) }
-                Pill("Buffer", state.drawerOpen && state.view == DrawerView.BUFFER) { actions.drawer().show(DrawerView.BUFFER) }
+                Pill("Show diff", state.drawerOpen && state.view == DrawerView.DIFF) { actions.drawer().show(DrawerView.DIFF) }
+                Pill("Show buffer", state.drawerOpen && state.view == DrawerView.BUFFER) { actions.drawer().show(DrawerView.BUFFER) }
             }
         }
     }

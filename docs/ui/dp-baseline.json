@@ -37,12 +37,12 @@
     "dev/lattice/edge/ui/memory/MemoryDeletedScreen.kt": 18,
     "dev/lattice/edge/ui/memory/MemoryEditorScreen.kt": 34,
     "dev/lattice/edge/ui/memory/MemoryKit.kt": 28,
-    "dev/lattice/edge/ui/memory/MemoryListScreen.kt": 28,
+    "dev/lattice/edge/ui/memory/MemoryListScreen.kt": 25,
     "dev/lattice/edge/ui/memory/MemoryRecordScreen.kt": 16,
     "dev/lattice/edge/ui/memory/ReactionLexiconScreen.kt": 23,
     "dev/lattice/edge/ui/memory/ScratchPadScreen.kt": 26,
     "dev/lattice/edge/ui/memory/WikiScreen.kt": 31,
     "dev/lattice/edge/widget/LatticeWidget.kt": 1
   },
-  "total": 610
+  "total": 607
 }
