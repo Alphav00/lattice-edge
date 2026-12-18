@@ -71,7 +71,7 @@ object HexBaseline {
         "overlay.bubble" to 60L,
         "overlay.bubble_min" to 48L,
         "overlay.bubble_max" to 120L,
-        "overlay.sounds" to 0L,
+        "overlay.sounds" to 1L,
         "debug.log_capacity" to 100L,
     )
 

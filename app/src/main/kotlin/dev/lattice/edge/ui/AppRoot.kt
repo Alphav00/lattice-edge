@@ -137,7 +137,7 @@ fun AppRoot(
     if (decideOpen) {
         // Every way out drops the photo from memory; the draft stays saved.
         val leave = { graph.decisions.closeScreen(); decideOpen = false }
-        AppFrame(tab, { tab = it; leave() }) {
+        AppFrame(tab, { tab = it; leave() }, hex = false) {
             DecideScreen(
                 service = graph.decisions,
                 installed = decisionState.installedMb != null,
@@ -147,25 +147,25 @@ fun AppRoot(
         }
     } else if (hexLabOpen) {
         BackHandler { hexLabOpen = false }
-        AppFrame(tab, { tab = it; hexLabOpen = false }) {
+        AppFrame(tab, { tab = it; hexLabOpen = false }, hex = false) {
             HexLabScreen(graph, onClose = { hexLabOpen = false })
         }
     } else if (kitOpen) {
         // AUD-005: AppFrame applies safeDrawingPadding, so the header and Close clear the status bar;
         // Back closes the kit instead of finishing the activity.
         BackHandler { kitOpen = false }
-        AppFrame(tab, { tab = it; kitOpen = false }) {
+        AppFrame(tab, { tab = it; kitOpen = false }, hex = false) {
             HubShowcaseScreen(onClose = { kitOpen = false })
         }
     } else if (connectionsOpen) {
         BackHandler { connectionsOpen = false }
-        AppFrame(tab, { tab = it; connectionsOpen = false }) {
+        AppFrame(tab, { tab = it; connectionsOpen = false }, hex = false) {
             ConnectionsScreen(graph, onClose = { connectionsOpen = false })
         }
     } else if (memoryOpen) {
         // The screen's own BackHandler (an open editor) is composed later, so it still wins first.
         BackHandler { memoryOpen = false }
-        AppFrame(tab, { tab = it; memoryOpen = false }) {
+        AppFrame(tab, { tab = it; memoryOpen = false }, hex = false) {
             MemoryStoreScreen(
                 graph.memoryStore,
                 onClose = { memoryOpen = false },
@@ -268,7 +268,13 @@ fun AppRoot(
  * the dock's top edge, so neither lies over content. Both share one slow drift.
  */
 @Composable
-fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
+fun AppFrame(
+    tab: Int,
+    onTab: (Int) -> Unit,
+    /** Hex flies only on the Hub (Chi 2026-12-18: not behind other screens); full-screen pages pass false. */
+    hex: Boolean = tab == TAB_HUB,
+    content: @Composable () -> Unit,
+) {
     val aero = isAero()
     val hellscape = isHellscape()
     val cold = isColdOccult()
@@ -289,8 +295,9 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
                     },
                 ),
             ) {
-                // Background layer, every theme (Chi 2026-12-18): Hex drifts behind content, so it never covers text or controls.
-                InfernalTesseractOverlay()
+                // Background layer, every theme, Hub only (Chi 2026-12-18 14:15Z): Hex drifts behind the Hub's content,
+                // so it never covers text or controls, and no other screen shows him behind its cards.
+                if (hex) InfernalTesseractOverlay()
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     Box(Modifier.weight(1f)) { content() }
                     Box {

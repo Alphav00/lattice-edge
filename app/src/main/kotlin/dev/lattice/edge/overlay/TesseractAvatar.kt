@@ -1,10 +1,6 @@
 package dev.lattice.edge.overlay
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -36,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.lattice.edge.ui.theme.rememberPowerSaveMode
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.physics.TesseractAttractor
 import dev.lattice.edge.avatar.physics.TesseractAvatarState
@@ -100,10 +97,15 @@ internal fun TesseractHexCoreAvatar(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(reduced, resumed) {
+    // The rim wave's phase (one turn per 3.4 s) advances in the same frame loop as the bodies (H4): it was an
+    // infinite transition read in composition, which recomposed this avatar every frame and kept running
+    // while the avatar was paused. Read only in the draw phase below.
+    val wave = remember { floatArrayOf(0f) }
+    val powerSave = rememberPowerSaveMode()
+    LaunchedEffect(reduced, resumed, powerSave) {
         state.reducedMotion = reduced
-        state.paused = !resumed
-        if (reduced || !resumed) return@LaunchedEffect
+        state.paused = !resumed || powerSave
+        if (reduced || !resumed || powerSave) return@LaunchedEffect
 
         // The first frame only sets the clock. A long pause never replays: the effect restarts
         // with a fresh clock when the avatar comes back.
@@ -113,22 +115,10 @@ internal fun TesseractHexCoreAvatar(
                 val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.001, 0.05)
                 last = now
                 state.advance(dt)
+                wave[0] = ((wave[0] + dt * WAVE_RAD_PER_S) % TWO_PI).toFloat()
                 tick++
             }
         }
-    }
-
-    val wavePhase = if (reduced) {
-        0f
-    } else {
-        val transition = rememberInfiniteTransition(label = "tesseractWave")
-        val wave by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
-            label = "tesseractWavePhase",
-        )
-        wave
     }
 
     Canvas(
@@ -142,7 +132,7 @@ internal fun TesseractHexCoreAvatar(
             mood = mood,
             moodLead = moodPalette.lead,
             moodMid = moodPalette.mid,
-            wavePhase = wavePhase,
+            wavePhase = if (reduced) 0f else wave[0],
             reduced = reduced,
             level = level?.invoke(),
             tick = tick,
@@ -151,6 +141,9 @@ internal fun TesseractHexCoreAvatar(
         if (showStatusDot) drawStatusDot(pose)
     }
 }
+
+/** The well behind the rings: low enough that the screen behind Hex stays readable through him. */
+private const val WELL_ALPHA = 0.30f
 
 private fun DrawScope.drawTesseractAvatar(
     state: TesseractAvatarState,
@@ -169,10 +162,11 @@ private fun DrawScope.drawTesseractAvatar(
     val outerR = d * 0.46f
     val emblemR = d * 0.31f
 
-    // Layered Dark Aero gunmetal well.
+    // See-through well (Chi 2026-12-18: "impossible to see through him"): a faint gunmetal tint that fades
+    // to clear at the rim, so the app behind shows through the rings.
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(HexGunmetal, HexDeepGunmetal),
+            colors = listOf(HexGunmetal.copy(alpha = WELL_ALPHA), HexDeepGunmetal.copy(alpha = WELL_ALPHA * 0.4f), Color.Transparent),
             center = center,
             radius = outerR * 1.15f,
         ),
@@ -408,8 +402,8 @@ private fun DrawScope.drawEventHorizon(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color.Black.copy(alpha = 0.80f),
                 Color.Black.copy(alpha = 0.55f),
+                Color.Black.copy(alpha = 0.30f),
                 Color.Transparent,
             ),
             center = center,
@@ -529,3 +523,8 @@ private fun buildWaveformRing(
     path.close()
     return path
 }
+
+private const val TWO_PI = 2.0 * PI
+
+/** The rim wave: one full turn every 3.4 s, as the old LinearEasing tween(3400) did. */
+private const val WAVE_RAD_PER_S = TWO_PI / 3.4

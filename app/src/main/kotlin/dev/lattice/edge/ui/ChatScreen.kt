@@ -76,6 +76,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.interaction.DragInteraction
+import kotlinx.coroutines.flow.conflate
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -108,6 +111,7 @@ import dev.lattice.edge.service.AssistantService
 import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.theme.SignalKind
+import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.components.title
@@ -638,19 +642,41 @@ fun ChatContent(
     val listState = rememberLazyListState()
     val reduced = rememberReducedMotion()
 
-    // Follow the reply only while the reader is at the bottom. Dragging up stops following until they
-    // scroll back to the end or send a new message; following keeps the reply's END in view (offset
-    // past the item clamps to the bottom), never jumping back to the top of a long streaming reply.
+    // Follow the reply only while the reader is at the bottom. Only the reader's own drag stops following (a
+    // follow scroll cut short is not "scrolled away"); it resumes when they settle at the end or a new message
+    // lands. Following keeps the reply's END in view (offset past the item clamps to the bottom), never jumping
+    // back to the top of a long streaming reply.
+    // U17: long-lived effects read the scroll state and the stream through snapshotFlow, so a token neither
+    // restarts a coroutine nor recomposes this screen for scroll state. Growth inside the streaming row snaps
+    // (at most one scroll per frame, conflated); a new row animates unless motion is reduced.
     var follow by remember { mutableStateOf(true) }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) follow = !listState.canScrollForward
+    var readerScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) readerScrolling = true }
     }
-    LaunchedEffect(messages.size) { follow = true }
-    LaunchedEffect(messages.size, streaming?.text?.length) {
-        val count = messages.size + if (streaming != null) 1 else 0
-        if (count > 0 && follow && !listState.isScrollInProgress) {
-            if (reduced) listState.scrollToItem(count - 1, Int.MAX_VALUE / 2)
-            else listState.animateScrollToItem(count - 1, Int.MAX_VALUE / 2)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling && readerScrolling) {
+                readerScrolling = false
+                follow = !listState.canScrollForward
+            }
+        }
+    }
+    val messageCountNow = rememberUpdatedState(messages.size)
+    val rowCountNow = rememberUpdatedState(messages.size + if (streaming != null) 1 else 0)
+    val tailLengthNow = rememberUpdatedState(streaming?.text?.length ?: 0)
+    val reducedNow = rememberUpdatedState(reduced)
+    LaunchedEffect(listState) {
+        var lastMessages = -1
+        var lastRows = -1
+        snapshotFlow { FollowTick(messageCountNow.value, rowCountNow.value, tailLengthNow.value) }.conflate().collect { t ->
+            if (lastMessages >= 0 && t.messages > lastMessages) follow = true
+            if (t.rows > 0 && follow && !readerScrolling) {
+                if (lastRows >= 0 && t.rows != lastRows && !reducedNow.value) listState.animateScrollToItem(t.rows - 1, Int.MAX_VALUE / 2)
+                else listState.scrollToItem(t.rows - 1, Int.MAX_VALUE / 2)
+            }
+            lastMessages = t.messages
+            lastRows = t.rows
         }
     }
 
@@ -668,35 +694,23 @@ fun ChatContent(
             ),
     ) {
     Column(Modifier.fillMaxSize().imePadding()) {
-        // UI-60: the route strip shows once there is something to say (a reply, a route, a fault); an idle chat
-        // no longer leads with "Route: awaiting turn (auto)" above controls that already show the mode.
-        if (streaming != null || decision != null || localModelError != null) ChatTelemetryStrip(
-            decision = decision,
-            streaming = streaming,
-            routeMode = routeMode,
-            privateMode = privateMode,
-            localModelError = localModelError,
-            overlayActive = overlayActive,
-            companionName = companionName,
-            onToggleOverlay = onToggleOverlay,
-            useAeroGlass = useAeroGlass,
-            useHellscapeGlass = useHellscapeGlass,
-        )
         SessionBar(
             title = sessions.current?.title ?: "New chat",
             open = overlay == ChatOverlay.SESSIONS,
             onOpen = { overlay = if (overlay == ChatOverlay.SESSIONS) ChatOverlay.NONE else ChatOverlay.SESSIONS },
             onNew = { overlay = ChatOverlay.NONE; sessionActions.onNew() },
             contextWindow = contextWindow,
+            // UI-60 (wireframe v4): the live state is one line under the title while a reply runs or a
+            // model fails; the old LIVE/STREAM strip is gone and raw route words live in Hub > Signals.
+            status = when {
+                localModelError != null -> { { HeaderStatus("Model error", SignalKind.FAULT, null, busy = false) } }
+                streaming != null -> { {
+                    val e = streaming.engine
+                    HeaderStatus("Replying · ${e?.title ?: routeMode.name.lowercase()}", if (e == EngineId.OWUI) SignalKind.REMOTE else SignalKind.LOCAL, routeOf(e), busy = true)
+                } }
+                else -> null
+            },
         ) {
-            if (gen != null) {
-                // Decision preset for this chat; thinking and sampling live in Chat settings.
-                PillButton(
-                    "Decide", { onDecide(!decideOn) },
-                    Modifier.semantics { stateDescription = if (decideOn) "On" else "Off" },
-                    selected = decideOn, style = ControlStyle.OUTLINED,
-                )
-            }
             PrivatePill(privateMode, onPrivate)
         }
         // Control deck: the header is two 48dp rows. Route mode, privacy and the model stay visible
@@ -732,6 +746,23 @@ fun ChatContent(
                 sessions, sessionActions, gen,
                 onEditSampling = { overlay = ChatOverlay.NONE; editingGen = true },
                 onClose = { overlay = ChatOverlay.NONE },
+                // UI-59: Decide (and the companion toggle) sit in the sheet's top row, not beside the title.
+                topActions = {
+                    if (gen != null) {
+                        PillButton(
+                            "Decide", { onDecide(!decideOn) },
+                            Modifier.semantics { stateDescription = if (decideOn) "On" else "Off" },
+                            selected = decideOn, style = ControlStyle.OUTLINED,
+                        )
+                    }
+                    if (onToggleOverlay != null) {
+                        PillButton(
+                            companionName, onToggleOverlay,
+                            Modifier.semantics { stateDescription = if (overlayActive) "On" else "Off" },
+                            selected = overlayActive, style = ControlStyle.OUTLINED,
+                        )
+                    }
+                },
                 modifier = Modifier.weight(1f),
             )
         } else if (messages.isEmpty() && streaming == null) {
@@ -1626,101 +1657,18 @@ private fun Modifier.aeroGlassCard(
     }
     .border(InstrumentSize.hairline, if (failed) AeroPalette.rose.copy(alpha = 0.65f) else AeroPalette.borderMetal, shape)
 
+/** One line under the chat title while a reply runs or a model fails (UI-60): a light and a few words. */
 @Composable
-private fun ChatTelemetryStrip(
-    decision: RouteDecision?,
-    streaming: StreamingReply?,
-    routeMode: RouteMode,
-    privateMode: Boolean,
-    localModelError: String?,
-    overlayActive: Boolean,
-    companionName: String,
-    onToggleOverlay: (() -> Unit)?,
-    useAeroGlass: Boolean,
-    useHellscapeGlass: Boolean,
-) {
+private fun HeaderStatus(text: String, signal: SignalKind, route: SignalRoute?, busy: Boolean) {
     val cs = MaterialTheme.colorScheme
-    val cold = isColdOccult()
-    val activeEngine = streaming?.engine ?: decision?.order?.firstOrNull()
-    val signalRoute = routeOf(activeEngine)
-    val signalKind = when {
-        localModelError != null -> SignalKind.FAULT
-        streaming != null -> if (activeEngine == EngineId.OWUI) SignalKind.REMOTE else SignalKind.LOCAL
-        decision == null -> null
-        decision.order.isEmpty() -> SignalKind.CAUTION
-        activeEngine == EngineId.OWUI -> SignalKind.REMOTE
-        else -> SignalKind.LOCAL
-    }
-    val routeSummary = when {
-        streaming != null -> "LIVE · ${streaming.engine?.short ?: routeMode.name.lowercase()}"
-        decision != null -> {
-            val head = decision.order.firstOrNull()?.short ?: "NONE"
-            "$head · ${decision.reason}"
-        }
-        else -> "Route: awaiting turn (${routeMode.name.lowercase()})"
-    }
-    val statusBadge = when {
-        localModelError != null -> "FAULT"
-        streaming != null -> "STREAM"
-        privateMode -> "PRIVATE"
-        decision != null && decision.order.isNotEmpty() -> "READY"
-        else -> "IDLE"
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = InstrumentSpacing.md, end = InstrumentSpacing.md, top = InstrumentSpacing.xs)
-            .then(
-                when {
-                    cold -> Modifier.coldOccultPanel(
-                        ColdOccultTileShape,
-                        edge = if (localModelError != null) ColdOccultPalette.fault else ColdOccultPalette.hairline,
-                    )
-                    useAeroGlass -> Modifier.aeroGlassCard(shape = AeroTileShape, edgeOnRight = false, failed = localModelError != null)
-                    useHellscapeGlass -> Modifier.hellscapeGlassCard(shape = HellscapeTileShape, edgeOnRight = false, failed = localModelError != null)
-                    else -> Modifier
-                        .clip(RectangleShape)
-                        .background(cs.surfaceContainerLow)
-                        .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
-                },
-            )
-            .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Led(signal = signalKind, route = signalRoute, busy = streaming != null, size = 8.dp)
-        Spacer(Modifier.width(InstrumentSpacing.sm))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Led(signal = signal, route = route, busy = busy, size = 8.dp)
+        Spacer(Modifier.width(InstrumentSpacing.xs))
         Text(
-            text = routeSummary,
-            style = if (cold) ColdOccultLabelStyle else CodeStyle,
-            color = if (useAeroGlass) AeroPalette.iceText else cs.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            text, style = MaterialTheme.typography.labelMedium,
+            color = if (signal == SignalKind.FAULT) cs.error else cs.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.width(InstrumentSpacing.sm))
-        Text(
-            text = statusBadge,
-            style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else CodeStyle.copy(fontWeight = FontWeight.Bold),
-            color = when {
-                localModelError != null -> cs.error
-                useAeroGlass -> AeroPalette.aqua
-                useHellscapeGlass -> HellscapePalette.ember
-                cold -> when {
-                    streaming != null -> ColdOccultPalette.ember
-                    statusBadge == "READY" -> ColdOccultPalette.goldPale
-                    else -> cs.onSurfaceVariant
-                }
-                else -> cs.primary
-            },
-        )
-        if (onToggleOverlay != null) {
-            Spacer(Modifier.width(InstrumentSpacing.sm))
-            ActionTagChip(
-                label = if (overlayActive) "$companionName ON" else companionName,
-                accent = if (overlayActive) (if (useAeroGlass) AeroPalette.aqua else cs.primary) else cs.onSurfaceVariant,
-                onClick = onToggleOverlay,
-            )
-        }
     }
 }
 
@@ -1771,3 +1719,6 @@ private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorSche
 /** Shown in Chat when Open WebUI is paused but the chat asks for it. */
 internal const val OWUI_PAUSED_NOTE =
     "Open WebUI is paused, so replies run on this phone. Turn it back on in Settings > Models > Open WebUI."
+
+/** What the chat's follow-scroll watches: saved messages, list rows (plus the streaming row) and the streamed length. */
+private data class FollowTick(val messages: Int, val rows: Int, val tail: Int)

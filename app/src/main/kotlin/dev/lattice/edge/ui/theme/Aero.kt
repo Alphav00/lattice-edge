@@ -293,7 +293,9 @@ private fun Modifier.aeroBorder(color: Color, shape: Shape, left: Color? = null)
  */
 @Composable
 fun rememberSpin(enabled: Boolean, periodMs: Int, reverse: Boolean = false, label: String = "spin"): State<Float>? {
-    if (!enabled || rememberReducedMotion()) return null
+    // H4: Battery Saver holds the rings still (rememberPowerSaveMode is false in previews and goldens).
+    val powerSave = rememberPowerSaveMode()
+    if (!enabled || rememberReducedMotion() || powerSave) return null
     val transition = rememberInfiniteTransition(label = label)
     val from = if (reverse) 360f else 0f
     val to = if (reverse) 0f else 360f

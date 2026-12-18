@@ -39,7 +39,7 @@ is caught.
 | overlay.bubble | Companion bubble size | 60 dp | default | `EdgeDock.BUBBLE_DP` |
 | overlay.bubble_min | Smallest bubble | 48 dp | fixed | `EdgeDock.MIN_BUBBLE_DP` |
 | overlay.bubble_max | Largest bubble | 120 dp | fixed | `EdgeDock.MAX_BUBBLE_DP` |
-| overlay.sounds | Companion sounds | 0 flag (0 off, 1 on) | default | `CompanionSounds.DEFAULT_ENABLED` |
+| overlay.sounds | Companion sounds | 1 flag (0 off, 1 on) | default | `CompanionSounds.DEFAULT_ENABLED` |
 | debug.log_capacity | Debug events kept | 100 events | fixed | `DebugLog.DEFAULT_CAPACITY` |
 
 ## Where this differs from the Hex audit of 2026-12-11

@@ -74,6 +74,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.avatar.CompanionSound
+import dev.lattice.edge.avatar.CompanionSounds
+import dev.lattice.edge.overlay.CompanionSoundPlayer
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.ime.ScopeReader
 import dev.lattice.edge.model.EngineId
@@ -118,6 +121,8 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import dev.lattice.edge.ui.theme.InstrumentSize
 
@@ -219,6 +224,9 @@ internal fun hubOutcome(decision: RouteDecision?, events: List<DebugEvent>): Pai
     return fellBack to failed
 }
 
+/** True while this flow holds a value, emitted only when that changes: a streamed reply's tokens never reach the collector. */
+internal fun <T : Any> Flow<T?>.isRunning(): Flow<Boolean> = map { it != null }.distinctUntilChanged()
+
 /** The engine that answered last: the one after a fallback, else the first in the decision's order. */
 internal fun hubAnsweringEngine(decision: RouteDecision?, fellBack: Boolean): EngineId? {
     val order = decision?.order ?: return null
@@ -302,7 +310,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
     // Which voices can speak (#125), from the neural voice's status: no file reads in composition.
     val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
-    val streamingReply by graph.chat.streaming.collectAsStateWithLifecycle()
+    // U17: only whether a reply runs, not every token: the whole stream recomposed the Hub on each token.
+    val replyRunning by remember { graph.chat.streaming.isRunning() }.collectAsStateWithLifecycle(initialValue = graph.chat.streaming.value != null)
     val sessions by remember { graph.db.sessionDao().observeSummaries().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val prompts by remember { graph.imeDb.dao().searchPrompts("").map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val memories by remember { graph.memoryStore.observeActive().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
@@ -332,7 +341,18 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
         engines = if (settings?.owuiPaused == true) probed - EngineId.OWUI else probed
     }
 
-    val (fellBack, failed) = hubOutcome(decision, debugEvents)
+    // Hex answers a tap in the Hub core with his tap earcon (Chi 2026-12-18: "I have yet to hear any audio feedback").
+    // Same silence rules as the bubble: the Companion sounds switch, Silent, Do Not Disturb, a call, speech playing.
+    val earcons = remember(ctx) { CompanionSoundPlayer(ctx.applicationContext) }
+    DisposableEffect(earcons) { onDispose { earcons.release() } }
+    val soundsOn = settings?.companionSounds ?: CompanionSounds.DEFAULT_ENABLED
+    val hubOpen: (HubTarget) -> Unit = { target ->
+        if (target == HubTarget.HEX_LAB) {
+            earcons.playIfAllowed(CompanionSound.BUBBLE_TAP, enabled = soundsOn, overlayShowing = true, overlayHidden = false, speechPlaying = graph.speech.state.value.busy)
+        }
+        onOpen(target)
+    }
+    val (fellBack, failed) = remember(decision, debugEvents) { hubOutcome(decision, debugEvents) }
     val voice = rememberHubVoice(graph)
     val s = settings
     HubContent(
@@ -354,11 +374,11 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
-            telemetry = hubTelemetry(decision, debugEvents, streaming = streamingReply != null),
+            telemetry = remember(decision, debugEvents, replyRunning) { hubTelemetry(decision, debugEvents, streaming = replyRunning) },
             voice = voice,
             sharingLog = s?.debugShareOn == true,
         ),
-        onOpen = onOpen,
+        onOpen = hubOpen,
     )
 }
 
@@ -368,7 +388,8 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
     val nodes = hubNodes(ui)
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = InstrumentSpacing.xl)) {
-        ScreenHeader("Hub", "Everything in one place. Tap a node to open it.") {
+        // UI-66: with a voice the row under the title is pHi's state and its one control, not filler text.
+        ScreenHeader("Hub", if (ui.voice == null) "Everything in one place. Tap a node to open it." else null) {
             if (ui.sharingLog) {
                 Row(
                     Modifier
@@ -409,6 +430,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             }
         }
 
+        ui.voice?.let { HubVoiceStrip(it, Modifier.padding(horizontal = InstrumentSpacing.lg).padding(bottom = InstrumentSpacing.sm)) }
         HubStage(
             nodes = nodes,
             core = { coreSize ->
@@ -437,7 +459,6 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             onOpen = onOpen,
             modifier = Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lg),
         )
-        ui.voice?.let { HubVoiceStrip(it, Modifier.padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.xs)) }
 
         Column(Modifier.padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
             // One folder card instead of three stacked panels: the tabs pick the view, so the page stays short.
@@ -909,7 +930,7 @@ private fun WireGlobe(modifier: Modifier) {
                         px[i] = cx + rx * r * k
                         py[i] = cy + y * r * k
                     }
-                    path.reset()
+                    path.rewind()
                     for (ring in 0..GLOBE_RINGS) {
                         val base = ring * GLOBE_SEG
                         for (j in 0 until GLOBE_SEG) {

@@ -115,15 +115,17 @@ fun InfernalTesseractOverlay(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(reduced, resumed, state) {
+    // H4: Battery Saver holds Hex on its current frame (no restart, so it does not jump) until it is off again.
+    val powerSave = rememberPowerSaveMode()
+    LaunchedEffect(reduced, resumed, powerSave, state) {
         state.reducedMotion = reduced
-        state.paused = !resumed
+        state.paused = !resumed || powerSave
         if (reduced) {
             // Freeze one valid static frame (the arrays start empty; restart fills them).
             state.restart()
             return@LaunchedEffect
         }
-        if (!resumed) return@LaunchedEffect
+        if (!resumed || powerSave) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (isActive) {
             withFrameNanos { now ->
