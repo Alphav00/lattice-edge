@@ -467,12 +467,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                 tabs = HUB_FOLDERS,
                 selected = folder,
                 onSelect = { folder = it },
-                meta = when (folder) {
-                    // UI-38: the live/idle state is shown once, inside the Telemetry body's header.
-                    0 -> "this session"
-                    1 -> "Router and Status"
-                    else -> "from Settings"
-                },
+                // UI-91 / PH-09: no note beside the tabs; it was cut off on narrow phones and the tab already names the view.
             ) {
                 when (folder) {
                     0 -> TelemetryBody(ui, timeOf)

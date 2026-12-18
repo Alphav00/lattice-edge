@@ -777,7 +777,7 @@ fun ChatContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.lg, bottom = InstrumentSpacing.md),
+                contentPadding = PaddingValues(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.lg, bottom = InstrumentSpacing.xl),
                 verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.lg),
             ) {
                 items(messages, key = { it.id }) {
@@ -979,8 +979,9 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
             onClickLabel = "Choose model",
             contentPadding = PaddingValues(start = InstrumentSpacing.md, end = InstrumentSpacing.md),
         ) { ink ->
-            val halo = when (engine) { null -> SignalKind.CAUTION; EngineId.OWUI -> SignalKind.REMOTE; else -> SignalKind.LOCAL }
-            EngineSigil(engine, halo.ink(), 9.dp)
+            // UI-100 / PH-15: Auto is a neutral choice: the idle ring only, no caution diamond.
+            val tint = when (engine) { null -> cs.onSurfaceVariant; EngineId.OWUI -> SignalKind.REMOTE.ink(); else -> SignalKind.LOCAL.ink() }
+            EngineSigil(engine, tint, 9.dp)
             Text(label, style = controlLabelStyle(), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             val chev = cs.onSurfaceVariant
             Canvas(Modifier.size(10.dp, 6.dp)) {

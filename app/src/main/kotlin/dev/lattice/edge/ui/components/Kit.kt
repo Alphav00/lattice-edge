@@ -707,7 +707,8 @@ fun FolderPanel(
             }
             if (meta != null) {
                 Text(
-                    if (cold) meta.uppercase() else meta,
+                    // UI-91 / PH-09: the note follows the tabs' case and face in the same row.
+                    if (cold || hellscape || aero) meta.uppercase() else meta,
                     style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant,
                     textAlign = TextAlign.End,

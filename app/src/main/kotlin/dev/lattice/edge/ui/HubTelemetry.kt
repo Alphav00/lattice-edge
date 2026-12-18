@@ -189,7 +189,7 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
             }
             TelemetryReadout(
                 // UI-38: before any reply the heading says so in words; the IDLE badge beside it gives the state once.
-                heading = if (route == SignalRoute.IDLE) "NO REPLY YET" else "ROUTE_$routeTag // ${engine?.short?.lowercase(Locale.ROOT) ?: "none"}",
+                heading = if (route == SignalRoute.IDLE) "NO REPLY YET" else "ROUTE_$routeTag // ${engine?.short ?: "none"}",
                 spokenHeading = "Route channel: " + when (route) {
                     SignalRoute.IDLE -> "no reply yet"
                     SignalRoute.LOCAL -> "on-device, ${engine?.short}"
@@ -481,6 +481,8 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
         else -> listOf(ext.signalRemote, cs.tertiary, ext.signalLocal)
     }
     val grid = cs.onSurfaceVariant.copy(alpha = 0.16f)
+    // UI-47 / PH-11: idle is a quiet neutral hairline, not a full-width gradient bar with a glow.
+    val idleLine = cs.onSurfaceVariant.copy(alpha = 0.55f)
     val edge = when {
         cold -> ColdOccultPalette.hairline
         aero -> AeroPalette.borderMetal
@@ -520,6 +522,10 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
                     drawRect(grid.copy(alpha = 0.06f), topLeft = Offset(0f, h * 0.75f), size = Size(w, hair))
                     val cycles = maxOf(2f, freq * 0.5f)
                     val a = h * amp
+                    if (a < hair) {
+                        drawRect(idleLine, topLeft = Offset(0f, mid - hair / 2f), size = Size(w, hair))
+                        return@onDrawBehind
+                    }
                     val p = phase.floatValue
                     path.rewind()
                     var x = 0f
