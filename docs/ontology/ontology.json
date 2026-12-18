@@ -7,8 +7,8 @@
       "lines": 22537
     },
     "app": {
-      "files": 153,
-      "lines": 41262
+      "files": 154,
+      "lines": 41376
     }
   },
   "layers": [
@@ -59,12 +59,12 @@
     "surface": {
       "subsystems": 9,
       "files": 80,
-      "lines": 26429
+      "lines": 26444
     },
     "app": {
       "subsystems": 20,
-      "files": 70,
-      "lines": 14122
+      "files": 71,
+      "lines": 14221
     },
     "engine": {
       "subsystems": 3,
@@ -92,8 +92,8 @@
       "lines": 1532
     }
   },
-  "node_count": 1455,
-  "edge_count": 1691,
+  "node_count": 1456,
+  "edge_count": 1692,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -727,10 +727,11 @@
         "app/src/main/kotlin/dev/lattice/edge/dream/BackgroundEval.kt",
         "app/src/main/kotlin/dev/lattice/edge/dream/BackgroundModel.kt",
         "app/src/main/kotlin/dev/lattice/edge/dream/DreamWorker.kt",
-        "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt"
+        "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt",
+        "app/src/main/kotlin/dev/lattice/edge/dream/TwoModelEval.kt"
       ],
-      "file_count": 4,
-      "line_count": 665
+      "file_count": 5,
+      "line_count": 764
     },
     {
       "id": "pkg:app:engine",
@@ -2195,6 +2196,17 @@
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt",
       "line": 74
+    },
+    {
+      "id": "sym:app:dream:TwoModelEval",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "dream",
+      "label": "TwoModelEval",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/dream/TwoModelEval.kt",
+      "line": 28
     },
     {
       "id": "sym:app:engine:EngineBenchmarker",
@@ -9473,7 +9485,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 24,
-      "line_count": 11442
+      "line_count": 11457
     },
     {
       "id": "pkg:app:ui.components",
@@ -17521,6 +17533,11 @@
     {
       "from": "pkg:app:dream",
       "to": "sym:app:dream:RoomDreamStore",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:dream",
+      "to": "sym:app:dream:TwoModelEval",
       "kind": "contains"
     },
     {
@@ -25651,7 +25668,7 @@
       {
         "from": "pkg:app:dream",
         "to": "pkg:core:engine",
-        "import_count": 2
+        "import_count": 3
       },
       {
         "from": "pkg:app:dream",
@@ -25661,7 +25678,7 @@
       {
         "from": "pkg:app:dream",
         "to": "pkg:core:model",
-        "import_count": 6
+        "import_count": 9
       },
       {
         "from": "pkg:app:dream",
