@@ -977,14 +977,14 @@ private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litert
 private fun RecordRequestsPanel(graph: dev.lattice.edge.AppGraph) {
     val cs = MaterialTheme.colorScheme
     var on by remember { mutableStateOf(graph.requestRecorder.enabled) }
-    Panel(Modifier.padding(top = 8.dp)) {
+    Panel(Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Record full requests", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
             Switch(checked = on, onCheckedChange = { v -> graph.setRecordRequests(v); on = v })
         }
         Text(
             "Keeps the last 5 requests and replies per engine: system prompt, history, memory and screen blocks, tools, settings and the reply. Stays on this phone in the app's private files, never shared or uploaded. Read with adb: run-as dev.lattice.edge cat files/debug-requests/gemma.jsonl. Turning it off deletes them.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.xs),
         )
     }
 }
