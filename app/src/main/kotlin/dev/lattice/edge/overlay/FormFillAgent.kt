@@ -196,7 +196,12 @@ private const val STEP_PAUSE_MS = 180L
  * field it is on, and a Stop button. Two accessibility overlay windows (no extra permission): a full-screen one
  * that ignores touches, and a small touchable one for Stop.
  */
-internal class FormFillOverlay(private val service: AccessibilityService, private val themeMode: ThemeMode) {
+internal class FormFillOverlay(
+    private val service: AccessibilityService,
+    private val themeMode: ThemeMode,
+    private val stopLabel: String = "Stop filling",
+    private val windowTitle: String = "HexCore filling",
+) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private val owner = OverlayLifecycleOwner()
     private var stage: View? = null
@@ -206,6 +211,10 @@ internal class FormFillOverlay(private val service: AccessibilityService, privat
     private var caption by mutableStateOf("Getting ready")
 
     val stopped: Boolean get() = stopFlag.get()
+
+    /** When Stop was tapped (uptime milliseconds), for the pilot's stop-latency log; 0 until then. */
+    @Volatile var stoppedAtMillis: Long = 0L
+        private set
 
     fun show() {
         owner.resume()
@@ -218,7 +227,7 @@ internal class FormFillOverlay(private val service: AccessibilityService, privat
             owner.attachTo(v)
             v.setContent {
                 LatticeEdgeTheme(themeMode) {
-                    PillButton("Stop filling", onClick = { stopFlag.set(true); caption = "Stopping" }, filled = true)
+                    PillButton(stopLabel, onClick = { stoppedAtMillis = SystemClock.elapsedRealtime(); stopFlag.set(true); caption = "Stopping" }, filled = true)
                 }
             }
             wm.addView(v, params(full = false))
@@ -247,7 +256,7 @@ internal class FormFillOverlay(private val service: AccessibilityService, privat
     ).apply {
         gravity = if (full) Gravity.TOP or Gravity.START else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         if (!full) y = (STOP_LIFT_DP * service.resources.displayMetrics.density).roundToInt()
-        title = if (full) "HexCore filling" else "HexCore stop"
+        title = if (full) windowTitle else "$windowTitle stop"
     }
 
     private companion object {
