@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 152,
-      "lines": 40977
+      "lines": 41051
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 20,
       "files": 70,
-      "lines": 14017
+      "lines": 14091
     },
     "engine": {
       "subsystems": 3,
@@ -93,7 +93,7 @@
     }
   },
   "node_count": 1452,
-  "edge_count": 1687,
+  "edge_count": 1688,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -593,7 +593,7 @@
         "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt"
       ],
       "file_count": 3,
-      "line_count": 504
+      "line_count": 578
     },
     {
       "id": "pkg:app:chat",
@@ -951,7 +951,7 @@
       "label": "FormUi",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt",
-      "line": 263
+      "line": 337
     },
     {
       "id": "sym:app:assist:HexCoreAssistActivity",
@@ -962,7 +962,7 @@
       "label": "HexCoreAssistActivity",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt",
-      "line": 51
+      "line": 56
     },
     {
       "id": "sym:app:assist:HexCoreAssistSession",
@@ -23626,6 +23626,11 @@
     },
     {
       "from": "pkg:app:assist",
+      "to": "pkg:app:voice",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:assist",
       "to": "pkg:core:memory",
       "kind": "depends_on"
     },
@@ -25343,6 +25348,11 @@
         "from": "pkg:app:assist",
         "to": "pkg:app:ui.theme",
         "import_count": 2
+      },
+      {
+        "from": "pkg:app:assist",
+        "to": "pkg:app:voice",
+        "import_count": 1
       },
       {
         "from": "pkg:app:assist",

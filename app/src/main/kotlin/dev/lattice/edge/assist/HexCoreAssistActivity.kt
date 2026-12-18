@@ -1,7 +1,12 @@
 package dev.lattice.edge.assist
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import dev.lattice.edge.voice.HubListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +23,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,6 +62,78 @@ class HexCoreAssistActivity : ComponentActivity() {
 
     /** The form-filling step the panel is on (HexCore acts); reset for every new screen. */
     private var form by mutableStateOf<FormUi>(FormUi.Idle)
+
+    // The question, its answer and whether one is running: here, not in the composable, so a spoken question
+    // (heard by [ear]) is sent the same way as a typed one.
+    private var question by mutableStateOf("")
+    private var answer by mutableStateOf<String?>(null)
+    private var busy by mutableStateOf(false)
+
+    /**
+     * Chi 2026-12-18: "once you hit that button, it's listening". The panel opens listening with the phone's
+     * on-device recognizer (the Hub's ear: audio never leaves the phone, never stored). What is heard becomes
+     * the question and is sent; the answer is read aloud. The mic then stays off (so it never hears its own
+     * answer) until Listen is tapped. Stops when the panel leaves the screen.
+     */
+    private var hearing by mutableStateOf(HubListener.Hearing.OFF)
+    private var micNote by mutableStateOf<String?>(null)
+    private var autoListened = false
+    private val ear by lazy {
+        HubListener(
+            this,
+            onHeard = { heard -> question = heard; send() },
+            onState = { hearing = it },
+            onFailure = { code -> graph.debugLog.add("assist", detail = "mic error $code") },
+            onGaveUp = { micNote = "The microphone stopped. Tap Listen to try again, or type." },
+        )
+    }
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) listen() else micNote = "Microphone not allowed. Type your question, or allow it in App info > Permissions."
+    }
+
+    private fun micGranted() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** Starts listening for one question; asks for the microphone first when it is not allowed yet. */
+    private fun listen() {
+        if (busy) return
+        if (!HubListener.available(this)) { micNote = "This phone has no on-device speech recognizer. Type your question."; return }
+        if (!micGranted()) { askMic.launch(Manifest.permission.RECORD_AUDIO); return }
+        micNote = null
+        graph.speech.stopAll()
+        ear.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Once per panel opening: listening starts by itself; after that only the Listen button starts it.
+        if (!autoListened) { autoListened = true; listen() }
+    }
+
+    override fun onPause() {
+        ear.stop()
+        super.onPause()
+    }
+
+    /** Sends [question] with the screen (typed or heard). The turn finishes in app scope even if the panel closes. */
+    private fun send() {
+        val q = question.trim()
+        if (q.isEmpty() || busy) return
+        ear.stop()
+        busy = true
+        val textBlocks = ask.blocks
+        val pending = picture
+        graph.appScope.launch {
+            // A described picture joins the screen text; the turn then stays on the phone.
+            val described = pending?.let { withTimeoutOrNull(ScreenPicture.DESCRIBE_TIMEOUT_MS) { runCatching { it.await() }.getOrNull() } }
+            val blocks = described?.let { ScreenPicture.withPicture(textBlocks, null, it) } ?: textBlocks
+            val reply = runCatching {
+                graph.speech.sendSpoken(graph.chat.streaming, always = true) { graph.chat.send(q, screen = blocks) }
+            }.getOrNull()
+            // content, not text: an error row keeps its message there.
+            answer = reply?.content?.takeIf { it.isNotBlank() } ?: "Could not answer."
+            busy = false
+        }
+    }
 
     private fun use(next: ScreenAsk) {
         ask = next
@@ -110,22 +187,37 @@ class HexCoreAssistActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // A second gesture while the panel is open brings that screen instead.
-        AssistHandoff.take()?.let { use(it) }
+        // A second gesture while the panel is open brings that screen instead, and listens again.
+        AssistHandoff.take()?.let { use(it); autoListened = false }
     }
 
     @androidx.compose.runtime.Composable
     private fun Panel() {
-        var question by remember { mutableStateOf("") }
-        var answer by remember { mutableStateOf<String?>(null) }
-        var busy by remember { mutableStateOf(false) }
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("HexCore", style = MaterialTheme.typography.titleMedium)
                 Text(ask.status ?: "No screen attached.", style = MaterialTheme.typography.bodySmall)
                 pictureStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                    Text(
+                        micNote ?: when {
+                            busy -> "Thinking"
+                            hearing == HubListener.Hearing.HEARING -> "Hearing you"
+                            hearing == HubListener.Hearing.LISTENING -> "Listening. Ask about this screen."
+                            else -> "Tap Listen to speak, or type."
+                        },
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PillButton(
+                        if (hearing == HubListener.Hearing.OFF) "Listen" else "Stop",
+                        onClick = { if (hearing == HubListener.Hearing.OFF) listen() else ear.stop() },
+                        filled = hearing == HubListener.Hearing.OFF,
+                        enabled = !busy,
+                    )
+                }
                 OutlinedTextField(
-                    value = question, onValueChange = { question = it }, enabled = !busy,
+                    value = question, onValueChange = { question = it; ear.stop() }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth(), placeholder = { Text("Ask about this screen") },
                 )
                 answer?.let {
@@ -133,30 +225,12 @@ class HexCoreAssistActivity : ComponentActivity() {
                 }
                 FormSection()
                 Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
-                    PillButton(if (busy) "Thinking" else "Ask", onClick = {
-                        val q = question.trim()
-                        if (q.isEmpty() || busy) return@PillButton
-                        busy = true
-                        val textBlocks = ask.blocks
-                        val pending = picture
-                        // App scope: the turn finishes (and lands in Chat) even if the panel is closed first.
-                        graph.appScope.launch {
-                            // A described picture joins the screen text; the turn then stays on the phone.
-                            val described = pending?.let { withTimeoutOrNull(ScreenPicture.DESCRIBE_TIMEOUT_MS) { runCatching { it.await() }.getOrNull() } }
-                            val blocks = described?.let { ScreenPicture.withPicture(textBlocks, null, it) } ?: textBlocks
-                            val reply = runCatching {
-                                graph.speech.sendSpoken(graph.chat.streaming, always = true) { graph.chat.send(q, screen = blocks) }
-                            }.getOrNull()
-                            // content, not text: an error row keeps its message there.
-                            answer = reply?.content?.takeIf { it.isNotBlank() } ?: "Could not answer."
-                            busy = false
-                        }
-                    }, filled = true, enabled = !busy && question.isNotBlank())
+                    PillButton(if (busy) "Thinking" else "Ask", onClick = { send() }, filled = true, enabled = !busy && question.isNotBlank())
                     PillButton("Open in Chat", onClick = {
                         startActivity(Intent(this@HexCoreAssistActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         finish()
                     })
-                    PillButton("Close", onClick = { graph.speech.stopAll(); finish() })
+                    PillButton("Close", onClick = { ear.stop(); graph.speech.stopAll(); finish() })
                 }
             }
         }
