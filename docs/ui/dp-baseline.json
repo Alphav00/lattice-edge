@@ -1,6 +1,6 @@
 {
   "files": {
-    "dev/lattice/edge/assist/HexCoreAssistActivity.kt": 4,
+    "dev/lattice/edge/assist/HexCoreAssistActivity.kt": 1,
     "dev/lattice/edge/ime/views/Drawer.kt": 31,
     "dev/lattice/edge/ime/views/KeyboardRoot.kt": 31,
     "dev/lattice/edge/ime/views/MacroButton.kt": 7,
@@ -44,5 +44,5 @@
     "dev/lattice/edge/ui/memory/WikiScreen.kt": 31,
     "dev/lattice/edge/widget/LatticeWidget.kt": 1
   },
-  "total": 644
+  "total": 641
 }

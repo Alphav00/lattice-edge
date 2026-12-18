@@ -4,11 +4,11 @@
   "modules": {
     "core": {
       "files": 163,
-      "lines": 22067
+      "lines": 22103
     },
     "app": {
-      "files": 146,
-      "lines": 39298
+      "files": 148,
+      "lines": 39812
     }
   },
   "layers": [
@@ -58,13 +58,13 @@
   "layer_stats": {
     "surface": {
       "subsystems": 9,
-      "files": 75,
-      "lines": 25143
+      "files": 76,
+      "lines": 25475
     },
     "app": {
       "subsystems": 20,
-      "files": 68,
-      "lines": 13444
+      "files": 69,
+      "lines": 13626
     },
     "engine": {
       "subsystems": 3,
@@ -79,7 +79,7 @@
     "domain": {
       "subsystems": 12,
       "files": 94,
-      "lines": 11547
+      "lines": 11583
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1394
     }
   },
-  "node_count": 1400,
-  "edge_count": 1632,
+  "node_count": 1417,
+  "edge_count": 1650,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -416,6 +416,7 @@
         "fallback_enabled",
         "fallback_pin",
         "fallback_wait_s",
+        "form_fill_allowed",
         "gemma_npu_failed_key",
         "gemma_speculative",
         "gen_options_default",
@@ -569,11 +570,12 @@
       "label": "assist",
       "summary": "The assist activity and its bridge into the Hex assistant route.",
       "files": [
+        "app/src/main/kotlin/dev/lattice/edge/assist/FormFillPlanner.kt",
         "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
         "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt"
       ],
-      "file_count": 2,
-      "line_count": 327
+      "file_count": 3,
+      "line_count": 504
     },
     {
       "id": "pkg:app:chat",
@@ -610,7 +612,7 @@
         "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt"
       ],
       "file_count": 7,
-      "line_count": 1446
+      "line_count": 1451
     },
     {
       "id": "pkg:app:data.memory",
@@ -900,6 +902,39 @@
       "line": 51
     },
     {
+      "id": "sym:app:assist:FormFillPlanner",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "assist",
+      "label": "FormFillPlanner",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/assist/FormFillPlanner.kt",
+      "line": 23
+    },
+    {
+      "id": "sym:app:assist:FormPlanResult",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "assist",
+      "label": "FormPlanResult",
+      "symbol_kind": "interface",
+      "file": "app/src/main/kotlin/dev/lattice/edge/assist/FormFillPlanner.kt",
+      "line": 12
+    },
+    {
+      "id": "sym:app:assist:FormUi",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "assist",
+      "label": "FormUi",
+      "symbol_kind": "interface",
+      "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt",
+      "line": 263
+    },
+    {
       "id": "sym:app:assist:HexCoreAssistActivity",
       "kind": "symbol",
       "layer": "app",
@@ -908,7 +943,7 @@
       "label": "HexCoreAssistActivity",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt",
-      "line": 45
+      "line": 51
     },
     {
       "id": "sym:app:assist:HexCoreAssistSession",
@@ -1843,7 +1878,7 @@
       "label": "SettingsRepository",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt",
-      "line": 214
+      "line": 216
     },
     {
       "id": "sym:app:data:StoredChatLink",
@@ -3044,7 +3079,7 @@
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt"
       ],
       "file_count": 12,
-      "line_count": 999
+      "line_count": 1035
     },
     {
       "id": "pkg:core:tools",
@@ -9254,13 +9289,14 @@
         "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
         "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
         "app/src/main/kotlin/dev/lattice/edge/overlay/CompanionSoundPlayer.kt",
+        "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
         "app/src/main/kotlin/dev/lattice/edge/overlay/OverlayLifecycleOwner.kt",
         "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
         "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenGuard.kt",
         "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt"
       ],
-      "file_count": 8,
-      "line_count": 2811
+      "file_count": 9,
+      "line_count": 3136
     },
     {
       "id": "pkg:app:service",
@@ -9312,7 +9348,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 22,
-      "line_count": 10879
+      "line_count": 10886
     },
     {
       "id": "pkg:app:ui.components",
@@ -9854,7 +9890,7 @@
       "label": "CallWatcher",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenGuard.kt",
-      "line": 210
+      "line": 230
     },
     {
       "id": "sym:app:overlay:CompanionSoundPlayer",
@@ -9879,6 +9915,61 @@
       "line": 394
     },
     {
+      "id": "sym:app:overlay:FLY_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "FLY_MS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 187
+    },
+    {
+      "id": "sym:app:overlay:FillOutcome",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "FillOutcome",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 72
+    },
+    {
+      "id": "sym:app:overlay:FormCapture",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "FormCapture",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 64
+    },
+    {
+      "id": "sym:app:overlay:FormFillOverlay",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "FormFillOverlay",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 197
+    },
+    {
+      "id": "sym:app:overlay:FormFillPort",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "FormFillPort",
+      "symbol_kind": "interface",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 75
+    },
+    {
       "id": "sym:app:overlay:Grape",
       "kind": "symbol",
       "layer": "surface",
@@ -9888,6 +9979,17 @@
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
       "line": 61
+    },
+    {
+      "id": "sym:app:overlay:HEX_FLY",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "HEX_FLY",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 299
     },
     {
       "id": "sym:app:overlay:HIDE_LABEL_MAX",
@@ -10033,6 +10135,28 @@
       "line": 62
     },
     {
+      "id": "sym:app:overlay:START_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "START_MS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 186
+    },
+    {
+      "id": "sym:app:overlay:STEP_PAUSE_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "STEP_PAUSE_MS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 190
+    },
+    {
       "id": "sym:app:overlay:ScreenAsk",
       "kind": "symbol",
       "layer": "surface",
@@ -10052,7 +10176,7 @@
       "label": "ScreenCloudRow",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 32
+      "line": 38
     },
     {
       "id": "sym:app:overlay:ScreenCloudSwitch",
@@ -10074,7 +10198,7 @@
       "label": "ScreenContextSession",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 40
+      "line": 46
     },
     {
       "id": "sym:app:overlay:ScreenSnapshotPort",
@@ -10085,7 +10209,51 @@
       "label": "ScreenSnapshotPort",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenGuard.kt",
-      "line": 68
+      "line": 71
+    },
+    {
+      "id": "sym:app:overlay:Stage",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "Stage",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 259
+    },
+    {
+      "id": "sym:app:overlay:TRAIL_POINTS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "TRAIL_POINTS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 296
+    },
+    {
+      "id": "sym:app:overlay:TYPE_PARTS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "TYPE_PARTS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 188
+    },
+    {
+      "id": "sym:app:overlay:TYPE_STEP_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "TYPE_STEP_MS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 189
     },
     {
       "id": "sym:app:overlay:TesseractHexCoreAvatar",
@@ -10107,7 +10275,7 @@
       "label": "ValGuardService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenGuard.kt",
-      "line": 84
+      "line": 87
     },
     {
       "id": "sym:app:overlay:buildWaveformRing",
@@ -10143,6 +10311,17 @@
       "line": 153
     },
     {
+      "id": "sym:app:overlay:readFormFields",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "readFormFields",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 84
+    },
+    {
       "id": "sym:app:overlay:refusedStatus",
       "kind": "symbol",
       "layer": "surface",
@@ -10151,7 +10330,18 @@
       "label": "refusedStatus",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 119
+      "line": 125
+    },
+    {
+      "id": "sym:app:overlay:runFill",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "runFill",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
+      "line": 134
     },
     {
       "id": "sym:app:overlay:screenAsk",
@@ -10162,7 +10352,7 @@
       "label": "screenAsk",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 100
+      "line": 106
     },
     {
       "id": "sym:app:service:AssistantService",
@@ -13473,7 +13663,7 @@
       "label": "CardTitle",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1436
+      "line": 1443
     },
     {
       "id": "sym:app:ui:ChannelButton",
@@ -13627,7 +13817,7 @@
       "label": "ChatterboxCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1787
+      "line": 1794
     },
     {
       "id": "sym:app:ui:ChatterboxCheck",
@@ -13682,7 +13872,7 @@
       "label": "ConnectionCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1449
+      "line": 1456
     },
     {
       "id": "sym:app:ui:ConnectionsActions",
@@ -13715,7 +13905,7 @@
       "label": "ConnectionsEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 977
+      "line": 984
     },
     {
       "id": "sym:app:ui:ConnectionsScreen",
@@ -13748,7 +13938,7 @@
       "label": "ConsentTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 745
+      "line": 747
     },
     {
       "id": "sym:app:ui:Context",
@@ -13759,7 +13949,7 @@
       "label": "Context",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1958
+      "line": 1965
     },
     {
       "id": "sym:app:ui:DebugShareUi",
@@ -13781,7 +13971,7 @@
       "label": "DecisionCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1336
+      "line": 1343
     },
     {
       "id": "sym:app:ui:DeleteMessageDialog",
@@ -13869,7 +14059,7 @@
       "label": "DownloadGlyph",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1175
+      "line": 1182
     },
     {
       "id": "sym:app:ui:DownloadUi",
@@ -14023,7 +14213,7 @@
       "label": "GemmaCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1188
+      "line": 1195
     },
     {
       "id": "sym:app:ui:GenerationDefaultsCard",
@@ -14034,7 +14224,7 @@
       "label": "GenerationDefaultsCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1933
+      "line": 1940
     },
     {
       "id": "sym:app:ui:GenerationOptions",
@@ -14067,7 +14257,7 @@
       "label": "GgufCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1616
+      "line": 1623
     },
     {
       "id": "sym:app:ui:GgufUi",
@@ -14309,7 +14499,7 @@
       "label": "LabEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 959
+      "line": 966
     },
     {
       "id": "sym:app:ui:LearningSection",
@@ -14353,7 +14543,7 @@
       "label": "LimitRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 638
+      "line": 640
     },
     {
       "id": "sym:app:ui:LinkConfirmDialog",
@@ -14474,7 +14664,7 @@
       "label": "MemoryEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1006
+      "line": 1013
     },
     {
       "id": "sym:app:ui:Message",
@@ -14540,7 +14730,7 @@
       "label": "ModelSwitcherCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1577
+      "line": 1584
     },
     {
       "id": "sym:app:ui:ModelsTab",
@@ -14551,7 +14741,7 @@
       "label": "ModelsTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 842
+      "line": 849
     },
     {
       "id": "sym:app:ui:Modifier",
@@ -14584,7 +14774,7 @@
       "label": "NanoCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1407
+      "line": 1414
     },
     {
       "id": "sym:app:ui:NavGlyph",
@@ -14617,7 +14807,7 @@
       "label": "OWUI_MIN_CONTEXT",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 663
+      "line": 665
     },
     {
       "id": "sym:app:ui:OWUI_PAUSED_NOTE",
@@ -14716,7 +14906,7 @@
       "label": "PromptAlignmentCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1058
+      "line": 1065
     },
     {
       "id": "sym:app:ui:PromptLibraryScreen",
@@ -14859,7 +15049,7 @@
       "label": "RecommendedModels",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1113
+      "line": 1120
     },
     {
       "id": "sym:app:ui:RouteLine",
@@ -14914,7 +15104,7 @@
       "label": "ScreenCloudList",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 667
+      "line": 669
     },
     {
       "id": "sym:app:ui:SecretField",
@@ -14925,7 +15115,7 @@
       "label": "SecretField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1536
+      "line": 1543
     },
     {
       "id": "sym:app:ui:ServerRow",
@@ -14991,7 +15181,7 @@
       "label": "SettingsContent",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 704
+      "line": 706
     },
     {
       "id": "sym:app:ui:SettingsScreen",
@@ -15002,7 +15192,7 @@
       "label": "SettingsScreen",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 310
+      "line": 311
     },
     {
       "id": "sym:app:ui:SettingsTab",
@@ -15013,7 +15203,7 @@
       "label": "SettingsTab",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 686
+      "line": 688
     },
     {
       "id": "sym:app:ui:SettingsUi",
@@ -15145,7 +15335,7 @@
       "label": "SpeechRateRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1906
+      "line": 1913
     },
     {
       "id": "sym:app:ui:StatusActionBar",
@@ -15288,7 +15478,7 @@
       "label": "SystemTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 881
+      "line": 888
     },
     {
       "id": "sym:app:ui:TAB_CHAT",
@@ -15486,7 +15676,7 @@
       "label": "TtsEngineRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1754
+      "line": 1761
     },
     {
       "id": "sym:app:ui:UploadTab",
@@ -15541,7 +15731,7 @@
       "label": "VoiceCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1662
+      "line": 1669
     },
     {
       "id": "sym:app:ui:VoiceStatusLamp",
@@ -15563,7 +15753,7 @@
       "label": "VoiceTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 872
+      "line": 879
     },
     {
       "id": "sym:app:ui:WebSearchField",
@@ -15574,7 +15764,7 @@
       "label": "WebSearchField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1512
+      "line": 1519
     },
     {
       "id": "sym:app:ui:WireGlobe",
@@ -15618,7 +15808,7 @@
       "label": "appLabel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1961
+      "line": 1968
     },
     {
       "id": "sym:app:ui:appSystemConstants",
@@ -16047,7 +16237,7 @@
       "label": "resumeOwuiOnSave",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 837
+      "line": 844
     },
     {
       "id": "sym:app:ui:samplingLabel",
@@ -16069,7 +16259,7 @@
       "label": "settingsLimitRows",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 650
+      "line": 652
     },
     {
       "id": "sym:app:ui:showToolFixture",
@@ -16135,7 +16325,7 @@
       "label": "toUi",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1550
+      "line": 1557
     },
     {
       "id": "sym:app:ui:voiceOverview",
@@ -16205,6 +16395,16 @@
     },
     {
       "from": "pkg:app:assist",
+      "to": "sym:app:assist:FormPlanResult",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:assist",
+      "to": "sym:app:assist:FormFillPlanner",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:assist",
       "to": "sym:app:assist:HexCoreVoiceService",
       "kind": "contains"
     },
@@ -16236,6 +16436,11 @@
     {
       "from": "pkg:app:assist",
       "to": "sym:app:assist:HexCoreAssistActivity",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:assist",
+      "to": "sym:app:assist:FormUi",
       "kind": "contains"
     },
     {
@@ -17391,6 +17596,76 @@
     {
       "from": "pkg:app:overlay",
       "to": "sym:app:overlay:CompanionSoundPlayer",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:FormCapture",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:FillOutcome",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:FormFillPort",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:readFormFields",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:runFill",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:START_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:FLY_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:TYPE_PARTS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:TYPE_STEP_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:STEP_PAUSE_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:FormFillOverlay",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:Stage",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:TRAIL_POINTS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:HEX_FLY",
       "kind": "contains"
     },
     {
@@ -22775,6 +23050,11 @@
     },
     {
       "from": "pkg:app:assist",
+      "to": "pkg:core:memory",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:assist",
       "to": "pkg:core:screen",
       "kind": "depends_on"
     },
@@ -24456,12 +24736,12 @@
       {
         "from": "pkg:app:assist",
         "to": "pkg:app:overlay",
-        "import_count": 3
+        "import_count": 7
       },
       {
         "from": "pkg:app:assist",
         "to": "pkg:app:root",
-        "import_count": 2
+        "import_count": 3
       },
       {
         "from": "pkg:app:assist",
@@ -24471,17 +24751,22 @@
       {
         "from": "pkg:app:assist",
         "to": "pkg:app:ui.components",
-        "import_count": 1
+        "import_count": 2
       },
       {
         "from": "pkg:app:assist",
         "to": "pkg:app:ui.theme",
+        "import_count": 2
+      },
+      {
+        "from": "pkg:app:assist",
+        "to": "pkg:core:memory",
         "import_count": 1
       },
       {
         "from": "pkg:app:assist",
         "to": "pkg:core:screen",
-        "import_count": 4
+        "import_count": 7
       },
       {
         "from": "pkg:app:chat",
@@ -24936,7 +25221,7 @@
       {
         "from": "pkg:app:overlay",
         "to": "pkg:app:data",
-        "import_count": 1
+        "import_count": 2
       },
       {
         "from": "pkg:app:overlay",
@@ -24961,12 +25246,12 @@
       {
         "from": "pkg:app:overlay",
         "to": "pkg:app:ui.components",
-        "import_count": 2
+        "import_count": 3
       },
       {
         "from": "pkg:app:overlay",
         "to": "pkg:app:ui.theme",
-        "import_count": 7
+        "import_count": 12
       },
       {
         "from": "pkg:app:overlay",
@@ -24976,7 +25261,7 @@
       {
         "from": "pkg:app:overlay",
         "to": "pkg:core:avatar",
-        "import_count": 27
+        "import_count": 28
       },
       {
         "from": "pkg:app:overlay",
@@ -24991,7 +25276,7 @@
       {
         "from": "pkg:app:overlay",
         "to": "pkg:core:screen",
-        "import_count": 13
+        "import_count": 17
       },
       {
         "from": "pkg:app:root",
@@ -25905,7 +26190,8 @@
         "to": "pkg:app:data",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt:54 -> dev.lattice.edge.data.ThemeMode"
+          "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt:54 -> dev.lattice.edge.data.ThemeMode",
+          "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt:42 -> dev.lattice.edge.data.ThemeMode"
         ]
       },
       {
