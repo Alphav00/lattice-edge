@@ -63,4 +63,28 @@ class FormFillTest {
         assertTrue(v.length <= FormFill.MAX_VALUE_CHARS)
         assertEquals("What is my Full name?", FormFill.query(fields[0]))
     }
+
+    @Test fun label_prefers_the_hint_then_the_labelling_view_then_text_above_then_the_view_id() {
+        assertEquals("Email", FormFill.labelOf("Email", "Your email", "desc", "Above", "app:id/x"))
+        assertEquals("Your email", FormFill.labelOf("  ", "Your email", null, "Above", null))
+        assertEquals("Street address", FormFill.labelOf(null, null, null, "Street  address", "com.shop:id/addr"))
+        assertEquals("billing email", FormFill.labelOf(null, null, null, null, "com.shop:id/billing_email"))
+        assertEquals("postal code", FormFill.labelOf(null, null, null, null, "com.shop:id/postalCode"))
+        assertEquals("", FormFill.labelOf(null, null, null, null, null))
+    }
+
+    @Test fun relevance_keeps_each_memory_best_score_across_fields() {
+        val merged = FormFill.mergeRelevance(listOf(mapOf("a" to 0.2f, "b" to 0.7f), mapOf("a" to 0.6f, "c" to 0.1f)))!!
+        assertEquals(mapOf("a" to 0.6f, "b" to 0.7f, "c" to 0.1f), merged)
+        assertEquals(null, FormFill.mergeRelevance(emptyList()))
+    }
+
+    @Test fun typing_grows_by_whole_code_points_and_ends_on_the_whole_value() {
+        val v = "Ilse \uD83D\uDE00 B"
+        val seen = (1..4).map { FormFill.typed(v, it, 4) }
+        assertEquals(v, seen.last())
+        for (i in 1 until seen.size) assertTrue(seen[i].startsWith(seen[i - 1]))
+        for (s in seen) assertFalse(s.isNotEmpty() && s.last().isHighSurrogate())
+        assertEquals("abc", FormFill.typed("abc", 1, 1))
+    }
 }

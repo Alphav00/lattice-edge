@@ -70,6 +70,42 @@ object FormFill {
         return PROTECTED_WORDS.containsMatchIn(f.label)
     }
 
+    /**
+     * A field's label from what the accessibility tree offers, best first: the hint, the view that labels it,
+     * its description, the text just above it, then its view id ("billing_email" -> "billing email").
+     */
+    fun labelOf(hint: String?, labeledBy: String?, description: String?, textAbove: String?, viewId: String?): String {
+        for (c in listOf(hint, labeledBy, description, textAbove)) {
+            val t = c?.replace(Regex("\\s+"), " ")?.trim()
+            if (!t.isNullOrEmpty()) return MemoryContext.cut(t, MAX_LABEL_CHARS)
+        }
+        val id = viewId?.substringAfterLast('/')?.replace(Regex("[_\\-.]+"), " ")
+            ?.replace(Regex("([a-z])([A-Z])"), "$1 $2")?.trim()?.lowercase(Locale.ROOT)
+        return id?.takeIf { it.isNotEmpty() }?.let { MemoryContext.cut(it, MAX_LABEL_CHARS) }.orEmpty()
+    }
+
+    /**
+     * One relevance map for the whole form from one map per field ([query] scored by EmbeddingGemma): each
+     * memory keeps its best score across the fields, so what fits any field ranks ahead. Null when none ran.
+     */
+    fun mergeRelevance(perField: List<Map<String, Float>>): Map<String, Float>? {
+        if (perField.isEmpty()) return null
+        val out = HashMap<String, Float>()
+        for (m in perField) for ((id, score) in m) if (score > (out[id] ?: Float.NEGATIVE_INFINITY)) out[id] = score
+        return out
+    }
+
+    /**
+     * The text typed so far after [step] of [steps] partial updates, so Hex is seen typing: whole code points,
+     * growing to the whole [value] at the last step.
+     */
+    fun typed(value: String, step: Int, steps: Int): String {
+        if (steps <= 1 || step >= steps) return value
+        val cps = value.codePointCount(0, value.length)
+        val n = (cps.toLong() * step.coerceAtLeast(0) / steps).toInt()
+        return value.substring(0, value.offsetByCodePoints(0, n))
+    }
+
     /** The text EmbeddingGemma embeds to find the memories that fit [f]. */
     fun query(f: FormField): String = "What is my ${label(f)}?"
 

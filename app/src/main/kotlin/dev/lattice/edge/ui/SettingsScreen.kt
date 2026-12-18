@@ -276,6 +276,7 @@ class SettingsActions(
     val onMemoryInChat: (Boolean) -> Unit = {},
     /** "Use the screen in answers" (#123): Val reads the visible text of the app in front when asked. */
     val onScreenContext: (Boolean) -> Unit = {},
+    val onFormFill: (Boolean) -> Unit = {},
     /** Turns off one app's screen-to-Open-WebUI rule (#123). */
     val onRevokeScreenCloud: (String) -> Unit = {},
     /** "Tell the model about reactions": Off, lexicon only, or lexicon plus the reaction on the last reply. */
@@ -591,6 +592,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onOpenMemory = onOpenMemory,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
             onScreenContext = { v -> scope.launch { graph.settings.setScreenContextEnabled(v) } },
+            onFormFill = { v -> scope.launch { graph.settings.setFormFillAllowed(v) } },
             onRevokeScreenCloud = { p ->
                 scope.launch { imeDao.upsertRule(CloudRuleEntity(ScreenCloud.ruleId(p), p, SCREEN_RULE_ACTION, false, System.currentTimeMillis())) }
             },
@@ -770,6 +772,11 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 "Use the screen in answers",
                 "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
                 ui.settings.screenContextEnabled, actions.onScreenContext,
+            )
+            ToggleRow(
+                "Let HexCore fill forms",
+                "From the HexCore assistant panel, \"Fill this form\" shows what HexCore would type into each field, from your memory, on this phone. It types only after you tap Fill, and never into password, card, bank or code fields. Stop is on screen while it types. Off by default.",
+                ui.settings.formFillAllowed, actions.onFormFill,
             )
             ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
         }

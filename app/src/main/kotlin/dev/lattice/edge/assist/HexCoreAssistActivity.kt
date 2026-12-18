@@ -26,6 +26,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.graph
 import dev.lattice.edge.overlay.ScreenAsk
+import dev.lattice.edge.ui.components.ToggleRow
+import dev.lattice.edge.screen.FillPlan
+import dev.lattice.edge.overlay.ScreenGuard
+import dev.lattice.edge.overlay.FormFillPort
+import dev.lattice.edge.overlay.FormCapture
 import dev.lattice.edge.screen.ScreenPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
@@ -34,6 +39,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import dev.lattice.edge.ui.MainActivity
 import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import kotlinx.coroutines.launch
 
@@ -49,8 +55,12 @@ class HexCoreAssistActivity : ComponentActivity() {
     private var picture: Deferred<String?>? = null
     private var pictureStatus by mutableStateOf<String?>(null)
 
+    /** The form-filling step the panel is on (HexCore acts); reset for every new screen. */
+    private var form by mutableStateOf<FormUi>(FormUi.Idle)
+
     private fun use(next: ScreenAsk) {
         ask = next
+        form = FormUi.Idle
         picture?.cancel()
         picture = if (next.pictureAllowed) graph.appScope.async { describe() } else null.also { AssistHandoff.takePicture()?.recycle() }
     }
@@ -110,7 +120,7 @@ class HexCoreAssistActivity : ComponentActivity() {
         var answer by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("HexCore", style = MaterialTheme.typography.titleMedium)
                 Text(ask.status ?: "No screen attached.", style = MaterialTheme.typography.bodySmall)
                 pictureStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -119,9 +129,10 @@ class HexCoreAssistActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth(), placeholder = { Text("Ask about this screen") },
                 )
                 answer?.let {
-                    Text(it, Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
+                    Text(it, Modifier.heightIn(max = InstrumentSpacing.xxxl * 7).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FormSection()
+                Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                     PillButton(if (busy) "Thinking" else "Ask", onClick = {
                         val q = question.trim()
                         if (q.isEmpty() || busy) return@PillButton
@@ -151,8 +162,112 @@ class HexCoreAssistActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * "Fill this form": offered only for a screen the privacy rules allowed (a Ready screen, so not never-AI,
+     * deny-listed, a sensitive field or Private mode), with the screen guard service on and form filling allowed
+     * by the user. The plan lists every field: what goes where, and what is left alone and why. Nothing is typed
+     * until the user taps Fill; the panel then closes so the form is in view while Hex fills it.
+     */
+    @androidx.compose.runtime.Composable
+    private fun FormSection() {
+        if (!ask.pictureAllowed || ask.host == null) return
+        val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
+        val port = ScreenGuard.formFill
+        val small = MaterialTheme.typography.bodySmall
+        when {
+            port == null -> {
+                Text("To let HexCore fill forms, turn on Lattice Edge under Settings > Accessibility.", style = small)
+                PillButton("Open Accessibility settings", onClick = {
+                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                })
+            }
+            !s.formFillAllowed -> ToggleRow(
+                "Let HexCore fill forms",
+                "HexCore shows what it would type and where. It types only after you tap Fill, and never into password, card or code fields.",
+                checked = false,
+                onChange = { v -> graph.appScope.launch { graph.settings.setFormFillAllowed(v) } },
+            )
+            else -> when (val f = form) {
+                FormUi.Idle -> PillButton("Fill this form", onClick = { prepareForm(port) })
+                FormUi.Working -> Text("Reading the form and your memory on this phone…", style = small)
+                is FormUi.Message -> {
+                    Text(f.text, style = small)
+                    f.plan?.let { PlanList(it, null) }
+                }
+                is FormUi.Planned -> {
+                    Text("HexCore would fill ${f.plan.steps.size} field(s) in ${f.capture.appLabel ?: "this app"} (answers by ${f.engine}, on this phone). Untick any you want left alone.", style = small)
+                    PlanList(f.plan, f.chosen)
+                    Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                        val n = f.chosen.count { it }
+                        PillButton("Fill $n", onClick = { startFill(port, f) }, filled = true, enabled = n > 0)
+                        PillButton("Cancel", onClick = { form = FormUi.Idle })
+                    }
+                }
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun PlanList(plan: FillPlan, chosen: androidx.compose.runtime.snapshots.SnapshotStateList<Boolean>?) {
+        Column(Modifier.heightIn(max = InstrumentSpacing.xxxl * 6).verticalScroll(rememberScrollState())) {
+            plan.steps.forEachIndexed { i, step ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (chosen != null) androidx.compose.material3.Checkbox(checked = chosen[i], onCheckedChange = { chosen[i] = it })
+                    Text("${step.field.label.ifEmpty { "Field ${step.field.index}" }}: ${step.value}", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            plan.skipped.forEach { (field, why) ->
+                Text("${field.label.ifEmpty { "Field ${field.index}" }}: left alone, ${why.words}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    private fun prepareForm(port: FormFillPort) {
+        form = FormUi.Working
+        val expectedHost = ask.host
+        graph.appScope.launch {
+            val capture = runCatching { port.formCapture() }.getOrNull()
+            form = when {
+                capture == null -> FormUi.Message("No form fields found on this screen.")
+                capture.host != expectedHost -> FormUi.Message("The app behind the panel changed. Close and try again.")
+                else -> when (val r = runCatching { FormFillPlanner(graph).plan(capture) }.getOrElse { FormPlanResult.Failed("Could not plan: ${it.javaClass.simpleName}") }) {
+                    is FormPlanResult.Ready -> FormUi.Planned(capture, r.plan, r.engine, androidx.compose.runtime.mutableStateListOf(*Array(r.plan.steps.size) { true }))
+                    is FormPlanResult.Failed -> FormUi.Message(r.message, r.plan)
+                }
+            }
+        }
+    }
+
+    private fun startFill(port: FormFillPort, f: FormUi.Planned) {
+        val steps = f.plan.steps.filterIndexed { i, _ -> f.chosen[i] }
+        graph.appScope.launch {
+            val theme = graph.settings.snapshot().themeMode
+            // The panel closes first so the form is in view; then Hex fills it.
+            kotlinx.coroutines.delay(CLOSE_BEFORE_FILL_MS)
+            val out = runCatching { port.fill(f.capture, steps, theme) }.getOrNull()
+            graph.debugLog.add("formfill", detail = out?.let { "filled=${it.filled} skipped=${it.skipped} stopped=${it.stopped} ${it.reason ?: ""}".trim() } ?: "fill failed")
+        }
+        finish()
+    }
+
     private companion object {
+        /** How long the panel takes to close before Hex starts filling. */
+        const val CLOSE_BEFORE_FILL_MS = 300L
+
         /** How long the panel waits for the gesture's screenshot after it opens. */
         const val PICTURE_WAIT_MS = 1_500L
     }
+}
+
+/** The panel's form-filling step. */
+private sealed interface FormUi {
+    data object Idle : FormUi
+    data object Working : FormUi
+    data class Message(val text: String, val plan: FillPlan? = null) : FormUi
+    class Planned(
+        val capture: FormCapture,
+        val plan: FillPlan,
+        val engine: String,
+        val chosen: androidx.compose.runtime.snapshots.SnapshotStateList<Boolean>,
+    ) : FormUi
 }

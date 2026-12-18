@@ -147,6 +147,8 @@ data class AppSettings(
      * (Accessibility). Cloud use is a separate per-app SCREEN rule, never this switch.
      */
     val screenContextEnabled: Boolean = false,
+    /** HexCore may type into another app's form, after the user approves each form's plan (off until turned on). */
+    val formFillAllowed: Boolean = false,
     /** User-edited deny list for screen text, one package or `prefix.*` per line; null = [dev.lattice.edge.screen.ScreenDenyList.DEFAULT]. */
     val screenDenyList: String? = null,
     /** "Tell the model about reactions" (emoji lexicon and the reaction on the last reply); applies while [memoryInChat] is on. */
@@ -238,6 +240,7 @@ class SettingsRepository(private val ctx: Context) {
         val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
         val memoryInChat = booleanPreferencesKey("memory_in_chat")
         val screenContext = booleanPreferencesKey("screen_context_enabled")
+        val formFill = booleanPreferencesKey("form_fill_allowed")
         val screenDeny = stringPreferencesKey("screen_context_deny_list")
         val reactionContext = stringPreferencesKey("reaction_context")
         /** Emoji key -> times Chi skipped the first-use sheet (JSON object). Not in the Memory Store. */
@@ -316,6 +319,7 @@ class SettingsRepository(private val ctx: Context) {
             debugShareTool = this[K.debugShareTool] ?: d.debugShareTool,
             memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
             screenContextEnabled = this[K.screenContext] ?: d.screenContextEnabled,
+            formFillAllowed = this[K.formFill] ?: d.formFillAllowed,
             screenDenyList = this[K.screenDeny],
             reactionContext = ReactionContextMode.fromStored(this[K.reactionContext]),
             genDefaults = GenerationOptions.decode(this[K.genDefaults]),
@@ -387,6 +391,7 @@ class SettingsRepository(private val ctx: Context) {
     }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
     suspend fun setScreenContextEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.screenContext] = v }
+    suspend fun setFormFillAllowed(v: Boolean) = ctx.settingsStore.edit { it[K.formFill] = v }
     /** Null puts back the built-in deny list. */
     suspend fun setScreenDenyList(v: String?) = ctx.settingsStore.edit { if (v == null) it.remove(K.screenDeny) else it[K.screenDeny] = v }
     suspend fun setReactionContext(v: ReactionContextMode) = ctx.settingsStore.edit { it[K.reactionContext] = v.name }
