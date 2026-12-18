@@ -146,7 +146,11 @@ class LiveMemoryFormer(
         debugLog?.add("background", answer.engine, answer.ms, detail = "memory proposals=$made of ${proposals.size}")
     }
 
-    /** USER rows paired with the reply after them; private, screen, error and attachment turns left out. */
+    /**
+     * USER rows paired with the reply after them; private, on-device-only and error turns left out. Chat rows
+     * have no attachment field: a screen turn, with or without its picture description, is the only kind that
+     * carries outside content, and it is marked on-device only ([LocalOnlyRows]), so it is left out here.
+     */
     private fun exchanges(rows: List<MessageEntity>): List<FormationExchange> {
         val out = ArrayList<FormationExchange>()
         for ((i, r) in rows.withIndex()) {

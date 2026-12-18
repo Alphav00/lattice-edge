@@ -630,6 +630,22 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     )
 }
 
+/**
+ * One Limits row: the label on its own line and the value in full under it (UI-52). Side by side, a long value
+ * was cut to two lines and the label sat across its middle; these values are explanations, so they wrap.
+ */
+@Composable
+private fun LimitRow(label: String, value: String) {
+    val cold = isColdOccult()
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = InstrumentSpacing.xs).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xxs),
+    ) {
+        Text(if (cold) label.uppercase() else label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = dev.lattice.edge.ui.theme.CodeStyle, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
 /** Rows of the "Limits" panel: fixed caps from the code, plus the saved fallback wait. GGUF only when it is on. */
 internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pair<String, String>> = buildList {
     add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
@@ -891,7 +907,7 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
         GroupLabel("Limits", Modifier.semantics { heading() })
         Panel {
             settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
-                Readout(label, value)
+                LimitRow(label, value)
             }
         }
         PromptAlignmentCard(ui, actions)

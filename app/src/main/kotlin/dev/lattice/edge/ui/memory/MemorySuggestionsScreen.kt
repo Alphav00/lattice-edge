@@ -22,6 +22,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.memory.MemorySuggestion
@@ -91,8 +93,13 @@ private fun SuggestionCard(s: MemorySuggestion, onKeep: (MemorySuggestion, Strin
     var value by rememberSaveable(s.id) { mutableStateOf(s.value) }
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
-            Text(s.key.replace('_', ' '), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            OutlinedTextField(value = value, onValueChange = { value = it }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth())
+            val name = s.key.replace('_', ' ')
+            Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            // Labelled for TalkBack: the key above is a separate node (Gemini audit finding 5).
+            OutlinedTextField(
+                value = value, onValueChange = { value = it }, singleLine = true, shape = RectangleShape,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Value to remember for $name" },
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                 MemoryButton("Keep", { onKeep(s, value) }, filled = true, enabled = value.isNotBlank())
                 MemoryButton("Dismiss", { onDismiss(s) })

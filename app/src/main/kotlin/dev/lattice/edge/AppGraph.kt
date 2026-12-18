@@ -348,7 +348,7 @@ class AppGraph(val app: Application) {
 
     /** #145 for the background model: may a second conversation's KV cache join the loaded chat model now? */
     private fun secondConversationAdmission(contextTokens: Int): String? {
-        val am = app.getSystemService(ActivityManager::class.java) ?: return null
+        val am = app.getSystemService(ActivityManager::class.java) ?: return MemoryAdmission.MEMORY_UNKNOWN
         val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         return MemoryAdmission.secondConversation(contextTokens, mi.availMem, mi.totalMem, mi.threshold, mi.lowMemory)
     }

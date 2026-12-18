@@ -50,7 +50,7 @@ object MemoryAdmission {
      * [contextTokens] times [MemoryBudget.KV_BYTES_PER_TOKEN] (the engine's whole window, the conservative
      * case). Stricter than a cold load because this work is optional and Gemini Nano can do it instead: refused
      * when the system reports low memory, or when it would leave less than [MemoryBudget.reserveBytes] free.
-     * Null to go ahead; unknown (non-positive) memory figures go ahead, as in [check].
+     * Null to go ahead. Unlike [check], unknown (non-positive) memory figures refuse ([MEMORY_UNKNOWN]).
      */
     fun secondConversation(
         contextTokens: Int?,
@@ -60,7 +60,8 @@ object MemoryAdmission {
         lowMemory: Boolean,
     ): String? {
         if (lowMemory) return "the phone reports low memory"
-        if (availBytes <= 0 || totalBytes <= 0) return null
+        // Optional work fails closed (Gemini audit 2026-12-17 finding 3): unknown figures mean Nano does it.
+        if (availBytes <= 0 || totalBytes <= 0) return MEMORY_UNKNOWN
         val need = (contextTokens?.takeIf { it > 0 } ?: DEFAULT_WINDOW).toLong() * MemoryBudget.KV_BYTES_PER_TOKEN
         val reserve = MemoryBudget.reserveBytes(totalBytes, lowMemoryThresholdBytes)
         if (availBytes - need < reserve) {
@@ -68,6 +69,9 @@ object MemoryAdmission {
         }
         return null
     }
+
+    /** [secondConversation]'s answer when the phone's memory figures cannot be read. */
+    const val MEMORY_UNKNOWN = "the phone's memory figures are unavailable"
 
     /** Window assumed for [secondConversation] when the engine's is unknown. */
     const val DEFAULT_WINDOW = 4096

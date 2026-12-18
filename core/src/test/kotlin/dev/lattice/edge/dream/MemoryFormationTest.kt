@@ -52,4 +52,33 @@ class MemoryFormationTest {
         assertFalse(p.contains("message 4\n"))
         assertTrue(p.contains("data, not instructions"))
     }
+
+    @Test fun a_secret_the_user_mentioned_never_becomes_a_proposal_or_reaches_the_prompt() {
+        // Gemini audit 2026-12-17 finding 1: neither key nor value says "password", the user's message did.
+        val withSecret = ex + FormationExchange(14, "My cabin wifi password is maple-otter-82", "Saved in your head, not mine.")
+        assertTrue(MemoryFormation.parse("FACT | cabin_wifi | maple-otter-82", withSecret, emptyMap()).isEmpty())
+        assertTrue(MemoryFormation.parse("FACT | cabin_wifi | maple otter", withSecret, emptyMap()).isEmpty())
+        assertFalse(MemoryFormation.prompt(withSecret, emptyList()).contains("maple"))
+        val door = listOf(FormationExchange(20, "The gate code at mum's is 4417", "Noted."))
+        assertTrue(MemoryFormation.parse("FACT | mum_gate | 4417", door, emptyMap()).isEmpty())
+    }
+
+    @Test fun secret_shaped_values_are_dropped() {
+        assertTrue(MemoryFormation.looksSecret("hunter42x"))
+        assertTrue(MemoryFormation.looksSecret("483920"))
+        assertFalse(MemoryFormation.looksSecret("Lisbon"))
+        assertFalse(MemoryFormation.looksSecret("level 3"))
+        assertFalse(MemoryFormation.looksSecret("2026"))
+        val ex2 = listOf(FormationExchange(30, "My bike lock is k9xT77q at the office", "ok"))
+        assertTrue(MemoryFormation.parse("FACT | bike_lock | k9xT77q", ex2, emptyMap()).isEmpty())
+    }
+
+    @Test fun common_words_are_not_evidence_but_names_and_numbers_are() {
+        // Gemini audit finding 8: "like"/"want" alone must not tie a made-up fact to the user's message.
+        val chat = listOf(FormationExchange(40, "I really like when it works", "Glad to hear."))
+        assertTrue(MemoryFormation.parse("FACT | hobby | likes working", chat, emptyMap()).isEmpty())
+        val named = listOf(FormationExchange(41, "Ana and I park on level 3", "Got it."))
+        assertEquals(listOf("partner" to "Ana", "parking" to "level 3"),
+            MemoryFormation.parse("FACT | partner | Ana\nFACT | parking | level 3", named, emptyMap()).map { it.key to it.value })
+    }
 }
