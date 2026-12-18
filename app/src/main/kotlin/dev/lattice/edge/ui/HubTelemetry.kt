@@ -188,7 +188,8 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
                 SignalRoute.IDLE -> "IDLE"
             }
             TelemetryReadout(
-                heading = "ROUTE_$routeTag // ${engine?.short?.lowercase(Locale.ROOT) ?: "none"}",
+                // UI-38: before any reply the heading says so in words; the IDLE badge beside it gives the state once.
+                heading = if (route == SignalRoute.IDLE) "NO REPLY YET" else "ROUTE_$routeTag // ${engine?.short?.lowercase(Locale.ROOT) ?: "none"}",
                 spokenHeading = "Route channel: " + when (route) {
                     SignalRoute.IDLE -> "no reply yet"
                     SignalRoute.LOCAL -> "on-device, ${engine?.short}"
@@ -201,7 +202,7 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
                     ui.fellBack -> SignalKind.CAUTION
                     else -> null
                 },
-                first = TelemetryMetric("FIRST TOKEN", hubMillis(t.firstTokenMs), engine?.let { engineWord(it) } ?: "NO REPLY YET"),
+                first = TelemetryMetric("FIRST TOKEN", hubMillis(t.firstTokenMs), engine?.let { engineWord(it) } ?: ""),
                 second = TelemetryMetric(
                     "REPLY TIME",
                     if (t.streaming) "LIVE" else hubMillis(t.replyMs),

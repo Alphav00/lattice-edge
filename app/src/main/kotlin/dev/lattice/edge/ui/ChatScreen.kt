@@ -667,7 +667,9 @@ fun ChatContent(
             ),
     ) {
     Column(Modifier.fillMaxSize().imePadding()) {
-        ChatTelemetryStrip(
+        // UI-60: the route strip shows once there is something to say (a reply, a route, a fault); an idle chat
+        // no longer leads with "Route: awaiting turn (auto)" above controls that already show the mode.
+        if (streaming != null || decision != null || localModelError != null) ChatTelemetryStrip(
             decision = decision,
             streaming = streaming,
             routeMode = routeMode,
@@ -1387,7 +1389,8 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = InstrumentSpacing.md, end = InstrumentSpacing.md, top = InstrumentSpacing.xs, bottom = InstrumentSpacing.xs)
+            // UI-61: 16dp clear above the dock (was 4dp).
+            .padding(start = InstrumentSpacing.md, end = InstrumentSpacing.md, top = InstrumentSpacing.xs, bottom = InstrumentSpacing.lg)
             .then(
                 when {
                     useCold -> Modifier.coldOccultWell(ColdOccultChipShape, ColdOccultPalette.outline)

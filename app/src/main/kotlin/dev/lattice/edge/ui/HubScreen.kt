@@ -394,7 +394,10 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                             isColdOccult() -> Modifier.coldOccultChrome(ColdOccultChipShape, selected = false)
                             isAero() -> Modifier.aeroChrome(AeroChipShape)
                             isHellscape() -> Modifier.hellscapeChrome(HellscapeChipShape)
+                            // UI-62: Dark and Light get the same boxed chip as the themed branches.
                             else -> Modifier
+                                .background(cs.surfaceContainerHigh)
+                                .border(InstrumentSize.hairline, cs.outlineVariant, MaterialTheme.shapes.small)
                         },
                     )
                     .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm)

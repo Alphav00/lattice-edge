@@ -283,7 +283,9 @@ internal fun ChatDeckPanel(
     val id = ui.current?.id
     val o = ui.override
     val thinkingOff = gen?.thinkingOff() == true
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
+    // UI-65: Done sits outside the scroll, so it stays whole however long the cards get.
+    Column(modifier.fillMaxWidth()) {
+    Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
         if (gen != null) {
             Panel {
                 Text("Context size", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
@@ -342,6 +344,7 @@ internal fun ChatDeckPanel(
                 )
             }
         }
-        PillButton("Done", onClose, filled = true)
+    }
+    PillButton("Done", onClose, Modifier.padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, bottom = InstrumentSpacing.lg), filled = true)
     }
 }

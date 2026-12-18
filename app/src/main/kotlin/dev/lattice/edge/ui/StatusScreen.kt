@@ -1,4 +1,5 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.ColdOccultSlider
 import dev.lattice.edge.ui.theme.isColdOccult
 
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -844,8 +844,7 @@ private fun AuditRow(e: DebugEvent, timeFormat: DateFormat) {
 }
 
 /**
- * Bottom action bar, always shown: `surfaceContainerHigh` with a top hairline and a grab handle (look
- * only, it does not drag). Refresh re-probes the engines and the voice backend; Copy log copies the
+ * Bottom action bar, always shown: `surfaceContainerHigh` with a top hairline. Refresh re-probes the engines and the voice backend; Copy log copies the
  * debug events.
  */
 @Composable
@@ -855,17 +854,10 @@ private fun StatusActionBar(onRefresh: () -> Unit, onCopyLog: () -> Unit, canCop
     // below this screen, so the bar only needs to stay compact above it.
     Box(modifier.fillMaxWidth().background(cs.surfaceContainerHigh)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(cs.outlineVariant))
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 4.dp)
-                .size(width = 32.dp, height = 4.dp)
-                .clip(CircleShape)
-                .background(cs.outline),
-        )
+        // UI-64: no grab handle (it looked draggable and was not). UI-61: 16dp clear above the dock.
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md, bottom = InstrumentSpacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
         ) {
             PillButton("Refresh", onRefresh, Modifier.weight(1f), filled = true)
             // The tonal fill matches the bar, so a hairline marks the button's edge.

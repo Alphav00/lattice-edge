@@ -814,7 +814,7 @@ fun ShowToolsContent(ui: ShowToolsUi, actions: ShowToolsActions) {
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lgPlus, vertical = InstrumentSpacing.sm)) {
             Text(
-                "Switch on Read for a look-up tool you trust to run without asking. Tools the server marks as writing always ask.",
+                "Switch on Skip asking for a look-up tool you trust. Tools the server marks as writing always ask.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = InstrumentSpacing.md),
@@ -851,8 +851,10 @@ private fun ToolSection(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tool.name, style = CodeStyle, color = cs.onSurface, modifier = Modifier.weight(1f))
                 if (tool.switchable) {
+                    // UI-58: the switch lets this tool run without asking. "Read" sat on write tools' switches
+                    // and read as if the tool were already read-only, so the label names what the switch does.
                     Text(
-                        if (tool.suggestRead) "Read (suggested)" else "Read",
+                        "Skip asking",
                         style = MaterialTheme.typography.labelMedium,
                         color = cs.onSurfaceVariant,
                         modifier = Modifier.padding(end = InstrumentSpacing.sm),
@@ -865,6 +867,13 @@ private fun ToolSection(
                 }
             }
             Text(tool.description, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs))
+            if (tool.switchable && tool.suggestRead && !read) {
+                Text(
+                    "Looks read-only: you can let it run without asking.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = InstrumentSpacing.xxs),
+                )
+            }
             Text("Example: ${tool.example}", style = CodeStyle.copy(fontSize = 12.sp), color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs))
         }
     }

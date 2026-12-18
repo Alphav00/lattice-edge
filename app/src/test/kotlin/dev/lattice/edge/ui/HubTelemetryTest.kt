@@ -103,7 +103,7 @@ class HubTelemetryTest {
         val live = telemetryReadout(TelemetryChannel.ROUTE, ui.copy(telemetry = HubTelemetry(streaming = true, trimmed = 2)))
         assertEquals("LIVE", live.second.value)
         assertEquals("${hubNumber(2)} TRIMMED TO FIT", live.second.sub)
-        assertEquals("ROUTE_IDLE // none", telemetryReadout(TelemetryChannel.ROUTE, HubUi()).heading)
+        assertEquals("NO REPLY YET", telemetryReadout(TelemetryChannel.ROUTE, HubUi()).heading)
     }
 
     @Test fun voice_channel_follows_provider_and_private_mode() {
