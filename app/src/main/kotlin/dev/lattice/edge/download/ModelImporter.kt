@@ -360,12 +360,15 @@ class ModelImporter(
     }
 
     private fun resolveDisplayName(uri: Uri): String? = runCatching {
+        // A file:// Uri (the debug adb import, #267) has no provider to ask.
+        if (uri.scheme == "file") return@runCatching uri.path?.let { File(it).name }
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
     }.getOrNull()
 
     private fun resolveDisplaySize(uri: Uri): Long? = runCatching {
+        if (uri.scheme == "file") return@runCatching uri.path?.let { File(it).length() }?.takeIf { it > 0L }
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it > 0L } else null
         }

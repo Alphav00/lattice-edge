@@ -8,5 +8,14 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:label="TTFT bench" />
+        <!-- #267: adb model import without the file picker. DUMP is held by adb's shell, not by apps. -->
+        <receiver
+            android:name=".download.DebugImportReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="dev.lattice.edge.debug.IMPORT" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
