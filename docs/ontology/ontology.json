@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 154,
-      "lines": 41377
+      "lines": 41378
     }
   },
   "layers": [
@@ -59,7 +59,7 @@
     "surface": {
       "subsystems": 9,
       "files": 80,
-      "lines": 26445
+      "lines": 26446
     },
     "app": {
       "subsystems": 20,
@@ -9485,7 +9485,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 24,
-      "line_count": 11457
+      "line_count": 11458
     },
     {
       "id": "pkg:app:ui.components",
@@ -13901,7 +13901,7 @@
       "label": "ChannelButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 379
+      "line": 380
     },
     {
       "id": "sym:app:ui:ChartView",
@@ -15045,7 +15045,7 @@
       "label": "MetricWell",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 363
+      "line": 364
     },
     {
       "id": "sym:app:ui:ModelPicker",
@@ -15980,7 +15980,7 @@
       "label": "TelemetryBody",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 286
+      "line": 287
     },
     {
       "id": "sym:app:ui:TelemetryChannel",
@@ -16024,7 +16024,7 @@
       "label": "TelemetryScope",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 433
+      "line": 434
     },
     {
       "id": "sym:app:ui:TelemetryTab",
@@ -16343,7 +16343,7 @@
       "label": "engineWord",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 279
+      "line": 280
     },
     {
       "id": "sym:app:ui:enginesOverview",
@@ -16607,7 +16607,7 @@
       "label": "neutralEdge",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 355
+      "line": 356
     },
     {
       "id": "sym:app:ui:reactionPalette",

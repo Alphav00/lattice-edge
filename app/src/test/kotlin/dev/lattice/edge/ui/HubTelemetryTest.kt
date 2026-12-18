@@ -93,6 +93,7 @@ class HubTelemetryTest {
         val r = telemetryReadout(TelemetryChannel.ROUTE, ui)
         assertEquals("ROUTE_LOCAL // litert-lm", r.heading)
         assertEquals("Route channel: on-device, LiteRT-LM", r.spokenHeading)
+        assertEquals("LITERT-LM · LOCAL", r.first.sub)
         assertEquals(SignalRoute.LOCAL, r.route)
         assertNull(r.signal)
         assertEquals("WHOLE CHAT SENT", r.second.sub)

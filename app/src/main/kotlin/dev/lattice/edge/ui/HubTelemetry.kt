@@ -276,9 +276,10 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
     }
 }
 
+/** One line even in the narrow Hub: "LITERT-LM · LOCAL" (the old ", ON-DEVICE" wrapped, coordinator 06:16Z). */
 private fun engineWord(e: EngineId): String = when (e) {
     EngineId.OWUI -> "OPEN WEBUI"
-    else -> "${e.short.uppercase(Locale.ROOT)}, ON-DEVICE"
+    else -> "${e.short.uppercase(Locale.ROOT)} · LOCAL"
 }
 
 /** The Telemetry panel's body (the panel frame and title come from the caller). */
