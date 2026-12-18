@@ -97,7 +97,6 @@ import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.ui.components.short
-import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.FallbackControls
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.HubTabRow
@@ -904,8 +903,11 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
         DecisionCard(ui, actions)
         GroupLabel("Home server")
         ConnectionCard(ui, actions)
-        GroupLabel("Fallback")
-        Panel {
+        CollapsibleCard(
+            "Fallback",
+            if (!ui.settings.fallbackEnabled) "Off"
+            else "On · " + (ui.settings.fallbackPin?.short?.let { "$it after " } ?: "after ") + "${ui.settings.fallbackWaitSeconds} s",
+        ) {
             FallbackControls(
                 ui.settings.fallbackEnabled, ui.settings.fallbackPin, ui.settings.fallbackWaitSeconds,
                 actions.onFallbackEnabled, actions.onFallbackPin, actions.onFallbackWait,
@@ -914,8 +916,9 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
             Spacer(Modifier.height(InstrumentSpacing.md))
             Text("Each chat can override this from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        GroupLabel("Generation")
-        GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults)
+        CollapsibleCard("Generation", ui.settings.genDefaults.summary()) {
+            GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults)
+        }
     }
 }
 
@@ -962,19 +965,17 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
             }
         }
         PromptAlignmentCard(ui, actions)
-        Panel {
-            Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(InstrumentSpacing.md))
-            val themeLabel: (ThemeMode) -> String = {
-                when (it.canonical()) {
-                    ThemeMode.INSTRUMENT_DARK -> "Dark"
-                    ThemeMode.INSTRUMENT_LIGHT -> "Light"
-                    ThemeMode.AERO_2000 -> "Aero"
-                    ThemeMode.HELLSCAPE -> "HellScape"
-                    ThemeMode.COLD_OCCULT -> "Cold Occult"
-                    else -> "System"
-                }
+        val themeLabel: (ThemeMode) -> String = {
+            when (it.canonical()) {
+                ThemeMode.INSTRUMENT_DARK -> "Dark"
+                ThemeMode.INSTRUMENT_LIGHT -> "Light"
+                ThemeMode.AERO_2000 -> "Aero"
+                ThemeMode.HELLSCAPE -> "HellScape"
+                ThemeMode.COLD_OCCULT -> "Cold Occult"
+                else -> "System"
             }
+        }
+        CollapsibleCard("Theme", themeLabel(ui.settings.themeMode)) {
             // Two rows so the five full names fit on a phone; each row is its own radio group.
             PillSegments(
                 listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT),
@@ -1289,11 +1290,20 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         ui.modelFileMb != null -> SignalKind.LOCAL
         else -> null
     }
-    Panel(accent = halo) {
-        CardTitle(
-            EngineId.GEMMA, "LiteRT-LM model",
+    // Collapsed it reads the state and the file on one line; a fault or a running download opens it.
+    val gemmaSummary = when {
+        running -> dl.text
+        importing -> "Importing"
+        ui.modelFileMb == null -> "No model file"
+        else -> listOfNotNull(ui.gemmaState, ui.litertlmFile).joinToString(" · ")
+    }
+    CollapsibleCard(
+        "LiteRT-LM model", gemmaSummary, accent = halo,
+        initiallyOpen = running || importing || halo == SignalKind.FAULT,
+    ) {
+        Text(
             ui.litertlmFile?.let { if (LiteRtModels.supportsTools(it)) "$it, handles tools" else "$it, no tools" } ?: "Any .litertlm file",
-            halo ?: SignalKind.CAUTION,
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
         Spacer(Modifier.height(InstrumentSpacing.md))
         if (ui.modelFileMb == null && !running && !importing) {
@@ -1437,8 +1447,17 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
         installed != null -> SignalKind.LOCAL
         else -> null
     }
-    Panel(accent = halo) {
-        Text("Decision model", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+    CollapsibleCard(
+        "Decision model",
+        when {
+            running -> dl.text
+            importing -> "Importing"
+            installed != null -> "Installed · $installed MB"
+            else -> "Not on this phone"
+        },
+        accent = halo,
+        initiallyOpen = running || importing || halo == SignalKind.FAULT,
+    ) {
         Text(
             "EmbeddingGemma 2 740M on MediaPipe Decision Maker. Agents reach it with the decide tool.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
@@ -1512,8 +1531,11 @@ private fun NanoCard(status: NanoStatus, note: String?, onDownload: () -> Unit, 
     }
     // A download line replaces the status word while it runs; otherwise the one shared wording is used.
     val text = note ?: NanoStatusText.line(status)
-    Panel(accent = halo) {
-        CardTitle(EngineId.NANO, "Gemini Nano", "AICore, ML Kit Prompt API beta", halo)
+    CollapsibleCard(
+        "Gemini Nano", text, accent = halo,
+        initiallyOpen = status == NanoStatus.Downloading,
+    ) {
+        Text("AICore, ML Kit Prompt API beta", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(InstrumentSpacing.md))
         Readout("Status", text, valueColor = halo.ink())
         if (status == NanoStatus.Downloading) { Spacer(Modifier.height(InstrumentSpacing.sm)); ProgressPill(null, SignalKind.CAUTION) }
@@ -1530,18 +1552,6 @@ private fun NanoCard(status: NanoStatus, note: String?, onDownload: () -> Unit, 
     }
 }
 
-@Composable
-private fun CardTitle(engine: EngineId, title: String, detail: String, halo: SignalKind) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        EngineSigil(engine, halo.ink(), 14.dp)
-        Spacer(Modifier.width(InstrumentSpacing.md))
-        Column {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
@@ -1554,9 +1564,15 @@ private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
     val allSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET, SecretKey.OWUI_API_KEY))
     val paused = ui.settings.owuiPaused
     val accent = if (allSaved && !paused) SignalKind.REMOTE else SignalKind.CAUTION
-    Panel(accent = accent) {
-        CardTitle(EngineId.OWUI, "Open WebUI", if (paused) "Paused" else "Through Cloudflare Access", accent)
-        Spacer(Modifier.height(InstrumentSpacing.lg))
+    CollapsibleCard(
+        "Open WebUI",
+        when {
+            paused -> "Paused"
+            allSaved -> "Keys saved · through Cloudflare Access"
+            else -> "Keys not saved"
+        },
+        accent = accent,
+    ) {
         ToggleRow(
             "Pause Open WebUI",
             "Chat and the keyboard answer on the phone only and never wait for the server. Test connection still works.",
@@ -1720,8 +1736,13 @@ private fun GgufCard(gguf: GgufUi, importStatus: ImportStatus?, actions: Setting
         gguf.fileMb != null -> SignalKind.LOCAL
         else -> null
     }
-    Panel(accent = halo) {
-        CardTitle(EngineId.GGUF, "GGUF Local", "llama.cpp quantized weights (.gguf)", halo ?: SignalKind.CAUTION)
+    CollapsibleCard(
+        "GGUF Local",
+        if (gguf.fileMb == null) "No .gguf file" else listOfNotNull(gguf.state, gguf.fileName).joinToString(" · "),
+        accent = halo,
+        initiallyOpen = halo == SignalKind.FAULT,
+    ) {
+        Text("llama.cpp quantized weights (.gguf)", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         Spacer(Modifier.height(InstrumentSpacing.md))
         if (gguf.fileMb == null) {
             Text(

@@ -183,14 +183,16 @@ class ScreenShots {
 
     @Test fun settingsFallback() = both("settings_fallback") {
         AppFrame(TAB_SETTINGS, {}) {
-            SettingsContent(
-                SettingsUi(
-                    settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
-                    litertlmFile = "gemma-4-E2B-it.litertlm", litertlmFiles = listOf("gemma-4-E2B-it.litertlm", "qwen3-0.6b.litertlm"),
-                ),
-                // The Fallback card is near the end of the Models tab; a value past the end stops at the end.
-                SettingsActions(), scroll = ScrollState(scrollToEnd), initialTab = SettingsTab.MODELS,
-            )
+            CompositionLocalProvider(LocalSectionsOpen provides true) {
+                SettingsContent(
+                    SettingsUi(
+                        settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
+                        litertlmFile = "gemma-4-E2B-it.litertlm", litertlmFiles = listOf("gemma-4-E2B-it.litertlm", "qwen3-0.6b.litertlm"),
+                    ),
+                    // The Fallback card is near the end of the Models tab; a value past the end stops at the end.
+                    SettingsActions(), scroll = ScrollState(scrollToEnd), initialTab = SettingsTab.MODELS,
+                )
+            }
         }
     }
 
@@ -337,15 +339,17 @@ class ScreenShots {
 
     @Test fun settingsConnection() = both("settings_connection") {
         AppFrame(TAB_SETTINGS, {}) {
-            SettingsContent(
-                SettingsUi(
-                    savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
-                    testResult = "HTTP 200: 14 models", modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
-                ),
-                SettingsActions(),
-                // The Home server card follows the Gemma and Nano cards on the Models tab.
-                scroll = ScrollState(1650), initialTab = SettingsTab.MODELS,
-            )
+            CompositionLocalProvider(LocalSectionsOpen provides true) {
+                SettingsContent(
+                    SettingsUi(
+                        savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
+                        testResult = "HTTP 200: 14 models", modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
+                    ),
+                    SettingsActions(),
+                    // The Home server card follows the Gemma and Nano cards on the Models tab.
+                    scroll = ScrollState(1650), initialTab = SettingsTab.MODELS,
+                )
+            }
         }
     }
 
@@ -599,12 +603,12 @@ class ScreenShots {
         )
     }
 
-    /** HellScape Settings: the System tab scrolled to the two-row Theme picker. */
+    /** HellScape Settings: the System tab with its cards collapsed (Theme reads the current theme). */
     @Test fun settingsHellscape() = hellscape("settings_theme") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30, themeMode = ThemeMode.HELLSCAPE), nano = NanoStatus.Available, assistantHeld = true),
-                SettingsActions(), initialTab = SettingsTab.SYSTEM, scroll = ScrollState(950),
+                SettingsActions(), initialTab = SettingsTab.SYSTEM,
             )
         }
     }
@@ -655,12 +659,12 @@ class ScreenShots {
         )
     }
 
-    /** Cold Occult Settings: the System tab with the 6-option theme picker including Cold Occult. */
+    /** Cold Occult Settings: the System tab with its cards collapsed (Theme reads the current theme). */
     @Test fun settingsColdOccult() = coldOccult("settings_theme") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30, themeMode = ThemeMode.COLD_OCCULT), nano = NanoStatus.Available, assistantHeld = true),
-                SettingsActions(), initialTab = SettingsTab.SYSTEM, scroll = ScrollState(950),
+                SettingsActions(), initialTab = SettingsTab.SYSTEM,
             )
         }
     }

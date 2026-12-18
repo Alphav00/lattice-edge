@@ -565,12 +565,14 @@ fun CollapsibleCard(
     summary: String?,
     modifier: Modifier = Modifier,
     accent: SignalKind? = null,
+    /** Opens the card on first show, for a card that needs attention (a fault, a download running). */
+    initiallyOpen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val cold = isColdOccult()
     val reduced = rememberReducedMotion()
-    val startOpen = LocalSectionsOpen.current
+    val startOpen = LocalSectionsOpen.current || initiallyOpen
     var open by rememberSaveable(title) { mutableStateOf(startOpen) }
     val turn by animateFloatAsState(if (open) 180f else 0f, if (reduced) snap() else tween(200), label = "chevron")
     Panel(modifier, accent = accent) {
