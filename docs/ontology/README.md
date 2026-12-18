@@ -68,7 +68,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
 | `contains` | 1365 | A subsystem holds a symbol, entity or preference set |
-| `depends_on` | 223 | A subsystem imports another subsystem |
+| `depends_on` | 224 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
@@ -81,7 +81,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
 | 0 | Surface | 9 | 79 | 26260 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 70 | 14017 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 1 | App orchestration | 20 | 70 | 14091 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 37 | 4606 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 26 | 4719 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
 | 4 | Domain | 12 | 98 | 11866 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
