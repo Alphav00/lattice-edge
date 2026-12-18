@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 166,
-      "lines": 22361
+      "files": 168,
+      "lines": 22537
     },
     "app": {
       "files": 152,
-      "lines": 40902
+      "lines": 40954
     }
   },
   "layers": [
@@ -59,17 +59,17 @@
     "surface": {
       "subsystems": 9,
       "files": 79,
-      "lines": 26206
+      "lines": 26226
     },
     "app": {
       "subsystems": 20,
       "files": 70,
-      "lines": 13985
+      "lines": 14017
     },
     "engine": {
       "subsystems": 3,
       "files": 37,
-      "lines": 4601
+      "lines": 4606
     },
     "integration": {
       "subsystems": 5,
@@ -78,8 +78,8 @@
     },
     "domain": {
       "subsystems": 12,
-      "files": 97,
-      "lines": 11833
+      "files": 98,
+      "lines": 11866
     },
     "gate": {
       "subsystems": 1,
@@ -88,12 +88,12 @@
     },
     "foundation": {
       "subsystems": 5,
-      "files": 8,
-      "lines": 1394
+      "files": 9,
+      "lines": 1532
     }
   },
-  "node_count": 1448,
-  "edge_count": 1683,
+  "node_count": 1453,
+  "edge_count": 1688,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -563,6 +563,23 @@
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt"
     },
     {
+      "id": "prefs:app:root:debug",
+      "kind": "preferences",
+      "layer": "app",
+      "module": "app",
+      "package": "root",
+      "label": "debug",
+      "surface": "debug",
+      "files": [
+        "debug"
+      ],
+      "keys": [
+        "record_requests"
+      ],
+      "note": "",
+      "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt"
+    },
+    {
       "id": "pkg:app:assist",
       "kind": "subsystem",
       "layer": "app",
@@ -696,7 +713,7 @@
         "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt"
       ],
       "file_count": 2,
-      "line_count": 612
+      "line_count": 615
     },
     {
       "id": "pkg:app:dream",
@@ -842,7 +859,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 640
+      "line_count": 669
     },
     {
       "id": "pkg:app:tools",
@@ -2683,7 +2700,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 616
+      "line": 642
     },
     {
       "id": "sym:app:root:Context",
@@ -2695,6 +2712,17 @@
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt",
       "line": 16
+    },
+    {
+      "id": "sym:app:root:KEY_RECORD_REQUESTS",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "root",
+      "label": "KEY_RECORD_REQUESTS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
+      "line": 653
     },
     {
       "id": "sym:app:root:LatticeApp",
@@ -2979,6 +3007,7 @@
       "label": "download",
       "summary": "Model artifact verification: the pinned allowlist, the streaming hasher and the verification decision.",
       "files": [
+        "core/src/main/kotlin/dev/lattice/edge/download/DebugImportRequest.kt",
         "core/src/main/kotlin/dev/lattice/edge/download/ImportGate.kt",
         "core/src/main/kotlin/dev/lattice/edge/download/ImportStatus.kt",
         "core/src/main/kotlin/dev/lattice/edge/download/ModelAllowlist.kt",
@@ -2986,8 +3015,8 @@
         "core/src/main/kotlin/dev/lattice/edge/download/ModelCatalog.kt",
         "core/src/main/kotlin/dev/lattice/edge/download/ModelVerificationDecision.kt"
       ],
-      "file_count": 6,
-      "line_count": 567
+      "file_count": 7,
+      "line_count": 600
     },
     {
       "id": "pkg:core:dream",
@@ -3916,6 +3945,17 @@
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/download/ModelCatalog.kt",
       "line": 15
+    },
+    {
+      "id": "sym:core:download:DebugImportRequest",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "download",
+      "label": "DebugImportRequest",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/download/DebugImportRequest.kt",
+      "line": 8
     },
     {
       "id": "sym:core:download:ImportCard",
@@ -6177,7 +6217,7 @@
         "core/src/main/kotlin/dev/lattice/edge/router/ToolIntent.kt"
       ],
       "file_count": 5,
-      "line_count": 1087
+      "line_count": 1092
     },
     {
       "id": "pkg:core:vision",
@@ -6840,7 +6880,7 @@
       "label": "OffDeviceToolGate",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 902
+      "line": 907
     },
     {
       "id": "sym:core:router:ReplyTracker",
@@ -6873,7 +6913,7 @@
       "label": "RouteRequest",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 894
+      "line": 899
     },
     {
       "id": "sym:core:router:Router",
@@ -6950,7 +6990,7 @@
       "label": "frameBlockFor",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 887
+      "line": 892
     },
     {
       "id": "sym:core:router:interface",
@@ -7006,10 +7046,11 @@
       "summary": "The debug event log and the turn recorder that the app, the keyboard and the dream all write to.",
       "files": [
         "core/src/main/kotlin/dev/lattice/edge/debug/DebugLog.kt",
-        "core/src/main/kotlin/dev/lattice/edge/debug/Journal.kt"
+        "core/src/main/kotlin/dev/lattice/edge/debug/Journal.kt",
+        "core/src/main/kotlin/dev/lattice/edge/debug/RequestRecorder.kt"
       ],
-      "file_count": 2,
-      "line_count": 392
+      "file_count": 3,
+      "line_count": 530
     },
     {
       "id": "pkg:core:hash",
@@ -7123,6 +7164,17 @@
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/debug/Journal.kt",
       "line": 10
+    },
+    {
+      "id": "sym:core:debug:RequestRecorder",
+      "kind": "symbol",
+      "layer": "foundation",
+      "module": "core",
+      "package": "debug",
+      "label": "RequestRecorder",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/debug/RequestRecorder.kt",
+      "line": 25
     },
     {
       "id": "sym:core:debug:TurnRecorder",
@@ -9421,7 +9473,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 24,
-      "line_count": 11414
+      "line_count": 11434
     },
     {
       "id": "pkg:app:ui.components",
@@ -15346,6 +15398,17 @@
       "line": 1203
     },
     {
+      "id": "sym:app:ui:RecordRequestsPanel",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "RecordRequestsPanel",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
+      "line": 977
+    },
+    {
       "id": "sym:app:ui:RouteLine",
       "kind": "symbol",
       "layer": "surface",
@@ -16730,6 +16793,16 @@
     {
       "from": "pkg:app:root",
       "to": "sym:app:root:ChatterboxSecrets",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:root",
+      "to": "sym:app:root:KEY_RECORD_REQUESTS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:root",
+      "to": "prefs:app:root:debug",
       "kind": "contains"
     },
     {
@@ -19629,6 +19702,11 @@
     },
     {
       "from": "pkg:app:ui",
+      "to": "sym:app:ui:RecordRequestsPanel",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
       "to": "sym:app:ui:appSystemConstants",
       "kind": "contains"
     },
@@ -21268,6 +21346,11 @@
       "kind": "contains"
     },
     {
+      "from": "pkg:core:debug",
+      "to": "sym:core:debug:RequestRecorder",
+      "kind": "contains"
+    },
+    {
       "from": "pkg:core:decision",
       "to": "sym:core:decision:DecideMode",
       "kind": "contains"
@@ -21410,6 +21493,11 @@
     {
       "from": "pkg:core:defense",
       "to": "sym:core:defense:Threat",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:download",
+      "to": "sym:core:download:DebugImportRequest",
       "kind": "contains"
     },
     {
@@ -26340,7 +26428,7 @@
       {
         "from": "pkg:core:debug",
         "to": "pkg:core:model",
-        "import_count": 1
+        "import_count": 5
       },
       {
         "from": "pkg:core:debug",
@@ -26350,7 +26438,7 @@
       {
         "from": "pkg:core:debug",
         "to": "pkg:core:screen",
-        "import_count": 1
+        "import_count": 2
       },
       {
         "from": "pkg:core:defense",
