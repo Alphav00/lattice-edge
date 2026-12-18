@@ -26,4 +26,36 @@ object FallbackWaits {
             engineWaitMillis = base.engineWaitMillis +
                 (EngineId.GEMMA to maxOf(base.waitMillis, GEMMA_NPU_WAIT_MILLIS)),
         )
+
+    /** Safety factor over the median warm first-token time. */
+    const val MARGIN = 3
+
+    /** A measured wait is never shorter than this, nor longer than [MAX_MEASURED_WAIT_MILLIS]. */
+    const val MIN_MEASURED_WAIT_MILLIS = 8_000L
+    const val MAX_MEASURED_WAIT_MILLIS = 120_000L
+
+    /**
+     * #274: each engine with at least [FirstTokenTimes.MIN_SAMPLES] warm samples waits [MARGIN] times its median
+     * warm first-token time, plus its median load time when it is not loaded now ([loaded] false), between the
+     * two limits above. The user's own wait stays a floor (the larger wins, as for [forGemma]): measured times
+     * only ever lengthen a wait, so a slow engine is not abandoned early and no wrong-engine answer is added.
+     * Engines without enough samples keep [base]'s wait. [backendOf] is the backend word the samples were stored under.
+     */
+    fun measured(
+        base: FallbackPolicy,
+        samples: Map<String, FirstTokenTimes.Samples>,
+        backendOf: (EngineId) -> String?,
+        loaded: (EngineId) -> Boolean,
+    ): FallbackPolicy {
+        var waits = base.engineWaitMillis
+        for (id in EngineId.entries) {
+            val s = samples[FirstTokenTimes.key(id, backendOf(id))] ?: continue
+            if (s.warm.size < FirstTokenTimes.MIN_SAMPLES) continue
+            val warm = FirstTokenTimes.median(s.warm) ?: continue
+            val load = if (loaded(id)) 0L else FirstTokenTimes.median(s.load) ?: 0L
+            val derived = (warm * MARGIN + load).coerceIn(MIN_MEASURED_WAIT_MILLIS, MAX_MEASURED_WAIT_MILLIS)
+            waits = waits + (id to maxOf(base.waitFor(id), derived))
+        }
+        return base.copy(engineWaitMillis = waits)
+    }
 }

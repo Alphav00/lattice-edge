@@ -529,6 +529,7 @@ class AppGraph(val app: Application) {
         gemmaOnCpuFallback = { gemma.onCpuFallback },
         dreamLease = dreamLease,
         loadMsOf = ::engineLoadMs,
+        engineLoaded = { id -> when (id) { EngineId.GEMMA -> gemma.isLoaded; EngineId.GGUF -> gguf.isLoaded; else -> true } },
         frameJson = { decisions.frameJson() },
         mcpServerOf = mcpRegistry::serverNameOf,
         // Regenerate, edit or delete: the next Open WebUI turn starts a new server chat (key: activeSessionId).

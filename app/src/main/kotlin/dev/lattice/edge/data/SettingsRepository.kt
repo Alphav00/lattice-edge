@@ -122,6 +122,8 @@ data class AppSettings(
     /** Pinned engine, or null for Auto (router decides). */
     val fallbackPin: EngineId? = null,
     val fallbackWaitSeconds: Int = DEFAULT_FALLBACK_WAIT_S,
+    /** Measured first-token and load times per engine (#274, [dev.lattice.edge.router.FirstTokenTimes]); numbers only. */
+    val ttftSamples: String = "",
     /** Chat session shown in Chat and used by notification replies. 0 = none yet. */
     val currentSessionId: Long = 0,
     val systemPrompt: String = "",
@@ -235,6 +237,7 @@ class SettingsRepository(private val ctx: Context) {
         val fbOn = booleanPreferencesKey("fallback_enabled")
         val fbPin = stringPreferencesKey("fallback_pin")
         val fbWait = intPreferencesKey("fallback_wait_s")
+        val ttftSamples = stringPreferencesKey("ttft_samples")
         val session = longPreferencesKey("current_session")
         val systemPrompt = stringPreferencesKey("system_prompt")
         val identityLine = stringPreferencesKey("identity_line")
@@ -311,6 +314,7 @@ class SettingsRepository(private val ctx: Context) {
             fallbackEnabled = this[K.fbOn] ?: d.fallbackEnabled,
             fallbackPin = this[K.fbPin]?.let { runCatching { EngineId.valueOf(it) }.getOrNull() },
             fallbackWaitSeconds = this[K.fbWait] ?: d.fallbackWaitSeconds,
+            ttftSamples = this[K.ttftSamples] ?: d.ttftSamples,
             currentSessionId = this[K.session] ?: d.currentSessionId,
             systemPrompt = this[K.systemPrompt] ?: d.systemPrompt,
             identityLine = this[K.identityLine] ?: d.identityLine,
@@ -375,6 +379,7 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setServiceEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.service] = v }
     suspend fun setFallbackEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.fbOn] = v }
     suspend fun setFallbackPin(v: EngineId?) = ctx.settingsStore.edit { if (v == null) it.remove(K.fbPin) else it[K.fbPin] = v.name }
+    suspend fun setTtftSamples(v: String) = ctx.settingsStore.edit { it[K.ttftSamples] = v.take(2_000) }
     suspend fun setFallbackWaitSeconds(v: Int) = ctx.settingsStore.edit { it[K.fbWait] = v.coerceIn(1, 600) }
     suspend fun setCurrentSession(id: Long) = ctx.settingsStore.edit { it[K.session] = id }
     suspend fun setSystemPrompt(v: String) = ctx.settingsStore.edit { it[K.systemPrompt] = v }

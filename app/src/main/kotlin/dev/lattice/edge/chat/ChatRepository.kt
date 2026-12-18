@@ -5,7 +5,9 @@ import dev.lattice.edge.data.MessageDao
 import dev.lattice.edge.data.SessionDao
 import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
+import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.router.FallbackPolicy
+import dev.lattice.edge.router.FirstTokenTimes
 import dev.lattice.edge.router.FallbackWaits
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -77,8 +79,20 @@ data class StreamingReply(
 )
 
 /** Fallback settings for one chat after merging its overrides with the app defaults. */
-fun effectiveFallback(s: AppSettings, session: SessionEntity?, gemmaOnCpuFallback: Boolean = false): FallbackPolicy =
-    FallbackWaits.forGemma(basePolicy(s, session), s.backend, gemmaOnCpuFallback)
+fun effectiveFallback(
+    s: AppSettings, session: SessionEntity?, gemmaOnCpuFallback: Boolean = false,
+    engineLoaded: (EngineId) -> Boolean = { true },
+): FallbackPolicy {
+    // #274: waits from measured first-token times; Gemma's fixed 60 s only while it has no measurement.
+    val measured = FallbackWaits.measured(
+        basePolicy(s, session), FirstTokenTimes.parse(s.ttftSamples), { id -> samplesBackend(id, s) }, engineLoaded,
+    )
+    return if (EngineId.GEMMA in measured.engineWaitMillis) measured
+    else FallbackWaits.forGemma(measured, s.backend, gemmaOnCpuFallback)
+}
+
+/** The backend word turn samples are stored under: Gemma's chosen backend, none for the other engines. */
+private fun samplesBackend(id: EngineId, s: AppSettings): String? = if (id == EngineId.GEMMA) s.backend.name else null
 
 private fun basePolicy(s: AppSettings, session: SessionEntity?): FallbackPolicy = FallbackPolicy(
     enabled = session?.fallbackEnabled ?: s.fallbackEnabled,
@@ -117,6 +131,8 @@ class ChatRepository(
     private val dreamLease: DreamLease? = null,
     /** The answering engine's model load time for the turn, by engine name (#144 loadMs). */
     private val loadMsOf: (String) -> Long? = { null },
+    /** Whether the engine's model is loaded now (#274: a cold engine's wait includes its load time). */
+    private val engineLoaded: (EngineId) -> Boolean = { true },
     /** The open decision frame as stored JSON, or null; read fresh on every turn. */
     private val frameJson: suspend () -> String? = { null },
     /** The MCP server name for a qualified tool name, or null for a local tool. */
@@ -318,7 +334,7 @@ class ChatRepository(
         // Older exchanges that reached the model as a summary (CC.3), shown as "summarised: N" in the route reason.
         var summarised: Int? = null
         try {
-            val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback()),
+            val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback(), engineLoaded),
                 conversationId = "chat:$session", toolsWanted = s.chatPresets[session] == ChatPreset.DECISION,
                 frame = openFrame?.render(now), frameCloudOk = openFrame?.cloudOk == true,
                 // The context size the user set for this chat; the Router fits the history to it.
@@ -412,7 +428,19 @@ class ChatRepository(
             }
         }
         if (!stored.isError && !turnPrivate) runCatching { onTurnStored(session) }
+        runCatching { recordFirstToken(turnRecorder?.stats) }
         return stored
+    }
+
+    /** #274: keeps this turn's first-token and load time (numbers only) for the measured fallback waits. */
+    private suspend fun recordFirstToken(stats: TurnStats?) {
+        val st = stats ?: return
+        val id = runCatching { EngineId.valueOf(st.engine) }.getOrNull() ?: return
+        if (id == EngineId.OWUI) return // the network, not the phone
+        val s = settings.snapshot()
+        val key = FirstTokenTimes.key(id, samplesBackend(id, s))
+        val next = FirstTokenTimes.record(FirstTokenTimes.parse(s.ttftSamples), key, st.ttftMs, st.loadMs)
+        settings.setTtftSamples(FirstTokenTimes.encode(next))
     }
 
     private companion object { const val HISTORY_LIMIT = 40 }

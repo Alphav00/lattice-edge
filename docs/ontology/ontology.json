@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 168,
-      "lines": 22537
+      "files": 169,
+      "lines": 22626
     },
     "app": {
       "files": 154,
-      "lines": 41378
+      "lines": 41412
     }
   },
   "layers": [
@@ -64,12 +64,12 @@
     "app": {
       "subsystems": 20,
       "files": 71,
-      "lines": 14221
+      "lines": 14255
     },
     "engine": {
       "subsystems": 3,
-      "files": 37,
-      "lines": 4606
+      "files": 38,
+      "lines": 4695
     },
     "integration": {
       "subsystems": 5,
@@ -92,8 +92,8 @@
       "lines": 1532
     }
   },
-  "node_count": 1456,
-  "edge_count": 1692,
+  "node_count": 1458,
+  "edge_count": 1695,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -446,6 +446,7 @@
         "system_prompt",
         "theme_mode",
         "tools_enabled",
+        "ttft_samples",
         "tts_auto_speak",
         "tts_engine",
         "tts_provider",
@@ -610,7 +611,7 @@
         "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt"
       ],
       "file_count": 4,
-      "line_count": 890
+      "line_count": 918
     },
     {
       "id": "pkg:app:data",
@@ -631,7 +632,7 @@
         "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt"
       ],
       "file_count": 8,
-      "line_count": 1579
+      "line_count": 1584
     },
     {
       "id": "pkg:app:data.memory",
@@ -860,7 +861,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 669
+      "line_count": 670
     },
     {
       "id": "pkg:app:tools",
@@ -1062,7 +1063,7 @@
       "label": "ChatRepository",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 105
+      "line": 119
     },
     {
       "id": "sym:app:chat:EditRefused",
@@ -1117,7 +1118,7 @@
       "label": "SWITCH_PREFIX",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 97
+      "line": 111
     },
     {
       "id": "sym:app:chat:StreamingReply",
@@ -1128,7 +1129,7 @@
       "label": "StreamingReply",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 59
+      "line": 61
     },
     {
       "id": "sym:app:chat:ToolCallRecord",
@@ -1139,7 +1140,7 @@
       "label": "ToolCallRecord",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 50
+      "line": 52
     },
     {
       "id": "sym:app:chat:basePolicy",
@@ -1150,7 +1151,7 @@
       "label": "basePolicy",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 83
+      "line": 97
     },
     {
       "id": "sym:app:chat:effectiveFallback",
@@ -1161,7 +1162,7 @@
       "label": "effectiveFallback",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 80
+      "line": 82
     },
     {
       "id": "sym:app:chat:gatedEffectKeys",
@@ -1208,6 +1209,17 @@
       "line": 218
     },
     {
+      "id": "sym:app:chat:samplesBackend",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "chat",
+      "label": "samplesBackend",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
+      "line": 95
+    },
+    {
       "id": "sym:app:chat:summaryNoteOf",
       "kind": "symbol",
       "layer": "app",
@@ -1227,7 +1239,7 @@
       "label": "switchReasonOf",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-      "line": 94
+      "line": 108
     },
     {
       "id": "sym:app:chat:userTurnBefore",
@@ -1920,7 +1932,7 @@
       "label": "SettingsRepository",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt",
-      "line": 218
+      "line": 220
     },
     {
       "id": "sym:app:data:StoredChatLink",
@@ -2712,7 +2724,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 642
+      "line": 643
     },
     {
       "id": "sym:app:root:Context",
@@ -2734,7 +2746,7 @@
       "label": "KEY_RECORD_REQUESTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 653
+      "line": 654
     },
     {
       "id": "sym:app:root:LatticeApp",
@@ -6223,13 +6235,14 @@
       "summary": "The router: the request, the decision, the precedence order, the fallback waits and the stored-reply tracker.",
       "files": [
         "core/src/main/kotlin/dev/lattice/edge/router/FallbackWaits.kt",
+        "core/src/main/kotlin/dev/lattice/edge/router/FirstTokenTimes.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/SlowEngines.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/StoredReply.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/ToolIntent.kt"
       ],
-      "file_count": 5,
-      "line_count": 1092
+      "file_count": 6,
+      "line_count": 1181
     },
     {
       "id": "pkg:core:vision",
@@ -6882,6 +6895,17 @@
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/FallbackWaits.kt",
       "line": 10
+    },
+    {
+      "id": "sym:core:router:FirstTokenTimes",
+      "kind": "symbol",
+      "layer": "engine",
+      "module": "core",
+      "package": "router",
+      "label": "FirstTokenTimes",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/router/FirstTokenTimes.kt",
+      "line": 12
     },
     {
       "id": "sym:core:router:OffDeviceToolGate",
@@ -9243,7 +9267,7 @@
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-        "line": 198,
+        "line": 214,
         "symbol": "suspend fun send("
       },
       "steps": [
@@ -17002,6 +17026,11 @@
     },
     {
       "from": "pkg:app:chat",
+      "to": "sym:app:chat:samplesBackend",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:chat",
       "to": "sym:app:chat:basePolicy",
       "kind": "contains"
     },
@@ -23107,6 +23136,11 @@
     },
     {
       "from": "pkg:core:router",
+      "to": "sym:core:router:FirstTokenTimes",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:router",
       "to": "sym:core:router:interface",
       "kind": "contains"
     },
@@ -23728,6 +23762,11 @@
     {
       "from": "pkg:app:chat",
       "to": "pkg:core:dream",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:chat",
+      "to": "pkg:core:engine",
       "kind": "depends_on"
     },
     {
@@ -25457,6 +25496,11 @@
       },
       {
         "from": "pkg:app:chat",
+        "to": "pkg:core:engine",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:chat",
         "to": "pkg:core:memory",
         "import_count": 17
       },
@@ -25468,7 +25512,7 @@
       {
         "from": "pkg:app:chat",
         "to": "pkg:core:router",
-        "import_count": 8
+        "import_count": 9
       },
       {
         "from": "pkg:app:chat",
@@ -26698,7 +26742,7 @@
       {
         "from": "pkg:core:router",
         "to": "pkg:core:model",
-        "import_count": 10
+        "import_count": 11
       },
       {
         "from": "pkg:core:router",
