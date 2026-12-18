@@ -4,11 +4,11 @@
   "modules": {
     "core": {
       "files": 180,
-      "lines": 23488
+      "lines": 23495
     },
     "app": {
       "files": 159,
-      "lines": 41943
+      "lines": 41944
     }
   },
   "layers": [
@@ -64,12 +64,12 @@
     "app": {
       "subsystems": 20,
       "files": 72,
-      "lines": 14485
+      "lines": 14486
     },
     "engine": {
       "subsystems": 3,
       "files": 40,
-      "lines": 4800
+      "lines": 4807
     },
     "integration": {
       "subsystems": 5,
@@ -863,7 +863,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 698
+      "line_count": 699
     },
     {
       "id": "pkg:app:tools",
@@ -2726,7 +2726,7 @@
       "label": "AppGraph",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 96
+      "line": 97
     },
     {
       "id": "sym:app:root:ChatterboxSecrets",
@@ -2737,7 +2737,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 658
+      "line": 659
     },
     {
       "id": "sym:app:root:Context",
@@ -2759,7 +2759,7 @@
       "label": "KEY_RECORD_REQUESTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 669
+      "line": 670
     },
     {
       "id": "sym:app:root:LatticeApp",
@@ -6599,7 +6599,7 @@
         "core/src/main/kotlin/dev/lattice/edge/router/ToolOffer.kt"
       ],
       "file_count": 8,
-      "line_count": 1286
+      "line_count": 1293
     },
     {
       "id": "pkg:core:vision",
@@ -7273,7 +7273,7 @@
       "label": "OffDeviceToolGate",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 919
+      "line": 921
     },
     {
       "id": "sym:core:router:ReplyTracker",
@@ -7306,7 +7306,7 @@
       "label": "RouteRequest",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 909
+      "line": 911
     },
     {
       "id": "sym:core:router:Router",
@@ -7405,7 +7405,7 @@
       "label": "frameBlockFor",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 901
+      "line": 903
     },
     {
       "id": "sym:core:router:interface",
@@ -27103,7 +27103,7 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:core:router",
-        "import_count": 1
+        "import_count": 2
       },
       {
         "from": "pkg:app:root",

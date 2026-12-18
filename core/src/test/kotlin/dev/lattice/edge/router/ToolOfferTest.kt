@@ -65,4 +65,8 @@ class ToolOfferTest {
         )
         for (r in cases) assertEquals(r.offDeviceToolsAllowed(), ToolOffer.offDeviceBlock(r) == null)
     }
+
+    @Test fun a_private_turn_logs_no_tool_names() {
+        assertEquals("private", ToolOffer.privateTurn(EngineId.GEMMA).line())
+    }
 }

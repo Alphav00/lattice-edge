@@ -15,7 +15,7 @@ data class ToolOffer(
     /** Why [offered] is empty or [heldBack] is not; null when every tool went out. */
     val reason: String?,
 ) {
-    fun line(): String = buildString {
+    fun line(): String = if (reason == PRIVATE) PRIVATE else buildString {
         append(engine.name.lowercase()).append(": ")
         append(if (offered.isEmpty()) "no tools" else offered.joinToString(","))
         if (heldBack.isNotEmpty()) append(" | held back ").append(heldBack.joinToString(","))
@@ -23,6 +23,11 @@ data class ToolOffer(
     }
 
     companion object {
+        /** The whole debug line of a Private-mode turn: no tool names at all. */
+        const val PRIVATE = "private"
+
+        fun privateTurn(engine: EngineId) = ToolOffer(engine, emptyList(), emptyList(), PRIVATE)
+
         /** Why off-device tools may not join [req]; null when they may. Mirrors [offDeviceToolsAllowed]. */
         fun offDeviceBlock(req: RouteRequest): String? = when {
             req.private -> "Private mode is on"
