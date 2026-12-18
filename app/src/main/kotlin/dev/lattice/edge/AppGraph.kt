@@ -231,18 +231,32 @@ class AppGraph(val app: Application) {
         fitsAlongside = { id -> heavyFits(id) },
         note = { line -> debugLog.add("memory", detail = line) },
         admit = { id -> heavyAdmission(id) },
+        // Counts sleep too, so a model left loaded overnight is unloaded on wake (Gemini #145 F2).
+        now = { android.os.SystemClock.elapsedRealtime() },
+        capacity = { id -> heavyCapacity(id) },
     )
+
+    /** Why the [id] engine's model can never fit this phone ([MemoryAdmission.capacity]), or null. */
+    private suspend fun heavyCapacity(id: EngineId): String? {
+        val (file, ctxTokens) = heavyModel(id) ?: return null
+        val am = app.getSystemService(ActivityManager::class.java) ?: return null
+        val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        return MemoryAdmission.capacity(file.length(), ctxTokens, mi.totalMem, mi.threshold)
+    }
+
+    /** The model file and context window the [id] engine would load, or null for a light engine. */
+    private suspend fun heavyModel(id: EngineId): Pair<java.io.File, Int?>? = when (id) {
+        EngineId.GEMMA -> gemma.activeModelFile() to gemma.contextTokens
+        EngineId.GGUF -> {
+            gguf.prepareContextWindow()
+            gguf.activeModelFile() to gguf.contextTokens
+        }
+        else -> null
+    }
 
     /** Why the [id] engine's model must not start loading now ([MemoryAdmission], #145), or null to load. */
     private suspend fun heavyAdmission(id: EngineId): String? {
-        val (file, ctxTokens) = when (id) {
-            EngineId.GEMMA -> gemma.activeModelFile() to gemma.contextTokens
-            EngineId.GGUF -> {
-                gguf.prepareContextWindow()
-                gguf.activeModelFile() to gguf.contextTokens
-            }
-            else -> return null
-        }
+        val (file, ctxTokens) = heavyModel(id) ?: return null
         val am = app.getSystemService(ActivityManager::class.java) ?: return null
         val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         return when (val v = MemoryAdmission.check(file.length(), ctxTokens, mi.availMem, mi.totalMem, mi.threshold, mi.lowMemory)) {
@@ -423,7 +437,14 @@ class AppGraph(val app: Application) {
         appScope.launch {
             while (true) {
                 kotlinx.coroutines.delay(EngineCoordinator.IDLE_CHECK_MS)
-                coordinator.releaseIdle(EngineCoordinator.IDLE_UNLOAD_MS)
+                // One failed release (native code) must not end the loop for the process lifetime (Gemini #145 F3).
+                try {
+                    coordinator.releaseIdle(EngineCoordinator.IDLE_UNLOAD_MS)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    debugLog.add("memory", detail = "idle unload failed: ${e.javaClass.simpleName}: ${e.message}")
+                }
             }
         }
         ExitReasons.record(app, debugLog)

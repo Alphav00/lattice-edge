@@ -27,12 +27,8 @@ object MemoryAdmission {
         lowMemory: Boolean,
     ): Verdict {
         if (fileBytes <= 0 || totalBytes <= 0) return Verdict.Ok
+        capacity(fileBytes, contextTokens, totalBytes, lowMemoryThresholdBytes)?.let { return Verdict.Refuse(it) }
         val need = MemoryBudget.residentBytes(fileBytes, contextTokens)
-        if (need > totalBytes - lowMemoryThresholdBytes.coerceAtLeast(0)) {
-            return Verdict.Refuse(
-                "This model needs about ${gb(need)} GB of memory and this phone has ${gb(totalBytes)} GB. Pick a smaller model.",
-            )
-        }
         if (availBytes <= 0) return Verdict.Ok
         if (need > availBytes) {
             return if (lowMemory) {
@@ -42,6 +38,18 @@ object MemoryAdmission {
             } else Verdict.Warn(need, availBytes)
         }
         return Verdict.Ok
+    }
+
+    /**
+     * The static part of [check]: a message when the model needs more than the whole phone can give (total
+     * memory minus the low-memory threshold), so no amount of freeing helps; else null. Unknown
+     * (non-positive) inputs allow the load. The coordinator asks this before it releases another engine.
+     */
+    fun capacity(fileBytes: Long, contextTokens: Int?, totalBytes: Long, lowMemoryThresholdBytes: Long): String? {
+        if (fileBytes <= 0 || totalBytes <= 0) return null
+        val need = MemoryBudget.residentBytes(fileBytes, contextTokens)
+        if (need <= totalBytes - lowMemoryThresholdBytes.coerceAtLeast(0)) return null
+        return "This model needs about ${gb(need)} GB of memory and this phone has ${gb(totalBytes)} GB. Pick a smaller model."
     }
 
     /**

@@ -65,4 +65,11 @@ class MemoryAdmissionTest {
         assertEquals(MemoryAdmission.MEMORY_UNKNOWN, MemoryAdmission.secondConversation(4096, availBytes = 0, totalBytes = 12 * gb, lowMemoryThresholdBytes = threshold, lowMemory = false))
         assertEquals(MemoryAdmission.MEMORY_UNKNOWN, MemoryAdmission.secondConversation(4096, availBytes = 4 * gb, totalBytes = 0, lowMemoryThresholdBytes = threshold, lowMemory = false))
     }
+
+    @Test fun capacity_refuses_only_a_model_bigger_than_the_whole_phone() {
+        assertEquals(null, MemoryAdmission.capacity(3 * gb, 4096, totalBytes = 12 * gb, lowMemoryThresholdBytes = threshold))
+        val tooBig = MemoryAdmission.capacity(14 * gb, 4096, totalBytes = 12 * gb, lowMemoryThresholdBytes = threshold)
+        assertTrue(tooBig!!.contains("Pick a smaller model"))
+        assertEquals(null, MemoryAdmission.capacity(0, 4096, totalBytes = 12 * gb, lowMemoryThresholdBytes = threshold))
+    }
 }

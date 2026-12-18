@@ -2,11 +2,14 @@ package dev.lattice.edge.engine
 
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Coordinates heavy local model runtimes ([GemmaEngine] and [GgufEngine]). Before one loads, the other is
@@ -32,8 +35,18 @@ class EngineCoordinator(
      * it ([MemoryAdmission]), else null. The load then fails fast with that message (#145).
      */
     private val admit: suspend (EngineId) -> String? = { null },
-    /** Clock for the idle unload ([releaseIdle]); elapsed-realtime milliseconds in the app. */
+    /**
+     * Clock for the idle unload ([releaseIdle]), in milliseconds. The app passes
+     * `SystemClock.elapsedRealtime`, which keeps counting while the phone sleeps; the default (a monotonic
+     * clock that may pause in deep sleep) is for tests and plain JVM use only.
+     */
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    /**
+     * Before a cold load: a message when [EngineId]'s model can never fit this phone, whatever is freed
+     * ([MemoryAdmission.capacity]), else null. Checked before any other engine is released, so an oversized
+     * pick does not evict a working model first.
+     */
+    private val capacity: suspend (EngineId) -> String? = { null },
 ) {
     constructor(
         gemma: GemmaEngine,
@@ -41,6 +54,8 @@ class EngineCoordinator(
         fitsAlongside: suspend (EngineId) -> Boolean = { false },
         note: (String) -> Unit = {},
         admit: suspend (EngineId) -> String? = { null },
+        now: () -> Long = { System.nanoTime() / 1_000_000 },
+        capacity: suspend (EngineId) -> String? = { null },
     ) : this(
         releaseGemma = { gemma.release() },
         releaseGguf = { gguf.release() },
@@ -50,6 +65,8 @@ class EngineCoordinator(
         note = note,
         isLoaded = { id -> if (id == EngineId.GEMMA) gemma.isLoaded else gguf.isLoaded },
         admit = admit,
+        now = now,
+        capacity = capacity,
     )
 
     private val lock = Mutex()
@@ -60,6 +77,12 @@ class EngineCoordinator(
     @Volatile private var activeHeavyLocal: EngineId? = null
     /** When each heavy engine was last asked to run (every turn passes [prepareFor]). */
     private val lastUsed = HashMap<EngineId, Long>()
+    /**
+     * Releases taken out of [loaded] by [releaseIdle] or a shed that have not finished yet. [prepareFor] waits
+     * for these: otherwise it would see the engine still holding its model, skip admission, and the release
+     * would then unload it under a new turn or force a cold load that was never checked (Gemini #145 F1).
+     */
+    private val pendingRelease = HashMap<EngineId, CompletableDeferred<Unit>>()
 
     /** The heavy local engine loaded or picked last (read only; dreaming refuses when it is not Gemma). */
     val activeHeavy: EngineId? get() = activeHeavyLocal
@@ -111,7 +134,17 @@ class EngineCoordinator(
      * ([fitsAlongside]). The engines call this before each load (also under Auto and fallback), never
      * while holding their own locks.
      */
-    suspend fun prepareFor(engineId: EngineId) = lock.withLock {
+    suspend fun prepareFor(engineId: EngineId) {
+        while (true) {
+            val waitFor = lock.withLock {
+                pendingRelease[engineId] ?: run { prepareLocked(engineId); null }
+            } ?: return
+            // Outside the lock: the release waits for the engine's own lock, never for this one.
+            waitFor.await()
+        }
+    }
+
+    private suspend fun prepareLocked(engineId: EngineId) {
         val heavy = engineId == EngineId.GEMMA || engineId == EngineId.GGUF
         // Drop what an engine released on its own, so a reload beside the other engine is checked again.
         // An engine still loading (a cold load the Router stopped waiting for) was never seen loaded yet:
@@ -124,6 +157,15 @@ class EngineCoordinator(
         // Already loaded and sharing memory: the budget check would count this engine's file a second time
         // (it is part of the memory in use now), so a pair that fit once would split on the next turn.
         val resident = heavy && engineId in loaded && isLoaded(engineId)
+        val cold = heavy && engineId !in loaded && !isLoaded(engineId)
+        // A model that can never fit this phone is refused before anything else is released (Gemini #145 F4).
+        if (cold) {
+            val tooBig = capacityOrNull(engineId)
+            if (tooBig != null) {
+                note("memory: ${engineId.name} not loaded: $tooBig")
+                throw IllegalStateException(tooBig)
+            }
+        }
         if (others.isNotEmpty() && !resident) {
             if (heavy && fits(engineId)) {
                 note("memory: ${engineId.name} loads alongside ${others.joinToString { it.name }}")
@@ -135,7 +177,7 @@ class EngineCoordinator(
             lastUsed[engineId] = now()
             // A cold load only, after the other engine was released above, so the memory it held counts as free.
             // Still listed in [loaded] means loaded or a load still running: its memory is already in use.
-            if (engineId !in loaded && !isLoaded(engineId)) {
+            if (cold) {
                 val refusal = admitOrNull(engineId)
                 if (refusal != null) {
                     note("memory: ${engineId.name} not loaded: $refusal")
@@ -151,6 +193,15 @@ class EngineCoordinator(
     /** The admission check; an error in the check itself never blocks a load, but a cancel still cancels. */
     private suspend fun admitOrNull(id: EngineId): String? = try {
         admit(id)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    /** The capacity check; like [admitOrNull], an error in the check never blocks a load. */
+    private suspend fun capacityOrNull(id: EngineId): String? = try {
+        capacity(id)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -187,12 +238,36 @@ class EngineCoordinator(
     suspend fun releaseIdle(idleMs: Long) {
         val t = now()
         val idle = lock.withLock {
-            loaded.filter { t - (lastUsed[it] ?: t) >= idleMs }
-                .also { loaded.removeAll(it.toSet()); seenLoaded.removeAll(it.toSet()) }
+            takeForRelease(loaded.filter { t - (lastUsed[it] ?: t) >= idleMs })
         }
         if (idle.isEmpty()) return
         note("idle: unloaded ${idle.joinToString { it.name }}")
-        idle.forEach { releaseOne(it) }
+        releaseTaken(idle)
+    }
+
+    /** Under [lock]: takes [ids] out of [loaded] and marks each release pending for [prepareFor]. */
+    private fun takeForRelease(ids: List<EngineId>): List<EngineId> {
+        val taken = ids.filter { it !in pendingRelease }
+        loaded.removeAll(taken.toSet())
+        seenLoaded.removeAll(taken.toSet())
+        taken.forEach { pendingRelease[it] = CompletableDeferred() }
+        return taken
+    }
+
+    /** Outside [lock]: releases [ids] and wakes any [prepareFor] waiting on them, also on an error or a cancel. */
+    private suspend fun releaseTaken(ids: List<EngineId>) {
+        var error: Throwable? = null
+        for (id in ids) {
+            try {
+                releaseOne(id)
+            } catch (e: Throwable) {
+                // Keep going: every taken engine must still clear its pending mark, or a turn waits forever.
+                if (error == null) error = e
+            } finally {
+                withContext(NonCancellable) { lock.withLock { pendingRelease.remove(id)?.complete(Unit) } }
+            }
+        }
+        error?.let { throw it }
     }
 
     private suspend fun releaseOne(id: EngineId) = when (id) {
@@ -204,11 +279,11 @@ class EngineCoordinator(
     private suspend fun shed(keepLast: Boolean, why: String) {
         val extra = lock.withLock {
             val keep = if (keepLast) activeHeavyLocal else null
-            loaded.filter { it != keep }.also { loaded.removeAll(it.toSet()); seenLoaded.removeAll(it.toSet()) }
+            takeForRelease(loaded.filter { it != keep })
         }
         if (extra.isEmpty()) return
         note("$why: released ${extra.joinToString { it.name }}")
-        extra.forEach { releaseOne(it) }
+        releaseTaken(extra)
     }
 
     companion object {

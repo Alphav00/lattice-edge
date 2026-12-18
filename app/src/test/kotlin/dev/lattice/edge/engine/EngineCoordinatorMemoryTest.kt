@@ -1,6 +1,9 @@
 package dev.lattice.edge.engine
 
 import dev.lattice.edge.model.EngineId
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,5 +95,69 @@ class EngineCoordinatorMemoryTest {
         assertEquals(emptyList<EngineId>(), rig.released)
         rig.coord.shedAll()
         assertEquals(listOf(EngineId.GEMMA), rig.released)
+    }
+
+    @Test fun a_turn_during_an_idle_release_waits_for_it_and_then_passes_admission() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val loadedNow = mutableSetOf(EngineId.GEMMA)
+        var admitCalls = 0
+        var clock = 0L
+        val coord = EngineCoordinator(
+            releaseGemma = { gate.await(); loadedNow -= EngineId.GEMMA },
+            releaseGguf = {},
+            validateGemma = { null },
+            validateGguf = { null },
+            isLoaded = { it in loadedNow },
+            admit = { admitCalls++; null },
+            now = { clock },
+        )
+        coord.prepareFor(EngineId.GEMMA) // already holds its model: no admission
+        assertEquals(0, admitCalls)
+        clock = 15 * 60_000L
+        val release = launch { coord.releaseIdle(EngineCoordinator.IDLE_UNLOAD_MS) }
+        runCurrent() // the release has taken GEMMA out and waits inside releaseGemma
+        var prepared = false
+        val turn = launch { coord.prepareFor(EngineId.GEMMA); prepared = true }
+        runCurrent()
+        assertTrue("the turn must wait for the pending release", !prepared)
+        gate.complete(Unit)
+        release.join(); turn.join()
+        assertTrue(prepared)
+        assertEquals("the reload after the release is a cold load and is checked", 1, admitCalls)
+    }
+
+    @Test fun a_failed_release_still_lets_the_next_turn_through() = runTest {
+        var clock = 0L
+        val coord = EngineCoordinator(
+            releaseGemma = { error("native release failed") },
+            releaseGguf = {},
+            validateGemma = { null },
+            validateGguf = { null },
+            isLoaded = { false },
+            now = { clock },
+        )
+        coord.prepareFor(EngineId.GEMMA)
+        clock = 15 * 60_000L
+        try { coord.releaseIdle(EngineCoordinator.IDLE_UNLOAD_MS); fail("expected the release error") } catch (_: IllegalStateException) {}
+        coord.prepareFor(EngineId.GEMMA) // returns, no waiter left behind
+    }
+
+    @Test fun a_model_too_big_for_the_phone_is_refused_before_the_other_engine_is_released() = runTest {
+        val rig = Rig()
+        rig.turn(EngineId.GEMMA)
+        val coord = EngineCoordinator(
+            releaseGemma = { rig.released += EngineId.GEMMA; rig.loadedNow -= EngineId.GEMMA },
+            releaseGguf = {},
+            validateGemma = { null },
+            validateGguf = { null },
+            isLoaded = { it in rig.loadedNow },
+            capacity = { id -> if (id == EngineId.GGUF) "too big" else null },
+        )
+        coord.prepareFor(EngineId.GEMMA)
+        try { coord.prepareFor(EngineId.GGUF); fail("expected a refusal") } catch (e: IllegalStateException) {
+            assertEquals("too big", e.message)
+        }
+        assertEquals(emptyList<EngineId>(), rig.released)
+        assertEquals(EngineId.GEMMA, coord.activeHeavy)
     }
 }
