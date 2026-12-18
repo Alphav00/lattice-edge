@@ -44,15 +44,19 @@ class ModelImporter(
     /** One import at a time, so the GGUF part-file sweep never deletes a file another import is copying. */
     private val gate = ImportGate()
 
-    init {
-        // A GGUF part file left by a killed import or an unanswered trust prompt (#288). Skipped when
-        // an import has already started: that import's own sweep does the same job.
-        scope.launch(Dispatchers.IO) { gate.runIfIdle { cleanupStaleImports(File(ctx.filesDir, "models")) } }
+    /**
+     * A GGUF part file left by a killed import or an unanswered trust prompt (#288). Skipped when an import
+     * has already started: that import's own sweep does the same job.
+     */
+    private val startupSweep = scope.launch(Dispatchers.IO) {
+        gate.runIfIdle { cleanupStaleImports(File(ctx.filesDir, "models")) }
     }
 
     /** Runs an import on the IO dispatcher, or says another import is running instead of racing it. */
     private fun launchImport(block: suspend () -> Unit) {
         scope.launch(Dispatchers.IO) {
+            // A pick during the start-up sweep waits for it rather than hearing "another import" (Gemini batch 2 F2).
+            startupSweep.join()
             if (!gate.runIfIdle(block)) _status.value = ImportGate.BUSY
         }
     }
@@ -203,8 +207,12 @@ class ModelImporter(
         scope.launch(Dispatchers.IO) {
             // While another import runs it may be copying into the same part path, so leave the file:
             // that import's sweep, or the next start-up sweep, removes a stale one.
-            gate.runIfIdle { File(pending.partPath).delete() }
-            _status.value = "GGUF import cancelled"
+            // Inside the gate only: a new import may have started (its status must stand) or staged a new
+            // prompt on the same part path (its file must stay) before this ran (Gemini batch 2 F1).
+            gate.runIfIdle {
+                if (_pendingGgufTrust.value?.partPath != pending.partPath) File(pending.partPath).delete()
+                if (_pendingGgufTrust.value == null) _status.value = "GGUF import cancelled"
+            }
         }
     }
 
