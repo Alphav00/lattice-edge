@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 164,
-      "lines": 22202
+      "files": 165,
+      "lines": 22313
     },
     "app": {
       "files": 149,
-      "lines": 40238
+      "lines": 40343
     }
   },
   "layers": [
@@ -59,12 +59,12 @@
     "surface": {
       "subsystems": 9,
       "files": 77,
-      "lines": 25751
+      "lines": 25780
     },
     "app": {
       "subsystems": 20,
       "files": 69,
-      "lines": 13776
+      "lines": 13852
     },
     "engine": {
       "subsystems": 3,
@@ -78,8 +78,8 @@
     },
     "domain": {
       "subsystems": 12,
-      "files": 95,
-      "lines": 11674
+      "files": 96,
+      "lines": 11785
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1394
     }
   },
-  "node_count": 1427,
-  "edge_count": 1660,
+  "node_count": 1429,
+  "edge_count": 1664,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -664,7 +664,7 @@
         "app/src/main/kotlin/dev/lattice/edge/decision/MediaPipeDecisionEngine.kt"
       ],
       "file_count": 3,
-      "line_count": 394
+      "line_count": 446
     },
     {
       "id": "pkg:app:defense",
@@ -840,7 +840,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 616
+      "line_count": 640
     },
     {
       "id": "pkg:app:tools",
@@ -1966,7 +1966,7 @@
       "label": "DecideResult",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
-      "line": 24
+      "line": 26
     },
     {
       "id": "sym:app:decision:DecideUi",
@@ -1977,7 +1977,7 @@
       "label": "DecideUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
-      "line": 32
+      "line": 42
     },
     {
       "id": "sym:app:decision:DecisionService",
@@ -1988,7 +1988,7 @@
       "label": "DecisionService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
-      "line": 52
+      "line": 62
     },
     {
       "id": "sym:app:decision:DecisionUi",
@@ -1999,7 +1999,7 @@
       "label": "DecisionUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
-      "line": 15
+      "line": 17
     },
     {
       "id": "sym:app:decision:MediaPipeDecisionEngine",
@@ -2648,7 +2648,7 @@
       "label": "AppGraph",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 91
+      "line": 95
     },
     {
       "id": "sym:app:root:ChatterboxSecrets",
@@ -2659,7 +2659,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 592
+      "line": 616
     },
     {
       "id": "sym:app:root:Context",
@@ -2915,14 +2915,15 @@
       "summary": "The decision model contract, its question schema and the draft that survives a restart.",
       "files": [
         "core/src/main/kotlin/dev/lattice/edge/decision/Decide.kt",
+        "core/src/main/kotlin/dev/lattice/edge/decision/DecideReason.kt",
         "core/src/main/kotlin/dev/lattice/edge/decision/Decision.kt",
         "core/src/main/kotlin/dev/lattice/edge/decision/DecisionFrame.kt",
         "core/src/main/kotlin/dev/lattice/edge/decision/DecisionHost.kt",
         "core/src/main/kotlin/dev/lattice/edge/decision/DecisionModels.kt",
         "core/src/main/kotlin/dev/lattice/edge/decision/FrameTool.kt"
       ],
-      "file_count": 6,
-      "line_count": 1283
+      "file_count": 7,
+      "line_count": 1394
     },
     {
       "id": "pkg:core:defense",
@@ -3617,6 +3618,17 @@
       "line": 33
     },
     {
+      "id": "sym:core:decision:DecideReason",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "decision",
+      "label": "DecideReason",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/decision/DecideReason.kt",
+      "line": 12
+    },
+    {
       "id": "sym:core:decision:DecideSchema",
       "kind": "symbol",
       "layer": "domain",
@@ -3757,7 +3769,7 @@
       "label": "decideChip",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/decision/Decide.kt",
-      "line": 318
+      "line": 331
     },
     {
       "id": "sym:core:decision:oneLine",
@@ -9149,7 +9161,7 @@
       "summary": "A photo is analysed by the on-device MediaPipe decision model. The questions, the schema and the draft live in core; the model runs in the app process.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
-        "line": 52,
+        "line": 62,
         "symbol": "class DecisionService("
       },
       "steps": [
@@ -9411,7 +9423,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt"
       ],
       "file_count": 1,
-      "line_count": 528
+      "line_count": 557
     },
     {
       "id": "pkg:app:ui.memory",
@@ -11311,7 +11323,7 @@
       "label": "DecideField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt",
-      "line": 507
+      "line": 536
     },
     {
       "id": "sym:app:ui.decide:DecideScreen",
@@ -11333,7 +11345,7 @@
       "label": "LevelsCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt",
-      "line": 481
+      "line": 510
     },
     {
       "id": "sym:app:ui.decide:OptionsCard",
@@ -11344,7 +11356,7 @@
       "label": "OptionsCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt",
-      "line": 448
+      "line": 477
     },
     {
       "id": "sym:app:ui.decide:ProbabilityBars",
@@ -11355,7 +11367,18 @@
       "label": "ProbabilityBars",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt",
-      "line": 279
+      "line": 308
+    },
+    {
+      "id": "sym:app:ui.decide:ReasonLine",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.decide",
+      "label": "ReasonLine",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt",
+      "line": 284
     },
     {
       "id": "sym:app:ui.decide:ResultCard",
@@ -11377,7 +11400,7 @@
       "label": "SituationCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt",
-      "line": 377
+      "line": 406
     },
     {
       "id": "sym:app:ui.decide:THRESHOLD_STEPS",
@@ -11399,7 +11422,7 @@
       "label": "YesNoCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/decide/DecideScreen.kt",
-      "line": 416
+      "line": 445
     },
     {
       "id": "sym:app:ui.memory:LexiconRow",
@@ -19732,6 +19755,11 @@
     },
     {
       "from": "pkg:app:ui.decide",
+      "to": "sym:app:ui.decide:ReasonLine",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.decide",
       "to": "sym:app:ui.decide:ProbabilityBars",
       "kind": "contains"
     },
@@ -20978,6 +21006,11 @@
     {
       "from": "pkg:core:decision",
       "to": "sym:core:decision:decideChip",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:decision",
+      "to": "sym:core:decision:DecideReason",
       "kind": "contains"
     },
     {
@@ -23717,6 +23750,11 @@
     },
     {
       "from": "pkg:app:root",
+      "to": "pkg:core:decision",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:root",
       "to": "pkg:core:dream",
       "kind": "depends_on"
     },
@@ -23743,6 +23781,11 @@
     {
       "from": "pkg:app:root",
       "to": "pkg:core:router",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:root",
+      "to": "pkg:core:screen",
       "kind": "depends_on"
     },
     {
@@ -25512,6 +25555,11 @@
       },
       {
         "from": "pkg:app:root",
+        "to": "pkg:core:decision",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:root",
         "to": "pkg:core:dream",
         "import_count": 2
       },
@@ -25538,6 +25586,11 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:core:router",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:root",
+        "to": "pkg:core:screen",
         "import_count": 1
       },
       {
@@ -26361,9 +26414,9 @@
         "to": "pkg:app:chat",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:11 -> dev.lattice.edge.chat.ChatMemory",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:12 -> dev.lattice.edge.chat.ChatReactions",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:13 -> dev.lattice.edge.chat.ChatRepository"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:12 -> dev.lattice.edge.chat.ChatMemory",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:13 -> dev.lattice.edge.chat.ChatReactions",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:14 -> dev.lattice.edge.chat.ChatRepository"
         ]
       },
       {
@@ -26371,12 +26424,12 @@
         "to": "pkg:app:data",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:14 -> dev.lattice.edge.data.AppDatabase",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:21 -> dev.lattice.edge.data.ScratchPad",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:22 -> dev.lattice.edge.data.PersistentOwuiChatStore",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:23 -> dev.lattice.edge.data.SecretKey",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:24 -> dev.lattice.edge.data.SecretStore",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:25 -> dev.lattice.edge.data.SettingsRepository"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:15 -> dev.lattice.edge.data.AppDatabase",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:22 -> dev.lattice.edge.data.ScratchPad",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:23 -> dev.lattice.edge.data.PersistentOwuiChatStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:24 -> dev.lattice.edge.data.SecretKey",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:25 -> dev.lattice.edge.data.SecretStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:26 -> dev.lattice.edge.data.SettingsRepository"
         ]
       },
       {
@@ -26384,10 +26437,10 @@
         "to": "pkg:app:data.memory",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:15 -> dev.lattice.edge.data.memory.AicoreMemoryEmbedder",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:16 -> dev.lattice.edge.data.memory.MemorySearchIndex",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:19 -> dev.lattice.edge.data.memory.MemoryStoreRepository",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:20 -> dev.lattice.edge.data.memory.WikiPages"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:16 -> dev.lattice.edge.data.memory.AicoreMemoryEmbedder",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:17 -> dev.lattice.edge.data.memory.MemorySearchIndex",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:20 -> dev.lattice.edge.data.memory.MemoryStoreRepository",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:21 -> dev.lattice.edge.data.memory.WikiPages"
         ]
       },
       {
@@ -26395,10 +26448,10 @@
         "to": "pkg:app:debug",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:27 -> dev.lattice.edge.debug.DebugStreamCollector",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:28 -> dev.lattice.edge.debug.DebugStore",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:29 -> dev.lattice.edge.debug.ExitReasons",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:30 -> dev.lattice.edge.debug.JournalStore"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:28 -> dev.lattice.edge.debug.DebugStreamCollector",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:29 -> dev.lattice.edge.debug.DebugStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:30 -> dev.lattice.edge.debug.ExitReasons",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:31 -> dev.lattice.edge.debug.JournalStore"
         ]
       },
       {
@@ -26406,7 +26459,7 @@
         "to": "pkg:app:download",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:32 -> dev.lattice.edge.download.ModelImporter"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:34 -> dev.lattice.edge.download.ModelImporter"
         ]
       },
       {
@@ -26414,10 +26467,10 @@
         "to": "pkg:app:dream",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:17 -> dev.lattice.edge.dream.BackgroundModel",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:18 -> dev.lattice.edge.dream.LiveMemoryFormer",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:35 -> dev.lattice.edge.dream.DreamWorker",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:36 -> dev.lattice.edge.dream.RoomDreamStore"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:18 -> dev.lattice.edge.dream.BackgroundModel",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:19 -> dev.lattice.edge.dream.LiveMemoryFormer",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:37 -> dev.lattice.edge.dream.DreamWorker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:38 -> dev.lattice.edge.dream.RoomDreamStore"
         ]
       },
       {
@@ -26425,12 +26478,12 @@
         "to": "pkg:app:engine",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:39 -> dev.lattice.edge.engine.EngineBenchmarker",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:40 -> dev.lattice.edge.engine.EngineCoordinator",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:41 -> dev.lattice.edge.engine.GemmaEngine",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:43 -> dev.lattice.edge.engine.GgufEngine",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:47 -> dev.lattice.edge.engine.LitertlmSwitcher",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:49 -> dev.lattice.edge.engine.NanoEngine"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:41 -> dev.lattice.edge.engine.EngineBenchmarker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:42 -> dev.lattice.edge.engine.EngineCoordinator",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:43 -> dev.lattice.edge.engine.GemmaEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:45 -> dev.lattice.edge.engine.GgufEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:49 -> dev.lattice.edge.engine.LitertlmSwitcher",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:51 -> dev.lattice.edge.engine.NanoEngine"
         ]
       },
       {
@@ -26438,8 +26491,8 @@
         "to": "pkg:app:mcp",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:54 -> dev.lattice.edge.mcp.CompositeToolRunner",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:56 -> dev.lattice.edge.mcp.McpRegistry"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:56 -> dev.lattice.edge.mcp.CompositeToolRunner",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:58 -> dev.lattice.edge.mcp.McpRegistry"
         ]
       },
       {

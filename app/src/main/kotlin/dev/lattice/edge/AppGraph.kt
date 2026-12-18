@@ -3,6 +3,7 @@ package dev.lattice.edge
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
 import android.app.Application
 import android.os.Build
 import android.os.Handler
@@ -28,6 +29,7 @@ import dev.lattice.edge.debug.DebugStreamCollector
 import dev.lattice.edge.debug.DebugStore
 import dev.lattice.edge.debug.ExitReasons
 import dev.lattice.edge.debug.JournalStore
+import dev.lattice.edge.decision.DecideReason
 import dev.lattice.edge.decision.DecisionService
 import dev.lattice.edge.download.ModelImporter
 import dev.lattice.edge.dream.DreamLease
@@ -61,6 +63,7 @@ import dev.lattice.edge.net.CfAccess
 import dev.lattice.edge.net.WebFetch
 import dev.lattice.edge.net.WebSearchAccess
 import dev.lattice.edge.router.Router
+import dev.lattice.edge.screen.ScreenPicture
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
@@ -83,6 +86,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import java.io.File
@@ -129,6 +133,9 @@ class AppGraph(val app: Application) {
         File(app.filesDir, "models"),
         appScope,
         privateMode = { settings.snapshot().privateMode },
+        // The Decide screen's reason line: the on-device background model, after the answer is shown.
+        explain = { prompt, maxTokens -> backgroundModel.run(prompt, maxTokens, "decide")?.text },
+        describePhoto = { jpeg -> describeDecidePhoto(jpeg) },
     )
     val toolRunner = AndroidToolRunner(
         ctx = app,
@@ -358,6 +365,23 @@ class AppGraph(val app: Application) {
      * The background model (Chi 2026-12-17): context summaries and memory formation run on a second conversation
      * over the loaded Gemma weights, between turns, with Gemini Nano as the fallback. On the phone only.
      */
+    /**
+     * The Decide screen's photo described by Gemini Nano on the phone, masked like a screen picture, for the
+     * reason line only. The bitmap is not kept; null when Nano is missing, slow or fails.
+     */
+    private suspend fun describeDecidePhoto(jpeg: ByteArray): String? = withContext(Dispatchers.Default) {
+        val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return@withContext null
+        try {
+            ScreenPicture.clean(
+                withTimeoutOrNull(DecideReason.PHOTO_TIMEOUT_MS) {
+                    nano.describeImage(bitmap, DecideReason.PHOTO_PROMPT, DecideReason.PHOTO_MAX_TOKENS)
+                },
+            )
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     val backgroundModel = BackgroundModel(gemma, nano, debugLog, admitSecond = { ctx -> secondConversationAdmission(ctx) })
 
     /** #145 for the background model: may a second conversation's KV cache join the loaded chat model now? */
