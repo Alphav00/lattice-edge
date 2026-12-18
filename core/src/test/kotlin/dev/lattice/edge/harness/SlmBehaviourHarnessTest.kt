@@ -20,6 +20,7 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.router.RouteRequest
+import dev.lattice.edge.router.OffDeviceToolGate
 import dev.lattice.edge.router.offDeviceToolsAllowed
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
@@ -283,14 +284,20 @@ class SlmBehaviourHarnessTest {
             eq("LOCAL-MEM", memory?.content, "memory block")
             check(gemma.lastHistory.indexOf(memory) == 1, "memory block was not after the system text")
         },
-        Scenario("memory.local_only_blocks_off_device_tools", "a local-only value in memory must keep off-device tools away") {
+        Scenario("memory.local_only_refused_per_call", "a local-only value in memory must be refused in any off-device call") {
             val mem = MemoryContextBlocks(
                 nano = MemoryContextBlock.EMPTY,
                 local = MemoryContextBlock("LOCAL-MEM", 1, 0),
                 localOnlyValues = setOf("SECRET"),
             )
-            check(!RouteRequest(user("hello"), memory = mem).offDeviceToolsAllowed(), "off-device tools were allowed")
-            check(RouteRequest(user("hello")).offDeviceToolsAllowed(), "the control request was refused")
+            check(RouteRequest(user("hello"), memory = mem).offDeviceToolsAllowed(), "off-device tools were taken away")
+            OffDeviceToolGate.mask(mem.localOnlyValues)
+            try {
+                check(OffDeviceToolGate.carriesLocalOnly("""{"q":"my+SECRET"}"""), "a call carrying the value was allowed")
+                check(!OffDeviceToolGate.carriesLocalOnly("""{"q":"weather"}"""), "a clean call was refused")
+            } finally {
+                OffDeviceToolGate.unmask(mem.localOnlyValues)
+            }
         },
         Scenario("memory.empty", "no records must produce no memory block") {
             check(MemoryContext.select(emptyList(), now).isEmpty, "empty input produced a memory block")
