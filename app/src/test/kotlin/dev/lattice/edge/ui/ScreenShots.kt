@@ -1,5 +1,7 @@
 package dev.lattice.edge.ui
 
+import dev.lattice.edge.data.HexGlow
+import dev.lattice.edge.data.HexStyle
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.components.LocalSectionsOpen
 import androidx.compose.foundation.ScrollState
@@ -678,4 +680,27 @@ class ScreenShots {
     /** Cold Occult keyboard: cut tile shape, cold chips, ember only on the active primary action. */
     @Test fun imeColdOccult() = coldOccult("ime_keyboard", imeKeyboard(tone = Tone.FORMAL, structuredJson = false))
 
+    /** Hex Lab (U5) on its defaults in HellScape: preview, colour dots, motion, edge shape and glow. */
+    @Test fun hexLabHellscape() = hellscape("hex_lab") {
+        HexLabContent(ThemeMode.HELLSCAPE, HexStyle.DEFAULT, onSave = {}, onClose = {})
+    }
+
+    /** Hex Lab in Cold Occult: the preview note says Hex flies only in HellScape. */
+    @Test fun hexLabColdOccult() = coldOccult("hex_lab") {
+        HexLabContent(ThemeMode.COLD_OCCULT, HexStyle.DEFAULT, onSave = {}, onClose = {})
+    }
+
+    /** Hex Lab scrolled to App style: edge shape A-G, glow, Reset and Save. */
+    @Test fun hexLabAppStyle() = hellscape("hex_lab_app_style") {
+        HexLabContent(ThemeMode.HELLSCAPE, HexStyle(corner = 'A', glowKind = HexGlow.EMBER), onSave = {}, onClose = {}, scroll = ScrollState(2000))
+    }
+
+    /** A saved Hex Lab style: notch edges (C), neon glow and an ice core, all live in the screen itself. */
+    @Test fun hexLabEdited() = hellscape("hex_lab_edited") {
+        HexLabContent(
+            ThemeMode.HELLSCAPE,
+            HexStyle(core = 0xFF9AD7FF, trail = 0xFFC084FC, corner = 'C', glowKind = HexGlow.NEON, spin = 1.5f, trailLength = 72),
+            onSave = {}, onClose = {},
+        )
+    }
 }

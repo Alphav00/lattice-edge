@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 55 | A package, with its files and line count |
-| `symbol` | 1301 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1319 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,7 +67,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1341 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1359 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 223 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
@@ -80,8 +80,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 77 | 25780 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 69 | 13852 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 0 | Surface | 9 | 79 | 26227 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 20 | 70 | 13980 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 37 | 4601 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 26 | 4719 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
 | 4 | Domain | 12 | 96 | 11785 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
@@ -171,7 +171,7 @@ One node per stored name, not per file: the keyboard keeps its cloud settings an
 
 | Surface | File | Keys | Holds |
 | :--- | :--- | ---: | :--- |
-| `settings` | `app/.../data/SettingsRepository.kt` | 60 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the SearXNG address, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream, the MCP servers and the debug stream |
+| `settings` | `app/.../data/SettingsRepository.kt` | 61 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the SearXNG address, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream, the MCP servers, the Hex Lab styles and the debug stream |
 | `secrets` | `app/.../data/SecretStore.kt` | 4 | The Cloudflare Access pair, the Open WebUI key and the Chatterbox key, written by name and each sealed with Tink under a Keystore key |
 | `lattice_ime_cloud` | `app/.../ime/ImeController.kt` | 4 | The keyboard engine choice, the keyboard model pick, the allow-everywhere flag and its timestamp |
 | `lattice_ime_views` | `app/.../ime/ImeController.kt` | 1 | The macro set version. The last drawer view per host package is written under the package name, so no literal key is in the source |

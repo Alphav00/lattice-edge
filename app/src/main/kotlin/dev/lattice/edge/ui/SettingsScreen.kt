@@ -105,6 +105,7 @@ import dev.lattice.edge.ui.components.HubTabSpec
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.CollapsibleCard
+import dev.lattice.edge.data.HexStyle
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.ProgressPill
@@ -306,6 +307,10 @@ class SettingsActions(
     val onOpenConnections: () -> Unit = {},
     /** Opens the debug-only Leeds Voice Lab (synthetic audio, fixed voices, labeled export). */
     val onOpenVoiceLab: () -> Unit = {},
+    /** Opens the UI kit gallery (moved from the Hub header to Settings > System > Developer). */
+    val onOpenKit: () -> Unit = {},
+    /** Opens Hex Lab: Hex's colours and motion, the app's edge shape and glow. */
+    val onOpenHexLab: () -> Unit = {},
     /** Opens the debug-only Vex Lab (MediaPipe Decision Maker adviser; no gate or ledger change). */
     val onOpenVexLab: () -> Unit = {},
     /** Offers Lattice Edge as the Android digital assistant, or opens the system assistant settings. */
@@ -313,7 +318,14 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide: () -> Unit = {}, onOpenConnections: () -> Unit = {}) {
+fun SettingsScreen(
+    graph: AppGraph,
+    onOpenMemory: () -> Unit = {},
+    onOpenDecide: () -> Unit = {},
+    onOpenConnections: () -> Unit = {},
+    onOpenKit: () -> Unit = {},
+    onOpenHexLab: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val labsAvailable = remember(ctx) { ctx.isDebuggable() }
@@ -504,6 +516,8 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onOpenConnections = onOpenConnections,
             onMakeAssistant = ::makeAssistant,
             onOpenVoiceLab = { ctx.startLabActivity("dev.lattice.edge.lab.voice.VoiceLabActivity") },
+            onOpenKit = onOpenKit,
+            onOpenHexLab = onOpenHexLab,
             onOpenVexLab = { ctx.startLabActivity("dev.lattice.edge.vexlab.VexLabActivity") },
             onSaveConnection = { url, id, secret, key ->
                 scope.launch {
@@ -974,6 +988,15 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
                 themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
             )
         }
+        HexLabEntryCard(ui.settings.hexStyles[ui.settings.themeMode.canonical()] ?: HexStyle.DEFAULT, actions.onOpenHexLab)
+        CollapsibleCard("Developer", "UI kit gallery") {
+            Text(
+                "The shared controls on one screen (tabs, accordion, expandable section), to try the keyboard and TalkBack rules.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(InstrumentSpacing.sm))
+            PillButton("Open the UI kit gallery", actions.onOpenKit, Modifier.fillMaxWidth())
+        }
         if (ui.labsAvailable) LabEntryCard(actions)
         Panel(accent = if (ui.batteryExempt) null else SignalKind.CAUTION) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1006,6 +1029,33 @@ private fun LabEntryCard(actions: SettingsActions) {
         PillButton("Leeds Voice Lab — synthetic audio", actions.onOpenVoiceLab, Modifier.fillMaxWidth(), filled = true)
         Spacer(Modifier.height(InstrumentSpacing.sm))
         PillButton("Vex Lab — decision adviser", actions.onOpenVexLab, Modifier.fillMaxWidth())
+    }
+}
+
+/** Hex Lab's row in System: what this theme uses now, and the way in (also: tap Hex in the Hub). */
+@Composable
+private fun HexLabEntryCard(style: HexStyle, onOpen: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val parts = buildList {
+        style.corner?.let { add("Edge $it") }
+        style.glowKind?.let { add("${it.label} glow") }
+        if (listOf(style.core, style.edges, style.trail, style.glow).any { it != null }) add("custom colours")
+        if (style.spin != HexStyle.DEFAULT.spin || style.trailLength != HexStyle.DEFAULT.trailLength ||
+            style.drift != HexStyle.DEFAULT.drift || style.pulse != HexStyle.DEFAULT.pulse
+        ) add("custom motion")
+    }
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Hex Lab", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(
+                    if (parts.isEmpty()) "This theme's own look" else parts.joinToString(", "),
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(InstrumentSpacing.md))
+            PillButton("Open", onOpen)
+        }
     }
 }
 
