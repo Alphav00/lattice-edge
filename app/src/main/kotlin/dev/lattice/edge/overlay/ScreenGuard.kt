@@ -213,10 +213,10 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort
     override suspend fun fill(capture: FormCapture, steps: List<dev.lattice.edge.screen.FillStep>, themeMode: dev.lattice.edge.data.ThemeMode): FillOutcome =
         runFill(this, capture, steps, themeMode)
 
-    /** Hex Pilot spike: see [runPilotTap]. Only ever called after the user turned the test on and typed a name. */
-    override suspend fun tapNode(query: String, expectedHost: String?, themeMode: dev.lattice.edge.data.ThemeMode): dev.lattice.edge.pilot.PilotOutcome =
-        if (!dev.lattice.edge.pilot.PilotGate.enabled(this)) dev.lattice.edge.pilot.PilotOutcome(false, false, false, "the pilot test is for debug builds only", null, 0)
-        else dev.lattice.edge.pilot.runPilotTap(this, query, expectedHost, themeMode) { topForeignWindow()?.second }
+    /** Hex Pilot spike: see [dev.lattice.edge.pilot.runPilotPlan]. Only ever called with a plan the user approved on the card. */
+    override suspend fun runPlan(plan: dev.lattice.edge.hexplan.HexPlan, approvedHash: String, themeMode: dev.lattice.edge.data.ThemeMode): dev.lattice.edge.pilot.PilotSummary =
+        if (!dev.lattice.edge.pilot.PilotGate.enabled(this)) dev.lattice.edge.pilot.PilotSummary(false, 0, plan.steps.size, "the pilot test is for debug builds only", 0, null, 0, 0)
+        else dev.lattice.edge.pilot.runPilotPlan(this, plan, approvedHash, themeMode, { appLabel(it) ?: it }) { topForeignWindow()?.second }
 
     override fun onInterrupt() = Unit
 

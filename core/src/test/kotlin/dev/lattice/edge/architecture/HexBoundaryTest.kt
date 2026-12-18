@@ -222,6 +222,7 @@ class HexBoundaryTest {
         val NOT_A_PORT = mapOf(
             "FieldPort" to "base interface of RefinePort; RefinePort is the bound port",
             "UserConfirmationPrompt" to "screen-context share path has no producer and no adapter; unbound by design",
+            "Dissent" to "callback seam for the independent check; RuleDissent in core is the rule engine and a Decide-model one comes later",
         )
 
         /** Port in `:core` to the one adapter file that adopts it. */
@@ -231,6 +232,7 @@ class HexBoundaryTest {
             "DecisionEngine" to "app/src/main/kotlin/dev/lattice/edge/decision/MediaPipeDecisionEngine.kt",
             "DreamStore" to "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt",
             "OwuiChatStore" to "app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt",
+            "PilotHost" to "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
             "TxtLookup" to "core/src/main/kotlin/dev/lattice/edge/horus/HorusDnsBeacon.kt",
             "Ed25519Verifier" to "app/src/main/kotlin/dev/lattice/edge/horus/DeviceHorusKey.kt",
             "Ed25519Signer" to "app/src/main/kotlin/dev/lattice/edge/horus/DeviceHorusKey.kt",

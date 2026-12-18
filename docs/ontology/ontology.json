@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 173,
-      "lines": 22955
+      "files": 178,
+      "lines": 23373
     },
     "app": {
       "files": 159,
-      "lines": 41886
+      "lines": 41915
     }
   },
   "layers": [
@@ -59,12 +59,12 @@
     "surface": {
       "subsystems": 10,
       "files": 84,
-      "lines": 26730
+      "lines": 26739
     },
     "app": {
       "subsystems": 20,
       "files": 72,
-      "lines": 14445
+      "lines": 14465
     },
     "engine": {
       "subsystems": 3,
@@ -77,9 +77,9 @@
       "lines": 4719
     },
     "domain": {
-      "subsystems": 13,
-      "files": 100,
-      "lines": 12103
+      "subsystems": 14,
+      "files": 105,
+      "lines": 12521
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1586
     }
   },
-  "node_count": 1495,
-  "edge_count": 1736,
+  "node_count": 1514,
+  "edge_count": 1758,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -595,7 +595,7 @@
         "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt"
       ],
       "file_count": 3,
-      "line_count": 648
+      "line_count": 668
     },
     {
       "id": "pkg:app:chat",
@@ -955,7 +955,7 @@
       "label": "FormUi",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt",
-      "line": 376
+      "line": 396
     },
     {
       "id": "sym:app:assist:HexCoreAssistActivity",
@@ -3096,6 +3096,24 @@
       "line_count": 316
     },
     {
+      "id": "pkg:core:hexplan",
+      "kind": "subsystem",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "hexplan",
+      "summary": "The Hex Pilot plan: the plan hash, the parser, the screen verifier, Dissent and the plan executor.",
+      "files": [
+        "core/src/main/kotlin/dev/lattice/edge/hexplan/Dissent.kt",
+        "core/src/main/kotlin/dev/lattice/edge/hexplan/HexPlan.kt",
+        "core/src/main/kotlin/dev/lattice/edge/hexplan/PlanExecutor.kt",
+        "core/src/main/kotlin/dev/lattice/edge/hexplan/PlanParser.kt",
+        "core/src/main/kotlin/dev/lattice/edge/hexplan/ScreenVerifier.kt"
+      ],
+      "file_count": 5,
+      "line_count": 418
+    },
+    {
       "id": "pkg:core:ime",
       "kind": "subsystem",
       "layer": "domain",
@@ -4833,6 +4851,237 @@
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/graph/PhiGraphContract.kt",
       "line": 36
+    },
+    {
+      "id": "sym:core:hexplan:ActionClass",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "ActionClass",
+      "symbol_kind": "enum",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/HexPlan.kt",
+      "line": 7
+    },
+    {
+      "id": "sym:core:hexplan:ActionClasses",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "ActionClasses",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/HexPlan.kt",
+      "line": 52
+    },
+    {
+      "id": "sym:core:hexplan:DissentAnswer",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "DissentAnswer",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/Dissent.kt",
+      "line": 13
+    },
+    {
+      "id": "sym:core:hexplan:DissentRequest",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "DissentRequest",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/Dissent.kt",
+      "line": 8
+    },
+    {
+      "id": "sym:core:hexplan:DissentVerdict",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "DissentVerdict",
+      "symbol_kind": "enum",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/Dissent.kt",
+      "line": 5
+    },
+    {
+      "id": "sym:core:hexplan:HexPlan",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "HexPlan",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/HexPlan.kt",
+      "line": 33
+    },
+    {
+      "id": "sym:core:hexplan:PilotHost",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "PilotHost",
+      "symbol_kind": "interface",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/PlanExecutor.kt",
+      "line": 18
+    },
+    {
+      "id": "sym:core:hexplan:PlanAction",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "PlanAction",
+      "symbol_kind": "enum",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/HexPlan.kt",
+      "line": 10
+    },
+    {
+      "id": "sym:core:hexplan:PlanExecutor",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "PlanExecutor",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/PlanExecutor.kt",
+      "line": 47
+    },
+    {
+      "id": "sym:core:hexplan:PlanParse",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "PlanParse",
+      "symbol_kind": "interface",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/PlanParser.kt",
+      "line": 5
+    },
+    {
+      "id": "sym:core:hexplan:PlanParser",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "PlanParser",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/PlanParser.kt",
+      "line": 22
+    },
+    {
+      "id": "sym:core:hexplan:PlanRun",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "PlanRun",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/PlanExecutor.kt",
+      "line": 40
+    },
+    {
+      "id": "sym:core:hexplan:PlanStep",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "PlanStep",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/HexPlan.kt",
+      "line": 21
+    },
+    {
+      "id": "sym:core:hexplan:RuleDissent",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "RuleDissent",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/Dissent.kt",
+      "line": 34
+    },
+    {
+      "id": "sym:core:hexplan:RunStatus",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "RunStatus",
+      "symbol_kind": "enum",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/PlanExecutor.kt",
+      "line": 37
+    },
+    {
+      "id": "sym:core:hexplan:ScreenLook",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "ScreenLook",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/PlanExecutor.kt",
+      "line": 12
+    },
+    {
+      "id": "sym:core:hexplan:ScreenSummary",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "ScreenSummary",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/Dissent.kt",
+      "line": 11
+    },
+    {
+      "id": "sym:core:hexplan:ScreenVerifier",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "ScreenVerifier",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/ScreenVerifier.kt",
+      "line": 36
+    },
+    {
+      "id": "sym:core:hexplan:StopReason",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "StopReason",
+      "symbol_kind": "enum",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/ScreenVerifier.kt",
+      "line": 8
+    },
+    {
+      "id": "sym:core:hexplan:Verification",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "Verification",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/ScreenVerifier.kt",
+      "line": 29
+    },
+    {
+      "id": "sym:core:hexplan:interface",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "hexplan",
+      "label": "interface",
+      "symbol_kind": "fun",
+      "file": "core/src/main/kotlin/dev/lattice/edge/hexplan/Dissent.kt",
+      "line": 25
     },
     {
       "id": "sym:core:ime:ApplyFeedback",
@@ -9595,7 +9844,7 @@
         "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt"
       ],
       "file_count": 9,
-      "line_count": 3168
+      "line_count": 3171
     },
     {
       "id": "pkg:app:pilot",
@@ -9611,7 +9860,7 @@
         "app/src/main/kotlin/dev/lattice/edge/pilot/WitnessLog.kt"
       ],
       "file_count": 3,
-      "line_count": 263
+      "line_count": 269
     },
     {
       "id": "pkg:app:service",
@@ -10309,7 +10558,7 @@
       "label": "HEX_FLY",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 310
+      "line": 313
     },
     {
       "id": "sym:app:overlay:HIDE_LABEL_MAX",
@@ -10540,7 +10789,7 @@
       "label": "Stage",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 270
+      "line": 273
     },
     {
       "id": "sym:app:overlay:TRAIL_POINTS",
@@ -10551,7 +10800,7 @@
       "label": "TRAIL_POINTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 307
+      "line": 310
     },
     {
       "id": "sym:app:overlay:TWO_PI",
@@ -10708,26 +10957,15 @@
       "line": 106
     },
     {
-      "id": "sym:app:pilot:APPROVAL",
+      "id": "sym:app:pilot:AndroidPilotHost",
       "kind": "symbol",
       "layer": "surface",
       "module": "app",
       "package": "pilot",
-      "label": "APPROVAL",
-      "symbol_kind": "val",
+      "label": "AndroidPilotHost",
+      "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 188
-    },
-    {
-      "id": "sym:app:pilot:FLY_WAIT_MS",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "pilot",
-      "label": "FLY_WAIT_MS",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 189
+      "line": 89
     },
     {
       "id": "sym:app:pilot:GESTURE_TIMEOUT_MS",
@@ -10738,7 +10976,7 @@
       "label": "GESTURE_TIMEOUT_MS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 192
+      "line": 199
     },
     {
       "id": "sym:app:pilot:MAX_LABEL",
@@ -10749,7 +10987,7 @@
       "label": "MAX_LABEL",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 80
+      "line": 86
     },
     {
       "id": "sym:app:pilot:MAX_PILOT_NODES",
@@ -10760,18 +10998,7 @@
       "label": "MAX_PILOT_NODES",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 79
-    },
-    {
-      "id": "sym:app:pilot:POLL_MS",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "pilot",
-      "label": "POLL_MS",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 190
+      "line": 85
     },
     {
       "id": "sym:app:pilot:PilotGate",
@@ -10785,17 +11012,6 @@
       "line": 10
     },
     {
-      "id": "sym:app:pilot:PilotOutcome",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "pilot",
-      "label": "PilotOutcome",
-      "symbol_kind": "class",
-      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 31
-    },
-    {
       "id": "sym:app:pilot:PilotPort",
       "kind": "symbol",
       "layer": "surface",
@@ -10804,18 +11020,29 @@
       "label": "PilotPort",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 45
+      "line": 47
     },
     {
-      "id": "sym:app:pilot:SETTLE_MS",
+      "id": "sym:app:pilot:PilotSummary",
       "kind": "symbol",
       "layer": "surface",
       "module": "app",
       "package": "pilot",
-      "label": "SETTLE_MS",
+      "label": "PilotSummary",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 35
+    },
+    {
+      "id": "sym:app:pilot:STOP_BUDGET_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "STOP_BUDGET_MS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 193
+      "line": 52
     },
     {
       "id": "sym:app:pilot:TAP_MS",
@@ -10826,7 +11053,7 @@
       "label": "TAP_MS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 191
+      "line": 198
     },
     {
       "id": "sym:app:pilot:WitnessLog",
@@ -10840,17 +11067,6 @@
       "line": 14
     },
     {
-      "id": "sym:app:pilot:pilotFingerprint",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "pilot",
-      "label": "pilotFingerprint",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 83
-    },
-    {
       "id": "sym:app:pilot:readPilotNodes",
       "kind": "symbol",
       "layer": "surface",
@@ -10859,18 +11075,18 @@
       "label": "readPilotNodes",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 51
+      "line": 55
     },
     {
-      "id": "sym:app:pilot:runPilotTap",
+      "id": "sym:app:pilot:runPilotPlan",
       "kind": "symbol",
       "layer": "surface",
       "module": "app",
       "package": "pilot",
-      "label": "runPilotTap",
+      "label": "runPilotPlan",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
-      "line": 94
+      "line": 161
     },
     {
       "id": "sym:app:service:AssistantService",
@@ -18697,12 +18913,17 @@
     },
     {
       "from": "pkg:app:pilot",
-      "to": "sym:app:pilot:PilotOutcome",
+      "to": "sym:app:pilot:PilotSummary",
       "kind": "contains"
     },
     {
       "from": "pkg:app:pilot",
       "to": "sym:app:pilot:PilotPort",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:STOP_BUDGET_MS",
       "kind": "contains"
     },
     {
@@ -18722,27 +18943,12 @@
     },
     {
       "from": "pkg:app:pilot",
-      "to": "sym:app:pilot:pilotFingerprint",
+      "to": "sym:app:pilot:AndroidPilotHost",
       "kind": "contains"
     },
     {
       "from": "pkg:app:pilot",
-      "to": "sym:app:pilot:runPilotTap",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:pilot",
-      "to": "sym:app:pilot:APPROVAL",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:pilot",
-      "to": "sym:app:pilot:FLY_WAIT_MS",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:pilot",
-      "to": "sym:app:pilot:POLL_MS",
+      "to": "sym:app:pilot:runPilotPlan",
       "kind": "contains"
     },
     {
@@ -18753,11 +18959,6 @@
     {
       "from": "pkg:app:pilot",
       "to": "sym:app:pilot:GESTURE_TIMEOUT_MS",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:pilot",
-      "to": "sym:app:pilot:SETTLE_MS",
       "kind": "contains"
     },
     {
@@ -22926,6 +23127,111 @@
       "kind": "contains"
     },
     {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:DissentVerdict",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:DissentRequest",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:ScreenSummary",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:DissentAnswer",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:interface",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:RuleDissent",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:ActionClass",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:PlanAction",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:PlanStep",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:HexPlan",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:ActionClasses",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:ScreenLook",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:PilotHost",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:RunStatus",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:PlanRun",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:PlanExecutor",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:PlanParse",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:PlanParser",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:StopReason",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:Verification",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "sym:core:hexplan:ScreenVerifier",
+      "kind": "contains"
+    },
+    {
       "from": "pkg:core:horus",
       "to": "sym:core:horus:UploadResult",
       "kind": "contains"
@@ -24822,6 +25128,11 @@
     },
     {
       "from": "pkg:app:pilot",
+      "to": "pkg:core:hexplan",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:pilot",
       "to": "pkg:core:screen",
       "kind": "depends_on"
     },
@@ -25293,6 +25604,21 @@
     {
       "from": "pkg:core:hex",
       "to": "pkg:core:ime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "pkg:core:hash",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "pkg:core:screen",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:core:hexplan",
+      "to": "pkg:core:witness",
       "kind": "depends_on"
     },
     {
@@ -26627,8 +26953,13 @@
       },
       {
         "from": "pkg:app:pilot",
+        "to": "pkg:core:hexplan",
+        "import_count": 5
+      },
+      {
+        "from": "pkg:app:pilot",
         "to": "pkg:core:screen",
-        "import_count": 4
+        "import_count": 2
       },
       {
         "from": "pkg:app:pilot",
@@ -27298,6 +27629,21 @@
       {
         "from": "pkg:core:hex",
         "to": "pkg:core:ime",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:core:hexplan",
+        "to": "pkg:core:hash",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:core:hexplan",
+        "to": "pkg:core:screen",
+        "import_count": 10
+      },
+      {
+        "from": "pkg:core:hexplan",
+        "to": "pkg:core:witness",
         "import_count": 1
       },
       {

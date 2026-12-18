@@ -298,39 +298,59 @@ class HexCoreAssistActivity : ComponentActivity() {
     }
 
     /**
-     * Hex Pilot spike (test): "Tap it" taps the one thing on the screen with the typed name, in Settings, Clock or
-     * Messages only, after Hex flies there. Off until the user turns it on here; needs the screen guard service.
-     * Never taps anything that sends, buys, deletes or posts, and never a password or private field.
+     * Hex Pilot spike (test): write a plan, one step per line, read the card, and approve THAT plan. The approval is the
+     * plan's SHA-256 shown on the card; edit one word and the card needs approving again. Settings, Clock and Messages only;
+     * never anything that sends, buys, deletes or posts, and never a private field. Debug builds, off until switched on here.
      */
     @androidx.compose.runtime.Composable
     private fun PilotSection() {
         if (!dev.lattice.edge.pilot.PilotGate.enabled(this) || !ask.pictureAllowed || ask.host == null || ask.host !in dev.lattice.edge.screen.PilotRules.SPIKE_APPS) return
         val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
         val port = ScreenGuard.pilot ?: return
-        var target by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
         if (!s.pilotAllowed) {
             ToggleRow(
-                "Let HexCore tap for me (test)",
-                "Type a name and HexCore flies to that button and taps it, in Settings, Clock or Messages only. Never anything that sends, buys, deletes or posts. Stop is always on screen.",
+                "Let HexCore run a plan (test)",
+                "You write the steps, read the plan card and approve that exact plan. HexCore flies to each button and taps it, in Settings, Clock or Messages only. Never anything that sends, buys, deletes or posts. Stop is always on screen.",
                 checked = false,
                 onChange = { v -> graph.appScope.launch { graph.settings.setPilotAllowed(v) } },
             )
             return
         }
+        var text by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
         OutlinedTextField(
-            value = target, onValueChange = { target = it }, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Name of the button to tap") }, singleLine = true,
+            value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("settings | tap | Network | expect: Internet") }, minLines = 2, maxLines = 8,
         )
-        PillButton("Tap it", onClick = { startTap(port, target) }, filled = true, enabled = target.isNotBlank())
+        val parsed = androidx.compose.runtime.remember(text) {
+            if (text.isBlank()) null else dev.lattice.edge.hexplan.PlanParser.parse("typed plan", text)
+        }
+        when (parsed) {
+            null -> Text("One step per line: app | tap, open or back | name | expect: names on screen first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is dev.lattice.edge.hexplan.PlanParse.Error -> Text(parsed.words, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            is dev.lattice.edge.hexplan.PlanParse.Ok -> {
+                val plan = parsed.plan
+                Text("Plan card \u00b7 ${plan.steps.size} steps \u00b7 approval ${plan.shortHash()}", style = MaterialTheme.typography.titleSmall)
+                plan.steps.forEachIndexed { i, st ->
+                    val what = when (st.action) {
+                        dev.lattice.edge.hexplan.PlanAction.OPEN -> "open"
+                        dev.lattice.edge.hexplan.PlanAction.BACK -> "go back"
+                        else -> "tap \"${st.target}\""
+                    }
+                    val app = dev.lattice.edge.hexplan.PlanParser.APPS.entries.first { it.value == st.app }.key
+                    Text("${i + 1}. $app: $what" + if (st.expect.isNotEmpty()) " (first check: ${st.expect.joinToString(", ")})" else "", style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Nothing else runs. If the screen is not what the plan expects, HexCore stops and asks again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PillButton("Approve this plan", onClick = { startPlan(port, plan, plan.hash()) }, filled = true)
+            }
+        }
     }
 
-    private fun startTap(port: dev.lattice.edge.pilot.PilotPort, query: String) {
-        val host = ask.host
+    private fun startPlan(port: dev.lattice.edge.pilot.PilotPort, plan: dev.lattice.edge.hexplan.HexPlan, approvedHash: String) {
         graph.appScope.launch {
             val theme = graph.settings.snapshot().themeMode
-            // The panel closes first so the app is in view; then Hex flies and taps.
+            // The panel closes first so the app is in view; then Hex flies and acts.
             kotlinx.coroutines.delay(CLOSE_BEFORE_FILL_MS)
-            runCatching { port.tapNode(query.trim(), host, theme) }
+            runCatching { port.runPlan(plan, approvedHash, theme) }
         }
         finish()
     }

@@ -234,6 +234,9 @@ internal class FormFillOverlay(
         }
     }
 
+    /** Changes the caption without moving Hex (the pilot's "step 3 of 7" strip). */
+    fun say(label: String) { caption = label }
+
     fun flyTo(x: Float, y: Float, label: String) {
         target = Offset(x, y)
         caption = label

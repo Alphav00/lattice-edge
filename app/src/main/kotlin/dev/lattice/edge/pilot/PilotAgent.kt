@@ -15,9 +15,12 @@ import dev.lattice.edge.overlay.FormFillOverlay
 import dev.lattice.edge.witness.WitnessChain
 import dev.lattice.edge.witness.WitnessEvent
 import dev.lattice.edge.screen.FieldBounds
-import dev.lattice.edge.screen.PilotChoice
+import dev.lattice.edge.hexplan.HexPlan
+import dev.lattice.edge.hexplan.PilotHost
+import dev.lattice.edge.hexplan.PlanExecutor
+import dev.lattice.edge.hexplan.RunStatus
+import dev.lattice.edge.hexplan.ScreenLook
 import dev.lattice.edge.screen.PilotNode
-import dev.lattice.edge.screen.PilotRules
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,30 +28,32 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * What one pilot tap did, for the toast and the debug log (counts, words and milliseconds only; never the
- * label that was tapped or any screen text).
+ * How an approved plan ended, for the toast and the debug log: numbers and words only, never a label or screen text.
+ * [stopMs] is from Stop being tapped to the executor standing still; [lateGestures] counts taps or backs sent more than
+ * [STOP_BUDGET_MS] after Stop (the spec's 500 ms bound), which must stay 0.
  */
-data class PilotOutcome(
-    /** The gesture was handed to Android and finished. */
-    val dispatched: Boolean,
-    /** The screen's labels were different shortly after the tap, so something responded. */
-    val changed: Boolean,
-    val stopped: Boolean,
-    /** Why nothing was tapped, in words, or null. */
+data class PilotSummary(
+    val finished: Boolean,
+    val stepsDone: Int,
+    val steps: Int,
     val reason: String?,
-    /** From Stop being tapped to the pilot standing still, or null when Stop was not used. */
-    val stopLatencyMs: Long?,
+    val dispatched: Int,
+    val stopMs: Long?,
+    val lateGestures: Int,
     val totalMs: Long,
 )
 
-/** Hex Pilot spike: tap the one thing on screen that has a given name, with Hex flying there first. Null from [ScreenGuard.pilot] when the service is off. */
+/** Hex Pilot spike: run a plan the user approved. Null from [ScreenGuard.pilot] when the service is off. */
 interface PilotPort {
-    /** Taps the node called [query] in the app behind the panel, which must still be [expectedHost]. Stops on Stop. */
-    suspend fun tapNode(query: String, expectedHost: String?, themeMode: ThemeMode): PilotOutcome
+    /** Runs [plan] if, and only if, its hash is [approvedHash]. Stops on Stop or on anything unexpected. */
+    suspend fun runPlan(plan: HexPlan, approvedHash: String, themeMode: ThemeMode): PilotSummary
 }
 
+const val STOP_BUDGET_MS = 500L
+
 /** The nodes of [root] that carry a name (text or description) and are on screen, with the flags the rules need. */
-internal fun readPilotNodes(root: AccessibilityNodeInfo, maxMillis: Long = 250L, maxVisited: Int = 1_500): List<PilotNode> {
+internal fun readPilotNodes(root: AccessibilityNodeInfo, maxMillis: Long = 250L, maxVisited: Int = 1_500): Pair<List<PilotNode>, Boolean> {
+    var privateSeen = false
     val started = SystemClock.uptimeMillis()
     val out = ArrayList<PilotNode>()
     var visited = 0
@@ -57,6 +62,7 @@ internal fun readPilotNodes(root: AccessibilityNodeInfo, maxMillis: Long = 250L,
         visited++
         if (n.isVisibleToUser) {
             val sensitive = Build.VERSION.SDK_INT >= 34 && n.isAccessibilityDataSensitive
+            if (n.isPassword || sensitive) privateSeen = true
             val label = (n.text ?: n.contentDescription)?.toString()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
             if (label.isNotEmpty() && label.length <= MAX_LABEL) {
                 val r = Rect().also { n.getBoundsInScreen(it) }
@@ -73,121 +79,121 @@ internal fun readPilotNodes(root: AccessibilityNodeInfo, maxMillis: Long = 250L,
         for (i in 0 until n.childCount) walk(n.getChild(i))
     }
     walk(root)
-    return out.filter { it.label.isNotEmpty() }
+    return out.filter { it.label.isNotEmpty() } to privateSeen
 }
 
 private const val MAX_PILOT_NODES = 400
 private const val MAX_LABEL = 120
 
-/** A cheap fingerprint of the labels on screen, to tell whether the tap changed anything. */
-internal fun pilotFingerprint(nodes: List<PilotNode>): Int = nodes.map { it.label }.sorted().hashCode()
+/** The phone side of [PlanExecutor]: the accessibility service for reading and gestures, Hex's overlay for the flight and Stop. */
+internal class AndroidPilotHost(
+    private val service: AccessibilityService,
+    private val overlay: FormFillOverlay,
+    private val foreignRoot: () -> AccessibilityNodeInfo?,
+    private val witness: WitnessLog,
+    private val appLabel: (String) -> String,
+) : PilotHost {
+    private val display = service.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+    private var stopSeenAt = 0L
+    private val gestureTimes = ArrayList<Long>()
+
+    override fun nowMillis(): Long = SystemClock.elapsedRealtime()
+    override suspend fun pause(ms: Long) { delay(ms) }
+
+    override suspend fun look(): ScreenLook? {
+        val root = withContext(Dispatchers.Default) { foreignRoot() } ?: return null
+        val (nodes, priv) = withContext(Dispatchers.Default) { readPilotNodes(root) }
+        return ScreenLook(root.packageName?.toString(), nodes, display.width(), display.height(), priv)
+    }
+
+    override suspend fun open(app: String): Boolean = runCatching {
+        val intent = service.packageManager.getLaunchIntentForPackage(app) ?: return@runCatching false
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        service.startActivity(intent)
+        true
+    }.getOrDefault(false)
+
+    override suspend fun fly(x: Int, y: Int, words: String) { overlay.flyTo(x.toFloat(), y.toFloat(), words) }
+
+    override suspend fun tap(x: Int, y: Int): Boolean {
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        return gesture(GestureDescription.StrokeDescription(path, 0, TAP_MS))
+    }
+
+    override suspend fun back(): Boolean {
+        gestureTimes += SystemClock.elapsedRealtime()
+        return service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+    }
+
+    private suspend fun gesture(stroke: GestureDescription.StrokeDescription): Boolean {
+        gestureTimes += SystemClock.elapsedRealtime()
+        val done = CompletableDeferred<Boolean>()
+        val sent = service.dispatchGesture(
+            GestureDescription.Builder().addStroke(stroke).build(),
+            object : AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(g: GestureDescription?) { done.complete(true) }
+                override fun onCancelled(g: GestureDescription?) { done.complete(false) }
+            },
+            null,
+        )
+        return sent && (withTimeoutOrNull(GESTURE_TIMEOUT_MS) { done.await() } == true)
+    }
+
+    override fun stopRequested(): Boolean = overlay.stopped.also { if (it && stopSeenAt == 0L) stopSeenAt = SystemClock.elapsedRealtime() }
+    override fun record(event: WitnessEvent): Long? = witness.append(event)
+    override fun targetTag(label: String): String = WitnessChain.target(witness.salt(), "node", label)
+
+    override fun progress(n: Int, total: Int, app: String, words: String) {
+        overlay.say("step $n of $total \u00b7 ${appLabel(app)} \u00b7 $words")
+    }
+
+    /** Milliseconds from Stop to the executor noticing it, or null when Stop was not used. */
+    fun stopMs(): Long? = if (overlay.stopped && stopSeenAt > 0) (stopSeenAt - overlay.stoppedAtMillis).coerceAtLeast(0) else null
+
+    /** Gestures that went out later than [STOP_BUDGET_MS] after Stop was tapped. */
+    fun lateGestures(): Int = if (!overlay.stopped) 0 else gestureTimes.count { it - overlay.stoppedAtMillis > STOP_BUDGET_MS }
+}
 
 /**
- * One tap, step by step; each step is checked before the next:
- * 1. read the app in front (not ours) and choose the node by [PilotRules] (refuses unsafe or unclear targets);
- * 2. Hex flies to it with Stop in reach (the same overlay as form fill);
- * 3. read again: the target must still be in the same place (the screen did not move under Hex);
- * 4. tap with `dispatchGesture` (needs `canPerformGestures` on the service);
- * 5. read again after a moment and note whether the screen changed.
- * Stop is polled every [POLL_MS], so it ends the pilot well inside a second.
+ * Runs an approved plan with Hex flying to each target and Stop always on screen. All safety rules live in core
+ * ([PlanExecutor], [dev.lattice.edge.hexplan.ScreenVerifier], [dev.lattice.edge.screen.PilotRules]); this only wires them to the phone.
  */
-internal suspend fun runPilotTap(
+internal suspend fun runPilotPlan(
     service: AccessibilityService,
-    query: String,
-    expectedHost: String?,
+    plan: HexPlan,
+    approvedHash: String,
     themeMode: ThemeMode,
+    appLabel: (String) -> String,
     foreignRoot: () -> AccessibilityNodeInfo?,
-): PilotOutcome = withContext(Dispatchers.Main) {
+): PilotSummary = withContext(Dispatchers.Main) {
     val t0 = SystemClock.elapsedRealtime()
-    val display = service.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
     val overlay = FormFillOverlay(service, themeMode, stopLabel = "Stop HexCore", windowTitle = "HexCore pilot")
-    var dispatched = false
-    var changed = false
-    var reason: String? = null
-    var stoppedAt: Long? = null
-    fun stopSeen() = overlay.stopped.also { if (it && stoppedAt == null) stoppedAt = SystemClock.elapsedRealtime() }
-    fun finish(): PilotOutcome {
-        val stopped = overlay.stopped
-        val latency = if (stopped) stoppedAt?.let { it - overlay.stoppedAtMillis } else null
-        return PilotOutcome(dispatched, changed, stopped, reason, latency?.coerceAtLeast(0), SystemClock.elapsedRealtime() - t0)
-    }
-    val witness = service.applicationContext.graph.pilotWitness
-    var app = "-"
-    var targetTag = "-"
-    fun record(outcome: String, why: String): Long? =
-        witness.append(WitnessEvent(System.currentTimeMillis(), app, "tap", 1, APPROVAL, outcome, why, targetTag))
+    val host = AndroidPilotHost(service, overlay, foreignRoot, service.applicationContext.graph.pilotWitness, appLabel)
     overlay.show()
+    var summary = PilotSummary(false, 0, plan.steps.size, "did not start", 0, null, 0, 0)
     try {
-        suspend fun look(): Pair<String?, List<PilotNode>>? {
-            val root = withContext(Dispatchers.Default) { foreignRoot() } ?: return null
-            val host = root.packageName?.toString()
-            return host to withContext(Dispatchers.Default) { readPilotNodes(root) }
-        }
-        val first = look()
-        if (first == null) { reason = "no app to tap in"; return@withContext finish() }
-        val (host, nodes) = first
-        app = host ?: "-"
-        if (expectedHost != null && host != expectedHost) { reason = "the app changed"; return@withContext finish() }
-        when (val c = PilotRules.choose(query, host, nodes, display.width(), display.height())) {
-            is PilotChoice.Refused -> { reason = c.reason.words; record("refused", c.reason.name); return@withContext finish() }
-            is PilotChoice.Target -> {
-                targetTag = WitnessChain.target(witness.salt(), "node", c.node.label)
-                overlay.flyTo(c.x.toFloat(), c.y.toFloat(), "Tapping")
-                // Fly, polling Stop; the flight is about half a second.
-                var waited = 0L
-                while (waited < FLY_WAIT_MS) { if (stopSeen()) { record("stopped", "while flying"); return@withContext finish() }; delay(POLL_MS); waited += POLL_MS }
-                // The screen must not have moved under Hex.
-                val again = look()
-                val check = again?.let { (h, n) -> if (h == host) PilotRules.choose(query, h, n, display.width(), display.height()) else null }
-                if (check !is PilotChoice.Target || !PilotRules.stillThere(c, check)) { reason = "the screen moved"; record("refused", "screen moved"); return@withContext finish() }
-                if (stopSeen()) { record("stopped", "before the tap"); return@withContext finish() }
-                // Fail closed: the attempt is on the record before the tap is sent; if it cannot be written, nothing is tapped.
-                if (record("attempted", "tap") == null) { reason = "the Witness log is full or unwritable"; return@withContext finish() }
-                val before = pilotFingerprint(again.second)
-                val path = Path().apply { moveTo(c.x.toFloat(), c.y.toFloat()) }
-                val done = CompletableDeferred<Boolean>()
-                val sent = service.dispatchGesture(
-                    GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, TAP_MS)).build(),
-                    object : AccessibilityService.GestureResultCallback() {
-                        override fun onCompleted(g: GestureDescription?) { done.complete(true) }
-                        override fun onCancelled(g: GestureDescription?) { done.complete(false) }
-                    },
-                    null,
-                )
-                dispatched = sent && (withTimeoutOrNull(GESTURE_TIMEOUT_MS) { done.await() } == true)
-                if (!dispatched) reason = "Android did not take the tap"
-                record(if (dispatched) "done" else "failed", if (dispatched) "dispatched" else "gesture not taken")
-                // Did anything respond? Look again after the app has had a moment.
-                var looked = 0L
-                while (looked < SETTLE_MS) { if (stopSeen()) break; delay(POLL_MS); looked += POLL_MS }
-                val after = look()
-                changed = after != null && (after.first != host || pilotFingerprint(after.second) != before)
-            }
-        }
+        val run = PlanExecutor(host).run(plan, approvedHash)
+        summary = PilotSummary(
+            run.status == RunStatus.DONE, run.stepsDone, plan.steps.size, run.reason?.words, run.dispatched,
+            host.stopMs(), host.lateGestures(), SystemClock.elapsedRealtime() - t0,
+        )
     } finally {
-        val out = finish()
         overlay.hide()
         service.applicationContext.graph.debugLog.add(
             "pilot",
-            detail = "tap dispatched=${out.dispatched} changed=${out.changed} stopped=${out.stopped} ms=${out.totalMs}" +
-                (out.stopLatencyMs?.let { " stopMs=$it" } ?: "") + (out.reason?.let { " refused=${it.take(40)}" } ?: ""),
+            detail = "plan steps=${summary.steps} done=${summary.stepsDone} finished=${summary.finished} dispatched=${summary.dispatched} " +
+                "ms=${summary.totalMs}" + (summary.stopMs?.let { " stopMs=$it lateGestures=${summary.lateGestures}" } ?: "") +
+                (summary.reason?.let { " reason=${it.take(60)}" } ?: ""),
         )
         val words = when {
-            out.reason != null -> "HexCore did not tap: ${out.reason}"
-            out.stopped -> "Stopped."
-            out.dispatched && out.changed -> "HexCore tapped it."
-            out.dispatched -> "HexCore tapped it, but the screen did not change."
-            else -> "HexCore could not tap."
+            summary.finished -> "HexCore finished the plan (${summary.stepsDone} steps)."
+            summary.reason == "Stopped." -> "Stopped after ${summary.stepsDone} of ${summary.steps} steps."
+            else -> "HexCore stopped after ${summary.stepsDone} of ${summary.steps}: ${summary.reason}"
         }
         Toast.makeText(service, words, Toast.LENGTH_LONG).show()
     }
-    finish()
+    summary
 }
 
-/** The approval a single-tap test runs under, until plans carry their own hash. */
-private const val APPROVAL = "user-typed-name"
-private const val FLY_WAIT_MS = 560L
-private const val POLL_MS = 25L
 private const val TAP_MS = 60L
 private const val GESTURE_TIMEOUT_MS = 1_000L
-private const val SETTLE_MS = 700L

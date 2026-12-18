@@ -226,6 +226,10 @@
       "layer": "engine",
       "summary": "The router: the request, the decision, the precedence order, the fallback waits and the stored-reply tracker."
     },
+    "core.hexplan": {
+      "layer": "domain",
+      "summary": "The Hex Pilot plan: the plan hash, the parser, the screen verifier, Dissent and the plan executor."
+    },
     "core.witness": {
       "layer": "domain",
       "summary": "The Witness hash chain: content-free action records, linked by SHA-256, with a verifier."
