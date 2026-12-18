@@ -14,8 +14,8 @@ class MenuTabsTest {
     // Settings tabs
 
     @Test fun settings_tabs_are_privacy_models_voice_system_in_that_order() {
-        assertEquals(listOf("Privacy", "Models", "Voice", "System"), SettingsTab.entries.map { it.label })
-        assertEquals(listOf("consent", "models", "voice", "system"), SettingsTab.entries.map { it.key })
+        assertEquals(listOf("Privacy", "Memory", "Models", "Voice", "System"), SettingsTab.entries.map { it.label })
+        assertEquals(listOf("consent", "memory", "models", "voice", "system"), SettingsTab.entries.map { it.key })
     }
 
     @Test fun settings_tab_from_key_round_trips_every_tab() {
@@ -47,7 +47,7 @@ class MenuTabsTest {
     @Test fun status_tabs_leave_voice_out_without_a_voice_backend() {
         assertEquals(StatusTab.entries.toList(), StatusTab.offered(hasVoice = true))
         assertEquals(
-            listOf(StatusTab.ENGINES, StatusTab.NETWORK, StatusTab.ROUTE, StatusTab.COMPANION, StatusTab.DEBUG),
+            listOf(StatusTab.ENGINES, StatusTab.NETWORK, StatusTab.ROUTE, StatusTab.DEBUG),
             StatusTab.offered(hasVoice = false),
         )
     }
@@ -78,7 +78,6 @@ class MenuTabsTest {
     }
 
     @Test fun status_badge_is_absent_for_tabs_without_an_overview() {
-        assertNull(StatusTab.COMPANION.badge(tiles, hasVoice = true))
         assertNull(StatusTab.DEBUG.badge(tiles, hasVoice = true))
     }
 

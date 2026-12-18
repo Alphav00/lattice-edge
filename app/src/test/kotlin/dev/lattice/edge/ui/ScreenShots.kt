@@ -1,5 +1,7 @@
 package dev.lattice.edge.ui
 
+import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.components.LocalSectionsOpen
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -411,19 +413,20 @@ class ScreenShots {
         }
     }
 
-    /** #108: a renamed companion and a non-default bubble size, in Status and in the overlay views. */
-    @Test fun statusCompanionNamed() = both("status_companion_named") {
-        AppFrame(TAB_STATUS, {}) {
-            StatusContent(
-                running = true, engines = emptyMap(), gemmaState = "Ready on GPU", online = true,
-                decision = null, onService = {}, onRefresh = {},
-                avatar = AvatarOverlayUi(
-                    on = true, granted = true, serviceRunning = true, hasAtlas = false, note = null,
-                    phoneGranted = true, guardOn = false, onToggle = {}, onPhone = {}, onGuard = {},
-                    onGrant = {}, onImport = {}, onReset = {}, name = "Clip", sizeDp = 88,
-                ),
-                initialTab = StatusTab.COMPANION,
-            )
+    /** #108: a renamed companion and a non-default bubble size, in Settings > Voice (card open). */
+    @Test fun settingsCompanionNamed() = both("settings_companion_named") {
+        AppFrame(TAB_SETTINGS, {}) {
+            CompositionLocalProvider(LocalSectionsOpen provides true) {
+                Column(Modifier.padding(InstrumentSpacing.lg)) {
+                    CompanionCard(
+                        AvatarOverlayUi(
+                            on = true, granted = true, serviceRunning = true, hasAtlas = false, note = null,
+                            phoneGranted = true, guardOn = false, onToggle = {}, onPhone = {}, onGuard = {},
+                            onGrant = {}, onImport = {}, onReset = {}, name = "Clip", sizeDp = 88,
+                        ),
+                    )
+                }
+            }
         }
     }
 
@@ -455,10 +458,10 @@ class ScreenShots {
         }
     }
 
-    /** The Companion tab when the companion's state is not passed in: a short note, not an empty pane. */
-    @Test fun statusCompanionEmpty() = both("status_companion_empty") {
-        AppFrame(TAB_STATUS, {}) {
-            StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}, initialTab = StatusTab.COMPANION)
+    /** The Companion card while its state has not loaded: closed, it says so in one line. */
+    @Test fun settingsCompanionEmpty() = both("settings_companion_empty") {
+        AppFrame(TAB_SETTINGS, {}) {
+            Column(Modifier.padding(InstrumentSpacing.lg)) { CompanionCard(null) }
         }
     }
 
