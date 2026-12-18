@@ -3,10 +3,6 @@ package dev.lattice.edge.runner
 import java.io.File
 import java.net.URI
 import java.net.InetAddress
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
 
 /**
  * The prototype's terminal front end (`run` and `log`). It drives [GraphRunner] start to finish:
@@ -143,14 +139,10 @@ class RunnerSession(
         val BUILT_IN: Map<String, Seat> = mapOf(
             "fetch_url" to Seat { _, input ->
                 val url = input.trim().lines().first().trim()
-                val uri = publicWebAddress(url)
-                // Redirects are not followed: a public page could otherwise bounce the request to a private address.
-                val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build()
-                val response = client.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofInputStream())
-                require(response.statusCode() !in 300..399) { "fetch_url got a redirect (HTTP ${response.statusCode()}); it does not follow redirects. Use the final address." }
-                val bytes = response.body().use { it.readNBytes(MAX_FETCH_BYTES + 1) }
-                require(response.statusCode() in 200..299) { "fetch_url got HTTP ${response.statusCode()}." }
-                require(bytes.size <= MAX_FETCH_BYTES) { "fetch_url stopped: the page is over ${MAX_FETCH_BYTES / 1024} KB." }
+                // T23: one lookup, public-only, pinned connect, no redirects, no compression, 2 MiB cap while reading.
+                val result = PinnedFetcher().fetch(url)
+                require(result.status in 200..299) { "fetch_url got HTTP ${result.status}." }
+                val bytes = result.body
                 val text = String(bytes, Charsets.UTF_8).replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
                     .replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
                 SeatResult(text.take(6000))
@@ -160,7 +152,7 @@ class RunnerSession(
         /**
          * Refuses any address that is not a public web address: not http(s), no host, or a host that
          * resolves to loopback, private, link-local, carrier-grade NAT, unique-local or multicast space.
-         * Known gap: DNS can change between this check and the connect (rebinding); see the packet.
+         * The fetch itself pins to the checked addresses (PinnedFetcher), so DNS rebinding cannot redirect it.
          */
         fun publicWebAddress(url: String): URI {
             val uri = runCatching { URI(url) }.getOrNull()
@@ -171,30 +163,8 @@ class RunnerSession(
             return uri
         }
 
-        fun isPublic(a: InetAddress): Boolean {
-            if (a.isAnyLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isMulticastAddress) return false
-            val b = a.address
-            if (b.size == 4) {
-                val x = b[0].toInt() and 0xff; val y = b[1].toInt() and 0xff
-                val z = b[2].toInt() and 0xff
-                if (x == 0 || x == 10 || x == 127 || (x == 100 && y in 64..127) || (x == 169 && y == 254) ||
-                    (x == 172 && y in 16..31) || (x == 192 && y == 168) || x >= 224 ||
-                    (x == 192 && y == 0 && z == 0) || (x == 192 && y == 0 && z == 2) || (x == 198 && y in 18..19) ||
-                    (x == 198 && y == 51 && z == 100) || (x == 203 && y == 0 && z == 113)) return false
-            } else {
-                val x = b[0].toInt() and 0xff
-                if ((x and 0xfe) == 0xfc) return false // fc00::/7 unique local
-                val y = b[1].toInt() and 0xff
-                if (x == 0x20 && y == 0x01 && b[2].toInt() == 0 && b[3].toInt() == 0) return false // 2001::/32 Teredo
-                if (x == 0x20 && y == 0x01 && (b[2].toInt() and 0xff) == 0x0d && (b[3].toInt() and 0xff) == 0xb8) return false // 2001:db8::/32 documentation
-                if (x == 0x00 && y == 0x64 && (b[2].toInt() and 0xff) == 0xff && (b[3].toInt() and 0xff) == 0x9b) return false // 64:ff9b::/96 NAT64
-                // IPv4-mapped (::ffff:a.b.c.d): judge the IPv4 address.
-                if (b.take(10).all { it.toInt() == 0 } && (b[10].toInt() and 0xff) == 0xff && (b[11].toInt() and 0xff) == 0xff) {
-                    return isPublic(InetAddress.getByAddress(b.copyOfRange(12, 16)))
-                }
-            }
-            return true
-        }
+        /** Same policy as the fetcher (T23): RFC 6890 IPv4, fail-closed IPv6 outside 2000::/3. */
+        fun isPublic(a: InetAddress): Boolean = AddressPolicy.isPublic(a)
 
         /** Prints a thread's log, oldest first, and says whether its hash chain holds. */
         fun printLog(store: CheckpointStore, threadId: String, out: (String) -> Unit): Int {
