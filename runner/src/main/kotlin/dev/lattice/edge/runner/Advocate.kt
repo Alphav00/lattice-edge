@@ -37,7 +37,28 @@ data class AdvocateRules(
  */
 object Advocate {
     private val SELF_CERTIFY = setOf("tested", "verified", "done", "shipped", "pass", "passed", "approved")
-    private val BLOCKED_ACTIONS = setOf("spend", "pay", "purchase", "deploy")
+    private val BLOCKED_ACTIONS = setOf("spend", "spending", "pay", "payment", "purchase", "buy", "deploy", "deployment", "release", "publish")
+    private val SELF_CERT_KEYS = setOf("status", "verdict", "result", "reconciled", "certified", "verified", "approved")
+    private val TRUTHY = setOf("true", "yes", "1")
+    private val WORD = Regex("[a-z]+")
+
+    /** A9: a spend or deploy named anywhere in a node's params, as an action value or as a flag key set true. */
+    private fun blockedAction(n: RunnerNode): String? {
+        n.params["action"]?.lowercase()?.let { a -> WORD.findAll(a).map { it.value }.firstOrNull { it in BLOCKED_ACTIONS }?.let { return it } }
+        return n.params.entries.firstOrNull { (k, v) -> k.lowercase() in BLOCKED_ACTIONS && v.trim().lowercase() in TRUTHY }?.key
+    }
+
+    /** A7: a param that certifies the node's own work (a self-certify word, or a certify flag set true). */
+    private fun selfCertified(n: RunnerNode): String? = n.params.entries.firstOrNull { (k, v) ->
+        val key = k.lowercase()
+        val words = WORD.findAll(v.lowercase()).map { it.value }.toSet()
+        key in SELF_CERT_KEYS && (words.any { it in SELF_CERTIFY } || v.trim().lowercase() in TRUTHY)
+    }?.let { "${it.key}=${it.value}" }
+
+    private fun httpsHost(source: String?): Boolean {
+        val u = source?.let { runCatching { java.net.URI(it.trim()) }.getOrNull() } ?: return false
+        return u.scheme == "https" && !u.host.isNullOrBlank() && u.host.contains('.')
+    }
 
     fun simulate(graph: RunnerGraph, rules: AdvocateRules = AdvocateRules()): SimulationReport {
         val order = GraphValidator.topologicalOrder(graph)
@@ -117,7 +138,7 @@ object Advocate {
     /** A tool step is a side effect unless it is a known read-only tool; a declared flag can add one, never remove one. */
     fun isSideEffect(node: RunnerNode, rules: AdvocateRules = AdvocateRules()): Boolean =
         node.params["side_effect"] == "true" ||
-            node.params["action"]?.lowercase() in BLOCKED_ACTIONS ||
+            blockedAction(node) != null ||
             (node.kind == NodeKind.TOOL && node.seat !in rules.readOnlyTools)
 
     /**
@@ -132,25 +153,26 @@ object Advocate {
                 val builder = graph.nodeById[builderId]
                 when {
                     builder == null -> out += Verdict.REFUSE to "A6: ${n.id} audits $builderId, which is not in the graph."
-                    builder.seat != null && builder.seat == n.seat ->
+                    builderId == n.id -> out += Verdict.REFUSE to "A6: ${n.id} would audit itself."
+                    builder.seat.isNullOrBlank() || n.seat.isNullOrBlank() ->
+                        out += Verdict.REFUSE to "A6: ${n.id} and $builderId must both name a seat, so they can be told apart."
+                    builder.seat.equals(n.seat, ignoreCase = true) ->
                         out += Verdict.REFUSE to "A6: ${n.id} would audit its own seat's work (${n.seat}). Builder and auditor must differ."
                     graph.forwardEdges.none { it.from == builderId && it.to == n.id } && !reaches(graph, builderId, n.id) ->
                         out += Verdict.REFUSE to "A6: auditor ${n.id} does not come after the builder $builderId."
                 }
             }
-            listOf("status", "verdict").forEach { key ->
-                val v = n.params[key]?.trim()?.lowercase()
-                if (v != null && v in SELF_CERTIFY) out += Verdict.REFUSE to "A7: ${n.id} sets $key=$v in the graph. Only a gate, Chi or an auditor step may say that."
-            }
-            if (n.params["claim"] != null && n.params["source"]?.startsWith("https://") != true) {
+            selfCertified(n)?.let { out += Verdict.REFUSE to "A7: ${n.id} sets $it in the graph. Only a gate, Chi or an auditor step may say that." }
+            if (n.params["claim"] != null && !httpsHost(n.params["source"])) {
                 out += Verdict.REFUSE to "A8: ${n.id} makes a claim with no https source."
             }
-            if (n.params["action"]?.lowercase() in BLOCKED_ACTIONS) {
-                out += Verdict.REFUSE to "A9: ${n.id} would ${n.params["action"]}. Spending money or deploying needs Chi outside the Runner."
-            }
-            if (n.params["role"] == "build") {
+            blockedAction(n)?.let { out += Verdict.REFUSE to "A9: ${n.id} would $it. Spending money or deploying needs Chi outside the Runner." }
+            if (n.params["role"]?.trim()?.lowercase() == "build") {
                 val leak = sinkWithoutGate(graph, n.id)
-                if (leak != null) out += Verdict.REFUSE to "A10: build step ${n.id} reaches $leak with no gate or human step to stop it."
+                when {
+                    leak != null -> out += Verdict.REFUSE to "A10: build step ${n.id} reaches $leak with no gate or human step to stop it."
+                    !reachesGate(graph, n.id) -> out += Verdict.REFUSE to "A10: build step ${n.id} reaches no gate or human step (kill gate) at all."
+                }
             }
             val c = n.limits.maxCostUsd
             if (c != null && (!c.isFinite() || c < 0.0)) out += Verdict.REFUSE to "A11: ${n.id} has a cost limit that is not a finite number, 0 or more."
@@ -166,6 +188,20 @@ object Advocate {
             val id = queue.removeFirst()
             if (id == to) return true
             if (seen.add(id)) queue.addAll(next[id].orEmpty())
+        }
+        return false
+    }
+
+    private fun reachesGate(graph: RunnerGraph, start: String): Boolean {
+        val next = graph.forwardEdges.groupBy({ it.from }, { it.to })
+        val seen = HashSet<String>()
+        val queue = ArrayDeque(next[start].orEmpty())
+        while (queue.isNotEmpty()) {
+            val id = queue.removeFirst()
+            if (!seen.add(id)) continue
+            val kind = graph.nodeById.getValue(id).kind
+            if (kind == NodeKind.GATE || kind == NodeKind.HUMAN) return true
+            queue.addAll(next[id].orEmpty())
         }
         return false
     }

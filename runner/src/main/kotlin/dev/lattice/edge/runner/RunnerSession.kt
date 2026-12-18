@@ -138,10 +138,12 @@ class RunnerSession(
                 val uri = publicWebAddress(url)
                 // Redirects are not followed: a public page could otherwise bounce the request to a private address.
                 val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build()
-                val response = client.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofString())
+                val response = client.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofInputStream())
                 require(response.statusCode() !in 300..399) { "fetch_url got a redirect (HTTP ${response.statusCode()}); it does not follow redirects. Use the final address." }
+                val bytes = response.body().use { it.readNBytes(MAX_FETCH_BYTES + 1) }
                 require(response.statusCode() in 200..299) { "fetch_url got HTTP ${response.statusCode()}." }
-                val text = response.body().replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
+                require(bytes.size <= MAX_FETCH_BYTES) { "fetch_url stopped: the page is over ${MAX_FETCH_BYTES / 1024} KB." }
+                val text = String(bytes, Charsets.UTF_8).replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
                     .replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
                 SeatResult(text.take(6000))
             },
@@ -166,11 +168,18 @@ class RunnerSession(
             val b = a.address
             if (b.size == 4) {
                 val x = b[0].toInt() and 0xff; val y = b[1].toInt() and 0xff
+                val z = b[2].toInt() and 0xff
                 if (x == 0 || x == 10 || x == 127 || (x == 100 && y in 64..127) || (x == 169 && y == 254) ||
-                    (x == 172 && y in 16..31) || (x == 192 && y == 168) || x >= 224) return false
+                    (x == 172 && y in 16..31) || (x == 192 && y == 168) || x >= 224 ||
+                    (x == 192 && y == 0 && z == 0) || (x == 192 && y == 0 && z == 2) || (x == 198 && y in 18..19) ||
+                    (x == 198 && y == 51 && z == 100) || (x == 203 && y == 0 && z == 113)) return false
             } else {
                 val x = b[0].toInt() and 0xff
                 if ((x and 0xfe) == 0xfc) return false // fc00::/7 unique local
+                val y = b[1].toInt() and 0xff
+                if (x == 0x20 && y == 0x01 && b[2].toInt() == 0 && b[3].toInt() == 0) return false // 2001::/32 Teredo
+                if (x == 0x20 && y == 0x01 && (b[2].toInt() and 0xff) == 0x0d && (b[3].toInt() and 0xff) == 0xb8) return false // 2001:db8::/32 documentation
+                if (x == 0x00 && y == 0x64 && (b[2].toInt() and 0xff) == 0xff && (b[3].toInt() and 0xff) == 0x9b) return false // 64:ff9b::/96 NAT64
                 // IPv4-mapped (::ffff:a.b.c.d): judge the IPv4 address.
                 if (b.take(10).all { it.toInt() == 0 } && (b[10].toInt() and 0xff) == 0xff && (b[11].toInt() and 0xff) == 0xff) {
                     return isPublic(InetAddress.getByAddress(b.copyOfRange(12, 16)))
@@ -191,6 +200,8 @@ class RunnerSession(
             out(if (problem == null) "Hash chain verified: ${records.size} records." else "Hash chain FAILED: $problem")
             return if (problem == null) 0 else 1
         }
+
+        const val MAX_FETCH_BYTES = 2 * 1024 * 1024
 
         fun fileStore(dir: String) = FileCheckpointStore(File(dir))
     }

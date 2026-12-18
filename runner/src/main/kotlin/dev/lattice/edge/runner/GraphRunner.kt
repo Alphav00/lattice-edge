@@ -212,7 +212,7 @@ class GraphRunner(
                 return RunOutcome.Stopped("Seat ${node.seat} reported spend that is negative or not a finite number at $id. Stopped.")
             }
             if (ok != null) {
-                val tokens = t.tokens() + ok.tokens
+                val tokens = runCatching { Math.addExact(t.tokens(), ok.tokens) }.getOrDefault(Long.MAX_VALUE)
                 val cost = t.cost() + ok.costUsd
                 val nodeTokens = node.limits.maxTokens
                 if (tokens > graph.limits.maxTokens || cost > graph.limits.maxCostUsd || (nodeTokens != null && ok.tokens > nodeTokens)) {

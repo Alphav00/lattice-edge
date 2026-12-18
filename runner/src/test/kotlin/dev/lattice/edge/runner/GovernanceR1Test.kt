@@ -163,4 +163,51 @@ class GovernanceR1Test {
         assertTrue(runCatching { RevenueRules.review(ok, "cloud", true, setOf("cloud")) }.isFailure)
         assertEquals("accepted", RevenueRules.review(ok, "Chi", true, setOf("cloud")).status)
     }
+
+    // --- r2 (Gemini REJECTED f8e7f07) ---
+    @Test fun r2_a6_self_audit_and_missing_seats_are_refused() {
+        val self = """$ENDS, { "id": "m", "kind": "model", "seat": "cloud", "params": { "audits": "m" } }"""
+        assertTrue(findings(self, through).any { it.second.contains("audit itself") })
+        val noSeat = """$ENDS, { "id": "b", "kind": "prompt" }, { "id": "a", "kind": "prompt", "params": { "audits": "b" } }"""
+        val e = """{ "from": "in", "to": "b" }, { "from": "b", "to": "a" }, { "from": "a", "to": "out" }"""
+        assertTrue(findings(noSeat, e).any { it.second.contains("must both name a seat") })
+        val sameCase = """$ENDS, { "id": "b", "kind": "model", "seat": "Cloud" }, { "id": "a", "kind": "model", "seat": "cloud", "params": { "audits": "b" } }"""
+        assertTrue(findings(sameCase, e).any { it.second.contains("its own seat") })
+    }
+
+    @Test fun r2_a9_catches_flags_and_phrases_and_a10_needs_a_real_gate() {
+        for (p in listOf(""""deployment": "true"""", """"Spending": "yes"""", """"action": "please deploy now"""")) {
+            val n = """$ENDS, { "id": "m", "kind": "model", "seat": "cloud", "params": { $p } }"""
+            assertTrue(p, findings(n, through).any { it.second.startsWith("A9") })
+        }
+        val upper = """$ENDS, { "id": "m", "kind": "model", "seat": "cloud", "params": { "role": "Build" } }"""
+        assertTrue(findings(upper, through).any { it.second.startsWith("A10") })
+    }
+
+    @Test fun r2_a7_a8_tighter() {
+        val rec = """$ENDS, { "id": "m", "kind": "model", "seat": "cloud", "params": { "reconciled": "true" } }"""
+        assertTrue(findings(rec, through).any { it.second.startsWith("A7") })
+        val phrase = """$ENDS, { "id": "m", "kind": "model", "seat": "cloud", "params": { "status": "all tests passed" } }"""
+        assertTrue(findings(phrase, through).any { it.second.startsWith("A7") })
+        val bare = """$ENDS, { "id": "m", "kind": "model", "seat": "cloud", "params": { "claim": "x", "source": "https://" } }"""
+        assertTrue(findings(bare, through).any { it.second.startsWith("A8") })
+    }
+
+    @Test fun r2_more_non_public_ranges_are_refused() {
+        for (ip in listOf("192.0.0.1", "192.0.2.5", "198.18.0.1", "198.19.255.1", "198.51.100.1", "203.0.113.9", "64:ff9b::a00:1", "2001::1", "2001:db8::1")) {
+            assertFalse(ip, RunnerSession.isPublic(InetAddress.getByName(ip)))
+        }
+        assertTrue(RunnerSession.isPublic(InetAddress.getByName("2606:4700::1111")))
+    }
+
+    @Test fun r2_revenue_dates_are_real_and_seats_match_any_case() {
+        val ok = RevenueRecord("r1", 1.0, "USD", "s", "2026-12-18")
+        assertTrue(RevenueRules.problems(ok.copy(earnedOn = "2026-99-99")).isNotEmpty())
+        assertTrue(runCatching { RevenueRules.review(ok, "CLOUD", true, setOf("cloud")) }.isFailure)
+    }
+
+    @Test fun r2_token_overflow_stops_instead_of_wrapping() {
+        val out = GraphRunner(load(graphJson("$ENDS, $echo", through)), mapOf("cloud" to Seat { _, _ -> SeatResult("x", tokens = Long.MAX_VALUE) }), MemoryCheckpointStore()).start("t", "hi")
+        assertTrue(out is RunOutcome.Stopped && out.reason.contains("budget"))
+    }
 }

@@ -238,7 +238,7 @@ object GraphLoader {
                         maxIterations = b.long("max_iterations")?.toInt(),
                         maxTokens = b.long("max_tokens"),
                         maxSeconds = b.long("max_seconds"),
-                        noProgressDelta = (b["no_progress_delta"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull,
+                        noProgressDelta = (b["no_progress_delta"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it.isFinite() },
                     )
                 }
                 RunnerEdge(
@@ -247,7 +247,7 @@ object GraphLoader {
                     type = type,
                     condition = obj.string("condition"),
                     budget = budget,
-                    probability = (obj["probability"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull,
+                    probability = (obj["probability"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it.isFinite() },
                     customName = obj.string("custom_name"),
                     customLoop = (obj["loop"] as? JsonPrimitive)?.booleanOrNull ?: false,
                 )
