@@ -51,7 +51,7 @@ class HubOverviewTest {
 
     @Test fun failed_reply_keeps_the_route_and_adds_the_fault_mark() {
         val chat = hubNodes(HubUi(sessions = 2, decision = decision, failed = true)).first { it.target == HubTarget.CHAT }
-        assertEquals("2 sessions · OWUI", chat.value)
+        assertEquals("2 sessions\nOWUI", chat.value)
         assertEquals(SignalRoute.REMOTE, chat.route)
         assertEquals(SignalKind.FAULT, chat.signal)
     }
@@ -77,10 +77,10 @@ class HubOverviewTest {
     @Test fun chat_node_carries_route_and_state_counts_carry_none() {
         val nodes = hubNodes(HubUi(sessions = 1, prompts = 12, memories = 0, decision = decision, fellBack = true))
         val chat = nodes.first { it.target == HubTarget.CHAT }
-        assertEquals("1 session · Gemma", chat.value)
+        assertEquals("1 session\nGemma", chat.value)
         assertEquals(SignalRoute.LOCAL, chat.route)
         assertEquals(SignalKind.CAUTION, chat.signal)
-        assertEquals("Chat, 1 session · Gemma, on-device, caution", chat.spoken)
+        assertEquals("Chat, 1 session Gemma, on-device, caution", chat.spoken)
         val prompts = nodes.first { it.target == HubTarget.PROMPTS }
         assertEquals("12 saved", prompts.value)
         assertNull(prompts.route)
@@ -101,12 +101,13 @@ class HubOverviewTest {
 
     @Test fun status_node_names_every_offline_engine_on_its_own_line() {
         val one = hubNodes(HubUi(engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true))).first { it.target == HubTarget.STATUS }
-        assertEquals("1/2 ready\nNano off", one.value)
+        assertEquals("1/2 ready", one.value)
+        assertTrue(one.spoken.startsWith("Status, 1 of 2 ready, Nano off"))
         val two = hubNodes(
             HubUi(engines = mapOf(EngineId.OWUI to false, EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to false)),
         ).first { it.target == HubTarget.STATUS }
         // Engine order, not map order; short names so two fit the tile's second line.
-        assertEquals("2/4 ready\nGGUF, OWUI off", two.value)
+        assertEquals("2/4 ready", two.value)
         // The tile's short count is read in full.
         assertTrue(two.spoken.startsWith("Status, 2 of 4 ready, GGUF, OWUI off"))
     }

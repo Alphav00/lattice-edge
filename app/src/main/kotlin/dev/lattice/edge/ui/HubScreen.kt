@@ -242,7 +242,8 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
     // The shape is the last reply's route, so the word beside it names that reply's engine, not the count alone.
     val chatRoute = if (engine == null) null else routeOf(engine)
-    val chatValue = count(ui.sessions, "session", "sessions") + (engine?.let { " · ${it.short}" } ?: "")
+    // Count and engine on their own lines, so a narrow tile never breaks after a dangling separator.
+    val chatValue = count(ui.sessions, "session", "sessions") + (engine?.let { "\n${it.short}" } ?: "")
     val chatSignal = when {
         ui.failed -> SignalKind.FAULT
         ui.fellBack -> SignalKind.CAUTION
@@ -253,8 +254,8 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
     val localReady = ui.engines.any { it.key.local && it.value }
     val remoteReady = ui.engines.any { !it.key.local && it.value }
     // AUD-003: name every engine that is down, so the Hub says what is not ready, in engine order with short
-    // names. The tile shows "2/4 ready" so the count holds one line at 360dp and the names get the rest;
-    // the spoken text says "2 of 4 ready". With none ready the fault mark says it all.
+    // names. The tile shows only "2/4 ready" on one line, so every node keeps the same two-line grid (Chi 21:3xZ);
+    // the spoken text says "2 of 4 ready, GGUF, OWUI off" and the Status screen, one tap away, lists each engine.
     val offNames = ui.engines.filterValues { !it }.keys.sortedBy { it.ordinal }.joinToString(", ") { it.short }
     val offLine = if (ready in 1 until known) "$offNames off" else null
     return listOf(
@@ -263,7 +264,7 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
         HubNode(HubTarget.MEMORY, "Memory", count(ui.memories, "entry", "entries")),
         HubNode(
             HubTarget.STATUS, "Status",
-            if (known == 0) "Probing" else listOfNotNull("$ready/$known ready", offLine).joinToString("\n"),
+            if (known == 0) "Probing" else "$ready/$known ready",
             route = when {
                 known == 0 -> SignalRoute.IDLE
                 localReady -> SignalRoute.LOCAL
@@ -761,8 +762,8 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
                 Led(signal = node.signal, route = node.route, busy = node.busy, size = 8.dp, idleColor = cs.onSurfaceVariant)
                 Spacer(Modifier.width(InstrumentSpacing.xs))
             }
-            // Three lines: a two-line value (Status names the engines that are off) may wrap once more in a narrow tile.
-            Text(node.value, style = CodeStyle, color = valueInk, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            // At most two lines (Chat's "3 sessions · Gemma" may wrap once in a narrow tile); Status is one line.
+            Text(node.value, style = CodeStyle, color = valueInk, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
 }
