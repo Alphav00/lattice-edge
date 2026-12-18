@@ -165,7 +165,7 @@ data class AppSettings(
     val avatarRoam: Boolean = false,
     /** Bounded roam trail as safe-box fractions; empty when Roam is off or forgotten. */
     val avatarRoamTrail: String = "",
-    /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
+    /** "Companion sounds": short earcons on pose changes, taps, and panel open. On by default (Chi 2026-12-18: Hex should be heard). */
     val companionSounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
     /** Hex Lab: one saved style per theme (edge shape, glow, Hex colours and motion); absent = theme default. */
     val hexStyles: Map<ThemeMode, HexStyle> = emptyMap(),
@@ -483,7 +483,7 @@ class SettingsRepository(private val ctx: Context) {
 
     /** The "Forget trail" control. */
     suspend fun clearAvatarRoamTrail() = ctx.settingsStore.edit { it.remove(K.avatarRoamTrail) }
-    /** "Companion sounds": short earcons for the companion overlay. Off by default. */
+    /** "Companion sounds": short earcons for the companion overlay and the Hub's Hex. On by default. */
     suspend fun setCompanionSounds(v: Boolean) = ctx.settingsStore.edit { it[K.companionSounds] = v }
     /** Hex Lab's Save and Reset: a default style removes the theme's entry, so the theme draws as before. */
     suspend fun setHexStyle(theme: ThemeMode, style: HexStyle) = ctx.settingsStore.edit {

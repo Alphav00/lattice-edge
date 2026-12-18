@@ -280,7 +280,7 @@ data class AvatarOverlayUi(
     val roamTrail: Int = 0,
     val onRoam: (Boolean) -> Unit = {},
     val onForgetTrail: () -> Unit = {},
-    /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
+    /** "Companion sounds": short earcons on pose changes, taps, and panel open. On by default. */
     val sounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
     val onSounds: (Boolean) -> Unit = {},
 )

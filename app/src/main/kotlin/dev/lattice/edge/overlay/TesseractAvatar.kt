@@ -142,6 +142,9 @@ internal fun TesseractHexCoreAvatar(
     }
 }
 
+/** The well behind the rings: low enough that the screen behind Hex stays readable through him. */
+private const val WELL_ALPHA = 0.30f
+
 private fun DrawScope.drawTesseractAvatar(
     state: TesseractAvatarState,
     pose: AvatarPose,
@@ -159,10 +162,11 @@ private fun DrawScope.drawTesseractAvatar(
     val outerR = d * 0.46f
     val emblemR = d * 0.31f
 
-    // Layered Dark Aero gunmetal well.
+    // See-through well (Chi 2026-12-18: "impossible to see through him"): a faint gunmetal tint that fades
+    // to clear at the rim, so the app behind shows through the rings.
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(HexGunmetal, HexDeepGunmetal),
+            colors = listOf(HexGunmetal.copy(alpha = WELL_ALPHA), HexDeepGunmetal.copy(alpha = WELL_ALPHA * 0.4f), Color.Transparent),
             center = center,
             radius = outerR * 1.15f,
         ),
@@ -398,8 +402,8 @@ private fun DrawScope.drawEventHorizon(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color.Black.copy(alpha = 0.80f),
                 Color.Black.copy(alpha = 0.55f),
+                Color.Black.copy(alpha = 0.30f),
                 Color.Transparent,
             ),
             center = center,

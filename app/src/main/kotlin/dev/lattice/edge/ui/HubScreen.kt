@@ -74,6 +74,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.avatar.CompanionSound
+import dev.lattice.edge.avatar.CompanionSounds
+import dev.lattice.edge.overlay.CompanionSoundPlayer
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.ime.ScopeReader
 import dev.lattice.edge.model.EngineId
@@ -338,6 +341,17 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
         engines = if (settings?.owuiPaused == true) probed - EngineId.OWUI else probed
     }
 
+    // Hex answers a tap in the Hub core with his tap earcon (Chi 2026-12-18: "I have yet to hear any audio feedback").
+    // Same silence rules as the bubble: the Companion sounds switch, Silent, Do Not Disturb, a call, speech playing.
+    val earcons = remember(ctx) { CompanionSoundPlayer(ctx.applicationContext) }
+    DisposableEffect(earcons) { onDispose { earcons.release() } }
+    val soundsOn = settings?.companionSounds ?: CompanionSounds.DEFAULT_ENABLED
+    val hubOpen: (HubTarget) -> Unit = { target ->
+        if (target == HubTarget.HEX_LAB) {
+            earcons.playIfAllowed(CompanionSound.BUBBLE_TAP, enabled = soundsOn, overlayShowing = true, overlayHidden = false, speechPlaying = graph.speech.state.value.busy)
+        }
+        onOpen(target)
+    }
     val (fellBack, failed) = remember(decision, debugEvents) { hubOutcome(decision, debugEvents) }
     val voice = rememberHubVoice(graph)
     val s = settings
@@ -364,7 +378,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             voice = voice,
             sharingLog = s?.debugShareOn == true,
         ),
-        onOpen = onOpen,
+        onOpen = hubOpen,
     )
 }
 

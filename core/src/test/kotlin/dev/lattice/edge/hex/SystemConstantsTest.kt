@@ -61,10 +61,10 @@ class SystemConstantsTest {
         assertEquals("100 dp", check.valueText)
     }
 
-    @Test fun companionSoundsEnabledShowsAsCustom() {
-        val check = SystemConstants.check(SystemConstants.core(companionSounds = true)).single { it.constant.id == "overlay.sounds" }
+    @Test fun companionSoundsOffShowsAsCustom() {
+        val check = SystemConstants.check(SystemConstants.core(companionSounds = false)).single { it.constant.id == "overlay.sounds" }
         assertEquals(ConstantStatus.CUSTOM, check.status)
-        assertEquals("1 flag (0 off, 1 on)", check.valueText)
+        assertEquals("0 flag (0 off, 1 on)", check.valueText)
     }
 
     @Test fun numbersAreGroupedTheSameInEveryLocale() {

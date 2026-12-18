@@ -67,6 +67,12 @@ class CompanionSoundPlayer(ctx: Context) {
         executor.execute { playStatic(pcm, durationMs) }
     }
 
+    /** Stops any earcon and ends the player's thread; the player is not used again after this. */
+    fun release() {
+        stop()
+        executor.shutdown()
+    }
+
     fun stop() {
         activeTrack.getAndSet(null)?.let { t ->
             runCatching { t.pause(); t.flush() }
