@@ -360,26 +360,22 @@ class ScreenShots {
     @Test fun statusLive() = both("status_live") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                 gemmaState = "Ready on GPU", online = true,
                 decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
-                onService = {}, onRefresh = {},
+                onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone,
                 litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
     }
 
-    /** The Voice tab with the on-device voice (Chatterbox not chosen): the panel and the tab's badge. */
-    @Test fun statusVoiceBackend() = both("status_voice_backend") {
+    /** Status with nothing to fix: the calm Needs you line, This phone and every model ready. */
+    @Test fun statusAllGood() = both("status_all_good") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to true),
                 gemmaState = "Ready on GPU", online = true, decision = null, onService = {}, onRefresh = {},
-                voice = VoiceBackendUi(
-                    endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
-                    chosen = false, health = null, onDeviceEngine = "Speech Services by Google",
-                ),
-                initialTab = StatusTab.VOICE,
+                phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
     }
@@ -436,31 +432,21 @@ class ScreenShots {
         }
     }
 
-    /** The Route tab with a routed message: the engines tried, in order, and why. */
-    @Test fun statusRoute() = both("status_route") {
+    /** Offline with no model ready: Needs you lists the problems, each with its fix button. */
+    @Test fun statusNeedsModel() = both("status_needs_model") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
-                gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
-                onService = {}, onRefresh = {},
-                litertlmFile = "gemma-4-E2B-it.litertlm",
-                initialTab = StatusTab.ROUTE,
+                false, mapOf(EngineId.NANO to false, EngineId.GEMMA to false), "Not loaded", false, null, {}, {},
+                needs = statusNeeds(localModelReady = false, micAllowed = false, keyboardOn = false, assistantRunning = false, notificationsAllowed = true),
+                phone = samplePhone.copy(thermalStatus = 3, charging = true),
             )
         }
     }
 
-    /** The Network tab while offline. */
-    @Test fun statusNetwork() = both("status_network") {
-        AppFrame(TAB_STATUS, {}) {
-            StatusContent(false, emptyMap(), "Not loaded", false, null, {}, {}, initialTab = StatusTab.NETWORK)
-        }
-    }
-
-    /** The Debug tab with no events yet. */
+    /** The event log opened, with no events yet. */
     @Test fun statusDebug() = both("status_debug") {
         AppFrame(TAB_STATUS, {}) {
-            StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}, initialTab = StatusTab.DEBUG)
+            StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}, logOpen = true)
         }
     }
 
@@ -545,10 +531,10 @@ class ScreenShots {
         LatticeEdgeTheme(ThemeMode.AERO_2000) {
             AppFrame(TAB_STATUS, {}) {
                 StatusContent(
-                    running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                    running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                     gemmaState = "Ready on GPU", online = true,
                     decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
-                    onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+                    onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
                 )
             }
         }
@@ -617,10 +603,10 @@ class ScreenShots {
     @Test fun statusHellscape() = hellscape("status_live") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                 gemmaState = "Ready on GPU", online = true,
                 decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
-                onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+                onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
     }
@@ -673,10 +659,10 @@ class ScreenShots {
     @Test fun statusColdOccult() = coldOccult("status_live") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                 gemmaState = "Ready on GPU", online = true,
                 decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
-                onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+                onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
     }
@@ -708,3 +694,7 @@ class ScreenShots {
         )
     }
 }
+
+/** Status v5 fixtures: one phone reading and one problem to fix. */
+private val samplePhone = PhoneHealth(batteryPercent = 82, charging = false, thermalStatus = 0, storageFreeBytes = 12_400_000_000L, storageTotalBytes = 128_000_000_000L)
+private val sampleNeeds = listOf(StatusNeed(NeedKind.MIC, "Microphone is off", "Hex can't hear you in the Hub or from the bubble."))

@@ -150,7 +150,7 @@ class StatusOverviewTest {
 
     @Test fun last_route_first_engine_and_time() {
         val none = lastRouteOverview(null) { "never" }
-        assertEquals("None yet", none.state)
+        assertEquals("No reply yet", none.state)
         assertEquals(SignalRoute.IDLE, none.route)
 
         val d = RouteDecision(listOf(EngineId.OWUI, EngineId.GEMMA), "tools needed", needsTools = true, atMillis = 42)
