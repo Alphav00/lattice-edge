@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 159,
-      "lines": 40839
+      "lines": 40823
     }
   },
   "layers": [
@@ -59,7 +59,7 @@
     "surface": {
       "subsystems": 10,
       "files": 84,
-      "lines": 26051
+      "lines": 26035
     },
     "app": {
       "subsystems": 20,
@@ -92,8 +92,8 @@
       "lines": 1580
     }
   },
-  "node_count": 1461,
-  "edge_count": 1698,
+  "node_count": 1460,
+  "edge_count": 1697,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -9433,7 +9433,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 24,
-      "line_count": 10947
+      "line_count": 10931
     },
     {
       "id": "pkg:app:ui.components",
@@ -13729,7 +13729,7 @@
       "label": "ActionTagChip",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1633
+      "line": 1603
     },
     {
       "id": "sym:app:ui:AddServerActions",
@@ -13795,7 +13795,7 @@
       "label": "AppStyle",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 298
+      "line": 311
     },
     {
       "id": "sym:app:ui:AssistantBlock",
@@ -13949,7 +13949,7 @@
       "label": "COMPOSER_STRIP_HEIGHT",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1365
+      "line": 1335
     },
     {
       "id": "sym:app:ui:CORE_FLOOR",
@@ -14191,7 +14191,7 @@
       "label": "Composer",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1375
+      "line": 1345
     },
     {
       "id": "sym:app:ui:ConnectionsActions",
@@ -14466,7 +14466,7 @@
       "label": "FollowTick",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1677
+      "line": 1647
     },
     {
       "id": "sym:app:ui:FormField",
@@ -14642,7 +14642,7 @@
       "label": "HeaderStatus",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1619
+      "line": 1589
     },
     {
       "id": "sym:app:ui:HexColours",
@@ -14653,7 +14653,7 @@
       "label": "HexColours",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 193
+      "line": 194
     },
     {
       "id": "sym:app:ui:HexLabContent",
@@ -14664,7 +14664,7 @@
       "label": "HexLabContent",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 91
+      "line": 92
     },
     {
       "id": "sym:app:ui:HexLabEntryCard",
@@ -14686,7 +14686,7 @@
       "label": "HexLabScreen",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 76
+      "line": 77
     },
     {
       "id": "sym:app:ui:HexMotion",
@@ -14697,7 +14697,7 @@
       "label": "HexMotion",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 262
+      "line": 263
     },
     {
       "id": "sym:app:ui:HexPreview",
@@ -14708,7 +14708,7 @@
       "label": "HexPreview",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 142
+      "line": 143
     },
     {
       "id": "sym:app:ui:HexStyle",
@@ -14719,7 +14719,7 @@
       "label": "HexStyle",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 176
+      "line": 177
     },
     {
       "id": "sym:app:ui:HubContent",
@@ -14895,7 +14895,7 @@
       "label": "LabSlider",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 275
+      "line": 276
     },
     {
       "id": "sym:app:ui:LearningSection",
@@ -15181,7 +15181,7 @@
       "label": "Modifier",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1560
+      "line": 1530
     },
     {
       "id": "sym:app:ui:NETWORK_POLL_MS",
@@ -15258,7 +15258,7 @@
       "label": "ORB_FRACTION",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 318
+      "line": 331
     },
     {
       "id": "sym:app:ui:OverviewTile",
@@ -15280,7 +15280,7 @@
       "label": "PREVIEW_RATIO",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 317
+      "line": 330
     },
     {
       "id": "sym:app:ui:PROBED_ENGINES",
@@ -15313,7 +15313,7 @@
       "label": "PendingConfirmationBanner",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1510
+      "line": 1480
     },
     {
       "id": "sym:app:ui:PhoneHealth",
@@ -15368,7 +15368,7 @@
       "label": "PresetDot",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 234
+      "line": 235
     },
     {
       "id": "sym:app:ui:PrivatePill",
@@ -15511,7 +15511,7 @@
       "label": "ReasoningAndToolsCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1430
+      "line": 1400
     },
     {
       "id": "sym:app:ui:RecommendedModels",
@@ -15536,17 +15536,6 @@
       "line": 799
     },
     {
-      "id": "sym:app:ui:RouteLine",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "RouteLine",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1344
-    },
-    {
       "id": "sym:app:ui:SWATCHES",
       "kind": "symbol",
       "layer": "surface",
@@ -15555,7 +15544,7 @@
       "label": "SWATCHES",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 186
+      "line": 187
     },
     {
       "id": "sym:app:ui:SavePromptDialog",
@@ -15775,7 +15764,7 @@
       "label": "Slot",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 170
+      "line": 171
     },
     {
       "id": "sym:app:ui:SmallTextButton",
@@ -16039,7 +16028,7 @@
       "label": "TelemetryScope",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 404
+      "line": 405
     },
     {
       "id": "sym:app:ui:TelemetryTab",
@@ -16072,7 +16061,7 @@
       "label": "ToolResultText",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1485
+      "line": 1455
     },
     {
       "id": "sym:app:ui:ToolSection",
@@ -16534,7 +16523,7 @@
       "label": "isRetryableFailureMessage",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1551
+      "line": 1521
     },
     {
       "id": "sym:app:ui:isWebUrl",
@@ -16578,7 +16567,7 @@
       "label": "level",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 255
+      "line": 256
     },
     {
       "id": "sym:app:ui:litertlmReadyText",
@@ -16721,7 +16710,7 @@
       "label": "shownColour",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 180
+      "line": 181
     },
     {
       "id": "sym:app:ui:statusNeeds",
@@ -16809,7 +16798,7 @@
       "label": "themeName",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
-      "line": 131
+      "line": 132
     },
     {
       "id": "sym:app:ui:thermalText",
@@ -18651,11 +18640,6 @@
     {
       "from": "pkg:app:ui",
       "to": "sym:app:ui:ChatEmptyState",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "sym:app:ui:RouteLine",
       "kind": "contains"
     },
     {
@@ -27146,9 +27130,9 @@
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:136 -> dev.lattice.edge.data.MessageEntity",
           "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt:72 -> dev.lattice.edge.data.SecretKey",
           "app/src/main/kotlin/dev/lattice/edge/ui/ConnectionsScreen.kt:58 -> dev.lattice.edge.data.AppSettings",
-          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:48 -> dev.lattice.edge.data.HexGlow",
-          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:49 -> dev.lattice.edge.data.HexStyle",
-          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:50 -> dev.lattice.edge.data.ThemeMode",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:49 -> dev.lattice.edge.data.HexGlow",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:50 -> dev.lattice.edge.data.HexStyle",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:51 -> dev.lattice.edge.data.ThemeMode",
           "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:13 -> dev.lattice.edge.data.AppSettings",
           "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:3 -> dev.lattice.edge.data.HexStyle",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:104 -> dev.lattice.edge.data.HexStyle",
@@ -27231,7 +27215,7 @@
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:99 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt:66 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/ConnectionsScreen.kt:57 -> dev.lattice.edge.AppGraph",
-          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:47 -> dev.lattice.edge.AppGraph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:48 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt:76 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/HubVoiceUi.kt:54 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt:30 -> dev.lattice.edge.AppGraph",

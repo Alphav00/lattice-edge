@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -148,8 +149,8 @@ private fun HexPreview(theme: ThemeMode) {
             Box(
                 Modifier
                     .align(Alignment.Center)
-                    .fillMaxSize(ORB_FRACTION)
-                    .aspectRatio(1f)
+                    .fillMaxHeight(ORB_FRACTION)
+                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
                     .background(cs.surfaceVariant.copy(alpha = 0.35f), CircleShape)
                     .border(InstrumentSize.hairline, cs.primary.copy(alpha = 0.6f), CircleShape)
                     .onGloballyPositioned {
@@ -158,12 +159,12 @@ private fun HexPreview(theme: ThemeMode) {
                     },
             )
             InfernalTesseractOverlay(Modifier.matchParentSize(), anchor = anchor, fillHome = true)
-            Text(
-                "live preview · ${themeName(theme)}",
-                style = CodeStyle, color = cs.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.BottomStart),
-            )
         }
+        Text(
+            "live preview · ${themeName(theme)}",
+            style = CodeStyle, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(top = InstrumentSpacing.xs),
+        )
     }
 }
 
@@ -281,14 +282,26 @@ private fun LabSlider(title: String, value: String, v: Float, range: ClosedFloat
     val m = Modifier.semantics { contentDescription = "$title, $value" }
     if (isColdOccult()) ColdOccultSlider(v, onChange, m, valueRange = range, steps = steps)
     else Slider(
-        v, onChange, m, valueRange = range, steps = steps,
+        v,
+        // UI-89: no tick dots; the value still lands on the same steps, snapped here.
+        { x ->
+            val span = range.endInclusive - range.start
+            if (steps <= 0 || span <= 0f) onChange(x.coerceIn(range))
+            else {
+                val cell = span / (steps + 1)
+                onChange((range.start + ((x - range.start) / cell).roundToInt() * cell).coerceIn(range))
+            }
+        },
+        m, valueRange = range,
+        // Keep the steps for TalkBack's discrete values; the dots themselves are hidden below.
+        steps = steps.coerceAtLeast(0),
         // The theme's own track: primary fill on a quiet surface track (not the scheme's tinted default).
         colors = SliderDefaults.colors(
             thumbColor = cs.primary,
             activeTrackColor = cs.primary,
             inactiveTrackColor = cs.surfaceVariant,
-            activeTickColor = cs.onPrimary.copy(alpha = 0.5f),
-            inactiveTickColor = cs.onSurfaceVariant.copy(alpha = 0.5f),
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent,
         ),
     )
 }

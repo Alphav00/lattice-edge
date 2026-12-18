@@ -1289,7 +1289,7 @@ private fun SpeakButton(speaking: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Empty chat: explains the three engines as the actual routing map, then offers starters. */
+/** Empty chat: one headline, then starters. The engine shows on each reply, so no legend here. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion: (String) -> Unit, onOpenDecide: () -> Unit, modifier: Modifier = Modifier) {
@@ -1302,14 +1302,6 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
     }
     Column(modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.xl), verticalArrangement = Arrangement.Center) {
         Text(if (decideOn) "What are you deciding?" else "Ask anything.", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, letterSpacing = (-0.8).sp), color = cs.onSurface)
-        Text(
-            "Each reply is tagged with the engine that wrote it.",
-            style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(top = InstrumentSpacing.sm, bottom = InstrumentSpacing.xl),
-        )
-        RouteLine(EngineId.NANO, "Short questions", "On this phone", enabled = true)
-        RouteLine(EngineId.GEMMA, "Timers, links, notes", "On this phone", enabled = true)
-        RouteLine(EngineId.GGUF, "Your own model files", "On this phone", enabled = true, last = true)
         Spacer(Modifier.padding(top = InstrumentSpacing.xl))
         if (decideOn) {
             // The decision helper's own screen: tabs, bars, threshold, options and photos.
@@ -1335,28 +1327,6 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
                         .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
                 )
             }
-        }
-    }
-}
-
-/** One stop on the route map: sigil on a vertical rail, task on the left, where it runs on the right. */
-@Composable
-private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Boolean, last: Boolean = false) {
-    val cs = MaterialTheme.colorScheme
-    val halo = if (engine.local) SignalKind.LOCAL else SignalKind.REMOTE
-    Row(Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f), verticalAlignment = Alignment.Top) {
-        Column(Modifier.width(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.padding(top = InstrumentSpacing.xs)) { EngineSigil(engine, halo.ink(), 12.dp) }
-            if (!last) Box(Modifier.padding(vertical = InstrumentSpacing.xs).width(2.dp).heightIn(min = 30.dp).background(cs.outlineVariant))
-        }
-        Spacer(Modifier.width(InstrumentSpacing.lg))
-        Column(Modifier.weight(1f).padding(bottom = if (last) 0.dp else InstrumentSpacing.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(engine.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                Spacer(Modifier.width(InstrumentSpacing.sm))
-                Text(where, style = MaterialTheme.typography.labelSmall, color = halo.ink())
-            }
-            Text(task, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
     }
 }

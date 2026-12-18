@@ -378,7 +378,8 @@ private fun ChannelButton(c: TelemetryChannel, selected: Boolean, onClick: () ->
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            "[ ${c.label.uppercase(Locale.ROOT)} ]",
+            // Plain label, no brackets: these switch the view like the tabs above, they are not actions.
+            c.label.uppercase(Locale.ROOT),
             style = CodeStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
             color = when {
                 cold -> if (selected) ColdOccultPalette.goldPale else cs.onSurfaceVariant

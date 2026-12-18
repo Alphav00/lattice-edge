@@ -8,7 +8,7 @@
     "dev/lattice/edge/overlay/AvatarViews.kt": 15,
     "dev/lattice/edge/ui/AppRoot.kt": 3,
     "dev/lattice/edge/ui/ChatChart.kt": 11,
-    "dev/lattice/edge/ui/ChatScreen.kt": 15,
+    "dev/lattice/edge/ui/ChatScreen.kt": 11,
     "dev/lattice/edge/ui/CockpitScreen.kt": 17,
     "dev/lattice/edge/ui/ConnectionsScreen.kt": 8,
     "dev/lattice/edge/ui/GenerationOptionsEditor.kt": 4,
@@ -44,5 +44,5 @@
     "dev/lattice/edge/ui/memory/WikiScreen.kt": 31,
     "dev/lattice/edge/widget/LatticeWidget.kt": 1
   },
-  "total": 557
+  "total": 553
 }
