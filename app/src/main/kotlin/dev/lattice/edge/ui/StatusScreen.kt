@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.data.SecretKey
@@ -169,10 +171,14 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     // Null until the store has answered, so its first real value is not taken for a change.
     val savedSecrets by graph.secrets.saved.collectAsStateWithLifecycle(initialValue = null as Set<SecretKey>?)
     // Network state, re-read every few seconds while Status is shown (it has no change callback here).
-    val online by produceState(initialValue = graph.network.isOnline()) {
-        while (true) {
-            delay(NETWORK_POLL_MS)
-            value = graph.network.isOnline()
+    // H4: only while Status is started; a backgrounded app stops polling.
+    val statusLifecycle = LocalLifecycleOwner.current.lifecycle
+    val online by produceState(initialValue = graph.network.isOnline(), statusLifecycle) {
+        statusLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = graph.network.isOnline()
+                delay(NETWORK_POLL_MS)
+            }
         }
     }
     var voiceHealth by remember { mutableStateOf<ChatterboxStatus?>(null) }

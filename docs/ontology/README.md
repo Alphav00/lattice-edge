@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 55 | A package, with its files and line count |
-| `symbol` | 1329 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1332 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 10 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,7 +67,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1370 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1373 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 224 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
@@ -80,7 +80,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 80 | 26438 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 0 | Surface | 9 | 81 | 26500 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
 | 1 | App orchestration | 20 | 71 | 14221 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 37 | 4606 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 26 | 4719 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |

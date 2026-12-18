@@ -70,6 +70,7 @@ import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.rememberPowerSaveMode
 import dev.lattice.edge.ui.theme.HellscapePalette
 import dev.lattice.edge.ui.theme.HellscapeTileShape
 import dev.lattice.edge.ui.theme.InstrumentSpacing
@@ -444,7 +445,9 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
     // IntersectionObserver does; the app going to the background stops the frame clock anyway.
     var onScreen by remember { mutableStateOf(true) }
     val phase = remember { mutableFloatStateOf(0.9f) }
-    if (animate && onScreen) {
+    // H4: Battery Saver holds the trace still.
+    val powerSave = rememberPowerSaveMode()
+    if (animate && onScreen && !powerSave) {
         LaunchedEffect(Unit) {
             var last = 0L
             while (true) {
