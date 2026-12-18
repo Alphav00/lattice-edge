@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.cancellation.CancellationException
 
 /** What Settings shows about the decision model. */
 data class DecisionUi(
@@ -27,6 +29,14 @@ data class DecideResult(
     val answer: DecisionAnswer,
     val millis: Long,
     val photo: Boolean,
+    /** Which run this is, so a late reason never lands on a newer answer. */
+    val runId: Long = 0L,
+    /** True while the background model is writing [reason]. */
+    val reasoning: Boolean = false,
+    /** One sentence from [DecideReason], or null when there is none. */
+    val reason: String? = null,
+    /** The headline [reason] explains; the screen hides the reason when the slider has flipped the verdict. */
+    val reasonFor: String? = null,
 )
 
 /** The Decide screen's state. [photo] is the downscaled JPEG that would be judged; it is never written to storage. */
@@ -56,6 +66,13 @@ class DecisionService(
     private val scope: CoroutineScope,
     /** True in Private mode: a frame written then would outlive the turn, so it is not saved. */
     private val privateMode: suspend () -> Boolean = { false },
+    /**
+     * The on-device background model ([dev.lattice.edge.dream.BackgroundModel]): prompt in, text out, null when
+     * none answers. Null here (tests, or no model wired) means the screen shows no reason line.
+     */
+    private val explain: (suspend (prompt: String, maxTokens: Int) -> String?)? = null,
+    /** A description of the judged photo made on the phone (Gemini Nano), or null. Never leaves the phone. */
+    private val describePhoto: (suspend (jpeg: ByteArray) -> String?)? = null,
 ) {
     private val app = context.applicationContext
     private val host = DecisionHost(
@@ -120,9 +137,10 @@ class DecisionService(
                 when (val out = host.decide(request, photo)) {
                     is DecisionHost.ScreenRun.Done -> {
                         rememberFrame(request, out.answer)
-                        _screen.update {
-                            it.copy(running = false, results = it.results + (mode to DecideResult(request, out.answer, out.millis, photo != null)))
-                        }
+                        val id = runCounter.incrementAndGet()
+                        val result = DecideResult(request, out.answer, out.millis, photo != null, runId = id, reasoning = explain != null)
+                        _screen.update { it.copy(running = false, results = it.results + (mode to result)) }
+                        if (explain != null) scope.launch { explainResult(mode, result, ui.draft.threshold, photo) }
                     }
                     is DecisionHost.ScreenRun.Failed -> _screen.update { it.copy(running = false, error = out.message) }
                 }
@@ -131,6 +149,40 @@ class DecisionService(
                 idleJob?.cancel()
                 idleJob = scope.launch { host.releaseWhenIdle() }
             }
+        }
+    }
+
+    private val runCounter = AtomicLong()
+
+    /** The phone's description of [jpeg] for the reason prompt; null when there is none or it failed. */
+    private suspend fun photoNote(jpeg: ByteArray): String? = try {
+        describePhoto?.invoke(jpeg)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * Asks the background model for one sentence of reason for [result] as the screen shows it at [threshold].
+     * Runs after the answer is already on screen, so the decision itself never waits for it. Everything stays on
+     * the phone; nothing is logged but the background model's own counts.
+     */
+    private suspend fun explainResult(mode: DecideMode, result: DecideResult, threshold: Float, photo: ByteArray?) {
+        val view = DecideView.of(result.answer, result.request, threshold)
+        val reason = try {
+            val note = photo?.let { photoNote(it) }
+            DecideReason.parse(explain?.invoke(DecideReason.prompt(result.request, view, note), DecideReason.MAX_TOKENS))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Decide reason failed: ${e.javaClass.simpleName}")
+            null
+        }
+        _screen.update { ui ->
+            val now = ui.results[mode]
+            if (now?.runId != result.runId) ui
+            else ui.copy(results = ui.results + (mode to now.copy(reasoning = false, reason = reason, reasonFor = reason?.let { view.headline })))
         }
     }
 

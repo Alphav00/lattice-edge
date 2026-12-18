@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 55 | A package, with its files and line count |
-| `symbol` | 1289 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1291 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,8 +67,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1329 | A subsystem holds a symbol, entity or preference set |
-| `depends_on` | 221 | A subsystem imports another subsystem |
+| `contains` | 1331 | A subsystem holds a symbol, entity or preference set |
+| `depends_on` | 223 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
@@ -80,11 +80,11 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 76 | 25475 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 69 | 13626 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 0 | Surface | 9 | 76 | 25504 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 20 | 69 | 13702 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 37 | 4593 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 26 | 4719 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 12 | 94 | 11583 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
+| 4 | Domain | 12 | 95 | 11694 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 5 | 8 | 1394 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -137,7 +137,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Memory Store edit | `app/.../data/memory/MemoryStoreRepository.kt:60` | Stage, validate, check for placeholders, read back for a receipt, activate |
 | Spoken reply | `app/.../tts/SpeechController.kt:47` | Choose the provider, speak, stop on a call, refuse Chatterbox in private mode |
 | Horus skill update | `app/.../horus/SkillStore.kt:64` | Fetch the signed bundle, check it against the pinned keys, write it |
-| Decide from a photo | `app/.../decision/DecisionService.kt:53` | The on-device decision model answers a schema-checked question set |
+| Decide from a photo | `app/.../decision/DecisionService.kt:63` | The on-device decision model answers a schema-checked question set |
 | Start on boot | `app/.../service/BootReceiver.kt:13` | Start the assistant service, or fall back to a notification |
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:28` | Read the session and theme, render the state |
 | Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:503` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |
@@ -211,7 +211,7 @@ An import is resolved to the module that *declares* the imported symbol, not to 
 
 The cycles cluster in two places:
 
-- **The app module.** 19 of the 30 app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports 22 packages and 11 packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
+- **The app module.** 19 of the 30 app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports 24 packages and 11 packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
 - **The core module.** 7 core packages sit in one strongly connected component: `core.engine` and `core.tools` import each other, `core.engine` and `core.vision` import each other, `core.screen` imports `core.ime`, and `core.router` reaches back into `core.engine` and `core.screen`.
 
 None of these are bugs today, because Kotlin tolerates package cycles. They are the reason a change in one place can surprise another, and they are the reason the ontology has to draw a line.

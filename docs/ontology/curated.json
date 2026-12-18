@@ -503,7 +503,7 @@
       "summary": "A photo is analysed by the on-device MediaPipe decision model. The questions, the schema and the draft live in core; the model runs in the app process.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
-        "line": 53,
+        "line": 63,
         "symbol": "class DecisionService("
       },
       "steps": [

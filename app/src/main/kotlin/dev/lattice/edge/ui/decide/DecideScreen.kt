@@ -244,6 +244,10 @@ private fun ResultCard(result: DecideResult, threshold: Float) {
                 color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             Text(view.detail, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs))
+            view.unsureNote?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.padding(top = InstrumentSpacing.sm))
+            }
+            ReasonLine(result, view.headline)
         }
         Spacer(Modifier.height(InstrumentSpacing.lg))
         ProbabilityBars(view.bars, view.threshold)
@@ -267,6 +271,31 @@ private fun ResultCard(result: DecideResult, threshold: Float) {
                     modifier = Modifier.padding(top = InstrumentSpacing.sm).fillMaxWidth().background(wellColor()).padding(InstrumentSpacing.md),
                 )
             }
+        }
+    }
+}
+
+/**
+ * The reason under the verdict, written on the phone by the background model after the answer was shown. It is
+ * hidden when the slider has since flipped the verdict it explains, and labelled so it never reads as the model
+ * that decided.
+ */
+@Composable
+private fun ReasonLine(result: DecideResult, headline: String) {
+    val cs = MaterialTheme.colorScheme
+    when {
+        result.reasoning -> Text(
+            "Writing a reason on this phone",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(top = InstrumentSpacing.sm),
+        )
+        result.reason != null && result.reasonFor == headline -> Column(Modifier.padding(top = InstrumentSpacing.sm)) {
+            Text("Why: ${result.reason}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+            Text(
+                "Explained on this phone by HexCore. The bars are the decision.",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(top = InstrumentSpacing.xxs),
+            )
         }
     }
 }
