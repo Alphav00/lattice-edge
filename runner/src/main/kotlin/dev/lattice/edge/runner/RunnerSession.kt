@@ -81,14 +81,22 @@ class RunnerSession(
             }
             else -> {
                 node.params["ask"]?.let { out(it) }
+                parked.payload?.let { p ->
+                    out("Next: ${p.proposedAction}")
+                    out("Budget it may use: up to ${p.maxTokens} tokens, USD ${"%.2f".format(p.maxCostUsd)}")
+                    if (p.sideEffects.isNotEmpty()) out("Side effects: ${p.sideEffects.joinToString()}")
+                    if (p.fatTail) out("This is a fat-tail path: it always waits for you.")
+                    if (p.escalated) out("You escalated this step earlier.")
+                }
                 val input = inputShown(threadId, id)
                 if (input.isNotBlank()) out("It passes on: ${input.trim().take(400)}")
-                when (ask("a approve, e edit what it passes on, r reject, q stop")) {
+                when (ask("a approve, e edit what it passes on, r reject, x escalate (stay parked), q stop")) {
                     null -> null
                     "a" -> Answer(id)
                     "r" -> Answer(id, approve = false)
+                    "x" -> Answer(id, escalate = true)
                     "e" -> askBlock("Type the new value, then a line with only a dot.")?.let { Answer(id, output = it) }
-                    else -> { out("Answer a, e, r or q."); answerFor(threadId, parked) }
+                    else -> { out("Answer a, e, r, x or q."); answerFor(threadId, parked) }
                 }
             }
         }

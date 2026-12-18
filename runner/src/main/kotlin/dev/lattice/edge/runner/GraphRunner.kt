@@ -10,7 +10,7 @@ fun interface Seat {
 
 sealed class RunOutcome {
     data class Finished(val sinks: List<String>) : RunOutcome()
-    data class Parked(val nodeId: String, val reason: String) : RunOutcome()
+    data class Parked(val nodeId: String, val reason: String, val payload: GatePayload? = null) : RunOutcome()
     data class Stopped(val reason: String) : RunOutcome()
     data class Refused(val report: SimulationReport) : RunOutcome()
 }
@@ -19,7 +19,18 @@ sealed class RunOutcome {
  * Chi's answer at a parked step. For a gate or an ask: [approve] (optionally with [output] as the
  * edited value) or reject. For a hold step: [output] is what Chi pasted back after copying out.
  */
-data class Answer(val nodeId: String, val approve: Boolean = true, val output: String? = null)
+data class Answer(val nodeId: String, val approve: Boolean = true, val output: String? = null, val escalate: Boolean = false)
+
+/** What Chi sees at a gate (Sprint 4, design doc 3.4): what would run next, what changes, what it may cost, and whether it is a fat tail. */
+data class GatePayload(
+    val proposedAction: String,
+    val diff: String,
+    val maxTokens: Long,
+    val maxCostUsd: Double,
+    val fatTail: Boolean,
+    val sideEffects: List<String>,
+    val escalated: Boolean = false,
+)
 
 /**
  * Runs a validated graph one checkpointed transition at a time (Sprint 3). Every transition is
@@ -69,6 +80,11 @@ class GraphRunner(
             if (state != NodeState.AWAITING_APPROVAL && state != NodeState.HELD) {
                 return RunOutcome.Stopped("Step ${answer.nodeId} is not waiting for an answer (it is $state).")
             }
+            if (answer.escalate) {
+                // Escalation keeps the step parked and marks it; nothing runs and nothing is approved.
+                t.write(answer.nodeId, NodeState.AWAITING_APPROVAL, null, ESCALATED)
+                return RunOutcome.Parked(answer.nodeId, "Escalated: ${answer.nodeId} waits for Chi with a closer look. Nothing ran.", payload(t, answer.nodeId))
+            }
             if (!answer.approve) {
                 t.write(answer.nodeId, NodeState.ERROR, null, "rejected by Chi")
                 return RunOutcome.Stopped("Chi rejected ${answer.nodeId}. The run ends here; the log is sealed.")
@@ -110,7 +126,7 @@ class GraphRunner(
                 pos++
                 continue
             }
-            if (state == NodeState.AWAITING_APPROVAL) return RunOutcome.Parked(id, "Waiting for Chi at $id.")
+            if (state == NodeState.AWAITING_APPROVAL) return RunOutcome.Parked(id, waitReason(t, id), payload(t, id))
             if (state == NodeState.HELD) return RunOutcome.Parked(id, "Holding $id for copy-out.")
             if (state == NodeState.RUNNING) {
                 t.write(id, NodeState.HELD, null, "interrupted mid-send; check whether it went out, then paste the result")
@@ -139,7 +155,7 @@ class GraphRunner(
             val needsAsk = advice.steps.firstOrNull { it.nodeId == id }?.verdict == Verdict.ASK
             if (needsAsk && node.kind != NodeKind.GATE && node.kind != NodeKind.HUMAN && !t.approved(id)) {
                 t.write(id, NodeState.AWAITING_APPROVAL, null, "advocate asks: " + advice.steps.first { it.nodeId == id }.reasons.joinToString(" "))
-                return RunOutcome.Parked(id, "The advocate asks Chi before $id.")
+                return RunOutcome.Parked(id, "The advocate asks Chi before $id.", payload(t, id))
             }
 
             when (node.kind) {
@@ -148,7 +164,7 @@ class GraphRunner(
                 NodeKind.SINK -> { t.write(id, NodeState.DONE, input, "sink: ${node.params["reason"] ?: "terminated"}"); sinks += id }
                 NodeKind.GATE, NodeKind.HUMAN -> {
                     t.write(id, NodeState.AWAITING_APPROVAL, null, node.params["ask"] ?: "gate")
-                    return RunOutcome.Parked(id, "Waiting for Chi at $id.")
+                    return RunOutcome.Parked(id, "Waiting for Chi at $id.", payload(t, id))
                 }
                 NodeKind.BRANCH -> {
                     val choice = input.trim()
@@ -231,9 +247,48 @@ class GraphRunner(
         }
     }
 
+    /**
+     * A gate never times out into a yes. Past `timeout_s` the reason says it timed out, and it stays parked.
+     */
+    private fun waitReason(t: RunThread, id: String): String {
+        val node = graph.nodeById.getValue(id)
+        val timeout = node.params["timeout_s"]?.toLongOrNull()
+        val since = t.parkedSince(id)
+        return if (timeout != null && since != null && clock() - since > timeout * 1000)
+            "The wait at $id passed its ${timeout}s. It is still waiting for Chi; a timeout never approves."
+        else "Waiting for Chi at $id."
+    }
+
+    /** The gate's payload: the worker steps it lets through (up to the next gate), their budgets, side effects and fat-tail exposure. */
+    private fun payload(t: RunThread, id: String): GatePayload {
+        val next = graph.forwardEdges.groupBy({ it.from }, { it.to })
+        val gated = LinkedHashSet<String>()
+        val queue = ArrayDeque(next[id].orEmpty())
+        while (queue.isNotEmpty()) {
+            val n = graph.nodeById.getValue(queue.removeFirst())
+            if (!gated.add(n.id)) continue
+            if (n.kind != NodeKind.GATE && n.kind != NodeKind.HUMAN) queue.addAll(next[n.id].orEmpty())
+        }
+        val node = graph.nodeById.getValue(id)
+        val workers = (listOf(node) + gated.map { graph.nodeById.getValue(it) }).filter { it.kind in WORKERS }
+        val action = workers.joinToString("; ") { "${it.kind.name.lowercase()} ${it.id}${it.seat?.let { s -> " on $s" } ?: ""}" }.ifEmpty { "nothing runs; the path continues to ${gated.firstOrNull() ?: "the end"}" }
+        val fat = graph.edges.any { it.type == EdgeType.FAT_TAIL && (it.to == id || it.from == id || it.to in gated) }
+        return GatePayload(
+            proposedAction = action,
+            diff = node.params["diff"] ?: t.inputFor(id),
+            maxTokens = workers.sumOf { it.limits.maxTokens ?: graph.limits.maxTokens }.coerceAtMost(graph.limits.maxTokens - t.tokens()).coerceAtLeast(0),
+            maxCostUsd = workers.sumOf { it.limits.maxCostUsd ?: graph.limits.maxCostUsd }.coerceAtMost(graph.limits.maxCostUsd - t.cost()).coerceAtLeast(0.0),
+            fatTail = fat,
+            sideEffects = workers.filter { Advocate.isSideEffect(it, rules) }.map { it.id },
+            escalated = t.escalated(id),
+        )
+    }
+
     /** The log of one thread, folded into current state as it grows. */
     private inner class RunThread(val threadId: String, val store: CheckpointStore, val records: MutableList<LogRecord>) {
-        fun write(nodeId: String, state: NodeState, output: String?, note: String) {
+        fun write(nodeId: String, state: NodeState, output: String?, noteText: String) {
+            // A wait records when it began (in the hashed note), so a timeout survives a restart.
+            val note = if (state == NodeState.AWAITING_APPROVAL) "$noteText $SINCE${clock()}" else noteText
             val r = LogRecord.make(threadId, records.size, nodeId, state, output, note, records.lastOrNull()?.hash ?: LogRecord.GENESIS)
             store.append(r)
             records += r
@@ -244,6 +299,13 @@ class GraphRunner(
         fun output(nodeId: String): String? = records.lastOrNull { it.nodeId == nodeId && it.state in OUTPUT_STATES }?.output
         fun runInput(): String = records.first { it.nodeId == RUN }.output ?: ""
         fun approved(nodeId: String) = last(nodeId)?.note == APPROVED
+        fun escalated(nodeId: String) = last(nodeId)?.note?.startsWith(ESCALATED) == true
+        /** When this step first started waiting in its current wait (escalations keep the original time). */
+        fun parkedSince(nodeId: String): Long? {
+            val i = records.indexOfLast { it.nodeId == nodeId && it.state != NodeState.AWAITING_APPROVAL }
+            val first = records.drop(i + 1).firstOrNull { it.nodeId == nodeId && it.state == NodeState.AWAITING_APPROVAL } ?: return null
+            return first.note.substringAfterLast(SINCE, "").toLongOrNull()
+        }
         fun nodeRuns() = records.count { it.state == NodeState.RUNNING }
         fun loopsUsed(edge: RunnerEdge) = records.count { it.note == loopNote(edge) }
         // Spend is read only from notes the runner itself writes for a worker step's result, never from
@@ -276,6 +338,8 @@ class GraphRunner(
     private companion object {
         const val RUN = "@run"
         const val APPROVED = "approved by Chi"
+        const val ESCALATED = "escalated to Chi"
+        const val SINCE = "since="
         val WORKERS = setOf(NodeKind.MODEL, NodeKind.TOOL, NodeKind.DECIDE, NodeKind.SUBGRAPH)
         val SPENDING = setOf(NodeKind.MODEL, NodeKind.DECIDE, NodeKind.SUBGRAPH)
         val FINAL = setOf(NodeState.DONE, NodeState.SKIPPED, NodeState.MUTED, NodeState.BYPASSED)
