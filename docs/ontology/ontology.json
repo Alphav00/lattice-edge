@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 170,
-      "lines": 22732
+      "files": 171,
+      "lines": 22768
     },
     "app": {
       "files": 156,
-      "lines": 41677
+      "lines": 41682
     }
   },
   "layers": [
@@ -59,17 +59,17 @@
     "surface": {
       "subsystems": 9,
       "files": 81,
-      "lines": 26564
+      "lines": 26573
     },
     "app": {
       "subsystems": 20,
       "files": 72,
-      "lines": 14402
+      "lines": 14398
     },
     "engine": {
       "subsystems": 3,
       "files": 39,
-      "lines": 4730
+      "lines": 4733
     },
     "integration": {
       "subsystems": 5,
@@ -88,12 +88,12 @@
     },
     "foundation": {
       "subsystems": 5,
-      "files": 9,
-      "lines": 1553
+      "files": 10,
+      "lines": 1586
     }
   },
-  "node_count": 1467,
-  "edge_count": 1704,
+  "node_count": 1470,
+  "edge_count": 1707,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -847,7 +847,7 @@
         "app/src/main/kotlin/dev/lattice/edge/net/AndroidNetworkMonitor.kt"
       ],
       "file_count": 1,
-      "line_count": 17
+      "line_count": 18
     },
     {
       "id": "pkg:app:root",
@@ -862,7 +862,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 696
+      "line_count": 691
     },
     {
       "id": "pkg:app:tools",
@@ -2725,7 +2725,7 @@
       "label": "AppGraph",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 95
+      "line": 96
     },
     {
       "id": "sym:app:root:ChatterboxSecrets",
@@ -2736,7 +2736,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 656
+      "line": 651
     },
     {
       "id": "sym:app:root:Context",
@@ -2758,7 +2758,7 @@
       "label": "KEY_RECORD_REQUESTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 667
+      "line": 662
     },
     {
       "id": "sym:app:root:LatticeApp",
@@ -6255,7 +6255,7 @@
         "core/src/main/kotlin/dev/lattice/edge/router/ToolIntent.kt"
       ],
       "file_count": 7,
-      "line_count": 1216
+      "line_count": 1219
     },
     {
       "id": "pkg:core:vision",
@@ -6929,7 +6929,7 @@
       "label": "OffDeviceToolGate",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 907
+      "line": 910
     },
     {
       "id": "sym:core:router:ReplyTracker",
@@ -6962,7 +6962,7 @@
       "label": "RouteRequest",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 899
+      "line": 900
     },
     {
       "id": "sym:core:router:Router",
@@ -7106,11 +7106,12 @@
       "summary": "The debug event log and the turn recorder that the app, the keyboard and the dream all write to.",
       "files": [
         "core/src/main/kotlin/dev/lattice/edge/debug/DebugLog.kt",
+        "core/src/main/kotlin/dev/lattice/edge/debug/GuardedLoop.kt",
         "core/src/main/kotlin/dev/lattice/edge/debug/Journal.kt",
         "core/src/main/kotlin/dev/lattice/edge/debug/RequestRecorder.kt"
       ],
-      "file_count": 3,
-      "line_count": 551
+      "file_count": 4,
+      "line_count": 584
     },
     {
       "id": "pkg:core:hash",
@@ -7171,6 +7172,17 @@
       "line_count": 175
     },
     {
+      "id": "sym:core:debug:DEFAULT_RETRY_MS",
+      "kind": "symbol",
+      "layer": "foundation",
+      "module": "core",
+      "package": "debug",
+      "label": "DEFAULT_RETRY_MS",
+      "symbol_kind": "val",
+      "file": "core/src/main/kotlin/dev/lattice/edge/debug/GuardedLoop.kt",
+      "line": 31
+    },
+    {
       "id": "sym:core:debug:DebugEvent",
       "kind": "symbol",
       "layer": "foundation",
@@ -7226,6 +7238,17 @@
       "line": 10
     },
     {
+      "id": "sym:core:debug:MAX_MESSAGE",
+      "kind": "symbol",
+      "layer": "foundation",
+      "module": "core",
+      "package": "debug",
+      "label": "MAX_MESSAGE",
+      "symbol_kind": "val",
+      "file": "core/src/main/kotlin/dev/lattice/edge/debug/GuardedLoop.kt",
+      "line": 33
+    },
+    {
       "id": "sym:core:debug:RequestRecorder",
       "kind": "symbol",
       "layer": "foundation",
@@ -7246,6 +7269,17 @@
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/debug/DebugLog.kt",
       "line": 136
+    },
+    {
+      "id": "sym:core:debug:guardedLoop",
+      "kind": "symbol",
+      "layer": "foundation",
+      "module": "core",
+      "package": "debug",
+      "label": "guardedLoop",
+      "symbol_kind": "fun",
+      "file": "core/src/main/kotlin/dev/lattice/edge/debug/GuardedLoop.kt",
+      "line": 12
     },
     {
       "id": "sym:core:hash:Hashing",
@@ -9533,7 +9567,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 24,
-      "line_count": 11523
+      "line_count": 11532
     },
     {
       "id": "pkg:app:ui.components",
@@ -14500,7 +14534,7 @@
       "label": "Field",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CockpitScreen.kt",
-      "line": 350
+      "line": 359
     },
     {
       "id": "sym:app:ui:FollowTick",
@@ -14918,7 +14952,7 @@
       "label": "KeyTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CockpitScreen.kt",
-      "line": 329
+      "line": 338
     },
     {
       "id": "sym:app:ui:LITERTLM_TILE",
@@ -15798,7 +15832,7 @@
       "label": "SignTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CockpitScreen.kt",
-      "line": 198
+      "line": 207
     },
     {
       "id": "sym:app:ui:SignalReadout",
@@ -15820,7 +15854,7 @@
       "label": "SkillsTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CockpitScreen.kt",
-      "line": 282
+      "line": 291
     },
     {
       "id": "sym:app:ui:Slot",
@@ -16161,7 +16195,7 @@
       "label": "TelemetryTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CockpitScreen.kt",
-      "line": 149
+      "line": 158
     },
     {
       "id": "sym:app:ui:TestStatus",
@@ -16216,7 +16250,7 @@
       "label": "UploadTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CockpitScreen.kt",
-      "line": 232
+      "line": 241
     },
     {
       "id": "sym:app:ui:UserBubble",
@@ -21553,6 +21587,21 @@
     },
     {
       "from": "pkg:core:debug",
+      "to": "sym:core:debug:guardedLoop",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:debug",
+      "to": "sym:core:debug:DEFAULT_RETRY_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:debug",
+      "to": "sym:core:debug:MAX_MESSAGE",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:debug",
       "to": "sym:core:debug:JournalRecord",
       "kind": "contains"
     },
@@ -26199,7 +26248,7 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:core:debug",
-        "import_count": 1
+        "import_count": 2
       },
       {
         "from": "pkg:app:root",
@@ -27099,7 +27148,7 @@
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:28 -> dev.lattice.edge.debug.DebugStreamCollector",
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:29 -> dev.lattice.edge.debug.DebugStore",
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:30 -> dev.lattice.edge.debug.ExitReasons",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:31 -> dev.lattice.edge.debug.JournalStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:32 -> dev.lattice.edge.debug.JournalStore",
           "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt:7 -> dev.lattice.edge.debug.StrictModeWatch"
         ]
       },
@@ -27108,7 +27157,7 @@
         "to": "pkg:app:download",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:34 -> dev.lattice.edge.download.ModelImporter"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:35 -> dev.lattice.edge.download.ModelImporter"
         ]
       },
       {
@@ -27118,8 +27167,8 @@
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:18 -> dev.lattice.edge.dream.BackgroundModel",
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:19 -> dev.lattice.edge.dream.LiveMemoryFormer",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:37 -> dev.lattice.edge.dream.DreamWorker",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:38 -> dev.lattice.edge.dream.RoomDreamStore"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:38 -> dev.lattice.edge.dream.DreamWorker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:39 -> dev.lattice.edge.dream.RoomDreamStore"
         ]
       },
       {
@@ -27127,12 +27176,12 @@
         "to": "pkg:app:engine",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:41 -> dev.lattice.edge.engine.EngineBenchmarker",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:42 -> dev.lattice.edge.engine.EngineCoordinator",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:43 -> dev.lattice.edge.engine.GemmaEngine",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:45 -> dev.lattice.edge.engine.GgufEngine",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:49 -> dev.lattice.edge.engine.LitertlmSwitcher",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:51 -> dev.lattice.edge.engine.NanoEngine"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:42 -> dev.lattice.edge.engine.EngineBenchmarker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:43 -> dev.lattice.edge.engine.EngineCoordinator",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:44 -> dev.lattice.edge.engine.GemmaEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:46 -> dev.lattice.edge.engine.GgufEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:50 -> dev.lattice.edge.engine.LitertlmSwitcher",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:52 -> dev.lattice.edge.engine.NanoEngine"
         ]
       },
       {
@@ -27140,8 +27189,8 @@
         "to": "pkg:app:mcp",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:56 -> dev.lattice.edge.mcp.CompositeToolRunner",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:58 -> dev.lattice.edge.mcp.McpRegistry"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:57 -> dev.lattice.edge.mcp.CompositeToolRunner",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:59 -> dev.lattice.edge.mcp.McpRegistry"
         ]
       },
       {

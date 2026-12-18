@@ -56,6 +56,9 @@ class CloudBoundaryTest {
 
     private companion object {
         const val MARK = "SENTINEL-DO-NOT-LEAK"
+
+        /** Stands for every off-device tool (an MCP server's tool); offered through the Router's extraTools. */
+        val OFF_DEVICE_PROBE = dev.lattice.edge.model.ToolSpec("mcp_probe", "an off-device tool")
         const val OWN_PACKAGE = "dev.lattice.edge"
     }
 
@@ -278,6 +281,15 @@ class CloudBoundaryTest {
                 val run = runChat(input.request)
                 val seen = run.owuiHistory.any { MARK in it.content }
                 when (case.cloud) {
+                    Cloud.NEVER, Cloud.MASKED -> {
+                        // Hardening H7: the web tools are a second way off the phone. web_search and fetch_url run
+                        // only while OffDeviceToolGate is open, and MCP tools only when offered.
+                        assertFalse("${case.name}: an off-device tool was offered", run.offDeviceOffered)
+                        assertFalse("${case.name}: the off-device tool gate (web_search, fetch_url) was open", run.gateOpen)
+                    }
+                    Cloud.ALLOWED, Cloud.LOCAL_ONLY -> Unit
+                }
+                when (case.cloud) {
                     Cloud.NEVER -> {
                         assertFalse("${case.name}: Open WebUI must not even be in the run order", run.owuiListed)
                         assertEquals("${case.name}: Open WebUI must not run", 0, run.owuiCalls)
@@ -291,6 +303,9 @@ class CloudBoundaryTest {
                     Cloud.ALLOWED -> {
                         assertTrue("${case.name}: Open WebUI must run", run.owuiCalls > 0)
                         assertTrue("${case.name}: the marker must reach Open WebUI, or the cloud path is dead", seen)
+                        if (input.request.screen == null) {
+                            assertTrue("${case.name}: off-device tools must be offered, or their check is dead", run.offDeviceOffered && run.gateOpen)
+                        }
                     }
                     Cloud.LOCAL_ONLY -> fail("${case.name}: a chat row cannot expect LOCAL_ONLY")
                 }
@@ -334,7 +349,15 @@ class CloudBoundaryTest {
 
     // ---- Runners ---------------------------------------------------------------------------------
 
-    private class ChatRun(val owuiCalls: Int, val owuiHistory: List<ChatMsg>, val owuiListed: Boolean)
+    private class ChatRun(
+        val owuiCalls: Int,
+        val owuiHistory: List<ChatMsg>,
+        val owuiListed: Boolean,
+        /** An off-device tool (MCP, and the gate web_search and fetch_url check) was offered to an engine that ran. */
+        val offDeviceOffered: Boolean,
+        /** The off-device tool gate was open while an engine ran, so web_search or fetch_url could have sent the turn out. */
+        val gateOpen: Boolean,
+    )
 
     /** A real Router with engines that record the exact history they were given. Open WebUI is healthy. */
     private suspend fun runChat(request: RouteRequest): ChatRun {
@@ -345,10 +368,16 @@ class CloudBoundaryTest {
             engines = listOf(nano, gemma, owui).associateBy { it.id },
             network = { true },
             tools = LocalTools.specs,
+            extraTools = { listOf(OFF_DEVICE_PROBE) },
         )
         router.run(request).toList()
         val listed = router.lastDecision.value?.order?.contains(EngineId.OWUI) == true
-        return ChatRun(owui.calls, owui.lastHistory, listed)
+        val ran = listOf(nano, gemma, owui).filter { it.calls > 0 }
+        return ChatRun(
+            owui.calls, owui.lastHistory, listed,
+            offDeviceOffered = ran.any { e -> e.lastTools.any { it.name == OFF_DEVICE_PROBE.name } },
+            gateOpen = ran.any { it.gateOpenAtCall == true },
+        )
     }
 
     /**

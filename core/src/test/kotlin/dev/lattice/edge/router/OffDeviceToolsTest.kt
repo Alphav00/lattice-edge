@@ -1,6 +1,8 @@
 package dev.lattice.edge.router
 
+import dev.lattice.edge.model.Attachment
 import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,6 +17,18 @@ class OffDeviceToolsTest {
 
     @Test fun local_only_history_gets_no_mcp_tools() {
         val history = listOf(ChatMsg(Role.ASSISTANT, "built on the screen", localOnly = true), ChatMsg(Role.USER, "and now?"))
+        assertFalse(RouteRequest(history).offDeviceToolsAllowed())
+    }
+
+    @Test fun a_picture_turn_gets_no_off_device_tools() {
+        assertFalse(RouteRequest(listOf(ChatMsg(Role.USER, "what is this?", attachments = listOf(Attachment("a1"))))).offDeviceToolsAllowed())
+    }
+
+    @Test fun a_follow_up_to_a_picture_gets_no_off_device_tools() {
+        val history = listOf(
+            ChatMsg(Role.ASSISTANT, "A receipt from the pharmacy.", EngineId.GEMMA, imageDerived = true),
+            ChatMsg(Role.USER, "search the web for that"),
+        )
         assertFalse(RouteRequest(history).offDeviceToolsAllowed())
     }
 

@@ -20,9 +20,11 @@ class FakeEngine(
     var calls = 0
     var lastTools: List<ToolSpec> = emptyList()
     var lastHistory: List<ChatMsg> = emptyList()
+    /** Whether off-device tools could run while this engine answered ([OffDeviceToolGate]); null before a call. */
+    var gateOpenAtCall: Boolean? = null
     override suspend fun available() = up
     override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
-        calls++; lastTools = tools; lastHistory = history
+        calls++; lastTools = tools; lastHistory = history; gateOpenAtCall = OffDeviceToolGate.open
         script.forEach { emit(it) }
     }
 }

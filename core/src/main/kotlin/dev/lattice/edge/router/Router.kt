@@ -893,11 +893,14 @@ internal fun frameBlockFor(id: EngineId, frame: String?, cloudOk: Boolean): Stri
     frame?.takeIf { it.isNotBlank() && (id != EngineId.OWUI || cloudOk) }
 
 /**
- * Off-device (MCP) tools may join this turn: not private, no screen text, no local-only history row
- * and no local-only memory value in the prompt.
+ * Off-device tools (MCP, and the gate web_search and fetch_url check) may join this turn: not private, no screen
+ * text, no local-only history row, no picture and no reply made from one (picture turns never leave the phone,
+ * Chi 2026-12-17; found by the cloud-boundary table, hardening H7), and no local-only memory value in the prompt.
  */
 internal fun RouteRequest.offDeviceToolsAllowed(): Boolean =
-    !private && screen == null && history.none { it.localOnly } && memory?.localOnlyValues.isNullOrEmpty()
+    !private && screen == null &&
+        history.none { it.localOnly || it.imageDerived || it.attachments.isNotEmpty() } &&
+        memory?.localOnlyValues.isNullOrEmpty()
 
 /**
  * Closed while any turn that must stay on the phone is running. MCP tool runners check it before

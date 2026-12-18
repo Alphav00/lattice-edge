@@ -28,6 +28,7 @@ import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.debug.DebugStreamCollector
 import dev.lattice.edge.debug.DebugStore
 import dev.lattice.edge.debug.ExitReasons
+import dev.lattice.edge.debug.guardedLoop
 import dev.lattice.edge.debug.JournalStore
 import dev.lattice.edge.decision.DecideReason
 import dev.lattice.edge.decision.DecisionService
@@ -496,17 +497,11 @@ class AppGraph(val app: Application) {
         // How the process ended last time: native crash, ANR, low-memory kill.
         journal.start()
         // A heavy model nobody asked for in 10 minutes is unloaded (#145); the next ask loads it again.
+        // One failed release (native code) must not end the loop for the process lifetime (Gemini #145 F3, H7).
         appScope.launch {
-            while (true) {
+            guardedLoop("idle unload", report = { debugLog.add("memory", detail = it) }) {
                 kotlinx.coroutines.delay(EngineCoordinator.IDLE_CHECK_MS)
-                // One failed release (native code) must not end the loop for the process lifetime (Gemini #145 F3).
-                try {
-                    coordinator.releaseIdle(EngineCoordinator.IDLE_UNLOAD_MS)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    debugLog.add("memory", detail = "idle unload failed: ${e.javaClass.simpleName}: ${e.message}")
-                }
+                coordinator.releaseIdle(EngineCoordinator.IDLE_UNLOAD_MS)
             }
         }
         // A binder call and a prefs read: off the main thread (hardening H2). The events keep their own times.

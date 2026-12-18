@@ -95,11 +95,20 @@ fun CockpitScreen(onClose: (() -> Unit)? = null) {
     var readAtMs by remember { mutableLongStateOf(0L) }
     var busy by remember { mutableStateOf(false) }
 
+    // A failed read shows as unreachable instead of escaping into the screen's scope, where it would crash the
+    // app; busy is cleared on every path (hardening H7).
     suspend fun refresh() {
         busy = true
-        reading = withContext(Dispatchers.IO) { client.readBeacon(TinkEd25519Verifier) }
-        readAtMs = System.currentTimeMillis()
-        busy = false
+        try {
+            reading = withContext(Dispatchers.IO) { client.readBeacon(TinkEd25519Verifier) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reading = BeaconReading(BeaconState.UNREACHABLE, detail = "read failed: ${e.javaClass.simpleName}")
+        } finally {
+            readAtMs = System.currentTimeMillis()
+            busy = false
+        }
     }
 
     // Poll once a minute while the cockpit is open (the beacon's own period is 120 s or more).
