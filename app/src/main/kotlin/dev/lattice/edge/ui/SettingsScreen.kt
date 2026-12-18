@@ -103,6 +103,7 @@ import dev.lattice.edge.ui.components.HubTabRow
 import dev.lattice.edge.ui.components.HubTabSpec
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
+import dev.lattice.edge.ui.components.CardHeading
 import dev.lattice.edge.ui.components.CollapsibleCard
 import dev.lattice.edge.data.HexStyle
 import dev.lattice.edge.ui.components.PillButton
@@ -936,7 +937,7 @@ private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
 private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
     Column(Modifier.padding(horizontal = InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
         Panel {
-            Text("Assistant", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            CardHeading("Assistant")
             Spacer(Modifier.height(InstrumentSpacing.sm))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -1020,7 +1021,7 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
 private fun LabEntryCard(actions: SettingsActions) {
     val cs = MaterialTheme.colorScheme
     Panel {
-        Text("Private lab", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        CardHeading("Private lab")
         Text(
             "Debug-only synthetic media lab and on-device experiments. Fixed synthetic voices are labeled and stay on this phone unless you share them; Vex advice never approves an action or writes the ledger. Neither ships in release builds.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
@@ -1048,7 +1049,7 @@ private fun HexLabEntryCard(style: HexStyle, onOpen: () -> Unit) {
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Hex Lab", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                CardHeading("Hex Lab")
                 Text(
                     if (parts.isEmpty()) "This theme's own look" else parts.joinToString(", "),
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
@@ -1068,12 +1069,12 @@ private fun ConnectionsEntryCard(onOpen: () -> Unit, serverCount: Int) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = InstrumentSpacing.minTouchTarget)
                 .clickable(role = Role.Button, onClickLabel = "Open Connections", onClick = onOpen),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Connections", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                CardHeading("Connections")
                 Text(
                     when (serverCount) {
                         0 -> "Add your own MCP servers. Read tools look things up; Write tools ask first."
@@ -1103,12 +1104,12 @@ private fun MemoryEntryCard(
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = InstrumentSpacing.minTouchTarget)
                 .clickable(role = Role.Button, onClickLabel = "Open Memory", onClick = onOpen),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Memory", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                CardHeading("Memory")
                 Text("$MemoryKeptCopy Back up, restore and purge in Memory.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
             Spacer(Modifier.width(InstrumentSpacing.md))

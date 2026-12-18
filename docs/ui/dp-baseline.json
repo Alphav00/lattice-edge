@@ -19,7 +19,7 @@
     "dev/lattice/edge/ui/MarkdownText.kt": 14,
     "dev/lattice/edge/ui/PromptLibraryScreen.kt": 19,
     "dev/lattice/edge/ui/ReactionViews.kt": 37,
-    "dev/lattice/edge/ui/SettingsScreen.kt": 5,
+    "dev/lattice/edge/ui/SettingsScreen.kt": 3,
     "dev/lattice/edge/ui/StatusScreen.kt": 63,
     "dev/lattice/edge/ui/WriteToolConfirm.kt": 1,
     "dev/lattice/edge/ui/components/CelTypography.kt": 12,
@@ -44,5 +44,5 @@
     "dev/lattice/edge/ui/memory/WikiScreen.kt": 31,
     "dev/lattice/edge/widget/LatticeWidget.kt": 1
   },
-  "total": 625
+  "total": 623
 }

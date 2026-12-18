@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 152,
-      "lines": 40977
+      "lines": 40988
     }
   },
   "layers": [
@@ -59,7 +59,7 @@
     "surface": {
       "subsystems": 9,
       "files": 79,
-      "lines": 26249
+      "lines": 26260
     },
     "app": {
       "subsystems": 20,
@@ -92,8 +92,8 @@
       "lines": 1532
     }
   },
-  "node_count": 1452,
-  "edge_count": 1687,
+  "node_count": 1453,
+  "edge_count": 1688,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -9473,7 +9473,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 24,
-      "line_count": 11455
+      "line_count": 11456
     },
     {
       "id": "pkg:app:ui.components",
@@ -9498,7 +9498,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/components/ScrollStrip.kt"
       ],
       "file_count": 12,
-      "line_count": 2889
+      "line_count": 2899
     },
     {
       "id": "pkg:app:ui.decide",
@@ -10525,6 +10525,17 @@
       "line": 16
     },
     {
+      "id": "sym:app:ui.components:CardHeading",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.components",
+      "label": "CardHeading",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
+      "line": 561
+    },
+    {
       "id": "sym:app:ui.components:CelDisplayText",
       "kind": "symbol",
       "layer": "surface",
@@ -10566,7 +10577,7 @@
       "label": "CollapsibleCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 563
+      "line": 577
     },
     {
       "id": "sym:app:ui.components:ControlButton",
@@ -10577,7 +10588,7 @@
       "label": "ControlButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 823
+      "line": 833
     },
     {
       "id": "sym:app:ui.components:ControlIconButton",
@@ -10588,7 +10599,7 @@
       "label": "ControlIconButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 879
+      "line": 889
     },
     {
       "id": "sym:app:ui.components:ControlShape",
@@ -10599,7 +10610,7 @@
       "label": "ControlShape",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 722
+      "line": 732
     },
     {
       "id": "sym:app:ui.components:ControlStyle",
@@ -10610,7 +10621,7 @@
       "label": "ControlStyle",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 731
+      "line": 741
     },
     {
       "id": "sym:app:ui.components:CopiedToast",
@@ -10621,7 +10632,7 @@
       "label": "CopiedToast",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1143
+      "line": 1153
     },
     {
       "id": "sym:app:ui.components:CopyButton",
@@ -10632,7 +10643,7 @@
       "label": "CopyButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1106
+      "line": 1116
     },
     {
       "id": "sym:app:ui.components:EngineId",
@@ -10665,7 +10676,7 @@
       "label": "FallbackControls",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1170
+      "line": 1180
     },
     {
       "id": "sym:app:ui.components:FallbackWaits",
@@ -10676,7 +10687,7 @@
       "label": "FallbackWaits",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1166
+      "line": 1176
     },
     {
       "id": "sym:app:ui.components:FolderPanel",
@@ -10687,7 +10698,7 @@
       "label": "FolderPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 625
+      "line": 635
     },
     {
       "id": "sym:app:ui.components:FolderTabShape",
@@ -10698,7 +10709,7 @@
       "label": "FolderTabShape",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 615
+      "line": 625
     },
     {
       "id": "sym:app:ui.components:GroupLabel",
@@ -10709,7 +10720,7 @@
       "label": "GroupLabel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 707
+      "line": 717
     },
     {
       "id": "sym:app:ui.components:HubAccordion",
@@ -11017,7 +11028,7 @@
       "label": "MoreButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1126
+      "line": 1136
     },
     {
       "id": "sym:app:ui.components:Panel",
@@ -11061,7 +11072,7 @@
       "label": "PillButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 852
+      "line": 862
     },
     {
       "id": "sym:app:ui.components:PillSwitch",
@@ -11072,7 +11083,7 @@
       "label": "PillSwitch",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 995
+      "line": 1005
     },
     {
       "id": "sym:app:ui.components:ProgressPill",
@@ -11083,7 +11094,7 @@
       "label": "ProgressPill",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1036
+      "line": 1046
     },
     {
       "id": "sym:app:ui.components:Readout",
@@ -11094,7 +11105,7 @@
       "label": "Readout",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1059
+      "line": 1069
     },
     {
       "id": "sym:app:ui.components:RouteBadge",
@@ -11193,7 +11204,7 @@
       "label": "ToggleRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 969
+      "line": 979
     },
     {
       "id": "sym:app:ui.components:WaveformHexMark",
@@ -11215,7 +11226,7 @@
       "label": "controlInk",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 793
+      "line": 803
     },
     {
       "id": "sym:app:ui.components:controlLabelStyle",
@@ -11226,7 +11237,7 @@
       "label": "controlLabelStyle",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 812
+      "line": 822
     },
     {
       "id": "sym:app:ui.components:hexPath",
@@ -11248,7 +11259,7 @@
       "label": "hollowPrimary",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 728
+      "line": 738
     },
     {
       "id": "sym:app:ui.components:hubDurationMs",
@@ -13998,7 +14009,7 @@
       "label": "ChatterboxCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1906
+      "line": 1907
     },
     {
       "id": "sym:app:ui:ChatterboxCheck",
@@ -14009,7 +14020,7 @@
       "label": "ChatterboxCheck",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 222
+      "line": 223
     },
     {
       "id": "sym:app:ui:CockpitScreen",
@@ -14086,7 +14097,7 @@
       "label": "ConnectionCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1557
+      "line": 1558
     },
     {
       "id": "sym:app:ui:ConnectionsActions",
@@ -14119,7 +14130,7 @@
       "label": "ConnectionsEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1065
+      "line": 1066
     },
     {
       "id": "sym:app:ui:ConnectionsScreen",
@@ -14152,7 +14163,7 @@
       "label": "ConsentTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 779
+      "line": 780
     },
     {
       "id": "sym:app:ui:Context",
@@ -14163,7 +14174,7 @@
       "label": "Context",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2077
+      "line": 2078
     },
     {
       "id": "sym:app:ui:DebugShareUi",
@@ -14185,7 +14196,7 @@
       "label": "DecisionCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1437
+      "line": 1438
     },
     {
       "id": "sym:app:ui:DeleteMessageDialog",
@@ -14273,7 +14284,7 @@
       "label": "DownloadGlyph",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1266
+      "line": 1267
     },
     {
       "id": "sym:app:ui:DownloadUi",
@@ -14284,7 +14295,7 @@
       "label": "DownloadUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 149
+      "line": 150
     },
     {
       "id": "sym:app:ui:DrawScope",
@@ -14427,7 +14438,7 @@
       "label": "GemmaCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1279
+      "line": 1280
     },
     {
       "id": "sym:app:ui:GenerationDefaultsCard",
@@ -14438,7 +14449,7 @@
       "label": "GenerationDefaultsCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2052
+      "line": 2053
     },
     {
       "id": "sym:app:ui:GenerationOptions",
@@ -14471,7 +14482,7 @@
       "label": "GgufCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1730
+      "line": 1731
     },
     {
       "id": "sym:app:ui:GgufUi",
@@ -14482,7 +14493,7 @@
       "label": "GgufUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 152
+      "line": 153
     },
     {
       "id": "sym:app:ui:GuardRow",
@@ -14559,7 +14570,7 @@
       "label": "HexLabEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1038
+      "line": 1039
     },
     {
       "id": "sym:app:ui:HexLabScreen",
@@ -14779,7 +14790,7 @@
       "label": "LabEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1020
+      "line": 1021
     },
     {
       "id": "sym:app:ui:LabSlider",
@@ -14834,7 +14845,7 @@
       "label": "LimitRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 664
+      "line": 665
     },
     {
       "id": "sym:app:ui:LinkConfirmDialog",
@@ -14955,7 +14966,7 @@
       "label": "MemoryEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1094
+      "line": 1095
     },
     {
       "id": "sym:app:ui:MemoryTab",
@@ -14966,7 +14977,7 @@
       "label": "MemoryTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 874
+      "line": 875
     },
     {
       "id": "sym:app:ui:Message",
@@ -15032,7 +15043,7 @@
       "label": "ModelSwitcherCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1691
+      "line": 1692
     },
     {
       "id": "sym:app:ui:ModelsTab",
@@ -15043,7 +15054,7 @@
       "label": "ModelsTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 893
+      "line": 894
     },
     {
       "id": "sym:app:ui:Modifier",
@@ -15076,7 +15087,7 @@
       "label": "NanoCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1524
+      "line": 1525
     },
     {
       "id": "sym:app:ui:NavGlyph",
@@ -15120,7 +15131,7 @@
       "label": "OWUI_MIN_CONTEXT",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 689
+      "line": 690
     },
     {
       "id": "sym:app:ui:OWUI_PAUSED_NOTE",
@@ -15241,7 +15252,7 @@
       "label": "PromptAlignmentCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1146
+      "line": 1147
     },
     {
       "id": "sym:app:ui:PromptLibraryScreen",
@@ -15384,7 +15395,7 @@
       "label": "RecommendedModels",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1204
+      "line": 1205
     },
     {
       "id": "sym:app:ui:RecordRequestsPanel",
@@ -15450,7 +15461,7 @@
       "label": "ScreenCloudApp",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 219
+      "line": 220
     },
     {
       "id": "sym:app:ui:ScreenCloudList",
@@ -15461,7 +15472,7 @@
       "label": "ScreenCloudList",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 693
+      "line": 694
     },
     {
       "id": "sym:app:ui:SecretField",
@@ -15472,7 +15483,7 @@
       "label": "SecretField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1650
+      "line": 1651
     },
     {
       "id": "sym:app:ui:ServerRow",
@@ -15527,7 +15538,7 @@
       "label": "SettingsActions",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 228
+      "line": 229
     },
     {
       "id": "sym:app:ui:SettingsContent",
@@ -15538,7 +15549,7 @@
       "label": "SettingsContent",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 732
+      "line": 733
     },
     {
       "id": "sym:app:ui:SettingsScreen",
@@ -15549,7 +15560,7 @@
       "label": "SettingsScreen",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 320
+      "line": 321
     },
     {
       "id": "sym:app:ui:SettingsTab",
@@ -15560,7 +15571,7 @@
       "label": "SettingsTab",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 712
+      "line": 713
     },
     {
       "id": "sym:app:ui:SettingsUi",
@@ -15571,7 +15582,7 @@
       "label": "SettingsUi",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2089
+      "line": 2090
     },
     {
       "id": "sym:app:ui:ShareActivityRow",
@@ -15703,7 +15714,7 @@
       "label": "SpeechRateRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2025
+      "line": 2026
     },
     {
       "id": "sym:app:ui:StatusActionBar",
@@ -15835,7 +15846,7 @@
       "label": "SystemTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 936
+      "line": 937
     },
     {
       "id": "sym:app:ui:TAB_CHAT",
@@ -16033,7 +16044,7 @@
       "label": "TtsEngineRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1873
+      "line": 1874
     },
     {
       "id": "sym:app:ui:UploadTab",
@@ -16088,7 +16099,7 @@
       "label": "VoiceCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1781
+      "line": 1782
     },
     {
       "id": "sym:app:ui:VoiceStatusLamp",
@@ -16110,7 +16121,7 @@
       "label": "VoiceTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 927
+      "line": 928
     },
     {
       "id": "sym:app:ui:WebSearchField",
@@ -16121,7 +16132,7 @@
       "label": "WebSearchField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1626
+      "line": 1627
     },
     {
       "id": "sym:app:ui:WireGlobe",
@@ -16165,7 +16176,7 @@
       "label": "appLabel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2080
+      "line": 2081
     },
     {
       "id": "sym:app:ui:appSystemConstants",
@@ -16616,7 +16627,7 @@
       "label": "resumeOwuiOnSave",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 888
+      "line": 889
     },
     {
       "id": "sym:app:ui:samplingLabel",
@@ -16638,7 +16649,7 @@
       "label": "settingsLimitRows",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 676
+      "line": 677
     },
     {
       "id": "sym:app:ui:showToolFixture",
@@ -16726,7 +16737,7 @@
       "label": "toUi",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1664
+      "line": 1665
     },
     {
       "id": "sym:app:ui:voiceOverview",
@@ -19962,6 +19973,11 @@
     {
       "from": "pkg:app:ui.components",
       "to": "sym:app:ui.components:PanelTitle",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.components",
+      "to": "sym:app:ui.components:CardHeading",
       "kind": "contains"
     },
     {
@@ -26152,7 +26168,7 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:ui.components",
-        "import_count": 118
+        "import_count": 119
       },
       {
         "from": "pkg:app:ui",
@@ -26972,7 +26988,7 @@
           "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:50 -> dev.lattice.edge.data.ThemeMode",
           "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:13 -> dev.lattice.edge.data.AppSettings",
           "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:3 -> dev.lattice.edge.data.HexStyle",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:107 -> dev.lattice.edge.data.HexStyle",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:108 -> dev.lattice.edge.data.HexStyle",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:71 -> dev.lattice.edge.data.AppSettings",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:75 -> dev.lattice.edge.data.SecretKey",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:76 -> dev.lattice.edge.data.ThemeMode",
@@ -27087,8 +27103,8 @@
         "reason": "back edge in the canonical package order",
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:162 -> dev.lattice.edge.tts.SpeechController",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:117 -> dev.lattice.edge.tts.ActiveTtsEngine",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:125 -> dev.lattice.edge.tts.TtsVoice"
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:118 -> dev.lattice.edge.tts.ActiveTtsEngine",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:126 -> dev.lattice.edge.tts.TtsVoice"
         ]
       },
       {

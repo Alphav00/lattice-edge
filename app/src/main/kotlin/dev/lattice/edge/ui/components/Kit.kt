@@ -550,7 +550,21 @@ val LocalSectionsOpen = compositionLocalOf { false }
 @Composable
 fun PanelTitle(text: String, modifier: Modifier = Modifier) {
     if (LocalPanelBare.current) return
-    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = modifier)
+    CardHeading(text, modifier)
+}
+
+/**
+ * The one card title style (UI-56): titleSmall, and in Cold Occult the theme's upper-case label face. Used by
+ * [CollapsibleCard] and by every plain card's title, so the cards on a tab read as one set.
+ */
+@Composable
+fun CardHeading(text: String, modifier: Modifier = Modifier) {
+    val cold = isColdOccult()
+    Text(
+        if (cold) text.uppercase() else text,
+        style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface, modifier = modifier,
+    )
 }
 
 /**
@@ -570,7 +584,6 @@ fun CollapsibleCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val cold = isColdOccult()
     val reduced = rememberReducedMotion()
     val startOpen = LocalSectionsOpen.current || initiallyOpen
     var open by rememberSaveable(title) { mutableStateOf(startOpen) }
@@ -586,12 +599,9 @@ fun CollapsibleCard(
             horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
         ) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    if (cold) title.uppercase() else title,
-                    style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.titleSmall,
-                    color = cs.onSurface,
-                )
-                if (!summary.isNullOrBlank()) {
+                CardHeading(title)
+                // UI-57: the summary is the closed card's stand-in; open, the body says it, so it is not repeated.
+                if (!open && !summary.isNullOrBlank()) {
                     Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
