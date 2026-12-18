@@ -194,6 +194,7 @@ class GraphRunner(
             }
             pos++
         }
+        if (sinks.isEmpty()) return RunOutcome.Stopped("The run reached no end step (every path was skipped or dead). It did not finish.")
         return RunOutcome.Finished(sinks.distinct())
     }
 
@@ -213,6 +214,11 @@ class GraphRunner(
             t.write(id, NodeState.ERROR, null, "budget spent before the call")
             return RunOutcome.Stopped("The token budget is spent, so $id was not called. Stopped.")
         }
+        val declared = node.limits.maxCostUsd ?: 0.0
+        if (node.kind in SPENDING && t.cost() + declared > graph.limits.maxCostUsd) {
+            t.write(id, NodeState.ERROR, null, "cost budget too small before the call")
+            return RunOutcome.Stopped("Step $id may cost up to USD $declared and the run has USD ${graph.limits.maxCostUsd - t.cost()} left, so it was not called. Stopped.")
+        }
         val retries = node.limits.maxRetries ?: graph.limits.maxRetries
         var attempt = 0
         while (true) {
@@ -228,7 +234,11 @@ class GraphRunner(
                 return RunOutcome.Stopped("Seat ${node.seat} reported spend that is negative or not a finite number at $id. Stopped.")
             }
             if (ok != null) {
-                val tokens = runCatching { Math.addExact(t.tokens(), ok.tokens) }.getOrDefault(Long.MAX_VALUE)
+                val tokens = runCatching { Math.addExact(t.tokens(), ok.tokens) }.getOrNull()
+                if (tokens == null) {
+                    t.write(id, NodeState.ERROR, null, "budget spent tokens=0 cost=0 (token count overflowed)")
+                    return RunOutcome.Stopped("The token count at $id overflowed. Stopped.")
+                }
                 val cost = t.cost() + ok.costUsd
                 val nodeTokens = node.limits.maxTokens
                 if (tokens > graph.limits.maxTokens || cost > graph.limits.maxCostUsd || (nodeTokens != null && ok.tokens > nodeTokens)) {

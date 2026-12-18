@@ -28,7 +28,8 @@ class Sprint5RenderTest {
 
     @Test fun deeperStrataAreOffsetDown() {
         val p = RenderPlanner.layout(chain(3)).associateBy { it.id }
-        assertTrue(p.getValue("n2").y > p.getValue("n0").y)
+        assertTrue(p.getValue("n1").y > p.getValue("n0").y)
+        assertEquals(p.getValue("n0").y, p.getValue("n2").y, 0.0)
         assertTrue(p.getValue("n2").x > p.getValue("n1").x)
     }
 

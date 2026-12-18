@@ -71,7 +71,12 @@ class FileCheckpointStore(private val dir: File) : CheckpointStore {
     override fun append(record: LogRecord) {
         val line = listOf(record.threadId, record.seq.toString(), record.nodeId, record.state.name, record.output?.let { "=$it" } ?: "-", record.note, record.prevHash, record.hash)
             .joinToString("\t") { esc(it) }
-        fileFor(record.threadId).appendText(line + "\n")
+        // Durable before return: the runner writes RUNNING here before it calls a seat, so a crash
+        // after the call can never lose the "sent" record and cause a second send.
+        java.io.FileOutputStream(fileFor(record.threadId), true).use { out ->
+            out.write((line + "\n").toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
     }
 
     override fun read(threadId: String): List<LogRecord> {

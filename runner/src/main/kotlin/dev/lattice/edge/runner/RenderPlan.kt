@@ -28,7 +28,7 @@ object RenderPlanner {
     const val MAP_BELOW_ZOOM = 0.5
     const val COLUMN = 240.0
     const val ROW = 120.0
-    /** Strata offset stack: each deeper stratum shifts down a little so layers read as a stack. */
+    /** Strata offset: odd depths shift down a little (alternating, so same-row nodes are not collinear and deep graphs do not drift). */
     const val STRATUM_OFFSET = 18.0
 
     /** Stratum = longest forward path from an entry; back edges (loops, rumination) are ignored. */
@@ -59,26 +59,27 @@ object RenderPlanner {
         return graph.nodes.map { n ->
             val st = s.getValue(n.id)
             val row = rows.merge(st, 1, Int::plus)!! - 1
-            Placed(n.id, st, st * COLUMN, row * ROW + st * STRATUM_OFFSET)
+            Placed(n.id, st, st * COLUMN, row * ROW + (st % 2) * STRATUM_OFFSET)
         }
     }
 
     fun plan(graph: RunnerGraph, view: Viewport, panning: Boolean = false): RenderPlan {
         require(view.zoom.isFinite() && view.zoom > 0) { "zoom must be a positive number" }
         val all = layout(graph)
-        if (all.size > MAX_SIMPLIFIED) {
-            return RenderPlan(Detail.MAP_ONLY, all, false, true, true,
-                "${all.size} nodes is over $MAX_SIMPLIFIED: map only, edit in the list.")
-        }
         val w = view.width / view.zoom
         val h = view.height / view.zoom
         val visible = all.filter { it.x >= view.x - COLUMN && it.x <= view.x + w && it.y >= view.y - ROW && it.y <= view.y + h }
+        val big = all.size > MAX_SIMPLIFIED
+        if (visible.size > MAX_SIMPLIFIED || (big && view.zoom < SIMPLE_BELOW_ZOOM)) {
+            return RenderPlan(Detail.MAP_ONLY, visible, false, true, big,
+                "${visible.size} visible of ${all.size}: map only, edit in the list or zoom in.")
+        }
         val (detail, reason) = when {
             view.zoom < MAP_BELOW_ZOOM -> Detail.MAP_ONLY to "zoomed out: map"
             view.zoom < SIMPLE_BELOW_ZOOM -> Detail.SIMPLE to "zoomed out: simple cards"
             visible.size > MAX_DETAILED -> Detail.SIMPLE to "${visible.size} visible is over $MAX_DETAILED: simple cards"
             else -> Detail.DETAIL to "detail"
         }
-        return RenderPlan(detail, visible, detail != Detail.MAP_ONLY, panning || detail == Detail.MAP_ONLY, false, reason)
+        return RenderPlan(detail, visible, detail != Detail.MAP_ONLY, panning || detail == Detail.MAP_ONLY, big, reason)
     }
 }
