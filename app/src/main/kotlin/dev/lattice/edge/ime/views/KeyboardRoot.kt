@@ -48,7 +48,6 @@ import dev.lattice.edge.ime.CustomMacro
 import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
-import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
@@ -181,29 +180,15 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Pill(if (actions.showSwitchKey) "🌐 ABC" else "ABC", false) { actions.onSwitchIme() }
-        // The glyph shows the cloud as soon as Open WebUI is chosen or a run is routed there, before any text is sent.
-        // Open WebUI chosen but cloud closed for this app: shield and "OWUI off", the run stays on the phone.
-        // Private on (the app's setting): chip reads "Private", no cloud glyph, the run stays on the phone.
-        val owui = state.engine == KeyboardEngine.OWUI
-        val isPrivate = state.privateMode
-        val cloud = !isPrivate && (state.cloudUsed || (owui && state.cloudOpen))
+        // Every keyboard run stays on the phone: the chip says "Private" when the app's Private setting is on, else "Local".
+        val engineLabel = if (state.privateMode) "Private" else "Local"
         Text(
-            if (cloud) "☁" else "🛡",
+            "🛡",
             modifier = Modifier.padding(end = 2.dp).semantics {
-                contentDescription = when {
-                    cloud -> "Cloud engine"
-                    isPrivate -> "Private mode is on: on-device only"
-                    owui -> "Open WebUI chosen, but cloud is off for this app: allow it in Buffer to run"
-                    else -> "Local only"
-                }
+                contentDescription = if (state.privateMode) "Private mode is on: on-device only" else "Local only"
             },
         )
-        // F-05: this pill shows the current engine (state), so it is always drawn selected, unlike the one-shot actions.
-        val engineLabel = when { isPrivate -> "Private"; !owui -> "Local"; state.cloudOpen -> "OWUI"; else -> "OWUI off" }
-        Pill(
-            engineLabel, true,
-            modifier = Modifier.semantics { stateDescription = "Engine: $engineLabel" },
-        ) { actions.drawer().toggleEngine() }
+        Pill(engineLabel, true, modifier = Modifier.semantics { stateDescription = "Engine: $engineLabel" }) { }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }

@@ -38,7 +38,7 @@ enum class InstrumentMood {
     FOCUSED,
     /** Local on-device inference (Nano / Gemma / GGUF) — emerald-teal flow. */
     LOCAL_FLOW,
-    /** Remote Open WebUI link — cyan-cobalt pulse. */
+    /** Retired remote link colour. */
     REMOTE_LINK,
     /** Fallback or pending authorization — amber-gold caution band. */
     CAUTION,
@@ -65,7 +65,6 @@ fun moodFor(
 ): InstrumentMood = when {
     failed -> InstrumentMood.FAULT
     fellBack -> InstrumentMood.CAUTION
-    engine == EngineId.OWUI -> InstrumentMood.REMOTE_LINK
     engine != null && streaming -> InstrumentMood.LOCAL_FLOW
     streaming -> InstrumentMood.FOCUSED
     else -> InstrumentMood.CALM

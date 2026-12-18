@@ -457,7 +457,7 @@ fun SavePromptDialog(
     onSave: (title: String, body: String, tags: String, allowCloud: Boolean) -> Unit,
     initialTitle: String? = null,
     initialTags: String = "",
-    /** The prompt's Open WebUI permission; new prompts allow it (the keyboard's engine pick and cloud rules still decide). */
+    /** Retired flag: kept so saved prompts and backups round-trip; nothing reads it, every prompt runs on the phone. */
     initialAllowCloud: Boolean = true,
     dialogTitle: String = "Save to Prompt Library",
 ) {
@@ -469,7 +469,6 @@ fun SavePromptDialog(
     }
     var body by remember(initialBody) { mutableStateOf(initialBody.take(ImportValidator.MAX_BODY)) }
     var tags by remember(initialTags) { mutableStateOf(initialTags) }
-    var keepOnPhone by remember(initialAllowCloud) { mutableStateOf(!initialAllowCloud) }
     val dialogShape = if (isHellscape()) MaterialTheme.shapes.large else RectangleShape
     val fieldShape = if (isHellscape()) MaterialTheme.shapes.extraSmall else RectangleShape
 
@@ -491,23 +490,12 @@ fun SavePromptDialog(
                     tags, { tags = it },
                     label = { Text("Tags (comma-separated)") }, singleLine = true, shape = fieldShape,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Keep on phone", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "Keyboard runs of this prompt never go to Open WebUI, even when it is chosen.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = keepOnPhone, onCheckedChange = { keepOnPhone = it })
-                }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = title.isNotBlank() && body.isNotBlank(),
-                onClick = { onSave(title.trim(), body.trim(), tags.trim(), !keepOnPhone) },
+                onClick = { onSave(title.trim(), body.trim(), tags.trim(), initialAllowCloud) },
             ) { Text("Save") }
         },
         dismissButton = {

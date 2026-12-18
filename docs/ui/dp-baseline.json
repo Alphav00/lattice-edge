@@ -1,14 +1,14 @@
 {
   "files": {
     "dev/lattice/edge/assist/HexCoreAssistActivity.kt": 1,
-    "dev/lattice/edge/ime/views/Drawer.kt": 31,
+    "dev/lattice/edge/ime/views/Drawer.kt": 29,
     "dev/lattice/edge/ime/views/KeyboardRoot.kt": 31,
     "dev/lattice/edge/ime/views/MacroButton.kt": 7,
     "dev/lattice/edge/ime/views/MacroGlyphs.kt": 2,
-    "dev/lattice/edge/overlay/AvatarViews.kt": 20,
+    "dev/lattice/edge/overlay/AvatarViews.kt": 15,
     "dev/lattice/edge/ui/AppRoot.kt": 3,
     "dev/lattice/edge/ui/ChatChart.kt": 11,
-    "dev/lattice/edge/ui/ChatScreen.kt": 17,
+    "dev/lattice/edge/ui/ChatScreen.kt": 15,
     "dev/lattice/edge/ui/CockpitScreen.kt": 17,
     "dev/lattice/edge/ui/ConnectionsScreen.kt": 8,
     "dev/lattice/edge/ui/GenerationOptionsEditor.kt": 4,
@@ -19,7 +19,7 @@
     "dev/lattice/edge/ui/MarkdownText.kt": 14,
     "dev/lattice/edge/ui/PromptLibraryScreen.kt": 19,
     "dev/lattice/edge/ui/ReactionViews.kt": 37,
-    "dev/lattice/edge/ui/SettingsScreen.kt": 3,
+    "dev/lattice/edge/ui/SettingsScreen.kt": 1,
     "dev/lattice/edge/ui/StatusScreen.kt": 16,
     "dev/lattice/edge/ui/WriteToolConfirm.kt": 1,
     "dev/lattice/edge/ui/components/CelTypography.kt": 12,
@@ -44,5 +44,5 @@
     "dev/lattice/edge/ui/memory/WikiScreen.kt": 31,
     "dev/lattice/edge/widget/LatticeWidget.kt": 1
   },
-  "total": 568
+  "total": 557
 }

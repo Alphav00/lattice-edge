@@ -76,11 +76,8 @@ class ChatMemoryTest {
         assertEquals(base.history, req.history)
         assertEquals(2, blocks.local.used)
         assertTrue("SECRET-4321" in blocks.local.text && "Chi-NAME-VALUE" in blocks.local.text)
-        assertEquals(1, blocks.cloud.used)
-        assertTrue("Chi-NAME-VALUE" in blocks.cloud.text)
-        assertFalse("SECRET-4321" in blocks.cloud.text)
-        assertFalse("SECRET-4321" in blocks.forEngine(EngineId.OWUI).text)
-        for (text in listOf(blocks.local.text, blocks.cloud.text, blocks.nano.text)) {
+        assertTrue("SECRET-4321" in blocks.localOnlyValues)
+        for (text in listOf(blocks.local.text, blocks.nano.text)) {
             assertFalse("NOAI-VALUE" in text)
             assertFalse("WORK-VALUE" in text)
         }

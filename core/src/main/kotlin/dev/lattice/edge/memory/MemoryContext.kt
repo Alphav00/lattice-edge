@@ -14,9 +14,8 @@ data class MemoryContextPolicy(
     /** The whole block, header included, stays within this many characters. */
     val maxChars: Int = MemoryContext.LOCAL_MAX_CHARS,
     /**
-     * False for a block that leaves the phone: records tagged [MemoryContext.TAG_LOCAL_ONLY] are left out.
-     * Only those records are dropped: a local-only value that another record quotes is not masked
-     * (the Open WebUI block from [MemoryContext.blocks] masks it).
+     * False to leave out records tagged [MemoryContext.TAG_LOCAL_ONLY]. Only those records are dropped:
+     * a local-only value that another record quotes is not masked.
      */
     val includeLocalOnly: Boolean = true,
 ) {
@@ -49,7 +48,7 @@ data class MemoryContextBlock(
 
 /**
  * The memory blocks of one chat turn. The Router attaches the one for the engine it streams to
- * ([forEngine]), again on every fallback, so a `local-only` record never reaches Open WebUI.
+ * ([forEngine]), again on every fallback. While [localOnlyValues] is not empty no off-device tool joins the turn.
  */
 data class MemoryContextBlocks(
     /** Every selected record, at Gemini Nano's smaller cap. */
@@ -57,17 +56,9 @@ data class MemoryContextBlocks(
     /** Every selected record, for Gemma and GGUF. */
     val local: MemoryContextBlock,
     /**
-     * The same selection without `local-only` records and pages, for Open WebUI. Each record's key and
-     * value, each wiki page's title and body and each lexicon meaning are masked ([redact]) before they are
-     * cut and counted against the cap, and each joined line once more, so a record or page that quotes a
-     * local-only value does not carry it there.
-     * The header is never masked.
-     */
-    val cloud: MemoryContextBlock,
-    /**
      * Values of the selected `local-only` records (as rendered, at least [MemoryContext.REDACT_MIN_CHARS]
-     * long), whether or not they fit a block. The Router masks them in every message it sends to Open
-     * WebUI, so an earlier on-device reply that quoted one does not carry it there (see [redact]).
+     * long), whether or not they fit a block. While any is present the turn gets no off-device tool
+     * (web search, fetch, MCP servers), so a tool call cannot carry one off the phone.
      */
     val localOnlyValues: Set<String> = emptySet(),
     /** True when the "Chi reacted (emoji) to your last reply." line is in the blocks. */
@@ -76,7 +67,6 @@ data class MemoryContextBlocks(
     fun forEngine(id: EngineId): MemoryContextBlock = when (id) {
         EngineId.NANO -> nano
         EngineId.GEMMA, EngineId.GGUF -> local
-        EngineId.OWUI -> cloud
     }
 
     /** These blocks with [values] added to [localOnlyValues] (private scratch pad notes, see [MemoryContext.privateNoteValues]). */
@@ -118,7 +108,7 @@ object MemoryContext {
     const val REDACT_MIN_CHARS = 4
     /**
      * Shorter local-only lexicon meanings are not masked. Meanings are short everyday words ("good",
-     * "thanks", "love it"), and masking them as substrings would corrupt the Open WebUI history
+     * "thanks", "love it"), and masking them as substrings would corrupt ordinary text
      * ("good" inside "goodbye"). They only ever appear in the on-device memory block anyway.
      */
     const val LEXICON_REDACT_MIN_CHARS = 12
@@ -130,7 +120,6 @@ object MemoryContext {
     const val REDACTED = "[local-only memory]"
     const val NANO_MAX_CHARS = 800
     const val LOCAL_MAX_CHARS = 2_400
-    const val CLOUD_MAX_CHARS = 4_000
     val DEFAULT_NAMESPACES = listOf("user")
     const val LEXICON_PREFIX = "Chi's reactions: "
     /** The lexicon line, prefix included, stays within this many characters. */
@@ -141,7 +130,7 @@ object MemoryContext {
 
     /**
      * One block for [policy]. With [MemoryContextPolicy.includeLocalOnly] false, local-only records are left
-     * out but other records are not masked; use [blocks] for the Open WebUI block.
+     * out but other records are not masked.
      */
     fun select(records: List<MemoryRecord>, now: Instant, policy: MemoryContextPolicy = MemoryContextPolicy()): MemoryContextBlock =
         render(pick(records, now, policy.namespaces).filter { policy.includeLocalOnly || !isLocalOnly(it) }, policy.maxChars)
@@ -210,9 +199,8 @@ object MemoryContext {
     private fun isLocalOnly(r: MemoryRecord): Boolean = hasTag(r, TAG_LOCAL_ONLY)
 
     /**
-     * The three blocks of one turn: Nano, Gemma/GGUF and Open WebUI, each at its own cap. With
-     * [reactions], the lexicon line and the last-reaction line close each block and count toward its
-     * cap (records get what is left); the Open WebUI block leaves out `local-only` lexicon entries.
+     * The two blocks of one turn: Nano and Gemma/GGUF, each at its own cap. With [reactions], the lexicon
+     * line and the last-reaction line close each block and count toward its cap (records get what is left).
      */
     fun blocks(
         records: List<MemoryRecord>,
@@ -246,20 +234,13 @@ object MemoryContext {
                 listOf(flatValue(r), valueText(r).removeSuffix("…")).map { it.trim() }
             } + localOnlyMeanings + localOnlyPages
             ).filter { it.length >= REDACT_MIN_CHARS }.toSet()
-        // Another record or page can quote a local-only value: the cloud block masks it as the Router masks the history.
-        val redactOrder = localOnlyValues.sortedByDescending { it.length }
-        val mask: (String) -> String = { redactInOrder(it, redactOrder) }
-        val lexCloud = if (withLexicon) lexiconRender(records, now, includeLocalOnly = false, useCounts = counts, mask = mask, relevance = relevance) else LexiconText.NONE
-        val cloudWiki = wiki.filter { !it.localOnly }
         val nano = renderWith(picked, wiki, NANO_MAX_CHARS, lexLocal, last)
         val local = renderWith(picked, wiki, LOCAL_MAX_CHARS, lexLocal, last)
-        val cloud = renderWith(picked.filter { !isLocalOnly(it) }, cloudWiki, CLOUD_MAX_CHARS, lexCloud, last, mask)
         return MemoryContextBlocks(
             nano = nano,
             local = local,
-            cloud = cloud,
             localOnlyValues = localOnlyValues,
-            lastReaction = last != null && listOf(nano, local, cloud).any { it.text.contains(last) },
+            lastReaction = last != null && listOf(nano, local).any { it.text.contains(last) },
         )
     }
 
@@ -291,7 +272,7 @@ object MemoryContext {
      * The lexicon as one line: "Chi's reactions: 👍 = good answer; 👎 = bad answer", at most [maxChars]
      * with whole entries only, most used first ([useCounts]), then by emoji. Empty when nothing fits.
      * Kept: active, VERIFIED, not expired, in [EmojiLexicon.NAMESPACE], not `no-ai`, a non-blank meaning;
-     * `local-only` entries only when [includeLocalOnly] (never for Open WebUI).
+     * `local-only` entries only when [includeLocalOnly].
      */
     fun lexiconLines(
         records: List<MemoryRecord>,

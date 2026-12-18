@@ -53,7 +53,7 @@ class TurnSpeechTest {
             texts = texts.map { t -> t?.let { StreamedText(it, onDeviceOnly) } },
             stopped = { stopped },
             inCall = { call },
-            open = { id, only -> opens++; openedOnDeviceOnly += only; player.open(SpeechRequest(id, "", onDeviceOnly = only)) },
+            open = { id, only -> opens++; openedOnDeviceOnly += only; player.open(SpeechRequest(id, "")) },
             readAtEnd = { id, reply -> atEnd += id to reply.text },
         )
 

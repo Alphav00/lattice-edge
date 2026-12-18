@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HubTelemetryTest {
-    private val decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.OWUI), "local first", needsTools = false, atMillis = 1_000)
+    private val decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.GGUF), "local first", needsTools = false, atMillis = 1_000)
     private val route = DebugEvent(1_000, "route", "GEMMA")
 
     @Test fun reads_first_token_and_reply_time_of_this_turn() {
@@ -31,9 +31,9 @@ class HubTelemetryTest {
         // TurnRecorder restarts durationMs at the fall-back; the Hub counts from the turn's route event.
         val events = listOf(
             route,
-            DebugEvent(21_000, "fallback", "GEMMA", 20_000, "to OWUI: timed out"),
-            DebugEvent(21_500, "first_token", "OWUI", 500),
-            DebugEvent(23_000, "done", "OWUI", 2_000),
+            DebugEvent(21_000, "fallback", "GEMMA", 20_000, "to GGUF: timed out"),
+            DebugEvent(21_500, "first_token", "GGUF", 500),
+            DebugEvent(23_000, "done", "GGUF", 2_000),
         )
         val t = hubTelemetry(decision, events, streaming = false)
         assertEquals(20_500L, t.firstTokenMs)
@@ -58,21 +58,15 @@ class HubTelemetryTest {
         assertNull(hubTelemetry(decision, listOf(route, imeInside), false).firstTokenMs)
     }
 
-    @Test fun reads_trimmed_count_for_the_answering_engine_and_voice_events() {
+    @Test fun reads_trimmed_count_for_the_answering_engine() {
         val events = listOf(
             route,
             DebugEvent(1_050, "trimmed", "GEMMA", detail = "3 messages left out or cut"),
-            DebugEvent(900, "tts_first_audio", "Chatterbox", 1_800),
-            DebugEvent(950, "tts_fallback", "Chatterbox", 8_000),
         )
         val t = hubTelemetry(decision, events, false)
         assertEquals(3, t.trimmed)
-        assertEquals(1_800L, t.firstAudioMs)
-        assertEquals(900L, t.firstAudioAt)
-        assertTrue(t.voiceFellBack)
-        assertFalse(hubTelemetry(null, listOf(DebugEvent(900, "tts_first_audio", "Chatterbox", 1_800)), false).voiceFellBack)
         // A trim for the engine that then failed does not count for the one that answered.
-        val after = events + DebugEvent(1_100, "fallback", "GEMMA", 50, "to OWUI: crashed")
+        val after = events + DebugEvent(1_100, "fallback", "GEMMA", 50, "to GGUF: crashed")
         assertNull(hubTelemetry(decision, after, false).trimmed)
     }
 
@@ -107,17 +101,17 @@ class HubTelemetryTest {
         assertEquals("NO REPLY YET", telemetryReadout(TelemetryChannel.ROUTE, HubUi()).heading)
     }
 
-    @Test fun voice_channel_follows_provider_and_private_mode() {
-        val cloud = HubUi(ttsProvider = TtsProvider.CHATTERBOX, telemetry = HubTelemetry(firstAudioMs = 1_800, voiceFellBack = true))
-        val r = telemetryReadout(TelemetryChannel.VOICE, cloud.copy(ttsEngine = "Speech Services"))
-        assertEquals("1.8 s", r.first.value)
-        assertEquals("CHATTERBOX", r.second.sub)
-        assertEquals(SignalKind.CAUTION, r.signal)
-        assertEquals("CLOUD", r.second.value)
-        assertEquals("LAST CHUNK FELL BACK TO SYSTEM VOICE", r.band)
-        val priv = telemetryReadout(TelemetryChannel.VOICE, cloud.copy(privateMode = true))
-        assertEquals("ON-DEVICE", priv.second.value)
-        assertEquals("PRIVATE MODE · ON-DEVICE VOICE", priv.band)
+    @Test fun voice_channel_is_on_device_and_names_the_engine() {
+        val ui = HubUi(ttsEngine = "Speech Services")
+        val r = telemetryReadout(TelemetryChannel.VOICE, ui)
+        assertEquals("—", r.first.value)
+        assertEquals("ON-DEVICE", r.second.value)
+        assertEquals("SPEECH SERVICES", r.second.sub)
+        assertEquals(SignalRoute.LOCAL, r.route)
+        assertNull(r.signal)
+        assertEquals("AUDIO PIPE · ON-DEVICE", r.band)
+        // Private mode changes nothing: the voice never leaves the phone.
+        assertEquals("AUDIO PIPE · ON-DEVICE", telemetryReadout(TelemetryChannel.VOICE, ui.copy(privateMode = true)).band)
     }
 
     @Test fun memory_channel_counts_entries() {
@@ -125,7 +119,7 @@ class HubTelemetryTest {
         val r = telemetryReadout(TelemetryChannel.MEMORY, on)
         assertEquals(hubNumber(1_240), r.first.value)
         assertEquals("ON", r.second.value)
-        assertEquals("STORE · CLOUD BY APP RULE", r.band)
+        assertEquals("STORE · ON-DEVICE", r.band)
         assertNull(r.route)
         assertEquals("STORE · NOT IN CHAT", telemetryReadout(TelemetryChannel.MEMORY, on.copy(memoryInChat = false)).band)
         assertEquals("STORE · ON-DEVICE ONLY", telemetryReadout(TelemetryChannel.MEMORY, on.copy(routeMode = RouteMode.LOCAL)).band)

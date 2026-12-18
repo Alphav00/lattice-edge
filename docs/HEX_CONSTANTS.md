@@ -28,7 +28,6 @@ is caught.
 | decision.situation_cap | Decision situation cap | 4,000 characters | fixed | `DecisionArgs.MAX_SITUATION_CHARS` |
 | decision.input_window | Decision input window | 512 tokens | fixed | `MediaPipeDecisionEngine.MAX_TOKENS` |
 | gguf.reply_default | GGUF reply default | 4,096 tokens | default | `LlamaCppJniBackend.MAX_NEW_TOKENS` |
-| owui.min_context | Open WebUI context to set | 32,000 tokens | fixed | `OWUI_MIN_CONTEXT` |
 | fallback.wait | Fallback wait | 20 s | default | `DEFAULT_FALLBACK_WAIT_S` |
 | dream.proposals | Dreaming proposals a run | 10 | default | `DreamSettings.DEFAULT_MAX_PROPOSALS` |
 | dream.passes | Dreaming passes a run | 5 | default | `DreamSettings.DEFAULT_MAX_PASSES` |

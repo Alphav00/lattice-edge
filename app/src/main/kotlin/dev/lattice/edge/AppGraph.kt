@@ -20,7 +20,6 @@ import dev.lattice.edge.dream.LiveMemoryFormer
 import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.data.memory.WikiPages
 import dev.lattice.edge.data.ScratchPad
-import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
@@ -51,8 +50,6 @@ import dev.lattice.edge.engine.LitertlmSwitcher
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.engine.NanoEngine
 import dev.lattice.edge.engine.NanoPolicy
-import dev.lattice.edge.engine.OwuiConfig
-import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.mcp.CompositeToolRunner
 import dev.lattice.edge.mcp.McpClient
@@ -69,14 +66,11 @@ import dev.lattice.edge.screen.ScreenPicture
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
-import dev.lattice.edge.tts.ChatterboxClient
 import dev.lattice.edge.tts.AUDIO_BUSY
-import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.PlaybackState
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.tts.TtsProvider
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -90,6 +84,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
@@ -100,7 +95,6 @@ class AppGraph(val app: Application) {
     val imeDb = ImeDatabase.get(app)
     val settings = SettingsRepository(app)
     val secrets = SecretStore(app)
-    val owuiChatStore = PersistentOwuiChatStore(app)
 
     /** Debug panel events (#61): persisted, so they are still there after a crash. */
     private val debugStore = DebugStore(app)
@@ -109,7 +103,6 @@ class AppGraph(val app: Application) {
     // The saved events are read on the store's thread (hardening H2), not here on the main thread.
     val debugLog = DebugLog(persist = debugStore::save, sink = journal::append).also { debugStore.loadInto(it) }
 
-    @Volatile private var sendPhoneToolsCached = false
     @Volatile private var currentSessionIdCached = 0L
     /** Settings default overridden by the current chat's values (#52); read by every engine. */
     @Volatile private var genOptionsCached = GenerationOptions()
@@ -158,12 +151,12 @@ class AppGraph(val app: Application) {
     /** The SearXNG address as last saved; read by the Router's (non-suspending) tool offer each turn. */
     @Volatile private var searxngUrlNow: String = ""
 
-    private suspend fun searchOnSearxng(query: String): String {
+    suspend fun searchOnSearxng(query: String): String {
         val s = settings.snapshot()
-        val headers = if (WebSearchAccess.sameSite(s.searxngUrl, s.owuiBaseUrl)) {
-            val id = secrets.get(SecretKey.CF_CLIENT_ID)
-            val secret = secrets.get(SecretKey.CF_CLIENT_SECRET)
-            if (id.isNotBlank() && secret.isNotBlank()) mapOf(CfAccess.HEADER_CF_ID to id, CfAccess.HEADER_CF_SECRET to secret) else emptyMap()
+        val id = secrets.get(SecretKey.CF_CLIENT_ID)
+        val secret = secrets.get(SecretKey.CF_CLIENT_SECRET)
+        val headers = if (WebSearchAccess.sendsToken(s.searxngUrl, id, secret)) {
+            mapOf(CfAccess.HEADER_CF_ID to id, CfAccess.HEADER_CF_SECRET to secret)
         } else {
             emptyMap()
         }
@@ -323,30 +316,11 @@ class AppGraph(val app: Application) {
         log = { engine, detail -> debugLog.add("bench", engine, detail = detail) },
     )
 
-    /** Bumped each time Settings > Models > Open WebUI > Paused changes (see OwuiEngine.pauseGeneration). */
-    @Volatile var owuiPauseGeneration: Long = 0L
-        private set
-    @Volatile private var lastOwuiPaused: Boolean? = null
-
-    val owui = OwuiEngine(
-        configProvider = ::owuiConfig,
-        toolRunner = compositeToolRunner,
-        sendPhoneToolsToOwui = { sendPhoneToolsCached },
-        sessionIdProvider = ::activeSessionId,
-        chatStore = owuiChatStore,
-        optionsProvider = { genOptionsCached },
-        paused = ::owuiPaused,
-        pauseGeneration = { owuiPauseGeneration },
-    )
-
     init {
         settings.flow.onEach {
-            sendPhoneToolsCached = it.sendPhoneToolsToOwui
             currentSessionIdCached = it.currentSessionId
             genOptionsCached = it.genDefaults.overriddenBy(it.chatGenOptions[it.currentSessionId])
             identityLineCached = it.identityLine
-            if (lastOwuiPaused != null && lastOwuiPaused != it.owuiPaused) owuiPauseGeneration++
-            lastOwuiPaused = it.owuiPaused
         }.launchIn(appScope)
 
         // A path change alone only re-checks the model; releasing here would unload a model that a
@@ -434,7 +408,6 @@ class AppGraph(val app: Application) {
             EngineId.NANO to nano,
             EngineId.GEMMA to gemma,
             EngineId.GGUF to gguf,
-            EngineId.OWUI to owui,
         ),
         network = network,
         tools = LocalTools.specs,
@@ -446,7 +419,6 @@ class AppGraph(val app: Application) {
         },
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
-        remotePaused = ::owuiPaused,
         // CC.1/CC.2 prune, on-device embeddings only. No embedding model ready = no pruning, newest-first as before.
         pruneEmbed = { text -> if (memoryEmbedder.signature() == null) null else memoryEmbedder.embed(text, title = null) },
         // Measured on real embeddings (CC.4, fixtures/context-eval); see ContextPrune.DUPLICATE_AT / RELEVANT_AT.
@@ -547,8 +519,6 @@ class AppGraph(val app: Application) {
         engineLoaded = { id -> when (id) { EngineId.GEMMA -> gemma.isLoaded; EngineId.GGUF -> gguf.isLoaded; else -> true } },
         frameJson = { decisions.frameJson() },
         mcpServerOf = mcpRegistry::serverNameOf,
-        // Regenerate, edit or delete: the next Open WebUI turn starts a new server chat (key: activeSessionId).
-        onHistoryChanged = { session -> owuiChatStore.delete(session.toString()) },
         // Memory formation in the gap after each turn (proposals only; Chi keeps or dismisses them).
         onTurnStored = { session -> liveMemoryFormer.afterTurn(session) },
         memory = ChatMemory(
@@ -557,8 +527,6 @@ class AppGraph(val app: Application) {
             relevance = { all, question, now -> memorySearch.relevance(all, question, now) },
         ),
     )
-    /** Open WebUI for dreams only: no phone tools, no Open WebUI chat record (runs under OwuiEphemeral). */
-    val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached }, paused = ::owuiPaused, pauseGeneration = { owuiPauseGeneration })
     val dreamStore = RoomDreamStore(db, records = { memoryStore.list(includeTombstones = true) }, cutoff = { settings.dreamCutoffMessageId() })
     val dreamRunner = DreamRunner(dreamStore)
     /** Memory > Suggestions: the proposals [liveMemoryFormer] makes, kept or dismissed by Chi. */
@@ -584,17 +552,10 @@ class AppGraph(val app: Application) {
         onDecisionModelImported = { decisions.modelChanged() },
     )
 
-    /** Chatterbox TTS server (#114) behind Cloudflare Access; fails closed in private mode. */
-    val chatterbox = ChatterboxClient(configProvider = ::chatterboxConfig, network = network)
-
     /** The one text-to-speech owner (#112), shared by Chat and the overlay. */
     val speech = SpeechController(
-        app, settings, network, appScope,
+        app, settings, appScope,
         turnRunning = { chat.streaming.value != null },
-        chatterbox = chatterbox,
-        chatterboxSession = { block -> withContext(readChatterboxSecrets()) { block() } },
-        // Why a reply fell back to the on-device voice, or how soon Chatterbox spoke (no text).
-        onRemoteOutcome = { o -> debugLog.add(o.debugKind, o.provider.label, o.durationMs, o.debugDetail) },
         onSilenced = { why -> debugLog.add("tts_stop", detail = why) },
     )
 
@@ -611,58 +572,6 @@ class AppGraph(val app: Application) {
         speech.neuralStatus.drop(1).onEach { debugLog.add("tts_neural", TtsProvider.NEURAL.label, detail = it.label) }
             .launchIn(appScope)
     }
-
-    /** Settings > Models > Open WebUI > Paused, read fresh for every route and request. */
-    suspend fun owuiPaused(): Boolean = settings.snapshot().owuiPaused
-
-    suspend fun owuiConfig(): OwuiConfig {
-        val s = settings.snapshot()
-        return OwuiConfig(
-            baseUrl = s.owuiBaseUrl.trim(),
-            cfClientId = secrets.get(SecretKey.CF_CLIENT_ID),
-            cfClientSecret = secrets.get(SecretKey.CF_CLIENT_SECRET),
-            apiKey = secrets.get(SecretKey.OWUI_API_KEY),
-            model = s.owuiModel,
-        )
-    }
-
-    /**
-     * Chatterbox config, read fresh for every call (settings, so private mode is always current).
-     * The secrets are read fresh too, except inside a speech chunk, where [readChatterboxSecrets] has
-     * pinned them once for all its requests. The Cloudflare service token is the one shared with
-     * Open WebUI (D2); private mode is passed in so the client builds no request at all.
-     */
-    suspend fun chatterboxConfig(): ChatterboxConfig {
-        val s = settings.snapshot()
-        val cb = s.chatterbox
-        val sec = currentCoroutineContext()[ChatterboxSecrets] ?: readChatterboxSecrets()
-        return ChatterboxConfig(
-            baseUrl = cb.baseUrl,
-            speechPath = cb.speechPath,
-            healthPath = cb.healthPath,
-            cfClientId = sec.cfClientId,
-            cfClientSecret = sec.cfClientSecret,
-            apiKey = sec.apiKey,
-            privateMode = s.privateMode,
-        )
-    }
-
-    private suspend fun readChatterboxSecrets() = ChatterboxSecrets(
-        cfClientId = secrets.get(SecretKey.CF_CLIENT_ID),
-        cfClientSecret = secrets.get(SecretKey.CF_CLIENT_SECRET),
-        apiKey = secrets.get(SecretKey.CHATTERBOX_API_KEY),
-    )
-}
-
-/** Chatterbox secrets read once for one speech chunk, carried in its coroutine context. Never log. */
-private class ChatterboxSecrets(
-    val cfClientId: String,
-    val cfClientSecret: String,
-    val apiKey: String,
-) : AbstractCoroutineContextElement(ChatterboxSecrets) {
-    companion object Key : CoroutineContext.Key<ChatterboxSecrets>
-
-    override fun toString(): String = "ChatterboxSecrets(<redacted>)"
 }
 
 /** SharedPreferences "debug": Status > Debug > Record full requests (#357). */

@@ -26,8 +26,6 @@ import dev.lattice.edge.model.ChatPreset
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.RouteMode
-import dev.lattice.edge.tts.ChatterboxConfig
-import dev.lattice.edge.tts.ChatterboxSettings
 import dev.lattice.edge.tts.TtsEngineChoice
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
@@ -86,14 +84,6 @@ const val DEFAULT_FALLBACK_WAIT_S = 20
 
 /** Non-secret settings. Secrets live in [SecretStore]. */
 data class AppSettings(
-    val owuiBaseUrl: String = DEFAULT_OWUI_BASE_URL,
-    /** Default OWUI model id used when Auto routes to OWUI. */
-    val owuiModel: String = "",
-    /**
-     * Open WebUI paused: no route, probe or model list uses it, and errors never ask to connect it.
-     * On by default while the home server is paused (Chi, 2026-12-17); turn off in Settings > Models.
-     */
-    val owuiPaused: Boolean = true,
     val routeMode: RouteMode = RouteMode.AUTO,
     val privateMode: Boolean = false,
     /**
@@ -104,7 +94,7 @@ data class AppSettings(
     val toolsEnabled: Boolean = true,
     /**
      * S2: the user's own SearXNG address for web_search (empty = web_search is not offered). https only.
-     * The saved Cloudflare Access token goes with it only when it shares the Open WebUI address's domain.
+     * Its own Cloudflare Access token (Settings > Tools, kept in [SecretStore]) goes with it when both halves are set.
      */
     val searxngUrl: String = "",
     val backend: GemmaBackend = GemmaBackend.DEFAULT,
@@ -129,11 +119,10 @@ data class AppSettings(
     val systemPrompt: String = "",
     /**
      * The identity line on-device engines (Nano, Gemma, GGUF) use when no SYSTEM message replaces it.
-     * Blank means no identity line. Never sent to Open WebUI.
+     * Blank means no identity line.
      */
     val identityLine: String = LocalPrompt.DEFAULT_IDENTITY,
     val agentsMd: String = "",
-    val sendPhoneToolsToOwui: Boolean = false,
     /** User-added MCP servers (Connections), as JSON; their secrets stay in SecretStore. */
     val mcpServers: List<McpServerConfig> = emptyList(),
     /** Debug stream: send the activity log to one MCP Write tool. Off by default. */
@@ -190,7 +179,7 @@ data class AppSettings(
     val hubListen: Boolean = true,
     /** Read each reply aloud, sentence by sentence as it is written (#112, #126). Off by default everywhere (D1). */
     val ttsAutoSpeak: Boolean = false,
-    /** Voice provider; a remote one (Chatterbox) falls back to the neural voice, then SYSTEM, in private mode, offline or for an on-device-only reply (D3). */
+    /** Voice provider: the on-device neural voice (falls back to the system voice) or the system voice. */
     val ttsProvider: TtsProvider = TtsProvider.SYSTEM,
     /** Speech rate, TtsPrefs.MIN_RATE..MAX_RATE; 1 = normal. */
     val ttsRate: Float = 1f,
@@ -198,33 +187,15 @@ data class AppSettings(
     val ttsVoice: String = "",
     /** Android TTS engine package (#127); "" = the system default engine. */
     val ttsEngine: String = "",
-    /** Chatterbox server (#114), behind Cloudflare Access; https only. */
-    val chatterboxBaseUrl: String = ChatterboxConfig.DEFAULT_BASE_URL,
-    /** Synthesis path, OpenAI-style body (D1). */
-    val chatterboxSpeechPath: String = ChatterboxConfig.DEFAULT_SPEECH_PATH,
-    val chatterboxHealthPath: String = ChatterboxConfig.DEFAULT_HEALTH_PATH,
-    /** Chatterbox voice by name (D3); "" = the server's default voice. */
-    val chatterboxVoiceName: String = "",
 ) {
     /** The voice settings as one value for the speech controller. */
     val tts: TtsPrefs get() = TtsPrefs(ttsAutoSpeak, ttsProvider, ttsRate, ttsVoice, ttsEngine)
 
-    /** The Chatterbox server settings as one value. */
-    val chatterbox: ChatterboxSettings
-        get() = ChatterboxSettings(chatterboxBaseUrl, chatterboxSpeechPath, chatterboxHealthPath, chatterboxVoiceName)
-
-    companion object {
-        /** Chi's OWUI host (public, behind Cloudflare Access). Not a secret; editable in Settings. */
-        const val DEFAULT_OWUI_BASE_URL = "https://webui.pathofphi.com"
-    }
 }
 
 class SettingsRepository(private val ctx: Context) {
     private object K {
-        val baseUrl = stringPreferencesKey("owui_base_url")
         val searxngUrl = stringPreferencesKey("searxng_url")
-        val model = stringPreferencesKey("owui_model")
-        val owuiPaused = booleanPreferencesKey("owui_paused")
         val mode = stringPreferencesKey("route_mode")
         val private = booleanPreferencesKey("private_mode")
         val appFunctions = booleanPreferencesKey("app_functions_enabled")
@@ -245,7 +216,6 @@ class SettingsRepository(private val ctx: Context) {
         val systemPrompt = stringPreferencesKey("system_prompt")
         val identityLine = stringPreferencesKey("identity_line")
         val agentsMd = stringPreferencesKey("agents_md")
-        val sendPhoneTools = booleanPreferencesKey("send_phone_tools_to_owui")
         val memoryInChat = booleanPreferencesKey("memory_in_chat")
         val screenContext = booleanPreferencesKey("screen_context_enabled")
         val formFill = booleanPreferencesKey("form_fill_allowed")
@@ -277,10 +247,6 @@ class SettingsRepository(private val ctx: Context) {
         val ttsEngine = stringPreferencesKey("tts_engine")
         val gemmaSpeculative = stringPreferencesKey("gemma_speculative")
         val gemmaNpuFailed = stringPreferencesKey("gemma_npu_failed_key")
-        val cbBaseUrl = stringPreferencesKey("chatterbox_base_url")
-        val cbSpeechPath = stringPreferencesKey("chatterbox_speech_path")
-        val cbHealthPath = stringPreferencesKey("chatterbox_health_path")
-        val cbVoice = stringPreferencesKey("chatterbox_voice_name")
         val mcpServers = stringPreferencesKey("mcp_servers")
         val debugShareOn = booleanPreferencesKey("debug_share_on")
         val debugShareServer = stringPreferencesKey("debug_share_server_id")
@@ -295,13 +261,9 @@ class SettingsRepository(private val ctx: Context) {
         val d = AppSettings()
         val resolvedAvatarMode = AvatarMode.fromStored(this[K.avatarMode])
         val tts = TtsPrefs.decode(this[K.ttsAutoSpeak], this[K.ttsProvider], this[K.ttsRate], this[K.ttsVoice], this[K.ttsEngine])
-        val cb = ChatterboxSettings.decode(this[K.cbBaseUrl], this[K.cbSpeechPath], this[K.cbHealthPath], this[K.cbVoice])
         val roamOn = this[K.avatarRoam] ?: d.avatarRoam
         return AppSettings(
-            owuiBaseUrl = this[K.baseUrl] ?: d.owuiBaseUrl,
             searxngUrl = this[K.searxngUrl] ?: d.searxngUrl,
-            owuiModel = this[K.model] ?: d.owuiModel,
-            owuiPaused = this[K.owuiPaused] ?: d.owuiPaused,
             routeMode = this[K.mode]?.let { runCatching { RouteMode.valueOf(it) }.getOrNull() } ?: d.routeMode,
             privateMode = this[K.private] ?: d.privateMode,
             appFunctionsEnabled = this[K.appFunctions] ?: d.appFunctionsEnabled,
@@ -322,7 +284,6 @@ class SettingsRepository(private val ctx: Context) {
             systemPrompt = this[K.systemPrompt] ?: d.systemPrompt,
             identityLine = this[K.identityLine] ?: d.identityLine,
             agentsMd = this[K.agentsMd] ?: d.agentsMd,
-            sendPhoneToolsToOwui = this[K.sendPhoneTools] ?: d.sendPhoneToolsToOwui,
             mcpServers = decodeMcpServers(this[K.mcpServers]),
             debugShareOn = this[K.debugShareOn] ?: d.debugShareOn,
             debugShareServerId = this[K.debugShareServer] ?: d.debugShareServerId,
@@ -352,17 +313,10 @@ class SettingsRepository(private val ctx: Context) {
             ttsRate = tts.rate,
             ttsVoice = tts.voice,
             ttsEngine = tts.engine,
-            chatterboxBaseUrl = cb.baseUrl,
-            chatterboxSpeechPath = cb.speechPath,
-            chatterboxHealthPath = cb.healthPath,
-            chatterboxVoiceName = cb.voiceName,
         )
     }
 
-    suspend fun setOwuiBaseUrl(v: String) = ctx.settingsStore.edit { it[K.baseUrl] = v.trim() }
     suspend fun setSearxngUrl(v: String) = ctx.settingsStore.edit { it[K.searxngUrl] = v.trim() }
-    suspend fun setOwuiModel(v: String) = ctx.settingsStore.edit { it[K.model] = v }
-    suspend fun setOwuiPaused(v: Boolean) = ctx.settingsStore.edit { it[K.owuiPaused] = v }
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
     suspend fun setAppFunctionsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.appFunctions] = v }
@@ -389,7 +343,6 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setSystemPrompt(v: String) = ctx.settingsStore.edit { it[K.systemPrompt] = v }
     suspend fun setIdentityLine(v: String) = ctx.settingsStore.edit { it[K.identityLine] = v }
     suspend fun setAgentsMd(v: String) = ctx.settingsStore.edit { it[K.agentsMd] = v }
-    suspend fun setSendPhoneToolsToOwui(v: Boolean) = ctx.settingsStore.edit { it[K.sendPhoneTools] = v }
     /** Connections: [v] replaces the saved MCP server list. Secrets never go in here. */
     suspend fun setMcpServers(v: List<McpServerConfig>) = ctx.settingsStore.edit { it[K.mcpServers] = Json.encodeToString(v) }
 
@@ -542,14 +495,6 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setGemmaNpuFailedKey(v: String?) = ctx.settingsStore.edit {
         if (v.isNullOrBlank()) it.remove(K.gemmaNpuFailed) else it[K.gemmaNpuFailed] = v
     }
-    /** Saves the Chatterbox server settings at once, normalized (blank fields go back to the defaults). */
-    suspend fun setChatterbox(v: ChatterboxSettings) = ctx.settingsStore.edit {
-        val n = ChatterboxSettings.decode(v.baseUrl, v.speechPath, v.healthPath, v.voiceName)
-        it[K.cbBaseUrl] = n.baseUrl
-        it[K.cbSpeechPath] = n.speechPath
-        it[K.cbHealthPath] = n.healthPath
-        it[K.cbVoice] = n.voiceName
-    }
     suspend fun setGenDefaults(v: GenerationOptions) = ctx.settingsStore.edit { it[K.genDefaults] = v.clamped().encode() }
 
     /** Sets (or with null / all-default values, clears) the sampling override for chat [sessionId]. */
@@ -566,8 +511,5 @@ class SettingsRepository(private val ctx: Context) {
         if (m.isEmpty()) it.remove(K.chatPreset) else it[K.chatPreset] = ChatPreset.encodeMap(m)
     }
 
-    suspend fun setChoice(v: ModelChoice) = ctx.settingsStore.edit {
-        it[K.choice] = v.encode()
-        if (v is ModelChoice.Remote) it[K.model] = v.modelId
-    }
+    suspend fun setChoice(v: ModelChoice) = ctx.settingsStore.edit { it[K.choice] = v.encode() }
 }

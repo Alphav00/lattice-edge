@@ -341,7 +341,7 @@ class ChatRepository(
         try {
             val base = RouteRequest(history, s.routeMode, turnPrivate, s.toolsEnabled, s.choice, effectiveFallback(s, sessions.get(session), gemmaOnCpuFallback(), engineLoaded),
                 conversationId = "chat:$session", toolsWanted = s.chatPresets[session] == ChatPreset.DECISION,
-                frame = openFrame?.render(now), frameCloudOk = openFrame?.cloudOk == true,
+                frame = openFrame?.render(now),
                 // The context size the user set for this chat; the Router fits the history to it.
                 contextTokens = s.genDefaults.overriddenBy(s.chatGenOptions[session]).contextTokens)
             val withMemory = memory?.attach(base, s.memoryInChat) ?: base
@@ -356,13 +356,13 @@ class ChatRepository(
                 reply = when (ev) {
                     is RouterEvent.Started -> reply.copy(
                         engine = ev.engine, reason = ev.decision.reason,
-                        onDeviceOnly = LocalOnlyRows.taints(screen != null, historyHadMarked, ev.engine == EngineId.OWUI),
+                        onDeviceOnly = LocalOnlyRows.taints(screen != null, historyHadMarked),
                     )
                     is RouterEvent.ContextTrimmed -> { trimmed = ev.turns; summarised = ev.summarised.takeIf { it > 0 }; reply }
                     is RouterEvent.FellBack -> { trimmed = null; reasoning.setLength(0); reply.copy(
                         text = tracker.text, reasoning = "", toolCalls = emptyList(),
                         engine = ev.to, fallbackFrom = reply.fallbackFrom ?: ev.from,
-                        onDeviceOnly = LocalOnlyRows.taints(screen != null, historyHadMarked, ev.to == EngineId.OWUI),
+                        onDeviceOnly = LocalOnlyRows.taints(screen != null, historyHadMarked),
                         switchReason = listOfNotNull(reply.switchReason, ev.reason.takeIf { screen == null }).joinToString(", then ").ifEmpty { null },
                     ) }
                     is RouterEvent.Event -> when (val e = ev.event) {
@@ -407,7 +407,7 @@ class ChatRepository(
                 // Records and lexicon entries the engine that answered was given (its own block: Open WebUI never
                 // gets local-only ones). Not on an error row: there the engine is only the last one tried.
                 val memoryUsed = reply.engine?.let { request?.memory?.forEngine(it) }?.let { it.used + it.lexiconUsed }?.takeIf { it > 0 && !stored.isError }
-                val taint = LocalOnlyRows.taints(screen != null, historyHadMarked, reply.engine == EngineId.OWUI)
+                val taint = LocalOnlyRows.taints(screen != null, historyHadMarked)
                 // Read aloud by a remote voice never when the row is marked (the voice server would get the text).
                 stored = stored.copy(onDeviceOnly = taint)
                 if (taint && screen == null) dao.setRouteReason(userId, LocalOnlyRows.MARKER)
@@ -447,7 +447,6 @@ class ChatRepository(
     private suspend fun recordFirstToken(stats: TurnStats?) {
         val st = stats ?: return
         val id = runCatching { EngineId.valueOf(st.engine) }.getOrNull() ?: return
-        if (id == EngineId.OWUI) return // the network, not the phone
         val s = settings.snapshot()
         val key = FirstTokenTimes.key(id, samplesBackend(id, s))
         val next = FirstTokenTimes.record(FirstTokenTimes.parse(s.ttftSamples), key, st.ttftMs, st.loadMs)

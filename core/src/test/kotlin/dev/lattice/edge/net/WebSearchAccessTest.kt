@@ -19,12 +19,12 @@ class WebSearchAccessTest {
         assertEquals(listOf(LocalTools.FETCH_URL, LocalTools.WEB_SEARCH), WebSearchAccess.offered("https://search.example.com").map { it.name })
     }
 
-    @Test fun the_token_goes_only_to_the_same_site_over_https() {
-        assertTrue(WebSearchAccess.sameSite("https://search.example.com", "https://webui.example.com"))
-        assertFalse(WebSearchAccess.sameSite("https://search.other.com", "https://webui.example.com"))
-        assertFalse(WebSearchAccess.sameSite("http://search.example.com", "https://webui.example.com"))
-        assertFalse(WebSearchAccess.sameSite("https://localhost", "https://localhost"))
-        assertFalse(WebSearchAccess.sameSite("", "https://webui.example.com"))
+    @Test fun the_token_goes_only_to_an_https_search_address_with_both_halves_set() {
+        assertTrue(WebSearchAccess.sendsToken("https://search.example.com", "id.access", "secret"))
+        assertFalse(WebSearchAccess.sendsToken("http://search.example.com", "id.access", "secret"))
+        assertFalse(WebSearchAccess.sendsToken("https://search.example.com", "", "secret"))
+        assertFalse(WebSearchAccess.sendsToken("https://search.example.com", "id.access", "  "))
+        assertFalse(WebSearchAccess.sendsToken("", "id.access", "secret"))
     }
 
     @Test fun network_tools_are_not_in_the_on_phone_set_but_gemma_can_bind_them() {

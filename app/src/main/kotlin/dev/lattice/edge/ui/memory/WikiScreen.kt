@@ -267,7 +267,7 @@ private fun WikiListContent(
             item(key = "intro") {
                 Text(
                     "Pages you write. Link one page to another with [[page-name]]. Pages with \"Use in chat\" on " +
-                        "go into chats as a title and a short excerpt; ones kept on this phone never go to Open WebUI.",
+                        "go into chats as a title and a short excerpt; ones kept on this phone never reach a web or MCP tool.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
@@ -464,7 +464,7 @@ private fun WikiEditorContent(
             )
             Spacer(Modifier.height(8.dp))
             WikiSwitchRow("Use in chat", "The title and the first ${MemoryWiki.EXCERPT_MAX_CHARS} characters go into chats.", inChat) { inChat = it }
-            WikiSwitchRow("Keep on this phone", "Tagged local-only: never sent to Open WebUI.", localOnly) { localOnly = it }
+            WikiSwitchRow("Keep on this phone", "Tagged local-only: never sent to a web or MCP tool.", localOnly) { localOnly = it }
         }
     }
 }

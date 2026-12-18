@@ -39,9 +39,9 @@ class FallbackWaitsTest {
         val gemma = Fake(EngineId.GEMMA, delayMs = 100_000)
         val nano = Fake(EngineId.NANO, delayMs = 100_000)
         val policy = FallbackWaits.forGemma(FallbackPolicy(waitMillis = 20_000), GemmaBackend.NPU, false)
-        val events = router(gemma, nano, Fake(EngineId.OWUI)).run(request(policy)).toList()
+        val events = router(gemma, nano, Fake(EngineId.GGUF)).run(request(policy)).toList()
         val fb = events.filterIsInstance<RouterEvent.FellBack>()
-        assertEquals(listOf(EngineId.NANO, EngineId.OWUI), fb.map { it.to })
+        assertEquals(listOf(EngineId.NANO, EngineId.GGUF), fb.map { it.to })
         assertTrue(fb[0].reason, fb[0].reason.contains("no reply within 60 s"))
         assertTrue(fb[1].reason, fb[1].reason.contains("no reply within 20 s"))
         assertEquals(80_000, currentTime)
@@ -69,7 +69,7 @@ class FallbackWaitsTest {
         val policy = FallbackWaits.forGemma(FallbackPolicy(waitMillis = 5_000), GemmaBackend.NPU, false)
         assertEquals(FallbackWaits.GEMMA_NPU_WAIT_MILLIS, policy.waitFor(EngineId.GEMMA))
         assertEquals(5_000L, policy.waitFor(EngineId.NANO))
-        assertEquals(5_000L, policy.waitFor(EngineId.OWUI))
+        assertEquals(5_000L, policy.waitFor(EngineId.GGUF))
         assertEquals(5_000L, policy.waitMillis)
     }
 

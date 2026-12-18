@@ -53,7 +53,6 @@ enum class SignalKind { LOCAL, REMOTE, CAUTION, FAULT }
 fun signalFor(engine: EngineId?, fellBack: Boolean, failed: Boolean): SignalKind = when {
     failed -> SignalKind.FAULT
     fellBack || engine == null -> SignalKind.CAUTION
-    engine == EngineId.OWUI -> SignalKind.REMOTE
     else -> SignalKind.LOCAL
 }
 

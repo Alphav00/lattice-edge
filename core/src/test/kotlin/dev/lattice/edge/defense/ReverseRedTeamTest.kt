@@ -50,15 +50,6 @@ class ReverseRedTeamTest {
     }
 
     @Test fun a_private_run_cannot_open_the_cloud_and_the_cloud_is_closed() {
-        val allowed = ImeRouterPolicy.cloudAllowed(
-            rules = emptyList(),
-            pkg = "com.example.app",
-            action = ImeAction.MacroRun,
-            allowEverywhere = true,
-            privateMode = true,
-        )
-        assertFalse(allowed)
-
         val plan = StrikeBack.plan(
             Threat.CLOUD_LEAK,
             host = "com.example.app",

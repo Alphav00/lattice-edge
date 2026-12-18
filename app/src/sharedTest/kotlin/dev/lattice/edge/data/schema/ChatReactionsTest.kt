@@ -53,7 +53,7 @@ class ChatReactionsTest {
     private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private class FakeOwui : ChatEngine {
-        override val id = EngineId.OWUI
+        override val id = EngineId.GGUF
         var lastHistory: List<ChatMsg> = emptyList()
         override suspend fun available() = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
@@ -261,7 +261,7 @@ class ChatReactionsTest {
     @Test fun the_next_turn_carries_the_lexicon_and_the_last_reaction_and_cloud_skips_local_only() = runBlocking<Unit> {
         val owui = FakeOwui()
         val repo = ChatRepository(
-            db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.OWUI to owui), { true }, emptyList()), settings,
+            db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GGUF to owui), { true }, emptyList()), settings,
             memory = ChatMemory(records = { store.list() }, io = Dispatchers.Unconfined, reactions = { reactions.turnContext() }),
         )
         settings.setMemoryInChat(true)

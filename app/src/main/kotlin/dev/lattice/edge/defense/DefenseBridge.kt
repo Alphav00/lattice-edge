@@ -24,10 +24,6 @@ object DefenseBridge {
         controller?.stopRunByDefense()
     }
 
-    /** Turns "Allow cloud everywhere" off through the live keyboard. False when it is not open. */
-    fun closeCloud(): Boolean {
-        val c = controller ?: return false
-        c.setCloudEverywhere(false)
-        return true
-    }
+    /** Nothing leaves the phone any more, so there is no cloud to close. True when the keyboard is open. */
+    fun closeCloud(): Boolean = controller != null
 }

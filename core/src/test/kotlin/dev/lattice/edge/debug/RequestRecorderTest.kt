@@ -65,12 +65,12 @@ class RequestRecorderTest {
         val dir = File(tmp.root, "debug-requests")
         val r = RequestRecorder(dir, enabled = true)
         repeat(7) { turn(r, reply = "r$it") }
-        turn(r, EngineId.OWUI)
+        turn(r, EngineId.NANO)
         val lines = File(dir, "gemma.jsonl").readLines()
         assertEquals(5, lines.size)
         assertTrue(lines.last().contains("\"r6\""))
         assertTrue(lines.first().contains("\"r2\""))
-        assertEquals(1, File(dir, "owui.jsonl").readLines().size)
+        assertEquals(1, File(dir, "nano.jsonl").readLines().size)
     }
 
     @Test fun switching_off_deletes_the_records() {

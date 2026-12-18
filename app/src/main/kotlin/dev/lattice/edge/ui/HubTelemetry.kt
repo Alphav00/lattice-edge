@@ -103,11 +103,6 @@ data class HubTelemetry(
     val streaming: Boolean = false,
     /** Messages the context fitting (#143) left out or cut for the engine that answered the latest turn. */
     val trimmed: Int? = null,
-    /** First-audio latency of the latest remote voice chunk, and when it was logged. */
-    val firstAudioMs: Long? = null,
-    val firstAudioAt: Long? = null,
-    /** True when the latest remote voice event was a fall-back to the on-device voice. */
-    val voiceFellBack: Boolean = false,
     /** The latest turn's stats (#144) from its `turn_stats` event, for the engine that answered. */
     val stats: TurnStats? = null,
 )
@@ -119,14 +114,7 @@ data class HubTelemetry(
  * at each fall-back, so it would leave out the time spent on the engine that failed.
  */
 internal fun hubTelemetry(decision: RouteDecision?, events: List<DebugEvent>, streaming: Boolean): HubTelemetry {
-    val voice = events.filter { it.kind == "tts_first_audio" || it.kind == "tts_fallback" }.maxByOrNull { it.atMillis }
-    val firstAudio = events.filter { it.kind == "tts_first_audio" }.maxByOrNull { it.atMillis }
-    val voicePart = HubTelemetry(
-        streaming = streaming,
-        firstAudioMs = firstAudio?.durationMs,
-        firstAudioAt = firstAudio?.atMillis,
-        voiceFellBack = voice?.kind == "tts_fallback",
-    )
+    val voicePart = HubTelemetry(streaming = streaming)
     if (decision == null) return voicePart
     val after = events.filter { it.atMillis >= decision.atMillis }.sortedBy { it.atMillis }
     val end = after.filter { it.kind == "route" }.getOrNull(1)?.atMillis ?: Long.MAX_VALUE
@@ -225,32 +213,18 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
             )
         }
         TelemetryChannel.VOICE -> {
-            val remote = ui.ttsProvider.remote && !ui.privateMode
             TelemetryReadout(
-                heading = "VOICE_BACKEND // ${if (remote) "chatterbox" else "on-device"}",
-                spokenHeading = "Voice channel: " + if (remote) "Chatterbox, cloud" else "on-device voice",
-                route = if (remote) SignalRoute.REMOTE else SignalRoute.LOCAL,
-                signal = if (remote && t.voiceFellBack) SignalKind.CAUTION else null,
-                first = TelemetryMetric(
-                    "FIRST AUDIO",
-                    if (remote) hubMillis(t.firstAudioMs) else "—",
-                    when {
-                        !remote -> "SYSTEM VOICE, NOT TIMED"
-                        t.firstAudioAt != null -> "CHATTERBOX AT ${timeOf(t.firstAudioAt)}".trim()
-                        else -> "CHATTERBOX, NOT HEARD YET"
-                    },
-                ),
+                heading = "VOICE_BACKEND // on-device",
+                spokenHeading = "Voice channel: on-device voice",
+                route = SignalRoute.LOCAL,
+                signal = null,
+                first = TelemetryMetric("FIRST AUDIO", "—", "ON-DEVICE VOICE, NOT TIMED"),
                 second = TelemetryMetric(
                     "VOICE MODE",
-                    if (remote) "CLOUD" else "ON-DEVICE",
-                    (if (remote) ui.ttsProvider.label else ui.ttsEngine ?: ui.ttsProvider.label).uppercase(Locale.ROOT),
+                    "ON-DEVICE",
+                    (ui.ttsEngine ?: ui.ttsProvider.label).uppercase(Locale.ROOT),
                 ),
-                band = when {
-                    ui.privateMode && ui.ttsProvider.remote -> "PRIVATE MODE · ON-DEVICE VOICE"
-                    remote && t.voiceFellBack -> "LAST CHUNK FELL BACK TO SYSTEM VOICE"
-                    remote -> "AUDIO PIPE · CLOUD"
-                    else -> "AUDIO PIPE · ON-DEVICE"
-                },
+                band = "AUDIO PIPE · ON-DEVICE",
             )
         }
         TelemetryChannel.MEMORY -> TelemetryReadout(
@@ -269,18 +243,14 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
                 ui.privateMode -> "STORE · ISOLATED"
                 !ui.memoryInChat -> "STORE · NOT IN CHAT"
                 ui.routeMode == RouteMode.LOCAL -> "STORE · ON-DEVICE ONLY"
-                !ui.online -> "STORE · OFFLINE"
-                else -> "STORE · CLOUD BY APP RULE"
+                else -> "STORE · ON-DEVICE"
             },
         )
     }
 }
 
 /** One line even in the narrow Hub: "LITERT-LM · LOCAL" (the old ", ON-DEVICE" wrapped, coordinator 06:16Z). */
-private fun engineWord(e: EngineId): String = when (e) {
-    EngineId.OWUI -> "OPEN WEBUI"
-    else -> "${e.short.uppercase(Locale.ROOT)} · LOCAL"
-}
+private fun engineWord(e: EngineId): String = "${e.short.uppercase(Locale.ROOT)} · LOCAL"
 
 /** The Telemetry panel's body (the panel frame and title come from the caller). */
 @Composable

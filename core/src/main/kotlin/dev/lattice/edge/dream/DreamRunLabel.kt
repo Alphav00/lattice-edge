@@ -15,9 +15,6 @@ object DreamRunLabel {
         DreamRefusal.ALREADY_RUNNING.name -> "another dream was running"
         DreamRefusal.ENGINE_NOT_GEMMA.name -> "the on-device engine is not LiteRT-LM"
         DreamRefusal.GEMMA_NOT_INSTALLED.name -> "no LiteRT-LM model is installed"
-        DreamRefusal.OPEN_WEBUI_NOT_ALLOWED.name -> "Open WebUI is not allowed"
-        DreamRefusal.OPEN_WEBUI_UNHEALTHY.name -> "Open WebUI did not answer"
-        DreamRefusal.METERED_NETWORK.name -> "the network is metered"
         else -> code.lowercase().replace('_', ' ')
     }
 }

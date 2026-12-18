@@ -198,7 +198,7 @@ class EmojiLexiconTest {
         assertEquals("Chi's reactions: $thumbsUp = good answer", MemoryContext.lexiconLines(records, now, includeLocalOnly = true))
     }
 
-    @Test fun local_only_entries_are_left_out_for_open_webui() {
+    @Test fun local_only_entries_are_tracked_so_off_device_tools_stay_away() {
         val records = listOf(lex(thumbsUp, "good answer"), lex(fire, "private-meaning-xyz", tags = listOf("local-only")))
         val local = MemoryContext.lexiconLines(records, now, includeLocalOnly = true)
         val cloud = MemoryContext.lexiconLines(records, now, includeLocalOnly = false)
@@ -209,11 +209,8 @@ class EmojiLexiconTest {
         val blocks = MemoryContext.blocks(records, now, reactions = ReactionTurn(lexicon = true))
         assertTrue("private-meaning-xyz" in blocks.local.text)
         assertTrue("private-meaning-xyz" in blocks.nano.text)
-        assertFalse("private-meaning-xyz" in blocks.cloud.text)
-        assertEquals(blocks.cloud, blocks.forEngine(EngineId.OWUI))
         assertEquals(2, blocks.local.lexiconUsed)
-        assertEquals(1, blocks.cloud.lexiconUsed)
-        // And a quote of it in an earlier on-device reply is masked for Open WebUI.
+        // And a quote of it in an earlier on-device reply keeps off-device tools away from the turn.
         assertTrue("private-meaning-xyz" in blocks.localOnlyValues)
     }
 
@@ -247,7 +244,7 @@ class EmojiLexiconTest {
 
         val alone = MemoryContext.blocks(emptyList(), now, reactions = ReactionTurn(lexicon = false, lastReaction = listOf(thumbsDown)))
         assertFalse(alone.local.isEmpty)
-        assertEquals("Chi reacted $thumbsDown to your last reply.", alone.cloud.text)
+        assertEquals("Chi reacted $thumbsDown to your last reply.", alone.local.text)
         assertEquals(0, alone.local.used)
 
         val nothing = MemoryContext.blocks(emptyList(), now, reactions = ReactionTurn(lexicon = true))
@@ -262,7 +259,6 @@ class EmojiLexiconTest {
         val b = MemoryContext.blocks(users + lexicon, now, reactions = turn)
         assertTrue(b.nano.text.length <= MemoryContext.NANO_MAX_CHARS)
         assertTrue(b.local.text.length <= MemoryContext.LOCAL_MAX_CHARS)
-        assertTrue(b.cloud.text.length <= MemoryContext.CLOUD_MAX_CHARS)
         assertTrue(b.nano.text.endsWith("Chi reacted $thumbsDown to your last reply."))
         // Records gave way to the reaction lines.
         assertTrue(b.nano.used < MemoryContext.blocks(users, now).nano.used)

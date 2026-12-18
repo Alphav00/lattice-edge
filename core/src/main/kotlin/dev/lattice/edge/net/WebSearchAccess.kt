@@ -12,16 +12,9 @@ object WebSearchAccess {
     }
 
     /**
-     * True when [searxngUrl] and [owuiBaseUrl] are https on the same site (the same last two host labels, for
-     * example search.example.com and webui.example.com), so the Cloudflare Access token saved for Open WebUI
-     * may be sent to the search server. Any other address gets no token.
+     * True when the search server's own Cloudflare Access token (Settings > Tools > Web search) may go with a
+     * request: the address is https and both halves of the token are set. Nothing is borrowed from any other setting.
      */
-    fun sameSite(searxngUrl: String, owuiBaseUrl: String): Boolean {
-        val a = searxngUrl.trim().toHttpUrlOrNull() ?: return false
-        val b = owuiBaseUrl.trim().toHttpUrlOrNull() ?: return false
-        if (!a.isHttps || !b.isHttps) return false
-        fun site(h: String) = h.lowercase().trimEnd('.').split('.').takeLast(2).joinToString(".")
-        val sa = site(a.host)
-        return sa.contains('.') && sa == site(b.host)
-    }
+    fun sendsToken(searxngUrl: String, clientId: String, clientSecret: String): Boolean =
+        searxngUrl.trim().toHttpUrlOrNull()?.isHttps == true && clientId.isNotBlank() && clientSecret.isNotBlank()
 }

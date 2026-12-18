@@ -50,7 +50,6 @@ import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.OverlayMacros
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.Tone
-import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.InstrumentMood
@@ -313,10 +312,6 @@ data class PanelState(
     val speaking: Boolean = false,
     /** The answer is an error, not a reply: no Speak pill (error text is never read aloud). */
     val answerIsError: Boolean = false,
-    /** Per-app "screen to Open WebUI" switch (#123); null hides it (setting off, Private mode, app never read). */
-    val screenCloud: ScreenCloudRow? = null,
-    /** The one-time warning is showing before the switch turns on. */
-    val screenCloudConfirm: Boolean = false,
     /** Quick-macro chip the shown answer was asked with; the Pin pill pins it (#116). */
     val answerMacro: Macro? = null,
     /** Pinned chip (#116): stays selected after each answer until unpinned. Memory only. */
@@ -353,12 +348,6 @@ fun AvatarPanel(
     onRetry: () -> Unit = {},
     /** Pin pill (#116): pin or unpin the answer's quick-macro chip. */
     onPin: () -> Unit = {},
-    /** Screen-to-Open-WebUI pill (#123): true asks to turn it on (the warning shows first), false turns it off. */
-    onScreenCloud: (Boolean) -> Unit = {},
-    /** The warning's Allow pill. */
-    onScreenCloudConfirm: () -> Unit = {},
-    /** The warning's Cancel pill. */
-    onScreenCloudCancel: () -> Unit = {},
     avatarMode: AvatarMode = AvatarMode.DEFAULT,
     mood: InstrumentMood = InstrumentMood.CALM,
     nextFrame: Int = frame,
@@ -415,7 +404,6 @@ fun AvatarPanel(
             }
         }
         state.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
-        state.screenCloud?.let { row -> ScreenCloudSwitch(row, state.screenCloudConfirm, !state.busy, onScreenCloud, onScreenCloudConfirm, onScreenCloudCancel) }
         OutlinedTextField(
             value = state.input,
             onValueChange = onInput,
@@ -507,57 +495,6 @@ fun AvatarPanel(
             Spacer(Modifier.width(8.dp))
             // A long name would push the pills off the row: past HIDE_LABEL_MAX it is just "Hide".
             PillButton(if (name.length <= HIDE_LABEL_MAX) "Hide $name" else "Hide", onHide)
-        }
-    }
-}
-
-/**
- * One line under the status: may this app's screen text go to Open WebUI (#123)? Turning it on shows the
- * warning first and needs Allow; turning it off is one tap.
- */
-@Composable
-private fun ScreenCloudSwitch(
-    row: ScreenCloudRow,
-    confirming: Boolean,
-    enabled: Boolean,
-    onToggle: (Boolean) -> Unit,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    if (confirming) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(cs.surfaceContainerHigh)
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(ScreenCloud.warning(row.appName), style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(
-                    "Allow", onConfirm, filled = true,
-                    modifier = Modifier.semantics { contentDescription = "Allow ${row.appName}'s screen on Open WebUI" },
-                )
-                PillButton("Cancel", onCancel)
-            }
-        }
-    } else {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${row.appName} screen to Open WebUI",
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            PillButton(
-                if (row.allowed) "On" else "Off", { onToggle(!row.allowed) }, filled = row.allowed, enabled = enabled,
-                modifier = Modifier.semantics {
-                    contentDescription = "Send ${row.appName}'s screen to Open WebUI"
-                    selected = row.allowed
-                },
-            )
         }
     }
 }

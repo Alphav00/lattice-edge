@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 180,
-      "lines": 23488
+      "files": 175,
+      "lines": 21558
     },
     "app": {
-      "files": 159,
-      "lines": 41943
+      "files": 158,
+      "lines": 40748
     }
   },
   "layers": [
@@ -28,13 +28,13 @@
       "id": "engine",
       "order": 2,
       "name": "Engines and routing",
-      "summary": "The ChatEngine contract, the Open WebUI client, the router that picks an engine and the vision gate."
+      "summary": "The ChatEngine contract, the router that picks an engine and the vision gate."
     },
     {
       "id": "integration",
       "order": 3,
       "name": "Integration",
-      "summary": "Outbound transports: Cloudflare Access, the MCP portal, Chatterbox speech and the Horus beacon."
+      "summary": "Outbound transports: Cloudflare Access, the MCP portal and the Horus beacon."
     },
     {
       "id": "domain",
@@ -59,27 +59,27 @@
     "surface": {
       "subsystems": 10,
       "files": 84,
-      "lines": 26747
+      "lines": 26051
     },
     "app": {
       "subsystems": 20,
-      "files": 72,
-      "lines": 14485
+      "files": 71,
+      "lines": 13986
     },
     "engine": {
       "subsystems": 3,
-      "files": 40,
-      "lines": 4800
+      "files": 37,
+      "lines": 4008
     },
     "integration": {
       "subsystems": 5,
-      "files": 26,
-      "lines": 4719
+      "files": 24,
+      "lines": 3904
     },
     "domain": {
       "subsystems": 14,
       "files": 106,
-      "lines": 12569
+      "lines": 12252
     },
     "gate": {
       "subsystems": 1,
@@ -89,11 +89,11 @@
     "foundation": {
       "subsystems": 5,
       "files": 10,
-      "lines": 1586
+      "lines": 1580
     }
   },
-  "node_count": 1516,
-  "edge_count": 1760,
+  "node_count": 1460,
+  "edge_count": 1697,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -237,7 +237,7 @@
       "table": "custom_macros",
       "kotlin_type": "CustomMacroEntity",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 54
+      "line": 51
     },
     {
       "id": "ent:app:ime.data:macro_presets",
@@ -249,7 +249,7 @@
       "table": "macro_presets",
       "kotlin_type": "MacroPresetEntity",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 42
+      "line": 41
     },
     {
       "id": "ent:app:ime.data:never_ai_packages",
@@ -261,7 +261,7 @@
       "table": "never_ai_packages",
       "kotlin_type": "NeverAiEntity",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 51
+      "line": 48
     },
     {
       "id": "ent:app:ime.data:saved_prompts",
@@ -273,7 +273,7 @@
       "table": "saved_prompts",
       "kotlin_type": "SavedPromptEntity",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 20
+      "line": 19
     },
     {
       "id": "flow:dream_run",
@@ -283,7 +283,7 @@
       "summary": "Once a day the worker takes the dream lease, picks an engine, runs the dream prompt and stores the proposals it made. A chat started meanwhile preempts the dream.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/dream/DreamWorker.kt",
-        "line": 51,
+        "line": 50,
         "symbol": "override suspend fun doWork("
       },
       "steps": [
@@ -331,10 +331,10 @@
       "kind": "flow",
       "layer": "app",
       "label": "Spoken reply",
-      "summary": "A finished turn is spoken. The provider is chosen by the settings, a call in progress stops the speech, and Chatterbox is refused while private mode is on.",
+      "summary": "A finished turn is spoken. The provider is chosen by the settings, a call in progress stops the speech, on the phone in every mode.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt",
-        "line": 47,
+        "line": 44,
         "symbol": "class SpeechController("
       },
       "steps": [
@@ -342,21 +342,6 @@
         "sym:core:tts:TtsRouting",
         "sym:core:tts:SpeechPlayer"
       ]
-    },
-    {
-      "id": "prefs:app:data:owui_chat_links",
-      "kind": "preferences",
-      "layer": "app",
-      "module": "app",
-      "package": "data",
-      "label": "owui_chat_links",
-      "surface": "owui_chat_links",
-      "files": [
-        "owui_chat_links"
-      ],
-      "keys": [],
-      "note": "",
-      "file": "app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt"
     },
     {
       "id": "prefs:app:data:secrets",
@@ -371,11 +356,9 @@
       ],
       "keys": [
         "CF_CLIENT_ID",
-        "CF_CLIENT_SECRET",
-        "CHATTERBOX_API_KEY",
-        "OWUI_API_KEY"
+        "CF_CLIENT_SECRET"
       ],
-      "note": "One entry per secret, written by name from the SecretKey enum, each value sealed with Tink under a Keystore key.",
+      "note": "One entry per secret, written by name from the SecretKey enum, each value sealed with Tink under a Keystore key. The pair is the user's own search server's Cloudflare Access token.",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SecretStore.kt"
     },
     {
@@ -401,10 +384,6 @@
         "avatar_y",
         "backend",
         "chat_preset_per_chat",
-        "chatterbox_base_url",
-        "chatterbox_health_path",
-        "chatterbox_speech_path",
-        "chatterbox_voice_name",
         "companion_name",
         "companion_sounds",
         "current_session",
@@ -430,9 +409,6 @@
         "memory_in_chat",
         "model_choice",
         "model_url",
-        "owui_base_url",
-        "owui_model",
-        "owui_paused",
         "pilot_allowed",
         "private_mode",
         "reaction_asks",
@@ -442,7 +418,6 @@
         "screen_context_deny_list",
         "screen_context_enabled",
         "searxng_url",
-        "send_phone_tools_to_owui",
         "service_enabled",
         "system_prompt",
         "theme_mode",
@@ -528,26 +503,6 @@
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt"
     },
     {
-      "id": "prefs:app:ime:lattice_ime_cloud",
-      "kind": "preferences",
-      "layer": "app",
-      "module": "app",
-      "package": "ime",
-      "label": "lattice_ime_cloud",
-      "surface": "lattice_ime_cloud",
-      "files": [
-        "lattice_ime_cloud"
-      ],
-      "keys": [
-        "allow_everywhere",
-        "allow_everywhere_at",
-        "engine",
-        "owui_model"
-      ],
-      "note": "",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt"
-    },
-    {
       "id": "prefs:app:ime:lattice_ime_views",
       "kind": "preferences",
       "layer": "app",
@@ -612,7 +567,7 @@
         "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt"
       ],
       "file_count": 4,
-      "line_count": 929
+      "line_count": 928
     },
     {
       "id": "pkg:app:data",
@@ -627,13 +582,12 @@
         "app/src/main/kotlin/dev/lattice/edge/data/Dreaming.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/HexStyle.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/MessageReactions.kt",
-        "app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/ScratchPad.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/SecretStore.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt"
       ],
-      "file_count": 8,
-      "line_count": 1589
+      "file_count": 7,
+      "line_count": 1478
     },
     {
       "id": "pkg:app:data.memory",
@@ -701,7 +655,7 @@
         "app/src/main/kotlin/dev/lattice/edge/defense/DefenseBridge.kt"
       ],
       "file_count": 2,
-      "line_count": 169
+      "line_count": 160
     },
     {
       "id": "pkg:app:download",
@@ -734,7 +688,7 @@
         "app/src/main/kotlin/dev/lattice/edge/dream/TwoModelEval.kt"
       ],
       "file_count": 5,
-      "line_count": 764
+      "line_count": 748
     },
     {
       "id": "pkg:app:engine",
@@ -791,7 +745,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt"
       ],
       "file_count": 6,
-      "line_count": 1078
+      "line_count": 899
     },
     {
       "id": "pkg:app:ime.ai",
@@ -800,12 +754,12 @@
       "module": "app",
       "package": "ime.ai",
       "label": "ime.ai",
-      "summary": "The keyboard's own router and engine set: no tools, Nano locked out, its own Open WebUI instance.",
+      "summary": "The keyboard's own router and engine set: no tools, Nano locked out.",
       "files": [
         "app/src/main/kotlin/dev/lattice/edge/ime/ai/ImeEngines.kt"
       ],
       "file_count": 1,
-      "line_count": 94
+      "line_count": 71
     },
     {
       "id": "pkg:app:ime.data",
@@ -820,7 +774,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/data/LibraryEdits.kt"
       ],
       "file_count": 2,
-      "line_count": 212
+      "line_count": 209
     },
     {
       "id": "pkg:app:mcp",
@@ -863,7 +817,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 698
+      "line_count": 607
     },
     {
       "id": "pkg:app:tools",
@@ -888,7 +842,7 @@
       "module": "app",
       "package": "tts",
       "label": "tts",
-      "summary": "Speech output ownership: system TTS, the MediaPipe neural voice and Chatterbox PCM playback.",
+      "summary": "Speech output ownership: system TTS and the MediaPipe neural voice.",
       "files": [
         "app/src/main/kotlin/dev/lattice/edge/tts/AndroidTts.kt",
         "app/src/main/kotlin/dev/lattice/edge/tts/NeuralTts.kt",
@@ -896,7 +850,7 @@
         "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt"
       ],
       "file_count": 4,
-      "line_count": 876
+      "line_count": 810
     },
     {
       "id": "pkg:app:voice",
@@ -1626,7 +1580,7 @@
       "label": "AppSettings",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt",
-      "line": 88
+      "line": 86
     },
     {
       "id": "sym:app:data:Context",
@@ -1637,7 +1591,7 @@
       "label": "Context",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt",
-      "line": 41
+      "line": 39
     },
     {
       "id": "sym:app:data:DEFAULT_FALLBACK_WAIT_S",
@@ -1648,7 +1602,7 @@
       "label": "DEFAULT_FALLBACK_WAIT_S",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt",
-      "line": 85
+      "line": 83
     },
     {
       "id": "sym:app:data:DreamRunDao",
@@ -1860,17 +1814,6 @@
       "line": 10
     },
     {
-      "id": "sym:app:data:PersistentOwuiChatStore",
-      "kind": "symbol",
-      "layer": "app",
-      "module": "app",
-      "package": "data",
-      "label": "PersistentOwuiChatStore",
-      "symbol_kind": "class",
-      "file": "app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt",
-      "line": 21
-    },
-    {
       "id": "sym:app:data:ScratchPad",
       "kind": "symbol",
       "layer": "app",
@@ -1934,18 +1877,7 @@
       "label": "SettingsRepository",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt",
-      "line": 222
-    },
-    {
-      "id": "sym:app:data:StoredChatLink",
-      "kind": "symbol",
-      "layer": "app",
-      "module": "app",
-      "package": "data",
-      "label": "StoredChatLink",
-      "symbol_kind": "class",
-      "file": "app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt",
-      "line": 12
+      "line": 196
     },
     {
       "id": "sym:app:data:ThemeMode",
@@ -1956,7 +1888,7 @@
       "label": "ThemeMode",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt",
-      "line": 44
+      "line": 42
     },
     {
       "id": "sym:app:debug:DebugStore",
@@ -2187,7 +2119,7 @@
       "label": "DreamWorker",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/dream/DreamWorker.kt",
-      "line": 41
+      "line": 40
     },
     {
       "id": "sym:app:dream:LiveMemoryFormer",
@@ -2440,7 +2372,7 @@
       "label": "ImeEngines",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ai/ImeEngines.kt",
-      "line": 58
+      "line": 56
     },
     {
       "id": "sym:app:ime.ai:NanoState",
@@ -2451,7 +2383,7 @@
       "label": "NanoState",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ai/ImeEngines.kt",
-      "line": 16
+      "line": 14
     },
     {
       "id": "sym:app:ime.ai:SessionNano",
@@ -2462,7 +2394,7 @@
       "label": "SessionNano",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ai/ImeEngines.kt",
-      "line": 27
+      "line": 25
     },
     {
       "id": "sym:app:ime.data:CloudRuleEntity",
@@ -2471,9 +2403,9 @@
       "module": "app",
       "package": "ime.data",
       "label": "CloudRuleEntity",
-      "symbol_kind": "fun",
+      "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 49
+      "line": 46
     },
     {
       "id": "sym:app:ime.data:CustomMacroEntity",
@@ -2495,7 +2427,7 @@
       "label": "IME_MIGRATIONS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 159
+      "line": 156
     },
     {
       "id": "sym:app:ime.data:IME_MIGRATION_1_2",
@@ -2506,7 +2438,7 @@
       "label": "IME_MIGRATION_1_2",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 148
+      "line": 145
     },
     {
       "id": "sym:app:ime.data:ImeDao",
@@ -2517,7 +2449,7 @@
       "label": "ImeDao",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 68
+      "line": 65
     },
     {
       "id": "sym:app:ime.data:ImeDatabase",
@@ -2528,7 +2460,7 @@
       "label": "ImeDatabase",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 165
+      "line": 162
     },
     {
       "id": "sym:app:ime.data:MacroPresetEntity",
@@ -2539,7 +2471,7 @@
       "label": "MacroPresetEntity",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 43
+      "line": 42
     },
     {
       "id": "sym:app:ime.data:NeverAiEntity",
@@ -2550,7 +2482,7 @@
       "label": "NeverAiEntity",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 52
+      "line": 49
     },
     {
       "id": "sym:app:ime.data:SavedPromptCloudUpgrade",
@@ -2561,7 +2493,7 @@
       "label": "SavedPromptCloudUpgrade",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 185
+      "line": 182
     },
     {
       "id": "sym:app:ime.data:SavedPromptEntity",
@@ -2583,7 +2515,7 @@
       "label": "swapPinnedNeighbour",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 136
+      "line": 133
     },
     {
       "id": "sym:app:ime:DrawerView",
@@ -2594,7 +2526,7 @@
       "label": "DrawerView",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeState.kt",
-      "line": 12
+      "line": 11
     },
     {
       "id": "sym:app:ime:FieldPortImpl",
@@ -2616,7 +2548,7 @@
       "label": "ImeController",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
-      "line": 48
+      "line": 43
     },
     {
       "id": "sym:app:ime:ImeLifecycleOwner",
@@ -2638,7 +2570,7 @@
       "label": "ImeState",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeState.kt",
-      "line": 17
+      "line": 16
     },
     {
       "id": "sym:app:ime:KeyWriter",
@@ -2671,7 +2603,7 @@
       "label": "ScopePick",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeState.kt",
-      "line": 14
+      "line": 13
     },
     {
       "id": "sym:app:mcp:CompositeToolRunner",
@@ -2726,18 +2658,7 @@
       "label": "AppGraph",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 96
-    },
-    {
-      "id": "sym:app:root:ChatterboxSecrets",
-      "kind": "symbol",
-      "layer": "app",
-      "module": "app",
-      "package": "root",
-      "label": "ChatterboxSecrets",
-      "symbol_kind": "class",
-      "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 658
+      "line": 91
     },
     {
       "id": "sym:app:root:Context",
@@ -2759,7 +2680,7 @@
       "label": "KEY_RECORD_REQUESTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 669
+      "line": 578
     },
     {
       "id": "sym:app:root:LatticeApp",
@@ -2880,7 +2801,7 @@
       "label": "SpeechController",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt",
-      "line": 47
+      "line": 44
     },
     {
       "id": "sym:app:tts:TtsEngineInfo",
@@ -3077,7 +2998,7 @@
         "core/src/main/kotlin/dev/lattice/edge/dream/ProposalLineParser.kt"
       ],
       "file_count": 11,
-      "line_count": 1725
+      "line_count": 1704
     },
     {
       "id": "pkg:core:graph",
@@ -3145,7 +3066,7 @@
         "core/src/main/kotlin/dev/lattice/edge/ime/ToneAdjustmentPayload.kt"
       ],
       "file_count": 21,
-      "line_count": 1580
+      "line_count": 1381
     },
     {
       "id": "pkg:core:memory",
@@ -3165,7 +3086,7 @@
         "core/src/main/kotlin/dev/lattice/edge/memory/MemoryWiki.kt"
       ],
       "file_count": 7,
-      "line_count": 1813
+      "line_count": 1794
     },
     {
       "id": "pkg:core:screen",
@@ -3182,17 +3103,17 @@
         "core/src/main/kotlin/dev/lattice/edge/screen/LocalOnlyRows.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/PictureLease.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/PilotRules.kt",
-        "core/src/main/kotlin/dev/lattice/edge/screen/ScreenCloud.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenContext.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenContextPayload.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenDenyList.kt",
+        "core/src/main/kotlin/dev/lattice/edge/screen/ScreenHost.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenPicture.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenRedactor.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenSnapshot.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt"
       ],
       "file_count": 14,
-      "line_count": 1188
+      "line_count": 1110
     },
     {
       "id": "pkg:core:tools",
@@ -4194,17 +4115,6 @@
       "line": 59
     },
     {
-      "id": "sym:core:dream:DreamEngineChoice",
-      "kind": "symbol",
-      "layer": "domain",
-      "module": "core",
-      "package": "dream",
-      "label": "DreamEngineChoice",
-      "symbol_kind": "enum",
-      "file": "core/src/main/kotlin/dev/lattice/edge/dream/DreamSettings.kt",
-      "line": 10
-    },
-    {
       "id": "sym:core:dream:DreamEngineDecision",
       "kind": "symbol",
       "layer": "domain",
@@ -4213,7 +4123,7 @@
       "label": "DreamEngineDecision",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/dream/DreamLease.kt",
-      "line": 101
+      "line": 96
     },
     {
       "id": "sym:core:dream:DreamEngineFacts",
@@ -4224,7 +4134,7 @@
       "label": "DreamEngineFacts",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/dream/DreamLease.kt",
-      "line": 92
+      "line": 89
     },
     {
       "id": "sym:core:dream:DreamGather",
@@ -4268,7 +4178,7 @@
       "label": "DreamLease",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/dream/DreamLease.kt",
-      "line": 31
+      "line": 28
     },
     {
       "id": "sym:core:dream:DreamMessage",
@@ -4323,7 +4233,7 @@
       "label": "DreamPreemptedException",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/dream/DreamLease.kt",
-      "line": 22
+      "line": 19
     },
     {
       "id": "sym:core:dream:DreamReaction",
@@ -4422,7 +4332,7 @@
       "label": "DreamSchedule",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/dream/DreamSettings.kt",
-      "line": 83
+      "line": 78
     },
     {
       "id": "sym:core:dream:DreamSettings",
@@ -4433,7 +4343,7 @@
       "label": "DreamSettings",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/dream/DreamSettings.kt",
-      "line": 17
+      "line": 15
     },
     {
       "id": "sym:core:dream:DreamStore",
@@ -5107,17 +5017,6 @@
       "line": 14
     },
     {
-      "id": "sym:core:ime:CloudRule",
-      "kind": "symbol",
-      "layer": "domain",
-      "module": "core",
-      "package": "ime",
-      "label": "CloudRule",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 33
-    },
-    {
       "id": "sym:core:ime:CustomMacro",
       "kind": "symbol",
       "layer": "domain",
@@ -5261,17 +5160,6 @@
       "line": 13
     },
     {
-      "id": "sym:core:ime:KeyboardEngine",
-      "kind": "symbol",
-      "layer": "domain",
-      "module": "core",
-      "package": "ime",
-      "label": "KeyboardEngine",
-      "symbol_kind": "enum",
-      "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 39
-    },
-    {
       "id": "sym:core:ime:Length",
       "kind": "symbol",
       "layer": "domain",
@@ -5357,7 +5245,7 @@
       "label": "RefineOutcome",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/RefineSession.kt",
-      "line": 88
+      "line": 73
     },
     {
       "id": "sym:core:ime:RefinePort",
@@ -5368,7 +5256,7 @@
       "label": "RefinePort",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/RefineSession.kt",
-      "line": 53
+      "line": 42
     },
     {
       "id": "sym:core:ime:RefineRequest",
@@ -5390,7 +5278,7 @@
       "label": "RefineRun",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/RefineSession.kt",
-      "line": 70
+      "line": 58
     },
     {
       "id": "sym:core:ime:RefineScope",
@@ -5412,7 +5300,7 @@
       "label": "RefineSession",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/RefineSession.kt",
-      "line": 116
+      "line": 101
     },
     {
       "id": "sym:core:ime:Rerun",
@@ -5423,7 +5311,7 @@
       "label": "Rerun",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/RefineSession.kt",
-      "line": 81
+      "line": 66
     },
     {
       "id": "sym:core:ime:RewriteCap",
@@ -5435,28 +5323,6 @@
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/RewriteCap.kt",
       "line": 15
-    },
-    {
-      "id": "sym:core:ime:SAVED_RULE_ACTION",
-      "kind": "symbol",
-      "layer": "domain",
-      "module": "core",
-      "package": "ime",
-      "label": "SAVED_RULE_ACTION",
-      "symbol_kind": "val",
-      "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 28
-    },
-    {
-      "id": "sym:core:ime:SCREEN_RULE_ACTION",
-      "kind": "symbol",
-      "layer": "domain",
-      "module": "core",
-      "package": "ime",
-      "label": "SCREEN_RULE_ACTION",
-      "symbol_kind": "val",
-      "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 31
     },
     {
       "id": "sym:core:ime:ScopeNote",
@@ -5665,7 +5531,7 @@
       "label": "MemoryContext",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/memory/MemoryContext.kt",
-      "line": 110
+      "line": 100
     },
     {
       "id": "sym:core:memory:MemoryContextBlock",
@@ -5676,7 +5542,7 @@
       "label": "MemoryContextBlock",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/memory/MemoryContext.kt",
-      "line": 32
+      "line": 31
     },
     {
       "id": "sym:core:memory:MemoryContextBlocks",
@@ -5687,7 +5553,7 @@
       "label": "MemoryContextBlocks",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/memory/MemoryContext.kt",
-      "line": 54
+      "line": 53
     },
     {
       "id": "sym:core:memory:MemoryContextPolicy",
@@ -5940,7 +5806,7 @@
       "label": "ReactionTurn",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/memory/MemoryContext.kt",
-      "line": 94
+      "line": 84
     },
     {
       "id": "sym:core:memory:WikiPage",
@@ -6006,7 +5872,7 @@
       "label": "FieldSnapshot",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt",
-      "line": 19
+      "line": 17
     },
     {
       "id": "sym:core:screen:FieldTurn",
@@ -6017,7 +5883,7 @@
       "label": "FieldTurn",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt",
-      "line": 36
+      "line": 34
     },
     {
       "id": "sym:core:screen:FillPlan",
@@ -6160,7 +6026,7 @@
       "label": "RefineRequest",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt",
-      "line": 115
+      "line": 103
     },
     {
       "id": "sym:core:screen:RouteRequest",
@@ -6171,7 +6037,7 @@
       "label": "RouteRequest",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt",
-      "line": 108
+      "line": 96
     },
     {
       "id": "sym:core:screen:ScreenContext",
@@ -6182,7 +6048,7 @@
       "label": "ScreenContext",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenContext.kt",
-      "line": 43
+      "line": 35
     },
     {
       "id": "sym:core:screen:ScreenContextBlock",
@@ -6204,7 +6070,7 @@
       "label": "ScreenContextBlocks",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenContext.kt",
-      "line": 20
+      "line": 19
     },
     {
       "id": "sym:core:screen:ScreenContextBuffer",
@@ -6258,8 +6124,8 @@
       "package": "screen",
       "label": "ScreenHost",
       "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenCloud.kt",
-      "line": 7
+      "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenHost.kt",
+      "line": 4
     },
     {
       "id": "sym:core:screen:ScreenNode",
@@ -6281,7 +6147,7 @@
       "label": "ScreenPicture",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenPicture.kt",
-      "line": 17
+      "line": 16
     },
     {
       "id": "sym:core:screen:ScreenPrep",
@@ -6292,7 +6158,7 @@
       "label": "ScreenPrep",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt",
-      "line": 9
+      "line": 6
     },
     {
       "id": "sym:core:screen:ScreenRedaction",
@@ -6347,7 +6213,7 @@
       "label": "ScreenTurn",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt",
-      "line": 20
+      "line": 16
     },
     {
       "id": "sym:core:screen:SkipReason",
@@ -6543,7 +6409,7 @@
       "module": "core",
       "package": "engine",
       "label": "engine",
-      "summary": "The ChatEngine contract, the Open WebUI client, the context budget and the generation options.",
+      "summary": "The ChatEngine contract, the context budget and the generation options.",
       "files": [
         "core/src/main/kotlin/dev/lattice/edge/engine/ChatEngine.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/ContextBudget.kt",
@@ -6565,9 +6431,6 @@
         "core/src/main/kotlin/dev/lattice/edge/engine/MemoryBudget.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/ModelSwitch.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/NanoStatus.kt",
-        "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-        "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEphemeral.kt",
-        "core/src/main/kotlin/dev/lattice/edge/engine/OwuiServerTools.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/PromptParts.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/RamReadout.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/ReflectiveFlag.kt",
@@ -6577,8 +6440,8 @@
         "core/src/main/kotlin/dev/lattice/edge/engine/StreamChunkNormalizer.kt",
         "core/src/main/kotlin/dev/lattice/edge/engine/TurnStats.kt"
       ],
-      "file_count": 31,
-      "line_count": 3391
+      "file_count": 28,
+      "line_count": 2671
     },
     {
       "id": "pkg:core:router",
@@ -6599,7 +6462,7 @@
         "core/src/main/kotlin/dev/lattice/edge/router/ToolOffer.kt"
       ],
       "file_count": 8,
-      "line_count": 1286
+      "line_count": 1214
     },
     {
       "id": "pkg:core:vision",
@@ -6647,28 +6510,6 @@
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/engine/ChatEngine.kt",
       "line": 43
-    },
-    {
-      "id": "sym:core:engine:ChatMsg",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "ChatMsg",
-      "symbol_kind": "fun",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-      "line": 448
-    },
-    {
-      "id": "sym:core:engine:ConnectionResult",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "ConnectionResult",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-      "line": 62
     },
     {
       "id": "sym:core:engine:ContextBudget",
@@ -6789,7 +6630,7 @@
       "label": "GenerationOptions",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/engine/GenerationOptions.kt",
-      "line": 18
+      "line": 14
     },
     {
       "id": "sym:core:engine:GgufMetadata",
@@ -6801,17 +6642,6 @@
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/engine/GgufMetadata.kt",
       "line": 17
-    },
-    {
-      "id": "sym:core:engine:InMemoryOwuiChatStore",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "InMemoryOwuiChatStore",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiServerTools.kt",
-      "line": 42
     },
     {
       "id": "sym:core:engine:LiteRtModels",
@@ -6933,94 +6763,6 @@
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/engine/NanoStatus.kt",
       "line": 68
-    },
-    {
-      "id": "sym:core:engine:OwuiChatLink",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "OwuiChatLink",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiServerTools.kt",
-      "line": 32
-    },
-    {
-      "id": "sym:core:engine:OwuiChatStore",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "OwuiChatStore",
-      "symbol_kind": "interface",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiServerTools.kt",
-      "line": 35
-    },
-    {
-      "id": "sym:core:engine:OwuiConfig",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "OwuiConfig",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-      "line": 43
-    },
-    {
-      "id": "sym:core:engine:OwuiEngine",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "OwuiEngine",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-      "line": 73
-    },
-    {
-      "id": "sym:core:engine:OwuiEphemeralKey",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "OwuiEphemeralKey",
-      "symbol_kind": "object",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEphemeral.kt",
-      "line": 12
-    },
-    {
-      "id": "sym:core:engine:OwuiModel",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "OwuiModel",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-      "line": 60
-    },
-    {
-      "id": "sym:core:engine:OwuiServerTools",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "OwuiServerTools",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiServerTools.kt",
-      "line": 73
-    },
-    {
-      "id": "sym:core:engine:OwuiTurnResult",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "OwuiTurnResult",
-      "symbol_kind": "interface",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiServerTools.kt",
-      "line": 50
     },
     {
       "id": "sym:core:engine:PartSize",
@@ -7188,50 +6930,6 @@
       "line": 29
     },
     {
-      "id": "sym:core:engine:WireFunction",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "WireFunction",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-      "line": 478
-    },
-    {
-      "id": "sym:core:engine:WireMessage",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "WireMessage",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-      "line": 466
-    },
-    {
-      "id": "sym:core:engine:WireRequest",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "WireRequest",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-      "line": 456
-    },
-    {
-      "id": "sym:core:engine:WireToolCall",
-      "kind": "symbol",
-      "layer": "engine",
-      "module": "core",
-      "package": "engine",
-      "label": "WireToolCall",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEngine.kt",
-      "line": 475
-    },
-    {
       "id": "sym:core:router:FallbackPolicy",
       "kind": "symbol",
       "layer": "engine",
@@ -7240,7 +6938,7 @@
       "label": "FallbackPolicy",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 87
+      "line": 84
     },
     {
       "id": "sym:core:router:FallbackWaits",
@@ -7273,7 +6971,7 @@
       "label": "OffDeviceToolGate",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 919
+      "line": 848
     },
     {
       "id": "sym:core:router:ReplyTracker",
@@ -7295,7 +6993,7 @@
       "label": "RouteDecision",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 155
+      "line": 148
     },
     {
       "id": "sym:core:router:RouteRequest",
@@ -7306,7 +7004,7 @@
       "label": "RouteRequest",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 909
+      "line": 838
     },
     {
       "id": "sym:core:router:Router",
@@ -7317,7 +7015,7 @@
       "label": "Router",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 186
+      "line": 176
     },
     {
       "id": "sym:core:router:RouterConfig",
@@ -7328,7 +7026,7 @@
       "label": "RouterConfig",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 57
+      "line": 56
     },
     {
       "id": "sym:core:router:RouterEvent",
@@ -7339,7 +7037,7 @@
       "label": "RouterEvent",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 164
+      "line": 155
     },
     {
       "id": "sym:core:router:SlowEngines",
@@ -7350,7 +7048,7 @@
       "label": "SlowEngines",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/SlowEngines.kt",
-      "line": 14
+      "line": 13
     },
     {
       "id": "sym:core:router:StoredReply",
@@ -7405,7 +7103,7 @@
       "label": "frameBlockFor",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 901
+      "line": 831
     },
     {
       "id": "sym:core:router:interface",
@@ -7416,7 +7114,7 @@
       "label": "interface",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 53
+      "line": 52
     },
     {
       "id": "sym:core:vision:BlockCause",
@@ -7494,7 +7192,7 @@
         "core/src/main/kotlin/dev/lattice/edge/hex/SystemConstants.kt"
       ],
       "file_count": 1,
-      "line_count": 136
+      "line_count": 135
     },
     {
       "id": "pkg:core:markdown",
@@ -7524,7 +7222,7 @@
         "core/src/main/kotlin/dev/lattice/edge/model/Models.kt"
       ],
       "file_count": 2,
-      "line_count": 175
+      "line_count": 170
     },
     {
       "id": "sym:core:debug:DEFAULT_RETRY_MS",
@@ -7722,7 +7420,7 @@
       "label": "SystemConstants",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/hex/SystemConstants.kt",
-      "line": 88
+      "line": 87
     },
     {
       "id": "sym:core:markdown:Align",
@@ -7854,7 +7552,7 @@
       "label": "Attachment",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/model/Models.kt",
-      "line": 21
+      "line": 20
     },
     {
       "id": "sym:core:model:AttachmentKind",
@@ -7865,7 +7563,7 @@
       "label": "AttachmentKind",
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/model/Models.kt",
-      "line": 15
+      "line": 14
     },
     {
       "id": "sym:core:model:ChatEvent",
@@ -7876,7 +7574,7 @@
       "label": "ChatEvent",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/model/Models.kt",
-      "line": 64
+      "line": 63
     },
     {
       "id": "sym:core:model:ChatMsg",
@@ -7887,7 +7585,7 @@
       "label": "ChatMsg",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/model/Models.kt",
-      "line": 24
+      "line": 23
     },
     {
       "id": "sym:core:model:ChatPreset",
@@ -7931,7 +7629,7 @@
       "label": "ModelChoice",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/model/Models.kt",
-      "line": 103
+      "line": 102
     },
     {
       "id": "sym:core:model:ParamType",
@@ -7942,7 +7640,7 @@
       "label": "ParamType",
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/model/Models.kt",
-      "line": 75
+      "line": 74
     },
     {
       "id": "sym:core:model:Role",
@@ -7964,7 +7662,7 @@
       "label": "RouteMode",
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/model/Models.kt",
-      "line": 100
+      "line": 99
     },
     {
       "id": "sym:core:model:ToolParamSpec",
@@ -7975,7 +7673,7 @@
       "label": "ToolParamSpec",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/model/Models.kt",
-      "line": 79
+      "line": 78
     },
     {
       "id": "sym:core:model:ToolSpec",
@@ -7986,7 +7684,7 @@
       "label": "ToolSpec",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/model/Models.kt",
-      "line": 91
+      "line": 90
     },
     {
       "id": "sym:app:data:SecretStore",
@@ -8000,7 +7698,7 @@
       "line": 32,
       "gate_id": "secret_store",
       "gate_name": "Encrypted secret store",
-      "rule": "The Cloudflare Access pair, the Open WebUI key and the Chatterbox key are held as AEAD ciphertext under a key that lives in the Android Keystore. A read that fails returns an empty value, never a guess.",
+      "rule": "The Cloudflare Access pair is held as AEAD ciphertext under a key that lives in the Android Keystore. A read that fails returns an empty value, never a guess.",
       "summary": "The only place a credential is kept."
     },
     {
@@ -8072,26 +7770,11 @@
       "label": "DreamEngineGate",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/dream/DreamLease.kt",
-      "line": 111,
+      "line": 106,
       "gate_id": "dream_engine_gate",
       "gate_name": "Dream engine gate and lease",
       "rule": "A dream runs only on an engine that satisfies its facts and only while it holds the lease; a chat preempts the dream.",
       "summary": "Stops the dream from competing with a real turn."
-    },
-    {
-      "id": "sym:core:engine:OwuiEphemeral",
-      "kind": "gate",
-      "layer": "gate",
-      "module": "core",
-      "package": "engine",
-      "label": "OwuiEphemeral",
-      "symbol_kind": "object",
-      "file": "core/src/main/kotlin/dev/lattice/edge/engine/OwuiEphemeral.kt",
-      "line": 10,
-      "gate_id": "owui_ephemeral",
-      "gate_name": "Ephemeral Open WebUI calls",
-      "rule": "A request marked ephemeral never creates an Open WebUI chat record and never reaches the server-side tool path.",
-      "summary": "Keeps keyboard traffic out of the server's chat history."
     },
     {
       "id": "sym:core:gate:MacroBundleValidator",
@@ -8147,11 +7830,11 @@
       "label": "ImeRouterPolicy",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/ImeRouterPolicy.kt",
-      "line": 49,
+      "line": 22,
       "gate_id": "cloud_default_deny",
-      "gate_name": "Cloud default deny",
-      "rule": "The cloud opens only when the app's private mode is off, the saved prompt allows it, and either the allow-everywhere flag is on or a rule names this package and this action. Screen text needs a rule for this exact package; no wildcard and no global flag opens it.",
-      "summary": "The one place that decides whether the keyboard may send text off the phone."
+      "gate_name": "Keyboard stays on the phone",
+      "rule": "A keyboard run is always private, on-device and without tools; text from a field the never-AI list covers is never read.",
+      "summary": "The one place that builds a keyboard request, and it has no way to leave the phone."
     },
     {
       "id": "sym:core:ime:SensitivityGate",
@@ -8182,21 +7865,6 @@
       "gate_name": "Memory record validation",
       "rule": "A memory record is checked for shape and depth before it may be activated.",
       "summary": "Refuses malformed memory records."
-    },
-    {
-      "id": "sym:core:screen:ScreenCloud",
-      "kind": "gate",
-      "layer": "gate",
-      "module": "core",
-      "package": "screen",
-      "label": "ScreenCloud",
-      "symbol_kind": "object",
-      "file": "core/src/main/kotlin/dev/lattice/edge/screen/ScreenCloud.kt",
-      "line": 14,
-      "gate_id": "screen_cloud_rule",
-      "gate_name": "Screen text cloud permission",
-      "rule": "Screen text may reach the cloud only through a rule that names this package and the SCREEN action; the global allow-everywhere flag and a wildcard rule never open it.",
-      "summary": "The separate, stricter permission for screen text."
     },
     {
       "id": "sym:core:screen:ScreenRedactor",
@@ -8391,21 +8059,12 @@
       "credential": "none"
     },
     {
-      "id": "ext:chatterbox",
-      "kind": "external",
-      "layer": "integration",
-      "label": "Chatterbox speech",
-      "summary": "Neural voices. Refused while private mode is on.",
-      "transport": "HTTPS, returns PCM audio",
-      "credential": "SecretStore CHATTERBOX_API_KEY, plus the Cloudflare Access pair"
-    },
-    {
       "id": "ext:cloudflare_access",
       "kind": "external",
       "layer": "integration",
       "label": "Cloudflare Access",
-      "summary": "The service-token gate in front of the server. Without a service token on the phone the server answers 403 and the app shows the Access rejection.",
-      "transport": "HTTP headers on the Open WebUI and Chatterbox requests",
+      "summary": "The service-token gate in front of the user's SearXNG server. The token is sent only to an https address and only when both halves are saved.",
+      "transport": "HTTP headers on the requests to the user's own search server",
       "credential": "SecretStore CF_CLIENT_ID and CF_CLIENT_SECRET"
     },
     {
@@ -8479,15 +8138,6 @@
       "summary": "The floating Val avatar.",
       "transport": "WindowManager",
       "credential": "SYSTEM_ALERT_WINDOW granted by the user"
-    },
-    {
-      "id": "ext:owui",
-      "kind": "external",
-      "layer": "integration",
-      "label": "Open WebUI",
-      "summary": "The user's own server. The chat, the keyboard and the dream each reach it through a separate engine instance so their models and tools stay apart.",
-      "transport": "HTTPS, OpenAI-compatible chat completions and model list",
-      "credential": "SecretStore OWUI_API_KEY, plus the Cloudflare Access pair"
     },
     {
       "id": "ext:system_services",
@@ -8568,7 +8218,7 @@
         "core/src/main/kotlin/dev/lattice/edge/net/WebSearchAccess.kt"
       ],
       "file_count": 4,
-      "line_count": 563
+      "line_count": 556
     },
     {
       "id": "pkg:core:tts",
@@ -8577,21 +8227,19 @@
       "module": "core",
       "package": "tts",
       "label": "tts",
-      "summary": "Speech synthesis: the provider contract, the player, the sentence streamer and the Chatterbox client.",
+      "summary": "Speech synthesis: the provider contract, the player and the sentence streamer.",
       "files": [
-        "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-        "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxSpeech.kt",
         "core/src/main/kotlin/dev/lattice/edge/tts/NeuralSpeech.kt",
+        "core/src/main/kotlin/dev/lattice/edge/tts/PcmSink.kt",
         "core/src/main/kotlin/dev/lattice/edge/tts/SentenceStreamer.kt",
-        "core/src/main/kotlin/dev/lattice/edge/tts/SpeechOutcome.kt",
         "core/src/main/kotlin/dev/lattice/edge/tts/SpeechPlayer.kt",
         "core/src/main/kotlin/dev/lattice/edge/tts/SpeechText.kt",
         "core/src/main/kotlin/dev/lattice/edge/tts/Tts.kt",
         "core/src/main/kotlin/dev/lattice/edge/tts/TurnSpeech.kt",
         "core/src/main/kotlin/dev/lattice/edge/tts/Wav.kt"
       ],
-      "file_count": 10,
-      "line_count": 2393
+      "file_count": 8,
+      "line_count": 1585
     },
     {
       "id": "pkg:core:voice",
@@ -9125,127 +8773,6 @@
       "line": 17
     },
     {
-      "id": "sym:core:tts:ChatterboxAudio",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxAudio",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-      "line": 81
-    },
-    {
-      "id": "sym:core:tts:ChatterboxClient",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxClient",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-      "line": 120
-    },
-    {
-      "id": "sym:core:tts:ChatterboxConfig",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxConfig",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-      "line": 35
-    },
-    {
-      "id": "sym:core:tts:ChatterboxFailure",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxFailure",
-      "symbol_kind": "interface",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-      "line": 93
-    },
-    {
-      "id": "sym:core:tts:ChatterboxOnline",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxOnline",
-      "symbol_kind": "object",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-      "line": 90
-    },
-    {
-      "id": "sym:core:tts:ChatterboxSettings",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxSettings",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxSpeech.kt",
-      "line": 16
-    },
-    {
-      "id": "sym:core:tts:ChatterboxSpeechException",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxSpeechException",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxSpeech.kt",
-      "line": 128
-    },
-    {
-      "id": "sym:core:tts:ChatterboxStatus",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxStatus",
-      "symbol_kind": "enum",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxSpeech.kt",
-      "line": 50
-    },
-    {
-      "id": "sym:core:tts:ChatterboxSynthesizer",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxSynthesizer",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxSpeech.kt",
-      "line": 156
-    },
-    {
-      "id": "sym:core:tts:ChatterboxVoices",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "ChatterboxVoices",
-      "symbol_kind": "class",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-      "line": 88
-    },
-    {
-      "id": "sym:core:tts:HealthResult",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "HealthResult",
-      "symbol_kind": "interface",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-      "line": 78
-    },
-    {
       "id": "sym:core:tts:NeuralChunk",
       "kind": "symbol",
       "layer": "integration",
@@ -9385,8 +8912,8 @@
       "package": "tts",
       "label": "PcmSink",
       "symbol_kind": "interface",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxSpeech.kt",
-      "line": 101
+      "file": "core/src/main/kotlin/dev/lattice/edge/tts/PcmSink.kt",
+      "line": 4
     },
     {
       "id": "sym:core:tts:PlaybackHooks",
@@ -9397,7 +8924,7 @@
       "label": "PlaybackHooks",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/SpeechPlayer.kt",
-      "line": 38
+      "line": 31
     },
     {
       "id": "sym:core:tts:PlaybackState",
@@ -9408,18 +8935,7 @@
       "label": "PlaybackState",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/Tts.kt",
-      "line": 77
-    },
-    {
-      "id": "sym:core:tts:RemoteSpeechOutcome",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "RemoteSpeechOutcome",
-      "symbol_kind": "interface",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/SpeechOutcome.kt",
-      "line": 21
+      "line": 68
     },
     {
       "id": "sym:core:tts:SentenceStreamer",
@@ -9441,18 +8957,7 @@
       "label": "SpeechOptions",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/Tts.kt",
-      "line": 51
-    },
-    {
-      "id": "sym:core:tts:SpeechPhase",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "SpeechPhase",
-      "symbol_kind": "enum",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/SpeechOutcome.kt",
-      "line": 6
+      "line": 42
     },
     {
       "id": "sym:core:tts:SpeechPlayer",
@@ -9463,7 +8968,7 @@
       "label": "SpeechPlayer",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/SpeechPlayer.kt",
-      "line": 58
+      "line": 50
     },
     {
       "id": "sym:core:tts:SpeechRequest",
@@ -9485,7 +8990,7 @@
       "label": "SpeechSynthesizer",
       "symbol_kind": "interface",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/Tts.kt",
-      "line": 56
+      "line": 47
     },
     {
       "id": "sym:core:tts:SpeechText",
@@ -9510,17 +9015,6 @@
       "line": 148
     },
     {
-      "id": "sym:core:tts:SynthesisResult",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "SynthesisResult",
-      "symbol_kind": "interface",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-      "line": 72
-    },
-    {
       "id": "sym:core:tts:TtsEngineChoice",
       "kind": "symbol",
       "layer": "integration",
@@ -9529,7 +9023,7 @@
       "label": "TtsEngineChoice",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/Tts.kt",
-      "line": 124
+      "line": 115
     },
     {
       "id": "sym:core:tts:TtsPrefs",
@@ -9540,7 +9034,7 @@
       "label": "TtsPrefs",
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/Tts.kt",
-      "line": 91
+      "line": 82
     },
     {
       "id": "sym:core:tts:TtsProvider",
@@ -9551,7 +9045,7 @@
       "label": "TtsProvider",
       "symbol_kind": "enum",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/Tts.kt",
-      "line": 13
+      "line": 10
     },
     {
       "id": "sym:core:tts:TtsRouting",
@@ -9562,7 +9056,7 @@
       "label": "TtsRouting",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/Tts.kt",
-      "line": 150
+      "line": 141
     },
     {
       "id": "sym:core:tts:TurnSpeech",
@@ -9574,17 +9068,6 @@
       "symbol_kind": "class",
       "file": "core/src/main/kotlin/dev/lattice/edge/tts/TurnSpeech.kt",
       "line": 34
-    },
-    {
-      "id": "sym:core:tts:VoicesResult",
-      "kind": "symbol",
-      "layer": "integration",
-      "module": "core",
-      "package": "tts",
-      "label": "VoicesResult",
-      "symbol_kind": "interface",
-      "file": "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt",
-      "line": 75
     },
     {
       "id": "sym:core:tts:Wav",
@@ -9687,7 +9170,7 @@
         "sym:app:ui:ChatScreen",
         "sym:app:chat:ChatRepository",
         "sym:core:router:Router",
-        "sym:core:engine:OwuiEngine"
+        "sym:core:engine:ChatEngine"
       ]
     },
     {
@@ -9732,7 +9215,7 @@
       "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
-        "line": 403,
+        "line": 334,
         "symbol": "fun apply("
       },
       "steps": [
@@ -9749,7 +9232,7 @@
       "summary": "The user taps a macro or a refinement in the keyboard. Gate 0 runs, the scope is read, the prompt is built, the router picks an engine and the answer streams back as a candidate. Nothing is written to the field until the user applies the diff.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt",
-        "line": 290,
+        "line": 284,
         "symbol": "override fun onRefine("
       },
       "steps": [
@@ -9786,7 +9269,7 @@
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 754,
+        "line": 711,
         "symbol": "private fun ask("
       },
       "steps": [
@@ -9804,7 +9287,7 @@
       "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. The eight newest targets are saved as safe-box fractions; each target stays 96 dp from the two newest. Roam-off clears the trail and glides back to the saved dock; Forget trail clears it without turning Roam off.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 503,
+        "line": 499,
         "symbol": "private fun restartRoam("
       },
       "steps": [
@@ -9846,7 +9329,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/views/MacroGlyphs.kt"
       ],
       "file_count": 4,
-      "line_count": 1150
+      "line_count": 1062
     },
     {
       "id": "pkg:app:overlay",
@@ -9868,7 +9351,7 @@
         "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt"
       ],
       "file_count": 9,
-      "line_count": 3171
+      "line_count": 3023
     },
     {
       "id": "pkg:app:pilot",
@@ -9938,7 +9421,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
       "file_count": 24,
-      "line_count": 11404
+      "line_count": 10947
     },
     {
       "id": "pkg:app:ui.components",
@@ -9964,7 +9447,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/components/ScrollStrip.kt"
       ],
       "file_count": 13,
-      "line_count": 2993
+      "line_count": 2992
     },
     {
       "id": "pkg:app:ui.decide",
@@ -10029,7 +9512,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Type.kt"
       ],
       "file_count": 13,
-      "line_count": 2805
+      "line_count": 2803
     },
     {
       "id": "pkg:app:widget",
@@ -10054,7 +9537,7 @@
       "label": "ActionButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 361
+      "line": 346
     },
     {
       "id": "sym:app:ime.views:BufferView",
@@ -10065,18 +9548,7 @@
       "label": "BufferView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 441
-    },
-    {
-      "id": "sym:app:ime.views:CloudSection",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ime.views",
-      "label": "CloudSection",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 467
+      "line": 428
     },
     {
       "id": "sym:app:ime.views:ConfirmDeleteDialog",
@@ -10087,7 +9559,7 @@
       "label": "ConfirmDeleteDialog",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 132
+      "line": 119
     },
     {
       "id": "sym:app:ime.views:DRAWER_MAX",
@@ -10098,7 +9570,7 @@
       "label": "DRAWER_MAX",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 80
+      "line": 79
     },
     {
       "id": "sym:app:ime.views:DiffDeck",
@@ -10109,7 +9581,7 @@
       "label": "DiffDeck",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 349
+      "line": 336
     },
     {
       "id": "sym:app:ime.views:Drawer",
@@ -10120,7 +9592,7 @@
       "label": "Drawer",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 110
+      "line": 97
     },
     {
       "id": "sym:app:ime.views:DrawerActions",
@@ -10131,7 +9603,7 @@
       "label": "DrawerActions",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 69
+      "line": 65
     },
     {
       "id": "sym:app:ime.views:Gap",
@@ -10142,7 +9614,7 @@
       "label": "Gap",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 403
+      "line": 388
     },
     {
       "id": "sym:app:ime.views:KeyboardActions",
@@ -10153,7 +9625,7 @@
       "label": "KeyboardActions",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 63
+      "line": 62
     },
     {
       "id": "sym:app:ime.views:KeyboardRoot",
@@ -10164,7 +9636,7 @@
       "label": "KeyboardRoot",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 99
+      "line": 98
     },
     {
       "id": "sym:app:ime.views:LANGS",
@@ -10175,7 +9647,7 @@
       "label": "LANGS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 419
+      "line": 406
     },
     {
       "id": "sym:app:ime.views:LibraryView",
@@ -10186,7 +9658,7 @@
       "label": "LibraryView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 143
+      "line": 130
     },
     {
       "id": "sym:app:ime.views:MACRO_PAD_COLUMNS",
@@ -10197,7 +9669,7 @@
       "label": "MACRO_PAD_COLUMNS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 236
+      "line": 221
     },
     {
       "id": "sym:app:ime.views:MACRO_PAD_SLOTS",
@@ -10208,7 +9680,7 @@
       "label": "MACRO_PAD_SLOTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 235
+      "line": 220
     },
     {
       "id": "sym:app:ime.views:Macro",
@@ -10241,7 +9713,7 @@
       "label": "MacroPadGrid",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 246
+      "line": 231
     },
     {
       "id": "sym:app:ime.views:MacroView",
@@ -10252,7 +9724,7 @@
       "label": "MacroView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 233
+      "line": 220
     },
     {
       "id": "sym:app:ime.views:PIN_DOWN",
@@ -10263,7 +9735,7 @@
       "label": "PIN_DOWN",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 129
+      "line": 116
     },
     {
       "id": "sym:app:ime.views:PIN_UP",
@@ -10274,7 +9746,7 @@
       "label": "PIN_UP",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 128
+      "line": 115
     },
     {
       "id": "sym:app:ime.views:PathBuilder",
@@ -10296,7 +9768,7 @@
       "label": "Pill",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 313
+      "line": 298
     },
     {
       "id": "sym:app:ime.views:PillShape",
@@ -10307,7 +9779,7 @@
       "label": "PillShape",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 310
+      "line": 295
     },
     {
       "id": "sym:app:ime.views:RefineHud",
@@ -10318,7 +9790,7 @@
       "label": "RefineHud",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 174
+      "line": 173
     },
     {
       "id": "sym:app:ime.views:ScopePills",
@@ -10329,7 +9801,7 @@
       "label": "ScopePills",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 392
+      "line": 379
     },
     {
       "id": "sym:app:ime.views:ToneView",
@@ -10340,7 +9812,7 @@
       "label": "ToneView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 398
+      "line": 385
     },
     {
       "id": "sym:app:ime.views:TranslateView",
@@ -10351,7 +9823,7 @@
       "label": "TranslateView",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt",
-      "line": 422
+      "line": 409
     },
     {
       "id": "sym:app:ime.views:glyph",
@@ -10395,7 +9867,7 @@
       "label": "macroPadSlotIndex",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 239
+      "line": 224
     },
     {
       "id": "sym:app:ime.views:macroPadSlots",
@@ -10406,7 +9878,7 @@
       "label": "macroPadSlots",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt",
-      "line": 242
+      "line": 227
     },
     {
       "id": "sym:app:overlay:AvatarAtlasStore",
@@ -10428,7 +9900,7 @@
       "label": "AvatarBubble",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 251
+      "line": 250
     },
     {
       "id": "sym:app:overlay:AvatarFace",
@@ -10439,7 +9911,7 @@
       "label": "AvatarFace",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 75
+      "line": 74
     },
     {
       "id": "sym:app:overlay:AvatarOverlay",
@@ -10461,7 +9933,7 @@
       "label": "AvatarPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 330
+      "line": 325
     },
     {
       "id": "sym:app:overlay:AvatarSprite",
@@ -10571,7 +10043,7 @@
       "label": "Grape",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 61
+      "line": 60
     },
     {
       "id": "sym:app:overlay:HEX_FLY",
@@ -10593,7 +10065,7 @@
       "label": "HIDE_LABEL_MAX",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 566
+      "line": 503
     },
     {
       "id": "sym:app:overlay:HexBack",
@@ -10681,7 +10153,7 @@
       "label": "Ink",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 64
+      "line": 63
     },
     {
       "id": "sym:app:overlay:Mint",
@@ -10692,7 +10164,7 @@
       "label": "Mint",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 63
+      "line": 62
     },
     {
       "id": "sym:app:overlay:OverlayLifecycleOwner",
@@ -10714,7 +10186,7 @@
       "label": "PanelState",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 300
+      "line": 299
     },
     {
       "id": "sym:app:overlay:Pink",
@@ -10725,7 +10197,7 @@
       "label": "Pink",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 62
+      "line": 61
     },
     {
       "id": "sym:app:overlay:START_MS",
@@ -10758,29 +10230,7 @@
       "label": "ScreenAsk",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 29
-    },
-    {
-      "id": "sym:app:overlay:ScreenCloudRow",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "ScreenCloudRow",
-      "symbol_kind": "class",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 38
-    },
-    {
-      "id": "sym:app:overlay:ScreenCloudSwitch",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "overlay",
-      "label": "ScreenCloudSwitch",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
-      "line": 519
+      "line": 25
     },
     {
       "id": "sym:app:overlay:ScreenContextSession",
@@ -10791,7 +10241,7 @@
       "label": "ScreenContextSession",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 46
+      "line": 39
     },
     {
       "id": "sym:app:overlay:ScreenSnapshotPort",
@@ -10956,7 +10406,7 @@
       "label": "refusedStatus",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 125
+      "line": 87
     },
     {
       "id": "sym:app:overlay:runFill",
@@ -10978,7 +10428,7 @@
       "label": "screenAsk",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
-      "line": 106
+      "line": 71
     },
     {
       "id": "sym:app:pilot:AndroidPilotHost",
@@ -11165,7 +10615,7 @@
       "label": "CardHeading",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 570
+      "line": 569
     },
     {
       "id": "sym:app:ui.components:CelDisplayText",
@@ -11209,7 +10659,7 @@
       "label": "CollapsibleCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 586
+      "line": 585
     },
     {
       "id": "sym:app:ui.components:ControlButton",
@@ -11220,7 +10670,7 @@
       "label": "ControlButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 846
+      "line": 845
     },
     {
       "id": "sym:app:ui.components:ControlIconButton",
@@ -11231,7 +10681,7 @@
       "label": "ControlIconButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 902
+      "line": 901
     },
     {
       "id": "sym:app:ui.components:ControlShape",
@@ -11242,7 +10692,7 @@
       "label": "ControlShape",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 742
+      "line": 741
     },
     {
       "id": "sym:app:ui.components:ControlStyle",
@@ -11253,7 +10703,7 @@
       "label": "ControlStyle",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 751
+      "line": 750
     },
     {
       "id": "sym:app:ui.components:CopiedToast",
@@ -11264,7 +10714,7 @@
       "label": "CopiedToast",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1166
+      "line": 1165
     },
     {
       "id": "sym:app:ui.components:CopyButton",
@@ -11275,7 +10725,7 @@
       "label": "CopyButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1129
+      "line": 1128
     },
     {
       "id": "sym:app:ui.components:EngineId",
@@ -11297,7 +10747,7 @@
       "label": "EngineSigil",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 294
+      "line": 293
     },
     {
       "id": "sym:app:ui.components:FallbackControls",
@@ -11308,7 +10758,7 @@
       "label": "FallbackControls",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1193
+      "line": 1192
     },
     {
       "id": "sym:app:ui.components:FallbackWaits",
@@ -11319,7 +10769,7 @@
       "label": "FallbackWaits",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1189
+      "line": 1188
     },
     {
       "id": "sym:app:ui.components:FolderPanel",
@@ -11330,7 +10780,7 @@
       "label": "FolderPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 644
+      "line": 643
     },
     {
       "id": "sym:app:ui.components:FolderTabShape",
@@ -11341,7 +10791,7 @@
       "label": "FolderTabShape",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 634
+      "line": 633
     },
     {
       "id": "sym:app:ui.components:GroupLabel",
@@ -11352,7 +10802,7 @@
       "label": "GroupLabel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 727
+      "line": 726
     },
     {
       "id": "sym:app:ui.components:HubAccordion",
@@ -11616,7 +11066,7 @@
       "label": "Led",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 378
+      "line": 377
     },
     {
       "id": "sym:app:ui.components:LocalPanelBare",
@@ -11627,7 +11077,7 @@
       "label": "LocalPanelBare",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 553
+      "line": 552
     },
     {
       "id": "sym:app:ui.components:LocalSectionsOpen",
@@ -11638,7 +11088,7 @@
       "label": "LocalSectionsOpen",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 556
+      "line": 555
     },
     {
       "id": "sym:app:ui.components:Modifier",
@@ -11660,7 +11110,7 @@
       "label": "MoreButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1149
+      "line": 1148
     },
     {
       "id": "sym:app:ui.components:OpenPageRow",
@@ -11671,7 +11121,7 @@
       "label": "OpenPageRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1262
+      "line": 1261
     },
     {
       "id": "sym:app:ui.components:Panel",
@@ -11682,7 +11132,7 @@
       "label": "Panel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 446
+      "line": 445
     },
     {
       "id": "sym:app:ui.components:PanelHead",
@@ -11693,7 +11143,7 @@
       "label": "PanelHead",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 503
+      "line": 502
     },
     {
       "id": "sym:app:ui.components:PanelTitle",
@@ -11704,7 +11154,7 @@
       "label": "PanelTitle",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 560
+      "line": 559
     },
     {
       "id": "sym:app:ui.components:PillButton",
@@ -11715,7 +11165,7 @@
       "label": "PillButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 875
+      "line": 874
     },
     {
       "id": "sym:app:ui.components:PillSwitch",
@@ -11726,7 +11176,7 @@
       "label": "PillSwitch",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1018
+      "line": 1017
     },
     {
       "id": "sym:app:ui.components:ProgressPill",
@@ -11737,7 +11187,7 @@
       "label": "ProgressPill",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1059
+      "line": 1058
     },
     {
       "id": "sym:app:ui.components:Readout",
@@ -11748,7 +11198,7 @@
       "label": "Readout",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 1082
+      "line": 1081
     },
     {
       "id": "sym:app:ui.components:RouteBadge",
@@ -11759,7 +11209,7 @@
       "label": "RouteBadge",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 314
+      "line": 313
     },
     {
       "id": "sym:app:ui.components:SLIDE_CONFIRM_FRACTION",
@@ -11781,7 +11231,7 @@
       "label": "ScreenHeader",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 396
+      "line": 395
     },
     {
       "id": "sym:app:ui.components:ScrollSelectedIntoView",
@@ -11803,7 +11253,7 @@
       "label": "SignalGlyph",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 209
+      "line": 208
     },
     {
       "id": "sym:app:ui.components:SignalKind",
@@ -11825,7 +11275,7 @@
       "label": "SignalRoute",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 184
+      "line": 183
     },
     {
       "id": "sym:app:ui.components:StripSpans",
@@ -11847,7 +11297,7 @@
       "label": "ToggleRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 992
+      "line": 991
     },
     {
       "id": "sym:app:ui.components:WaveformHexMark",
@@ -11869,7 +11319,7 @@
       "label": "controlInk",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 816
+      "line": 815
     },
     {
       "id": "sym:app:ui.components:controlLabelStyle",
@@ -11880,7 +11330,7 @@
       "label": "controlLabelStyle",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 835
+      "line": 834
     },
     {
       "id": "sym:app:ui.components:hexPath",
@@ -11902,7 +11352,7 @@
       "label": "hollowPrimary",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 748
+      "line": 747
     },
     {
       "id": "sym:app:ui.components:hubDurationMs",
@@ -11957,7 +11407,7 @@
       "label": "rememberPulse",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 195
+      "line": 194
     },
     {
       "id": "sym:app:ui.components:rememberReducedMotion",
@@ -12067,7 +11517,7 @@
       "label": "stateMarkFor",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/components/Kit.kt",
-      "line": 269
+      "line": 268
     },
     {
       "id": "sym:app:ui.components:wellColor",
@@ -13794,7 +13244,7 @@
       "label": "InstrumentMood",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/MoodRing.kt",
-      "line": 75
+      "line": 74
     },
     {
       "id": "sym:app:ui.theme:InstrumentMotion",
@@ -13948,7 +13398,7 @@
       "label": "Modifier",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Motion.kt",
-      "line": 88
+      "line": 87
     },
     {
       "id": "sym:app:ui.theme:MoodRingPalette",
@@ -13981,7 +13431,7 @@
       "label": "PressFeedbackElement",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Motion.kt",
-      "line": 93
+      "line": 92
     },
     {
       "id": "sym:app:ui.theme:PressFeedbackNode",
@@ -13992,7 +13442,7 @@
       "label": "PressFeedbackNode",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Motion.kt",
-      "line": 104
+      "line": 103
     },
     {
       "id": "sym:app:ui.theme:SignalKind",
@@ -14003,7 +13453,7 @@
       "label": "SignalKind",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Motion.kt",
-      "line": 62
+      "line": 61
     },
     {
       "id": "sym:app:ui.theme:TRAIL_STEPS",
@@ -14256,7 +13706,7 @@
       "label": "ActionChip",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/PromptLibraryScreen.kt",
-      "line": 520
+      "line": 508
     },
     {
       "id": "sym:app:ui:ActionTagChip",
@@ -14267,7 +13717,7 @@
       "label": "ActionTagChip",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1677
+      "line": 1633
     },
     {
       "id": "sym:app:ui:AddServerActions",
@@ -14344,7 +13794,7 @@
       "label": "AssistantBlock",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1165
+      "line": 1123
     },
     {
       "id": "sym:app:ui:AuditRow",
@@ -14355,7 +13805,7 @@
       "label": "AuditRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 803
+      "line": 763
     },
     {
       "id": "sym:app:ui:AuthMode",
@@ -14388,7 +13838,7 @@
       "label": "AvatarModeRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 359
+      "line": 357
     },
     {
       "id": "sym:app:ui:AvatarOverlayPanel",
@@ -14399,7 +13849,7 @@
       "label": "AvatarOverlayPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 289
+      "line": 287
     },
     {
       "id": "sym:app:ui:AvatarOverlayUi",
@@ -14410,7 +13860,7 @@
       "label": "AvatarOverlayUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 253
+      "line": 251
     },
     {
       "id": "sym:app:ui:BackgroundModelPanel",
@@ -14454,7 +13904,7 @@
       "label": "BubbleSizeRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 408
+      "line": 406
     },
     {
       "id": "sym:app:ui:COMPANION_EMPTY_DETAIL",
@@ -14465,7 +13915,7 @@
       "label": "COMPANION_EMPTY_DETAIL",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 250
+      "line": 248
     },
     {
       "id": "sym:app:ui:COMPANION_EMPTY_TITLE",
@@ -14476,7 +13926,7 @@
       "label": "COMPANION_EMPTY_TITLE",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 249
+      "line": 247
     },
     {
       "id": "sym:app:ui:COMPOSER_STRIP_HEIGHT",
@@ -14487,7 +13937,7 @@
       "label": "COMPOSER_STRIP_HEIGHT",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1407
+      "line": 1365
     },
     {
       "id": "sym:app:ui:CORE_FLOOR",
@@ -14498,7 +13948,7 @@
       "label": "CORE_FLOOR",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 699
+      "line": 694
     },
     {
       "id": "sym:app:ui:CORE_FRACTION",
@@ -14509,7 +13959,7 @@
       "label": "CORE_FRACTION",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 692
+      "line": 687
     },
     {
       "id": "sym:app:ui:CORE_GAP",
@@ -14520,7 +13970,7 @@
       "label": "CORE_GAP",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 698
+      "line": 693
     },
     {
       "id": "sym:app:ui:ChannelButton",
@@ -14531,7 +13981,7 @@
       "label": "ChannelButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 380
+      "line": 350
     },
     {
       "id": "sym:app:ui:ChartView",
@@ -14553,7 +14003,7 @@
       "label": "ChatContent",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 529
+      "line": 524
     },
     {
       "id": "sym:app:ui:ChatDeckPanel",
@@ -14575,7 +14025,7 @@
       "label": "ChatEmptyState",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1337
+      "line": 1295
     },
     {
       "id": "sym:app:ui:ChatGenUi",
@@ -14586,7 +14036,7 @@
       "label": "ChatGenUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 507
+      "line": 502
     },
     {
       "id": "sym:app:ui:ChatOverlay",
@@ -14619,7 +14069,7 @@
       "label": "ChatScreen",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 174
+      "line": 173
     },
     {
       "id": "sym:app:ui:ChatSessionActions",
@@ -14655,28 +14105,6 @@
       "line": 183
     },
     {
-      "id": "sym:app:ui:ChatterboxCard",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "ChatterboxCard",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1880
-    },
-    {
-      "id": "sym:app:ui:ChatterboxCheck",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "ChatterboxCheck",
-      "symbol_kind": "interface",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 224
-    },
-    {
       "id": "sym:app:ui:ChevronGlyph",
       "kind": "symbol",
       "layer": "surface",
@@ -14707,7 +14135,7 @@
       "label": "CompanionCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 230
+      "line": 228
     },
     {
       "id": "sym:app:ui:CompanionNameRow",
@@ -14718,7 +14146,7 @@
       "label": "CompanionNameRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 381
+      "line": 379
     },
     {
       "id": "sym:app:ui:CompanionSection",
@@ -14729,7 +14157,7 @@
       "label": "CompanionSection",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 226
+      "line": 224
     },
     {
       "id": "sym:app:ui:CompanionUnavailable",
@@ -14740,7 +14168,7 @@
       "label": "CompanionUnavailable",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 238
+      "line": 236
     },
     {
       "id": "sym:app:ui:Composer",
@@ -14751,18 +14179,7 @@
       "label": "Composer",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1417
-    },
-    {
-      "id": "sym:app:ui:ConnectionCard",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "ConnectionCard",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1522
+      "line": 1375
     },
     {
       "id": "sym:app:ui:ConnectionsActions",
@@ -14795,7 +14212,7 @@
       "label": "ConnectionsEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1056
+      "line": 925
     },
     {
       "id": "sym:app:ui:ConnectionsScreen",
@@ -14828,7 +14245,7 @@
       "label": "ConsentTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 781
+      "line": 668
     },
     {
       "id": "sym:app:ui:Context",
@@ -14839,7 +14256,7 @@
       "label": "Context",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2051
+      "line": 1744
     },
     {
       "id": "sym:app:ui:DebugShareUi",
@@ -14861,7 +14278,7 @@
       "label": "DecisionCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1402
+      "line": 1271
     },
     {
       "id": "sym:app:ui:DeleteMessageDialog",
@@ -14872,7 +14289,7 @@
       "label": "DeleteMessageDialog",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1103
+      "line": 1061
     },
     {
       "id": "sym:app:ui:Dock",
@@ -14949,7 +14366,7 @@
       "label": "DownloadGlyph",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1231
+      "line": 1100
     },
     {
       "id": "sym:app:ui:DownloadUi",
@@ -14960,7 +14377,7 @@
       "label": "DownloadUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 151
+      "line": 143
     },
     {
       "id": "sym:app:ui:DrawScope",
@@ -14982,7 +14399,7 @@
       "label": "EditMessageDialog",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1081
+      "line": 1039
     },
     {
       "id": "sym:app:ui:EmojiKeyCell",
@@ -15037,7 +14454,7 @@
       "label": "FollowTick",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1725
+      "line": 1677
     },
     {
       "id": "sym:app:ui:FormField",
@@ -15070,7 +14487,7 @@
       "label": "GLOBE_POINTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 951
+      "line": 946
     },
     {
       "id": "sym:app:ui:GLOBE_RINGS",
@@ -15081,7 +14498,7 @@
       "label": "GLOBE_RINGS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 947
+      "line": 942
     },
     {
       "id": "sym:app:ui:GLOBE_SEG",
@@ -15092,7 +14509,7 @@
       "label": "GLOBE_SEG",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 948
+      "line": 943
     },
     {
       "id": "sym:app:ui:GemmaCard",
@@ -15103,7 +14520,7 @@
       "label": "GemmaCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1244
+      "line": 1113
     },
     {
       "id": "sym:app:ui:GenerationDefaultsCard",
@@ -15114,7 +14531,7 @@
       "label": "GenerationDefaultsCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2026
+      "line": 1719
     },
     {
       "id": "sym:app:ui:GenerationOptions",
@@ -15136,7 +14553,7 @@
       "label": "GenerationOptionsDialog",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/GenerationOptionsEditor.kt",
-      "line": 54
+      "line": 53
     },
     {
       "id": "sym:app:ui:GgufCard",
@@ -15147,7 +14564,7 @@
       "label": "GgufCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1703
+      "line": 1530
     },
     {
       "id": "sym:app:ui:GgufUi",
@@ -15158,7 +14575,7 @@
       "label": "GgufUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 154
+      "line": 146
     },
     {
       "id": "sym:app:ui:GuardRow",
@@ -15169,7 +14586,7 @@
       "label": "GuardRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 442
+      "line": 440
     },
     {
       "id": "sym:app:ui:HEX_GLASS_ALPHA",
@@ -15180,7 +14597,7 @@
       "label": "HEX_GLASS_ALPHA",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 794
+      "line": 789
     },
     {
       "id": "sym:app:ui:HUB_FOLDERS",
@@ -15191,7 +14608,7 @@
       "label": "HUB_FOLDERS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 545
+      "line": 540
     },
     {
       "id": "sym:app:ui:HUB_WINDOW_CHARS",
@@ -15213,7 +14630,7 @@
       "label": "HeaderStatus",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1663
+      "line": 1619
     },
     {
       "id": "sym:app:ui:HexColours",
@@ -15246,7 +14663,7 @@
       "label": "HexLabEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1040
+      "line": 909
     },
     {
       "id": "sym:app:ui:HexLabScreen",
@@ -15301,7 +14718,7 @@
       "label": "HubContent",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 386
+      "line": 383
     },
     {
       "id": "sym:app:ui:HubCore",
@@ -15312,7 +14729,7 @@
       "label": "HubCore",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 797
+      "line": 792
     },
     {
       "id": "sym:app:ui:HubNode",
@@ -15334,7 +14751,7 @@
       "label": "HubNodeTile",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 703
+      "line": 698
     },
     {
       "id": "sym:app:ui:HubScreen",
@@ -15345,7 +14762,7 @@
       "label": "HubScreen",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 304
+      "line": 303
     },
     {
       "id": "sym:app:ui:HubShowcaseScreen",
@@ -15367,7 +14784,7 @@
       "label": "HubStage",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 578
+      "line": 573
     },
     {
       "id": "sym:app:ui:HubTarget",
@@ -15433,7 +14850,7 @@
       "label": "IntSlider",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt",
-      "line": 141
+      "line": 130
     },
     {
       "id": "sym:app:ui:KeyTab",
@@ -15455,7 +14872,7 @@
       "label": "LabEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1022
+      "line": 891
     },
     {
       "id": "sym:app:ui:LabSlider",
@@ -15477,7 +14894,7 @@
       "label": "LearningSection",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt",
-      "line": 50
+      "line": 49
     },
     {
       "id": "sym:app:ui:Legend",
@@ -15510,7 +14927,7 @@
       "label": "LimitRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 666
+      "line": 577
     },
     {
       "id": "sym:app:ui:LinkConfirmDialog",
@@ -15554,7 +14971,7 @@
       "label": "LockGlyph",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 948
+      "line": 924
     },
     {
       "id": "sym:app:ui:MAX_PARSE_CHARS",
@@ -15631,7 +15048,7 @@
       "label": "MemoryEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1072
+      "line": 941
     },
     {
       "id": "sym:app:ui:MemoryTab",
@@ -15642,7 +15059,7 @@
       "label": "MemoryTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 876
+      "line": 756
     },
     {
       "id": "sym:app:ui:Message",
@@ -15653,7 +15070,7 @@
       "label": "Message",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1022
+      "line": 980
     },
     {
       "id": "sym:app:ui:MessageActions",
@@ -15664,7 +15081,7 @@
       "label": "MessageActions",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1067
+      "line": 1025
     },
     {
       "id": "sym:app:ui:MetricWell",
@@ -15675,7 +15092,7 @@
       "label": "MetricWell",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 364
+      "line": 334
     },
     {
       "id": "sym:app:ui:ModelPicker",
@@ -15686,7 +15103,7 @@
       "label": "ModelPicker",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 965
+      "line": 941
     },
     {
       "id": "sym:app:ui:ModelPickerMaxWidth",
@@ -15697,7 +15114,7 @@
       "label": "ModelPickerMaxWidth",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 962
+      "line": 938
     },
     {
       "id": "sym:app:ui:ModelRow",
@@ -15708,7 +15125,7 @@
       "label": "ModelRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 564
+      "line": 548
     },
     {
       "id": "sym:app:ui:ModelSwitcherCard",
@@ -15719,7 +15136,7 @@
       "label": "ModelSwitcherCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1664
+      "line": 1492
     },
     {
       "id": "sym:app:ui:ModelsPanel",
@@ -15730,7 +15147,7 @@
       "label": "ModelsPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 535
+      "line": 519
     },
     {
       "id": "sym:app:ui:ModelsTab",
@@ -15741,7 +15158,7 @@
       "label": "ModelsTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 895
+      "line": 767
     },
     {
       "id": "sym:app:ui:Modifier",
@@ -15752,7 +15169,7 @@
       "label": "Modifier",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1604
+      "line": 1560
     },
     {
       "id": "sym:app:ui:NETWORK_POLL_MS",
@@ -15763,7 +15180,7 @@
       "label": "NETWORK_POLL_MS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 825
+      "line": 785
     },
     {
       "id": "sym:app:ui:NanoCard",
@@ -15774,7 +15191,7 @@
       "label": "NanoCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1489
+      "line": 1358
     },
     {
       "id": "sym:app:ui:NavGlyph",
@@ -15796,7 +15213,7 @@
       "label": "NeedKind",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 328
+      "line": 325
     },
     {
       "id": "sym:app:ui:NeedsPanel",
@@ -15807,7 +15224,7 @@
       "label": "NeedsPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 475
+      "line": 459
     },
     {
       "id": "sym:app:ui:NumberField",
@@ -15818,7 +15235,7 @@
       "label": "NumberField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/GenerationOptionsEditor.kt",
-      "line": 135
+      "line": 134
     },
     {
       "id": "sym:app:ui:ORB_FRACTION",
@@ -15832,28 +15249,6 @@
       "line": 318
     },
     {
-      "id": "sym:app:ui:OWUI_MIN_CONTEXT",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "OWUI_MIN_CONTEXT",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 691
-    },
-    {
-      "id": "sym:app:ui:OWUI_PAUSED_NOTE",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "OWUI_PAUSED_NOTE",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1721
-    },
-    {
       "id": "sym:app:ui:OverviewTile",
       "kind": "symbol",
       "layer": "surface",
@@ -15862,7 +15257,7 @@
       "label": "OverviewTile",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 672
+      "line": 656
     },
     {
       "id": "sym:app:ui:PREVIEW_RATIO",
@@ -15884,7 +15279,7 @@
       "label": "PROBED_ENGINES",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 686
+      "line": 670
     },
     {
       "id": "sym:app:ui:Parsed",
@@ -15906,7 +15301,7 @@
       "label": "PendingConfirmationBanner",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1552
+      "line": 1510
     },
     {
       "id": "sym:app:ui:PhoneHealth",
@@ -15917,7 +15312,7 @@
       "label": "PhoneHealth",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 283
+      "line": 280
     },
     {
       "id": "sym:app:ui:PhonePanel",
@@ -15928,7 +15323,7 @@
       "label": "PhonePanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 506
+      "line": 490
     },
     {
       "id": "sym:app:ui:PickerRow",
@@ -15972,7 +15367,7 @@
       "label": "PrivatePill",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 932
+      "line": 908
     },
     {
       "id": "sym:app:ui:PromptAlignmentCard",
@@ -15983,7 +15378,7 @@
       "label": "PromptAlignmentCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1111
+      "line": 980
     },
     {
       "id": "sym:app:ui:PromptLibraryScreen",
@@ -16027,7 +15422,7 @@
       "label": "ReactTarget",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1294
+      "line": 1252
     },
     {
       "id": "sym:app:ui:ReactionAsk",
@@ -16104,7 +15499,7 @@
       "label": "ReasoningAndToolsCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1472
+      "line": 1430
     },
     {
       "id": "sym:app:ui:RecommendedModels",
@@ -16115,7 +15510,7 @@
       "label": "RecommendedModels",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1169
+      "line": 1038
     },
     {
       "id": "sym:app:ui:RecordRequestsPanel",
@@ -16126,7 +15521,7 @@
       "label": "RecordRequestsPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 839
+      "line": 799
     },
     {
       "id": "sym:app:ui:RouteLine",
@@ -16137,7 +15532,7 @@
       "label": "RouteLine",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1386
+      "line": 1344
     },
     {
       "id": "sym:app:ui:SWATCHES",
@@ -16162,28 +15557,6 @@
       "line": 454
     },
     {
-      "id": "sym:app:ui:ScreenCloudApp",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "ScreenCloudApp",
-      "symbol_kind": "class",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 221
-    },
-    {
-      "id": "sym:app:ui:ScreenCloudList",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "ScreenCloudList",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 695
-    },
-    {
       "id": "sym:app:ui:SecretField",
       "kind": "symbol",
       "layer": "surface",
@@ -16192,7 +15565,7 @@
       "label": "SecretField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1623
+      "line": 1451
     },
     {
       "id": "sym:app:ui:ServerRow",
@@ -16247,7 +15620,7 @@
       "label": "SettingsActions",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 230
+      "line": 207
     },
     {
       "id": "sym:app:ui:SettingsContent",
@@ -16258,7 +15631,7 @@
       "label": "SettingsContent",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 734
+      "line": 621
     },
     {
       "id": "sym:app:ui:SettingsScreen",
@@ -16269,7 +15642,7 @@
       "label": "SettingsScreen",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 322
+      "line": 293
     },
     {
       "id": "sym:app:ui:SettingsTab",
@@ -16280,7 +15653,7 @@
       "label": "SettingsTab",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 714
+      "line": 601
     },
     {
       "id": "sym:app:ui:SettingsUi",
@@ -16291,7 +15664,7 @@
       "label": "SettingsUi",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2063
+      "line": 1756
     },
     {
       "id": "sym:app:ui:ShareActivityRow",
@@ -16368,7 +15741,7 @@
       "label": "SignalReadout",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 552
+      "line": 547
     },
     {
       "id": "sym:app:ui:SkillsTab",
@@ -16412,7 +15785,7 @@
       "label": "SpeakButton",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1306
+      "line": 1264
     },
     {
       "id": "sym:app:ui:SpeechRateRow",
@@ -16423,7 +15796,7 @@
       "label": "SpeechRateRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1999
+      "line": 1692
     },
     {
       "id": "sym:app:ui:StatusContent",
@@ -16434,7 +15807,7 @@
       "label": "StatusContent",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 386
+      "line": 370
     },
     {
       "id": "sym:app:ui:StatusDebugPane",
@@ -16445,7 +15818,7 @@
       "label": "StatusDebugPane",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 585
+      "line": 569
     },
     {
       "id": "sym:app:ui:StatusNeed",
@@ -16456,7 +15829,7 @@
       "label": "StatusNeed",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 336
+      "line": 333
     },
     {
       "id": "sym:app:ui:StatusScreen",
@@ -16467,7 +15840,7 @@
       "label": "StatusScreen",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 134
+      "line": 131
     },
     {
       "id": "sym:app:ui:StatusSection",
@@ -16478,7 +15851,7 @@
       "label": "StatusSection",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 666
+      "line": 650
     },
     {
       "id": "sym:app:ui:StrictModePanel",
@@ -16489,7 +15862,7 @@
       "label": "StrictModePanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 859
+      "line": 819
     },
     {
       "id": "sym:app:ui:SystemConstantsPanel",
@@ -16500,7 +15873,7 @@
       "label": "SystemConstantsPanel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 649
+      "line": 633
     },
     {
       "id": "sym:app:ui:SystemTab",
@@ -16511,7 +15884,7 @@
       "label": "SystemTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 938
+      "line": 807
     },
     {
       "id": "sym:app:ui:TAB_CHAT",
@@ -16588,7 +15961,7 @@
       "label": "TILE_MAX_FRACTION",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 695
+      "line": 690
     },
     {
       "id": "sym:app:ui:TableView",
@@ -16610,7 +15983,7 @@
       "label": "TelemetryBody",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 287
+      "line": 257
     },
     {
       "id": "sym:app:ui:TelemetryChannel",
@@ -16621,7 +15994,7 @@
       "label": "TelemetryChannel",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 147
+      "line": 135
     },
     {
       "id": "sym:app:ui:TelemetryMetric",
@@ -16632,7 +16005,7 @@
       "label": "TelemetryMetric",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 154
+      "line": 142
     },
     {
       "id": "sym:app:ui:TelemetryReadout",
@@ -16643,7 +16016,7 @@
       "label": "TelemetryReadout",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 160
+      "line": 148
     },
     {
       "id": "sym:app:ui:TelemetryScope",
@@ -16654,7 +16027,7 @@
       "label": "TelemetryScope",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 434
+      "line": 404
     },
     {
       "id": "sym:app:ui:TelemetryTab",
@@ -16687,7 +16060,7 @@
       "label": "ToolResultText",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1527
+      "line": 1485
     },
     {
       "id": "sym:app:ui:ToolSection",
@@ -16709,7 +16082,7 @@
       "label": "TtsEngineRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1847
+      "line": 1664
     },
     {
       "id": "sym:app:ui:UploadTab",
@@ -16731,7 +16104,7 @@
       "label": "UserBubble",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1114
+      "line": 1072
     },
     {
       "id": "sym:app:ui:VoiceBackendUi",
@@ -16742,7 +16115,7 @@
       "label": "VoiceBackendUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 364
+      "line": 358
     },
     {
       "id": "sym:app:ui:VoiceCard",
@@ -16753,7 +16126,7 @@
       "label": "VoiceCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1754
+      "line": 1579
     },
     {
       "id": "sym:app:ui:VoiceStatusLamp",
@@ -16775,7 +16148,7 @@
       "label": "VoiceTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 929
+      "line": 799
     },
     {
       "id": "sym:app:ui:WebSearchField",
@@ -16786,7 +16159,7 @@
       "label": "WebSearchField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1591
+      "line": 1395
     },
     {
       "id": "sym:app:ui:WireGlobe",
@@ -16797,7 +16170,7 @@
       "label": "WireGlobe",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 884
+      "line": 879
     },
     {
       "id": "sym:app:ui:WriteToolConfirmContent",
@@ -16830,7 +16203,7 @@
       "label": "appLabel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2054
+      "line": 1747
     },
     {
       "id": "sym:app:ui:appSystemConstants",
@@ -16852,7 +16225,7 @@
       "label": "auditDetail",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 794
+      "line": 754
     },
     {
       "id": "sym:app:ui:auditTime",
@@ -16863,7 +16236,7 @@
       "label": "auditTime",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 790
+      "line": 750
     },
     {
       "id": "sym:app:ui:auditTimeFormat",
@@ -16874,7 +16247,7 @@
       "label": "auditTimeFormat",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 786
+      "line": 746
     },
     {
       "id": "sym:app:ui:batteryText",
@@ -16885,7 +16258,7 @@
       "label": "batteryText",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 309
+      "line": 306
     },
     {
       "id": "sym:app:ui:chartDescription",
@@ -16940,7 +16313,7 @@
       "label": "count",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 238
+      "line": 237
     },
     {
       "id": "sym:app:ui:debugTag",
@@ -16951,7 +16324,7 @@
       "label": "debugTag",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 778
+      "line": 738
     },
     {
       "id": "sym:app:ui:dispatchReactionEffects",
@@ -16973,7 +16346,7 @@
       "label": "engineWord",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 280
+      "line": 253
     },
     {
       "id": "sym:app:ui:enginesOverview",
@@ -16984,7 +16357,7 @@
       "label": "enginesOverview",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 693
+      "line": 677
     },
     {
       "id": "sym:app:ui:failureLabel",
@@ -17017,7 +16390,7 @@
       "label": "fmt",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt",
-      "line": 161
+      "line": 150
     },
     {
       "id": "sym:app:ui:hasMic",
@@ -17039,7 +16412,7 @@
       "label": "hubAnsweringEngine",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 231
+      "line": 230
     },
     {
       "id": "sym:app:ui:hubMillis",
@@ -17050,7 +16423,7 @@
       "label": "hubMillis",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 172
+      "line": 160
     },
     {
       "id": "sym:app:ui:hubNodes",
@@ -17061,7 +16434,7 @@
       "label": "hubNodes",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 245
+      "line": 244
     },
     {
       "id": "sym:app:ui:hubNumber",
@@ -17072,7 +16445,7 @@
       "label": "hubNumber",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 236
+      "line": 235
     },
     {
       "id": "sym:app:ui:hubOutcome",
@@ -17083,7 +16456,7 @@
       "label": "hubOutcome",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 215
+      "line": 214
     },
     {
       "id": "sym:app:ui:hubRouteShape",
@@ -17116,7 +16489,7 @@
       "label": "hubTelemetry",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 121
+      "line": 116
     },
     {
       "id": "sym:app:ui:hubVoiceStatus",
@@ -17149,7 +16522,7 @@
       "label": "isRetryableFailureMessage",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 1593
+      "line": 1551
     },
     {
       "id": "sym:app:ui:isWebUrl",
@@ -17171,7 +16544,7 @@
       "label": "keyboardEnabled",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 298
+      "line": 297
     },
     {
       "id": "sym:app:ui:lastRouteOverview",
@@ -17182,7 +16555,7 @@
       "label": "lastRouteOverview",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 764
+      "line": 724
     },
     {
       "id": "sym:app:ui:level",
@@ -17204,7 +16577,7 @@
       "label": "litertlmReadyText",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 828
+      "line": 788
     },
     {
       "id": "sym:app:ui:localMaxTokensNote",
@@ -17215,7 +16588,7 @@
       "label": "localMaxTokensNote",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/GenerationOptionsEditor.kt",
-      "line": 159
+      "line": 158
     },
     {
       "id": "sym:app:ui:networkOverview",
@@ -17226,7 +16599,7 @@
       "label": "networkOverview",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 754
+      "line": 714
     },
     {
       "id": "sym:app:ui:neutralEdge",
@@ -17237,7 +16610,7 @@
       "label": "neutralEdge",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 356
+      "line": 326
     },
     {
       "id": "sym:app:ui:reactionPalette",
@@ -17248,7 +16621,7 @@
       "label": "reactionPalette",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 497
+      "line": 492
     },
     {
       "id": "sym:app:ui:readPhoneHealth",
@@ -17259,7 +16632,7 @@
       "label": "readPhoneHealth",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 293
+      "line": 290
     },
     {
       "id": "sym:app:ui:rememberCompanionUi",
@@ -17270,7 +16643,7 @@
       "label": "rememberCompanionUi",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
-      "line": 130
+      "line": 128
     },
     {
       "id": "sym:app:ui:rememberHubVoice",
@@ -17292,18 +16665,7 @@
       "label": "rememberTimeFormat",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 548
-    },
-    {
-      "id": "sym:app:ui:resumeOwuiOnSave",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "resumeOwuiOnSave",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 890
+      "line": 543
     },
     {
       "id": "sym:app:ui:samplingLabel",
@@ -17314,7 +16676,7 @@
       "label": "samplingLabel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt",
-      "line": 525
+      "line": 520
     },
     {
       "id": "sym:app:ui:settingsLimitRows",
@@ -17325,7 +16687,7 @@
       "label": "settingsLimitRows",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 678
+      "line": 589
     },
     {
       "id": "sym:app:ui:showToolFixture",
@@ -17358,7 +16720,7 @@
       "label": "statusNeeds",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 342
+      "line": 339
     },
     {
       "id": "sym:app:ui:statusSummary",
@@ -17369,7 +16731,7 @@
       "label": "statusSummary",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 356
+      "line": 353
     },
     {
       "id": "sym:app:ui:storageText",
@@ -17380,7 +16742,7 @@
       "label": "storageText",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 319
+      "line": 316
     },
     {
       "id": "sym:app:ui:systemConstantChecks",
@@ -17391,7 +16753,7 @@
       "label": "systemConstantChecks",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SystemConstantsRows.kt",
-      "line": 20
+      "line": 19
     },
     {
       "id": "sym:app:ui:tableColumnWidthDp",
@@ -17424,7 +16786,7 @@
       "label": "telemetryReadout",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
-      "line": 179
+      "line": 167
     },
     {
       "id": "sym:app:ui:themeName",
@@ -17446,7 +16808,7 @@
       "label": "thermalText",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 312
+      "line": 309
     },
     {
       "id": "sym:app:ui:toUi",
@@ -17457,7 +16819,7 @@
       "label": "toUi",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1637
+      "line": 1465
     },
     {
       "id": "sym:app:ui:voiceOverview",
@@ -17468,18 +16830,7 @@
       "label": "voiceOverview",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 729
-    },
-    {
-      "id": "sym:app:ui:voiceSignal",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "voiceSignal",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
-      "line": 746
+      "line": 706
     },
     {
       "id": "sym:app:widget:LatticeWidget",
@@ -17508,11 +16859,6 @@
     {
       "from": "pkg:app:root",
       "to": "sym:app:root:AppGraph",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:root",
-      "to": "sym:app:root:ChatterboxSecrets",
       "kind": "contains"
     },
     {
@@ -17848,21 +17194,6 @@
     {
       "from": "pkg:app:data",
       "to": "ent:app:data:message_reactions",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:data",
-      "to": "sym:app:data:StoredChatLink",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:data",
-      "to": "sym:app:data:PersistentOwuiChatStore",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:data",
-      "to": "prefs:app:data:owui_chat_links",
       "kind": "contains"
     },
     {
@@ -18342,11 +17673,6 @@
     },
     {
       "from": "pkg:app:ime",
-      "to": "prefs:app:ime:lattice_ime_cloud",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ime",
       "to": "prefs:app:ime:lattice_ime_views",
       "kind": "contains"
     },
@@ -18547,11 +17873,6 @@
     },
     {
       "from": "pkg:app:ime.views",
-      "to": "sym:app:ime.views:CloudSection",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ime.views",
       "to": "sym:app:ime.views:KeyboardActions",
       "kind": "contains"
     },
@@ -18747,11 +18068,6 @@
     },
     {
       "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:ScreenCloudSwitch",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
       "to": "sym:app:overlay:HIDE_LABEL_MAX",
       "kind": "contains"
     },
@@ -18838,11 +18154,6 @@
     {
       "from": "pkg:app:overlay",
       "to": "sym:app:overlay:ScreenAsk",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:ScreenCloudRow",
       "kind": "contains"
     },
     {
@@ -19373,11 +18684,6 @@
     {
       "from": "pkg:app:ui",
       "to": "sym:app:ui:ActionTagChip",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "sym:app:ui:OWUI_PAUSED_NOTE",
       "kind": "contains"
     },
     {
@@ -20167,16 +19473,6 @@
     },
     {
       "from": "pkg:app:ui",
-      "to": "sym:app:ui:ScreenCloudApp",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "sym:app:ui:ChatterboxCheck",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
       "to": "sym:app:ui:SettingsActions",
       "kind": "contains"
     },
@@ -20197,16 +19493,6 @@
     },
     {
       "from": "pkg:app:ui",
-      "to": "sym:app:ui:OWUI_MIN_CONTEXT",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "sym:app:ui:ScreenCloudList",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
       "to": "sym:app:ui:SettingsTab",
       "kind": "contains"
     },
@@ -20223,11 +19509,6 @@
     {
       "from": "pkg:app:ui",
       "to": "sym:app:ui:MemoryTab",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "sym:app:ui:resumeOwuiOnSave",
       "kind": "contains"
     },
     {
@@ -20297,11 +19578,6 @@
     },
     {
       "from": "pkg:app:ui",
-      "to": "sym:app:ui:ConnectionCard",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
       "to": "sym:app:ui:WebSearchField",
       "kind": "contains"
     },
@@ -20333,11 +19609,6 @@
     {
       "from": "pkg:app:ui",
       "to": "sym:app:ui:TtsEngineRow",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "sym:app:ui:ChatterboxCard",
       "kind": "contains"
     },
     {
@@ -20473,11 +19744,6 @@
     {
       "from": "pkg:app:ui",
       "to": "sym:app:ui:voiceOverview",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "sym:app:ui:voiceSignal",
       "kind": "contains"
     },
     {
@@ -22582,11 +21848,6 @@
     },
     {
       "from": "pkg:core:dream",
-      "to": "sym:core:dream:DreamEngineChoice",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:dream",
       "to": "sym:core:dream:DreamSettings",
       "kind": "contains"
     },
@@ -22838,86 +22099,6 @@
     {
       "from": "pkg:core:engine",
       "to": "sym:core:engine:NanoStatusText",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiConfig",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiModel",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:ConnectionResult",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiEngine",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:ChatMsg",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:WireRequest",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:WireMessage",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:WireToolCall",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:WireFunction",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiEphemeral",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiEphemeralKey",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiChatLink",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiChatStore",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:InMemoryOwuiChatStore",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiTurnResult",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiServerTools",
       "kind": "contains"
     },
     {
@@ -23473,26 +22654,6 @@
     {
       "from": "pkg:core:ime",
       "to": "sym:core:ime:ImeAction",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:ime",
-      "to": "sym:core:ime:SAVED_RULE_ACTION",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:ime",
-      "to": "sym:core:ime:SCREEN_RULE_ACTION",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:ime",
-      "to": "sym:core:ime:CloudRule",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:ime",
-      "to": "sym:core:ime:KeyboardEngine",
       "kind": "contains"
     },
     {
@@ -24217,16 +23378,6 @@
     },
     {
       "from": "pkg:core:screen",
-      "to": "sym:core:screen:ScreenHost",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:screen",
-      "to": "sym:core:screen:ScreenCloud",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:screen",
       "to": "sym:core:screen:ScreenContextBlock",
       "kind": "contains"
     },
@@ -24253,6 +23404,11 @@
     {
       "from": "pkg:core:screen",
       "to": "sym:core:screen:ScreenDenyList",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:screen",
+      "to": "sym:core:screen:ScreenHost",
       "kind": "contains"
     },
     {
@@ -24372,76 +23528,6 @@
     },
     {
       "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxConfig",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:SynthesisResult",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:VoicesResult",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:HealthResult",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxAudio",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxVoices",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxOnline",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxFailure",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxClient",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxSettings",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxStatus",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:PcmSink",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxSpeechException",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:ChatterboxSynthesizer",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
       "to": "sym:core:tts:NeuralTtsModel",
       "kind": "contains"
     },
@@ -24497,17 +23583,12 @@
     },
     {
       "from": "pkg:core:tts",
+      "to": "sym:core:tts:PcmSink",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:tts",
       "to": "sym:core:tts:SentenceStreamer",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:SpeechPhase",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "sym:core:tts:RemoteSpeechOutcome",
       "kind": "contains"
     },
     {
@@ -24982,11 +24063,6 @@
     },
     {
       "from": "pkg:app:ime",
-      "to": "pkg:core:engine",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:ime",
       "to": "pkg:core:hash",
       "kind": "depends_on"
     },
@@ -25028,11 +24104,6 @@
     {
       "from": "pkg:app:ime.data",
       "to": "pkg:core:hash",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:app:ime.data",
-      "to": "pkg:core:ime",
       "kind": "depends_on"
     },
     {
@@ -25582,22 +24653,12 @@
     },
     {
       "from": "pkg:core:engine",
-      "to": "pkg:core:gate",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:core:engine",
       "to": "pkg:core:memory",
       "kind": "depends_on"
     },
     {
       "from": "pkg:core:engine",
       "to": "pkg:core:model",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:core:engine",
-      "to": "pkg:core:net",
       "kind": "depends_on"
     },
     {
@@ -25667,6 +24728,11 @@
     },
     {
       "from": "pkg:core:ime",
+      "to": "pkg:core:engine",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:core:ime",
       "to": "pkg:core:hash",
       "kind": "depends_on"
     },
@@ -25728,6 +24794,11 @@
     {
       "from": "pkg:core:net",
       "to": "pkg:core:tools",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:core:router",
+      "to": "pkg:core:engine",
       "kind": "depends_on"
     },
     {
@@ -25782,11 +24853,6 @@
     },
     {
       "from": "pkg:core:tts",
-      "to": "pkg:core:net",
-      "kind": "depends_on"
-    },
-    {
-      "from": "pkg:core:tts",
       "to": "pkg:core:router",
       "kind": "depends_on"
     },
@@ -25813,12 +24879,6 @@
       "note": "The cloud decision is taken before any text leaves the phone."
     },
     {
-      "from": "flow:keyboard_refine",
-      "to": "sym:core:engine:OwuiEphemeral",
-      "kind": "gates",
-      "note": "A keyboard run never creates an Open WebUI chat record."
-    },
-    {
       "from": "flow:keyboard_apply",
       "to": "sym:core:ime:FieldWriter",
       "kind": "gates",
@@ -25835,12 +24895,6 @@
       "to": "sym:core:screen:ScreenRedactor",
       "kind": "gates",
       "note": "The captured screen is redacted."
-    },
-    {
-      "from": "flow:overlay_ask",
-      "to": "sym:core:screen:ScreenCloud",
-      "kind": "gates",
-      "note": "Screen text needs its own permission."
     },
     {
       "from": "flow:overlay_ask",
@@ -26197,12 +25251,6 @@
       "note": ""
     },
     {
-      "from": "pkg:core:engine",
-      "to": "ext:owui",
-      "kind": "talks_to",
-      "note": "The Open WebUI client."
-    },
-    {
       "from": "pkg:core:net",
       "to": "ext:cloudflare_access",
       "kind": "talks_to",
@@ -26213,12 +25261,6 @@
       "to": "ext:mcp_portal",
       "kind": "talks_to",
       "note": "Built in core, not wired into the app."
-    },
-    {
-      "from": "pkg:core:tts",
-      "to": "ext:chatterbox",
-      "kind": "talks_to",
-      "note": ""
     },
     {
       "from": "pkg:core:horus",
@@ -26311,12 +25353,6 @@
       "note": ""
     },
     {
-      "from": "pkg:core:engine",
-      "to": "sym:core:engine:OwuiEphemeral",
-      "kind": "gates",
-      "note": "The ephemeral marker is honoured in the engine, not only in the request."
-    },
-    {
       "from": "pkg:app:tools",
       "to": "sym:app:tools:ConfirmationBroker",
       "kind": "gates",
@@ -26367,12 +25403,6 @@
     {
       "from": "pkg:core:screen",
       "to": "sym:core:screen:ScreenRedactor",
-      "kind": "gates",
-      "note": ""
-    },
-    {
-      "from": "pkg:core:screen",
-      "to": "sym:core:screen:ScreenCloud",
       "kind": "gates",
       "note": ""
     },
@@ -26538,7 +25568,7 @@
       {
         "from": "pkg:app:data",
         "to": "pkg:core:engine",
-        "import_count": 6
+        "import_count": 4
       },
       {
         "from": "pkg:app:data",
@@ -26563,7 +25593,7 @@
       {
         "from": "pkg:app:data",
         "to": "pkg:core:tts",
-        "import_count": 5
+        "import_count": 3
       },
       {
         "from": "pkg:app:data.memory",
@@ -26698,7 +25728,7 @@
       {
         "from": "pkg:app:dream",
         "to": "pkg:core:engine",
-        "import_count": 3
+        "import_count": 2
       },
       {
         "from": "pkg:app:dream",
@@ -26758,7 +25788,7 @@
       {
         "from": "pkg:app:ime",
         "to": "pkg:app:ime.data",
-        "import_count": 7
+        "import_count": 5
       },
       {
         "from": "pkg:app:ime",
@@ -26792,18 +25822,13 @@
       },
       {
         "from": "pkg:app:ime",
-        "to": "pkg:core:engine",
-        "import_count": 1
-      },
-      {
-        "from": "pkg:app:ime",
         "to": "pkg:core:hash",
         "import_count": 2
       },
       {
         "from": "pkg:app:ime",
         "to": "pkg:core:model",
-        "import_count": 4
+        "import_count": 1
       },
       {
         "from": "pkg:app:ime",
@@ -26823,7 +25848,7 @@
       {
         "from": "pkg:app:ime.ai",
         "to": "pkg:core:engine",
-        "import_count": 3
+        "import_count": 1
       },
       {
         "from": "pkg:app:ime.ai",
@@ -26841,11 +25866,6 @@
         "import_count": 1
       },
       {
-        "from": "pkg:app:ime.data",
-        "to": "pkg:core:ime",
-        "import_count": 1
-      },
-      {
         "from": "pkg:app:ime.views",
         "to": "pkg:app:ime",
         "import_count": 5
@@ -26853,7 +25873,7 @@
       {
         "from": "pkg:app:ime.views",
         "to": "pkg:app:ime.data",
-        "import_count": 5
+        "import_count": 3
       },
       {
         "from": "pkg:app:ime.views",
@@ -26873,7 +25893,7 @@
       {
         "from": "pkg:app:ime.views",
         "to": "pkg:core:ime",
-        "import_count": 22
+        "import_count": 19
       },
       {
         "from": "pkg:app:ime.views",
@@ -26918,7 +25938,7 @@
       {
         "from": "pkg:app:overlay",
         "to": "pkg:app:ime.data",
-        "import_count": 3
+        "import_count": 1
       },
       {
         "from": "pkg:app:overlay",
@@ -26963,12 +25983,12 @@
       {
         "from": "pkg:app:overlay",
         "to": "pkg:core:ime",
-        "import_count": 6
+        "import_count": 5
       },
       {
         "from": "pkg:app:overlay",
         "to": "pkg:core:screen",
-        "import_count": 17
+        "import_count": 15
       },
       {
         "from": "pkg:app:pilot",
@@ -27008,7 +26028,7 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:app:data",
-        "import_count": 6
+        "import_count": 5
       },
       {
         "from": "pkg:app:root",
@@ -27083,7 +26103,7 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:core:engine",
-        "import_count": 10
+        "import_count": 8
       },
       {
         "from": "pkg:app:root",
@@ -27118,7 +26138,7 @@
       {
         "from": "pkg:app:root",
         "to": "pkg:core:tts",
-        "import_count": 5
+        "import_count": 3
       },
       {
         "from": "pkg:app:service",
@@ -27218,7 +26238,7 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:data",
-        "import_count": 17
+        "import_count": 16
       },
       {
         "from": "pkg:app:ui",
@@ -27253,7 +26273,7 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:ime.data",
-        "import_count": 8
+        "import_count": 6
       },
       {
         "from": "pkg:app:ui",
@@ -27338,12 +26358,12 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:core:dream",
-        "import_count": 5
+        "import_count": 4
       },
       {
         "from": "pkg:app:ui",
         "to": "pkg:core:engine",
-        "import_count": 16
+        "import_count": 15
       },
       {
         "from": "pkg:app:ui",
@@ -27363,7 +26383,7 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:core:ime",
-        "import_count": 4
+        "import_count": 3
       },
       {
         "from": "pkg:app:ui",
@@ -27393,12 +26413,12 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:core:screen",
-        "import_count": 2
+        "import_count": 1
       },
       {
         "from": "pkg:app:ui",
         "to": "pkg:core:tts",
-        "import_count": 16
+        "import_count": 8
       },
       {
         "from": "pkg:app:ui",
@@ -27607,28 +26627,18 @@
       },
       {
         "from": "pkg:core:engine",
-        "to": "pkg:core:gate",
-        "import_count": 1
-      },
-      {
-        "from": "pkg:core:engine",
         "to": "pkg:core:memory",
         "import_count": 1
       },
       {
         "from": "pkg:core:engine",
         "to": "pkg:core:model",
-        "import_count": 24
-      },
-      {
-        "from": "pkg:core:engine",
-        "to": "pkg:core:net",
-        "import_count": 2
+        "import_count": 19
       },
       {
         "from": "pkg:core:engine",
         "to": "pkg:core:tools",
-        "import_count": 4
+        "import_count": 1
       },
       {
         "from": "pkg:core:engine",
@@ -27763,7 +26773,7 @@
       {
         "from": "pkg:core:router",
         "to": "pkg:core:engine",
-        "import_count": 11
+        "import_count": 10
       },
       {
         "from": "pkg:core:router",
@@ -27798,7 +26808,7 @@
       {
         "from": "pkg:core:screen",
         "to": "pkg:core:ime",
-        "import_count": 16
+        "import_count": 9
       },
       {
         "from": "pkg:core:screen",
@@ -27832,13 +26842,8 @@
       },
       {
         "from": "pkg:core:tts",
-        "to": "pkg:core:net",
-        "import_count": 1
-      },
-      {
-        "from": "pkg:core:tts",
         "to": "pkg:core:router",
-        "import_count": 2
+        "import_count": 1
       },
       {
         "from": "pkg:core:vision",
@@ -27923,7 +26928,7 @@
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt:48 -> dev.lattice.edge.ime.DrawerView",
           "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt:50 -> dev.lattice.edge.ime.ImeState",
-          "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt:56 -> dev.lattice.edge.ime.ScopePick",
+          "app/src/main/kotlin/dev/lattice/edge/ime/views/Drawer.kt:54 -> dev.lattice.edge.ime.ScopePick",
           "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt:49 -> dev.lattice.edge.ime.DrawerView",
           "app/src/main/kotlin/dev/lattice/edge/ime/views/KeyboardRoot.kt:50 -> dev.lattice.edge.ime.ImeState"
         ]
@@ -27963,10 +26968,9 @@
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:15 -> dev.lattice.edge.data.AppDatabase",
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:22 -> dev.lattice.edge.data.ScratchPad",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:23 -> dev.lattice.edge.data.PersistentOwuiChatStore",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:24 -> dev.lattice.edge.data.SecretKey",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:25 -> dev.lattice.edge.data.SecretStore",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:26 -> dev.lattice.edge.data.SettingsRepository"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:23 -> dev.lattice.edge.data.SecretKey",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:24 -> dev.lattice.edge.data.SecretStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:25 -> dev.lattice.edge.data.SettingsRepository"
         ]
       },
       {
@@ -27985,10 +26989,10 @@
         "to": "pkg:app:debug",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:28 -> dev.lattice.edge.debug.DebugStreamCollector",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:29 -> dev.lattice.edge.debug.DebugStore",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:30 -> dev.lattice.edge.debug.ExitReasons",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:32 -> dev.lattice.edge.debug.JournalStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:27 -> dev.lattice.edge.debug.DebugStreamCollector",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:28 -> dev.lattice.edge.debug.DebugStore",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:29 -> dev.lattice.edge.debug.ExitReasons",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:31 -> dev.lattice.edge.debug.JournalStore",
           "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt:7 -> dev.lattice.edge.debug.StrictModeWatch"
         ]
       },
@@ -27997,7 +27001,7 @@
         "to": "pkg:app:download",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:35 -> dev.lattice.edge.download.ModelImporter"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:34 -> dev.lattice.edge.download.ModelImporter"
         ]
       },
       {
@@ -28007,8 +27011,8 @@
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:18 -> dev.lattice.edge.dream.BackgroundModel",
           "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:19 -> dev.lattice.edge.dream.LiveMemoryFormer",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:38 -> dev.lattice.edge.dream.DreamWorker",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:39 -> dev.lattice.edge.dream.RoomDreamStore"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:37 -> dev.lattice.edge.dream.DreamWorker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:38 -> dev.lattice.edge.dream.RoomDreamStore"
         ]
       },
       {
@@ -28016,12 +27020,12 @@
         "to": "pkg:app:engine",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:42 -> dev.lattice.edge.engine.EngineBenchmarker",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:43 -> dev.lattice.edge.engine.EngineCoordinator",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:44 -> dev.lattice.edge.engine.GemmaEngine",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:46 -> dev.lattice.edge.engine.GgufEngine",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:50 -> dev.lattice.edge.engine.LitertlmSwitcher",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:52 -> dev.lattice.edge.engine.NanoEngine"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:41 -> dev.lattice.edge.engine.EngineBenchmarker",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:42 -> dev.lattice.edge.engine.EngineCoordinator",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:43 -> dev.lattice.edge.engine.GemmaEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:45 -> dev.lattice.edge.engine.GgufEngine",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:49 -> dev.lattice.edge.engine.LitertlmSwitcher",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:51 -> dev.lattice.edge.engine.NanoEngine"
         ]
       },
       {
@@ -28029,8 +27033,8 @@
         "to": "pkg:app:mcp",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:57 -> dev.lattice.edge.mcp.CompositeToolRunner",
-          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:59 -> dev.lattice.edge.mcp.McpRegistry"
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:54 -> dev.lattice.edge.mcp.CompositeToolRunner",
+          "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt:56 -> dev.lattice.edge.mcp.McpRegistry"
         ]
       },
       {
@@ -28102,14 +27106,14 @@
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:130 -> dev.lattice.edge.chat.StreamingReply",
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:131 -> dev.lattice.edge.chat.ToolCallRecord",
-          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:144 -> dev.lattice.edge.chat.switchReasonOf",
-          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:145 -> dev.lattice.edge.chat.memoryNoteOf",
-          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:146 -> dev.lattice.edge.chat.summaryNoteOf",
-          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:147 -> dev.lattice.edge.chat.ChatReactions",
-          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:148 -> dev.lattice.edge.chat.RetryGate",
-          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:149 -> dev.lattice.edge.chat.gatedEffectKeys",
-          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:150 -> dev.lattice.edge.chat.newestAssistantId",
-          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:151 -> dev.lattice.edge.chat.retryBlockReason",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:143 -> dev.lattice.edge.chat.switchReasonOf",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:144 -> dev.lattice.edge.chat.memoryNoteOf",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:145 -> dev.lattice.edge.chat.summaryNoteOf",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:146 -> dev.lattice.edge.chat.ChatReactions",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:147 -> dev.lattice.edge.chat.RetryGate",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:148 -> dev.lattice.edge.chat.gatedEffectKeys",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:149 -> dev.lattice.edge.chat.newestAssistantId",
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:150 -> dev.lattice.edge.chat.retryBlockReason",
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:65 -> dev.lattice.edge.chat.EditRefused"
         ]
       },
@@ -28129,11 +27133,10 @@
           "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:50 -> dev.lattice.edge.data.ThemeMode",
           "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:13 -> dev.lattice.edge.data.AppSettings",
           "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:3 -> dev.lattice.edge.data.HexStyle",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:108 -> dev.lattice.edge.data.HexStyle",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:104 -> dev.lattice.edge.data.HexStyle",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:71 -> dev.lattice.edge.data.AppSettings",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:75 -> dev.lattice.edge.data.SecretKey",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:76 -> dev.lattice.edge.data.ThemeMode",
-          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:79 -> dev.lattice.edge.data.SecretKey",
           "app/src/main/kotlin/dev/lattice/edge/ui/SystemConstantsRows.kt:3 -> dev.lattice.edge.data.DEFAULT_FALLBACK_WAIT_S"
         ]
       },
@@ -28143,7 +27146,7 @@
         "reason": "back edge in the canonical package order",
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt:75 -> dev.lattice.edge.debug.JournalStore",
-          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:89 -> dev.lattice.edge.debug.JournalStore"
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:88 -> dev.lattice.edge.debug.JournalStore"
         ]
       },
       {
@@ -28160,7 +27163,7 @@
         "reason": "back edge in the canonical package order",
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/ui/BackgroundModelPanel.kt:16 -> dev.lattice.edge.dream.BackgroundEval",
-          "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt:36 -> dev.lattice.edge.dream.DreamWorker"
+          "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt:35 -> dev.lattice.edge.dream.DreamWorker"
         ]
       },
       {
@@ -28169,8 +27172,8 @@
         "reason": "back edge in the canonical package order",
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/ui/GenerationOptionsEditor.kt:25 -> dev.lattice.edge.engine.GemmaEngine",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:89 -> dev.lattice.edge.engine.GemmaEngine",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:92 -> dev.lattice.edge.engine.LlamaCppJniBackend",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:85 -> dev.lattice.edge.engine.GemmaEngine",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:88 -> dev.lattice.edge.engine.LlamaCppJniBackend",
           "app/src/main/kotlin/dev/lattice/edge/ui/SystemConstantsRows.kt:5 -> dev.lattice.edge.engine.LlamaCppJniBackend"
         ]
       },
@@ -28195,9 +27198,9 @@
           "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt:79 -> dev.lattice.edge.overlay.CompanionSoundPlayer",
           "app/src/main/kotlin/dev/lattice/edge/ui/HubVoiceUi.kt:57 -> dev.lattice.edge.overlay.AvatarFace",
           "app/src/main/kotlin/dev/lattice/edge/ui/HubVoiceUi.kt:58 -> dev.lattice.edge.overlay.ScreenGuard",
-          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:96 -> dev.lattice.edge.overlay.AvatarAtlasStore",
-          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:97 -> dev.lattice.edge.overlay.AvatarOverlay",
-          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:98 -> dev.lattice.edge.overlay.ScreenGuard"
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:95 -> dev.lattice.edge.overlay.AvatarAtlasStore",
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:96 -> dev.lattice.edge.overlay.AvatarOverlay",
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:97 -> dev.lattice.edge.overlay.ScreenGuard"
         ]
       },
       {
@@ -28228,7 +27231,7 @@
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:110 -> dev.lattice.edge.service.AssistantService",
           "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt:88 -> dev.lattice.edge.service.AssistantService",
           "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:16 -> dev.lattice.edge.service.AssistantService",
-          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:100 -> dev.lattice.edge.service.AssistantService"
+          "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:99 -> dev.lattice.edge.service.AssistantService"
         ]
       },
       {
@@ -28244,9 +27247,9 @@
         "to": "pkg:app:tts",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:167 -> dev.lattice.edge.tts.SpeechController",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:119 -> dev.lattice.edge.tts.ActiveTtsEngine",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:127 -> dev.lattice.edge.tts.TtsVoice"
+          "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:166 -> dev.lattice.edge.tts.SpeechController",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:115 -> dev.lattice.edge.tts.ActiveTtsEngine",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:119 -> dev.lattice.edge.tts.TtsVoice"
         ]
       },
       {
@@ -28409,53 +27412,19 @@
         ]
       },
       {
-        "from": "pkg:core:ime",
-        "to": "pkg:core:engine",
-        "reason": "back edge in the canonical package order",
-        "imports": [
-          "core/src/main/kotlin/dev/lattice/edge/ime/RewriteCap.kt:3 -> dev.lattice.edge.engine.ContextBudget",
-          "core/src/main/kotlin/dev/lattice/edge/ime/RewriteCap.kt:4 -> dev.lattice.edge.engine.GenerationOptions"
-        ]
-      },
-      {
-        "from": "pkg:core:router",
-        "to": "pkg:core:engine",
-        "reason": "back edge in the canonical package order",
-        "imports": [
-          "core/src/main/kotlin/dev/lattice/edge/router/FallbackWaits.kt:3 -> dev.lattice.edge.engine.GemmaBackend",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:10 -> dev.lattice.edge.engine.PromptSized",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:11 -> dev.lattice.edge.engine.TurnContext",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:12 -> dev.lattice.edge.engine.TurnStats",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:3 -> dev.lattice.edge.engine.ChatEngine",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:4 -> dev.lattice.edge.engine.ContextBudget",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:5 -> dev.lattice.edge.engine.ContextCompressor",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:6 -> dev.lattice.edge.engine.ContextPrune",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:7 -> dev.lattice.edge.engine.NanoPolicy",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:8 -> dev.lattice.edge.engine.OwuiEphemeral",
-          "core/src/main/kotlin/dev/lattice/edge/router/Router.kt:9 -> dev.lattice.edge.engine.PromptParts"
-        ]
-      },
-      {
         "from": "pkg:core:screen",
         "to": "pkg:core:ime",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:3 -> dev.lattice.edge.ime.CloudRule",
-          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:4 -> dev.lattice.edge.ime.ImeAction",
-          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:5 -> dev.lattice.edge.ime.ImeRouterPolicy",
-          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:6 -> dev.lattice.edge.ime.RefineRequest",
-          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:7 -> dev.lattice.edge.ime.RefineScope",
-          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:8 -> dev.lattice.edge.ime.Sensitivity",
-          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:9 -> dev.lattice.edge.ime.SensitivityGate",
+          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:3 -> dev.lattice.edge.ime.ImeRouterPolicy",
+          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:4 -> dev.lattice.edge.ime.RefineRequest",
+          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:5 -> dev.lattice.edge.ime.RefineScope",
+          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:6 -> dev.lattice.edge.ime.Sensitivity",
+          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:7 -> dev.lattice.edge.ime.SensitivityGate",
           "core/src/main/kotlin/dev/lattice/edge/screen/FormFill.kt:3 -> dev.lattice.edge.ime.Sensitivity",
           "core/src/main/kotlin/dev/lattice/edge/screen/FormFill.kt:4 -> dev.lattice.edge.ime.SensitivityGate",
-          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenCloud.kt:3 -> dev.lattice.edge.ime.CloudRule",
-          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenCloud.kt:4 -> dev.lattice.edge.ime.SCREEN_RULE_ACTION",
           "core/src/main/kotlin/dev/lattice/edge/screen/ScreenRedactor.kt:3 -> dev.lattice.edge.ime.Sensitivity",
-          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenRedactor.kt:4 -> dev.lattice.edge.ime.SensitivityGate",
-          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt:3 -> dev.lattice.edge.ime.CloudRule",
-          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt:4 -> dev.lattice.edge.ime.ImeAction",
-          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt:5 -> dev.lattice.edge.ime.ImeRouterPolicy"
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenRedactor.kt:4 -> dev.lattice.edge.ime.SensitivityGate"
         ]
       },
       {
@@ -28463,8 +27432,8 @@
         "to": "pkg:core:router",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:11 -> dev.lattice.edge.router.RouteRequest",
-          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt:6 -> dev.lattice.edge.router.RouteRequest"
+          "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt:9 -> dev.lattice.edge.router.RouteRequest",
+          "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt:3 -> dev.lattice.edge.router.RouteRequest"
         ]
       },
       {

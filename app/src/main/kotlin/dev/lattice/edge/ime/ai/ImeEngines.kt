@@ -2,8 +2,6 @@ package dev.lattice.edge.ime.ai
 
 import dev.lattice.edge.AppGraph
 import dev.lattice.edge.engine.ChatEngine
-import dev.lattice.edge.engine.OwuiConfig
-import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -60,35 +58,14 @@ class ImeEngines(graph: AppGraph) {
     val nano = SessionNano(graph.nano, backgroundBlocked = true)
     val gemma = graph.gemma
 
-    /**
-     * The Open WebUI model the keyboard picked for the current run, or null for the app's default.
-     * Set from the run's request before it streams. The app's own engine and default are untouched.
-     */
-    @Volatile var owuiModel: String? = null
-
-    /** Same server and credentials as the app's engine, with the keyboard's model pick. No tools. */
-    private val owui = OwuiEngine(
-        configProvider = {
-            val c = graph.owuiConfig()
-            val m = owuiModel?.takeIf { it.isNotBlank() }
-            if (m == null) c else OwuiConfig(c.baseUrl, c.cfClientId, c.cfClientSecret, c.apiKey, m)
-        },
-        toolRunner = null,
-        optionsProvider = { graph.currentGenOptions() },
-        paused = graph::owuiPaused,
-        pauseGeneration = { graph.owuiPauseGeneration },
-    )
-
     val router = Router(
         engines = mapOf(
             EngineId.NANO to nano,
             EngineId.GEMMA to graph.gemma,
             EngineId.GGUF to graph.gguf,
-            EngineId.OWUI to owui,
         ),
         network = graph.network,
         tools = emptyList(),
         onLateFailure = { engine, msg -> graph.debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
-        remotePaused = graph::owuiPaused,
     )
 }

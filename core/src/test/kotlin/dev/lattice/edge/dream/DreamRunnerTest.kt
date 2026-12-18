@@ -209,7 +209,7 @@ class DreamRunnerTest {
             extraMessages = listOf(privateMsg, onDeviceOnly),
         ).copy(records = listOf(localRecord))
         val store = FakeStore(input)
-        val engine = FakeEngine(id = EngineId.OWUI)
+        val engine = FakeEngine(id = EngineId.GGUF)
         runner(store).run(engine, true, DreamSettings(), DreamTrigger.MANUAL, true)
         val sent = engine.prompts.joinToString("\n")
         assertTrue(sent.contains("oat milk"))

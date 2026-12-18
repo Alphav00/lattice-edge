@@ -2,8 +2,6 @@ package dev.lattice.edge.harness
 
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
-import dev.lattice.edge.engine.OwuiConfig
-import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.memory.MemoryContext
 import dev.lattice.edge.memory.MemoryContextBlock
@@ -22,6 +20,7 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.router.RouteRequest
+import dev.lattice.edge.router.offDeviceToolsAllowed
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.RouterEvent
 import dev.lattice.edge.tools.LocalTools
@@ -36,15 +35,12 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
-import mockwebserver3.MockResponse
-import mockwebserver3.MockWebServer
 import org.junit.Assert.fail
 import org.junit.Test
 import java.time.Instant
 
 /**
- * Deterministic SLM behaviour harness. Fake engines and scripted tools, plus the real [OwuiEngine]
- * tool loop on a loopback server: no model, external network or Android runtime. Run with
+ * Deterministic SLM behaviour harness. Fake engines and scripted tools: no model, external network or Android runtime. Run with
  * `./gradlew :core:test --tests '*SlmBehaviourHarnessTest*'`.
  */
 class SlmBehaviourHarnessTest {
@@ -88,10 +84,10 @@ class SlmBehaviourHarnessTest {
         online: Boolean = true,
         nano: ChatEngine = ScriptedEngine(EngineId.NANO),
         gemma: ChatEngine = ScriptedEngine(EngineId.GEMMA),
-        owui: ChatEngine = ScriptedEngine(EngineId.OWUI),
+        gguf: ChatEngine = ScriptedEngine(EngineId.GGUF),
         gemmaTools: Boolean = true,
     ) = Router(
-        engines = mapOf(EngineId.NANO to nano, EngineId.GEMMA to gemma, EngineId.OWUI to owui),
+        engines = mapOf(EngineId.NANO to nano, EngineId.GEMMA to gemma, EngineId.GGUF to gguf),
         network = { online },
         tools = LocalTools.specs,
         gemmaSupportsTools = { gemmaTools },
@@ -116,39 +112,6 @@ class SlmBehaviourHarnessTest {
             lastTools = tools
             lastHistory = history
             script.forEach { emit(it) }
-        }
-    }
-
-    /** A stream that runs real ToolDispatch calls; the second engine models a fallback stream. */
-    private class ToolStreamEngine(
-        override val id: EngineId,
-        private val attempts: Int,
-        private val failAfter: Boolean,
-        private val runner: ToolRunner,
-    ) : ChatEngine {
-        var calls = 0
-        var lastTools: List<ToolSpec> = emptyList()
-        var lastResult: String? = null
-        override suspend fun available() = true
-        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
-            stream(history, tools, TurnContext())
-
-        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> = flow {
-            calls++
-            lastTools = tools
-            val dispatch = ToolDispatch(
-                binding = ToolBinding.forGemma(tools),
-                runner = runner,
-                onEvent = { emit(it) },
-                turnBudget = turn.toolBudget,
-            )
-            repeat(attempts) { lastResult = dispatch.call(LocalTools.GET_TIME, "{}") }
-            if (failAfter) {
-                emit(ChatEvent.Error("scripted engine hand-off"))
-            } else {
-                emit(ChatEvent.Token(lastResult.orEmpty()))
-                emit(ChatEvent.Done)
-            }
         }
     }
 
@@ -187,50 +150,6 @@ class SlmBehaviourHarnessTest {
     private fun eventErrors(events: List<RouterEvent>): List<String> =
         events.filterIsInstance<RouterEvent.Event>().mapNotNull { (it.event as? ChatEvent.Error)?.message }
 
-    private data class PlanRun(val events: List<ChatEvent>, val requests: Int)
-
-    /**
-     * Runs the real [OwuiEngine] tool loop against a loopback server, so the production plan limit is
-     * exercised rather than a copy of it. The server answers in the test process; no external network.
-     */
-    private suspend fun owuiPlan(replies: List<String>): PlanRun {
-        MockWebServer().use { server ->
-            server.start()
-            replies.forEach { server.enqueue(sse(it)) }
-            val engine = OwuiEngine(
-                configProvider = {
-                    OwuiConfig(
-                        baseUrl = server.url("/").toString().trimEnd('/').replace("http://", "https://"),
-                        cfClientId = "test-client-id",
-                        cfClientSecret = "test-client-secret",
-                        apiKey = "test-key",
-                        model = "test-model",
-                    )
-                },
-                toolRunner = { name, _ -> "ok:$name" },
-                sendPhoneToolsToOwui = { true },
-                client = OwuiEngine.defaultClient().newBuilder().addInterceptor { chain ->
-                    val req = chain.request()
-                    chain.proceed(req.newBuilder().url(req.url.newBuilder().scheme("http").build()).build())
-                }.build(),
-            )
-            val events = engine.stream(listOf(ChatMsg(Role.USER, "plan this")), LocalTools.specs).toList()
-            return PlanRun(events, server.requestCount)
-        }
-    }
-
-    private fun sse(vararg data: String): MockResponse = MockResponse.Builder()
-        .code(200)
-        .addHeader("Content-Type", "text/event-stream")
-        .body(data.joinToString("") { "data: $it\n\n" } + "data: [DONE]\n\n")
-        .build()
-
-    private fun toolRound(id: Int): String =
-        """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c$id","type":"function","function":{"name":"${LocalTools.GET_TIME}","arguments":"{}"}}]}}]}"""
-
-    private fun answer(text: String): String =
-        """{"choices":[{"delta":{"content":"$text"},"finish_reason":"stop"}]}"""
-
     private fun routingScenarios(): List<Scenario> = listOf(
         Scenario("routing.tool_timer", "a timer request must ask for a tool and prefer Gemma") {
             val d = router().decide(RouteRequest(user("set a timer for five minutes")))
@@ -254,20 +173,17 @@ class SlmBehaviourHarnessTest {
             val d = router().decide(RouteRequest(user("remember that my coat is in the hall")))
             check(d.needsTools, "remember intent was not detected")
         },
-        Scenario("routing.private_local", "private mode must keep Open WebUI out of the order") {
-            val d = router().decide(
-                RouteRequest(user("hello"), mode = RouteMode.REMOTE, private = true, choice = ModelChoice.Remote("gpt")),
-            )
-            check(EngineId.OWUI !in d.order, "Open WebUI appeared in a private order")
+        Scenario("routing.private_local", "private mode must name only on-device engines") {
+            val d = router().decide(RouteRequest(user("hello"), mode = RouteMode.AUTO, private = true))
+            check(d.order.isNotEmpty() && d.order.all { it.local }, "a private order held ${d.order}")
         },
-        Scenario("routing.offline_local", "offline mode must keep Open WebUI out of the order") {
+        Scenario("routing.offline_local", "offline mode must still name only on-device engines") {
             val d = router(online = false).decide(RouteRequest(user("hello")))
-            check(EngineId.OWUI !in d.order, "Open WebUI appeared while offline")
+            check(d.order.isNotEmpty() && d.order.all { it.local }, "an offline order held ${d.order}")
         },
-        Scenario("routing.owui_unhealthy_local", "an unhealthy Open WebUI must not be used") {
-            val d = router(owui = ScriptedEngine(EngineId.OWUI, up = false))
-                .decide(RouteRequest(user("hello"), mode = RouteMode.REMOTE))
-            check(EngineId.OWUI !in d.order, "Open WebUI appeared after a failed health check")
+        Scenario("routing.local_mode", "Local mode must name only on-device engines") {
+            val d = router().decide(RouteRequest(user("hello"), mode = RouteMode.LOCAL))
+            check(d.order.isNotEmpty() && d.order.all { it.local }, "a Local order held ${d.order}")
         },
     )
 
@@ -293,24 +209,20 @@ class SlmBehaviourHarnessTest {
             eq(2, runner.calls.size, "runner calls")
             check("Tool call limit (2)" in third, "third call was not refused: $third")
         },
-        Scenario("tool.budget_shared_across_fallback", "a fallback stream must share the turn budget") {
+        Scenario("tool.budget_shared_across_streams", "a second stream of the same turn must share the turn budget") {
             val runner = RecordingRunner()
-            val first = ToolStreamEngine(EngineId.GEMMA, ToolDispatch.DEFAULT_MAX_CALLS, failAfter = true, runner = runner)
-            val second = ToolStreamEngine(EngineId.OWUI, 1, failAfter = false, runner = runner)
-            val events = router(
-                nano = ScriptedEngine(EngineId.NANO, up = false),
-                gemma = first,
-                owui = second,
-            ).run(RouteRequest(user("set a timer for five minutes"))).toList()
-
-            eq(1, first.calls, "first stream calls")
-            eq(1, second.calls, "fallback stream calls")
+            val binding = ToolBinding.forGemma(listOf(LocalTools.spec(LocalTools.GET_TIME)!!))
+            val budget = ToolCallBudget(ToolDispatch.DEFAULT_MAX_CALLS)
+            val first = ToolDispatch(binding, runner, {}, turnBudget = budget)
+            val second = ToolDispatch(binding, runner, {}, turnBudget = budget)
+            repeat(ToolDispatch.DEFAULT_MAX_CALLS) { first.call(LocalTools.GET_TIME, "{}") }
+            val refused = second.call(LocalTools.GET_TIME, "{}")
             eq(ToolDispatch.DEFAULT_MAX_CALLS, runner.calls.size, "tool calls across the whole turn")
-            check(
-                second.lastResult.orEmpty().contains("Tool call limit (${ToolDispatch.DEFAULT_MAX_CALLS})"),
-                "fallback did not see the shared limit: ${second.lastResult}",
-            )
-            check(events.any { it is RouterEvent.FellBack }, "the fallback event was not emitted")
+            check("Tool call limit (${ToolDispatch.DEFAULT_MAX_CALLS})" in refused, "second stream did not see the shared limit: $refused")
+        },
+        Scenario("routing.tool_turn_gemma_only", "a tool turn belongs to Gemma alone: Nano and GGUF get no tools") {
+            val d = router().decide(RouteRequest(user("set a timer for five minutes")))
+            eq(listOf(EngineId.GEMMA), d.order, "tool turn order")
         },
         Scenario("tool.budget_minimum", "the budget must reject a non-positive limit") {
             check(runCatching { ToolCallBudget(0) }.isFailure, "ToolCallBudget(0) was accepted")
@@ -336,13 +248,13 @@ class SlmBehaviourHarnessTest {
     )
 
     private fun memoryScenarios(): List<Scenario> = listOf(
-        Scenario("memory.local_only_scope", "local-only records must never reach the cloud block") {
+        Scenario("memory.local_only_scope", "local-only records must reach the on-device blocks and be tracked") {
             val blocks = MemoryContext.blocks(
                 listOf(rec("name", "Chi"), rec("pin", "SECRET-1234", tags = listOf("local-only"))),
                 now,
             )
             check("SECRET-1234" in blocks.local.text, "local-only value missing from the local block")
-            check("SECRET-1234" !in blocks.cloud.text, "local-only value reached the cloud block")
+            check("SECRET-1234" in blocks.localOnlyValues, "local-only value was not tracked")
         },
         Scenario("memory.pinned_first", "pinned facts must sort before newer facts") {
             val block = MemoryContext.select(
@@ -362,7 +274,6 @@ class SlmBehaviourHarnessTest {
             val mem = MemoryContextBlocks(
                 nano = MemoryContextBlock("NANO-MEM", 1, 0),
                 local = MemoryContextBlock("LOCAL-MEM", 1, 0),
-                cloud = MemoryContextBlock("CLOUD-MEM", 1, 0),
             )
             val gemma = ScriptedEngine(EngineId.GEMMA)
             val history = listOf(ChatMsg(Role.SYSTEM, "sys"), ChatMsg(Role.USER, "hello"))
@@ -372,23 +283,14 @@ class SlmBehaviourHarnessTest {
             eq("LOCAL-MEM", memory?.content, "memory block")
             check(gemma.lastHistory.indexOf(memory) == 1, "memory block was not after the system text")
         },
-        Scenario("memory.router_redacts", "a local-only value quoted in history must be masked for Open WebUI") {
+        Scenario("memory.local_only_blocks_off_device_tools", "a local-only value in memory must keep off-device tools away") {
             val mem = MemoryContextBlocks(
                 nano = MemoryContextBlock.EMPTY,
                 local = MemoryContextBlock("LOCAL-MEM", 1, 0),
-                cloud = MemoryContextBlock("CLOUD-MEM", 1, 0),
                 localOnlyValues = setOf("SECRET"),
             )
-            val history = listOf(
-                ChatMsg(Role.SYSTEM, "sys"),
-                ChatMsg(Role.USER, "what is my code?"),
-                ChatMsg(Role.ASSISTANT, "It is SECRET.", EngineId.GEMMA),
-                ChatMsg(Role.USER, "tell me a joke"),
-            )
-            val owui = ScriptedEngine(EngineId.OWUI)
-            router(owui = owui).run(RouteRequest(history, mode = RouteMode.REMOTE, memory = mem)).toList()
-            check(owui.lastHistory.none { "SECRET" in it.content }, "SECRET reached Open WebUI")
-            check(owui.lastHistory.any { MemoryContext.REDACTED in it.content }, "the quoted value was not replaced")
+            check(!RouteRequest(user("hello"), memory = mem).offDeviceToolsAllowed(), "off-device tools were allowed")
+            check(RouteRequest(user("hello")).offDeviceToolsAllowed(), "the control request was refused")
         },
         Scenario("memory.empty", "no records must produce no memory block") {
             check(MemoryContext.select(emptyList(), now).isEmpty, "empty input produced a memory block")
@@ -404,8 +306,8 @@ class SlmBehaviourHarnessTest {
         },
         Scenario("recovery.fallback_answer", "an engine error must hand over to the next scripted engine") {
             val gemma = ScriptedEngine(EngineId.GEMMA, script = listOf(ChatEvent.Error("scripted failure")))
-            val owui = ScriptedEngine(EngineId.OWUI, script = listOf(ChatEvent.Token("fallback answer"), ChatEvent.Done))
-            val events = router(nano = ScriptedEngine(EngineId.NANO, up = false), gemma = gemma, owui = owui)
+            val gguf = ScriptedEngine(EngineId.GGUF, script = listOf(ChatEvent.Token("fallback answer"), ChatEvent.Done))
+            val events = router(nano = ScriptedEngine(EngineId.NANO, up = false), gemma = gemma, gguf = gguf)
                 .run(RouteRequest(user("hello"))).toList()
             check(events.any { it is RouterEvent.FellBack }, "no fallback event")
             check("fallback answer" in eventText(events), "fallback text missing: ${eventText(events)}")
@@ -414,7 +316,7 @@ class SlmBehaviourHarnessTest {
             val events = router(
                 nano = ScriptedEngine(EngineId.NANO, up = false),
                 gemma = ScriptedEngine(EngineId.GEMMA, up = false),
-                owui = ScriptedEngine(EngineId.OWUI, up = false),
+                gguf = ScriptedEngine(EngineId.GGUF, up = false),
             ).run(RouteRequest(user("hello"), mode = RouteMode.LOCAL)).toList()
             check(eventErrors(events).isNotEmpty(), "no error was emitted")
         },
@@ -459,26 +361,6 @@ class SlmBehaviourHarnessTest {
             check(events.any { it is RouterEvent.ContextTrimmed }, "no trim was reported")
             check(gemma.lastHistory.size < history.size, "history was not shortened")
         },
-        Scenario("slm.plan_bounded", "a turn plan must stop at the production tool-round limit") {
-            val limit = OwuiEngine.MAX_TOOL_ROUNDS
-            val run = owuiPlan((0..limit).map { toolRound(it) })
-            val steps = run.events.filterIsInstance<ChatEvent.ToolResult>()
-            eq(limit, steps.size, "tool steps in the plan")
-            eq(limit + 1, run.requests, "chat requests sent")
-            eq(
-                ChatEvent.Error("Stopped after $limit tool rounds"),
-                run.events.lastOrNull(),
-                "turn end",
-            )
-        },
-        Scenario("slm.plan_preserved", "a plan inside the limit must run its steps and finish") {
-            val run = owuiPlan(listOf(toolRound(0), answer("done")))
-            eq(1, run.events.filterIsInstance<ChatEvent.ToolResult>().size, "tool steps in the plan")
-            eq(2, run.requests, "chat requests sent")
-            eq("done", run.events.filterIsInstance<ChatEvent.Token>().joinToString("") { it.text }, "answer text")
-            eq(ChatEvent.Done, run.events.lastOrNull(), "turn end")
-            check(run.events.none { it is ChatEvent.Error }, "a short plan reported an error")
-        },
         Scenario("slm.default_budget", "the default turn budget must be twelve calls") {
             eq(12, ToolCallBudget().maxCalls, "default max calls")
         },
@@ -505,14 +387,6 @@ class SlmBehaviourHarnessTest {
             val records = (1..20).map { rec("k$it", "v".repeat(80)) }
             val block = MemoryContext.select(records, now, MemoryContextPolicy(maxChars = 180))
             check(block.text.length <= 180, "block length=${block.text.length}")
-        },
-        Scenario("slm.budget_fallback_shared", "the fallback budget must stay bounded by the default") {
-            val runner = RecordingRunner()
-            val first = ToolStreamEngine(EngineId.GEMMA, 2, failAfter = true, runner = runner)
-            val second = ToolStreamEngine(EngineId.OWUI, 1, failAfter = false, runner = runner)
-            router(nano = ScriptedEngine(EngineId.NANO, up = false), gemma = first, owui = second)
-                .run(RouteRequest(user("set a timer"))).toList()
-            check(runner.calls.size <= ToolDispatch.DEFAULT_MAX_CALLS, "fallback overran the budget: ${runner.calls.size}")
         },
     )
 }

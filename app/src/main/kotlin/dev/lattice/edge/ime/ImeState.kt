@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.lattice.edge.engine.OwuiModel
 import dev.lattice.edge.ime.ai.NanoState
 
 /** The six drawer views (spec 3.0). */
@@ -29,22 +28,8 @@ class ImeState {
     var langFrom by mutableStateOf("English")
     var langTo by mutableStateOf("Spanish")
 
-    /** Engine choice (spec G3). Kept across sessions; not field data, so [clearFieldData] leaves it. */
-    var engine by mutableStateOf(KeyboardEngine.DEVICE)
-    /** The stored "allow cloud everywhere" flag, mirrored for the UI. The run reads the stored value itself. */
-    var cloudEverywhere by mutableStateOf(false)
-    /** The Open WebUI model picked for the keyboard, or null for the app's default. */
-    var remoteModel by mutableStateOf<String?>(null)
-    /** Models from the app's Open WebUI list; null until loaded. */
-    var owuiModels by mutableStateOf<List<OwuiModel>?>(null)
-    /** One line shown under the model picker when the list is not used (cloud closed here, or the load failed). */
-    var modelsNote by mutableStateOf<String?>(null)
-    /** True when some cloud permission is open for the current host app (flag or an enabled rule). HUD only. */
-    var cloudOpen by mutableStateOf(false)
-    /** The app's Private setting, read when the keyboard opens and on each run. When on, the keyboard stays on the phone. */
+    /** The app's Private setting, read when the keyboard opens and on each run. Every keyboard run stays on the phone either way. */
     var privateMode by mutableStateOf(false)
-    /** True when the last model-list load failed; the keyboard then uses the app's default model. */
-    var owuiModelsFailed by mutableStateOf(false)
 
     val candidates = mutableStateListOf<Candidate>()
     var index by mutableIntStateOf(0)
@@ -53,7 +38,6 @@ class ImeState {
     var sourceFieldChars by mutableStateOf<Int?>(null)
     var streaming by mutableStateOf(false)
     var badge by mutableStateOf("")
-    var cloudUsed by mutableStateOf(false)
     var lastSpec by mutableStateOf<PromptBuilder.Spec?>(null)
     var bufferMode by mutableStateOf(false)
     var buffer by mutableStateOf<String?>(null)
@@ -79,7 +63,7 @@ class ImeState {
 
     /** Clears every field-derived value (spec 4.1 switch to SENSITIVE, F9, F10). */
     fun clearFieldData() {
-        candidates.clear(); index = 0; source = null; sourceFieldChars = null; streaming = false; badge = ""; cloudUsed = false
+        candidates.clear(); index = 0; source = null; sourceFieldChars = null; streaming = false; badge = ""
         buffer = null; undo = null; query = ""; message = null; bufferMode = false
     }
 }

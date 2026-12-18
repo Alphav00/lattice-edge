@@ -4,10 +4,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 
 /**
  * Sampling and generation settings sent to whichever engine answers (issue #52).
@@ -67,32 +63,6 @@ data class GenerationOptions(
         thinking = thinking,
         contextTokens = contextTokens?.coerceIn(RANGES.contextTokens),
     )
-
-    /**
-     * Open WebUI `params` object for /api/chat/completions. Open WebUI moves `params` into Ollama
-     * `options` for Ollama models (max_tokens becomes num_predict) and to top-level body fields for
-     * OpenAI-compatible models, so [ollama] = false leaves out top_k and repeat_penalty, which the
-     * OpenAI API does not accept.
-     */
-    fun owuiParams(ollama: Boolean): JsonObject? {
-        val o = clamped()
-        val obj = buildJsonObject {
-            o.temperature?.let { put("temperature", JsonPrimitive(it)) }
-            o.topP?.let { put("top_p", JsonPrimitive(it)) }
-            o.maxTokens?.let { put("max_tokens", JsonPrimitive(it)) }
-            o.seed?.let { put("seed", JsonPrimitive(it)) }
-            if (o.stop.isNotEmpty()) put("stop", JsonArray(o.stop.map { JsonPrimitive(it) }))
-            if (ollama) {
-                o.topK?.let { put("top_k", JsonPrimitive(it)) }
-                o.repeatPenalty?.let { put("repeat_penalty", JsonPrimitive(it)) }
-                // Open WebUI moves options.think to the Ollama request root.
-                o.thinking?.let { put("think", JsonPrimitive(it)) }
-            } else if (o.thinking == false) {
-                put("reasoning_effort", JsonPrimitive("none"))
-            }
-        }
-        return obj.takeIf { it.isNotEmpty() }
-    }
 
     fun encode(): String = CODEC.encodeToString(serializer(), this)
 

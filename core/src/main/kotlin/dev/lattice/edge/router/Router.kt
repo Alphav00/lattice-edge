@@ -5,7 +5,6 @@ import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.engine.ContextCompressor
 import dev.lattice.edge.engine.ContextPrune
 import dev.lattice.edge.engine.NanoPolicy
-import dev.lattice.edge.engine.OwuiEphemeral
 import dev.lattice.edge.engine.PromptParts
 import dev.lattice.edge.engine.PromptSized
 import dev.lattice.edge.engine.TurnContext
@@ -55,8 +54,6 @@ fun interface NetworkMonitor {
 }
 
 data class RouterConfig(
-    /** Above this estimated prompt size the conversation goes to OWUI (when allowed). */
-    val localTokenLimit: Int = 3000,
     /** Plain chats up to this size prefer Gemini Nano; larger ones prefer Gemma. */
     val nanoTokenLimit: Int = 1200,
     /**
@@ -66,7 +63,7 @@ data class RouterConfig(
     val nanoMaxTurnChars: Int = NanoPolicy.MAX_WHOLE_TURN_CHARS,
     /**
      * Longest wait for one engine's availability answer. A probe that does not answer in time counts as
-     * "not available" for this turn, so a stuck system service (AICore for Nano, a slow OWUI health check)
+     * "not available" for this turn, so a stuck system service (AICore for Nano, a GGUF file still loading)
      * can never hold a turn at "Choosing an engine".
      */
     val probeTimeoutMs: Long = 2_000L,
@@ -77,7 +74,7 @@ data class RouterConfig(
 /**
  * What happens when the chosen engine fails or stays silent.
  * [enabled] false: stay on the first engine and show its error; never switch.
- * [pin]: put this engine first (Private still keeps OWUI off).
+ * [pin]: put this engine first.
  * [waitMillis]: how long to wait for an engine's first output before falling back. Only applies
  * while fallback is on; with fallback off the engine gets as long as it needs.
  * [engineWaitMillis]: per-engine override of [waitMillis] (see [FallbackWaits]); read through [waitFor].
@@ -114,7 +111,7 @@ data class RouteRequest(
     val toolsEnabled: Boolean = true,
     val choice: ModelChoice = ModelChoice.Auto,
     val fallback: FallbackPolicy = FallbackPolicy(),
-    /** Never stored server-side (keyboard). OWUI uses plain streaming, no chat record. */
+    /** A keyboard turn: never stored as a chat (the keyboard keeps its own short history). */
     val ephemeral: Boolean = false,
     /**
      * Memory Store context for this turn, or null. Not part of [history]: [Router.run] attaches the
@@ -123,18 +120,14 @@ data class RouteRequest(
     val memory: MemoryContextBlocks? = null,
     /**
      * Visible screen text for this turn (#123), or null. Not part of [history]: [Router.run] attaches the
-     * block for each engine it streams to. When [ScreenContextBlocks.cloudAllowed] is false the request is
-     * on-device only, like [private]: Open WebUI is kept out of the run, fallbacks included.
+     * block for each engine it streams to. A turn with screen text gets no off-device tool.
      */
     val screen: ScreenContextBlocks? = null,
     /**
      * The open decision frame for this turn, or null. Not part of [history]: [Router.run] attaches it
-     * for each engine it streams to, fallbacks included. Open WebUI gets it only when [frameCloudOk]
-     * is true, so a frame the user has not agreed to share never leaves the phone.
+     * for each engine it streams to, fallbacks included. Every engine is on the phone.
      */
     val frame: String? = null,
-    /** The user agreed that this frame may go to a cloud model. */
-    val frameCloudOk: Boolean = false,
     /** The chat this turn belongs to, so an engine may keep its conversation (#142); null never reuses. */
     val conversationId: String? = null,
     /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
@@ -157,8 +150,6 @@ data class RouteDecision(
     val reason: String,
     val needsTools: Boolean,
     val atMillis: Long = System.currentTimeMillis(),
-    /** Open WebUI was paused when this route was made; [Router.run] words its no-engine error from it. */
-    val owuiPaused: Boolean = false,
 )
 
 sealed interface RouterEvent {
@@ -173,19 +164,19 @@ sealed interface RouterEvent {
 
 /**
  * Routing policy, in this order:
- *  1. Private toggle  -> on-device only (hard rule: beats every override; nothing leaves the phone).
- *  2. User override   -> Local: on-device chain. Remote: OWUI first, on-device as fallback.
- *  3. Auto: offline or OWUI health check fails -> on-device.
- *  4. Auto: long context (> localTokenLimit) or a cloud model picked -> OWUI, on-device as fallback.
- *  5. Auto otherwise -> on-device first, OWUI as last fallback when online.
- *  6. Nothing on-device ready -> OWUI, except in Mode Local or with a local model picked.
+ * Every engine runs on the phone. Routing picks the on-device order:
+ *  1. Image turn      -> LiteRT-LM only (the one engine that reads pictures), or nothing when blocked.
+ *  2. Private, screen text, Mode Local or a picked model -> the on-device chain, with the reason saying why.
+ *  3. Otherwise       -> the on-device chain.
  * Within on-device: Gemma when tools are needed or Nano is unavailable; Nano for short plain chat; GGUF as configured local runtime.
+ * A long chat stays on the phone: each engine's window is fitted ([fitFor]), with pruning and summaries.
  * If an engine fails (before or mid-stream), the next engine in the order answers and the
  * reply is marked with the engine that actually answered.
  */
 class Router(
     private val engines: Map<EngineId, ChatEngine>,
-    private val network: NetworkMonitor,
+    /** Not read for routing any more (every engine is on the phone); kept so callers need no change. */
+    @Suppress("unused") private val network: NetworkMonitor,
     private val tools: List<ToolSpec>,
     private val config: RouterConfig = RouterConfig(),
     /** A genuine failure of an engine that was already handed over from (not one caused by our own cancel). */
@@ -213,11 +204,6 @@ class Router(
      * unit tests on virtual time deterministic.
      */
     private val probeDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
-    /**
-     * Settings > Open WebUI > Paused. While true Open WebUI is left out of every route, pinned or not,
-     * and never probed, so a paused server adds no wait and no error asks the user to connect it.
-     */
-    private val remotePaused: suspend () -> Boolean = { false },
     /**
      * CC.1 prune: embeds one turn group's text on the device, or null when no embedding model is ready.
      * Null (the default) means no pruning at all.
@@ -282,9 +268,8 @@ class Router(
         val lastUser = req.history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
         val needsTools = req.toolsEnabled && (req.toolsWanted || ToolIntent.matches(lastUser))
         val tokens = estimateTokens(req.history)
-        // The memory block counts only toward the Nano-or-Gemma choice, never toward localTokenLimit:
-        // memory alone must not send a chat to Open WebUI. That choice is whether Nano can take the
-        // turn, so it counts the block Nano would get. Each engine's window is fitted later, in [fitFor].
+        // The memory, screen and frame blocks count toward the Nano-or-Gemma choice: whether Nano can take the
+        // turn, so it counts the blocks Nano would get. Each engine's window is fitted later, in [fitFor].
         val memoryTokens = (req.memory?.let { it.nano.text.length / 4 } ?: 0) +
             (req.screen?.let { it.nano.text.length / 4 } ?: 0) +
             ((req.frame?.length ?: 0) / 4)
@@ -297,14 +282,12 @@ class Router(
         // otherwise the request follows the normal on-device order.
         val gemmaForTools = needsTools && gemmaSupportsTools()
         val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal, nanoFits(req.history))
-        val online = network.isOnline()
-        val paused = remotePaused()
-        // Reason text: the keyboard header reads "paused" and "health check failed" from it.
-        val owuiDown = if (paused) "Open WebUI paused" else "OWUI health check failed"
-
-        suspend fun owuiHealthy() = !paused && online && isAvailable(EngineId.OWUI)
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
-        fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
+        val toolsReason = when {
+            gemmaForTools -> "tools needed: LiteRT-LM"
+            needsTools -> "tools needed, but the active LiteRT-LM model takes none: on-device"
+            else -> null
+        }
 
         val decision = when {
             blocked != null -> RouteDecision(emptyList(), "image: blocked (${blocked.cause.name.lowercase()})", needsTools)
@@ -321,37 +304,9 @@ class Router(
                     "user override: Local"
                 },
             )
-            req.mode == RouteMode.REMOTE ->
-                if (!online) localOnly("Remote picked but offline")
-                else if (!owuiHealthy()) localOnly("Remote picked but $owuiDown")
-                else remoteFirst("user override: Remote")
-            !online -> localOnly("offline")
-            req.choice is ModelChoice.Remote || tokens > config.localTokenLimit -> {
-                val why = if (req.choice is ModelChoice.Remote) "cloud model picked" else "long context (~$tokens tokens)"
-                if (owuiHealthy()) remoteFirst(why) else localOnly("$why, but $owuiDown")
-            }
-            // A paused Open WebUI is not a fallback at all, so a normal on-device turn says nothing about it.
-            else -> RouteDecision(
-                if (paused) local else local + EngineId.OWUI,
-                when {
-                    gemmaForTools -> "tools needed: LiteRT-LM"
-                    needsTools -> "tools needed, but the active LiteRT-LM model takes none: on-device"
-                    else -> "short plain chat: on-device"
-                },
-                needsTools,
-            )
+            else -> localOnly(toolsReason ?: "short plain chat: on-device")
         }
-        // The no-engine step below never sends Mode Local or a picked local model to Open WebUI: with nothing
-        // on-device ready the order stays empty and [run] reports that no engine is available, as for Private.
-        // An explicit Open WebUI pin is handled separately, by [applyFallback].
-        val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && !imageTurn && !localOverride && online && owuiHealthy()) {
-            RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
-        } else decision
-        val pinned = applyFallback(base, req)
-        // Only an Open WebUI pin can still put it in the order here; the pause wins over the pin.
-        val final = if (paused && EngineId.OWUI in pinned.order) {
-            pinned.copy(order = pinned.order.filter { it != EngineId.OWUI }, reason = pinned.reason + "; Open WebUI paused", owuiPaused = true)
-        } else pinned.copy(owuiPaused = paused)
+        val final = applyFallback(decision, req)
         _last.value = final
         return final
     }
@@ -364,13 +319,7 @@ class Router(
         val pin = f.pin
         val imageTurn = ImageInput.isImageTurn(req.history)
         if (pin != null) {
-            if (pin == EngineId.OWUI && (req.private || screenLocalOnly(req) || imageTurn)) {
-                reason += when {
-                    req.private -> "; pin OWUI ignored: private"
-                    imageTurn -> "; pin OWUI ignored: image"
-                    else -> "; pin OWUI ignored: screen context"
-                }
-            } else if (pin != EngineId.GEMMA && imageTurn) {
+            if (pin != EngineId.GEMMA && imageTurn) {
                 reason += "; pin ${pin.label} ignored: image needs LiteRT-LM"
             } else if (imageTurn && order.isEmpty()) {
                 // Blocked or no Gemma ready: a pin must not put Gemma back in front of an image turn that may not run.
@@ -426,12 +375,12 @@ class Router(
         if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
             val gate = imageGate(req)
             val msg = if (gate is ImageGate.Blocked) gate.notice
-            else "No on-device model with vision is ready for this image. Download or select a Gemma model in Settings. Images are never sent to Open WebUI."
+            else "No on-device model with vision is ready for this image. Download or select a Gemma model in Settings. Images never leave the phone."
             emit(RouterEvent.Event(null, ChatEvent.Error(msg)))
             return@flow
         }
         if (d.order.isEmpty()) {
-            emit(RouterEvent.Event(null, ChatEvent.Error(noEngineMessage(d.reason, d.owuiPaused))))
+            emit(RouterEvent.Event(null, ChatEvent.Error(noEngineMessage())))
             return@flow
         }
         var previous: EngineId? = null
@@ -449,8 +398,6 @@ class Router(
         try {
             for (id in d.order) {
                 val engine = engines[id] ?: continue
-                // Defence in depth: decide() never lists Open WebUI for a screen turn that may not leave the phone.
-                if (id == EngineId.OWUI && (screenLocalOnly(req) || ImageInput.isImageTurn(req.history))) continue
                 // The wait only matters when there is somewhere to fall back to.
                 val watch = req.fallback.enabled && id != d.order.last()
                 val fullWait = req.fallback.waitFor(id)
@@ -458,12 +405,10 @@ class Router(
                 val floor = minOf(FallbackPolicy.MIN_USEFUL_WAIT_MILLIS, fullWait / 2)
                 // The turn's wait is used up: skip to the next engine rather than give this one a wait too
                 // short to matter. Never the first engine, whose wait always fits the budget, and never the
-                // last on-device engine: Open WebUI after it may not be set up, and must not be the only hope.
+                // last engine in the order, which is the last hope and keeps its whole wait.
                 val later = d.order.drop(d.order.indexOf(id) + 1).filter { engines[it] != null }
-                val laterLocal = later.any { it.local }
-                // Open WebUI after this engine counts only when it can answer; if it cannot, this engine is the
-                // last hope and keeps its whole wait (the limit exists to reach a fallback sooner).
-                val fallbackAfter = laterLocal || (EngineId.OWUI in later && isAvailable(EngineId.OWUI))
+                val laterLocal = later.isNotEmpty()
+                val fallbackAfter = laterLocal
                 if (watch && previous != null && left < floor && laterLocal) {
                     // Wording avoids "; ", which routeReason splits on.
                     lastError += " (${id.label} skipped: turn wait used up)"
@@ -521,7 +466,6 @@ class Router(
                 val producer = streams.launch {
                     try {
                         engine.stream(fit.history, engineTools, turn)
-                            .let { if (req.ephemeral) it.flowOn(OwuiEphemeral) else it }
                             .collect { ev -> rec?.let { r -> runCatching { r.onEvent(ev) } }; ch.trySend(ev) }
                         ch.close()
                     } catch (e: CancellationException) {
@@ -612,24 +556,16 @@ class Router(
 
     /**
      * [req]'s history with the memory, screen and decision frame blocks for [id] as SYSTEM messages
-     * after the leading ones; unchanged without them. For Open WebUI every message first has the turn's local-only values
-     * masked ([MemoryContextBlocks.redact]), so an earlier on-device reply that quoted one does not
-     * carry it there. Only this per-engine copy changes; the stored rows and [RouteRequest.history] do not.
+     * after the leading ones; unchanged without them. Older images replay as text only ([ImageInput.replay]).
+     * Only this per-engine copy changes; the stored rows and [RouteRequest.history] do not.
      */
     private fun historyFor(id: EngineId, req: RouteRequest): List<ChatMsg> {
         val mem = req.memory
-        // Rows tagged local-only (screen turns and replies built on them) never go to Open WebUI.
-        // Rows that carry an attachment never go either (#149), and older images replay as text only.
-        val visible = if (id == EngineId.OWUI) {
-            ImageInput.cloudSafe(req.history).filterNot { it.localOnly }
-        } else ImageInput.replay(req.history)
-        val history = if (mem != null && id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
-            visible.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }
-        } else visible
+        val history = ImageInput.replay(req.history)
         val blocks = listOfNotNull(
             mem?.forEngine(id)?.takeIf { !it.isEmpty }?.let { ChatMsg(Role.SYSTEM, it.text, memory = true) },
             screenBlockFor(id, req)?.let { ChatMsg(Role.SYSTEM, it.text, screen = true) },
-            frameBlockFor(id, req.frame, req.frameCloudOk)?.let { ChatMsg(Role.SYSTEM, it) },
+            frameBlockFor(req.frame)?.let { ChatMsg(Role.SYSTEM, it) },
         )
         if (blocks.isEmpty()) return history
         val at = history.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) history.size else it }
@@ -642,20 +578,19 @@ class Router(
      */
     private fun offDeviceToolsAllowed(req: RouteRequest): Boolean = req.offDeviceToolsAllowed()
 
-    /** True when the turn carries screen text that may not leave the phone: Open WebUI is out of the question. */
-    private fun screenLocalOnly(req: RouteRequest): Boolean = req.screen?.let { !it.cloudAllowed } == true
+    /** True when the turn carries screen text: the route reason says so, and no off-device tool joins it. */
+    private fun screenLocalOnly(req: RouteRequest): Boolean = req.screen != null
 
-    /** The screen block [id] may see, or null. Open WebUI gets none unless the turn's screen rule allowed the cloud. */
+    /** The screen block [id] sees, or null. */
     private fun screenBlockFor(id: EngineId, req: RouteRequest): ScreenContextBlock? {
         val screen = req.screen ?: return null
-        if (id == EngineId.OWUI && !screen.cloudAllowed) return null
         return screen.forEngine(id).takeIf { !it.isEmpty }
     }
 
     /**
      * [history] fitted to [engine]'s context window (#143), after the memory block was added, so the
      * block and the SYSTEM messages stay whole and old turns go first. Engines without a window
-     * (Open WebUI, Nano with its own character budget) get it unchanged.
+     * (Nano, with its own character budget) get it unchanged.
      */
     /** The fitted history for [engine], and how many older exchanges came in as a summary (CC.3). */
     private suspend fun fitFor(engine: ChatEngine, history: List<ChatMsg>, cap: Int? = null): Pair<ContextBudget.Fit, Int> {
@@ -724,7 +659,7 @@ class Router(
      * best first ([ContextPrune.fillOrder]), for [ContextBudget.fit] to keep before the newest-first fill.
      * Runs only for a history estimated over [w]'s input budget, with an embedder present and a threshold
      * set; no embedder, no threshold, an embed failure or nothing similar changes nothing. Only engines with
-     * a window get here, so Open WebUI never sees a pruned history.
+     * a window get here.
      */
     private suspend fun pruned(id: EngineId, history: List<ChatMsg>, w: ContextBudget.Window): Pair<List<ChatMsg>, List<Int>> {
         val none = history to emptyList<Int>()
@@ -873,12 +808,10 @@ class Router(
     companion object {
         /**
          * What the user reads when no engine can take the turn. It points at the on-device model, which is
-         * the fix in every case. While Open WebUI is paused it is not named at all (the route reason, which
-         * says "Open WebUI paused", stays in Status > Last route).
+         * the fix in every case; the route reason stays in Status > Last route.
          */
-        internal fun noEngineMessage(reason: String, owuiPaused: Boolean): String =
-            if (owuiPaused) "No on-device model is ready. Download or pick one in Settings > Models."
-            else "No engine available ($reason). Download or pick an on-device model in Settings > Models, or set up Open WebUI there."
+        internal fun noEngineMessage(): String =
+            "No on-device model is ready. Download or pick one in Settings > Models."
 
         /** Probes that answer but take at least this long are still logged, to spot slow services. */
         const val SLOW_PROBE_LOG_MS = 500L
@@ -894,12 +827,8 @@ class Router(
     }
 }
 
-/**
- * The frame [id] may see, or null. On-device engines always get it; Open WebUI gets it only after the
- * user agreed. A blank frame is never attached.
- */
-internal fun frameBlockFor(id: EngineId, frame: String?, cloudOk: Boolean): String? =
-    frame?.takeIf { it.isNotBlank() && (id != EngineId.OWUI || cloudOk) }
+/** The decision frame every engine gets, or null. A blank frame is never attached. */
+internal fun frameBlockFor(frame: String?): String? = frame?.takeIf { it.isNotBlank() }
 
 /**
  * Off-device tools (MCP, and the gate web_search and fetch_url check) may join this turn: not private, no screen

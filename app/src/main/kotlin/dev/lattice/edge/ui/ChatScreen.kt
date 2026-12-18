@@ -135,7 +135,6 @@ import kotlinx.serialization.json.Json
 import dev.lattice.edge.data.AppSettings
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.engine.GenerationOptions
-import dev.lattice.edge.engine.OwuiModel
 import dev.lattice.edge.model.ChatPreset
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
@@ -186,7 +185,6 @@ fun ChatScreen(
     val queuedConfirmations by graph.broker.queuedRequests.collectAsStateWithLifecycle()
     val sessions by graph.chat.sessionList.collectAsStateWithLifecycle(initialValue = emptyList())
     val current by graph.chat.currentSession.collectAsStateWithLifecycle(initialValue = null)
-    var models by remember { mutableStateOf<List<OwuiModel>>(emptyList()) }
     val localModelError by graph.coordinator.localModelError.collectAsStateWithLifecycle()
     val decision by graph.router.lastDecision.collectAsStateWithLifecycle(initialValue = null)
     val context = LocalContext.current
@@ -375,7 +373,6 @@ fun ChatScreen(
 
     // Picks up the migrated "First chat" (or makes one) so Chat never shows a session-less view.
     LaunchedEffect(Unit) { graph.chat.ensureSession() }
-    LaunchedEffect(Unit) { models = runCatching { graph.owui.listModels() }.getOrDefault(emptyList()) }
 
     // The context size the user set for this chat, and the window the chosen engine really has.
     val contextCap = current?.id?.let { sid -> settings.genDefaults.overriddenBy(settings.chatGenOptions[sid]).contextTokens }
@@ -394,7 +391,6 @@ fun ChatScreen(
         routeMode = settings.routeMode,
         privateMode = settings.privateMode,
         choice = settings.choice,
-        models = models,
         onRouteMode = { m -> scope.launch { graph.settings.setRouteMode(m) } },
         onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
@@ -412,7 +408,6 @@ fun ChatScreen(
         prefillInput = prefillInput,
         onConsumedPrefill = onConsumedPrefill,
         localModelError = localModelError,
-        owuiPausedNote = settings.owuiPaused && (settings.routeMode == RouteMode.REMOTE || settings.choice is ModelChoice.Remote),
         onSaveToLibrary = { title, body, tags, allowCloud ->
             val now = System.currentTimeMillis()
             scope.launch(Dispatchers.IO) {
@@ -532,7 +527,6 @@ fun ChatContent(
     routeMode: RouteMode,
     privateMode: Boolean,
     choice: ModelChoice,
-    models: List<OwuiModel>,
     onRouteMode: (RouteMode) -> Unit,
     onPrivate: (Boolean) -> Unit,
     onPick: (ModelChoice) -> Unit,
@@ -548,8 +542,6 @@ fun ChatContent(
     onConsumedPrefill: () -> Unit = {},
     onSaveToLibrary: (title: String, body: String, tags: String, allowCloud: Boolean) -> Unit = { _, _, _, _ -> },
     localModelError: String? = null,
-    /** Open WebUI is paused while this chat asks for it (Remote mode or a cloud model): say so above the composer. */
-    owuiPausedNote: Boolean = false,
     gen: ChatGenUi? = null,
     /** Read-aloud state (#112): the reply being read shows Stop instead of Speak. */
     playback: PlaybackState = PlaybackState.Idle,
@@ -576,7 +568,7 @@ fun ChatContent(
     companionName: String = CompanionName.HEXCORE_DEFAULT,
     /** Toggles the Val/HexCore overlay via AssistantService + SettingsRepository. */
     onToggleOverlay: (() -> Unit)? = null,
-    /** One-tap local retry for failed OWUI / empty replies, routed through RetryGate. */
+    /** One-tap retry for failed or empty replies, routed through RetryGate. */
     onRetry: ((Long) -> Unit)? = null,
     /** Regenerate the newest reply (UI.2); null hides it. */
     onRegenerate: ((Long) -> Unit)? = null,
@@ -706,7 +698,7 @@ fun ChatContent(
                 localModelError != null -> { { HeaderStatus("Model error", SignalKind.FAULT, null, busy = false) } }
                 streaming != null -> { {
                     val e = streaming.engine
-                    HeaderStatus("Replying · ${e?.title ?: routeMode.name.lowercase()}", if (e == EngineId.OWUI) SignalKind.REMOTE else SignalKind.LOCAL, routeOf(e), busy = true)
+                    HeaderStatus("Replying · ${e?.title ?: routeMode.name.lowercase()}", SignalKind.LOCAL, routeOf(e), busy = true)
                 } }
                 else -> null
             },
@@ -726,7 +718,7 @@ fun ChatContent(
                 label = { it.name.lowercase().replaceFirstChar(Char::uppercase) },
                 onSelect = onRouteMode, modifier = Modifier.weight(1f),
             )
-            ModelPicker(choice, models, onPick, Modifier.widthIn(max = ModelPickerMaxWidth))
+            ModelPicker(choice, onPick, Modifier.widthIn(max = ModelPickerMaxWidth))
             ChatSettingsKey(onClick = { overlay = ChatOverlay.DECK })
         }
         if (gen != null && editingGen) {
@@ -853,22 +845,6 @@ fun ChatContent(
                 )
             }
         }
-        if (owuiPausedNote) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.xs)
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    OWUI_PAUSED_NOTE,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
-        }
         if (queuedConfirmations.isNotEmpty()) {
             PendingConfirmationBanner(
                 requests = queuedConfirmations,
@@ -958,17 +934,16 @@ private fun LockGlyph(color: androidx.compose.ui.graphics.Color, closed: Boolean
     }
 }
 
-/** The model picker shares the mode row with Auto/Local/Remote and the tune key; past this it ellipsizes. */
+/** The model picker shares the mode row with Auto/Local and the tune key; past this it ellipsizes. */
 private val ModelPickerMaxWidth = 112.dp
 
 @Composable
-private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (ModelChoice) -> Unit, modifier: Modifier = Modifier) {
+private fun ModelPicker(choice: ModelChoice, onPick: (ModelChoice) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
     val (engine, label) = when (choice) {
         ModelChoice.Auto -> null to "Auto"
         is ModelChoice.Local -> choice.engine to choice.engine.title
-        is ModelChoice.Remote -> EngineId.OWUI to (models.firstOrNull { it.id == choice.modelId }?.name ?: choice.modelId)
     }
     Box(modifier) {
         ControlButton(
@@ -980,7 +955,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
             contentPadding = PaddingValues(start = InstrumentSpacing.md, end = InstrumentSpacing.md),
         ) { ink ->
             // UI-100 / PH-15: Auto is a neutral choice: the idle ring only, no caution diamond.
-            val tint = when (engine) { null -> cs.onSurfaceVariant; EngineId.OWUI -> SignalKind.REMOTE.ink(); else -> SignalKind.LOCAL.ink() }
+            val tint = if (engine == null) cs.onSurfaceVariant else SignalKind.LOCAL.ink()
             EngineSigil(engine, tint, 9.dp)
             Text(label, style = controlLabelStyle(), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             val chev = cs.onSurfaceVariant
@@ -995,23 +970,6 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
                 DropdownMenuItem(
                     leadingIcon = { EngineSigil(e, SignalKind.LOCAL.ink(), 9.dp) },
                     text = { Text("${e.title} (on-device)") }, onClick = { open = false; onPick(ModelChoice.Local(e)) },
-                )
-            }
-            if (models.isEmpty()) {
-                DropdownMenuItem(text = { Text("No OWUI models (check Settings)") }, onClick = { open = false }, enabled = false)
-            }
-            models.forEach { m ->
-                DropdownMenuItem(
-                    leadingIcon = { EngineSigil(EngineId.OWUI, SignalKind.REMOTE.ink(), 9.dp) },
-                    text = {
-                        Column(Modifier.widthIn(max = 300.dp)) {
-                            Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (m.name != m.id) {
-                                Text(m.id, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    },
-                    onClick = { open = false; onPick(ModelChoice.Remote(m.id)) },
                 )
             }
         }
@@ -1351,7 +1309,7 @@ private fun ChatEmptyState(privateMode: Boolean, decideOn: Boolean, onSuggestion
         )
         RouteLine(EngineId.NANO, "Short questions", "On this phone", enabled = true)
         RouteLine(EngineId.GEMMA, "Timers, links, notes", "On this phone", enabled = true)
-        RouteLine(EngineId.OWUI, "Long chats, cloud models", if (privateMode) "Off while Private is on" else "Your home server", enabled = !privateMode, last = true)
+        RouteLine(EngineId.GGUF, "Your own model files", "On this phone", enabled = true, last = true)
         Spacer(Modifier.padding(top = InstrumentSpacing.xl))
         if (decideOn) {
             // The decision helper's own screen: tabs, bars, threshold, options and photos.
@@ -1589,12 +1547,10 @@ private fun PendingConfirmationBanner(
 
 
 
-/** True when an assistant reply contains a retryable failure marker (`OWUI failed` or `[error] no reply`). */
+/** True when an assistant reply contains a retryable failure marker (`[error] no reply`). */
 internal fun isRetryableFailureMessage(m: MessageEntity): Boolean {
     if (m.role == Role.USER.name) return false
-    return m.content.contains("OWUI failed") ||
-        m.content.contains("[error] no reply") ||
-        (m.routeReason?.contains("OWUI failed") == true)
+    return m.content.contains("[error] no reply")
 }
 
 /**
@@ -1716,10 +1672,6 @@ private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorSche
         )
     }
 }
-
-/** Shown in Chat when Open WebUI is paused but the chat asks for it. */
-internal const val OWUI_PAUSED_NOTE =
-    "Open WebUI is paused, so replies run on this phone. Turn it back on in Settings > Models > Open WebUI."
 
 /** What the chat's follow-scroll watches: saved messages, list rows (plus the streaming row) and the streamed length. */
 private data class FollowTick(val messages: Int, val rows: Int, val tail: Int)

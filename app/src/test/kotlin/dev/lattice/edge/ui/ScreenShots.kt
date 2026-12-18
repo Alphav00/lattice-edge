@@ -21,7 +21,6 @@ import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.NanoStatus
-import dev.lattice.edge.engine.OwuiModel
 import dev.lattice.edge.ime.ImeState
 import dev.lattice.edge.ime.RefineAction
 import dev.lattice.edge.ime.Tone
@@ -118,8 +117,6 @@ class ScreenShots {
     /** Past the end of any tab: the scroll stops at the end, so the last cards of the tab show. */
     private val scrollToEnd = 1_000_000
 
-    private val models = listOf(OwuiModel("qwen3:32b", "Qwen3 32B"), OwuiModel("llama4", "Llama 4"))
-
     private val sessionList = listOf(
         SessionSummary(3, "Pasta night timers", 1_764_500_000_000, 8),
         SessionSummary(2, "Cloudflare Access service tokens", 1_764_400_000_000, 14),
@@ -134,7 +131,7 @@ class ScreenShots {
         gen: ChatGenUi? = null, edits: Boolean = false,
     ) = AppFrame(TAB_CHAT, {}) {
         ChatContent(
-            messages, streaming, mode, private, choice, models, {}, {}, {}, {}, sessions, ChatSessionActions(),
+            messages, streaming, mode, private, choice, {}, {}, {}, {}, sessions, ChatSessionActions(),
             initialOverlay = overlay, initialCopied = copied, gen = gen,
             onRegenerate = if (edits) ({ _ -> }) else null,
             onEditMessage = if (edits) ({ _, _ -> }) else null,
@@ -175,7 +172,7 @@ class ScreenShots {
         chat(
             listOf(
                 MessageEntity(1, Role.USER.name, "Give me the curl for the health check"),
-                MessageEntity(2, Role.ASSISTANT.name, "curl -H \"CF-Access-Client-Id: ...\" https://webui.example/api/models", engine = "OWUI"),
+                MessageEntity(2, Role.ASSISTANT.name, "curl -H \"CF-Access-Client-Id: ...\" https://webui.example/api/models", engine = "GEMMA"),
             ),
             copied = true,
         )
@@ -278,14 +275,14 @@ class ScreenShots {
                 MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
                 MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
                 MessageEntity(3, Role.USER.name, "Summarize the Cloudflare Access docs on service tokens"),
-                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "OWUI"),
+                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "GEMMA"),
                 MessageEntity(5, Role.USER.name, "What's 18% of 64?"),
                 MessageEntity(6, Role.ASSISTANT.name, "11.52", engine = "GEMMA", fallbackFrom = "NANO", routeReason = "short plain chat: on-device; switched: Gemini Nano failed: no reply within 20 s"),
                 MessageEntity(7, Role.USER.name, "Read my notes back"),
-                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the home server is unreachable.", isError = true),
+                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the no other model is ready.", isError = true),
             ),
             streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
-            choice = ModelChoice.Remote("qwen3:32b"),
+            choice = ModelChoice.Auto,
         )
     }
 
@@ -293,7 +290,7 @@ class ScreenShots {
         chat(
             listOf(
                 MessageEntity(1, Role.USER.name, "Read my notes back"),
-                MessageEntity(2, Role.ASSISTANT.name, "No engine could answer: the Gemma model file is missing and the home server is unreachable.", isError = true),
+                MessageEntity(2, Role.ASSISTANT.name, "No engine could answer: the Gemma model file is missing and the no other model is ready.", isError = true),
                 MessageEntity(3, Role.USER.name, "Try again, short version"),
             ),
             streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
@@ -343,7 +340,7 @@ class ScreenShots {
                 SettingsContent(
                     SettingsUi(
                         savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
-                        testResult = "HTTP 200: 14 models", modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
+                        testResult = "Saved", modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
                     ),
                     SettingsActions(),
                     // The Home server card follows the Gemma and Nano cards on the Models tab.
@@ -362,7 +359,7 @@ class ScreenShots {
             StatusContent(
                 running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone,
                 litertlmFile = "gemma-4-E2B-it.litertlm",
             )
@@ -473,9 +470,9 @@ class ScreenShots {
 
     private val hubUi = HubUi(
         sessions = 3, prompts = 12, memories = 142,
-        engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to false, EngineId.OWUI to false),
+        engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to false),
         privateMode = false, routeMode = RouteMode.AUTO, keyboardEnabled = true,
-        decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "default order", needsTools = false, atMillis = 0),
+        decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "default order", needsTools = false, atMillis = 0),
         online = true, litertlmFile = "gemma-3n-E2B-it.litertlm", ttsEngine = "Google TTS", memoryInChat = false,
     )
 
@@ -489,14 +486,14 @@ class ScreenShots {
         LatticeEdgeTheme(ThemeMode.AERO_2000) { AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) } }
     }
 
-    /** Aero 2000 fallback state: Open WebUI failed, Gemma answered (dot then diamond). */
+    /** Aero 2000 fallback state: the first engine failed, Gemma answered (dot then diamond). */
     @Test fun hubAeroFallback() = paparazzi.snapshot("hub_aero_fallback") {
         LatticeEdgeTheme(ThemeMode.AERO_2000) {
             AppFrame(TAB_HUB, {}) {
                 HubContent(
                     hubUi.copy(
-                        routeMode = RouteMode.REMOTE,
-                        decision = RouteDecision(listOf(EngineId.OWUI, EngineId.GEMMA), "cloud first", needsTools = false, atMillis = 0),
+                        routeMode = RouteMode.AUTO,
+                        decision = RouteDecision(listOf(EngineId.GGUF, EngineId.GEMMA), "on-device first", needsTools = false, atMillis = 0),
                         fellBack = true,
                     ),
                     onOpen = {}, timeOf = { "09:52" },
@@ -533,7 +530,7 @@ class ScreenShots {
                 StatusContent(
                     running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                     gemmaState = "Ready on GPU", online = true,
-                    decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
+                    decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
                     onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
                 )
             }
@@ -578,14 +575,14 @@ class ScreenShots {
                 MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
                 MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
                 MessageEntity(3, Role.USER.name, "Summarize the Cloudflare Access docs on service tokens"),
-                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "OWUI"),
+                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "GEMMA"),
                 MessageEntity(5, Role.USER.name, "What's 18% of 64?"),
                 MessageEntity(6, Role.ASSISTANT.name, "11.52", engine = "GEMMA", fallbackFrom = "NANO", routeReason = "short plain chat: on-device; switched: Gemini Nano failed: no reply within 20 s"),
                 MessageEntity(7, Role.USER.name, "Read my notes back"),
-                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the home server is unreachable.", isError = true),
+                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the no other model is ready.", isError = true),
             ),
             streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
-            choice = ModelChoice.Remote("qwen3:32b"),
+            choice = ModelChoice.Auto,
         )
     }
 
@@ -605,7 +602,7 @@ class ScreenShots {
             StatusContent(
                 running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
@@ -634,14 +631,14 @@ class ScreenShots {
                 MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
                 MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
                 MessageEntity(3, Role.USER.name, "Summarize the Cloudflare Access docs on service tokens"),
-                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "OWUI"),
+                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "GEMMA"),
                 MessageEntity(5, Role.USER.name, "What's 18% of 64?"),
                 MessageEntity(6, Role.ASSISTANT.name, "11.52", engine = "GEMMA", fallbackFrom = "NANO", routeReason = "short plain chat: on-device; switched: Gemini Nano failed: no reply within 20 s"),
                 MessageEntity(7, Role.USER.name, "Read my notes back"),
-                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the home server is unreachable.", isError = true),
+                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the no other model is ready.", isError = true),
             ),
             streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
-            choice = ModelChoice.Remote("qwen3:32b"),
+            choice = ModelChoice.Auto,
         )
     }
 
@@ -661,7 +658,7 @@ class ScreenShots {
             StatusContent(
                 running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
                 onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }

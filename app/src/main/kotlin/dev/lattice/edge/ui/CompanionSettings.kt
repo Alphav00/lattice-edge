@@ -86,8 +86,6 @@ import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
-import dev.lattice.edge.tts.ChatterboxStatus
-import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.components.CollapsibleCard
 import dev.lattice.edge.ui.components.EngineSigil

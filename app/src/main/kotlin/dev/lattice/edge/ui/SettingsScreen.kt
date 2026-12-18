@@ -80,12 +80,8 @@ import dev.lattice.edge.download.CatalogModel
 import dev.lattice.edge.download.ModelCatalog
 import dev.lattice.edge.download.ModelDownloadWorker
 import dev.lattice.edge.download.ModelVerificationDecision
-import dev.lattice.edge.ime.SCREEN_RULE_ACTION
 import dev.lattice.edge.ime.ScopeReader
-import dev.lattice.edge.ime.data.CloudRuleEntity
-import dev.lattice.edge.ime.data.toCloudRule
 import dev.lattice.edge.ime.data.ImeDatabase
-import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GemmaWindow
 import dev.lattice.edge.engine.GenerationOptions
@@ -117,10 +113,6 @@ import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.memory.MemoryKeptCopy
 import dev.lattice.edge.tts.ActiveTtsEngine
-import dev.lattice.edge.tts.ChatterboxConfig
-import dev.lattice.edge.tts.ChatterboxSettings
-import dev.lattice.edge.tts.ChatterboxStatus
-import dev.lattice.edge.tts.ChatterboxVoices
 import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
@@ -195,14 +187,8 @@ data class SettingsUi(
     val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
     /** The neural voice's state (#125): no model, loading, ready, or why it failed. */
     val neuralStatus: NeuralStatus = NeuralStatus.Missing,
-    /** Last Chatterbox Save & Initialize / Test connection result (#114); null = not run yet. */
-    val chatterboxStatus: ChatterboxCheck? = null,
-    /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
-    val chatterboxVoices: List<String>? = null,
     /** The Android TTS engine in use and the installed ones (#127); null = not bound yet. */
     val ttsEngine: ActiveTtsEngine? = null,
-    /** Apps whose screen text may go to Open WebUI (#123: per-app SCREEN rules set from Val's panel). */
-    val screenCloudApps: List<ScreenCloudApp> = emptyList(),
     /** The on-device decision model behind the decide tool: installed size and the last Try it result. */
     val decision: DecisionUi = DecisionUi(),
     /** Progress of the decision model download; null before one has run. */
@@ -217,19 +203,13 @@ data class SettingsUi(
     val labsAvailable: Boolean = false,
 )
 
-/** One app allowed to send its screen text to Open WebUI: [name] is its label, or the package when that is unknown. */
-data class ScreenCloudApp(val hostPackage: String, val name: String)
-
-/** A Chatterbox Save & Initialize / Test connection check (#114) in progress or done. */
-sealed interface ChatterboxCheck {
-    data object Checking : ChatterboxCheck
-    data class Done(val status: ChatterboxStatus) : ChatterboxCheck
-}
-
 /** Actions from the settings screen. Secret values are passed once and never read back. */
 class SettingsActions(
-    val onSaveConnection: (baseUrl: String, cfId: String, cfSecret: String, owuiKey: String) -> Unit = { _, _, _, _ -> },
-    val onTestConnection: () -> Unit = {},
+    /** Saves the search server's Cloudflare Access token (blank halves are kept); the values are never read back. */
+    val onSaveSearxngToken: (clientId: String, clientSecret: String) -> Unit = { _, _ -> },
+    val onClearSearxngToken: () -> Unit = {},
+    /** Runs one search against the saved address and reports the result in [SettingsUi.testResult]. */
+    val onTestSearxng: () -> Unit = {},
     val onDownload: (String) -> Unit = {},
     /** Downloads a recommended model by its pinned link; the working model stays active. */
     val onDownloadCatalog: (CatalogModel) -> Unit = {},
@@ -258,8 +238,6 @@ class SettingsActions(
     val onSystemPrompt: (String) -> Unit = {},
     val onIdentityLine: (String) -> Unit = {},
     val onAgentsMd: (String) -> Unit = {},
-    val onSendPhoneToolsToOwui: (Boolean) -> Unit = {},
-    val onOwuiPaused: (Boolean) -> Unit = {},
     val onSelectChoice: (ModelChoice) -> Unit = {},
     val onImportGguf: () -> Unit = {},
     val onLoadGguf: () -> Unit = {},
@@ -272,11 +250,6 @@ class SettingsActions(
     /** Android TTS engine package (#127); "" = the system default. */
     val onTtsEngine: (String) -> Unit = {},
     val onTtsTest: () -> Unit = {},
-    /** Saves the Chatterbox server settings and (when typed) its API key, then checks the server. */
-    val onSaveChatterbox: (settings: ChatterboxSettings, apiKey: String) -> Unit = { _, _ -> },
-    val onTestChatterbox: () -> Unit = {},
-    /** Removes the saved Chatterbox API key (a blank field keeps it). */
-    val onClearChatterboxKey: () -> Unit = {},
     /** Opens the full-screen Memory Store (issue #124 item 4). */
     val onOpenMemory: () -> Unit = {},
     /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
@@ -284,8 +257,6 @@ class SettingsActions(
     /** "Use the screen in answers" (#123): Val reads the visible text of the app in front when asked. */
     val onScreenContext: (Boolean) -> Unit = {},
     val onFormFill: (Boolean) -> Unit = {},
-    /** Turns off one app's screen-to-Open-WebUI rule (#123). */
-    val onRevokeScreenCloud: (String) -> Unit = {},
     /** "Tell the model about reactions": Off, lexicon only, or lexicon plus the reaction on the last reply. */
     val onReactionContext: (ReactionContextMode) -> Unit = {},
     /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
@@ -362,20 +333,8 @@ fun SettingsScreen(
     var assistantHeld by remember { mutableStateOf(false) }
     var assistantHint by remember { mutableStateOf<String?>(null) }
     var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
-    var chatterboxStatus by remember { mutableStateOf<ChatterboxCheck?>(null) }
-    // The running Save & Initialize / Test connection check; a second tap replaces it.
-    val chatterboxJob = remember { arrayOfNulls<Job>(1) }
-    var chatterboxVoices by remember { mutableStateOf<List<String>?>(null) }
     val imeDao = remember { ImeDatabase.get(ctx).dao() }
-    val cloudRules by remember { imeDao.cloudRulesFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val neverAiHosts by remember { imeDao.neverAiFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val screenCloudApps = remember(cloudRules) {
-        ScreenCloud.allowedApps(cloudRules.map { it.toCloudRule() }).map { p ->
-            val label = runCatching { ctx.packageManager.getApplicationInfo(p, 0).loadLabel(ctx.packageManager).toString() }.getOrNull()
-            ScreenCloudApp(p, label?.takeIf { it.isNotBlank() } ?: p)
-        }
-    }
-
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.import(it) }
     }
@@ -486,27 +445,8 @@ fun SettingsScreen(
         }
     }
 
-    /** Fresh health probe and voice list (#114); the cached result is dropped first. */
-    suspend fun checkChatterbox() {
-        chatterboxStatus = ChatterboxCheck.Checking
-        graph.chatterbox.invalidateHealth()
-        val status = ChatterboxStatus.of(graph.chatterbox.health())
-        chatterboxStatus = ChatterboxCheck.Done(status)
-        chatterboxVoices = if (status.ok) (graph.chatterbox.voices() as? ChatterboxVoices)?.names else null
-    }
-
-    /** Cancels the previous check (and waits for it), then runs [block] as the new one. */
-    fun runChatterboxCheck(block: suspend () -> Unit) {
-        val prev = chatterboxJob[0]
-        prev?.cancel()
-        chatterboxJob[0] = scope.launch {
-            prev?.join()
-            block()
-        }
-    }
-
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, importOwned, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint, labsAvailable = labsAvailable),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, importOwned, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, ttsEngine = ttsEngine, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint, labsAvailable = labsAvailable),
         actions = SettingsActions(
             onDecisionDownload = { graph.importer.clearFor(ImportCard.DECISION); ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -520,26 +460,25 @@ fun SettingsScreen(
             onOpenKit = onOpenKit,
             onOpenHexLab = onOpenHexLab,
             onOpenVexLab = { ctx.startLabActivity("dev.lattice.edge.vexlab.VexLabActivity") },
-            onSaveConnection = { url, id, secret, key ->
+            onSaveSearxngToken = { id, secret ->
                 scope.launch {
-                    val before = graph.settings.snapshot()
-                    val changed = url.trim() != before.owuiBaseUrl || listOf(id, secret, key).any { it.isNotBlank() }
-                    graph.settings.setOwuiBaseUrl(url)
                     if (id.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_ID, id.trim())
                     if (secret.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_SECRET, secret.trim())
-                    if (key.isNotBlank()) graph.secrets.put(SecretKey.OWUI_API_KEY, key.trim())
-                    graph.owui.invalidateHealth()
-                    // Saving a new, complete connection means the user wants Open WebUI: end the pause.
-                    val resume = resumeOwuiOnSave(before.owuiPaused, changed, graph.owuiConfig().complete)
-                    if (resume) graph.settings.setOwuiPaused(false)
-                    testResult = if (resume) "Saved. Open WebUI is on again." else "Saved"
+                    testResult = "Saved"
                 }
             },
-            onTestConnection = {
+            onClearSearxngToken = {
+                scope.launch {
+                    graph.secrets.clear(SecretKey.CF_CLIENT_ID)
+                    graph.secrets.clear(SecretKey.CF_CLIENT_SECRET)
+                    testResult = "Token removed"
+                }
+            },
+            onTestSearxng = {
                 scope.launch {
                     testResult = "Testing..."
-                    val r = graph.owui.testConnection()
-                    testResult = (r.httpCode?.let { "HTTP $it: " } ?: "") + r.message
+                    val r = runCatching { graph.searchOnSearxng("test") }.getOrElse { "Failed: " + (it.message ?: "error") }
+                    testResult = r.lineSequence().firstOrNull { it.isNotBlank() }?.take(120) ?: "No answer"
                 }
             },
             onDownload = { url ->
@@ -597,30 +536,10 @@ fun SettingsScreen(
             onTtsEngine = { v -> scope.launch { graph.settings.setTtsEngine(v, ttsEngine?.defaultName.orEmpty()) } },
             // Save first is not needed: the controller follows the settings flow as soon as it changes.
             onTtsTest = { graph.speech.test() },
-            onSaveChatterbox = { cb, key ->
-                runChatterboxCheck {
-                    // A later tap cancels only the check, never a save half done.
-                    withContext(NonCancellable) {
-                        graph.settings.setChatterbox(cb)
-                        if (key.isNotBlank()) graph.secrets.put(SecretKey.CHATTERBOX_API_KEY, key.trim())
-                    }
-                    checkChatterbox()
-                }
-            },
-            onTestChatterbox = { runChatterboxCheck { checkChatterbox() } },
-            onClearChatterboxKey = {
-                runChatterboxCheck {
-                    withContext(NonCancellable) { graph.secrets.clear(SecretKey.CHATTERBOX_API_KEY) }
-                    checkChatterbox()
-                }
-            },
             onOpenMemory = onOpenMemory,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
             onScreenContext = { v -> scope.launch { graph.settings.setScreenContextEnabled(v) } },
             onFormFill = { v -> scope.launch { graph.settings.setFormFillAllowed(v) } },
-            onRevokeScreenCloud = { p ->
-                scope.launch { imeDao.upsertRule(CloudRuleEntity(ScreenCloud.ruleId(p), p, SCREEN_RULE_ACTION, false, System.currentTimeMillis())) }
-            },
             onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
             onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
             onAppFunctions = { v -> scope.launch { graph.settings.setAppFunctionsEnabled(v) } },
@@ -628,14 +547,6 @@ fun SettingsScreen(
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
-            onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
-            onOwuiPaused = { v ->
-                scope.launch {
-                    graph.settings.setOwuiPaused(v)
-                    // Turning the pause off must not reuse a health answer from before it.
-                    graph.owui.invalidateHealth()
-                }
-            },
             onSelectChoice = { c -> scope.launch { graph.settings.setChoice(c) } },
             onImportGguf = { ggufPicker.launch(arrayOf("*/*")) },
             onLoadGguf = {
@@ -679,32 +590,8 @@ internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pa
     add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
     add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out (${GemmaWindow.REDUCED} if the larger one fails to load)")
     if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
-    add("Open WebUI context" to "set the server model to $OWUI_MIN_CONTEXT tokens or more (not checked by the app)")
     add("Max tokens setting" to "up to ${GenerationOptions.RANGES.maxTokens.last}; a reply also has to fit the model's window, on-device at most ${GemmaEngine.MAX_NUM_TOKENS / 2}")
     add("Fallback wait" to "$fallbackWaitSeconds s")
-}
-
-/**
- * The context Open WebUI must offer for a remote run to fit the same work the on-device engines do.
- * The app sends whole histories, so a smaller window than the on-device one silently truncates.
- */
-const val OWUI_MIN_CONTEXT = 32_000
-
-/** Apps allowed to send screen text to Open WebUI, each with a Remove pill. Nothing shows when there are none. */
-@Composable
-private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Unit) {
-    if (apps.isEmpty()) return
-    val cs = MaterialTheme.colorScheme
-    Spacer(Modifier.height(InstrumentSpacing.md))
-    Text("Screen may go to Open WebUI for", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-    apps.forEach { app ->
-        Row(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            // AUD-017: package names wrap instead of being cut off.
-            Text(app.name, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(InstrumentSpacing.sm))
-            PillButton("Remove", { onRevoke(app.hostPackage) }, modifier = Modifier.semantics { contentDescription = "Stop sending ${app.name}'s screen to Open WebUI" })
-        }
-    }
 }
 
 /**
@@ -790,7 +677,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
         }
         CollapsibleCard("Privacy promise", "Your answers stay yours. No collector cloud.") {
             Text(
-                "The AI is on your side of the table: your answers belong to you. Private mode and the on-device engines keep chat, memory and screen context on this phone. Lattice Edge runs no collector cloud. If you turn on Open WebUI or another remote route, the selected chat or allowed screen text goes only to the server you configured; screen text is redacted first and limited to apps you allow. That server and its logs are outside this phone's control, so full anonymity is the aim, not a guarantee.",
+                "The AI is on your side of the table: your answers belong to you. Private mode and the on-device engines keep chat, memory and screen context on this phone. Lattice Edge runs no collector cloud. Web search and MCP servers you turn on send only their own query to the server you set up, never screen text, pictures or Private-mode chats. That server and its logs are outside this phone's control, so full anonymity is the aim, not a guarantee.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = InstrumentSpacing.xs),
             )
@@ -799,7 +686,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
         CollapsibleCard("Screen in answers", if (ui.settings.screenContextEnabled) "On" else "Off") {
             ToggleRow(
                 "Use the screen in answers",
-                "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
+                "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone: it is never sent to a web or MCP tool. Off by default.",
                 ui.settings.screenContextEnabled, actions.onScreenContext,
             )
             ToggleRow(
@@ -807,7 +694,6 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 "From the HexCore assistant panel, \"Fill this form\" shows what HexCore would type into each field, from your memory, on this phone. It types only after you tap Fill, and never into password, card, bank or code fields. Stop is on screen while it types. Off by default.",
                 ui.settings.formFillAllowed, actions.onFormFill,
             )
-            ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
         }
         CollapsibleCard("Apps blocked from AI", if (ui.neverAiHosts.isEmpty()) "None blocked" else "${ui.neverAiHosts.size} blocked") {
             Text(
@@ -847,12 +733,11 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
             listOfNotNull(
                 "Tools".takeIf { ui.settings.toolsEnabled },
                 "Strike-back".takeIf { ui.settings.appFunctionsEnabled },
-                "Phone tools to OWUI".takeIf { ui.settings.sendPhoneToolsToOwui },
             ).let { on -> if (on.isEmpty()) "All off" else "On: " + on.joinToString(", ") },
         ) {
             ToggleRow(
                 "Strike-back functions for system agents",
-                "A system agent on Android 16 or later can block an app from AI, close cloud access, or stop the keyboard's run. Off by default.",
+                "A system agent on Android 16 or later can block an app from AI, or stop the keyboard's run. Off by default.",
                 ui.settings.appFunctionsEnabled, actions.onAppFunctions,
             )
             Spacer(Modifier.height(InstrumentSpacing.md))
@@ -861,12 +746,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 ui.settings.toolsEnabled, actions.onTools,
             )
             Spacer(Modifier.height(InstrumentSpacing.md))
-            WebSearchField(ui.settings.searxngUrl, actions.onSaveSearxng)
-            Spacer(Modifier.height(InstrumentSpacing.md))
-            ToggleRow(
-                "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
-                ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
-            )
+            WebSearchField(ui, actions)
         }
     }
 }
@@ -882,14 +762,6 @@ private fun MemoryTab(ui: SettingsUi, actions: SettingsActions) {
     }
 }
 
-/**
- * Whether saving the Open WebUI connection ends the pause: only when it is paused, the user entered
- * something new, and the result is a complete connection (https URL, service token, API key).
- * Pressing Save on an unchanged card keeps the pause.
- */
-internal fun resumeOwuiOnSave(paused: Boolean, changed: Boolean, complete: Boolean): Boolean =
-    paused && changed && complete
-
 /** Models tab: the on-device runtimes, the home server and the fallback chain. */
 @Composable
 private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
@@ -903,8 +775,6 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
         }
         NanoCard(ui.nano, ui.nanoNote, actions.onNanoDownload, actions.onNanoCheckAgain)
         DecisionCard(ui, actions)
-        GroupLabel("Home server")
-        ConnectionCard(ui, actions)
         CollapsibleCard(
             "Fallback",
             if (!ui.settings.fallbackEnabled) "Off"
@@ -913,7 +783,7 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
             FallbackControls(
                 ui.settings.fallbackEnabled, ui.settings.fallbackPin, ui.settings.fallbackWaitSeconds,
                 actions.onFallbackEnabled, actions.onFallbackPin, actions.onFallbackWait,
-                availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
+                availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA),
             )
             Spacer(Modifier.height(InstrumentSpacing.md))
             Text("Each chat can override this from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -924,12 +794,11 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
     }
 }
 
-/** Voice tab: the system, neural and Chatterbox voices. */
+/** Voice tab: the system and neural voices. */
 @Composable
 private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
     Column(Modifier.padding(horizontal = InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
         VoiceCard(ui, actions)
-        if (TtsProvider.CHATTERBOX in ui.ttsProviders) ChatterboxCard(ui, actions)
     }
 }
 
@@ -1082,14 +951,14 @@ private fun MemoryEntryCard(
         Spacer(Modifier.height(InstrumentSpacing.md))
         ToggleRow(
             "Use memories in chat",
-            "Memories in the namespaces \"user\" and \"user.*\" go with each chat turn; tag one \"no-ai\" to keep it out. Ones tagged local-only are not sent to Open WebUI, and while this is on, exact quotes of them in earlier replies are masked before Open WebUI sees the chat. A reworded mention is not caught.",
+            "Memories in the namespaces \"user\" and \"user.*\" go with each chat turn; tag one \"no-ai\" to keep it out. Ones tagged local-only also keep web and MCP tools off for that turn.",
             inChat, onInChat,
         )
         Spacer(Modifier.height(InstrumentSpacing.md))
         Text("Tell the model about reactions", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Text(
             if (inChat) {
-                "What your emoji mean (Memory > Reactions), and the emoji you put on its last reply. Local-only meanings are not sent to Open WebUI."
+                "What your emoji mean (Memory > Reactions), and the emoji you put on its last reply. Local-only meanings keep web and MCP tools off for that turn."
             } else {
                 "Needs \"Use memories in chat\". What your emoji mean, and the emoji you put on the last reply."
             },
@@ -1127,7 +996,7 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Used by on-device models unless the System prompt, AGENTS.md, a macro or the keyboard sends its own instructions. Never sent to Open WebUI. Leave blank for none; Reset saves the default.",
+                "Used by on-device models unless the System prompt, AGENTS.md, a macro or the keyboard sends its own instructions. Never sent to a web or MCP tool. Leave blank for none; Reset saves the default.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
@@ -1517,80 +1386,20 @@ private fun NanoCard(status: NanoStatus, note: String?, onDownload: () -> Unit, 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
-    val cs = MaterialTheme.colorScheme
-    // Secret fields start empty and are never pre-filled with stored values.
-    var baseUrl by remember(ui.settings.owuiBaseUrl) { mutableStateOf(ui.settings.owuiBaseUrl) }
-    var cfId by remember { mutableStateOf("") }
-    var cfSecret by remember { mutableStateOf("") }
-    var owuiKey by remember { mutableStateOf("") }
-    val allSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET, SecretKey.OWUI_API_KEY))
-    val paused = ui.settings.owuiPaused
-    val accent = if (allSaved && !paused) SignalKind.REMOTE else SignalKind.CAUTION
-    CollapsibleCard(
-        "Open WebUI",
-        when {
-            paused -> "Paused"
-            allSaved -> "Keys saved · through Cloudflare Access"
-            else -> "Keys not saved"
-        },
-        accent = accent,
-    ) {
-        ToggleRow(
-            "Pause Open WebUI",
-            "Chat and the keyboard answer on the phone only and never wait for the server. Test connection still works.",
-            paused, actions.onOwuiPaused,
-        )
-        Spacer(Modifier.height(InstrumentSpacing.lg))
-        Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
-            OutlinedTextField(
-                baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(),
-                label = { Text("Base URL") },
-                placeholder = { Text(AppSettings.DEFAULT_OWUI_BASE_URL) },
-                singleLine = true, shape = MaterialTheme.shapes.medium,
-                colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            SecretField("CF-Access-Client-Id", cfId, SecretKey.CF_CLIENT_ID in ui.savedSecrets) { cfId = it }
-            SecretField("CF-Access-Client-Secret", cfSecret, SecretKey.CF_CLIENT_SECRET in ui.savedSecrets) { cfSecret = it }
-            SecretField("OWUI API key", owuiKey, SecretKey.OWUI_API_KEY in ui.savedSecrets) { owuiKey = it }
-        }
-        Spacer(Modifier.height(InstrumentSpacing.md))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
-            PillButton("Save", {
-                actions.onSaveConnection(baseUrl, cfId, cfSecret, owuiKey)
-                cfId = ""; cfSecret = ""; owuiKey = ""
-            }, filled = true)
-            PillButton("Test connection", actions.onTestConnection)
-        }
-        ui.testResult?.let {
-            val ok = it == "Saved" || it.startsWith("HTTP 200")
-            Row(Modifier.padding(top = InstrumentSpacing.md), verticalAlignment = Alignment.CenterVertically) {
-                // Open WebUI is remote: ring when OK, ring + square on fault, idle ring while testing.
-                Led(
-                    signal = if (ok || it == "Testing...") null else dev.lattice.edge.ui.theme.SignalKind.FAULT,
-                    route = if (!ok && it == "Testing...") dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
-                    busy = it == "Testing...", size = 8.dp,
-                )
-                Spacer(Modifier.width(InstrumentSpacing.sm))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
-            }
-        }
-        Spacer(Modifier.height(InstrumentSpacing.sm))
-        Readout("Default model", ui.settings.owuiModel.ifBlank { "none, pick one in Chat" })
-    }
-}
-
 /**
  * S2: the user's SearXNG address for web_search. Reading pages (fetch_url) needs no setup; searching needs
  * the user's own server, so nothing is searched through a service the user did not choose.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WebSearchField(saved: String, onSave: (String) -> Unit) {
+private fun WebSearchField(ui: SettingsUi, actions: SettingsActions) {
+    val saved = ui.settings.searxngUrl
     var url by remember(saved) { mutableStateOf(saved) }
     val valid = url.isBlank() || url.trim().startsWith("https://")
+    // Secret fields start empty and are never pre-filled with stored values.
+    var cfId by remember { mutableStateOf("") }
+    var cfSecret by remember { mutableStateOf("") }
+    val tokenSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET))
     Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
         Text("Web search", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         Text(
@@ -1611,7 +1420,26 @@ private fun WebSearchField(saved: String, onSave: (String) -> Unit) {
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
-        PillButton(if (saved.isNotBlank() && url.trim() == saved) "Saved" else "Save", { if (valid) onSave(url) }, filled = valid && url.trim() != saved)
+        PillButton(if (saved.isNotBlank() && url.trim() == saved) "Saved" else "Save", { if (valid) actions.onSaveSearxng(url) }, filled = valid && url.trim() != saved)
+        Spacer(Modifier.height(InstrumentSpacing.xs))
+        Text("SearXNG Access token", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "Only if your server sits behind Cloudflare Access. Sent only to the https address above, and only when both halves are saved.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SecretField("CF-Access-Client-Id", cfId, SecretKey.CF_CLIENT_ID in ui.savedSecrets) { cfId = it }
+        SecretField("CF-Access-Client-Secret", cfSecret, SecretKey.CF_CLIENT_SECRET in ui.savedSecrets) { cfSecret = it }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+            PillButton("Save token", {
+                actions.onSaveSearxngToken(cfId, cfSecret)
+                cfId = ""; cfSecret = ""
+            }, filled = cfId.isNotBlank() || cfSecret.isNotBlank())
+            PillButton("Test search", actions.onTestSearxng)
+            if (tokenSaved) PillButton("Remove token", actions.onClearSearxngToken)
+        }
+        ui.testResult?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+        }
         Text(
             "Tools go only to a Gemma model file that supports them, never to Gemini Nano or GGUF. Chats with a picture or screen text get no web tools. Status > Debug shows a \"tools\" line for every reply.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1673,7 +1501,7 @@ private fun ModelSwitcherCard(
         ModelChoice.Local(EngineId.GEMMA),
         ModelChoice.Local(EngineId.GGUF),
     )
-    val selected = if (choice is ModelChoice.Remote) ModelChoice.Auto else choice
+    val selected = choice
     Panel(accent = if (modelError != null) SignalKind.FAULT else SignalKind.LOCAL) {
         Text("Active runtime", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
         Text("Switching local engines releases prior native memory automatically.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -1685,7 +1513,6 @@ private fun ModelSwitcherCard(
                 when (c) {
                     ModelChoice.Auto -> "Auto"
                     is ModelChoice.Local -> c.engine.short
-                    is ModelChoice.Remote -> "OWUI"
                 }
             },
             onSelect = onSelect,
@@ -1745,10 +1572,8 @@ private fun GgufCard(gguf: GgufUi, importStatus: ImportStatus?, actions: Setting
 
 /**
  * Read-aloud settings (#112). The provider applies everywhere, the overlay included. The neural
- * voice (#125) falls back to the system voice while it is not available or when it fails. Chatterbox
- * (#114) is a remote voice: it is not used in private mode, offline or for a reply that must stay on
- * the phone, and the neural voice, then the system voice, speak when it cannot. Its server settings
- * follow in their own card.
+ * voice (#125) falls back to the system voice while it is not available or when it fails. Both voices
+ * run on the phone, so reply text never leaves it.
  */
 @Composable
 private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
@@ -1767,10 +1592,8 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
         )
         Spacer(Modifier.height(InstrumentSpacing.sm))
         Text(
-            "The system and neural voices run on the phone, so text stays on it. Chatterbox sends the reply text " +
-                "to your voice server. It is never used in private mode, offline, or for a reply built on screen " +
-                "text or an image. When a voice cannot speak, the neural voice (once its model is imported) and then " +
-                "the system voice take over.",
+            "Both voices run on the phone, so text stays on it. When a voice cannot speak, the neural voice " +
+                "(once its model is imported) and then the system voice take over.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
         when (val n = ui.neuralStatus) {
@@ -1802,12 +1625,6 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
             s.ttsAutoSpeak, actions.onTtsAutoSpeak,
         )
         SpeechRateRow(s.ttsRate, actions.onTtsRate)
-        if (s.ttsProvider == TtsProvider.CHATTERBOX) {
-            Text(
-                "Chatterbox ignores the speech rate; it applies when the neural or system voice speaks.",
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            )
-        }
         Spacer(Modifier.height(InstrumentSpacing.sm))
         Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Spacer(Modifier.height(InstrumentSpacing.sm))
@@ -1867,130 +1684,6 @@ private fun TtsEngineRow(active: ActiveTtsEngine?, saved: String, onEngine: (Str
             "The saved engine is not installed; using the system default.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
-    }
-}
-
-/**
- * Chatterbox server (#114): URL, speech and health paths (D1), voice by name with the server's list
- * when it loads and free text otherwise (D3), and the write-only API key. The Cloudflare service
- * token is the one shared with Open WebUI (D2), so it is only shown here as Saved / Missing.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
-    val cs = MaterialTheme.colorScheme
-    val s = ui.settings
-    var baseUrl by remember(s.chatterboxBaseUrl) { mutableStateOf(s.chatterboxBaseUrl) }
-    var speechPath by remember(s.chatterboxSpeechPath) { mutableStateOf(s.chatterboxSpeechPath) }
-    var healthPath by remember(s.chatterboxHealthPath) { mutableStateOf(s.chatterboxHealthPath) }
-    var voiceName by remember(s.chatterboxVoiceName) { mutableStateOf(s.chatterboxVoiceName) }
-    // Never pre-filled with the stored key.
-    var apiKey by remember { mutableStateOf("") }
-    val cfSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET))
-    val keySaved = SecretKey.CHATTERBOX_API_KEY in ui.savedSecrets
-    val status = ui.chatterboxStatus
-    val statusOk = status is ChatterboxCheck.Done && status.status.ok
-    val halo = when {
-        status !is ChatterboxCheck.Done -> if (cfSaved && keySaved) SignalKind.REMOTE else SignalKind.CAUTION
-        statusOk -> SignalKind.LOCAL
-        else -> SignalKind.FAULT
-    }
-    val fieldColors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor())
-    Panel(accent = halo) {
-        Text("Chatterbox TTS", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
-        Text("Self-hosted voice server, through Cloudflare Access", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        Text(
-            "Choose Chatterbox as the provider above to use it. It speaks at its own pace; the speech rate applies only to the on-device voice.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(InstrumentSpacing.lg))
-        Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
-            OutlinedTextField(
-                baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(),
-                label = { Text("Server URL") },
-                placeholder = { Text(ChatterboxConfig.DEFAULT_BASE_URL) },
-                supportingText = if (baseUrl.isNotBlank() && !baseUrl.trim().startsWith("https://")) ({ Text("https only", color = cs.error) }) else null,
-                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            OutlinedTextField(
-                speechPath, { speechPath = it }, Modifier.fillMaxWidth(),
-                label = { Text("Speech path") },
-                placeholder = { Text(ChatterboxConfig.DEFAULT_SPEECH_PATH) },
-                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            OutlinedTextField(
-                healthPath, { healthPath = it }, Modifier.fillMaxWidth(),
-                label = { Text("Health path") },
-                placeholder = { Text(ChatterboxConfig.DEFAULT_HEALTH_PATH) },
-                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    voiceName, { voiceName = it.take(ChatterboxSettings.MAX_VOICE_NAME) }, Modifier.weight(1f),
-                    label = { Text("Voice name") },
-                    placeholder = { Text("server default") },
-                    supportingText = {
-                        Text(
-                            when {
-                                ui.chatterboxVoices == null -> "Voice list not loaded; type a name or leave blank."
-                                ui.chatterboxVoices.isEmpty() -> "The server lists no voices; type a name or leave blank."
-                                else -> "${ui.chatterboxVoices.size} voices on the server."
-                            },
-                        )
-                    },
-                    singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
-                )
-                val names = ui.chatterboxVoices.orEmpty()
-                if (names.isNotEmpty()) {
-                    Spacer(Modifier.width(InstrumentSpacing.sm))
-                    Box {
-                        var open by remember { mutableStateOf(false) }
-                        PillButton("Pick", { open = true })
-                        DropdownMenu(open, { open = false }) {
-                            DropdownMenuItem({ Text("Server default") }, { open = false; voiceName = "" })
-                            names.forEach { n -> DropdownMenuItem({ Text(n) }, { open = false; voiceName = n }) }
-                        }
-                    }
-                }
-            }
-            SecretField("Chatterbox API key", apiKey, keySaved) { apiKey = it }
-        }
-        Spacer(Modifier.height(InstrumentSpacing.sm))
-        Readout("CF service token", if (cfSaved) "Saved" else "Missing", valueColor = if (cfSaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink())
-        Readout("API key", if (keySaved) "Saved" else "Missing", valueColor = if (keySaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink())
-        Text(
-            "The service token is the one Open WebUI uses; change it under Home server.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(InstrumentSpacing.md))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
-            PillButton("Save & Initialize", {
-                actions.onSaveChatterbox(ChatterboxSettings(baseUrl, speechPath, healthPath, voiceName), apiKey)
-                apiKey = ""
-            }, filled = true)
-            PillButton("Test connection", actions.onTestChatterbox)
-            if (keySaved) PillButton("Clear API key", actions.onClearChatterboxKey)
-        }
-        status?.let {
-            val checking = it is ChatterboxCheck.Checking
-            val text = when (it) {
-                ChatterboxCheck.Checking -> "Checking..."
-                is ChatterboxCheck.Done -> it.status.label
-            }
-            Row(Modifier.padding(top = InstrumentSpacing.md), verticalAlignment = Alignment.CenterVertically) {
-                // Chatterbox is remote: ring when OK, ring + square on fault, idle ring while checking.
-                Led(
-                    signal = if (statusOk || checking) null else dev.lattice.edge.ui.theme.SignalKind.FAULT,
-                    route = if (!statusOk && checking) dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
-                    busy = checking, size = 8.dp,
-                )
-                Spacer(Modifier.width(InstrumentSpacing.sm))
-                Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
-            }
-        }
     }
 }
 

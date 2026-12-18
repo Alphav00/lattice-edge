@@ -7,8 +7,7 @@ import dev.lattice.edge.model.EngineId
  * same chat, [reorder] moves them behind the other on-device engines, so one slow engine does not cost the
  * full wait again on every turn. A run in which the engine answers clears it at once ([answered]).
  *
- * Only on-device engines move, and only among themselves: Open WebUI keeps its place, so a demotion never
- * sends a turn to the cloud that would otherwise have stayed on the phone. Thread-safe: the chat and the
+ * Only engines marked [EngineId.local] move, and only among themselves. Thread-safe: the chat and the
  * keyboard share one Router.
  */
 class SlowEngines(private val turns: Int = DEFAULT_TURNS) {

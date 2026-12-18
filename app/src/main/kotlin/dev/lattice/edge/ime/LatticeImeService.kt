@@ -169,7 +169,6 @@ class LatticeImeService : InputMethodService() {
         override fun show(v: DrawerView) = controller.show(v)
         override fun prompts(q: String) = db.searchPrompts(q)
         override fun customMacros() = db.customMacros()
-        override fun cloudRules() = db.cloudRulesFlow()
         override fun runSaved(p: SavedPromptEntity) { touchIdle(); controller.runSaved(p) }
         override fun newCustomPrompt(title: String, body: String) {
             val now = System.currentTimeMillis()
@@ -271,11 +270,6 @@ class LatticeImeService : InputMethodService() {
         override fun undo() = controller.undo()
         override fun insertBuffer() = controller.insertBuffer()
         override fun useBufferAsInput() { if (controller.state.buffer != null) { useBufferNext = true; controller.show(DrawerView.MACROS) } }
-        override fun setCloudRule(action: String, enabled: Boolean) { controller.setCloudRule(action, enabled) }
-        override fun toggleEngine() = controller.toggleEngine()
-        override fun setCloudEverywhere(on: Boolean) = controller.setCloudEverywhere(on)
-        override fun pickModel(id: String?) = controller.pickModel(id)
-        override fun refreshModels() = controller.refreshModels()
         override val hostPackage get() = controller.hostPackage
     }
     private var useBufferNext = false

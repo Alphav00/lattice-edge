@@ -198,14 +198,13 @@ internal const val HUB_WINDOW_CHARS = ScopeReader.WHOLE_MAX
 /** The core's second line: where work goes by default. */
 internal fun hubRouteWord(routeMode: RouteMode, privateMode: Boolean): String = when {
     privateMode -> "Private, on-device only"
-    routeMode == RouteMode.REMOTE -> "Cloud first"
     routeMode == RouteMode.LOCAL -> "On-device only"
     else -> "On-device first"
 }
 
-/** Route shape for the core line: the dot while on-device is the default, the ring when the cloud is. */
-internal fun hubRouteShape(routeMode: RouteMode, privateMode: Boolean): SignalRoute =
-    if (!privateMode && routeMode == RouteMode.REMOTE) SignalRoute.REMOTE else SignalRoute.LOCAL
+/** Route shape for the core line: always the dot, because every engine runs on the phone. */
+@Suppress("UNUSED_PARAMETER")
+internal fun hubRouteShape(routeMode: RouteMode, privateMode: Boolean): SignalRoute = SignalRoute.LOCAL
 
 /**
  * Did the last chat turn fall back or fail? The debug log is shared with the keyboard's refine path, so
@@ -261,7 +260,7 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
     val remoteReady = ui.engines.any { !it.key.local && it.value }
     // AUD-003: name every engine that is down, so the Hub says what is not ready, in engine order with short
     // names. The tile shows only "2/4 ready" on one line, so every node keeps the same two-line grid (Chi 21:3xZ);
-    // the spoken text says "2 of 4 ready, GGUF, OWUI off" and the Status screen, one tap away, lists each engine.
+    // the spoken text says "2 of 3 ready, GGUF off" and the Status screen, one tap away, lists each engine.
     val offNames = ui.engines.filterValues { !it }.keys.sortedBy { it.ordinal }.joinToString(", ") { it.short }
     val offLine = if (ready in 1 until known) "$offNames off" else null
     return listOf(
@@ -328,17 +327,15 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
         onPauseOrDispose { }
     }
     // The engine probe runs once per visit, and again when the model file or the Gemma state changes (#113).
-    LaunchedEffect(gemmaState, settings?.litertlmModelPath, settings?.owuiPaused) {
+    LaunchedEffect(gemmaState, settings?.litertlmModelPath) {
         val f = graph.activeLitertlmFile()
         litertlmFile = if (f.isFile) f.name else null
         val probed = mapOf(
             EngineId.NANO to graph.nano.available(),
             EngineId.GEMMA to graph.gemma.available(),
             EngineId.GGUF to graph.gguf.available(),
-            EngineId.OWUI to (online && graph.owui.available()),
         )
-        // A paused Open WebUI is off on purpose: the Hub counts only the engines that may answer.
-        engines = if (settings?.owuiPaused == true) probed - EngineId.OWUI else probed
+        engines = probed
     }
 
     // Hex answers a tap in the Hub core with his tap earcon (Chi 2026-12-18: "I have yet to hear any audio feedback").
@@ -369,8 +366,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             failed = failed,
             online = online,
             litertlmFile = litertlmFile,
-            // The voice that will speak for a reply that may leave the phone (#125 D3): Chatterbox only when it can, then neural, then system.
-            ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, ttsProviders) } ?: TtsProvider.SYSTEM,
+            // The voice that will speak (#125 D3): neural when it is ready, else the system voice. Both run on the phone.
+            ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, ttsProviders) } ?: TtsProvider.SYSTEM,
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
@@ -503,21 +500,20 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                         SignalReadout(
                             "Network",
                             when {
-                                ui.privateMode -> "Private mode, no cloud"
+                                ui.privateMode -> "Private mode, no web tools"
                                 !ui.online -> "Offline"
-                                else -> "Online · cloud by app rule"
+                                else -> "Online · web tools when allowed"
                             },
-                            route = if (ui.online && !ui.privateMode) SignalRoute.REMOTE else SignalRoute.IDLE,
+                            route = if (ui.online && !ui.privateMode) SignalRoute.REMOTE else SignalRoute.IDLE, // the ring means web tools may reach the network
                             signal = null,
                         )
                         SignalReadout(
                             "Voice",
                             when (ui.ttsProvider) {
-                                TtsProvider.CHATTERBOX -> "Chatterbox"
                                 TtsProvider.NEURAL -> "On-device · neural"
                                 TtsProvider.SYSTEM -> ui.ttsEngine?.let { "On-device · $it" } ?: "On-device"
                             },
-                            route = if (ui.ttsProvider.remote) SignalRoute.REMOTE else SignalRoute.LOCAL,
+                            route = SignalRoute.LOCAL,
                             signal = null,
                         )
                     }
@@ -527,7 +523,6 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                             when (ui.routeMode) {
                                 RouteMode.AUTO -> "Auto · on-device first"
                                 RouteMode.LOCAL -> "On-device only"
-                                RouteMode.REMOTE -> "Open WebUI first"
                             },
                         )
                         Readout("Model", ui.litertlmFile ?: "No .litertlm file")

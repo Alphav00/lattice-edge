@@ -1,13 +1,11 @@
 package dev.lattice.edge.screen
 
-import dev.lattice.edge.ime.CloudRule
-import dev.lattice.edge.ime.SCREEN_RULE_ACTION
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The keyboard's field context block: the same refusals and the same cloud rule as screen text. */
+/** The keyboard's field context block: the same refusals as screen text; it never leaves the phone. */
 class FieldTurnTest {
     private val host = "com.google.android.gm"
 
@@ -27,9 +25,7 @@ class FieldTurnTest {
         snap: FieldSnapshot = snapshot(),
         neverAi: Set<String> = emptySet(),
         deny: Set<String> = ScreenDenyList.DEFAULT,
-        rules: List<CloudRule> = emptyList(),
-        privateMode: Boolean = false,
-    ): ScreenPrep = FieldTurn.prepare(snap, neverAi, "dev.lattice.edge", deny, rules, privateMode)
+    ): ScreenPrep = FieldTurn.prepare(snap, neverAi, "dev.lattice.edge", deny)
 
     private fun ready(prep: ScreenPrep): ScreenContextBlocks {
         assertTrue("expected Ready, got $prep", prep is ScreenPrep.Ready)
@@ -45,27 +41,6 @@ class FieldTurnTest {
         assertEquals(2, blocks.local.nodes)
         assertEquals(ScreenSource.IME, blocks.source)
         assertTrue(blocks.logWords(), "source=ime" in blocks.logWords())
-    }
-
-    @Test fun the_cloud_sees_the_field_only_when_a_rule_for_this_app_and_screen_allows_it() {
-        assertTrue(ready(prepare()).cloud.isEmpty)
-
-        val star = listOf(CloudRule("*", SCREEN_RULE_ACTION, true))
-        assertTrue(ready(prepare(rules = star)).cloud.isEmpty)
-
-        val other = listOf(CloudRule("com.example.other", SCREEN_RULE_ACTION, true))
-        assertTrue(ready(prepare(rules = other)).cloud.isEmpty)
-
-        // A rule for this app but another action opens nothing.
-        val otherAction = listOf(CloudRule(host, "MACRO", true))
-        assertTrue(ready(prepare(rules = otherAction)).cloud.isEmpty)
-
-        val own = listOf(CloudRule(host, SCREEN_RULE_ACTION, true))
-        val allowed = ready(prepare(rules = own))
-        assertTrue(allowed.cloudAllowed)
-        assertTrue(allowed.cloud.text, "the files" in allowed.cloud.text)
-
-        assertTrue(ready(prepare(rules = own, privateMode = true)).cloud.isEmpty)
     }
 
     @Test fun this_app_the_never_ai_list_and_the_deny_list_refuse_the_block() {
@@ -114,6 +89,5 @@ class FieldTurnTest {
     @Test fun an_empty_field_gives_an_empty_block() {
         val blocks = ready(prepare(snapshot(fieldText = "  ", selected = null)))
         assertTrue(blocks.local.isEmpty)
-        assertTrue(blocks.cloud.isEmpty)
     }
 }

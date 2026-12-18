@@ -76,7 +76,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
-import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.CompanionSounds
@@ -98,8 +97,6 @@ import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
-import dev.lattice.edge.tts.ChatterboxStatus
-import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.HubTabRow
@@ -357,21 +354,8 @@ internal fun statusSummary(needs: Int, online: Boolean): String =
     (if (needs == 0) "All good" else if (needs == 1) "1 thing needs you" else "$needs things need you") +
         " · " + if (online) "Online" else "Offline"
 
-/**
- * The Status "Voice backend" panel (#114). [health] null = still checking, or not probed because
- * Chatterbox is not the chosen voice ([chosen] false).
- */
+/** The on-device voice and its Android TTS engine (#127); the Hub's voice channel reads the same facts. */
 data class VoiceBackendUi(
-    val endpoint: String,
-    val cfTokenSaved: Boolean,
-    val apiKeySaved: Boolean,
-    val chosen: Boolean,
-    val health: ChatterboxStatus?,
-    /**
-     * How Chatterbox did on the last chunk it was tried for (for a reply of several chunks, its last
-     * chunk); null: none since the app started.
-     */
-    val lastReply: RemoteSpeechOutcome? = null,
     val onConfigure: () -> Unit = {},
     /** The on-device voice's Android TTS engine (#127), with a note when it fell back; null = not bound yet. */
     val onDeviceEngine: String? = null,
@@ -683,11 +667,11 @@ internal data class OverviewTile(
 }
 
 /** Engines the Status screen always probes; GGUF shows only when it is in the map. */
-private val PROBED_ENGINES = listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI)
+private val PROBED_ENGINES = listOf(EngineId.NANO, EngineId.GEMMA)
 
 /**
  * Engines tile: how many known engines are ready. Local route when an on-device engine is ready,
- * remote when only Open WebUI is, idle with a fault mark when every known engine is offline. Busy
+ * idle with a fault mark when every known engine is offline. Busy
  * while any probed engine is still checking (missing from [engines]).
  */
 internal fun enginesOverview(engines: Map<EngineId, Boolean>): OverviewTile {
@@ -695,14 +679,12 @@ internal fun enginesOverview(engines: Map<EngineId, Boolean>): OverviewTile {
     val ready = engines.count { it.value }
     val checking = PROBED_ENGINES.count { it !in engines }
     val localReady = engines.any { it.key.local && it.value }
-    val remoteReady = engines.any { !it.key.local && it.value }
     val allOffline = known > 0 && ready == 0 && checking == 0
     return OverviewTile(
         section = StatusSection.ENGINES,
         title = "Engines",
         state = when {
             localReady -> "On-device"
-            remoteReady -> "Remote only"
             allOffline -> "Offline"
             else -> "Checking"
         },
@@ -713,7 +695,6 @@ internal fun enginesOverview(engines: Map<EngineId, Boolean>): OverviewTile {
         },
         route = when {
             localReady -> SignalRoute.LOCAL
-            remoteReady -> SignalRoute.REMOTE
             else -> SignalRoute.IDLE
         },
         signal = if (allOffline) SignalKind.FAULT else null,
@@ -721,33 +702,12 @@ internal fun enginesOverview(engines: Map<EngineId, Boolean>): OverviewTile {
     )
 }
 
-/**
- * Voice tile: Chatterbox health when it is the chosen voice (ring; fault mark when not online; idle
- * ring pulsing while checking), otherwise the on-device voice and its Android TTS engine (dot).
- * [voice] null = settings not read yet.
- */
+/** Voice tile: the on-device voice and its Android TTS engine. [voice] null = settings not read yet. */
 internal fun voiceOverview(voice: VoiceBackendUi?): OverviewTile {
-    fun tile(state: String, detail: String, route: SignalRoute?, signal: SignalKind? = null, busy: Boolean = false) =
-        OverviewTile(StatusSection.VOICE, "Voice backend", state, detail, route, signal, busy)
+    fun tile(state: String, detail: String, route: SignalRoute?) =
+        OverviewTile(StatusSection.VOICE, "Voice", state, detail, route, null, false)
     if (voice == null) return tile("Not loaded", "Reading voice settings", SignalRoute.IDLE)
-    if (!voice.chosen) return tile("On-device", voice.onDeviceEngine ?: "Engine not started", SignalRoute.LOCAL)
-    val health = voice.health
-    return when {
-        health == null -> tile("Checking", "Chatterbox", SignalRoute.IDLE, busy = true)
-        health.ok -> tile(health.label, "Chatterbox", SignalRoute.REMOTE)
-        else -> tile(health.label, "Chatterbox", SignalRoute.REMOTE, voiceSignal(health))
-    }
-}
-
-/**
- * Mark of a Chatterbox state: none when online; caution when the user's own choice or setup keeps it
- * off (Private Mode, not configured); fault when it is down, refuses access or errors.
- */
-internal fun voiceSignal(health: ChatterboxStatus): SignalKind? = when (health) {
-    ChatterboxStatus.ONLINE -> null
-    ChatterboxStatus.BLOCKED_PRIVATE, ChatterboxStatus.NOT_CONFIGURED -> SignalKind.CAUTION
-    ChatterboxStatus.OFFLINE, ChatterboxStatus.TIMEOUT, ChatterboxStatus.ACCESS_DENIED,
-    ChatterboxStatus.UNAUTHORIZED, ChatterboxStatus.ERROR -> SignalKind.FAULT
+    return tile("On-device", voice.onDeviceEngine ?: "Engine not started", SignalRoute.LOCAL)
 }
 
 /** Network tile: online, or offline with the caution mark. No route shape: the network is not an engine. */
@@ -755,7 +715,7 @@ internal fun networkOverview(online: Boolean): OverviewTile = OverviewTile(
     section = StatusSection.NETWORK,
     title = "Network",
     state = if (online) "Online" else "Offline",
-    detail = if (online) "Remote engines can be tried" else "On-device engines only",
+    detail = if (online) "Web tools can be used" else "On-device engines only",
     route = null,
     signal = if (online) null else SignalKind.CAUTION,
 )

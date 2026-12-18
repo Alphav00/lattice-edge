@@ -48,17 +48,13 @@ import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeRouterPolicy
 import dev.lattice.edge.ime.ImeState
-import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Length
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
-import dev.lattice.edge.ime.SAVED_RULE_ACTION
 import dev.lattice.edge.ime.ScopePick
 import dev.lattice.edge.ime.Tone
-import dev.lattice.edge.ime.data.CloudRuleEntity
 import dev.lattice.edge.ime.data.CustomMacroEntity
 import dev.lattice.edge.ime.data.SavedPromptEntity
-import dev.lattice.edge.ime.data.toCloudRule
 import dev.lattice.edge.hash.sha256
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
@@ -70,7 +66,6 @@ interface DrawerActions {
     fun show(v: DrawerView)
     fun prompts(q: String): Flow<List<SavedPromptEntity>>
     fun customMacros(): Flow<List<CustomMacroEntity>>
-    fun cloudRules(): Flow<List<CloudRuleEntity>>
     fun runSaved(p: SavedPromptEntity)
     fun newCustomPrompt(title: String, body: String)
     fun deletePrompt(p: SavedPromptEntity)
@@ -95,14 +90,6 @@ interface DrawerActions {
     fun undo()
     fun insertBuffer()
     fun useBufferAsInput()
-    fun setCloudRule(action: String, enabled: Boolean)
-    /** Flips the keyboard engine between On-device and Open WebUI. Never opens the cloud by itself. */
-    fun toggleEngine()
-    /** Writes the one stored "allow cloud everywhere" flag. Callers confirm before turning it on. */
-    fun setCloudEverywhere(on: Boolean)
-    /** [id] null means the app's default Open WebUI model. */
-    fun pickModel(id: String?)
-    fun refreshModels()
     val hostPackage: String?
 }
 
@@ -351,7 +338,7 @@ private fun DiffDeck(state: ImeState, a: DrawerActions) {
     val cand = state.deckText
     Column(Modifier.padding(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(state.badge + if (state.cloudUsed) "  ☁" else "", color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text(state.badge, color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f))
             Text("${if (state.candidates.isEmpty()) 0 else state.index + 1}/3", color = cs.onSurfaceVariant, fontSize = 11.sp,
                 modifier = Modifier.clickable { if (state.candidates.isNotEmpty()) state.index = (state.index + 1) % state.candidates.size })
         }
@@ -440,70 +427,10 @@ private fun TranslateView(state: ImeState, a: DrawerActions) = Column(Modifier.p
 @Composable
 private fun BufferView(state: ImeState, a: DrawerActions) = Column(Modifier.padding(6.dp).verticalScroll(rememberScrollState())) {
     val cs = MaterialTheme.colorScheme
-    val rules by remember { a.cloudRules() }.collectAsState(initial = emptyList())
     Text(state.buffer ?: "Buffer empty", fontSize = 12.sp, color = cs.onSurface, maxLines = 4)
     Row {
         Pill("Use as Input", false) { a.useBufferAsInput() }
         Pill("Insert via Diff", false) { a.insertBuffer() }
     }
     Text("LiteRT-LM: ${state.gemmaState} · Nano: ${state.nano.name.lowercase()} (retries next session)", fontSize = 12.sp, color = cs.onSurfaceVariant)
-    CloudSection(state, a, rules)
-    val pkg = a.hostPackage ?: return@Column
-    Text("Cloud for $pkg (default off)", fontSize = 12.sp, color = LocalInstrumentColors.current.signalCaution)
-    val cloudRules = rules.map { it.toCloudRule() }
-    ImeRouterPolicy.KEYBOARD_RULE_ACTIONS.forEach { act ->
-        // The switch shows the permission the policy actually gives, so it cannot read off while the
-        // text still goes to the cloud through the global flag or a wildcard rule.
-        val on = ImeRouterPolicy.appRuleAllowed(cloudRules, pkg, listOf(act), state.cloudEverywhere)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (act == SAVED_RULE_ACTION) "LIBRARY PROMPTS" else act, fontSize = 12.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
-            Switch(checked = on, onCheckedChange = { a.setCloudRule(act, it) })
-        }
-    }
-}
-
-/** Top of the cloud section (spec 3.7): the allow-everywhere switch, the engine choice, the Open WebUI model. */
-@Composable
-private fun CloudSection(state: ImeState, a: DrawerActions, rules: List<CloudRuleEntity>) {
-    val cs = MaterialTheme.colorScheme
-    var confirm by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Allow cloud everywhere (default off)", fontSize = 12.sp, color = LocalInstrumentColors.current.signalCaution, modifier = Modifier.weight(1f))
-        Switch(checked = state.cloudEverywhere, onCheckedChange = { if (it) confirm = true else { confirm = false; a.setCloudEverywhere(false) } })
-    }
-    if (confirm) {
-        Column(Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(8.dp)) {
-            Text(
-                "Text from any app may be sent to your Open WebUI server when Open WebUI is chosen. Password and other protected fields are still never sent.",
-                fontSize = 12.sp, color = cs.onSurface,
-            )
-            Row {
-                Pill("Allow everywhere", true) { confirm = false; a.setCloudEverywhere(true) }
-                Pill("Cancel", false) { confirm = false }
-            }
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Engine", fontSize = 12.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
-        Pill("On-device", state.engine == KeyboardEngine.DEVICE) { if (state.engine != KeyboardEngine.DEVICE) a.toggleEngine() }
-        Pill("Open WebUI", state.engine == KeyboardEngine.OWUI) { if (state.engine != KeyboardEngine.OWUI) a.toggleEngine() }
-    }
-    if (state.engine == KeyboardEngine.OWUI) {
-        // The controller loads the list only while cloud is open for this app; otherwise it sets a note.
-        LaunchedEffect(state.cloudEverywhere, rules, state.engine) { a.refreshModels() }
-        val models = state.owuiModels
-        val picked = state.remoteModel
-        state.modelsNote?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariant) }
-        // The picker stays up when the list could not be loaded: the user still picks the app default
-        // or a model, and sees which one the keyboard will use.
-        if (models != null || state.owuiModelsFailed) {
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                Pill("App default", picked == null) { a.pickModel(null) }
-                models?.forEach { m -> Pill(m.name.take(28), picked == m.id) { a.pickModel(m.id) } }
-            }
-            if (models == null && picked != null) {
-                Text("Using ${picked.take(28)}", fontSize = 12.sp, color = cs.onSurfaceVariant)
-            }
-        }
-    }
 }

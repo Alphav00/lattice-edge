@@ -40,7 +40,7 @@ class ChatRepositoryEditsTest {
     private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private class FakeOwui : ChatEngine {
-        override val id = EngineId.OWUI
+        override val id = EngineId.GGUF
         val calls = ArrayList<List<ChatMsg>>()
         var replies = 0
         override suspend fun available() = true
@@ -65,7 +65,7 @@ class ChatRepositoryEditsTest {
             .build()
         settings = SettingsRepository(targetContext)
         owui = FakeOwui()
-        val router = Router(mapOf(EngineId.OWUI to owui), { true }, emptyList())
+        val router = Router(mapOf(EngineId.GGUF to owui), { true }, emptyList())
         repo = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, onHistoryChanged = { changed += it })
         runBlocking { settings.setPrivate(false) }
     }

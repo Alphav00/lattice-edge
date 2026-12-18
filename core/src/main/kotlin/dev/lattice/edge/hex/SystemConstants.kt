@@ -60,7 +60,6 @@ object HexBaseline {
         "decision.situation_cap" to 4_000L,
         "decision.input_window" to 512L,
         "gguf.reply_default" to 4_096L,
-        "owui.min_context" to 32_000L,
         "fallback.wait" to 20L,
         "dream.proposals" to 10L,
         "dream.passes" to 5L,
@@ -76,7 +75,7 @@ object HexBaseline {
     )
 
     /** Ids whose live value lives in the app module; the app passes them to [SystemConstants.check]. */
-    val APP_IDS: Set<String> = setOf("decision.input_window", "gguf.reply_default", "owui.min_context", "fallback.wait")
+    val APP_IDS: Set<String> = setOf("decision.input_window", "gguf.reply_default", "fallback.wait")
 
     /** "8,000 characters", "33 ms": digits grouped with a comma whatever the phone's locale, then the unit. */
     fun format(value: Long, unit: String): String {

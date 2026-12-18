@@ -79,7 +79,7 @@ class EngineCoordinatorTest {
         coord.onChoiceChanged(ModelChoice.Local(EngineId.GGUF))
         assertEquals("Invalid .gguf file header (expected GGUF magic bytes)", coord.localModelError.value)
 
-        coord.onChoiceChanged(ModelChoice.Remote("qwen3:32b"))
+        coord.onChoiceChanged(ModelChoice.Local(EngineId.NANO))
         assertNull(coord.localModelError.value)
     }
 
@@ -161,7 +161,7 @@ class EngineCoordinatorTest {
         coord.onChoiceChanged(ModelChoice.Auto)
         coord.prepareFor(EngineId.GEMMA)
         coord.prepareFor(EngineId.GGUF)
-        coord.onChoiceChanged(ModelChoice.Remote("m"))
+        coord.onChoiceChanged(ModelChoice.Local(EngineId.NANO))
         assertEquals(1, gemmaReleased)
         assertEquals(1, ggufReleased)
     }

@@ -145,10 +145,10 @@ fun wellColor(): Color = if (LocalInstrumentColors.current.dark) MaterialTheme.c
  * "Gemma" names only a model file (catalog titles, file names), shown beside the engine where it matters.
  * Core's EngineId.label stays for logs.
  */
-val EngineId.title: String get() = when (this) { EngineId.NANO -> "Gemini Nano"; EngineId.GEMMA -> "LiteRT-LM"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "Open WebUI" }
+val EngineId.title: String get() = when (this) { EngineId.NANO -> "Gemini Nano"; EngineId.GEMMA -> "LiteRT-LM"; EngineId.GGUF -> "GGUF" }
 
-/** Short engine name used on badges: Nano, LiteRT-LM, GGUF, OWUI. */
-val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "LiteRT-LM"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "OWUI" }
+/** Short engine name used on badges: Nano, LiteRT-LM, GGUF. */
+val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "LiteRT-LM"; EngineId.GGUF -> "GGUF" }
 
 /**
  * Text-safe ink for a halo. The raw halo colors are tuned for glow; on the light Plaza surface the
@@ -172,10 +172,9 @@ fun SignalKind.ink(): Color {
  */
 enum class SignalRoute { LOCAL, REMOTE, IDLE }
 
-/** Route for an engine: on-device engines run local, Open WebUI is remote, no engine yet is idle. */
+/** Route for an engine: on-device engines run local, no engine yet is idle. */
 fun routeOf(engine: EngineId?): SignalRoute = when (engine) {
     null -> SignalRoute.IDLE
-    EngineId.OWUI -> SignalRoute.REMOTE
     EngineId.NANO, EngineId.GEMMA, EngineId.GGUF -> SignalRoute.LOCAL
 }
 
@@ -280,7 +279,7 @@ private fun stateMarkFor(tint: Color): SignalKind? {
 
 /**
  * Engine sigil: the route shape for [engine] (filled dot for the on-device engines Nano, Gemma and
- * GGUF; ring for Open WebUI; dashed outline ring while routing), never a shape of the engine's own.
+ * GGUF; dashed outline ring while routing), never a shape of the engine's own.
  * Pair it with the engine word.
  *
  * The shape is always drawn in its route's signal colour (`signal-local`, `signal-remote`, or
@@ -306,7 +305,7 @@ fun EngineSigil(engine: EngineId?, tint: Color, size: Dp = 10.dp, pulse: Boolean
 
 /**
  * Route badge under an assistant reply. Order: route shape, state mark (diamond after a fallback,
- * square when it failed), engine word, reason. "LiteRT-LM after OWUI failed" is a dot, a diamond, then
+ * square when it failed), engine word, reason. "LiteRT-LM after GGUF failed" is a dot, a diamond, then
  * the words. `surfaceContainerHigh` fill with a 1dp border in the state colour, `radius-sm` corners;
  * while routing it is the idle ring with `onSurfaceVariant` ink and an `outline` border.
  */
@@ -369,7 +368,7 @@ fun RouteBadge(
  * (dot `signal-local`, ring `signal-remote`, dashed `outline` ring for idle / not yet run), or nothing
  * when the thing has no route. [signal] adds the state mark after the shape: [SignalKind.CAUTION] a
  * diamond, [SignalKind.FAULT] a square, each in its signal colour; [SignalKind.LOCAL] and
- * [SignalKind.REMOTE] mean healthy and add no mark. "Chatterbox online": ring. "Chatterbox offline":
+ * [SignalKind.REMOTE] mean healthy and add no mark. A remote check that passes: ring. One that fails:
  * ring, then square. A check in flight: idle ring with [busy]. Pair it with a word. Pulses (800ms)
  * while [busy] unless reduced motion is on; the pulse is read in the draw phase through
  * graphicsLayer, so it does not recompose.
@@ -1193,7 +1192,7 @@ val FallbackWaits = listOf(10, 20, 30, 60)
 fun FallbackControls(
     enabled: Boolean, pin: EngineId?, waitSeconds: Int,
     onEnabled: (Boolean) -> Unit, onPin: (EngineId?) -> Unit, onWait: (Int) -> Unit,
-    availableEngines: List<EngineId> = listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
+    availableEngines: List<EngineId> = listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF),
 ) {
     val cs = MaterialTheme.colorScheme
     ToggleRow(

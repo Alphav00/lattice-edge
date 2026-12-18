@@ -68,9 +68,6 @@ ALLOWLIST_LINE_PATTERNS = {
     ("ZP-02", "app/src/main/cpp/lattice_gguf.cpp"): re.compile(
         r"^\s*#define\s+LOG[IE]\(\.\.\.\)"
     ),
-    ("ZP-02", "core/src/main/kotlin/dev/lattice/edge/tts/ChatterboxClient.kt"): re.compile(
-        r"^\s*\* Accepts "
-    ),
     ("ZP-02", "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt"): re.compile(
         r'^\s*/\*\* Pulls the "switched: \.\.\." part'
     ),

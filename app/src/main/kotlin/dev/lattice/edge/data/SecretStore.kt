@@ -19,10 +19,10 @@ import kotlinx.coroutines.withContext
 private val Context.secretStore by preferencesDataStore(name = "secrets")
 
 /**
- * CF_CLIENT_ID / CF_CLIENT_SECRET are the one Cloudflare Access service token, shared by Open WebUI
- * and Chatterbox (#114, D2). CHATTERBOX_API_KEY is sent to the Chatterbox server as a Bearer token.
+ * CF_CLIENT_ID / CF_CLIENT_SECRET are the Cloudflare Access service token for the user's own search server
+ * (Settings > Tools > Web search). Nothing else uses it.
  */
-enum class SecretKey { CF_CLIENT_ID, CF_CLIENT_SECRET, OWUI_API_KEY, CHATTERBOX_API_KEY }
+enum class SecretKey { CF_CLIENT_ID, CF_CLIENT_SECRET }
 
 /**
  * Secrets in a Preferences DataStore, each value sealed with Tink AES256-GCM.
@@ -55,6 +55,11 @@ class SecretStore(private val ctx: Context) {
 
     suspend fun clear(key: SecretKey) {
         ctx.secretStore.edit { it.remove(stringPreferencesKey(key.name)) }
+    }
+
+    /** Removes secrets that earlier builds stored under [names] (the N1/N2 cleanup). A name that is not stored is ignored. */
+    suspend fun clearRetired(names: Collection<String>) {
+        ctx.secretStore.edit { prefs -> names.forEach { prefs.remove(stringPreferencesKey(it)) } }
     }
 
     /** Returns "" when missing or undecryptable (e.g. Keystore key lost after a restore). */

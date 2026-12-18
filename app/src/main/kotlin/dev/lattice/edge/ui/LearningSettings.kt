@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
-import dev.lattice.edge.dream.DreamEngineChoice
 import dev.lattice.edge.dream.DreamMode
 import dev.lattice.edge.dream.DreamRunLabel
 import dev.lattice.edge.dream.DreamSchedule
@@ -97,20 +96,10 @@ fun LearningSection(graph: AppGraph) {
         Panel {
             Text("Dream engine", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
             Spacer(Modifier.height(8.dp))
-            PillSegments(
-                DreamEngineChoice.entries, s.engine,
-                { if (it == DreamEngineChoice.ON_DEVICE) "On-device" else "Open WebUI" },
-                { save(s.copy(engine = it)) }, Modifier.fillMaxWidth(),
-            )
             Text(
-                if (s.engine == DreamEngineChoice.ON_DEVICE) {
-                    "LiteRT-LM on this phone. Skipped when another on-device model is active. A chat message stops a dream at once."
-                } else {
-                    "Runs only on Wi-Fi or another unmetered network. Private notes, Private-mode chats, on-device-only replies and local-only memories are never sent."
-                },
+                "LiteRT-LM on this phone. Skipped when another on-device model is active. A chat message stops a dream at once.",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
-            ToggleRow("Allow dreaming on Open WebUI", "Off: an Open WebUI pick never runs.", s.allowOpenWebUi, { save(s.copy(allowOpenWebUi = it)) })
         }
         Panel {
             Text("Limits", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)

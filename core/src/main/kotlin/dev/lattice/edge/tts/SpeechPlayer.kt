@@ -22,13 +22,6 @@ data class SpeechRequest(
     val markdown: String,
     val preferred: TtsProvider = TtsProvider.SYSTEM,
     val options: SpeechOptions = SpeechOptions(),
-    val privateMode: Boolean = false,
-    val online: Boolean = true,
-    /**
-     * The reply must never leave the phone (it answers a screen or image turn): a remote voice is
-     * not used for it, whatever else is set ([TtsRouting.select]).
-     */
-    val onDeviceOnly: Boolean = false,
 )
 
 /**
@@ -48,12 +41,11 @@ interface PlaybackHooks {
 
 /**
  * The pure playback core behind the app's SpeechController: one utterance at a time, chunked text,
- * provider routing with fallback to [TtsProvider.SYSTEM], and a [state] the UI follows.
+ * provider routing with fallback to [TtsProvider.SYSTEM], and a [state] the UI follows. Every voice runs
+ * on the phone.
  *
  * A new [speak] replaces whatever was playing; [stop] silences it at once. A provider that fails
- * mid-reply hands the rest of the reply on along [TtsRouting.fallback]: a remote voice (Chatterbox,
- * #114) to the neural voice when it can speak, then to the system voice; the neural voice (#125) to
- * the system voice.
+ * mid-reply hands the rest of the reply on to the system voice (#125).
  */
 class SpeechPlayer(
     private val scope: CoroutineScope,
@@ -188,12 +180,11 @@ class SpeechPlayer(
         if (first == null) { set(gen, PlaybackState.Idle); return }
         val system = synthesizers[TtsProvider.SYSTEM]
         // select() only returns a provider that has a synthesizer, or SYSTEM.
-        var provider = TtsRouting.select(req.preferred, req.privateMode, req.online, available, req.onDeviceOnly)
+        var provider = TtsRouting.select(req.preferred, available)
         var synth: SpeechSynthesizer = synthesizers[provider]
             ?: run { set(gen, PlaybackState.Error(stream.id, "No speech engine")); return }
         val opts = req.options.clamped()
-        // A voice that fails hands the rest of the reply to the next one (TtsRouting.fallback: neural after
-        // a remote voice, else the system voice): the failed chunk and every later chunk are spoken with
+        // A voice that fails hands the rest of the reply to the system voice: the failed chunk and every later chunk are spoken with
         // it, even when the failure was only that chunk's text. When the failure says how much of the
         // chunk was not played yet, the next voice starts the chunk there (step gets it as its second
         // argument; null means the whole step again). A failure of that voice moves on again, ending
@@ -213,13 +204,12 @@ class SpeechPlayer(
             var rest: String? = null
             while (true) {
                 if (provider == TtsProvider.SYSTEM || system == null) throw failure
-                val next = TtsRouting.fallback(provider, available).takeIf { synthesizers.containsKey(it) } ?: TtsProvider.SYSTEM
+                val next = TtsRouting.fallback(provider).takeIf { synthesizers.containsKey(it) } ?: TtsProvider.SYSTEM
                 val nextSynth = synthesizers.getValue(next)
                 provider = next
                 synth = nextSynth
                 active = nextSynth
                 val reported = when (val f = failure) {
-                    is ChatterboxSpeechException -> f.remaining
                     is NeuralSpeechException -> f.remaining
                     else -> null
                 }

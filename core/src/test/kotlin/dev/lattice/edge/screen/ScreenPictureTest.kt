@@ -8,17 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenPictureTest {
-    private fun text(chars: Int, cloud: Boolean = true): ScreenContextBlocks {
+    private fun text(chars: Int): ScreenContextBlocks {
         val body = ScreenContext.header("Maps") + "\n- " + "x".repeat(chars)
         val block = ScreenContextBlock(body, 1)
-        return ScreenContextBlocks(nano = block, local = block, cloud = if (cloud) block else ScreenContextBlock.EMPTY, cloudAllowed = cloud, source = ScreenSource.ASSIST)
+        return ScreenContextBlocks(nano = block, local = block, source = ScreenSource.ASSIST)
     }
 
-    @Test fun a_picture_turn_never_has_a_cloud_block() {
-        val out = ScreenPicture.withPicture(text(40, cloud = true), "Maps", "A map of Lisbon with a blue route.")
-        assertFalse(out.cloudAllowed)
-        assertTrue(out.cloud.isEmpty)
-        assertTrue(out.forEngine(EngineId.OWUI).isEmpty)
+    @Test fun a_picture_turn_keeps_the_on_device_blocks() {
+        val out = ScreenPicture.withPicture(text(40), "Maps", "A map of Lisbon with a blue route.")
+        assertTrue(out.local.text.endsWith(ScreenPicture.LINE_PREFIX + "A map of Lisbon with a blue route."))
+        assertTrue(out.forEngine(EngineId.GEMMA).text.isNotEmpty())
     }
 
     @Test fun the_picture_line_always_fits_whole_within_each_cap() {

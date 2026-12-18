@@ -31,45 +31,48 @@ class RouterLocalModeTest {
 
     private val q = listOf(ChatMsg(Role.USER, "hello"))
 
-    /** Online, OWUI healthy, Nano and Gemma both not ready. */
+    /** Nano and Gemma both not ready. */
     private class Rig {
-        val owui = Fake(EngineId.OWUI)
         val router = Router(
-            engines = listOf(Fake(EngineId.NANO, up = false), Fake(EngineId.GEMMA, up = false), owui).associateBy { it.id },
+            engines = listOf(Fake(EngineId.NANO, up = false), Fake(EngineId.GEMMA, up = false)).associateBy { it.id },
             network = { true },
             tools = emptyList(),
         )
     }
+
+    private val noModelMessage = "No on-device model is ready. Download or pick one in Settings > Models."
 
     private suspend fun assertNoEngineOutcome(rig: Rig, req: RouteRequest) {
         val d = rig.router.decide(req)
         assertTrue("order should be empty, was ${d.order}", d.order.isEmpty())
         assertTrue(d.reason, d.reason.contains("Local"))
         val events = rig.router.run(req).toList()
-        assertEquals(0, rig.owui.calls)
         val err = (events.single() as RouterEvent.Event).event as ChatEvent.Error
-        assertTrue(err.message, err.message.startsWith("No engine available ("))
-        assertTrue(err.message, err.message.contains("Local"))
+        assertEquals(noModelMessage, err.message)
     }
 
-    @Test fun local_mode_with_no_local_engine_never_calls_owui() = runTest {
+    @Test fun local_mode_with_no_local_engine_says_to_pick_a_model() = runTest {
         assertNoEngineOutcome(Rig(), RouteRequest(q, mode = RouteMode.LOCAL))
     }
 
-    @Test fun local_model_picked_in_auto_with_no_local_engine_never_calls_owui() = runTest {
+    @Test fun local_model_picked_in_auto_with_no_local_engine_says_to_pick_a_model() = runTest {
         assertNoEngineOutcome(Rig(), RouteRequest(q, mode = RouteMode.AUTO, choice = ModelChoice.Local(EngineId.GEMMA)))
     }
 
-    @Test fun private_with_no_local_engine_gives_the_same_outcome() = runTest {
+    @Test fun auto_with_no_local_engine_gives_the_same_message() = runTest {
         val rig = Rig()
-        val events = rig.router.run(RouteRequest(q, private = true)).toList()
-        assertEquals(0, rig.owui.calls)
-        val err = (events.single() as RouterEvent.Event).event as ChatEvent.Error
-        assertTrue(err.message, err.message.startsWith("No engine available ("))
+        assertTrue(rig.router.decide(RouteRequest(q)).order.isEmpty())
+        val err = (rig.router.run(RouteRequest(q)).toList().single() as RouterEvent.Event).event as ChatEvent.Error
+        assertEquals(noModelMessage, err.message)
     }
 
-    @Test fun local_mode_with_local_engines_failing_mid_stream_never_calls_owui() = runTest {
-        val owui = Fake(EngineId.OWUI)
+    @Test fun private_with_no_local_engine_gives_the_same_outcome() = runTest {
+        val events = Rig().router.run(RouteRequest(q, private = true)).toList()
+        val err = (events.single() as RouterEvent.Event).event as ChatEvent.Error
+        assertEquals(noModelMessage, err.message)
+    }
+
+    @Test fun local_mode_with_local_engines_failing_mid_stream_ends_in_the_last_error() = runTest {
         val nano = object : ChatEngine {
             override val id = EngineId.NANO
             override suspend fun available() = true
@@ -86,23 +89,12 @@ class RouterLocalModeTest {
             }
         }
         val router = Router(
-            engines = listOf(nano, gemma, owui).associateBy { it.id },
+            engines = listOf(nano, gemma).associateBy { it.id },
             network = { true },
             tools = emptyList(),
         )
         val events = router.run(RouteRequest(q, mode = RouteMode.LOCAL)).toList()
-        assertEquals(0, owui.calls)
-        assertTrue(events.filterIsInstance<RouterEvent.Started>().none { it.engine == EngineId.OWUI })
-        assertTrue(events.filterIsInstance<RouterEvent.FellBack>().none { it.to == EngineId.OWUI })
         val err = (events.last() as RouterEvent.Event).event as ChatEvent.Error
         assertTrue(err.message, err.message.contains("gemma failed"))
-    }
-
-    @Test fun auto_with_no_local_engine_still_uses_owui() = runTest {
-        val rig = Rig()
-        val d = rig.router.decide(RouteRequest(q))
-        assertEquals(listOf(EngineId.OWUI), d.order)
-        rig.router.run(RouteRequest(q)).toList()
-        assertEquals(1, rig.owui.calls)
     }
 }

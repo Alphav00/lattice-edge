@@ -9,8 +9,7 @@ import dev.lattice.edge.memory.MemoryContext
  * the app.
  *
  * Hard rules:
- * - A turn with a picture never leaves the phone: [withPicture] drops the cloud block and sets
- *   cloudAllowed false, whatever the app's per-app rule says (the same rule as image turns, see ImageInput).
+ * - A turn with a picture never leaves the phone (the same rule as image turns, see ImageInput).
  * - The description is untrusted data from another app, masked like screen text ([ScreenRedactor.redactLine]).
  * - The screenshot itself is never stored and never logged; only the description's length is.
  */
@@ -49,15 +48,12 @@ object ScreenPicture {
     /**
      * [blocks] (null when the screen had no readable text) with the picture line added to the Nano and
      * on-device blocks, each within its cap: the text part is cut to make room, so the line always fits whole.
-     * The result never has a cloud block.
      */
     fun withPicture(blocks: ScreenContextBlocks?, appLabel: String?, description: String, source: ScreenSource = ScreenSource.ASSIST): ScreenContextBlocks {
         val line = LINE_PREFIX + description
         return ScreenContextBlocks(
             nano = add(blocks?.nano, appLabel, line, ScreenContext.NANO_MAX_CHARS),
             local = add(blocks?.local, appLabel, line, ScreenContext.LOCAL_MAX_CHARS),
-            cloud = ScreenContextBlock.EMPTY,
-            cloudAllowed = false,
             source = blocks?.source ?: source,
         )
     }

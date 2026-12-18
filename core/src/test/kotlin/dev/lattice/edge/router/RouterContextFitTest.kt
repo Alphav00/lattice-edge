@@ -66,13 +66,13 @@ class RouterContextFitTest {
     }
 
     @Test fun engine_without_window_gets_full_history() = runTest {
-        val owui = Fake(EngineId.OWUI, null)
-        val r = Router(mapOf(EngineId.OWUI to owui), network = { true }, tools = emptyList())
+        val nano = Fake(EngineId.NANO, null)
+        val r = Router(mapOf(EngineId.NANO to nano), network = { true }, tools = emptyList())
         val events = r.run(RouteRequest(longChat)).toList()
         assertTrue(events.none { it is RouterEvent.ContextTrimmed })
-        assertEquals(longChat, owui.history)
-        assertFalse(owui.turn!!.trimmed)
-        assertNull(owui.turn!!.conversationId)
+        assertEquals(longChat, nano.history)
+        assertFalse(nano.turn!!.trimmed)
+        assertNull(nano.turn!!.conversationId)
     }
 
     @Test fun prepared_window_is_used_by_the_fit() = runTest {

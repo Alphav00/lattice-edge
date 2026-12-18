@@ -14,8 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TurnRecorderStatsTest {
-    private val decision = RouteDecision(listOf(EngineId.OWUI, EngineId.GEMMA), "remote first", false)
-    private val owuiPrompt = PromptSized(mapOf(PromptPart.USER to 30, PromptPart.MEMORY to 500), 530)
+    private val decision = RouteDecision(listOf(EngineId.NANO, EngineId.GEMMA), "on-device", false)
+    private val nanoPrompt = PromptSized(mapOf(PromptPart.USER to 30, PromptPart.MEMORY to 500), 530)
     private val gemmaPrompt = PromptSized(mapOf(PromptPart.USER to 30, PromptPart.SCREEN to 900), 930, window = 4_096, trimmed = 1, backend = "GPU")
 
     @Test fun one_turn_stats_line_for_a_finished_turn() {
@@ -54,10 +54,10 @@ class TurnRecorderStatsTest {
         var now = 1_000L
         val log = DebugLog(clock = { now })
         val turn = TurnRecorder(log, clock = { now })
-        turn.on(RouterEvent.Started(EngineId.OWUI, decision, owuiPrompt))
-        turn.on(RouterEvent.Event(EngineId.OWUI, ChatEvent.Token("partial")))
+        turn.on(RouterEvent.Started(EngineId.NANO, decision, nanoPrompt))
+        turn.on(RouterEvent.Event(EngineId.NANO, ChatEvent.Token("partial")))
         now += 5_000
-        turn.on(RouterEvent.FellBack(EngineId.OWUI, EngineId.GEMMA, "connection reset", gemmaPrompt))
+        turn.on(RouterEvent.FellBack(EngineId.NANO, EngineId.GEMMA, "connection reset", gemmaPrompt))
         now += 400
         turn.on(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Token("abcd")))
         now += 600
@@ -75,8 +75,8 @@ class TurnRecorderStatsTest {
     @Test fun an_error_gives_no_stats_line() {
         val log = DebugLog()
         val turn = TurnRecorder(log)
-        turn.on(RouterEvent.Started(EngineId.OWUI, decision, owuiPrompt))
-        turn.on(RouterEvent.Event(EngineId.OWUI, ChatEvent.Error("boom")))
+        turn.on(RouterEvent.Started(EngineId.NANO, decision, nanoPrompt))
+        turn.on(RouterEvent.Event(EngineId.NANO, ChatEvent.Error("boom")))
         assertNull(turn.stats)
         assertTrue(log.events.value.none { it.kind == TurnStats.KIND })
     }

@@ -36,7 +36,7 @@ class CandidateTest {
             put(EngineId.NANO, Scripted(EngineId.NANO, nano != null, nano.orEmpty()))
             put(EngineId.GEMMA, Scripted(EngineId.GEMMA, gemma != null, gemma.orEmpty()))
         }
-        val req = ImeRouterPolicy.request("Rewrite.", "some text", cloudAllowed = false)
+        val req = ImeRouterPolicy.request("Rewrite.", "some text")
         return Router(engines, { false }, emptyList()).run(req).fold(Candidate()) { c, ev -> c.on(ev) }
     }
 
@@ -76,7 +76,7 @@ class CandidateTest {
             override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> =
                 flow { emit(ChatEvent.Token("Half a sen")); awaitCancellation() }
         }
-        val req = ImeRouterPolicy.request("Rewrite.", "some text", cloudAllowed = false)
+        val req = ImeRouterPolicy.request("Rewrite.", "some text")
         var c = Candidate()
         val router = Router(
             mapOf(EngineId.NANO to hangs),
