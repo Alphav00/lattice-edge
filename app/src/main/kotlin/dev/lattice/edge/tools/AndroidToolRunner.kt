@@ -66,6 +66,10 @@ class AndroidToolRunner(
         // runOnDevice (the on-device engines). Check the schema and flatten the arguments here,
         // before any side effect, and keep execute private so no path can skip the check.
         val spec = LocalTools.spec(name) ?: return "Unknown tool: $name"
+        // A web address or search must not carry a phone-only memory value or private note off the phone.
+        if (name in LocalTools.NETWORK && dev.lattice.edge.router.OffDeviceToolGate.carriesLocalOnly(argumentsJson)) {
+            return "$name is blocked: its address or search text contains a phone-only memory, which may not leave the phone. It was NOT run. Ask without that detail."
+        }
         val args = when (val parsed = ToolArgs.parse(spec, argumentsJson)) {
             is ToolArgs.Parsed.Bad -> return parsed.message
             is ToolArgs.Parsed.Ok -> parsed.args

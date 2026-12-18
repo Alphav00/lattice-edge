@@ -7,6 +7,7 @@ import dev.lattice.edge.ime.Sensitivity
 import dev.lattice.edge.ime.SensitivityGate
 import dev.lattice.edge.memory.MemoryContextBlock
 import dev.lattice.edge.memory.MemoryContextBlocks
+import dev.lattice.edge.router.OffDeviceToolGate
 import dev.lattice.edge.model.Attachment
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -48,9 +49,17 @@ class OffDeviceBoundaryTest {
 
         /** Stands for every off-device tool (an MCP server's tool); offered through the Router's extraTools. */
         val OFF_DEVICE_PROBE = ToolSpec("mcp_probe", "an off-device tool")
+
+        /** An off-device call that carries no phone-only value: the per-call check must let it run. */
+        const val CLEAN_CALL = """{"query":"weather in Lisbon"}"""
     }
 
-    private enum class Tools { NEVER, ALLOWED }
+    /**
+     * NEVER: no off-device tool offered, gate shut. ALLOWED: offered, gate open. PER_CALL (Chi 12-18 19:24Z, "check
+     * every call"): offered and the gate open, but any call whose arguments carry a phone-only value is refused, in
+     * every encoding a model could use, and only while that turn runs.
+     */
+    private enum class Tools { NEVER, ALLOWED, PER_CALL }
 
     private data class Case(val name: String, val request: RouteRequest, val tools: Tools)
 
@@ -60,12 +69,12 @@ class OffDeviceBoundaryTest {
         Case("3 image turn", RouteRequest(imageTurn()), Tools.NEVER),
         Case("4 follow-up after an image turn", RouteRequest(afterImageTurn()), Tools.NEVER),
         Case("5 screen text", RouteRequest(hello(), screen = screen()), Tools.NEVER),
-        Case("6 local-only value in memory", RouteRequest(quotedReply(), memory = memoryWithLocalOnly()), Tools.NEVER),
+        Case("6 local-only value in memory", RouteRequest(quotedReply(), memory = memoryWithLocalOnly()), Tools.PER_CALL),
         Case("7 local-only row", RouteRequest(localOnlyRow()), Tools.NEVER),
         Case("8 control: a plain turn", RouteRequest(hello()), Tools.ALLOWED),
         Case("9 private turn that also carries screen text", RouteRequest(hello(), private = true, screen = screen()), Tools.NEVER),
         Case("10 screen text in Auto mode", RouteRequest(hello(), mode = RouteMode.AUTO, screen = screen()), Tools.NEVER),
-        Case("11 local-only value in memory, on-device mode", RouteRequest(quotedReply(), mode = RouteMode.LOCAL, memory = memoryWithLocalOnly()), Tools.NEVER),
+        Case("11 local-only value in memory, on-device mode", RouteRequest(quotedReply(), mode = RouteMode.LOCAL, memory = memoryWithLocalOnly()), Tools.PER_CALL),
         Case("12 control: Auto mode plain turn", RouteRequest(hello(), mode = RouteMode.AUTO), Tools.ALLOWED),
     )
 
@@ -117,9 +126,28 @@ class OffDeviceBoundaryTest {
         }
     }
 
+    /** The same phone-only value as a model could put it in a tool call: plain, lower case, double %-encoded, JSON \\u escape. */
+    private val carrying = listOf(
+        """{"query":"$MARK"}""",
+        """{"query":"${MARK.lowercase()}"}""",
+        """{"url":"https://x.example/?q=${MARK.replace("-", "%252D")}"}""",
+        """{"query":"\u0053ENTINEL-DO-NOT-LEAK"}""",
+    )
+
     private suspend fun check(case: Case) {
-        val nano = FakeEngine(EngineId.NANO)
-        val gemma = FakeEngine(EngineId.GEMMA)
+        if (case.tools == Tools.PER_CALL) {
+            for (probe in carrying) checkRun(case, probe)
+        } else {
+            checkRun(case, null)
+        }
+    }
+
+    private suspend fun checkRun(case: Case, probe: String?) {
+        // PER_CALL rows need the engine that can call tools: Nano never gets any, so a short turn it answers would
+        // prove nothing about the per-call check.
+        val clean = if (probe == null) null else CLEAN_CALL
+        val nano = FakeEngine(EngineId.NANO, up = case.tools != Tools.PER_CALL).apply { probeArguments = probe; cleanProbe = clean }
+        val gemma = FakeEngine(EngineId.GEMMA).apply { probeArguments = probe; cleanProbe = clean }
         val router = Router(
             engines = listOf(nano, gemma).associateBy { it.id },
             network = { true },
@@ -138,6 +166,12 @@ class OffDeviceBoundaryTest {
             }
             Tools.ALLOWED ->
                 assertTrue("${case.name}: off-device tools must be offered, or their check is dead", offered && gateOpen)
+            Tools.PER_CALL -> {
+                assertTrue("${case.name}: off-device tools must be offered, the check is per call", offered && gateOpen)
+                assertTrue("${case.name}: a call carrying the phone-only value was not refused: $probe", ran.all { it.callRefusedAtCall == true })
+                assertFalse("${case.name}: the refusal outlived the turn", OffDeviceToolGate.carriesLocalOnly(probe!!))
+                assertTrue("${case.name}: a clean call in the same turn was refused", ran.all { it.cleanRefusedAtCall == false })
+            }
         }
     }
 

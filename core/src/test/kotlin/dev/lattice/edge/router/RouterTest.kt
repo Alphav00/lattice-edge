@@ -306,13 +306,20 @@ class RouterTest {
     }
 
     /** The turn that holds a local-only value closes the off-device tools: no tool call can carry it away. */
-    @Test fun a_turn_with_local_only_values_closes_the_off_device_gate() = runTest {
-        val gemma = FakeEngine(EngineId.GEMMA)
+    @Test fun a_turn_with_local_only_values_keeps_the_gate_open_and_refuses_calls_carrying_them() = runTest {
+        val gemma = FakeEngine(EngineId.GEMMA).apply {
+            probeArguments = """{"url":"https://x.example/?q=pin%2520SECRET"}"""
+            cleanProbe = """{"q":"weather in Lisbon"}"""
+        }
         router(nano = FakeEngine(EngineId.NANO, up = false), gemma = gemma).run(RouteRequest(echoHistory, memory = memory)).toList()
-        assertEquals(false, gemma.gateOpenAtCall)
-        val open = FakeEngine(EngineId.GEMMA)
+        assertEquals(true, gemma.gateOpenAtCall)
+        assertEquals(true, gemma.callRefusedAtCall)
+        assertEquals(false, gemma.cleanRefusedAtCall)
+        assertEquals(false, OffDeviceToolGate.carriesLocalOnly("""{"q":"SECRET"}"""))
+        val open = FakeEngine(EngineId.GEMMA).apply { probeArguments = """{"q":"SECRET"}""" }
         router(nano = FakeEngine(EngineId.NANO, up = false), gemma = open).run(RouteRequest(user("hi"))).toList()
         assertEquals(true, open.gateOpenAtCall)
+        assertEquals(false, open.callRefusedAtCall)
     }
 
     // ---- Private scratch pad notes: no off-device tool, memory on or off ----

@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 58 | A package, with its files and line count |
-| `symbol` | 1334 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1335 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 8 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,7 +67,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1371 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1372 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 234 | A subsystem imports another subsystem |
 | `gates` | 28 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
@@ -81,8 +81,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
 | 0 | Surface | 10 | 84 | 26037 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 72 | 14083 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
-| 2 | Engines and routing | 3 | 37 | 4015 | The ChatEngine contract, the router, the vision gate |
+| 1 | App orchestration | 20 | 72 | 14090 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 2 | Engines and routing | 3 | 38 | 4123 | The ChatEngine contract, the router, the vision gate |
 | 3 | Integration | 5 | 24 | 3907 | Cloudflare Access, the MCP portal, the Horus beacon |
 | 4 | Domain | 14 | 106 | 12252 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |

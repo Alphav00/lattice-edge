@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 175,
-      "lines": 21568
+      "files": 176,
+      "lines": 21676
     },
     "app": {
       "files": 159,
-      "lines": 40831
+      "lines": 40838
     }
   },
   "layers": [
@@ -64,12 +64,12 @@
     "app": {
       "subsystems": 20,
       "files": 72,
-      "lines": 14083
+      "lines": 14090
     },
     "engine": {
       "subsystems": 3,
-      "files": 37,
-      "lines": 4015
+      "files": 38,
+      "lines": 4123
     },
     "integration": {
       "subsystems": 5,
@@ -92,8 +92,8 @@
       "lines": 1580
     }
   },
-  "node_count": 1460,
-  "edge_count": 1699,
+  "node_count": 1461,
+  "edge_count": 1700,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -789,7 +789,7 @@
         "app/src/main/kotlin/dev/lattice/edge/mcp/McpRegistry.kt"
       ],
       "file_count": 1,
-      "line_count": 376
+      "line_count": 379
     },
     {
       "id": "pkg:app:net",
@@ -834,7 +834,7 @@
         "app/src/main/kotlin/dev/lattice/edge/tools/GemmaToolSet.kt"
       ],
       "file_count": 3,
-      "line_count": 610
+      "line_count": 614
     },
     {
       "id": "pkg:app:tts",
@@ -2626,7 +2626,7 @@
       "label": "CompositeToolRunner",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/mcp/McpRegistry.kt",
-      "line": 309
+      "line": 312
     },
     {
       "id": "sym:app:mcp:McpRegistry",
@@ -2659,7 +2659,7 @@
       "label": "McpTaint",
       "symbol_kind": "object",
       "file": "app/src/main/kotlin/dev/lattice/edge/mcp/McpRegistry.kt",
-      "line": 356
+      "line": 359
     },
     {
       "id": "sym:app:root:AppGraph",
@@ -6466,6 +6466,7 @@
       "files": [
         "core/src/main/kotlin/dev/lattice/edge/router/FallbackWaits.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/FirstTokenTimes.kt",
+        "core/src/main/kotlin/dev/lattice/edge/router/LocalOnlyMatch.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/SlowEngines.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/StoredReply.kt",
@@ -6473,8 +6474,8 @@
         "core/src/main/kotlin/dev/lattice/edge/router/ToolIntent.kt",
         "core/src/main/kotlin/dev/lattice/edge/router/ToolOffer.kt"
       ],
-      "file_count": 8,
-      "line_count": 1221
+      "file_count": 9,
+      "line_count": 1329
     },
     {
       "id": "pkg:core:vision",
@@ -6975,6 +6976,17 @@
       "line": 12
     },
     {
+      "id": "sym:core:router:LocalOnlyMatch",
+      "kind": "symbol",
+      "layer": "engine",
+      "module": "core",
+      "package": "router",
+      "label": "LocalOnlyMatch",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/router/LocalOnlyMatch.kt",
+      "line": 17
+    },
+    {
       "id": "sym:core:router:OffDeviceToolGate",
       "kind": "symbol",
       "layer": "engine",
@@ -6983,7 +6995,7 @@
       "label": "OffDeviceToolGate",
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 850
+      "line": 858
     },
     {
       "id": "sym:core:router:ReplyTracker",
@@ -7016,7 +7028,7 @@
       "label": "RouteRequest",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 840
+      "line": 849
     },
     {
       "id": "sym:core:router:Router",
@@ -7115,7 +7127,7 @@
       "label": "frameBlockFor",
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/router/Router.kt",
-      "line": 833
+      "line": 840
     },
     {
       "id": "sym:core:router:interface",
@@ -23190,6 +23202,11 @@
     {
       "from": "pkg:core:router",
       "to": "sym:core:router:FirstTokenTimes",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:router",
+      "to": "sym:core:router:LocalOnlyMatch",
       "kind": "contains"
     },
     {

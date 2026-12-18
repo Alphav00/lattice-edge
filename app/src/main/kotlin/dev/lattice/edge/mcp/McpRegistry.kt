@@ -233,6 +233,9 @@ class McpRegistry(
         if (!dev.lattice.edge.router.OffDeviceToolGate.open) {
             return "Tool $qualifiedName was NOT run: this chat is private or uses on-device-only content."
         }
+        if (dev.lattice.edge.router.OffDeviceToolGate.carriesLocalOnly(argumentsJson)) {
+            return "Tool $qualifiedName was NOT run: its arguments contain a phone-only memory, which may not leave the phone."
+        }
         val resolved = resolve(qualifiedName) ?: return "Unknown tool: $qualifiedName"
         val config = resolved.state.config
         val tool = resolved.tool
