@@ -58,7 +58,7 @@ class GraphRunner(
         require(store.read(threadId).isEmpty()) { "Thread $threadId already has a log; resume it instead." }
         if (advice.verdict == Verdict.REFUSE) return RunOutcome.Refused(advice)
         val t = RunThread(threadId, store, mutableListOf())
-        t.write(RUN, NodeState.READY, input, "graph=${graph.id} v${graph.version} sha=$graphSha256 started=${clock()}")
+        t.write(RUN, NodeState.READY, input, "graph=${graph.id} v${graph.version} sha=$graphSha256 started=${clock()} ${LogMeta.V2}")
         return drive(t)
     }
 
@@ -70,10 +70,13 @@ class GraphRunner(
         LogVerifier.verify(records)?.let { return RunOutcome.Stopped("The log failed its check: $it Nothing was run.") }
         val t = RunThread(threadId, store, records.toMutableList())
         pinProblem(t)?.let { return RunOutcome.Stopped(it) }
+        if (LogMeta.V2 !in LogMeta.body(t.records.first().note).split(" ")) {
+            return RunOutcome.Stopped("This thread was started under log v1. It stays readable and verifiable, but it cannot be resumed. Start a new --thread.")
+        }
         // A stop is final. A thread that ended (budget, rejection, no matching path) never runs again,
         // so re-running the same command can never call a seat or re-ask a gate Chi already answered.
         t.records.firstOrNull { it.state == NodeState.ERROR }?.let {
-            return RunOutcome.Stopped("This thread ended at ${it.nodeId} (${it.note}). Nothing was run. Start a new --thread to run again.")
+            return RunOutcome.Stopped("This thread ended at ${it.nodeId} (${LogMeta.body(it.note)}). Nothing was run. Start a new --thread to run again.")
         }
         if (answer != null) {
             val state = t.state(answer.nodeId)
@@ -97,7 +100,7 @@ class GraphRunner(
                     t.write(answer.nodeId, NodeState.DONE, pick, "path picked by Chi")
                 }
                 state == NodeState.HELD -> t.write(answer.nodeId, NodeState.DONE, answer.output ?: "", "pasted by Chi")
-                passThrough -> t.write(answer.nodeId, NodeState.DONE, answer.output ?: t.inputFor(answer.nodeId), "approved by Chi")
+                passThrough -> t.write(answer.nodeId, NodeState.DONE, answer.output ?: t.inputFor(answer.nodeId), if (answer.output != null) EDITED else "approved by Chi")
                 else -> t.write(answer.nodeId, NodeState.READY, null, APPROVED)
             }
         }
@@ -114,7 +117,7 @@ class GraphRunner(
     }
 
     private fun drive(t: RunThread): RunOutcome {
-        val started = t.records.first { it.nodeId == RUN }.note.substringAfterLast("started=").toLongOrNull() ?: clock()
+        val started = LogMeta.body(t.records.first { it.nodeId == RUN }.note).substringAfter("started=").substringBefore(" ").toLongOrNull() ?: clock()
         val sinks = mutableListOf<String>()
         var pos = 0
         while (pos < order.size) {
@@ -132,7 +135,8 @@ class GraphRunner(
                 t.write(id, NodeState.HELD, null, "interrupted mid-send; check whether it went out, then paste the result")
                 return RunOutcome.Parked(id, "Step $id was interrupted mid-send. It will not be sent again on its own.")
             }
-            if (clock() - started > graph.limits.totalWallSeconds * 1000) {
+            val wallRun = maxOf(0L, (clock() - started) - t.parkedMs())
+            if (wallRun > graph.limits.totalWallSeconds * 1000) {
                 t.write(id, NodeState.ERROR, null, "total_wall_seconds spent")
                 return RunOutcome.Stopped("The run used its ${graph.limits.totalWallSeconds} s. Stopped at $id.")
             }
@@ -210,15 +214,14 @@ class GraphRunner(
             t.write(id, NodeState.HELD, input, "seat ${node.seat} unreachable; dropped back to hold")
             return RunOutcome.Parked(id, "Seat ${node.seat} is unreachable, so $id is on hold.")
         }
-        if (node.kind in SPENDING && t.tokens() >= graph.limits.maxTokens) {
+        val usesTokens = node.kind in SPENDING
+        if (if (usesTokens) t.tokens() >= graph.limits.maxTokens else t.tokens() > graph.limits.maxTokens) {
             t.write(id, NodeState.ERROR, null, "budget spent before the call")
             return RunOutcome.Stopped("The token budget is spent, so $id was not called. Stopped.")
         }
-        val declared = node.limits.maxCostUsd ?: 0.0
-        if (node.kind in SPENDING && t.cost() + declared > graph.limits.maxCostUsd) {
-            t.write(id, NodeState.ERROR, null, "cost budget too small before the call")
-            return RunOutcome.Stopped("Step $id may cost up to USD $declared and the run has USD ${graph.limits.maxCostUsd - t.cost()} left, so it was not called. Stopped.")
-        }
+        costProblem(t, node)?.let { return it }
+        val tokCap = if (usesTokens) graph.limits.maxTokens - t.tokens() else 0L
+        val costCap = maxCostMicro - t.cost()
         val retries = node.limits.maxRetries ?: graph.limits.maxRetries
         var attempt = 0
         while (true) {
@@ -229,23 +232,24 @@ class GraphRunner(
             t.write(id, NodeState.RUNNING, null, "key=${t.threadId}:$id:${t.nodeRuns() + 1}")
             val result = runCatching { seat.run(node, input) }
             val ok = result.getOrNull()
-            if (ok != null && (ok.tokens < 0 || !ok.costUsd.isFinite() || ok.costUsd < 0.0)) {
-                t.write(id, NodeState.ERROR, null, "budget spent tokens=0 cost=0 (seat reported an impossible spend)")
+            val okMicro = ok?.let { Money.micro(it.costUsd) }
+            if (ok != null && (ok.tokens < 0 || okMicro == null)) {
+                t.write(id, NodeState.ERROR, null, "budget spent tokens=0 cost_micro=0 (seat reported an impossible spend)")
                 return RunOutcome.Stopped("Seat ${node.seat} reported spend that is negative or not a finite number at $id. Stopped.")
             }
             if (ok != null) {
                 val tokens = runCatching { Math.addExact(t.tokens(), ok.tokens) }.getOrNull()
                 if (tokens == null) {
-                    t.write(id, NodeState.ERROR, null, "budget spent tokens=0 cost=0 (token count overflowed)")
+                    t.write(id, NodeState.ERROR, null, "budget spent tokens=${ok.tokens} cost_micro=$okMicro (token count overflowed)")
                     return RunOutcome.Stopped("The token count at $id overflowed. Stopped.")
                 }
-                val cost = t.cost() + ok.costUsd
                 val nodeTokens = node.limits.maxTokens
-                if (tokens > graph.limits.maxTokens || cost > graph.limits.maxCostUsd || (nodeTokens != null && ok.tokens > nodeTokens)) {
-                    t.write(id, NodeState.ERROR, null, "budget spent tokens=${ok.tokens} cost=${ok.costUsd}")
+                if (ok.tokens > tokCap || okMicro!! > costCap || tokens > graph.limits.maxTokens || (nodeTokens != null && ok.tokens > nodeTokens)) {
+                    // True spend is logged (it counts toward B), then the run stops (T35).
+                    t.write(id, NodeState.ERROR, null, "budget spent tokens=${ok.tokens} cost_micro=$okMicro")
                     return RunOutcome.Stopped("Step $id went over the token or cost budget. Stopped.")
                 }
-                t.write(id, NodeState.DONE, ok.output, "tokens=${ok.tokens} cost=${ok.costUsd}")
+                t.write(id, NodeState.DONE, ok.output, "tokens=${ok.tokens} cost_micro=$okMicro")
                 return null
             }
             if (attempt >= retries) {
@@ -287,7 +291,7 @@ class GraphRunner(
             proposedAction = action,
             diff = node.params["diff"] ?: t.inputFor(id),
             maxTokens = workers.sumOf { it.limits.maxTokens ?: graph.limits.maxTokens }.coerceAtMost(graph.limits.maxTokens - t.tokens()).coerceAtLeast(0),
-            maxCostUsd = workers.sumOf { it.limits.maxCostUsd ?: graph.limits.maxCostUsd }.coerceAtMost(graph.limits.maxCostUsd - t.cost()).coerceAtLeast(0.0),
+            maxCostUsd = Money.usd(workers.fold(0L) { a, w -> Money.satAdd(a, w.limits.maxCostUsd?.let { Money.micro(it) } ?: maxCostMicro) }.coerceAtMost(maxCostMicro - t.cost()).coerceAtLeast(0L)),
             fatTail = fat,
             sideEffects = workers.filter { Advocate.isSideEffect(it, rules) }.map { it.id },
             escalated = t.escalated(id),
@@ -298,7 +302,9 @@ class GraphRunner(
     private inner class RunThread(val threadId: String, val store: CheckpointStore, val records: MutableList<LogRecord>) {
         fun write(nodeId: String, state: NodeState, output: String?, noteText: String) {
             // A wait records when it began (in the hashed note), so a timeout survives a restart.
-            val note = if (state == NodeState.AWAITING_APPROVAL) "$noteText $SINCE${clock()}" else noteText
+            val now = clock()
+            val body = if (state == NodeState.AWAITING_APPROVAL) "$noteText $SINCE$now" else noteText
+            val note = "$body${LogMeta.SEP}${eventFor(nodeId, state, noteText)} clk=$now"
             val r = LogRecord.make(threadId, records.size, nodeId, state, output, note, records.lastOrNull()?.hash ?: LogRecord.GENESIS)
             store.append(r)
             records += r
@@ -308,29 +314,54 @@ class GraphRunner(
         fun state(nodeId: String): NodeState = last(nodeId)?.state ?: NodeState.IDLE
         fun output(nodeId: String): String? = records.lastOrNull { it.nodeId == nodeId && it.state in OUTPUT_STATES }?.output
         fun runInput(): String = records.first { it.nodeId == RUN }.output ?: ""
-        fun approved(nodeId: String) = last(nodeId)?.note == APPROVED
-        fun escalated(nodeId: String) = last(nodeId)?.note?.startsWith(ESCALATED) == true
+        fun approved(nodeId: String) = last(nodeId)?.let { LogMeta.body(it.note) } == APPROVED
+        fun escalated(nodeId: String) = last(nodeId)?.let { LogMeta.body(it.note).startsWith(ESCALATED) } == true
         /** When this step first started waiting in its current wait (escalations keep the original time). */
         fun parkedSince(nodeId: String): Long? {
             val i = records.indexOfLast { it.nodeId == nodeId && it.state != NodeState.AWAITING_APPROVAL }
             val first = records.drop(i + 1).firstOrNull { it.nodeId == nodeId && it.state == NodeState.AWAITING_APPROVAL } ?: return null
-            return first.note.substringAfterLast(SINCE, "").toLongOrNull()
+            return LogMeta.body(first.note).substringAfterLast(SINCE, "").toLongOrNull()
         }
         fun nodeRuns() = records.count { it.state == NodeState.RUNNING }
-        fun loopsUsed(edge: RunnerEdge) = records.count { it.note == loopNote(edge) }
+        fun loopsUsed(edge: RunnerEdge) = records.count { LogMeta.body(it.note) == loopNote(edge) }
+
+        /**
+         * T37: milliseconds spent parked, folded from the log. A park (PARKED, HELD, INFLIGHT) opens at its
+         * clk, or at the SENT clk for an interrupted send; the next record for that node that is not an
+         * escalation closes it. A normal RESULT after SENT is seat time and is not paused.
+         */
+        fun parkedMs(): Long {
+            var total = 0L
+            val open = HashMap<String, Long>()
+            var lastSent = HashMap<String, Long>()
+            for (r in records) {
+                val ev = LogMeta.event(r.note) ?: continue
+                val clk = LogMeta.clk(r.note) ?: continue
+                val o = open[r.nodeId]
+                when {
+                    ev == "SENT" -> lastSent[r.nodeId] = clk
+                    ev == "ESCALATED" -> Unit
+                    ev == "PARKED" || ev == "HELD" -> if (o == null) open[r.nodeId] = clk
+                    ev == "INFLIGHT" -> if (o == null) open[r.nodeId] = lastSent[r.nodeId] ?: clk
+                    o != null -> { total = Money.satAdd(total, maxOf(0L, clk - o)); open.remove(r.nodeId) }
+                }
+            }
+            return total
+        }
         // Spend is read only from notes the runner itself writes for a worker step's result, never from
         // text a graph or a seat supplies (a gate's ask, a graph id, an error message).
         private fun spendNote(r: LogRecord): String? {
             val kind = graph.nodeById[r.nodeId]?.kind ?: return null
             if (kind !in WORKERS) return null
             return when {
-                r.state == NodeState.DONE && r.note.startsWith("tokens=") -> r.note
-                r.state == NodeState.ERROR && r.note.startsWith("budget spent tokens=") -> r.note.removePrefix("budget spent ")
+                r.state == NodeState.DONE && LogMeta.body(r.note).startsWith("tokens=") -> LogMeta.body(r.note)
+                r.state == NodeState.ERROR && LogMeta.body(r.note).startsWith("budget spent tokens=") -> LogMeta.body(r.note).removePrefix("budget spent ")
                 else -> null
             }
         }
-        fun tokens() = records.sumOf { r -> spendNote(r)?.removePrefix("tokens=")?.substringBefore(" ")?.toLongOrNull() ?: 0L }
-        fun cost() = records.sumOf { r -> spendNote(r)?.substringAfter(" cost=", "")?.toDoubleOrNull() ?: 0.0 }
+        fun tokens() = records.fold(0L) { a, r -> Money.satAdd(a, spendNote(r)?.removePrefix("tokens=")?.substringBefore(" ")?.toLongOrNull() ?: 0L) }
+        /** Spent micro-USD (T06). */
+        fun cost() = records.fold(0L) { a, r -> Money.satAdd(a, spendNote(r)?.substringAfter(" cost_micro=", "")?.substringBefore(" ")?.toLongOrNull() ?: 0L) }
 
         fun inputFor(nodeId: String): String =
             incoming[nodeId].orEmpty().filter { edgeActive(it) }.joinToString("\n") { output(it.from) ?: "" }
@@ -345,10 +376,50 @@ class GraphRunner(
 
     private fun loopNote(edge: RunnerEdge) = "loop ${edge.from}->${edge.to}"
 
+    private val maxCostMicro: Long = requireNotNull(Money.micro(graph.limits.maxCostUsd)) { "max_cost_usd must be finite and >= 0." }
+
+    /** T28: c + kappa(v) <= C_max, checked for every node before it runs, without overflow. */
+    private fun costProblem(t: RunThread, node: RunnerNode): RunOutcome? {
+        val kappa = node.limits.maxCostUsd?.let { Money.micro(it) } ?: 0L
+        val c = t.cost()
+        if (kappa <= maxCostMicro - c) return null
+        t.write(node.id, NodeState.ERROR, null, "cost budget too small before the call")
+        return RunOutcome.Stopped("Step ${node.id} may cost up to USD ${Money.usd(kappa)} and the run has USD ${Money.usd(maxOf(0L, maxCostMicro - c))} left, so it was not run. Stopped.")
+    }
+
+    /** T36: the event name stored in every record, one fixed table. */
+    private fun eventFor(nodeId: String, state: NodeState, body: String): String = when {
+        nodeId == RUN -> "RUN"
+        state == NodeState.RUNNING -> "SENT"
+        state == NodeState.AWAITING_APPROVAL -> if (body.startsWith(ESCALATED)) "ESCALATED" else "PARKED"
+        state == NodeState.DONE -> when {
+            body == APPROVED -> "APPROVED"
+            body == EDITED -> "EDITED"
+            body == "pasted by Chi" -> "CONFIRMED"
+            body == "path picked by Chi" -> "PICKED"
+            else -> "RESULT"
+        }
+        state == NodeState.READY -> when {
+            body == APPROVED -> "APPROVED_ASK"
+            body.startsWith("loop ") -> "LOOP"
+            else -> "READY"
+        }
+        state == NodeState.HELD -> if (body.startsWith("interrupted mid-send")) "INFLIGHT" else "HELD"
+        state == NodeState.ERROR -> when {
+            body == "rejected by Chi" -> "REJECTED"
+            body.startsWith("budget spent") || body.startsWith("cost budget") || body.endsWith("spent") -> "STOPPED"
+            else -> "ERROR"
+        }
+        state == NodeState.RETRYING -> "RETRY"
+        state == NodeState.IDLE -> "RESET"
+        else -> state.name
+    }
+
     private companion object {
         const val RUN = "@run"
         const val APPROVED = "approved by Chi"
         const val ESCALATED = "escalated to Chi"
+        const val EDITED = "edited by Chi"
         const val SINCE = "since="
         val WORKERS = setOf(NodeKind.MODEL, NodeKind.TOOL, NodeKind.DECIDE, NodeKind.SUBGRAPH)
         val SPENDING = setOf(NodeKind.MODEL, NodeKind.DECIDE, NodeKind.SUBGRAPH)

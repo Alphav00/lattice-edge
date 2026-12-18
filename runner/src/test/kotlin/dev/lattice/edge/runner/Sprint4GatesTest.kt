@@ -14,7 +14,7 @@ class Sprint4GatesTest {
 
     private class Count : Seat {
         var calls = 0
-        override fun run(node: RunnerNode, input: String) = SeatResult("sent:$input", tokens = 3).also { calls++ }
+        override fun run(node: RunnerNode, input: String) = SeatResult("sent:$input", tokens = 0).also { calls++ }
     }
 
     @Test fun a_gate_parks_with_a_payload_naming_what_would_run() {
