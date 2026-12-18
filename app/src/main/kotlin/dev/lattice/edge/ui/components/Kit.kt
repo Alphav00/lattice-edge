@@ -94,6 +94,10 @@ import dev.lattice.edge.ui.theme.coldOccultPrimaryGlow
 import dev.lattice.edge.ui.theme.hellscapePanel
 import dev.lattice.edge.ui.theme.hellscapePanelHead
 import dev.lattice.edge.ui.theme.prismEdge
+import dev.lattice.edge.ui.theme.LocalCornerKit
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.runtime.ReadOnlyComposable
 import dev.lattice.edge.ui.theme.color
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.isColdOccult
@@ -622,11 +626,17 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The one control shape: Material 3's full-round ends (button, segmented button and icon button
- * all use `CornerFull`). Every theme draws its own fill and edge on this same outline, so a row
- * of controls always lines up.
+ * The one control shape, from the active theme's corner style ([LocalCornerKit]): Hellscape's cut,
+ * Cold Occult's small-radius prism, the full-round pill elsewhere. Every theme draws its own fill
+ * and edge on this same outline, so a row of controls always lines up.
  */
-val ControlShape: Shape = RoundedCornerShape(percent = 50)
+val ControlShape: Shape
+    @Composable @ReadOnlyComposable get() = LocalCornerKit.current.control
+
+/** True when the theme draws its primary action hollow with the prism beam (Cold Occult, Prism dark). */
+@Composable
+@ReadOnlyComposable
+fun hollowPrimary(): Boolean = LocalCornerKit.current.hollowPrimary
 
 /** Emphasis of a control, after Material 3's button kinds. */
 enum class ControlStyle {
@@ -646,7 +656,20 @@ enum class ControlStyle {
 fun Modifier.controlChrome(style: ControlStyle, selected: Boolean = false, enabled: Boolean = true, shape: Shape = ControlShape): Modifier {
     val cs = MaterialTheme.colorScheme
     val strong = enabled && (selected || style == ControlStyle.FILLED)
-    return when {
+    val kit = LocalCornerKit.current
+    // The theme's signature glow sits behind every strong control (ember in Hellscape, ice in Cold Occult).
+    val glow = kit.glow
+    val base = if (strong && glow != null) this.shadow(InstrumentSpacing.sm, shape, clip = false, ambientColor = glow, spotColor = glow) else this
+    if (kit.hollowPrimary && enabled && style == ControlStyle.FILLED && !selected) {
+        // Hollow prism: a soft accent wash, a 1dp accent edge and the holographic beam down the left side.
+        val accent = if (isColdOccult()) ColdOccultPalette.ember else cs.primary
+        return base
+            .clip(shape)
+            .background(accent.copy(alpha = 0.16f).compositeOver(cs.surface), shape)
+            .prismEdge()
+            .border(InstrumentSize.hairline, accent, shape)
+    }
+    return base.run { when {
         isColdOccult() -> when {
             enabled && style == ControlStyle.FILLED && !selected -> this
                 .coldOccultPrimaryGlow(shape)
@@ -673,7 +696,7 @@ fun Modifier.controlChrome(style: ControlStyle, selected: Boolean = false, enabl
                 if (style == ControlStyle.OUTLINED && !selected) Modifier.border(InstrumentSize.hairline, cs.outline, shape) else Modifier,
             )
         }
-    }
+    } }
 }
 
 /** Ink (label and glyph colour) that goes with [controlChrome] for the same arguments. */
@@ -682,6 +705,7 @@ fun controlInk(style: ControlStyle, selected: Boolean = false, enabled: Boolean 
     val cs = MaterialTheme.colorScheme
     return when {
         !enabled -> cs.onSurface.copy(alpha = 0.38f)
+        hollowPrimary() && style == ControlStyle.FILLED && !selected -> cs.onSurface
         isColdOccult() -> when {
             selected -> ColdOccultPalette.goldPale
             style == ControlStyle.FILLED -> cs.onPrimary

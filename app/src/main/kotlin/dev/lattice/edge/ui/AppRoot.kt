@@ -350,19 +350,19 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
         val slot = maxWidth / tabs.size
         // The highlight slides to the chosen tab with the token's spring; it jumps under reduced motion.
         val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = DockEasing), label = "dock")
-        if (!cold) {
-            Box(
-                Modifier.offset(x = x).width(slot).fillMaxHeight()
-                    .padding(horizontal = InstrumentSpacing.xxs, vertical = DockTabInset)
-                    .then(
-                        when {
-                            aero -> Modifier.aeroChrome(AeroTileShape, selected = true)
-                            hellscape -> Modifier.hellscapeChrome(HellscapeTileShape, selected = true)
-                            else -> Modifier.clip(ControlShape).background(cs.secondaryContainer)
-                        },
-                    ),
-            )
-        }
+        // One highlight for every theme, in the theme's own control shape; the other tabs are plain labels.
+        Box(
+            Modifier.offset(x = x).width(slot).fillMaxHeight()
+                .padding(horizontal = InstrumentSpacing.xxs, vertical = DockTabInset)
+                .then(
+                    when {
+                        cold -> Modifier.coldOccultChrome(ControlShape, selected = true)
+                        aero -> Modifier.aeroChrome(AeroTileShape, selected = true)
+                        hellscape -> Modifier.hellscapeChrome(ControlShape, selected = true)
+                        else -> Modifier.clip(ControlShape).background(cs.secondaryContainer)
+                    },
+                ),
+        )
         Row(Modifier.fillMaxSize().selectableGroup()) {
             tabs.forEachIndexed { i, label ->
                 val on = i == tab
@@ -374,8 +374,7 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                         // The whole 48dp slot is the touch target; only the 32dp box inside it is drawn.
                         .selectable(on, interaction, null, role = Role.Tab) { onTab(i) }
                         .pressFeedback(interaction)
-                        .padding(horizontal = InstrumentSpacing.xxs, vertical = DockTabInset)
-                        .then(if (cold) Modifier.coldOccultChrome(ColdOccultChipShape, selected = on) else Modifier),
+                        .padding(horizontal = InstrumentSpacing.xxs, vertical = DockTabInset),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

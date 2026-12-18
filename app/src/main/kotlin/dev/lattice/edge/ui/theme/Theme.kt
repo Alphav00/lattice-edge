@@ -60,8 +60,18 @@ fun LatticeEdgeTheme(
         }
     }
 
+    // One corner style per theme (wireframes v3): Hellscape A cut with ember glow, Cold Occult E hollow
+    // prism with an ice glow, Prism dark keeps the round pill but draws its primary action hollow with the beam.
+    val corners = when {
+        hellscape -> cornerKit(CornerStyle.CUT).copy(glow = HellscapePalette.ember)
+        coldOccult -> cornerKit(CornerStyle.PRISM).copy(hollowPrimary = true, glow = AeroPalette.aqua)
+        dark && !aero -> cornerKit(CornerStyle.ROUND).copy(hollowPrimary = true, glow = AeroPalette.aqua)
+        else -> cornerKit(CornerStyle.ROUND)
+    }
+
     // Text follows the phone's own font size setting; the app applies no extra scale (accessibility).
     CompositionLocalProvider(
+        LocalCornerKit provides corners,
         LocalInstrumentColors provides extended,
         LocalExtendedColors provides extended.toLegacyExtended(),
     ) {

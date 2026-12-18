@@ -1027,7 +1027,7 @@ private fun Message(
     }
 }
 
-/** A row's "More" key (three dots) and its menu: Regenerate, Edit, Delete (UI.2). */
+/** A row's "More" key (three dots) and its menu: Save as prompt, Send to Inbox, Regenerate, Edit, Delete. */
 @Composable
 private fun MessageActions(actions: List<Pair<String, () -> Unit>>) {
     if (actions.isEmpty()) return
@@ -1087,21 +1087,15 @@ private fun UserBubble(
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
     val useCold = isColdOccult()
-    Row(Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lg), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom) {
-        MessageActions(actions)
-        if (onSendToInbox != null && text.isNotBlank()) {
-            ActionTagChip("Inbox") { onSendToInbox(text) }
-            Spacer(Modifier.width(InstrumentSpacing.xs))
-        }
-        if (onSavePrompt != null && text.isNotBlank()) {
-            SavePromptChip { onSavePrompt(text) }
-            Spacer(Modifier.width(InstrumentSpacing.xs))
-        }
-        CopyButton { onCopy(text) }
-        Spacer(Modifier.width(InstrumentSpacing.xs))
+    // One quiet action row under the bubble, on its edge: Copy, then everything else under the More key.
+    val menu = buildList {
+        if (onSavePrompt != null && text.isNotBlank()) add("Save as prompt" to { onSavePrompt(text) })
+        if (onSendToInbox != null && text.isNotBlank()) add("Send to Inbox" to { onSendToInbox(text) })
+        addAll(actions)
+    }
+    Column(Modifier.fillMaxWidth().padding(start = InstrumentSpacing.xxl), horizontalAlignment = Alignment.End) {
         SelectionContainer(
             modifier = Modifier
-                .weight(1f, fill = false)
                 .then(
                     when {
                         useCold -> Modifier.coldOccultPanel(ColdOccultPanelShape)
@@ -1120,6 +1114,10 @@ private fun UserBubble(
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
                 color = if (useAeroGlass) AeroPalette.iceText else cs.onSurface,
             )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CopyButton { onCopy(text) }
+            MessageActions(menu)
         }
     }
 }
@@ -1150,8 +1148,7 @@ private fun AssistantBlock(
     val cs = MaterialTheme.colorScheme
     var reactOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(end = InstrumentSpacing.xxl)) {
-        // AUD-006: the badge side is weighted, so Compose measures the actions first at full size and
-        // the badge and memory note take what is left (ellipsized) instead of squeezing the last action.
+        // The badge row says which engine answered; the actions sit in one quiet row under the reply.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 RouteBadge(engine, fallbackFrom = fallbackFrom, failed = failed, live = live, modifier = Modifier.padding(start = InstrumentSpacing.md))
@@ -1162,35 +1159,6 @@ private fun AssistantBlock(
                     )
                 }
             }
-            if (onRetry != null) {
-                ActionTagChip(
-                    "Retry",
-                    accent = when {
-                        isAero() -> AeroPalette.aqua
-                        isHellscape() -> HellscapePalette.sulfur
-                        else -> cs.primary
-                    },
-                    onClick = onRetry,
-                )
-                Spacer(Modifier.width(InstrumentSpacing.xs))
-            }
-            if (onSendToInbox != null && text.isNotBlank()) {
-                ActionTagChip("Inbox") { onSendToInbox(text) }
-                Spacer(Modifier.width(InstrumentSpacing.xs))
-            }
-            if (onSavePrompt != null && text.isNotBlank()) {
-                SavePromptChip { onSavePrompt(text) }
-                Spacer(Modifier.width(InstrumentSpacing.xs))
-            }
-            if (react != null && text.isNotBlank()) {
-                ReactButton(reactOpen) {
-                    if (!reactOpen) react.onRowOpened()
-                    reactOpen = !reactOpen
-                }
-            }
-            if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
-            if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
-            MessageActions(actions)
         }
         switchReason?.let {
             Text(
@@ -1250,6 +1218,34 @@ private fun AssistantBlock(
                     MarkdownContent(text, cs.onSurface, bodyStyle, live = live)
                 }
             }
+        }
+        val menu = buildList {
+            if (onSavePrompt != null && text.isNotBlank()) add("Save as prompt" to { onSavePrompt(text) })
+            if (onSendToInbox != null && text.isNotBlank()) add("Send to Inbox" to { onSendToInbox(text) })
+            addAll(actions)
+        }
+        Row(Modifier.padding(start = InstrumentSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            if (onRetry != null) {
+                ActionTagChip(
+                    "Retry",
+                    accent = when {
+                        isAero() -> AeroPalette.aqua
+                        isHellscape() -> HellscapePalette.sulfur
+                        else -> cs.primary
+                    },
+                    onClick = onRetry,
+                )
+                Spacer(Modifier.width(InstrumentSpacing.xs))
+            }
+            if (onCopy != null && text.isNotEmpty()) CopyButton { onCopy(text) }
+            if (onSpeak != null && text.isNotBlank()) SpeakButton(speaking) { onSpeak(text) }
+            if (react != null && text.isNotBlank()) {
+                ReactButton(reactOpen) {
+                    if (!reactOpen) react.onRowOpened()
+                    reactOpen = !reactOpen
+                }
+            }
+            MessageActions(menu)
         }
         if (react != null && reactOpen) {
             ReactionRow(react.palette, reactions, react.onPick, react.retryKeys, react.retryBlocked)
@@ -1555,32 +1551,6 @@ private fun PendingConfirmationBanner(
     }
 }
 
-@Composable
-private fun SavePromptChip(onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val cold = isColdOccult()
-    val shape: Shape = when {
-        cold -> ColdOccultChipShape
-        isHellscape() -> HellscapeTileShape
-        else -> RectangleShape
-    }
-    // F-02: the chip keeps its look; the touch target is reserved to 48 dp around it.
-    Box(
-        Modifier
-            .minimumInteractiveComponentSize()
-            .clip(shape)
-            .background(if (cold) ColdOccultPalette.raised else cs.surfaceContainerLow, shape)
-            .border(InstrumentSize.hairline, if (cold) ColdOccultPalette.outline else cs.outline, shape)
-            .clickable(role = SemRole.Button, onClick = onClick)
-            .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs),
-    ) {
-        Text(
-            if (cold) "SAVE" else "Save",
-            style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelSmall,
-            color = cs.primary,
-        )
-    }
-}
 
 
 /** True when an assistant reply contains a retryable failure marker (`OWUI failed` or `[error] no reply`). */
