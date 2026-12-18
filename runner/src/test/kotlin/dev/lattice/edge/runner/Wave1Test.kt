@@ -29,6 +29,7 @@ class Wave1Test {
         r.start("golden", "hello"); r.resume("golden", Answer("g", output = "edited"))
         val actual = dir.listFiles()!!.single().readText()
         val expected = res("v2-run.log")
+        if (System.getenv("GOLDEN_WRITE") == "1") expected.writeText(actual) // regenerate only on purpose (Wave 2: n counts every node, DONE(⊥) appended)
         assertTrue("golden v2-run.log missing", expected.isFile)
         assertEquals(expected.readText(), actual)
     }
@@ -38,7 +39,7 @@ class Wave1Test {
         val r = GraphRunner(goldenGraph, mapOf("s" to seat), store, clock = { 5L })
         r.start("t", "hello"); r.resume("t", Answer("g", output = "edited"))
         val evs = store.read("t").map { LogMeta.event(it.note) }
-        assertEquals(listOf("RUN", "RESULT", "PARKED", "EDITED", "SENT", "RESULT", "RESULT"), evs)
+        assertEquals(listOf("RUN", "RESULT", "PARKED", "EDITED", "SENT", "RESULT", "RESULT", "DONE"), evs)
         assertTrue(store.read("t").all { LogMeta.clk(it.note) == 5L })
     }
 

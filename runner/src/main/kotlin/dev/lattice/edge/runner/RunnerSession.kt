@@ -40,6 +40,7 @@ class RunnerSession(
                     return 0
                 }
                 is RunOutcome.Stopped -> { out("Stopped: ${o.reason}"); return 1 }
+                is RunOutcome.NoChange -> { out("Not changed: ${o.reason}"); return 1 }
                 is RunOutcome.Refused -> {
                     out("The advocate refused this graph before anything ran:")
                     o.report.graphFindings.forEach { out("  $it") }

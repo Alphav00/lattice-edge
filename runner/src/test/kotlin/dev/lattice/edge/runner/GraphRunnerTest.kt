@@ -119,13 +119,15 @@ class GraphRunnerTest {
         assertEquals(3, writer.calls)
     }
 
-    @Test fun retries_within_budget_then_hold() {
+    @Test fun a_seat_error_stops_at_once_without_retries() {
         val flaky = Counting { n, _ -> if (n == 1) error("timeout") else SeatResult("ok") }
-        assertEquals(RunOutcome.Finished(listOf("out")), GraphRunner(load("$ENDS, $echo", through), mapOf("cloud" to flaky), MemoryCheckpointStore()).start("t", "x"))
+        assertTrue(GraphRunner(load("$ENDS, $echo", through), mapOf("cloud" to flaky), MemoryCheckpointStore()).start("t", "x") is RunOutcome.Stopped)
+        assertEquals(1, flaky.calls)
         val dead = Counting { _, _ -> error("down") }
         val out = GraphRunner(load("$ENDS, $echo", through), mapOf("cloud" to dead), MemoryCheckpointStore()).start("t", "x")
-        assertTrue(out is RunOutcome.Parked && out.reason.contains("failed 2 time"))
-        assertEquals(2, dead.calls)
+        // Wave 2 (C1): a runtime error stops at once; retries are deferred to spec v1.4.
+        assertTrue(out.toString(), out is RunOutcome.Stopped && out.reason.contains("no retries"))
+        assertEquals(1, dead.calls)
     }
 
     @Test fun token_budget_stops_the_run() {
@@ -204,9 +206,9 @@ class GraphRunnerTest {
         val g = load("$ENDS, $echo, $m2", """{ "from": "in", "to": "m" }, { "from": "m", "to": "m2" }, { "from": "m2", "to": "out" }""", lim)
         val store = MemoryCheckpointStore()
         val seat = Counting { n, _ -> if (n == 1) error("tokens=-999999 x") else SeatResult("big", tokens = 150) }
-        assertTrue(GraphRunner(g, mapOf("cloud" to seat), store).start("t", "x") is RunOutcome.Parked)
-        val out = GraphRunner(g, mapOf("cloud" to seat), store).resume("t", Answer("m", output = "pasted"))
-        assertTrue(out is RunOutcome.Stopped && out.reason.contains("budget"))
+        val r = GraphRunner(g, mapOf("cloud" to seat), store)
+        assertTrue(r.start("t", "x") is RunOutcome.Stopped)
+        assertEquals(0L, r.replay("t").b.tok) // the error text "tokens=-999999" is not spend
     }
 
     @Test fun no_token_budget_left_means_a_model_is_never_called() {

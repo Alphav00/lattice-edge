@@ -64,6 +64,7 @@ class MemoryCheckpointStore : CheckpointStore {
  * crash loses at most the line being written; [read] drops a torn last line and keeps the rest.
  */
 class FileCheckpointStore(private val dir: File) : CheckpointStore {
+    private companion object { val WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Windows") }
     init { dir.mkdirs() }
 
     private fun fileFor(threadId: String) = File(dir, "${LogRecord.sha256(threadId).take(16)}.log")
@@ -73,10 +74,16 @@ class FileCheckpointStore(private val dir: File) : CheckpointStore {
             .joinToString("\t") { esc(it) }
         // Durable before return: the runner writes RUNNING here before it calls a seat, so a crash
         // after the call can never lose the "sent" record and cause a second send.
-        java.io.FileOutputStream(fileFor(record.threadId), true).use { out ->
+        val f = fileFor(record.threadId)
+        val created = !f.exists()
+        java.io.FileOutputStream(f, true).use { out ->
             out.write((line + "\n").toByteArray(Charsets.UTF_8))
             out.fd.sync()
         }
+        // T12: a new log file's directory entry is made durable too. Not on Windows, where a directory
+        // cannot be opened for sync; F_FULLFSYNC is not used. Any IOException reaches the runner,
+        // which then stops without calling a seat.
+        if (created && !WINDOWS) java.nio.channels.FileChannel.open(dir.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) }
     }
 
     override fun read(threadId: String): List<LogRecord> {
