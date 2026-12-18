@@ -883,7 +883,7 @@ internal fun litertlmReadyText(gemmaState: String): String {
     return if (backend.isEmpty()) "Ready" else "Ready ($backend)"
 }
 
-/** One engine as a tall tile: sigil, short name, LED and state word. */
+/** One engine as a tall tile: one status light (route + state), short name and state word. */
 @Composable
 private fun EngineTile(
     engine: EngineId,
@@ -904,19 +904,19 @@ private fun EngineTile(
     }
     val state = when { paused -> "Paused"; ok == null -> "Checking"; ok -> readyText; else -> "Offline" }
     Panel(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            EngineSigil(engine, if (ok == true) halo.ink() else cs.onSurfaceVariant, 14.dp)
-            Spacer(Modifier.weight(1f))
+        // One glyph cluster (MiniMax MM2-06): the light alone. An engine that is down draws the idle ring
+        // and the fault square, never its healthy route colour beside the word "Offline".
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Led(
                 signal = if (ok == false && !paused) SignalKind.FAULT else null,
-                route = when { paused || ok == null -> SignalRoute.IDLE; engine.local -> SignalRoute.LOCAL; else -> SignalRoute.REMOTE },
+                route = when { paused || ok != true -> SignalRoute.IDLE; engine.local -> SignalRoute.LOCAL; else -> SignalRoute.REMOTE },
                 busy = ok == null && !paused, size = 9.dp,
             )
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(InstrumentSpacing.lg))
         Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(subtitle, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         Text(state, style = CodeStyle, color = halo.ink())
     }
 }

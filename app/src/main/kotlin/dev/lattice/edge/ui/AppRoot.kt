@@ -275,7 +275,7 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
     val prism = isPrism()
     val drift = rememberSpin(enabled = prism || hellscape, periodMs = 14_000, label = "glimmer")
     // One shimmer clock for the frame: the glimmers drift and every themed panel's edge sheen runs on it.
-    // Hex's home: the Hub's core writes it, the HellScape tesseract starts each Hub visit there.
+    // Hex's home: the Hub's core writes it, the Hex tesseract starts each Hub visit there.
     val hexAnchor = remember { HexAnchor() }
     CompositionLocalProvider(LocalAeroDrift provides drift, LocalHexAnchor provides hexAnchor) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -289,8 +289,8 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
                     },
                 ),
             ) {
-                // Background layer: the infernal tesseract drifts behind content, so it never covers text or controls.
-                if (hellscape) InfernalTesseractOverlay()
+                // Background layer, every theme (Chi 2026-12-18): Hex drifts behind content, so it never covers text or controls.
+                InfernalTesseractOverlay()
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     Box(Modifier.weight(1f)) { content() }
                     Box {

@@ -106,6 +106,7 @@ import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.CardHeading
 import dev.lattice.edge.ui.components.CollapsibleCard
 import dev.lattice.edge.data.HexStyle
+import dev.lattice.edge.ui.components.OpenPageRow
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.ProgressPill
@@ -1037,7 +1038,6 @@ private fun LabEntryCard(actions: SettingsActions) {
 /** Hex Lab's row in System: what this theme uses now, and the way in (also: tap Hex in the Hub). */
 @Composable
 private fun HexLabEntryCard(style: HexStyle, onOpen: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
     val parts = buildList {
         style.corner?.let { add("Edge $it") }
         style.glowKind?.let { add("${it.label} glow") }
@@ -1047,46 +1047,23 @@ private fun HexLabEntryCard(style: HexStyle, onOpen: () -> Unit) {
         ) add("custom motion")
     }
     Panel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                CardHeading("Hex Lab")
-                Text(
-                    if (parts.isEmpty()) "This theme's own look" else parts.joinToString(", "),
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(InstrumentSpacing.md))
-            PillButton("Open", onOpen)
-        }
+        OpenPageRow("Hex Lab", if (parts.isEmpty()) "This theme's own look" else parts.joinToString(", "), onOpen)
     }
 }
 
 /** The "Connections" row: opens the user's MCP servers full screen. */
 @Composable
 private fun ConnectionsEntryCard(onOpen: () -> Unit, serverCount: Int) {
-    val cs = MaterialTheme.colorScheme
     Panel {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = InstrumentSpacing.minTouchTarget)
-                .clickable(role = Role.Button, onClickLabel = "Open Connections", onClick = onOpen),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                CardHeading("Connections")
-                Text(
-                    when (serverCount) {
-                        0 -> "Add your own MCP servers. Read tools look things up; Write tools ask first."
-                        1 -> "1 server. Read tools look things up; Write tools ask first."
-                        else -> "$serverCount servers. Read tools look things up; Write tools ask first."
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(InstrumentSpacing.md))
-            Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
-        }
+        OpenPageRow(
+            "Connections",
+            when (serverCount) {
+                0 -> "Add your own MCP servers. Read tools look things up; Write tools ask first."
+                1 -> "1 server. Read tools look things up; Write tools ask first."
+                else -> "$serverCount servers. Read tools look things up; Write tools ask first."
+            },
+            onOpen,
+        )
     }
 }
 
@@ -1101,20 +1078,7 @@ private fun MemoryEntryCard(
 ) {
     val cs = MaterialTheme.colorScheme
     Panel {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = InstrumentSpacing.minTouchTarget)
-                .clickable(role = Role.Button, onClickLabel = "Open Memory", onClick = onOpen),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                CardHeading("Memory")
-                Text("$MemoryKeptCopy Back up, restore and purge in Memory.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            }
-            Spacer(Modifier.width(InstrumentSpacing.md))
-            Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
-        }
+        OpenPageRow("Memory", "$MemoryKeptCopy Back up, restore and purge in Memory.", onOpen)
         Spacer(Modifier.height(InstrumentSpacing.md))
         ToggleRow(
             "Use memories in chat",

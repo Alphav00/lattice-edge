@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -791,8 +792,11 @@ fun Modifier.controlChrome(style: ControlStyle, selected: Boolean = false, enabl
                 style == ControlStyle.TONAL -> cs.surfaceContainerHigh
                 else -> Color.Transparent
             }
+            // An enabled tonal or outlined control carries a 1dp outline; only a disabled one is the flat grey
+            // fill, so a usable picker never looks switched off (MiniMax MM2-16).
+            val edged = enabled && !selected && (style == ControlStyle.OUTLINED || style == ControlStyle.TONAL)
             this.clip(shape).background(fill, shape).then(
-                if (style == ControlStyle.OUTLINED && !selected) Modifier.border(InstrumentSize.hairline, cs.outline, shape) else Modifier,
+                if (edged) Modifier.border(InstrumentSize.hairline, cs.outline, shape) else Modifier,
             )
         }
     } }
@@ -1198,5 +1202,68 @@ fun FallbackControls(
         Spacer(Modifier.height(InstrumentSpacing.sm))
         val options = (FallbackWaits + waitSeconds).distinct().sorted()
         PillSegments(options, waitSeconds, { "$it s" }, onWait, Modifier.fillMaxWidth())
+    }
+}
+
+/**
+ * A choice among many short options (Hex Lab's eight edge shapes): rows of [columns] cells on the shared
+ * control base, each at least 48dp tall and a quarter of the row wide, so no option drops under the touch
+ * size the way eight segments in one row did (MiniMax MM2-18). One selectable group with radio cells, so
+ * TalkBack reads "2 of 8, selected"; the chosen cell takes the selected fill and bold ink.
+ */
+@Composable
+fun <T> ChoiceGrid(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    columns: Int = 4,
+) {
+    Column(modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+        options.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                row.forEach { o ->
+                    val on = o == selected
+                    ControlButton(
+                        { onSelect(o) },
+                        Modifier.weight(1f).heightIn(min = InstrumentSpacing.minTouchTarget).semantics { this.selected = on },
+                        style = ControlStyle.OUTLINED, selected = on, role = Role.RadioButton,
+                        contentPadding = PaddingValues(InstrumentSpacing.xs),
+                    ) { ink ->
+                        Text(
+                            if (isColdOccult()) label(o).uppercase() else label(o),
+                            style = controlLabelStyle(bold = on), color = ink,
+                            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/**
+ * The way from a Settings card to a full page (Connections, Memory, Hex Lab): the card heading, one
+ * summary line and one trailing "Open" pill, so every such row looks and acts the same (MiniMax MM2-10).
+ * The whole row is the touch target and carries the action for TalkBack; the pill is its visible sign.
+ */
+@Composable
+fun OpenPageRow(title: String, summary: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = InstrumentSpacing.minTouchTarget)
+            .clickable(role = Role.Button, onClickLabel = "Open $title", onClick = onOpen),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            CardHeading(title)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(InstrumentSpacing.md))
+        PillButton("Open", onOpen, Modifier.clearAndSetSemantics {})
     }
 }

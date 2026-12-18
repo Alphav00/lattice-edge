@@ -50,6 +50,7 @@ import dev.lattice.edge.data.HexStyle
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.PillButton
+import dev.lattice.edge.ui.components.ChoiceGrid
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.theme.CodeStyle
@@ -62,6 +63,7 @@ import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import dev.lattice.edge.ui.theme.cornerStyleOf
 import dev.lattice.edge.ui.theme.isColdOccult
+import dev.lattice.edge.ui.theme.themeHexPalette
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -155,18 +157,11 @@ private fun HexPreview(theme: ThemeMode) {
                         anchor.center = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)
                     },
             )
-            InfernalTesseractOverlay(Modifier.matchParentSize(), anchor = anchor, force = true)
+            InfernalTesseractOverlay(Modifier.matchParentSize(), anchor = anchor, fillHome = true)
             Text(
                 "live preview · ${themeName(theme)}",
                 style = CodeStyle, color = cs.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.BottomStart),
-            )
-        }
-        if (theme != ThemeMode.HELLSCAPE) {
-            Text(
-                "Hex flies across the app in HellScape. Here it shows in this preview; edges and glow apply to the whole app.",
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(top = InstrumentSpacing.sm),
             )
         }
     }
@@ -182,8 +177,8 @@ private fun HexStyle.withColour(slot: Slot, v: Long?): HexStyle = when (slot) {
     Slot.CORE -> copy(core = v); Slot.EDGES -> copy(edges = v); Slot.TRAIL -> copy(trail = v); Slot.GLOW -> copy(glow = v)
 }
 
-private fun shownColour(style: HexStyle, slot: Slot): Color {
-    val p = HexPalette.of(style)
+private fun shownColour(style: HexStyle, slot: Slot, base: HexPalette): Color {
+    val p = HexPalette.of(style, base)
     return when (slot) { Slot.CORE -> p.core; Slot.EDGES -> p.edges; Slot.TRAIL -> p.ember; Slot.GLOW -> p.ring }
 }
 
@@ -198,6 +193,7 @@ private val SWATCHES = listOf(
 private fun HexColours(draft: HexStyle, onChange: (HexStyle) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var slot by rememberSaveable { mutableStateOf(Slot.CORE) }
+    val base = themeHexPalette()
     Row(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm), horizontalArrangement = Arrangement.SpaceBetween) {
         Slot.entries.forEach { s ->
             val picked = s == slot
@@ -212,7 +208,7 @@ private fun HexColours(draft: HexStyle, onChange: (HexStyle) -> Unit) {
                 Box(
                     Modifier
                         .size(InstrumentSize.control)
-                        .background(shownColour(draft, s), CircleShape)
+                        .background(shownColour(draft, s, base), CircleShape)
                         .border(if (picked) InstrumentSize.stroke else InstrumentSize.hairline, if (picked) cs.primary else cs.outline, CircleShape),
                 )
                 Spacer(Modifier.height(InstrumentSpacing.xs))
@@ -305,7 +301,8 @@ private fun AppStyle(draft: HexStyle, onChange: (HexStyle) -> Unit) {
     Spacer(Modifier.height(InstrumentSpacing.md))
     Text("Edge shape", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
     Spacer(Modifier.height(InstrumentSpacing.xs))
-    PillSegments(listOf<Char?>(null) + HexStyle.CORNER_LETTERS.toList(), draft.corner, { it?.toString() ?: "Auto" }, { onChange(draft.copy(corner = it)) }, Modifier.fillMaxWidth())
+    // Eight choices: two rows of four 48dp cells, not one row of 43dp segments (MiniMax MM2-18).
+    ChoiceGrid(listOf<Char?>(null) + HexStyle.CORNER_LETTERS.toList(), draft.corner, { it?.toString() ?: "Auto" }, { onChange(draft.copy(corner = it)) }, Modifier.fillMaxWidth())
     Text(
         cornerStyleOf(draft.corner)?.let { "${it.letter}: ${it.label}" } ?: "Auto: this theme's own edge",
         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,

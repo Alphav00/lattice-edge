@@ -496,18 +496,23 @@ private fun SmallTextButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     description: String? = null,
+    /** Remove and other actions that lose something: error ink, so they never look like Refresh or Edit. */
+    destructive: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     Box(
         modifier
-            .heightIn(min = 48.dp)
-            .widthIn(min = 48.dp)
+            .heightIn(min = InstrumentSpacing.minTouchTarget)
+            .widthIn(min = InstrumentSpacing.minTouchTarget)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
             .padding(horizontal = InstrumentSpacing.sm),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) cs.primary else cs.onSurface.copy(alpha = 0.38f))
+        Text(
+            label, style = MaterialTheme.typography.labelLarge,
+            color = when { !enabled -> cs.onSurface.copy(alpha = 0.38f); destructive -> cs.error; else -> cs.primary },
+        )
     }
 }
 
@@ -524,7 +529,7 @@ private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActio
             ) {
                 Text(config.name, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (server.connected) "${server.host} · ${if (server.toolCount == 1) "1 tool" else "${server.toolCount} tools"}" else "${server.host} · –",
+                    if (server.connected) "${server.host} · ${if (server.toolCount == 1) "1 tool" else "${server.toolCount} tools"}" else server.host,
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 1,
@@ -571,7 +576,7 @@ private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActio
                 SmallTextButton("Edit", { actions.onEdit(config) }, description = "Edit ${config.name}")
             }
             Spacer(Modifier.weight(1f))
-            SmallTextButton("Remove", { actions.onRemove(config.id) }, description = "Remove ${config.name}")
+            SmallTextButton("Remove", { actions.onRemove(config.id) }, description = "Remove ${config.name}", destructive = true)
         }
     }
 }
