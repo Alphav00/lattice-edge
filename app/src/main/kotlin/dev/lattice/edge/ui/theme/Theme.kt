@@ -14,12 +14,15 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import dev.lattice.edge.data.HexStyle
 import dev.lattice.edge.data.ThemeMode
 
 @Composable
 fun LatticeEdgeTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = false,
+    /** Hex Lab's saved style for this theme: edge shape, glow and the tesseract's look. */
+    hexStyle: HexStyle = HexStyle.DEFAULT,
     content: @Composable () -> Unit,
 ) {
     val mode = themeMode.canonical()
@@ -67,11 +70,12 @@ fun LatticeEdgeTheme(
         coldOccult -> cornerKit(CornerStyle.PRISM).copy(hollowPrimary = true, glow = AeroPalette.aqua)
         dark && !aero -> cornerKit(CornerStyle.ROUND).copy(hollowPrimary = true, glow = AeroPalette.aqua)
         else -> cornerKit(CornerStyle.ROUND)
-    }
+    }.withHexStyle(hexStyle, colors.primary)
 
     // Text follows the phone's own font size setting; the app applies no extra scale (accessibility).
     CompositionLocalProvider(
         LocalCornerKit provides corners,
+        LocalHexStyle provides hexStyle,
         LocalInstrumentColors provides extended,
         LocalExtendedColors provides extended.toLegacyExtended(),
     ) {

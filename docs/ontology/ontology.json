@@ -7,8 +7,8 @@
       "lines": 22361
     },
     "app": {
-      "files": 149,
-      "lines": 40348
+      "files": 152,
+      "lines": 40923
     }
   },
   "layers": [
@@ -58,13 +58,13 @@
   "layer_stats": {
     "surface": {
       "subsystems": 9,
-      "files": 77,
-      "lines": 25780
+      "files": 79,
+      "lines": 26227
     },
     "app": {
       "subsystems": 20,
-      "files": 69,
-      "lines": 13857
+      "files": 70,
+      "lines": 13985
     },
     "engine": {
       "subsystems": 3,
@@ -92,8 +92,8 @@
       "lines": 1394
     }
   },
-  "node_count": 1430,
-  "edge_count": 1665,
+  "node_count": 1448,
+  "edge_count": 1683,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -422,6 +422,7 @@
         "gen_options_default",
         "gen_options_per_chat",
         "gguf_model_path",
+        "hex_styles",
         "hub_listen",
         "identity_line",
         "litertlm_model_path",
@@ -605,14 +606,15 @@
       "files": [
         "app/src/main/kotlin/dev/lattice/edge/data/AppDatabase.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/Dreaming.kt",
+        "app/src/main/kotlin/dev/lattice/edge/data/HexStyle.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/MessageReactions.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/ScratchPad.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/SecretStore.kt",
         "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt"
       ],
-      "file_count": 7,
-      "line_count": 1451
+      "file_count": 8,
+      "line_count": 1579
     },
     {
       "id": "pkg:app:data.memory",
@@ -1650,6 +1652,28 @@
       "line": 40
     },
     {
+      "id": "sym:app:data:HexGlow",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "data",
+      "label": "HexGlow",
+      "symbol_kind": "enum",
+      "file": "app/src/main/kotlin/dev/lattice/edge/data/HexStyle.kt",
+      "line": 4
+    },
+    {
+      "id": "sym:app:data:HexStyle",
+      "kind": "symbol",
+      "layer": "app",
+      "module": "app",
+      "package": "data",
+      "label": "HexStyle",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/data/HexStyle.kt",
+      "line": 14
+    },
+    {
       "id": "sym:app:data:MIGRATION_1_2",
       "kind": "symbol",
       "layer": "app",
@@ -1878,7 +1902,7 @@
       "label": "SettingsRepository",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt",
-      "line": 216
+      "line": 218
     },
     {
       "id": "sym:app:data:StoredChatLink",
@@ -9380,6 +9404,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/ConnectionsScreen.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/GenerationOptionsEditor.kt",
+        "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/HubShowcaseScreen.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/HubTelemetry.kt",
@@ -9395,8 +9420,8 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/SystemConstantsRows.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/WriteToolConfirm.kt"
       ],
-      "file_count": 23,
-      "line_count": 11075
+      "file_count": 24,
+      "line_count": 11435
     },
     {
       "id": "pkg:app:ui.components",
@@ -9476,6 +9501,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Color.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Corners.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Hellscape.kt",
+        "app/src/main/kotlin/dev/lattice/edge/ui/theme/HexLook.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/MoodRing.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Motion.kt",
@@ -9483,8 +9509,8 @@
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Theme.kt",
         "app/src/main/kotlin/dev/lattice/edge/ui/theme/Type.kt"
       ],
-      "file_count": 11,
-      "line_count": 2590
+      "file_count": 12,
+      "line_count": 2677
     },
     {
       "id": "pkg:app:widget",
@@ -12785,9 +12811,9 @@
       "module": "app",
       "package": "ui.theme",
       "label": "CornerKit",
-      "symbol_kind": "class",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Corners.kt",
-      "line": 40
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/HexLook.kt",
+      "line": 19
     },
     {
       "id": "sym:app:ui.theme:CornerStyle",
@@ -12809,7 +12835,7 @@
       "label": "DrawScope",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 390
+      "line": 402
     },
     {
       "id": "sym:app:ui.theme:EMBERS",
@@ -12820,7 +12846,7 @@
       "label": "EMBERS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 231
+      "line": 242
     },
     {
       "id": "sym:app:ui.theme:ExtendedColors",
@@ -12919,7 +12945,7 @@
       "label": "HexAnchor",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 58
+      "line": 56
     },
     {
       "id": "sym:app:ui.theme:HexCoreTokens",
@@ -12941,7 +12967,18 @@
       "label": "HexHome",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 228
+      "line": 239
+    },
+    {
+      "id": "sym:app:ui.theme:HexPalette",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.theme",
+      "label": "HexPalette",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/HexLook.kt",
+      "line": 35
     },
     {
       "id": "sym:app:ui.theme:InfernalTesseractOverlay",
@@ -12952,7 +12989,7 @@
       "label": "InfernalTesseractOverlay",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 85
+      "line": 83
     },
     {
       "id": "sym:app:ui.theme:InfernoBack",
@@ -12966,45 +13003,12 @@
       "line": 48
     },
     {
-      "id": "sym:app:ui.theme:InfernoCore",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui.theme",
-      "label": "InfernoCore",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 50
-    },
-    {
-      "id": "sym:app:ui.theme:InfernoEdge",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui.theme",
-      "label": "InfernoEdge",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 49
-    },
-    {
       "id": "sym:app:ui.theme:InfernoHot",
       "kind": "symbol",
       "layer": "surface",
       "module": "app",
       "package": "ui.theme",
       "label": "InfernoHot",
-      "symbol_kind": "val",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 46
-    },
-    {
-      "id": "sym:app:ui.theme:InfernoRing",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui.theme",
-      "label": "InfernoRing",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
       "line": 47
@@ -13161,7 +13165,7 @@
       "label": "LatticeEdgeTheme",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Theme.kt",
-      "line": 20
+      "line": 21
     },
     {
       "id": "sym:app:ui.theme:LocalAeroDrift",
@@ -13205,7 +13209,18 @@
       "label": "LocalHexAnchor",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 72
+      "line": 70
+    },
+    {
+      "id": "sym:app:ui.theme:LocalHexStyle",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.theme",
+      "label": "LocalHexStyle",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/HexLook.kt",
+      "line": 10
     },
     {
       "id": "sym:app:ui.theme:LocalInstrumentColors",
@@ -13293,7 +13308,7 @@
       "label": "TRAIL_STEPS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 234
+      "line": 245
     },
     {
       "id": "sym:app:ui.theme:TRAIL_STEP_SECONDS",
@@ -13304,7 +13319,7 @@
       "label": "TRAIL_STEP_SECONDS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 235
+      "line": 246
     },
     {
       "id": "sym:app:ui.theme:cornerKit",
@@ -13316,6 +13331,17 @@
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/Corners.kt",
       "line": 54
+    },
+    {
+      "id": "sym:app:ui.theme:cornerStyleOf",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui.theme",
+      "label": "cornerStyleOf",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/HexLook.kt",
+      "line": 13
     },
     {
       "id": "sym:app:ui.theme:cut",
@@ -13370,7 +13396,7 @@
       "label": "infernalDepthColor",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 490
+      "line": 504
     },
     {
       "id": "sym:app:ui.theme:isAero",
@@ -13425,7 +13451,7 @@
       "label": "lerpF",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt",
-      "line": 237
+      "line": 248
     },
     {
       "id": "sym:app:ui.theme:moodFor",
@@ -13557,7 +13583,7 @@
       "label": "AppFrame",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/AppRoot.kt",
-      "line": 264
+      "line": 271
     },
     {
       "id": "sym:app:ui:AppRoot",
@@ -13569,6 +13595,17 @@
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/AppRoot.kt",
       "line": 102
+    },
+    {
+      "id": "sym:app:ui:AppStyle",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "AppStyle",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 302
     },
     {
       "id": "sym:app:ui:AssistantBlock",
@@ -13733,7 +13770,7 @@
       "label": "CORE_FLOOR",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 685
+      "line": 689
     },
     {
       "id": "sym:app:ui:CORE_FRACTION",
@@ -13744,7 +13781,7 @@
       "label": "CORE_FRACTION",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 678
+      "line": 682
     },
     {
       "id": "sym:app:ui:CORE_GAP",
@@ -13755,7 +13792,7 @@
       "label": "CORE_GAP",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 684
+      "line": 688
     },
     {
       "id": "sym:app:ui:CardTitle",
@@ -13766,7 +13803,7 @@
       "label": "CardTitle",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1484
+      "line": 1534
     },
     {
       "id": "sym:app:ui:ChannelButton",
@@ -13920,7 +13957,7 @@
       "label": "ChatterboxCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1835
+      "line": 1885
     },
     {
       "id": "sym:app:ui:ChatterboxCheck",
@@ -13931,7 +13968,7 @@
       "label": "ChatterboxCheck",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 222
+      "line": 223
     },
     {
       "id": "sym:app:ui:CockpitScreen",
@@ -14008,7 +14045,7 @@
       "label": "ConnectionCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1497
+      "line": 1547
     },
     {
       "id": "sym:app:ui:ConnectionsActions",
@@ -14041,7 +14078,7 @@
       "label": "ConnectionsEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1014
+      "line": 1064
     },
     {
       "id": "sym:app:ui:ConnectionsScreen",
@@ -14074,7 +14111,7 @@
       "label": "ConsentTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 766
+      "line": 780
     },
     {
       "id": "sym:app:ui:Context",
@@ -14085,7 +14122,7 @@
       "label": "Context",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2006
+      "line": 2056
     },
     {
       "id": "sym:app:ui:DebugShareUi",
@@ -14107,7 +14144,7 @@
       "label": "DecisionCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1377
+      "line": 1427
     },
     {
       "id": "sym:app:ui:DeleteMessageDialog",
@@ -14129,7 +14166,7 @@
       "label": "Dock",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/AppRoot.kt",
-      "line": 316
+      "line": 323
     },
     {
       "id": "sym:app:ui:DockEasing",
@@ -14140,7 +14177,7 @@
       "label": "DockEasing",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/AppRoot.kt",
-      "line": 401
+      "line": 408
     },
     {
       "id": "sym:app:ui:DockHeight",
@@ -14151,7 +14188,7 @@
       "label": "DockHeight",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/AppRoot.kt",
-      "line": 307
+      "line": 314
     },
     {
       "id": "sym:app:ui:DockNarrowSlot",
@@ -14162,7 +14199,7 @@
       "label": "DockNarrowSlot",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/AppRoot.kt",
-      "line": 313
+      "line": 320
     },
     {
       "id": "sym:app:ui:DockTabInset",
@@ -14173,7 +14210,7 @@
       "label": "DockTabInset",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/AppRoot.kt",
-      "line": 310
+      "line": 317
     },
     {
       "id": "sym:app:ui:DockedVal",
@@ -14195,7 +14232,7 @@
       "label": "DownloadGlyph",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1215
+      "line": 1265
     },
     {
       "id": "sym:app:ui:DownloadUi",
@@ -14206,7 +14243,7 @@
       "label": "DownloadUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 149
+      "line": 150
     },
     {
       "id": "sym:app:ui:DrawScope",
@@ -14316,7 +14353,7 @@
       "label": "GLOBE_POINTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 953
+      "line": 957
     },
     {
       "id": "sym:app:ui:GLOBE_RINGS",
@@ -14327,7 +14364,7 @@
       "label": "GLOBE_RINGS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 949
+      "line": 953
     },
     {
       "id": "sym:app:ui:GLOBE_SEG",
@@ -14338,7 +14375,7 @@
       "label": "GLOBE_SEG",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 950
+      "line": 954
     },
     {
       "id": "sym:app:ui:GemmaCard",
@@ -14349,7 +14386,7 @@
       "label": "GemmaCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1228
+      "line": 1278
     },
     {
       "id": "sym:app:ui:GenerationDefaultsCard",
@@ -14360,7 +14397,7 @@
       "label": "GenerationDefaultsCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1981
+      "line": 2031
     },
     {
       "id": "sym:app:ui:GenerationOptions",
@@ -14393,7 +14430,7 @@
       "label": "GgufCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1664
+      "line": 1714
     },
     {
       "id": "sym:app:ui:GgufUi",
@@ -14404,7 +14441,7 @@
       "label": "GgufUi",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 152
+      "line": 153
     },
     {
       "id": "sym:app:ui:GuardRow",
@@ -14426,7 +14463,7 @@
       "label": "HEX_GLASS_ALPHA",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 780
+      "line": 784
     },
     {
       "id": "sym:app:ui:HUB_FOLDERS",
@@ -14437,7 +14474,7 @@
       "label": "HUB_FOLDERS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 528
+      "line": 532
     },
     {
       "id": "sym:app:ui:HUB_WINDOW_CHARS",
@@ -14449,6 +14486,83 @@
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
       "line": 195
+    },
+    {
+      "id": "sym:app:ui:HexColours",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "HexColours",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 198
+    },
+    {
+      "id": "sym:app:ui:HexLabContent",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "HexLabContent",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 89
+    },
+    {
+      "id": "sym:app:ui:HexLabEntryCard",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "HexLabEntryCard",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
+      "line": 1037
+    },
+    {
+      "id": "sym:app:ui:HexLabScreen",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "HexLabScreen",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 74
+    },
+    {
+      "id": "sym:app:ui:HexMotion",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "HexMotion",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 266
+    },
+    {
+      "id": "sym:app:ui:HexPreview",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "HexPreview",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 140
+    },
+    {
+      "id": "sym:app:ui:HexStyle",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "HexStyle",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 181
     },
     {
       "id": "sym:app:ui:HubContent",
@@ -14470,18 +14584,7 @@
       "label": "HubCore",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 783
-    },
-    {
-      "id": "sym:app:ui:HubKitChip",
-      "kind": "symbol",
-      "layer": "surface",
-      "module": "app",
-      "package": "ui",
-      "label": "HubKitChip",
-      "symbol_kind": "fun",
-      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 968
+      "line": 787
     },
     {
       "id": "sym:app:ui:HubNode",
@@ -14503,7 +14606,7 @@
       "label": "HubNodeTile",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 689
+      "line": 693
     },
     {
       "id": "sym:app:ui:HubScreen",
@@ -14536,7 +14639,7 @@
       "label": "HubStage",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 564
+      "line": 568
     },
     {
       "id": "sym:app:ui:HubTarget",
@@ -14635,7 +14738,18 @@
       "label": "LabEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 996
+      "line": 1019
+    },
+    {
+      "id": "sym:app:ui:LabSlider",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "LabSlider",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 279
     },
     {
       "id": "sym:app:ui:LearningSection",
@@ -14679,7 +14793,7 @@
       "label": "LimitRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 651
+      "line": 665
     },
     {
       "id": "sym:app:ui:LinkConfirmDialog",
@@ -14778,7 +14892,7 @@
       "label": "MainActivity",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt",
-      "line": 19
+      "line": 20
     },
     {
       "id": "sym:app:ui:MarkdownContent",
@@ -14800,7 +14914,7 @@
       "label": "MemoryEntryCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1043
+      "line": 1093
     },
     {
       "id": "sym:app:ui:MemoryTab",
@@ -14811,7 +14925,7 @@
       "label": "MemoryTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 861
+      "line": 875
     },
     {
       "id": "sym:app:ui:Message",
@@ -14877,7 +14991,7 @@
       "label": "ModelSwitcherCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1625
+      "line": 1675
     },
     {
       "id": "sym:app:ui:ModelsTab",
@@ -14888,7 +15002,7 @@
       "label": "ModelsTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 880
+      "line": 894
     },
     {
       "id": "sym:app:ui:Modifier",
@@ -14921,7 +15035,7 @@
       "label": "NanoCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1455
+      "line": 1505
     },
     {
       "id": "sym:app:ui:NavGlyph",
@@ -14946,6 +15060,17 @@
       "line": 135
     },
     {
+      "id": "sym:app:ui:ORB_FRACTION",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "ORB_FRACTION",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 321
+    },
+    {
       "id": "sym:app:ui:OWUI_MIN_CONTEXT",
       "kind": "symbol",
       "layer": "surface",
@@ -14954,7 +15079,7 @@
       "label": "OWUI_MIN_CONTEXT",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 676
+      "line": 690
     },
     {
       "id": "sym:app:ui:OWUI_PAUSED_NOTE",
@@ -14977,6 +15102,17 @@
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt",
       "line": 694
+    },
+    {
+      "id": "sym:app:ui:PREVIEW_RATIO",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "PREVIEW_RATIO",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 320
     },
     {
       "id": "sym:app:ui:PROBED_ENGINES",
@@ -15034,6 +15170,17 @@
       "line": 147
     },
     {
+      "id": "sym:app:ui:PresetDot",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "PresetDot",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 238
+    },
+    {
       "id": "sym:app:ui:PrivatePill",
       "kind": "symbol",
       "layer": "surface",
@@ -15053,7 +15200,7 @@
       "label": "PromptAlignmentCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1095
+      "line": 1145
     },
     {
       "id": "sym:app:ui:PromptLibraryScreen",
@@ -15196,7 +15343,7 @@
       "label": "RecommendedModels",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1153
+      "line": 1203
     },
     {
       "id": "sym:app:ui:RouteLine",
@@ -15221,6 +15368,17 @@
       "line": 934
     },
     {
+      "id": "sym:app:ui:SWATCHES",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "SWATCHES",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 191
+    },
+    {
       "id": "sym:app:ui:SavePromptDialog",
       "kind": "symbol",
       "layer": "surface",
@@ -15240,7 +15398,7 @@
       "label": "ScreenCloudApp",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 219
+      "line": 220
     },
     {
       "id": "sym:app:ui:ScreenCloudList",
@@ -15251,7 +15409,7 @@
       "label": "ScreenCloudList",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 680
+      "line": 694
     },
     {
       "id": "sym:app:ui:SecretField",
@@ -15262,7 +15420,7 @@
       "label": "SecretField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1584
+      "line": 1634
     },
     {
       "id": "sym:app:ui:ServerRow",
@@ -15317,7 +15475,7 @@
       "label": "SettingsActions",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 228
+      "line": 229
     },
     {
       "id": "sym:app:ui:SettingsContent",
@@ -15328,7 +15486,7 @@
       "label": "SettingsContent",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 719
+      "line": 733
     },
     {
       "id": "sym:app:ui:SettingsScreen",
@@ -15339,7 +15497,7 @@
       "label": "SettingsScreen",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 316
+      "line": 321
     },
     {
       "id": "sym:app:ui:SettingsTab",
@@ -15350,7 +15508,7 @@
       "label": "SettingsTab",
       "symbol_kind": "enum",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 699
+      "line": 713
     },
     {
       "id": "sym:app:ui:SettingsUi",
@@ -15361,7 +15519,7 @@
       "label": "SettingsUi",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2018
+      "line": 2068
     },
     {
       "id": "sym:app:ui:ShareActivityRow",
@@ -15438,7 +15596,7 @@
       "label": "SignalReadout",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 538
+      "line": 542
     },
     {
       "id": "sym:app:ui:SkillsTab",
@@ -15450,6 +15608,17 @@
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/CockpitScreen.kt",
       "line": 272
+    },
+    {
+      "id": "sym:app:ui:Slot",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "Slot",
+      "symbol_kind": "enum",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 175
     },
     {
       "id": "sym:app:ui:SmallTextButton",
@@ -15482,7 +15651,7 @@
       "label": "SpeechRateRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1954
+      "line": 2004
     },
     {
       "id": "sym:app:ui:StatusActionBar",
@@ -15614,7 +15783,7 @@
       "label": "SystemTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 919
+      "line": 933
     },
     {
       "id": "sym:app:ui:TAB_CHAT",
@@ -15691,7 +15860,7 @@
       "label": "TILE_MAX_FRACTION",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 681
+      "line": 685
     },
     {
       "id": "sym:app:ui:TableView",
@@ -15812,7 +15981,7 @@
       "label": "TtsEngineRow",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1802
+      "line": 1852
     },
     {
       "id": "sym:app:ui:UploadTab",
@@ -15867,7 +16036,7 @@
       "label": "VoiceCard",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1710
+      "line": 1760
     },
     {
       "id": "sym:app:ui:VoiceStatusLamp",
@@ -15889,7 +16058,7 @@
       "label": "VoiceTab",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 910
+      "line": 924
     },
     {
       "id": "sym:app:ui:WebSearchField",
@@ -15900,7 +16069,7 @@
       "label": "WebSearchField",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1560
+      "line": 1610
     },
     {
       "id": "sym:app:ui:WireGlobe",
@@ -15911,7 +16080,7 @@
       "label": "WireGlobe",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 886
+      "line": 890
     },
     {
       "id": "sym:app:ui:WriteToolConfirmContent",
@@ -15944,7 +16113,7 @@
       "label": "appLabel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 2009
+      "line": 2059
     },
     {
       "id": "sym:app:ui:appSystemConstants",
@@ -16288,6 +16457,17 @@
       "line": 786
     },
     {
+      "id": "sym:app:ui:level",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "level",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 259
+    },
+    {
       "id": "sym:app:ui:litertlmReadyText",
       "kind": "symbol",
       "layer": "surface",
@@ -16373,7 +16553,7 @@
       "label": "rememberTimeFormat",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt",
-      "line": 531
+      "line": 535
     },
     {
       "id": "sym:app:ui:resumeOwuiOnSave",
@@ -16384,7 +16564,7 @@
       "label": "resumeOwuiOnSave",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 875
+      "line": 889
     },
     {
       "id": "sym:app:ui:samplingLabel",
@@ -16406,7 +16586,7 @@
       "label": "settingsLimitRows",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 663
+      "line": 677
     },
     {
       "id": "sym:app:ui:showToolFixture",
@@ -16418,6 +16598,17 @@
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/ConnectionsScreen.kt",
       "line": 874
+    },
+    {
+      "id": "sym:app:ui:shownColour",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "shownColour",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 185
     },
     {
       "id": "sym:app:ui:systemConstantChecks",
@@ -16464,6 +16655,17 @@
       "line": 179
     },
     {
+      "id": "sym:app:ui:themeName",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "ui",
+      "label": "themeName",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt",
+      "line": 129
+    },
+    {
       "id": "sym:app:ui:toUi",
       "kind": "symbol",
       "layer": "surface",
@@ -16472,7 +16674,7 @@
       "label": "toUi",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt",
-      "line": 1598
+      "line": 1648
     },
     {
       "id": "sym:app:ui:voiceOverview",
@@ -16813,6 +17015,16 @@
     {
       "from": "pkg:app:data",
       "to": "ent:app:data:dream_runs",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "sym:app:data:HexGlow",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:data",
+      "to": "sym:app:data:HexStyle",
       "kind": "contains"
     },
     {
@@ -18537,6 +18749,86 @@
     },
     {
       "from": "pkg:app:ui",
+      "to": "sym:app:ui:HexLabScreen",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:HexLabContent",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:themeName",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:HexPreview",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:Slot",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:HexStyle",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:shownColour",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:SWATCHES",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:HexColours",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:PresetDot",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:level",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:HexMotion",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:LabSlider",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:AppStyle",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:PREVIEW_RATIO",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:ORB_FRACTION",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
       "to": "sym:app:ui:HubTarget",
       "kind": "contains"
     },
@@ -18678,11 +18970,6 @@
     {
       "from": "pkg:app:ui",
       "to": "sym:app:ui:GLOBE_POINTS",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui",
-      "to": "sym:app:ui:HubKitChip",
       "kind": "contains"
     },
     {
@@ -19068,6 +19355,11 @@
     {
       "from": "pkg:app:ui",
       "to": "sym:app:ui:LabEntryCard",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui",
+      "to": "sym:app:ui:HexLabEntryCard",
       "kind": "contains"
     },
     {
@@ -20547,27 +20839,27 @@
     },
     {
       "from": "pkg:app:ui.theme",
+      "to": "sym:app:ui.theme:LocalHexStyle",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.theme",
+      "to": "sym:app:ui.theme:cornerStyleOf",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.theme",
+      "to": "sym:app:ui.theme:HexPalette",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:ui.theme",
       "to": "sym:app:ui.theme:InfernoHot",
       "kind": "contains"
     },
     {
       "from": "pkg:app:ui.theme",
-      "to": "sym:app:ui.theme:InfernoRing",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui.theme",
       "to": "sym:app:ui.theme:InfernoBack",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui.theme",
-      "to": "sym:app:ui.theme:InfernoEdge",
-      "kind": "contains"
-    },
-    {
-      "from": "pkg:app:ui.theme",
-      "to": "sym:app:ui.theme:InfernoCore",
       "kind": "contains"
     },
     {
@@ -25718,7 +26010,7 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:data",
-        "import_count": 12
+        "import_count": 17
       },
       {
         "from": "pkg:app:ui",
@@ -25768,7 +26060,7 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:root",
-        "import_count": 12
+        "import_count": 13
       },
       {
         "from": "pkg:app:ui",
@@ -25788,7 +26080,7 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:ui.components",
-        "import_count": 116
+        "import_count": 120
       },
       {
         "from": "pkg:app:ui",
@@ -25803,7 +26095,7 @@
       {
         "from": "pkg:app:ui",
         "to": "pkg:app:ui.theme",
-        "import_count": 140
+        "import_count": 150
       },
       {
         "from": "pkg:app:ui",
@@ -25978,7 +26270,7 @@
       {
         "from": "pkg:app:ui.theme",
         "to": "pkg:app:data",
-        "import_count": 1
+        "import_count": 4
       },
       {
         "from": "pkg:app:ui.theme",
@@ -26603,7 +26895,12 @@
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:131 -> dev.lattice.edge.data.MessageEntity",
           "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt:72 -> dev.lattice.edge.data.SecretKey",
           "app/src/main/kotlin/dev/lattice/edge/ui/ConnectionsScreen.kt:58 -> dev.lattice.edge.data.AppSettings",
-          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:12 -> dev.lattice.edge.data.AppSettings",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:48 -> dev.lattice.edge.data.HexGlow",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:49 -> dev.lattice.edge.data.HexStyle",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:50 -> dev.lattice.edge.data.ThemeMode",
+          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:13 -> dev.lattice.edge.data.AppSettings",
+          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:3 -> dev.lattice.edge.data.HexStyle",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:108 -> dev.lattice.edge.data.HexStyle",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:71 -> dev.lattice.edge.data.AppSettings",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:75 -> dev.lattice.edge.data.SecretKey",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:76 -> dev.lattice.edge.data.ThemeMode",
@@ -26683,10 +26980,11 @@
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:96 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt:66 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/ConnectionsScreen.kt:57 -> dev.lattice.edge.AppGraph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/HexLabScreen.kt:47 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/HubScreen.kt:78 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/HubVoiceUi.kt:54 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/LearningSettings.kt:30 -> dev.lattice.edge.AppGraph",
-          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:13 -> dev.lattice.edge.graph",
+          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:14 -> dev.lattice.edge.graph",
           "app/src/main/kotlin/dev/lattice/edge/ui/PromptLibraryScreen.kt:46 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:70 -> dev.lattice.edge.AppGraph",
           "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:67 -> dev.lattice.edge.AppGraph"
@@ -26699,7 +26997,7 @@
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:107 -> dev.lattice.edge.service.AssistantService",
           "app/src/main/kotlin/dev/lattice/edge/ui/CompanionSettings.kt:88 -> dev.lattice.edge.service.AssistantService",
-          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:15 -> dev.lattice.edge.service.AssistantService",
+          "app/src/main/kotlin/dev/lattice/edge/ui/MainActivity.kt:16 -> dev.lattice.edge.service.AssistantService",
           "app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt:89 -> dev.lattice.edge.service.AssistantService"
         ]
       },
@@ -26717,8 +27015,8 @@
         "reason": "back edge in the canonical package order",
         "imports": [
           "app/src/main/kotlin/dev/lattice/edge/ui/ChatScreen.kt:162 -> dev.lattice.edge.tts.SpeechController",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:117 -> dev.lattice.edge.tts.ActiveTtsEngine",
-          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:125 -> dev.lattice.edge.tts.TtsVoice"
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:118 -> dev.lattice.edge.tts.ActiveTtsEngine",
+          "app/src/main/kotlin/dev/lattice/edge/ui/SettingsScreen.kt:126 -> dev.lattice.edge.tts.TtsVoice"
         ]
       },
       {
@@ -26826,7 +27124,10 @@
         "to": "pkg:app:data",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/ui/theme/Theme.kt:17 -> dev.lattice.edge.data.ThemeMode"
+          "app/src/main/kotlin/dev/lattice/edge/ui/theme/HexLook.kt:6 -> dev.lattice.edge.data.HexGlow",
+          "app/src/main/kotlin/dev/lattice/edge/ui/theme/HexLook.kt:7 -> dev.lattice.edge.data.HexStyle",
+          "app/src/main/kotlin/dev/lattice/edge/ui/theme/Theme.kt:17 -> dev.lattice.edge.data.HexStyle",
+          "app/src/main/kotlin/dev/lattice/edge/ui/theme/Theme.kt:18 -> dev.lattice.edge.data.ThemeMode"
         ]
       },
       {
@@ -26842,7 +27143,7 @@
         "to": "pkg:app:ui.components",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt:39 -> dev.lattice.edge.ui.components.rememberReducedMotion"
+          "app/src/main/kotlin/dev/lattice/edge/ui/theme/InfernalTesseractOverlay.kt:40 -> dev.lattice.edge.ui.components.rememberReducedMotion"
         ]
       },
       {

@@ -133,7 +133,7 @@ import dev.lattice.edge.ui.theme.InstrumentSize
  */
 
 /** Where a hub node leads. */
-enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, KIT }
+enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, HEX_LAB }
 
 /** One orbiting node: title, a short value, and the route shape / state mark for it (null = no shape). */
 data class HubNode(
@@ -387,7 +387,6 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                 Spacer(Modifier.width(InstrumentSpacing.sm))
             }
             val word = hubRouteWord(ui.routeMode, ui.privateMode)
-            HubKitChip(onClick = { onOpen(HubTarget.KIT) })
             Row(
                 Modifier
                     .clip(MaterialTheme.shapes.small)
@@ -414,7 +413,12 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             core = { coreSize ->
                 val mood = moodFor(engine, streaming = ui.telemetry.streaming, fellBack = ui.fellBack, failed = ui.failed)
                 val voice = ui.voice
-                if (voice != null) DockedVal(diameter = coreSize, voice = voice, mood = mood) else HubCore(
+                // Hex lives in the core: tapping it opens Hex Lab (Chi 19:53: the Kit chip goes, Hex opens the lab).
+                if (voice != null) DockedVal(diameter = coreSize, voice = voice, mood = mood) else Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = "Open Hex Lab") { onOpen(HubTarget.HEX_LAB) },
+                ) { HubCore(
                     diameter = coreSize,
                     name = "Lattice Edge",
                     routeWord = hubRouteWord(ui.routeMode, ui.privateMode),
@@ -427,7 +431,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                         ui.fellBack -> "Last reply fell back"
                         else -> ""
                     },
-                )
+                ) }
             },
             onOpen = onOpen,
             modifier = Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lg),
@@ -963,26 +967,3 @@ private val GLOBE_POINTS: FloatArray = FloatArray((GLOBE_RINGS + 1) * GLOBE_SEG 
     }
 }
 
-/** A chip in the Hub header that opens the Hub UI kit: the tabs, the accordion and the expandable section. */
-@Composable
-private fun HubKitChip(onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .heightIn(min = InstrumentSpacing.minTouchTarget)
-            .clip(MaterialTheme.shapes.small)
-            .then(
-                when {
-                    isColdOccult() -> Modifier.coldOccultChrome(ColdOccultChipShape, selected = false)
-                    isAero() -> Modifier.aeroChrome(AeroChipShape)
-                    isHellscape() -> Modifier.hellscapeChrome(HellscapeChipShape)
-                    else -> Modifier
-                },
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(if (isColdOccult()) "KIT" else "Kit", style = if (isColdOccult()) ColdOccultLabelStyle else CodeStyle, color = cs.onSurface, maxLines = 1)
-    }
-}

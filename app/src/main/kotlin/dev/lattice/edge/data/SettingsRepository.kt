@@ -167,6 +167,8 @@ data class AppSettings(
     val avatarRoamTrail: String = "",
     /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
     val companionSounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
+    /** Hex Lab: one saved style per theme (edge shape, glow, Hex colours and motion); absent = theme default. */
+    val hexStyles: Map<ThemeMode, HexStyle> = emptyMap(),
     /** Edge the avatar bubble docks on: "LEFT" or "RIGHT" (see DockEdge.fromStored). */
     val avatarEdge: String = "RIGHT",
     /** Bubble height as a fraction of the usable screen height, 0..1. */
@@ -255,6 +257,7 @@ class SettingsRepository(private val ctx: Context) {
         val avatarRoam = booleanPreferencesKey("avatar_roam")
         val avatarRoamTrail = stringPreferencesKey("avatar_roam_trail")
         val companionSounds = booleanPreferencesKey("companion_sounds")
+        val hexStyles = stringPreferencesKey("hex_styles")
         val avatarEdge = stringPreferencesKey("avatar_edge")
         val avatarY = floatPreferencesKey("avatar_y")
         val avatarMode = stringPreferencesKey("avatar_mode")
@@ -329,6 +332,7 @@ class SettingsRepository(private val ctx: Context) {
             avatarRoam = roamOn,
             avatarRoamTrail = if (roamOn) RoamTrail.decode(this[K.avatarRoamTrail]).encode() else "",
             companionSounds = this[K.companionSounds] ?: d.companionSounds,
+            hexStyles = HexStyle.decodeMap(this[K.hexStyles]),
             avatarEdge = if (this[K.avatarEdge] == "LEFT") "LEFT" else "RIGHT",
             avatarY = this[K.avatarY]?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f) ?: d.avatarY,
             avatarMode = resolvedAvatarMode,
@@ -481,6 +485,14 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun clearAvatarRoamTrail() = ctx.settingsStore.edit { it.remove(K.avatarRoamTrail) }
     /** "Companion sounds": short earcons for the companion overlay. Off by default. */
     suspend fun setCompanionSounds(v: Boolean) = ctx.settingsStore.edit { it[K.companionSounds] = v }
+    /** Hex Lab's Save and Reset: a default style removes the theme's entry, so the theme draws as before. */
+    suspend fun setHexStyle(theme: ThemeMode, style: HexStyle) = ctx.settingsStore.edit {
+        val map = HexStyle.decodeMap(it[K.hexStyles]).toMutableMap()
+        val clean = style.clamped()
+        if (clean.isDefault) map.remove(theme.canonical()) else map[theme.canonical()] = clean
+        val raw = HexStyle.encodeMap(map)
+        if (raw.isEmpty()) it.remove(K.hexStyles) else it[K.hexStyles] = raw
+    }
     suspend fun setHubListen(v: Boolean) = ctx.settingsStore.edit { it[K.hubListen] = v }
     suspend fun setAvatarDock(edge: String, y: Float) = ctx.settingsStore.edit {
         it[K.avatarEdge] = if (edge == "LEFT") "LEFT" else "RIGHT"

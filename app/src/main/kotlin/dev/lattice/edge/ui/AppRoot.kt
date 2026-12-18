@@ -113,8 +113,10 @@ fun AppRoot(
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
     // Connections (user-added MCP servers): full screen over the tabs, opened from Settings.
     var connectionsOpen by rememberSaveable { mutableStateOf(false) }
-    // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from the Hub header.
+    // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from Settings > System > Developer.
     var kitOpen by rememberSaveable { mutableStateOf(false) }
+    // Hex Lab: Hex's colours and motion, the app's edge shape and glow; opened by tapping Hex in the Hub core.
+    var hexLabOpen by rememberSaveable { mutableStateOf(false) }
     // The decision helper's own screen, full screen over the tabs; opened from Settings or a Decide chat.
     var decideOpen by rememberSaveable { mutableStateOf(false) }
     val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
@@ -142,6 +144,11 @@ fun AppRoot(
                 onClose = leave,
                 onOpenSettings = { leave(); tab = TAB_SETTINGS },
             )
+        }
+    } else if (hexLabOpen) {
+        BackHandler { hexLabOpen = false }
+        AppFrame(tab, { tab = it; hexLabOpen = false }) {
+            HexLabScreen(graph, onClose = { hexLabOpen = false })
         }
     } else if (kitOpen) {
         // AUD-005: AppFrame applies safeDrawingPadding, so the header and Close clear the status bar;
@@ -178,7 +185,7 @@ fun AppRoot(
                         HubTarget.CHAT -> tab = TAB_CHAT
                         HubTarget.PROMPTS -> tab = TAB_PROMPTS
                         HubTarget.MEMORY -> memoryOpen = true
-                        HubTarget.KIT -> kitOpen = true
+                        HubTarget.HEX_LAB -> hexLabOpen = true
                         HubTarget.STATUS -> tab = TAB_STATUS
                         // Keyboard setup lives in Settings (enable the IME, per-app rules).
                         HubTarget.SETTINGS, HubTarget.KEYBOARD -> tab = TAB_SETTINGS
@@ -204,7 +211,7 @@ fun AppRoot(
                     editMacroId = editMacroId,
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
-                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true })
+                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true })
                 TAB_HORUS -> CockpitScreen()
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }

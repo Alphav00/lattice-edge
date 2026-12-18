@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import dev.lattice.edge.data.HexStyle
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -27,7 +28,7 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         setContent {
             val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
-            LatticeEdgeTheme(s.themeMode) {
+            LatticeEdgeTheme(s.themeMode, hexStyle = s.hexStyles[s.themeMode.canonical()] ?: HexStyle.DEFAULT) {
                 AppRoot(
                     graph = graph,
                     incomingSavePromptText = incomingSavePromptText,
