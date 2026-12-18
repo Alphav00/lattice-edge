@@ -677,7 +677,7 @@ private fun LimitRow(label: String, value: String) {
 /** Rows of the "Limits" panel: fixed caps from the code, plus the saved fallback wait. GGUF only when it is on. */
 internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pair<String, String>> = buildList {
     add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
-    add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out (${GemmaWindow.REDUCED} if the larger one fails to load)")
+    add("Gemma window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out (${GemmaWindow.REDUCED} if the larger one fails to load)")
     if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
     add("Open WebUI context" to "set the server model to $OWUI_MIN_CONTEXT tokens or more (not checked by the app)")
     add("Max tokens setting" to "up to ${GenerationOptions.RANGES.maxTokens.last}; a reply also has to fit the model's window, on-device at most ${GemmaEngine.MAX_NUM_TOKENS / 2}")
@@ -1263,7 +1263,7 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         else -> listOfNotNull(ui.gemmaState, ui.litertlmFile).joinToString(" · ")
     }
     CollapsibleCard(
-        "LiteRT-LM model", gemmaSummary, accent = halo,
+        "Gemma", gemmaSummary, accent = halo,
         initiallyOpen = running || importing || halo == SignalKind.FAULT,
     ) {
         Text(
@@ -1374,7 +1374,7 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         Spacer(Modifier.height(InstrumentSpacing.lg))
         Text("Speed test", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
         Text(
-            "Times LiteRT-LM, then GGUF, on a fixed test prompt. Chat models unload while it runs.",
+            "Times Gemma, then GGUF, on a fixed test prompt. Chat models unload while it runs.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs, bottom = InstrumentSpacing.sm),
         )
         if (ui.benchRunning) PillButton("Stop speed test", actions.onCancelBenchmark)
@@ -1771,7 +1771,7 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
                 Spacer(Modifier.height(InstrumentSpacing.xs))
                 Text(
                     "To use the neural voice, import kokoro_int8_gpu_fp16.litertlm (or the lighter phonon_int8.litertlm) " +
-                        "with Import file on the LiteRT-LM model card. It does not replace the chat model.",
+                        "with Import file on the Gemma card. It does not replace the chat model.",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
             }

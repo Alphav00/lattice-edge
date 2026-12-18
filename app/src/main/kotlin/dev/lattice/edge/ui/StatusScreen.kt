@@ -104,6 +104,7 @@ import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
+import dev.lattice.edge.ui.components.title
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.SignalKind
 import java.text.SimpleDateFormat
@@ -433,7 +434,7 @@ fun StatusContent(
                 Panel(accent = if (running) SignalKind.LOCAL else SignalKind.CAUTION) {
                     ToggleRow(
                         "Always-on assistant",
-                        if (running) "Running. Reply from the notification." else "Standby. Turn on to keep the LiteRT-LM model warm.",
+                        if (running) "Running. Reply from the notification." else "Standby. Turn on to keep Gemma warm.",
                         running, onService,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -537,7 +538,7 @@ private fun StatusEnginesPane(
             Readout("App version", appVersion)
         }
         // The tiles above already say Ready; only a state they cannot show gets its own line (MM2-21).
-        if (!gemmaState.startsWith("Ready")) Readout("LiteRT-LM engine", gemmaState)
+        if (!gemmaState.startsWith("Ready")) Readout("Gemma engine", gemmaState)
         if (ggufState != null && !ggufState.startsWith("Ready")) {
             Readout("GGUF engine", ggufState)
         }
@@ -789,7 +790,7 @@ internal fun lastRouteOverview(decision: RouteDecision?, timeOf: (Long) -> Strin
     return if (decision == null || first == null) {
         OverviewTile(StatusSection.ROUTE, "Last route", "None yet", "Send a message in Chat", SignalRoute.IDLE, null)
     } else {
-        OverviewTile(StatusSection.ROUTE, "Last route", first.label, "At ${timeOf(decision.atMillis)}", routeOf(first), null)
+        OverviewTile(StatusSection.ROUTE, "Last route", first.title, "At ${timeOf(decision.atMillis)}", routeOf(first), null)
     }
 }
 
@@ -871,8 +872,8 @@ private fun StatusActionBar(onRefresh: () -> Unit, onCopyLog: () -> Unit, canCop
     }
 }
 
-/** Tile title of the LiteRT-LM engine (EngineId.GEMMA), as in the Status mockup (#113). */
-private const val LITERTLM_TILE = "LiteRT-LM"
+/** Tile title of the on-device LiteRT-LM engine (EngineId.GEMMA): its one name, EngineId.title (MM2-11). */
+private const val LITERTLM_TILE = "Gemma"
 
 /** How often Status re-reads the network state. */
 private const val NETWORK_POLL_MS = 3_000L
@@ -951,7 +952,7 @@ private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litert
                     EngineSigil(e, halo.ink(), 10.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (e == EngineId.GEMMA && litertlmFile != null) "$LITERTLM_TILE ($litertlmFile)" else e.label,
+                        if (e == EngineId.GEMMA && litertlmFile != null) "$LITERTLM_TILE ($litertlmFile)" else e.title,
                         style = MaterialTheme.typography.titleSmall, color = cs.onSurface,
                     )
                     if (engines[e] == false) {

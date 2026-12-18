@@ -139,7 +139,14 @@ fun panelColor(): Color = if (LocalInstrumentColors.current.dark) MaterialTheme.
 @Composable
 fun wellColor(): Color = if (LocalInstrumentColors.current.dark) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerLow
 
-/** Short engine name used on badges: Nano, Gemma, OWUI. */
+/**
+ * The one engine naming table (MiniMax MM2-11): [title] wherever there is room (pickers, tiles, Settings),
+ * [short] on badges and chips. The on-device LiteRT-LM engine is "Gemma" in both (Chi 2026-12-18); the
+ * model file's own name is shown beside it where it matters. Core's EngineId.label stays for logs.
+ */
+val EngineId.title: String get() = when (this) { EngineId.NANO -> "Gemini Nano"; EngineId.GEMMA -> "Gemma"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "Open WebUI" }
+
+/** Short engine name used on badges: Nano, Gemma, GGUF, OWUI. */
 val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "Gemma"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "OWUI" }
 
 /**

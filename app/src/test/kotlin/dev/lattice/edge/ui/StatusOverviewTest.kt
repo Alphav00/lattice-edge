@@ -155,10 +155,10 @@ class StatusOverviewTest {
 
         val d = RouteDecision(listOf(EngineId.OWUI, EngineId.GEMMA), "tools needed", needsTools = true, atMillis = 42)
         val t = lastRouteOverview(d) { at -> "t$at" }
-        assertEquals(EngineId.OWUI.label, t.state)
+        assertEquals("Open WebUI", t.state)
         assertEquals("At t42", t.detail)
         assertEquals(SignalRoute.REMOTE, t.route)
-        assertEquals("Last route: ${EngineId.OWUI.label}. At t42", t.spoken)
+        assertEquals("Last route: Open WebUI. At t42", t.spoken)
     }
 
     @Test fun litertlm_ready_text_preserves_gpu_mtp_and_strips_parenthetical_notes() {

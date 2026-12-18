@@ -110,6 +110,7 @@ import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.theme.SignalKind
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
+import dev.lattice.edge.ui.components.title
 import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.AeroPalette
@@ -935,7 +936,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
     val cs = MaterialTheme.colorScheme
     val (engine, label) = when (choice) {
         ModelChoice.Auto -> null to "Auto"
-        is ModelChoice.Local -> choice.engine to choice.engine.label
+        is ModelChoice.Local -> choice.engine to choice.engine.title
         is ModelChoice.Remote -> EngineId.OWUI to (models.firstOrNull { it.id == choice.modelId }?.name ?: choice.modelId)
     }
     Box(modifier) {
@@ -961,7 +962,7 @@ private fun ModelPicker(choice: ModelChoice, models: List<OwuiModel>, onPick: (M
             listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF).forEach { e ->
                 DropdownMenuItem(
                     leadingIcon = { EngineSigil(e, SignalKind.LOCAL.ink(), 9.dp) },
-                    text = { Text("${e.label} (on-device)") }, onClick = { open = false; onPick(ModelChoice.Local(e)) },
+                    text = { Text("${e.title} (on-device)") }, onClick = { open = false; onPick(ModelChoice.Local(e)) },
                 )
             }
             if (models.isEmpty()) {
@@ -1361,7 +1362,7 @@ private fun RouteLine(engine: EngineId, task: String, where: String, enabled: Bo
         Spacer(Modifier.width(InstrumentSpacing.lg))
         Column(Modifier.weight(1f).padding(bottom = if (last) 0.dp else InstrumentSpacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(engine.label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(engine.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                 Spacer(Modifier.width(InstrumentSpacing.sm))
                 Text(where, style = MaterialTheme.typography.labelSmall, color = halo.ink())
             }
