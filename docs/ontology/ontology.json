@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 165,
-      "lines": 22313
+      "files": 166,
+      "lines": 22361
     },
     "app": {
       "files": 149,
-      "lines": 40343
+      "lines": 40348
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 20,
       "files": 69,
-      "lines": 13852
+      "lines": 13857
     },
     "engine": {
       "subsystems": 3,
@@ -78,8 +78,8 @@
     },
     "domain": {
       "subsystems": 12,
-      "files": 96,
-      "lines": 11785
+      "files": 97,
+      "lines": 11833
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1394
     }
   },
-  "node_count": 1429,
-  "edge_count": 1664,
+  "node_count": 1430,
+  "edge_count": 1665,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -768,7 +768,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt"
       ],
       "file_count": 6,
-      "line_count": 1073
+      "line_count": 1078
     },
     {
       "id": "pkg:app:ime.ai",
@@ -2582,7 +2582,7 @@
       "label": "LatticeImeService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt",
-      "line": 43
+      "line": 45
     },
     {
       "id": "sym:app:ime:ScopePick",
@@ -3031,12 +3031,13 @@
         "core/src/main/kotlin/dev/lattice/edge/ime/RewriteCap.kt",
         "core/src/main/kotlin/dev/lattice/edge/ime/ScopeNote.kt",
         "core/src/main/kotlin/dev/lattice/edge/ime/ScopeReader.kt",
+        "core/src/main/kotlin/dev/lattice/edge/ime/SelectionTracker.kt",
         "core/src/main/kotlin/dev/lattice/edge/ime/SensitivityGate.kt",
         "core/src/main/kotlin/dev/lattice/edge/ime/StreamingOwner.kt",
         "core/src/main/kotlin/dev/lattice/edge/ime/ToneAdjustmentPayload.kt"
       ],
-      "file_count": 20,
-      "line_count": 1532
+      "file_count": 21,
+      "line_count": 1580
     },
     {
       "id": "pkg:core:memory",
@@ -5112,6 +5113,17 @@
       "symbol_kind": "object",
       "file": "core/src/main/kotlin/dev/lattice/edge/ime/ScopeReader.kt",
       "line": 10
+    },
+    {
+      "id": "sym:core:ime:SelectionTracker",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "ime",
+      "label": "SelectionTracker",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/ime/SelectionTracker.kt",
+      "line": 11
     },
     {
       "id": "sym:core:ime:Sensitivity",
@@ -9195,7 +9207,7 @@
       "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
-        "line": 410,
+        "line": 403,
         "symbol": "fun apply("
       },
       "steps": [
@@ -9212,7 +9224,7 @@
       "summary": "The user taps a macro or a refinement in the keyboard. Gate 0 runs, the scope is read, the prompt is built, the router picks an engine and the answer streams back as a candidate. Nothing is written to the field until the user applies the diff.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt",
-        "line": 278,
+        "line": 290,
         "symbol": "override fun onRefine("
       },
       "steps": [
@@ -22255,6 +22267,11 @@
     },
     {
       "from": "pkg:core:ime",
+      "to": "sym:core:ime:SelectionTracker",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:ime",
       "to": "sym:core:ime:Sensitivity",
       "kind": "contains"
     },
@@ -26376,7 +26393,7 @@
         "to": "pkg:app:defense",
         "reason": "back edge in the canonical package order",
         "imports": [
-          "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt:23 -> dev.lattice.edge.defense.DefenseBridge"
+          "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt:25 -> dev.lattice.edge.defense.DefenseBridge"
         ]
       },
       {

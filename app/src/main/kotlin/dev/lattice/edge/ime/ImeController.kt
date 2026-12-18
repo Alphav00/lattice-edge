@@ -121,18 +121,15 @@ class ImeController(
     private fun classify(e: EditorInfo?): Boolean = !neverAiLoaded || SensitivityGate.classify(
         e?.inputType ?: 0, e?.imeOptions ?: 0, e != null, e?.packageName, neverAi,
     ) == Sensitivity.SENSITIVE
-    private var selStart = -1
-    private var selEnd = -1
-
-    /** True once onUpdateSelection has reported since the last onStart: EditorInfo's initial selection is only a hint. */
-    private var selReported = false
+    /** The field's selection and the rule for trusting it ([SelectionTracker], #262). */
+    private val sel = SelectionTracker()
 
     /**
-     * The absolute selection last reported by onUpdateSelection, or null when none has arrived since the last onStart.
-     * EditorInfo.initialSel* is not used here: on a re-show it can be stale, and the unknown-offset re-read
-     * (RangeWindow.anchor) must not be confirmed by a stale selection.
+     * The absolute selection the host reported since the last onStart (onUpdateSelection, or the immediate cursor
+     * update the keyboard asks for when it opens), or null when none has arrived. EditorInfo.initialSel* is never
+     * returned: on a re-show it can be stale ([SelectionTracker]).
      */
-    fun selection(): Pair<Int, Int>? = if (selReported && selStart >= 0) selStart to selEnd else null
+    fun selection(): Pair<Int, Int>? = sel.selection()
 
     /** Gate 0, called from both onStartInput and onStartInputView. */
     fun onStart(editorInfo: EditorInfo?) {
@@ -140,11 +137,8 @@ class ImeController(
         info = editorInfo
         recomputeCloudOpen()
         scope.launch { refreshPrivateMode() }
-        val a = editorInfo?.initialSelStart ?: -1
-        val b = editorInfo?.initialSelEnd ?: -1
-        selStart = minOf(a, b); selEnd = maxOf(a, b) // a selection can be reported backwards
-        selReported = false
-        state.hasSelection = selStart >= 0 && selEnd > selStart
+        sel.onStart(editorInfo?.initialSelStart ?: -1, editorInfo?.initialSelEnd ?: -1)
+        state.hasSelection = sel.hasSelection
         state.sensitive = classify(editorInfo)
         if (state.sensitive) { state.drawerOpen = false; return }
         engines.nano.newSession()
@@ -154,12 +148,11 @@ class ImeController(
         scope.launch { refreshGemma() }
     }
 
-    fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData(); selStart = -1; selEnd = -1; selReported = false; state.hasSelection = false }
+    fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData(); sel.onFinish(); state.hasSelection = false }
 
     fun onSelection(newStart: Int, newEnd: Int) {
-        selStart = minOf(newStart, newEnd); selEnd = maxOf(newStart, newEnd) // a selection can be reported backwards
-        selReported = true
-        state.hasSelection = selStart >= 0 && selEnd > selStart
+        sel.onReported(newStart, newEnd)
+        state.hasSelection = sel.hasSelection
         if (!state.hasSelection && state.scope == ScopePick.SELECTION) state.scope = ScopePick.SENTENCE
     }
 
@@ -280,8 +273,8 @@ class ImeController(
             sensitivity = if (classify(info)) Sensitivity.SENSITIVE else Sensitivity.NORMAL,
             spec = spec,
             action = action,
-            selectionStart = selStart,
-            selectionEnd = selEnd,
+            selectionStart = sel.knownStart,
+            selectionEnd = sel.knownEnd,
             savedAllowsCloud = savedAllowsCloud,
             input = input,
             scope = if (forceSentence) RefineScope.SENTENCE else RefineScope.AUTO,
@@ -462,10 +455,10 @@ class ImeController(
     fun insertBuffer() {
         val b = state.buffer ?: return
         val ed = FieldPortImpl.identity(info) ?: return
-        if (selStart < 0) { state.message = "Can't locate text in this field"; return }
+        if (sel.knownStart < 0) { state.message = "Can't locate text in this field"; return }
         writer.invalidate()
         state.bufferMode = false
-        state.source = SourceRange(selEnd, selEnd, "", ed)
+        state.source = SourceRange(sel.knownEnd, sel.knownEnd, "", ed)
         state.candidates.clear(); state.candidates.add(Candidate(b, done = true)); state.index = 0; state.badge = "buffer"
         show(DrawerView.DIFF)
     }

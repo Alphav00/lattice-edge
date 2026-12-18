@@ -56,7 +56,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
 | `subsystem` | 55 | A package, with its files and line count |
-| `symbol` | 1301 | A top-level declaration: class, object, interface, function, property |
+| `symbol` | 1302 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,7 +67,7 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1341 | A subsystem holds a symbol, entity or preference set |
+| `contains` | 1342 | A subsystem holds a symbol, entity or preference set |
 | `depends_on` | 223 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
@@ -81,10 +81,10 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
 | 0 | Surface | 9 | 77 | 25780 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 69 | 13852 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 1 | App orchestration | 20 | 69 | 13857 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 37 | 4601 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 26 | 4719 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 12 | 96 | 11785 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
+| 4 | Domain | 12 | 97 | 11833 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 5 | 8 | 1394 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -125,8 +125,8 @@ This is the part of the graph that matters most. Each of these can refuse someth
 
 | Flow | Entry point | Path |
 | :--- | :--- | :--- |
-| Keyboard refine run | `app/.../ime/LatticeImeService.kt:278` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
-| Keyboard apply write | `app/.../ime/ImeController.kt:410` | Diff against the range that was read, single-use approval, write |
+| Keyboard refine run | `app/.../ime/LatticeImeService.kt:290` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
+| Keyboard apply write | `app/.../ime/ImeController.kt:403` | Diff against the range that was read, single-use approval, write |
 | Chat turn | `app/.../chat/ChatRepository.kt:198` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
 | Val overlay ask | `app/.../overlay/AvatarOverlay.kt:754` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |

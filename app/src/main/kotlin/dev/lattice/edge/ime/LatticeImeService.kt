@@ -7,7 +7,9 @@ import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.view.View
+import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,7 +102,17 @@ class LatticeImeService : InputMethodService() {
         currentConfig = Configuration(resources.configuration)
         syncWindowTheme(currentThemeMode, currentConfig)
         controller.onStart(info)
+        // Ask the host for its selection now (#262): without a report, Apply refuses in apps that hide the text
+        // offset until the cursor moves once. A host without cursor updates returns false and nothing changes.
+        currentInputConnection?.requestCursorUpdates(InputConnection.CURSOR_UPDATE_IMMEDIATE)
         owner.onStartInputView()
+    }
+
+    override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo?) {
+        super.onUpdateCursorAnchorInfo(cursorAnchorInfo)
+        val info = cursorAnchorInfo ?: return
+        // A fresh report from the host, like onUpdateSelection; -1 means it does not know.
+        if (info.selectionStart >= 0) controller.onSelection(info.selectionStart, info.selectionEnd)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
