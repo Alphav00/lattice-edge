@@ -272,7 +272,7 @@ private fun android.content.Context.findActivity(): Activity? {
     return null
 }
 
-private fun hasMic(ctx: android.content.Context): Boolean =
+internal fun hasMic(ctx: android.content.Context): Boolean =
     ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
 /**

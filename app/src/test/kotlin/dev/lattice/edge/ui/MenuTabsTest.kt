@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The pure logic behind the tabbed menus: Settings tabs, Status tabs and the Chat settings sheet. */
+/** The pure logic behind the tabbed menus: Settings tabs and the Chat settings sheet. */
 class MenuTabsTest {
     // Settings tabs
 
@@ -26,64 +26,6 @@ class MenuTabsTest {
         assertEquals(SettingsTab.CONSENT, SettingsTab.fromKey("limits"))
         assertEquals(SettingsTab.CONSENT, SettingsTab.fromKey(""))
         assertEquals(SettingsTab.CONSENT, SettingsTab.fromKey(null))
-    }
-
-    // Status tabs
-
-    private fun tile(section: StatusSection, state: String) =
-        OverviewTile(section, "title", state, "detail", route = null, signal = null)
-
-    private val tiles = listOf(
-        tile(StatusSection.ENGINES, "On-device"),
-        tile(StatusSection.VOICE, "Checking"),
-        tile(StatusSection.NETWORK, "Offline"),
-        tile(StatusSection.ROUTE, "None yet"),
-    )
-
-    @Test fun status_tab_keys_are_unique() {
-        assertEquals(StatusTab.entries.size, StatusTab.entries.map { it.key }.toSet().size)
-    }
-
-    @Test fun status_tabs_leave_voice_out_without_a_voice_backend() {
-        assertEquals(StatusTab.entries.toList(), StatusTab.offered(hasVoice = true))
-        assertEquals(
-            listOf(StatusTab.ENGINES, StatusTab.NETWORK, StatusTab.ROUTE, StatusTab.DEBUG),
-            StatusTab.offered(hasVoice = false),
-        )
-    }
-
-    @Test fun status_tab_resolve_opens_the_saved_tab_when_it_is_offered() {
-        StatusTab.entries.forEach { assertEquals(it, StatusTab.resolve(it.key, hasVoice = true)) }
-        assertEquals(StatusTab.DEBUG, StatusTab.resolve("debug", hasVoice = false))
-    }
-
-    @Test fun status_tab_resolve_falls_back_to_engines() {
-        // The Voice tab was open and the voice backend went away: no empty pane, Engines shows.
-        assertEquals(StatusTab.ENGINES, StatusTab.resolve("voice", hasVoice = false))
-        assertEquals(StatusTab.ENGINES, StatusTab.resolve("tiles", hasVoice = true))
-        assertEquals(StatusTab.ENGINES, StatusTab.resolve(null, hasVoice = true))
-    }
-
-    @Test fun status_badge_is_the_state_word_of_the_matching_overview() {
-        assertEquals("On-device", StatusTab.ENGINES.badge(tiles, hasVoice = true))
-        assertEquals("Checking", StatusTab.VOICE.badge(tiles, hasVoice = true))
-        assertEquals("Offline", StatusTab.NETWORK.badge(tiles, hasVoice = true))
-        assertEquals("None yet", StatusTab.ROUTE.badge(tiles, hasVoice = true))
-    }
-
-    @Test fun status_badge_reads_the_real_overviews() {
-        val real = listOf(networkOverview(online = true), lastRouteOverview(null) { "" })
-        assertEquals("Online", StatusTab.NETWORK.badge(real, hasVoice = false))
-        assertEquals("None yet", StatusTab.ROUTE.badge(real, hasVoice = false))
-    }
-
-    @Test fun status_badge_is_absent_for_tabs_without_an_overview() {
-        assertNull(StatusTab.DEBUG.badge(tiles, hasVoice = true))
-    }
-
-    @Test fun status_badge_is_absent_for_voice_without_a_backend_and_for_a_missing_overview() {
-        assertNull(StatusTab.VOICE.badge(tiles, hasVoice = false))
-        assertNull(StatusTab.ENGINES.badge(emptyList(), hasVoice = true))
     }
 
     // Chat settings sheet
