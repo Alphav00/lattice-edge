@@ -79,7 +79,14 @@ object GraphLoader {
         if (problems.isNotEmpty() || id == null || version == null || title == null || ownerGoal == null || limits == null) {
             return LoadResult(null, problems)
         }
-        return LoadResult(RunnerGraph(id, version, title, ownerGoal, limits, nodes, edges), emptyList())
+        return LoadResult(RunnerGraph(id, version, title, ownerGoal, limits, nodes, edges, LogRecord.sha256(canonicalJson(root))), emptyList())
+    }
+
+    /** One fixed text for a JSON value: object keys sorted, no spaces, strings JSON-escaped. Key order and spacing never change the pin. */
+    fun canonicalJson(e: JsonElement): String = when (e) {
+        is JsonObject -> e.keys.sorted().joinToString(",", "{", "}") { JsonPrimitive(it).toString() + ":" + canonicalJson(e.getValue(it)) }
+        is JsonArray -> e.joinToString(",", "[", "]") { canonicalJson(it) }
+        else -> e.toString()
     }
 
     private fun readLimits(element: JsonElement?, problems: MutableList<GraphProblem>): RunLimits? {
@@ -117,8 +124,8 @@ object GraphLoader {
         fun money(name: String): Double? {
             val raw = obj[name] ?: return null
             val v = (raw as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
-            if (v == null || v < 0.0 || v.isNaN()) {
-                problems += GraphProblem(ProblemCode.BAD_VALUE, "Limit \"$name\" in $where must be a number, 0 or more.")
+            if (v == null || !v.isFinite() || v < 0.0) {
+                problems += GraphProblem(ProblemCode.BAD_VALUE, "Limit \"$name\" in $where must be a finite number, 0 or more.")
                 ok = false
                 return null
             }

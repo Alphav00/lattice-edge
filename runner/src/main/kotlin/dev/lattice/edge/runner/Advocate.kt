@@ -23,6 +23,12 @@ data class AdvocateRules(
     val sideEffectsNeedGate: Boolean = true,
     /** Fat-tail branches always ask; they are never auto-approved (design doc 3.4). */
     val fatTailAlwaysAsks: Boolean = true,
+    /** Seats that keep data on this device. Every other seat counts as leaving it (not only "cloud"). */
+    val onDeviceSeats: Set<String> = setOf("on_device", "decision_maker"),
+    /** Tool seats that only read. Any other tool step counts as a side effect, whatever its params say. */
+    val readOnlyTools: Set<String> = setOf("fetch_url"),
+    /** A6-A11: the governance rules ported from Runner Studio (builder != auditor, no self-certify, ...). */
+    val governance: Boolean = true,
 )
 
 /**
@@ -30,7 +36,8 @@ data class AdvocateRules(
  * limits to every step, and runs nothing. A graph that fails validation is not simulated.
  */
 object Advocate {
-    private val CLOUD_SEATS = setOf("cloud")
+    private val SELF_CERTIFY = setOf("tested", "verified", "done", "shipped", "pass", "passed", "approved")
+    private val BLOCKED_ACTIONS = setOf("spend", "pay", "purchase", "deploy")
 
     fun simulate(graph: RunnerGraph, rules: AdvocateRules = AdvocateRules()): SimulationReport {
         val order = GraphValidator.topologicalOrder(graph)
@@ -63,11 +70,12 @@ object Advocate {
                 continue
             }
 
-            if (rules.privateStaysOnDevice && id in tainted && node.mode == NodeMode.TRANSMIT && node.seat in CLOUD_SEATS) {
+            val worker = node.kind in setOf(NodeKind.MODEL, NodeKind.TOOL, NodeKind.DECIDE, NodeKind.SUBGRAPH)
+            if (rules.privateStaysOnDevice && id in tainted && worker && node.mode == NodeMode.TRANSMIT && node.seat !in rules.onDeviceSeats) {
                 verdict = Verdict.REFUSE
-                reasons += "Private data reaches this step and it would send it to a cloud seat."
+                reasons += "Private data reaches this step and it would send it to seat ${node.seat}, which is not on this device."
             }
-            if (rules.sideEffectsNeedGate && node.params["side_effect"] == "true" && id !in guarded) {
+            if (rules.sideEffectsNeedGate && isSideEffect(node, rules) && id !in guarded) {
                 verdict = maxOf(verdict, Verdict.ASK)
                 reasons += "It has side effects and no gate or human step comes before it on every path. Add a gate."
             }
@@ -88,6 +96,9 @@ object Advocate {
 
         val findings = mutableListOf<String>()
         var graphVerdict = Verdict.ALLOW
+        if (rules.governance) {
+            governance(graph).forEach { (v, why) -> graphVerdict = maxOf(graphVerdict, v); findings += why }
+        }
         val worstRuns = graph.nodes.size + graph.edges.filter { it.isLoop }.sumOf { loop ->
             (loop.budget?.maxIterations ?: 0) * loopBody(graph, loop).size
         }
@@ -101,6 +112,78 @@ object Advocate {
             findings += "Node token budgets add up to $declaredTokens, above the graph's ${graph.limits.maxTokens}; the run can stop early."
         }
         return SimulationReport(steps, findings, graphVerdict)
+    }
+
+    /** A tool step is a side effect unless it is a known read-only tool; a declared flag can add one, never remove one. */
+    fun isSideEffect(node: RunnerNode, rules: AdvocateRules = AdvocateRules()): Boolean =
+        node.params["side_effect"] == "true" ||
+            node.params["action"]?.lowercase() in BLOCKED_ACTIONS ||
+            (node.kind == NodeKind.TOOL && node.seat !in rules.readOnlyTools)
+
+    /**
+     * A6-A11, ported from Runner Studio's guardian (R06, R09, R10, R11, R13). Each returns a verdict and why.
+     * A6 builder != auditor; A7 no self-certified status; A8 sourced claims; A9 no spend or deploy;
+     * A10 every build step reaches a kill gate; A11 node cost limits are finite (also enforced on load).
+     */
+    fun governance(graph: RunnerGraph): List<Pair<Verdict, String>> {
+        val out = mutableListOf<Pair<Verdict, String>>()
+        for (n in graph.nodes) {
+            n.params["audits"]?.let { builderId ->
+                val builder = graph.nodeById[builderId]
+                when {
+                    builder == null -> out += Verdict.REFUSE to "A6: ${n.id} audits $builderId, which is not in the graph."
+                    builder.seat != null && builder.seat == n.seat ->
+                        out += Verdict.REFUSE to "A6: ${n.id} would audit its own seat's work (${n.seat}). Builder and auditor must differ."
+                    graph.forwardEdges.none { it.from == builderId && it.to == n.id } && !reaches(graph, builderId, n.id) ->
+                        out += Verdict.REFUSE to "A6: auditor ${n.id} does not come after the builder $builderId."
+                }
+            }
+            listOf("status", "verdict").forEach { key ->
+                val v = n.params[key]?.trim()?.lowercase()
+                if (v != null && v in SELF_CERTIFY) out += Verdict.REFUSE to "A7: ${n.id} sets $key=$v in the graph. Only a gate, Chi or an auditor step may say that."
+            }
+            if (n.params["claim"] != null && n.params["source"]?.startsWith("https://") != true) {
+                out += Verdict.REFUSE to "A8: ${n.id} makes a claim with no https source."
+            }
+            if (n.params["action"]?.lowercase() in BLOCKED_ACTIONS) {
+                out += Verdict.REFUSE to "A9: ${n.id} would ${n.params["action"]}. Spending money or deploying needs Chi outside the Runner."
+            }
+            if (n.params["role"] == "build") {
+                val leak = sinkWithoutGate(graph, n.id)
+                if (leak != null) out += Verdict.REFUSE to "A10: build step ${n.id} reaches $leak with no gate or human step to stop it."
+            }
+            val c = n.limits.maxCostUsd
+            if (c != null && (!c.isFinite() || c < 0.0)) out += Verdict.REFUSE to "A11: ${n.id} has a cost limit that is not a finite number, 0 or more."
+        }
+        return out
+    }
+
+    private fun reaches(graph: RunnerGraph, from: String, to: String): Boolean {
+        val next = graph.forwardEdges.groupBy({ it.from }, { it.to })
+        val seen = HashSet<String>()
+        val queue = ArrayDeque(listOf(from))
+        while (queue.isNotEmpty()) {
+            val id = queue.removeFirst()
+            if (id == to) return true
+            if (seen.add(id)) queue.addAll(next[id].orEmpty())
+        }
+        return false
+    }
+
+    /** A sink reachable from [start] on a forward path that passes no gate or human step, or null. */
+    private fun sinkWithoutGate(graph: RunnerGraph, start: String): String? {
+        val next = graph.forwardEdges.groupBy({ it.from }, { it.to })
+        val seen = HashSet<String>()
+        val queue = ArrayDeque(next[start].orEmpty())
+        while (queue.isNotEmpty()) {
+            val id = queue.removeFirst()
+            if (!seen.add(id)) continue
+            val node = graph.nodeById.getValue(id)
+            if (node.kind == NodeKind.GATE || node.kind == NodeKind.HUMAN) continue
+            if (node.kind == NodeKind.SINK) return id
+            queue.addAll(next[id].orEmpty())
+        }
+        return null
     }
 
     /** The nodes a loop-back repeats: on a forward path from its header (target) to its source. */

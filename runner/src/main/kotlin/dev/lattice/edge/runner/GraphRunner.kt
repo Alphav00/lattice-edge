@@ -40,8 +40,8 @@ class GraphRunner(
     private val incoming = graph.forwardEdges.groupBy { it.to }
     private val advice = Advocate.simulate(graph, rules)
 
-    /** Pins a thread to the exact graph it started with, so a resume can never continue it with another one. */
-    val graphSha256: String = LogRecord.sha256(graph.toString())
+    /** Pins a thread to the exact graph file it started with (canonical JSON), so a resume can never continue it with another one. */
+    val graphSha256: String = graph.canonicalSha256.also { require(it.isNotEmpty()) { "Load graphs with GraphLoader so they carry their canonical hash." } }
 
     fun start(threadId: String, input: String): RunOutcome {
         require(store.read(threadId).isEmpty()) { "Thread $threadId already has a log; resume it instead." }
@@ -52,7 +52,9 @@ class GraphRunner(
     }
 
     fun resume(threadId: String, answer: Answer? = null): RunOutcome {
-        val records = store.read(threadId)
+        val records = try { store.read(threadId) } catch (e: CorruptLogException) {
+            return RunOutcome.Stopped("The log failed its check: ${e.message} Nothing was run.")
+        }
         if (records.isEmpty()) return RunOutcome.Stopped("No log for thread $threadId.")
         LogVerifier.verify(records)?.let { return RunOutcome.Stopped("The log failed its check: $it Nothing was run.") }
         val t = RunThread(threadId, store, records.toMutableList())
@@ -86,12 +88,13 @@ class GraphRunner(
         return drive(t)
     }
 
-    /** Old logs (no sha) are checked by id and version; new logs by the graph's sha256. */
+    /** Every log must carry the graph's sha256 in its first record; there is no fallback to id and version. */
     private fun pinProblem(t: RunThread): String? {
-        val note = t.records.firstOrNull { it.nodeId == RUN }?.note ?: return "The log has no start record. Nothing was run."
-        val sha = note.substringAfterLast(" sha=", "").substringBefore(" ")
-        val same = if (sha.isNotEmpty()) sha == graphSha256 else note.startsWith("graph=${graph.id} v${graph.version} ")
-        return if (same) null else "This thread was started with a different graph. Nothing was run. Use a new --thread for this graph."
+        val first = t.records.first()
+        if (first.nodeId != RUN || first.seq != 0) return "The log has no start record. Nothing was run."
+        val sha = first.note.substringAfter(" sha=", "").substringBefore(" ")
+        if (sha.isEmpty()) return "The log has no graph pin (sha=). Nothing was run. Start a new --thread."
+        return if (sha == graphSha256) null else "This thread was started with a different graph. Nothing was run. Use a new --thread for this graph."
     }
 
     private fun drive(t: RunThread): RunOutcome {
@@ -204,6 +207,10 @@ class GraphRunner(
             t.write(id, NodeState.RUNNING, null, "key=${t.threadId}:$id:${t.nodeRuns() + 1}")
             val result = runCatching { seat.run(node, input) }
             val ok = result.getOrNull()
+            if (ok != null && (ok.tokens < 0 || !ok.costUsd.isFinite() || ok.costUsd < 0.0)) {
+                t.write(id, NodeState.ERROR, null, "budget spent tokens=0 cost=0 (seat reported an impossible spend)")
+                return RunOutcome.Stopped("Seat ${node.seat} reported spend that is negative or not a finite number at $id. Stopped.")
+            }
             if (ok != null) {
                 val tokens = t.tokens() + ok.tokens
                 val cost = t.cost() + ok.costUsd

@@ -20,7 +20,12 @@ data class LogRecord(
     val prevHash: String,
     val hash: String,
 ) {
-    fun canonical(): String = listOf(threadId, seq.toString(), nodeId, state.name, output ?: "\u0001", note, prevHash).joinToString("\u0000")
+    /**
+     * Length-prefixed fields, so no value can imitate a separator or the "no output" marker:
+     * an absent output is "-", a present one is "=" + its text (an empty output is "=").
+     */
+    fun canonical(): String = listOf(threadId, seq.toString(), nodeId, state.name, output?.let { "=$it" } ?: "-", note, prevHash)
+        .joinToString("") { "${it.length}:$it;" }
 
     companion object {
         const val GENESIS = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -34,6 +39,9 @@ data class LogRecord(
         }
     }
 }
+
+/** A stored log line that is not the torn last line could not be read: the log is damaged, never silently shortened. */
+class CorruptLogException(message: String) : RuntimeException(message)
 
 /** Append-only storage for one thread's log. Every transition is written before the step continues. */
 interface CheckpointStore {
@@ -61,7 +69,7 @@ class FileCheckpointStore(private val dir: File) : CheckpointStore {
     private fun fileFor(threadId: String) = File(dir, "${LogRecord.sha256(threadId).take(16)}.log")
 
     override fun append(record: LogRecord) {
-        val line = listOf(record.threadId, record.seq.toString(), record.nodeId, record.state.name, record.output ?: "\u0001", record.note, record.prevHash, record.hash)
+        val line = listOf(record.threadId, record.seq.toString(), record.nodeId, record.state.name, record.output?.let { "=$it" } ?: "-", record.note, record.prevHash, record.hash)
             .joinToString("\t") { esc(it) }
         fileFor(record.threadId).appendText(line + "\n")
     }
@@ -69,12 +77,25 @@ class FileCheckpointStore(private val dir: File) : CheckpointStore {
     override fun read(threadId: String): List<LogRecord> {
         val f = fileFor(threadId)
         if (!f.isFile) return emptyList()
-        return f.readLines().mapNotNull { line ->
-            val p = line.split("\t").map { unesc(it) }
-            if (p.size != 8) return@mapNotNull null
-            val state = NodeState.entries.firstOrNull { it.name == p[3] } ?: return@mapNotNull null
-            LogRecord(p[0], p[1].toIntOrNull() ?: return@mapNotNull null, p[2], state, p[4].takeIf { it != "\u0001" }, p[5], p[6], p[7])
+        val text = f.readText()
+        val lines = text.split("\n")
+        // The text after the last newline is either empty or a write torn by a crash, so it is dropped.
+        // Any other unreadable line means the log was damaged, and the whole log is refused.
+        val body = lines.dropLast(1)
+        val records = body.mapIndexed { i, line -> parse(line) ?: throw CorruptLogException("Line ${i + 1} of the log cannot be read.") }
+        return records
+    }
+
+    private fun parse(line: String): LogRecord? {
+        val p = line.split("\t").map { unesc(it) }
+        if (p.size != 8) return null
+        val state = NodeState.entries.firstOrNull { it.name == p[3] } ?: return null
+        val output = when {
+            p[4] == "-" -> null
+            p[4].startsWith("=") -> p[4].substring(1)
+            else -> return null
         }
+        return LogRecord(p[0], p[1].toIntOrNull() ?: return null, p[2], state, output, p[5], p[6], p[7])
     }
 
     private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
@@ -95,9 +116,17 @@ class FileCheckpointStore(private val dir: File) : CheckpointStore {
     }
 }
 
-/** Checks a thread's log: sequence numbers run 0..n-1 and every hash chains from the one before. */
+/**
+ * Checks a thread's log: sequence numbers run 0..n-1, every hash chains from the one before, and the
+ * first record is the run's start. Pass [expectedCount] / [expectedHead] (from a receipt) to also
+ * catch records cut off the end, which a chain alone cannot see.
+ */
 object LogVerifier {
-    fun verify(records: List<LogRecord>): String? {
+    fun verify(records: List<LogRecord>, expectedCount: Int? = null, expectedHead: String? = null): String? {
+        if (records.isEmpty()) return "The log is empty."
+        if (records.first().nodeId != "@run") return "Record 0 is not the run's start record."
+        if (expectedCount != null && records.size != expectedCount) return "The log has ${records.size} records; the receipt says $expectedCount."
+        if (expectedHead != null && records.last().hash != expectedHead) return "The last record's hash does not match the receipt."
         var prev = LogRecord.GENESIS
         records.forEachIndexed { i, r ->
             if (r.seq != i) return "Record $i has seq ${r.seq}."

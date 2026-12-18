@@ -169,6 +169,8 @@ data class RunnerGraph(
     val limits: RunLimits,
     val nodes: List<RunnerNode>,
     val edges: List<RunnerEdge>,
+    /** sha256 of the graph file as canonical JSON (keys sorted, no spaces), set by [GraphLoader]. */
+    val canonicalSha256: String = "",
 ) {
     val nodeById: Map<String, RunnerNode> by lazy { nodes.associateBy { it.id } }
     val forwardEdges: List<RunnerEdge> by lazy { edges.filterNot { it.isLoop } }

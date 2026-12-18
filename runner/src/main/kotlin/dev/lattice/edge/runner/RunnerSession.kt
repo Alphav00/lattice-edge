@@ -2,6 +2,7 @@ package dev.lattice.edge.runner
 
 import java.io.File
 import java.net.URI
+import java.net.InetAddress
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -134,9 +135,11 @@ class RunnerSession(
         val BUILT_IN: Map<String, Seat> = mapOf(
             "fetch_url" to Seat { _, input ->
                 val url = input.trim().lines().first().trim()
-                require(url.startsWith("https://") || url.startsWith("http://")) { "fetch_url needs a web address, got \"$url\"." }
-                val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build()
-                val response = client.send(HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofString())
+                val uri = publicWebAddress(url)
+                // Redirects are not followed: a public page could otherwise bounce the request to a private address.
+                val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build()
+                val response = client.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofString())
+                require(response.statusCode() !in 300..399) { "fetch_url got a redirect (HTTP ${response.statusCode()}); it does not follow redirects. Use the final address." }
                 require(response.statusCode() in 200..299) { "fetch_url got HTTP ${response.statusCode()}." }
                 val text = response.body().replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
                     .replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
@@ -144,9 +147,41 @@ class RunnerSession(
             },
         )
 
+        /**
+         * Refuses any address that is not a public web address: not http(s), no host, or a host that
+         * resolves to loopback, private, link-local, carrier-grade NAT, unique-local or multicast space.
+         * Known gap: DNS can change between this check and the connect (rebinding); see the packet.
+         */
+        fun publicWebAddress(url: String): URI {
+            val uri = runCatching { URI(url) }.getOrNull()
+            require(uri != null && (uri.scheme == "https" || uri.scheme == "http") && !uri.host.isNullOrEmpty()) { "fetch_url needs a web address, got \"$url\"." }
+            require(uri.userInfo == null) { "fetch_url does not send user names or passwords in addresses." }
+            val addresses = runCatching { InetAddress.getAllByName(uri.host).toList() }.getOrElse { throw IllegalArgumentException("fetch_url cannot find ${uri.host}.") }
+            addresses.forEach { a -> require(isPublic(a)) { "fetch_url will not reach ${uri.host} (${a.hostAddress}): it is a private or local address." } }
+            return uri
+        }
+
+        fun isPublic(a: InetAddress): Boolean {
+            if (a.isAnyLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isMulticastAddress) return false
+            val b = a.address
+            if (b.size == 4) {
+                val x = b[0].toInt() and 0xff; val y = b[1].toInt() and 0xff
+                if (x == 0 || x == 10 || x == 127 || (x == 100 && y in 64..127) || (x == 169 && y == 254) ||
+                    (x == 172 && y in 16..31) || (x == 192 && y == 168) || x >= 224) return false
+            } else {
+                val x = b[0].toInt() and 0xff
+                if ((x and 0xfe) == 0xfc) return false // fc00::/7 unique local
+                // IPv4-mapped (::ffff:a.b.c.d): judge the IPv4 address.
+                if (b.take(10).all { it.toInt() == 0 } && (b[10].toInt() and 0xff) == 0xff && (b[11].toInt() and 0xff) == 0xff) {
+                    return isPublic(InetAddress.getByAddress(b.copyOfRange(12, 16)))
+                }
+            }
+            return true
+        }
+
         /** Prints a thread's log, oldest first, and says whether its hash chain holds. */
         fun printLog(store: CheckpointStore, threadId: String, out: (String) -> Unit): Int {
-            val records = store.read(threadId)
+            val records = try { store.read(threadId) } catch (e: CorruptLogException) { out("Hash chain FAILED: ${e.message}"); return 1 }
             if (records.isEmpty()) { out("No log for thread \"$threadId\"."); return 2 }
             records.forEach { r ->
                 val output = r.output?.trim()?.replace("\n", " ")?.take(60)?.let { " -> $it" } ?: ""
