@@ -102,6 +102,7 @@ import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
+import dev.lattice.edge.ui.components.shownTime
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.components.title
@@ -404,14 +405,13 @@ fun StatusContent(
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     var barHeightPx by remember { mutableIntStateOf(0) }
-    val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     // One audit-row formatter for every debug row, not one per row per recomposition.
     val auditFormat = remember { auditTimeFormat() }
     val tiles = listOf(
         enginesOverview(engines),
         voiceOverview(voice),
         networkOverview(online),
-        lastRouteOverview(decision) { at -> timeFormat.format(Date(at)) },
+        lastRouteOverview(decision) { at -> shownTime(at) },
     )
     // The Voice tab is not offered while [voice] is null; if it was open, Engines shows instead.
     val tab = rememberSaveable { mutableStateOf(initialTab.key) }
@@ -931,7 +931,7 @@ private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litert
         // Sentence case like every card title, and the time line does not repeat the reason (MM2-22).
         Text(d.reason.replaceFirstChar { it.titlecase() }, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
         Text(
-            "At " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(d.atMillis)) +
+            "At " + shownTime(d.atMillis) +
                 if (d.needsTools && !d.reason.contains("tools", ignoreCase = true)) ", tools needed" else "",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )

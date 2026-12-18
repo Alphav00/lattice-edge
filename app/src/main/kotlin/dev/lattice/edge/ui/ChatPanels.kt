@@ -51,11 +51,10 @@ import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.components.short
+import dev.lattice.edge.ui.components.shownDateTime
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.SignalKind
-import java.text.DateFormat
-import java.util.Date
 import dev.lattice.edge.ui.theme.InstrumentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.RowScope
@@ -247,7 +246,7 @@ private fun SessionRow(s: SessionSummary, current: Boolean, onOpen: () -> Unit, 
         Column(Modifier.weight(1f)) {
             Text(s.title, style = MaterialTheme.typography.titleSmall, color = if (current) cs.onPrimaryContainer else cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${s.messageCount} messages, " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.updatedAt)),
+                "${s.messageCount} messages, " + shownDateTime(s.updatedAt),
                 style = MaterialTheme.typography.bodySmall, color = if (current) cs.onPrimaryContainer else cs.onSurfaceVariant,
             )
         }

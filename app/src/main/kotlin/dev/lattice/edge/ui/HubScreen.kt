@@ -89,6 +89,7 @@ import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.rememberReducedMotion
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
+import dev.lattice.edge.ui.components.shownTime
 import dev.lattice.edge.ui.theme.AeroChipShape
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
@@ -110,9 +111,7 @@ import dev.lattice.edge.ui.theme.moodFor
 import dev.lattice.edge.ui.theme.moodRing
 import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.ui.theme.rememberSpin
-import java.text.DateFormat
 import java.text.NumberFormat
-import java.util.Date
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -530,10 +529,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
 val HUB_FOLDERS = listOf("Telemetry", "Signals", "Runtime")
 
 @Composable
-private fun rememberTimeFormat(): (Long) -> String {
-    val f = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
-    return { at -> f.format(Date(at)) }
-}
+private fun rememberTimeFormat(): (Long) -> String = remember { { at: Long -> shownTime(at) } }
 
 /** A Readout with the route shape and state mark before the value. */
 @Composable

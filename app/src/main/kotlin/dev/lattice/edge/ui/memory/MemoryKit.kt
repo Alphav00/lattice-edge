@@ -349,12 +349,9 @@ fun MemorySectionLabel(text: String, modifier: Modifier = Modifier) {
 fun parseIso(value: String): java.time.Instant =
     runCatching { java.time.OffsetDateTime.parse(value).toInstant() }.getOrDefault(java.time.Instant.EPOCH)
 
-private val MemoryDateFormat: java.time.format.DateTimeFormatter =
-    java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
-
-/** Local date and time, such as "9 Dec 2026, 14:05". */
+/** Local date and time in the app's one format (shownDateTime, UI-82), the same as Chat. */
 fun memoryDateTime(at: java.time.Instant): String =
-    MemoryDateFormat.format(at.atZone(java.time.ZoneId.systemDefault()))
+    dev.lattice.edge.ui.components.shownDateTime(at.toEpochMilli())
 
 /** Expiring within this window counts as an exception worth a status (re-review N1). */
 private val MemoryExpiringSoon: java.time.Duration = java.time.Duration.ofDays(1)

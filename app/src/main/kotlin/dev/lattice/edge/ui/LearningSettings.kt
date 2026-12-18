@@ -41,9 +41,8 @@ import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.Readout
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.wellColor
+import dev.lattice.edge.ui.components.shownDateTime
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 import kotlin.math.roundToInt
 
 /** Settings > Learning (dreaming, slice 3b): plain rows with the existing Settings components. */
@@ -159,4 +158,4 @@ private fun IntSlider(label: String, value: Int, min: Int, max: Int, onDone: (In
     }
 }
 
-private fun fmt(millis: Long): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(millis))
+private fun fmt(millis: Long): String = shownDateTime(millis)
