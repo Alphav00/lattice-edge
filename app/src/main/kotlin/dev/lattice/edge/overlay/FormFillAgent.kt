@@ -138,10 +138,12 @@ internal suspend fun runFill(
     themeMode: ThemeMode,
 ): FillOutcome = withContext(Dispatchers.Main) {
     val overlay = FormFillOverlay(service, themeMode)
-    overlay.show()
     var filled = 0
     var reason: String? = null
     try {
+        // Inside the try (hardening H6): if the second window cannot be added, finally still removes the
+        // full-screen stage, which would otherwise stay over every app with nothing left to remove it.
+        overlay.show()
         delay(START_MS)
         for ((i, step) in steps.withIndex()) {
             if (overlay.stopped) break

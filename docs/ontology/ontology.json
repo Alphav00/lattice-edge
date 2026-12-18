@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 156,
-      "lines": 41682
+      "lines": 41690
     }
   },
   "layers": [
@@ -59,7 +59,7 @@
     "surface": {
       "subsystems": 9,
       "files": 81,
-      "lines": 26573
+      "lines": 26581
     },
     "app": {
       "subsystems": 20,
@@ -9513,7 +9513,7 @@
         "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt"
       ],
       "file_count": 9,
-      "line_count": 3141
+      "line_count": 3149
     },
     {
       "id": "pkg:app:service",
@@ -10112,7 +10112,7 @@
       "label": "CallWatcher",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenGuard.kt",
-      "line": 230
+      "line": 236
     },
     {
       "id": "sym:app:overlay:CompanionSoundPlayer",
@@ -10145,7 +10145,7 @@
       "label": "FLY_MS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 187
+      "line": 189
     },
     {
       "id": "sym:app:overlay:FillOutcome",
@@ -10178,7 +10178,7 @@
       "label": "FormFillOverlay",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 197
+      "line": 199
     },
     {
       "id": "sym:app:overlay:FormFillPort",
@@ -10211,7 +10211,7 @@
       "label": "HEX_FLY",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 299
+      "line": 301
     },
     {
       "id": "sym:app:overlay:HIDE_LABEL_MAX",
@@ -10365,7 +10365,7 @@
       "label": "START_MS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 186
+      "line": 188
     },
     {
       "id": "sym:app:overlay:STEP_PAUSE_MS",
@@ -10376,7 +10376,7 @@
       "label": "STEP_PAUSE_MS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 190
+      "line": 192
     },
     {
       "id": "sym:app:overlay:ScreenAsk",
@@ -10442,7 +10442,7 @@
       "label": "Stage",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 259
+      "line": 261
     },
     {
       "id": "sym:app:overlay:TRAIL_POINTS",
@@ -10453,7 +10453,7 @@
       "label": "TRAIL_POINTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 296
+      "line": 298
     },
     {
       "id": "sym:app:overlay:TWO_PI",
@@ -10475,7 +10475,7 @@
       "label": "TYPE_PARTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 188
+      "line": 190
     },
     {
       "id": "sym:app:overlay:TYPE_STEP_MS",
@@ -10486,7 +10486,7 @@
       "label": "TYPE_STEP_MS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 189
+      "line": 191
     },
     {
       "id": "sym:app:overlay:TesseractHexCoreAvatar",

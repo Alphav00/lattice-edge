@@ -212,6 +212,12 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort
 
     override fun onInterrupt() = Unit
 
+    // Also on destroy (hardening H6): the static port must never outlive this service, whichever ends first.
+    override fun onDestroy() {
+        if (ScreenGuard.snapshots === this) ScreenGuard.setSnapshotPort(null)
+        super.onDestroy()
+    }
+
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         ScreenGuard.setSnapshotPort(null)
         ScreenGuard.setPasswordField(false)
