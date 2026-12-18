@@ -253,6 +253,8 @@ class Router(
     private val compressScope: CoroutineScope? = null,
     /** One block summarised (engine of the turn that asked, exchanges in the block) for the activity log. */
     private val onCompress: (EngineId, Int) -> Unit = { _, _ -> },
+    /** Status > Debug > Record full requests (#357): the last few requests and replies per engine, on the phone only. */
+    private val recorder: dev.lattice.edge.debug.RequestRecorder? = null,
 ) {
     /** Engines whose last probe timed out, with the monotonic time until which they are skipped. */
     private val probeCooldown = java.util.concurrent.ConcurrentHashMap<EngineId, Long>()
@@ -504,12 +506,14 @@ class Router(
                 // can sit in non-cancellable native code for tens of seconds (#86). The stream runs in
                 // [streams] instead, which nothing here waits on; it is cancelled in the outer finally.
                 val abandoned = AtomicBoolean(false)
+                // A recorder error never touches the turn.
+                val rec = runCatching { recorder?.begin(id, fit.history, engineTools) }.getOrNull()
                 val ch = Channel<ChatEvent>(Channel.UNLIMITED)
                 val producer = streams.launch {
                     try {
                         engine.stream(fit.history, engineTools, turn)
                             .let { if (req.ephemeral) it.flowOn(OwuiEphemeral) else it }
-                            .collect { ch.trySend(it) }
+                            .collect { ev -> rec?.let { r -> runCatching { r.onEvent(ev) } }; ch.trySend(ev) }
                         ch.close()
                     } catch (e: CancellationException) {
                         if (!isActive) {
@@ -569,6 +573,7 @@ class Router(
                     abandoned.set(true)
                     producer.cancel()
                     ch.cancel()
+                    rec?.let { r -> runCatching { r.end(failure) } }
                 }
                 val f = failure
                 if (f == null) {

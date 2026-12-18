@@ -394,6 +394,31 @@ class AppGraph(val app: Application) {
     /** One on-device embedder, shared by memory search and the CC.1 context prune. */
     private val memoryEmbedder = AicoreMemoryEmbedder()
 
+    private val debugPrefs = app.getSharedPreferences("debug", android.content.Context.MODE_PRIVATE)
+
+    /** Status > Debug > Record full requests (#357); off by default, files only in files/debug-requests. */
+    val requestRecorder = dev.lattice.edge.debug.RequestRecorder(
+        java.io.File(app.filesDir, "debug-requests"),
+        enabled = debugPrefs.getBoolean(KEY_RECORD_REQUESTS, false),
+        settings = { _ ->
+            val o = genOptionsCached
+            buildMap {
+                put("thinking", o.thinking?.let { if (it) "on" else "off" } ?: "model default")
+                o.temperature?.let { put("temperature", it.toString()) }
+                o.topP?.let { put("top_p", it.toString()) }
+                o.topK?.let { put("top_k", it.toString()) }
+                o.maxTokens?.let { put("max_tokens", it.toString()) }
+                o.contextTokens?.let { put("context_tokens", it.toString()) }
+            }
+        },
+    )
+
+    /** Turns request recording on or off; off deletes the records. */
+    fun setRecordRequests(on: Boolean) {
+        requestRecorder.setEnabled(on)
+        debugPrefs.edit().putBoolean(KEY_RECORD_REQUESTS, on).apply()
+    }
+
     val router = Router(
         engines = mapOf(
             EngineId.NANO to nano,
@@ -426,6 +451,7 @@ class AppGraph(val app: Application) {
         summarise = { prompt -> backgroundModel.run(prompt, ContextCompressor.SUMMARY_TOKENS, "summary")?.text },
         compressScope = appScope,
         onCompress = { engine, exchanges -> debugLog.add("context_summary", engine.name, detail = "summarised $exchanges older exchanges on the background model") },
+        recorder = requestRecorder,
     )
     init {
         settings.flow.onEach { searxngUrlNow = it.searxngUrl }.launchIn(appScope)
@@ -622,3 +648,6 @@ private class ChatterboxSecrets(
 
     override fun toString(): String = "ChatterboxSecrets(<redacted>)"
 }
+
+/** SharedPreferences "debug": Status > Debug > Record full requests (#357). */
+private const val KEY_RECORD_REQUESTS = "record_requests"
