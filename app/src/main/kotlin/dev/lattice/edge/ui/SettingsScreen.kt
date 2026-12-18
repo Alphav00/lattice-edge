@@ -1602,12 +1602,20 @@ private fun WebSearchField(saved: String, onSave: (String) -> Unit) {
             label = { Text("SearXNG address") },
             placeholder = { Text("https://search.example.com") },
             isError = !valid,
-            supportingText = if (!valid) ({ Text("Must start with https://") }) else null,
+            supportingText = when {
+                !valid -> ({ Text("Must start with https://") })
+                url.isBlank() -> ({ Text("No address: HexCore can read pages but cannot search.") })
+                else -> null
+            },
             singleLine = true, shape = MaterialTheme.shapes.medium,
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
         PillButton(if (saved.isNotBlank() && url.trim() == saved) "Saved" else "Save", { if (valid) onSave(url) }, filled = valid && url.trim() != saved)
+        Text(
+            "Tools go only to a Gemma model file that supports them, never to Gemini Nano or GGUF. Chats with a picture or screen text get no web tools. Status > Debug shows a \"tools\" line for every reply.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -255,6 +255,8 @@ class Router(
     private val onCompress: (EngineId, Int) -> Unit = { _, _ -> },
     /** Status > Debug > Record full requests (#357): the last few requests and replies per engine, on the phone only. */
     private val recorder: dev.lattice.edge.debug.RequestRecorder? = null,
+    /** The tools each engine attempt was offered, and why any were held back (Status > Debug "tools" line). */
+    private val onToolsOffered: (ToolOffer) -> Unit = {},
 ) {
     /** Engines whose last probe timed out, with the monotonic time until which they are skipped. */
     private val probeCooldown = java.util.concurrent.ConcurrentHashMap<EngineId, Long>()
@@ -418,7 +420,8 @@ class Router(
 
     private fun runTurn(req: RouteRequest): Flow<RouterEvent> = flow {
         // MCP (off-device) tools never join a turn whose content may not leave the phone.
-        val turnTools = tools + if (offDeviceToolsAllowed(req)) extraTools() else emptyList()
+        val offDeviceTools = extraTools()
+        val turnTools = tools + if (offDeviceToolsAllowed(req)) offDeviceTools else emptyList()
         val d = demoteSlow(decide(req), req)
         if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
             val gate = imageGate(req)
@@ -489,6 +492,12 @@ class Router(
                     id == EngineId.GEMMA && !gemmaSupportsTools() -> emptyList()
                     req.toolsEnabled && turnTools.isNotEmpty() -> turnTools
                     else -> emptyList()
+                }
+                runCatching {
+                    onToolsOffered(
+                        ToolOffer.of(id, req, tools.map { it.name }, offDeviceTools.map { it.name }, id != EngineId.GEMMA || gemmaSupportsTools())
+                            .copy(offered = engineTools.map { it.name }),
+                    )
                 }
                 if (fit.overBudget && ImageInput.isImageTurn(req.history)) {
                     emit(RouterEvent.Event(id, ChatEvent.Error("The images do not fit the model window (about ${fit.estTokens} tokens). Send the text only, or attach fewer.")))

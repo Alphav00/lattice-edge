@@ -462,6 +462,13 @@ class AppGraph(val app: Application) {
         compressScope = appScope,
         onCompress = { engine, exchanges -> debugLog.add("context_summary", engine.name, detail = "summarised $exchanges older exchanges on the background model") },
         recorder = requestRecorder,
+        // Chi 2026-12-18 "Why can't they find their tool schema?": one line per engine attempt, names only.
+        onToolsOffered = { offer ->
+            val search = if (WebSearchAccess.offered(searxngUrlNow).none { it.name == LocalTools.WEB_SEARCH }) {
+                " | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)"
+            } else ""
+            debugLog.add("tools", offer.engine.name, detail = offer.line() + search)
+        },
     )
     init {
         settings.flow.onEach { searxngUrlNow = it.searxngUrl }.launchIn(appScope)
