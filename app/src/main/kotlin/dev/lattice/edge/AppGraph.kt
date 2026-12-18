@@ -400,7 +400,8 @@ class AppGraph(val app: Application) {
     /** Status > Debug > Record full requests (#357); off by default, files only in files/debug-requests. */
     val requestRecorder = dev.lattice.edge.debug.RequestRecorder(
         java.io.File(app.filesDir, "debug-requests"),
-        enabled = debugPrefs.getBoolean(KEY_RECORD_REQUESTS, false),
+        // Off until the saved choice is read below, off the main thread (hardening H2).
+        enabled = false,
         settings = { _ ->
             val o = genOptionsCached
             buildMap {
@@ -414,8 +415,18 @@ class AppGraph(val app: Application) {
         },
     )
 
+    @Volatile private var recordChoiceMade = false
+
+    init {
+        appScope.launch(Dispatchers.IO) {
+            // A switch flipped before this read wins over the saved value.
+            if (debugPrefs.getBoolean(KEY_RECORD_REQUESTS, false) && !recordChoiceMade) requestRecorder.setEnabled(true)
+        }
+    }
+
     /** Turns request recording on or off; off deletes the records. */
     fun setRecordRequests(on: Boolean) {
+        recordChoiceMade = true
         requestRecorder.setEnabled(on)
         debugPrefs.edit().putBoolean(KEY_RECORD_REQUESTS, on).apply()
     }
@@ -498,7 +509,8 @@ class AppGraph(val app: Application) {
                 }
             }
         }
-        ExitReasons.record(app, debugLog)
+        // A binder call and a prefs read: off the main thread (hardening H2). The events keep their own times.
+        appScope.launch(Dispatchers.IO) { ExitReasons.record(app, debugLog) }
         // Engine load states (loading, "Ready on GPU", load failures). Download
         // progress lines carry a percent sign and would flood the list, so they are skipped.
         gemma.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GEMMA.name, detail = it) }.launchIn(appScope)

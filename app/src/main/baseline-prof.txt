@@ -1,0 +1,24 @@
+# Start-up path of Lattice Edge (hardening H2). ART compiles these ahead of time on install through
+# androidx.profileinstaller, so the first frame does not run them interpreted. Debug builds ignore this file;
+# it takes effect in qa and release builds. Written by hand from the start-up path (LatticeApp -> AppGraph ->
+# MainActivity -> AppRoot -> Hub), until a Macrobenchmark-generated profile replaces it.
+HSPLdev/lattice/edge/LatticeApp;->**(**)**
+HSPLdev/lattice/edge/AppGraph**;->**(**)**
+HSPLdev/lattice/edge/ui/MainActivity**;->**(**)**
+HSPLdev/lattice/edge/ui/AppRootKt**;->**(**)**
+HSPLdev/lattice/edge/ui/HubScreenKt**;->**(**)**
+HSPLdev/lattice/edge/ui/HubTelemetryKt**;->**(**)**
+HSPLdev/lattice/edge/ui/HubVoiceUiKt**;->**(**)**
+HSPLdev/lattice/edge/ui/theme/**;->**(**)**
+HSPLdev/lattice/edge/ui/components/**;->**(**)**
+HSPLdev/lattice/edge/data/SettingsRepository**;->**(**)**
+HSPLdev/lattice/edge/data/AppSettings**;->**(**)**
+HSPLdev/lattice/edge/debug/**;->**(**)**
+HSPLdev/lattice/edge/engine/EngineCoordinator**;->**(**)**
+Ldev/lattice/edge/LatticeApp;
+Ldev/lattice/edge/AppGraph**;
+Ldev/lattice/edge/ui/MainActivity**;
+Ldev/lattice/edge/ui/AppRootKt**;
+Ldev/lattice/edge/ui/HubScreenKt**;
+Ldev/lattice/edge/ui/theme/**;
+Ldev/lattice/edge/ui/components/**;

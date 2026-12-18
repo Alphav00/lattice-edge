@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 156,
-      "lines": 41665
+      "lines": 41677
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 20,
       "files": 72,
-      "lines": 14390
+      "lines": 14402
     },
     "engine": {
       "subsystems": 3,
@@ -862,7 +862,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 684
+      "line_count": 696
     },
     {
       "id": "pkg:app:tools",
@@ -2736,7 +2736,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 644
+      "line": 656
     },
     {
       "id": "sym:app:root:Context",
@@ -2758,7 +2758,7 @@
       "label": "KEY_RECORD_REQUESTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 655
+      "line": 667
     },
     {
       "id": "sym:app:root:LatticeApp",

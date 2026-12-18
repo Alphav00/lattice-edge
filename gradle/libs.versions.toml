@@ -6,6 +6,7 @@ kotlin = "2.5.0"
 ksp = "2.3.15"
 composeBom = "2026.12.00"
 activityCompose = "1.13.0"
+profileinstaller = "1.4.0"
 coreKtx = "1.19.1"
 lifecycle = "2.11.1"
 room = "2.8.5"
@@ -33,6 +34,7 @@ robolectric = "4.18.1"
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
