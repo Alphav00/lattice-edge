@@ -47,8 +47,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -519,7 +518,7 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
                     val cycles = maxOf(2f, freq * 0.5f)
                     val a = h * amp
                     val p = phase.floatValue
-                    path.reset()
+                    path.rewind()
                     var x = 0f
                     while (x <= w) {
                         val nx = x / w
@@ -532,7 +531,8 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
                     drawPath(path, trace, style = line)
                 }
             }
-            .onGloballyPositioned { onScreen = it.boundsInWindow().height > 0f }
+            // U17: visibility callback, not a bounds read on every scrolled frame.
+            .onVisibilityChanged { visible -> onScreen = visible }
             // Decorative: no semantics, so TalkBack does not stop on it.
             .clearAndSetSemantics { },
     )

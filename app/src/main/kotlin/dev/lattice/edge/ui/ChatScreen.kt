@@ -76,6 +76,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.interaction.DragInteraction
+import kotlinx.coroutines.flow.conflate
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -639,19 +642,41 @@ fun ChatContent(
     val listState = rememberLazyListState()
     val reduced = rememberReducedMotion()
 
-    // Follow the reply only while the reader is at the bottom. Dragging up stops following until they
-    // scroll back to the end or send a new message; following keeps the reply's END in view (offset
-    // past the item clamps to the bottom), never jumping back to the top of a long streaming reply.
+    // Follow the reply only while the reader is at the bottom. Only the reader's own drag stops following (a
+    // follow scroll cut short is not "scrolled away"); it resumes when they settle at the end or a new message
+    // lands. Following keeps the reply's END in view (offset past the item clamps to the bottom), never jumping
+    // back to the top of a long streaming reply.
+    // U17: long-lived effects read the scroll state and the stream through snapshotFlow, so a token neither
+    // restarts a coroutine nor recomposes this screen for scroll state. Growth inside the streaming row snaps
+    // (at most one scroll per frame, conflated); a new row animates unless motion is reduced.
     var follow by remember { mutableStateOf(true) }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) follow = !listState.canScrollForward
+    var readerScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) readerScrolling = true }
     }
-    LaunchedEffect(messages.size) { follow = true }
-    LaunchedEffect(messages.size, streaming?.text?.length) {
-        val count = messages.size + if (streaming != null) 1 else 0
-        if (count > 0 && follow && !listState.isScrollInProgress) {
-            if (reduced) listState.scrollToItem(count - 1, Int.MAX_VALUE / 2)
-            else listState.animateScrollToItem(count - 1, Int.MAX_VALUE / 2)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling && readerScrolling) {
+                readerScrolling = false
+                follow = !listState.canScrollForward
+            }
+        }
+    }
+    val messageCountNow = rememberUpdatedState(messages.size)
+    val rowCountNow = rememberUpdatedState(messages.size + if (streaming != null) 1 else 0)
+    val tailLengthNow = rememberUpdatedState(streaming?.text?.length ?: 0)
+    val reducedNow = rememberUpdatedState(reduced)
+    LaunchedEffect(listState) {
+        var lastMessages = -1
+        var lastRows = -1
+        snapshotFlow { FollowTick(messageCountNow.value, rowCountNow.value, tailLengthNow.value) }.conflate().collect { t ->
+            if (lastMessages >= 0 && t.messages > lastMessages) follow = true
+            if (t.rows > 0 && follow && !readerScrolling) {
+                if (lastRows >= 0 && t.rows != lastRows && !reducedNow.value) listState.animateScrollToItem(t.rows - 1, Int.MAX_VALUE / 2)
+                else listState.scrollToItem(t.rows - 1, Int.MAX_VALUE / 2)
+            }
+            lastMessages = t.messages
+            lastRows = t.rows
         }
     }
 
@@ -1694,3 +1719,6 @@ private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorSche
 /** Shown in Chat when Open WebUI is paused but the chat asks for it. */
 internal const val OWUI_PAUSED_NOTE =
     "Open WebUI is paused, so replies run on this phone. Turn it back on in Settings > Models > Open WebUI."
+
+/** What the chat's follow-scroll watches: saved messages, list rows (plus the streaming row) and the streamed length. */
+private data class FollowTick(val messages: Int, val rows: Int, val tail: Int)

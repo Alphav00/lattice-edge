@@ -118,6 +118,8 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import dev.lattice.edge.ui.theme.InstrumentSize
 
@@ -219,6 +221,9 @@ internal fun hubOutcome(decision: RouteDecision?, events: List<DebugEvent>): Pai
     return fellBack to failed
 }
 
+/** True while this flow holds a value, emitted only when that changes: a streamed reply's tokens never reach the collector. */
+internal fun <T : Any> Flow<T?>.isRunning(): Flow<Boolean> = map { it != null }.distinctUntilChanged()
+
 /** The engine that answered last: the one after a fallback, else the first in the decision's order. */
 internal fun hubAnsweringEngine(decision: RouteDecision?, fellBack: Boolean): EngineId? {
     val order = decision?.order ?: return null
@@ -302,7 +307,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
     // Which voices can speak (#125), from the neural voice's status: no file reads in composition.
     val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
-    val streamingReply by graph.chat.streaming.collectAsStateWithLifecycle()
+    // U17: only whether a reply runs, not every token: the whole stream recomposed the Hub on each token.
+    val replyRunning by remember { graph.chat.streaming.isRunning() }.collectAsStateWithLifecycle(initialValue = graph.chat.streaming.value != null)
     val sessions by remember { graph.db.sessionDao().observeSummaries().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val prompts by remember { graph.imeDb.dao().searchPrompts("").map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val memories by remember { graph.memoryStore.observeActive().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
@@ -332,7 +338,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
         engines = if (settings?.owuiPaused == true) probed - EngineId.OWUI else probed
     }
 
-    val (fellBack, failed) = hubOutcome(decision, debugEvents)
+    val (fellBack, failed) = remember(decision, debugEvents) { hubOutcome(decision, debugEvents) }
     val voice = rememberHubVoice(graph)
     val s = settings
     HubContent(
@@ -354,7 +360,7 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
-            telemetry = hubTelemetry(decision, debugEvents, streaming = streamingReply != null),
+            telemetry = remember(decision, debugEvents, replyRunning) { hubTelemetry(decision, debugEvents, streaming = replyRunning) },
             voice = voice,
             sharingLog = s?.debugShareOn == true,
         ),
@@ -910,7 +916,7 @@ private fun WireGlobe(modifier: Modifier) {
                         px[i] = cx + rx * r * k
                         py[i] = cy + y * r * k
                     }
-                    path.reset()
+                    path.rewind()
                     for (ring in 0..GLOBE_RINGS) {
                         val base = ring * GLOBE_SEG
                         for (j in 0 until GLOBE_SEG) {

@@ -115,7 +115,8 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
     val ctx = LocalContext.current
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
     val playback by graph.speech.state.collectAsStateWithLifecycle()
-    val streaming by graph.chat.streaming.collectAsStateWithLifecycle()
+    // Start and end of a reply only (U17): tokens do not recompose the Hub.
+    val replyRunning by remember { graph.chat.streaming.isRunning() }.collectAsStateWithLifecycle(initialValue = graph.chat.streaming.value != null)
     val inCall by ScreenGuard.inCall.collectAsStateWithLifecycle()
     val mic = AudioLevels.mic.collectAsStateWithLifecycle()
     val speaker = AudioLevels.speaker.collectAsStateWithLifecycle()
@@ -175,7 +176,7 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
         recognizer = recognizer,
         failed = failed,
         speaking = speaking || echoTail,
-        busy = sending || streaming != null,
+        busy = sending || replyRunning,
     )
 
     val heard by rememberUpdatedState<(String) -> Unit> { text ->
@@ -236,7 +237,7 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
         avatarMode = s?.avatarMode ?: AvatarMode.DEFAULT,
         pose = when {
             speaking -> AvatarPose.TALK
-            sending || streaming != null -> AvatarPose.GENERATING
+            sending || replyRunning -> AvatarPose.GENERATING
             pause == null && hearing == HubListener.Hearing.HEARING -> AvatarPose.TUNING
             pause == null -> AvatarPose.IDLE
             else -> AvatarPose.STANDBY
@@ -302,7 +303,7 @@ internal fun DockedVal(diameter: Dp, voice: HubVoiceUi, mood: InstrumentMood) {
                     val phase = Math.toRadians((spin?.value ?: 0f).toDouble()).toFloat()
                     val level = HubVoice.shown(voice.mic(), voice.speaker(), voice.speaking, phase * 2f)
                     val amp = r * (0.015f + 0.07f * level)
-                    path.reset()
+                    path.rewind()
                     for (i in 0..RING_STEPS) {
                         val t = (2.0 * PI * i / RING_STEPS).toFloat()
                         val rr = r - amp + amp * sin(7f * t + phase * 3f) * (0.6f + 0.4f * sin(3f * t - phase))
