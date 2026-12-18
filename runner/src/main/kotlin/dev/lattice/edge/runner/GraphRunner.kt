@@ -162,6 +162,8 @@ class GraphRunner(
                 return RunOutcome.Parked(id, "The advocate asks Chi before $id.", payload(t, id))
             }
 
+            costProblem(t, node)?.let { return it } // T28: every node, before it runs
+
             when (node.kind) {
                 NodeKind.INPUT -> t.write(id, NodeState.DONE, input, "input")
                 NodeKind.PROMPT -> t.write(id, NodeState.DONE, node.params["template"]?.replace("{{input}}", input) ?: input, "prompt")
@@ -219,7 +221,6 @@ class GraphRunner(
             t.write(id, NodeState.ERROR, null, "budget spent before the call")
             return RunOutcome.Stopped("The token budget is spent, so $id was not called. Stopped.")
         }
-        costProblem(t, node)?.let { return it }
         val tokCap = if (usesTokens) graph.limits.maxTokens - t.tokens() else 0L
         val costCap = maxCostMicro - t.cost()
         val retries = node.limits.maxRetries ?: graph.limits.maxRetries
@@ -300,7 +301,8 @@ class GraphRunner(
 
     /** The log of one thread, folded into current state as it grows. */
     private inner class RunThread(val threadId: String, val store: CheckpointStore, val records: MutableList<LogRecord>) {
-        fun write(nodeId: String, state: NodeState, output: String?, noteText: String) {
+        fun write(nodeId: String, state: NodeState, output: String?, rawNote: String) {
+            val noteText = LogMeta.escape(rawNote)
             // A wait records when it began (in the hashed note), so a timeout survives a restart.
             val now = clock()
             val body = if (state == NodeState.AWAITING_APPROVAL) "$noteText $SINCE$now" else noteText

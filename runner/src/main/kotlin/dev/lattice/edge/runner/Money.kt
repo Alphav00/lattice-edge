@@ -25,7 +25,9 @@ object LogMeta {
     const val SEP = " \u00a6ev="
     const val V2 = "log=v2"
 
-    fun body(note: String): String = note.substringBefore(SEP)
-    fun event(note: String): String? = note.substringAfter(SEP, "").substringBefore(" ").ifEmpty { null }
-    fun clk(note: String): Long? = note.substringAfter(SEP, "").substringAfter(" clk=", "").substringBefore(" ").toLongOrNull()
+    /** Note text may never carry the trailer marker: any "¦" becomes "|" before the trailer is appended. */
+    fun escape(body: String): String = body.replace('\u00a6', '|')
+    fun body(note: String): String = note.substringBeforeLast(SEP)
+    fun event(note: String): String? = note.substringAfterLast(SEP, "").substringBefore(" ").ifEmpty { null }
+    fun clk(note: String): Long? = note.substringAfterLast(SEP, "").substringAfter(" clk=", "").substringBefore(" ").toLongOrNull()
 }

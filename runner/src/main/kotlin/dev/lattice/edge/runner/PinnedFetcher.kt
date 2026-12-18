@@ -166,7 +166,7 @@ object AddressPolicy {
         if ((w0 and 0xe000) != 0x2000) return false // outside 2000::/3
         if ((w0 == 0x2001) && (w1 and 0xfe00) == 0) return false // 2001::/23
         if (w0 == 0x2001 && w1 == 0x0db8) return false // 2001:db8::/32
-        if ((w0 and 0xfff0) == 0x3ff0) return false // 3fff::/20
+        if (w0 == 0x3fff && (w1 and 0xf000) == 0) return false // 3fff::/20
         if (w0 == 0x2002) return isPublicV4(b.copyOfRange(2, 6)) // 6to4: embedded IPv4
         return true
     }
