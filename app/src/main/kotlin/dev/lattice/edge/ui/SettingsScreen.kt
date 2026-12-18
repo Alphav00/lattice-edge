@@ -102,6 +102,7 @@ import dev.lattice.edge.ui.components.HubTabRow
 import dev.lattice.edge.ui.components.HubTabSpec
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
+import dev.lattice.edge.ui.components.CollapsibleCard
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.ProgressPill
@@ -627,6 +628,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             },
         ),
         learning = { LearningSection(graph) },
+        companion = { CompanionSection(graph) },
     )
 }
 
@@ -684,8 +686,10 @@ private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Un
  * replaces the long numbered scroll, so each pane is short enough to read at a glance.
  */
 enum class SettingsTab(val key: String, val label: String) {
-    /** Shown as "Privacy": private mode, memory, screen text and tools. */
+    /** Shown as "Privacy": private mode, screen text, blocked apps and tools. */
     CONSENT("consent", "Privacy"),
+    /** Memories and Dreaming, moved out of Privacy (Chi 19:50Z). */
+    MEMORY("memory", "Memory"),
     MODELS("models", "Models"),
     VOICE("voice", "Voice"),
     SYSTEM("system", "System");
@@ -708,6 +712,8 @@ fun SettingsContent(
     initialTab: SettingsTab = SettingsTab.CONSENT,
     /** Settings > Learning (dreaming), shown on the Privacy tab; empty in previews and screenshot tests. */
     learning: @Composable () -> Unit = {},
+    /** Settings > Voice > Companion (moved from Status); empty in previews and screenshot tests. */
+    companion: @Composable () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab.key) }
     val selected = SettingsTab.fromKey(tab)
@@ -728,12 +734,16 @@ fun SettingsContent(
         )
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = InstrumentSpacing.xl)) {
             when (selected) {
-                SettingsTab.CONSENT -> {
-                    ConsentTab(ui, actions)
+                SettingsTab.CONSENT -> ConsentTab(ui, actions)
+                SettingsTab.MEMORY -> {
+                    MemoryTab(ui, actions)
                     learning()
                 }
                 SettingsTab.MODELS -> ModelsTab(ui, actions)
-                SettingsTab.VOICE -> VoiceTab(ui, actions)
+                SettingsTab.VOICE -> {
+                    VoiceTab(ui, actions)
+                    Column(Modifier.padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md)) { companion() }
+                }
                 SettingsTab.SYSTEM -> SystemTab(ui, actions)
             }
         }
@@ -752,8 +762,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 ui.settings.privateMode, actions.onPrivate,
             )
         }
-        Panel {
-            Text("Privacy promise", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        CollapsibleCard("Privacy promise", "Your answers stay yours. No collector cloud.") {
             Text(
                 "The AI is on your side of the table: your answers belong to you. Private mode and the on-device engines keep chat, memory and screen context on this phone. Lattice Edge runs no collector cloud. If you turn on Open WebUI or another remote route, the selected chat or allowed screen text goes only to the server you configured; screen text is redacted first and limited to apps you allow. That server and its logs are outside this phone's control, so full anonymity is the aim, not a guarantee.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -761,11 +770,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
             )
         }
         ConnectionsEntryCard(actions.onOpenConnections, ui.settings.mcpServers.size)
-        MemoryEntryCard(
-            actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
-            ui.settings.reactionContext, actions.onReactionContext,
-        )
-        Panel {
+        CollapsibleCard("Screen in answers", if (ui.settings.screenContextEnabled) "On" else "Off") {
             ToggleRow(
                 "Use the screen in answers",
                 "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
@@ -773,8 +778,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
             )
             ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
         }
-        Panel {
-            Text("Apps blocked from AI", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        CollapsibleCard("Apps blocked from AI", if (ui.neverAiHosts.isEmpty()) "None blocked" else "${ui.neverAiHosts.size} blocked") {
             Text(
                 "The keyboard and the screen reader never use these apps' text. A block is not permanent: remove one at any time.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -807,7 +811,14 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 }
             }
         }
-        Panel {
+        CollapsibleCard(
+            "Tools and agents",
+            listOfNotNull(
+                "Tools".takeIf { ui.settings.toolsEnabled },
+                "Strike-back".takeIf { ui.settings.appFunctionsEnabled },
+                "Phone tools to OWUI".takeIf { ui.settings.sendPhoneToolsToOwui },
+            ).let { on -> if (on.isEmpty()) "All off" else "On: " + on.joinToString(", ") },
+        ) {
             ToggleRow(
                 "Strike-back functions for system agents",
                 "A system agent on Android 16 or later can block an app from AI, close cloud access, or stop the keyboard's run. Off by default.",
@@ -826,6 +837,17 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
             )
         }
+    }
+}
+
+/** Memory tab: the memory store and whether chat and reactions use it; Dreaming follows it. */
+@Composable
+private fun MemoryTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
+        MemoryEntryCard(
+            actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
+            ui.settings.reactionContext, actions.onReactionContext,
+        )
     }
 }
 
@@ -904,8 +926,7 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
                 )
             }
         }
-        GroupLabel("Limits", Modifier.semantics { heading() })
-        Panel {
+        CollapsibleCard("Limits", "Fallback wait ${ui.settings.fallbackWaitSeconds} s") {
             settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
                 LimitRow(label, value)
             }
@@ -1059,9 +1080,12 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
     var sysPrompt by remember(ui.settings.systemPrompt) { mutableStateOf(ui.settings.systemPrompt) }
     var identity by remember(ui.settings.identityLine) { mutableStateOf(ui.settings.identityLine) }
     var agents by remember(ui.settings.agentsMd) { mutableStateOf(ui.settings.agentsMd) }
-    Panel {
-        Text("System Prompt & AGENTS.md", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(InstrumentSpacing.sm))
+    val custom = listOf(ui.settings.systemPrompt, ui.settings.agentsMd).count { it.isNotBlank() }
+    CollapsibleCard(
+        "System prompt",
+        when (custom) { 0 -> "Identity line only"; 1 -> "Identity + 1 custom file"; else -> "Identity + 2 custom files" },
+    ) {
+        Spacer(Modifier.height(InstrumentSpacing.xs))
         OutlinedTextField(
             identity, { identity = it }, Modifier.fillMaxWidth(),
             label = { Text("Identity line") },

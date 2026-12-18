@@ -94,6 +94,19 @@ import dev.lattice.edge.ui.theme.coldOccultPrimaryGlow
 import dev.lattice.edge.ui.theme.hellscapePanel
 import dev.lattice.edge.ui.theme.hellscapePanelHead
 import dev.lattice.edge.ui.theme.prismEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.StrokeCap
 import dev.lattice.edge.ui.theme.LocalCornerKit
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.compositeOver
@@ -428,6 +441,11 @@ fun Panel(
     meta: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalPanelBare.current) {
+        // Inside a CollapsibleCard: the card already draws the frame and the title.
+        Column(modifier.fillMaxWidth(), content = content)
+        return
+    }
     val aero = isAero()
     val hellscape = isHellscape()
     val cold = isColdOccult()
@@ -518,6 +536,75 @@ private fun PanelHead(title: String, meta: String?, aero: Boolean, hellscape: Bo
         } else {
             Text(title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
             if (meta != null) Text(meta, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** True inside a [CollapsibleCard]'s body: a nested [Panel] drops its frame and [PanelTitle] its title. */
+val LocalPanelBare = compositionLocalOf { false }
+
+/** Whether [CollapsibleCard]s start open. Off in the app (every section starts closed). */
+val LocalSectionsOpen = compositionLocalOf { false }
+
+/** A card's own title line; left out inside a [CollapsibleCard], whose header already names it. */
+@Composable
+fun PanelTitle(text: String, modifier: Modifier = Modifier) {
+    if (LocalPanelBare.current) return
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = modifier)
+}
+
+/**
+ * A settings section that opens and closes (Chi: "droppable boxes, not long menus"): the card's frame
+ * with one header row (title, a one-line [summary] of what is set, a chevron) that is a single 48dp+
+ * toggle. Closed by default, so a tab reads as a short list of what is set; the body animates open
+ * unless the system asks for reduced motion. TalkBack reads "<title>, <summary>, Collapsed, button".
+ */
+@Composable
+fun CollapsibleCard(
+    title: String,
+    summary: String?,
+    modifier: Modifier = Modifier,
+    accent: SignalKind? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
+    val reduced = rememberReducedMotion()
+    val startOpen = LocalSectionsOpen.current
+    var open by rememberSaveable(title) { mutableStateOf(startOpen) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, if (reduced) snap() else tween(200), label = "chevron")
+    Panel(modifier, accent = accent) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = InstrumentSpacing.minTouchTarget)
+                .clickable(role = Role.Button, onClickLabel = if (open) "Collapse" else "Expand") { open = !open }
+                .semantics(mergeDescendants = true) { stateDescription = if (open) "Expanded" else "Collapsed" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (cold) title.uppercase() else title,
+                    style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.titleSmall,
+                    color = cs.onSurface,
+                )
+                if (!summary.isNullOrBlank()) {
+                    Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            val ink = cs.onSurfaceVariant
+            Canvas(Modifier.size(InstrumentSize.iconSm).graphicsLayer { rotationZ = turn }) {
+                val w = size.width
+                val sw = w * 0.12f
+                drawLine(ink, Offset(w * 0.2f, w * 0.38f), Offset(w * 0.5f, w * 0.66f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w * 0.5f, w * 0.66f), Offset(w * 0.8f, w * 0.38f), sw, StrokeCap.Round)
+            }
+        }
+        AnimatedVisibility(open, enter = if (reduced) EnterTransition.None else expandVertically() + fadeIn(), exit = if (reduced) ExitTransition.None else shrinkVertically() + fadeOut()) {
+            Column(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm)) {
+                CompositionLocalProvider(LocalPanelBare provides true) { content() }
+            }
         }
     }
 }

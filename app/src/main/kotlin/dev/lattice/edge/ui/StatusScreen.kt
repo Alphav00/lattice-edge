@@ -162,43 +162,6 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
             }.getOrDefault(emptyList())
         }
     }
-    val atlasStore = remember { AvatarAtlasStore(ctx) }
-    var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
-    var hasAtlas by remember { mutableStateOf(atlasStore.hasAtlas) }
-    var atlasNote by remember { mutableStateOf<String?>(null) }
-    var phoneGranted by remember { mutableStateOf(ScreenGuard.phoneStateGranted(ctx)) }
-    var guardOn by remember { mutableStateOf(ScreenGuard.accessibilityOn(ctx)) }
-    val phonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        phoneGranted = ok
-        AssistantService.refreshOverlay(ctx)
-    }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        // Back from a system settings screen: pick up new grants.
-        canOverlay = Settings.canDrawOverlays(ctx)
-        phoneGranted = ScreenGuard.phoneStateGranted(ctx)
-        guardOn = ScreenGuard.accessibilityOn(ctx)
-        AssistantService.refreshOverlay(ctx)
-    }
-    var hasLayout by remember { mutableStateOf(atlasStore.hasLayout) }
-    val atlasPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            val note = withContext(Dispatchers.IO) { atlasStore.import(uri) ?: atlasStore.describe() }
-            hasAtlas = atlasStore.hasAtlas
-            if (hasAtlas) graph.settings.setAvatarMode(AvatarMode.SPRITE)
-            atlasNote = note
-            AssistantService.refreshOverlay(ctx)
-        }
-    }
-    // A layout file (docs/atlas/avatar-atlas.v1.schema.json) maps a sheet of any grid onto the poses.
-    val layoutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            val note = withContext(Dispatchers.IO) { atlasStore.importLayout(uri) ?: atlasStore.describe() }
-            hasLayout = atlasStore.hasLayout
-            atlasNote = note
-            AssistantService.refreshOverlay(ctx)
-        }
-    }
-
     // Chatterbox voice backend (#114). Probed only while it is the chosen voice; the client's
     // own gate answers private mode and offline without a request.
     // Null until the store has answered, so its first real value is not taken for a change.
@@ -303,55 +266,6 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 onConfigure = onOpenSettings,
             )
         },
-        avatar = settings?.let { s ->
-            AvatarOverlayUi(
-                on = s.avatarOverlay,
-                granted = canOverlay,
-                serviceRunning = running,
-                hasAtlas = hasAtlas,
-                hasLayout = hasLayout,
-                note = atlasNote,
-                phoneGranted = phoneGranted,
-                guardOn = guardOn,
-                name = s.companionName,
-                sizeDp = s.avatarSizeDp,
-                avatarMode = s.avatarMode,
-                onName = { v -> scope.launch { graph.settings.setCompanionName(v) } },
-                onSize = { v -> scope.launch { graph.settings.setAvatarSizeDp(v) } },
-                onAvatarMode = { m -> scope.launch { graph.settings.setAvatarMode(m) } },
-                roam = s.avatarRoam,
-                roamTrail = RoamTrail.decode(s.avatarRoamTrail).points.size,
-                onRoam = { v -> scope.launch { graph.settings.setAvatarRoam(v) } },
-                onForgetTrail = { scope.launch { graph.settings.clearAvatarRoamTrail() } },
-                sounds = s.companionSounds,
-                onSounds = { v -> scope.launch { graph.settings.setCompanionSounds(v) } },
-                onToggle = { on ->
-                    // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
-                    if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    // Save first, then start the service or the grant screen, in that order.
-                    scope.launch {
-                        graph.settings.setAvatarOverlay(on)
-                        if (on && !running) {
-                            graph.settings.setServiceEnabled(true)
-                            runCatching { AssistantService.start(ctx) }
-                        }
-                        if (on && !canOverlay) runCatching { ctx.startActivity(AvatarOverlay.permissionIntent(ctx)) }
-                    }
-                },
-                onPhone = { phonePermission.launch(Manifest.permission.READ_PHONE_STATE) },
-                onGuard = { runCatching { ctx.startActivity(AvatarOverlay.accessibilityIntent()) } },
-                onGrant = { runCatching { ctx.startActivity(AvatarOverlay.permissionIntent(ctx)) } },
-                onImport = { atlasPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
-                onImportLayout = { layoutPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-                onReset = {
-                    atlasStore.clear(); hasAtlas = false; hasLayout = false; atlasNote = "Back to Lattice HexCore."
-                    scope.launch { graph.settings.setAvatarMode(AvatarMode.HEXCORE) }
-                    AssistantService.refreshOverlay(ctx)
-                },
-            )
-        },
     )
 }
 
@@ -447,199 +361,6 @@ private fun VoiceBackendPanel(ui: VoiceBackendUi) {
     }
 }
 
-/** State and actions of the "<name> everywhere" panel; null hides the panel (snapshot tests). */
-data class AvatarOverlayUi(
-    val on: Boolean,
-    val granted: Boolean,
-    val serviceRunning: Boolean,
-    val hasAtlas: Boolean,
-    val note: String?,
-    val phoneGranted: Boolean,
-    val guardOn: Boolean,
-    val onToggle: (Boolean) -> Unit,
-    val onPhone: () -> Unit,
-    val onGuard: () -> Unit,
-    val onGrant: () -> Unit,
-    val onImport: () -> Unit,
-    val onReset: () -> Unit,
-    val hasLayout: Boolean = false,
-    val onImportLayout: () -> Unit = {},
-    /** The companion's name (#108), normalized; [onName] saves raw text (blank = back to the default). */
-    val name: String = CompanionName.DEFAULT,
-    val onName: (String) -> Unit = {},
-    /** Bubble diameter in dp; [onSize] saves it and the overlay resizes live. */
-    val sizeDp: Int = EdgeDock.BUBBLE_DP,
-    val onSize: (Int) -> Unit = {},
-    val avatarMode: AvatarMode = AvatarMode.DEFAULT,
-    val onAvatarMode: (AvatarMode) -> Unit = {},
-    /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
-    val roam: Boolean = false,
-    /** How many remembered targets the trail holds; zero hides the Forget trail pill. */
-    val roamTrail: Int = 0,
-    val onRoam: (Boolean) -> Unit = {},
-    val onForgetTrail: () -> Unit = {},
-    /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
-    val sounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
-    val onSounds: (Boolean) -> Unit = {},
-)
-
-@Composable
-private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
-    val ready = ui.on && ui.granted && ui.serviceRunning
-    Panel(accent = if (ready) SignalKind.LOCAL else SignalKind.CAUTION) {
-        ToggleRow(
-            "${ui.name} everywhere",
-            when {
-                !ui.on -> "Off. ${ui.name} stays out of other apps."
-                !ui.granted -> "Needs \"Display over other apps\". Tap Grant."
-                !ui.serviceRunning -> "Turn on the always-on assistant to show ${ui.name}."
-                else -> "On. Tap ${ui.name} to ask, drag to move, long-press to open the app."
-            },
-            ui.on, ui.onToggle,
-        )
-        CompanionNameRow(ui.name, ui.onName)
-        AvatarModeRow(ui.avatarMode, ui.hasAtlas, ui.onAvatarMode)
-        BubbleSizeRow(ui.sizeDp, ui.onSize)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!ui.granted) PillButton("Grant", ui.onGrant, filled = true)
-            PillButton(if (ui.hasAtlas) "Replace sprite" else "Import sprite", ui.onImport)
-            if (ui.hasAtlas || ui.hasLayout) PillButton("Use built-in", ui.onReset)
-        }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton(if (ui.hasLayout) "Replace layout" else "Import layout", ui.onImportLayout)
-        }
-        Text(
-            ui.note ?: "Sprite: a 1152 x 2304 sheet, eight rows of 192 x 288 frames (idle, talk, wave, tuning, done, error, standby, thinking). Any other grid needs a layout file (.json).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        if (ui.on) {
-            GuardRow(
-                "Hide during calls",
-                if (ui.phoneGranted) "On. Uses phone state." else "Works for most calls without it. Allow phone state to catch every call.",
-                if (ui.phoneGranted) null else "Allow" to ui.onPhone,
-            )
-            GuardRow(
-                "Hide on password fields and full-screen video",
-                if (ui.guardOn) "On (Lattice screen guard)." else "Turn on \"Lattice screen guard\" in Accessibility. It only checks for password fields and full-screen apps. If Android greys it out: App info > ⋮ > Allow restricted settings.",
-                if (ui.guardOn) null else "Open" to ui.onGuard,
-            )
-        }
-        ToggleRow(
-            "Roam on screen",
-            when {
-                !ui.on -> "Off. Turn on \"${ui.name} everywhere\" first."
-                !ui.roam -> "Off. ${ui.name} stays docked to one edge."
-                else -> "On. ${ui.name} wanders inside the safe area and rests between moves."
-            },
-            ui.roam, ui.onRoam,
-        )
-        if (ui.roam && ui.roamTrail > 0) {
-            Row(Modifier.padding(top = 8.dp)) {
-                PillButton("Forget trail", ui.onForgetTrail)
-            }
-        }
-        ToggleRow(
-            "Companion sounds",
-            when {
-                !ui.on -> "Off. Turn on \"${ui.name} everywhere\" first."
-                !ui.sounds -> "Off. ${ui.name} stays silent."
-                else -> "On. Soft earcons on poses, bubble taps, and panel open."
-            },
-            ui.sounds, ui.onSounds,
-        )
-    }
-}
-
-/** Selectable avatar style: procedural Lattice HexCore (pHi), classic Orb, or custom 8-row sprite sheet. */
-@Composable
-private fun AvatarModeRow(mode: AvatarMode, hasAtlas: Boolean, onSelect: (AvatarMode) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Text("Avatar style", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.padding(top = 4.dp))
-        PillSegments(
-            options = AvatarMode.entries,
-            selected = mode,
-            label = { m ->
-                when (m) {
-                    AvatarMode.HEXCORE -> "HexCore"
-                    AvatarMode.ORB -> "Orb"
-                    AvatarMode.SPRITE -> if (hasAtlas) "Sprite" else "Sprite (none)"
-                }
-            },
-            onSelect = onSelect,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-/** "Name your companion" (#108): typed freely, saved normalized on Save or Done; blank brings back the default. */
-@Composable
-private fun CompanionNameRow(name: String, onName: (String) -> Unit) {
-    var draft by remember(name) { mutableStateOf(name) }
-    val changed = CompanionName.normalize(draft) != name
-    val focus = LocalFocusManager.current
-    val save = {
-        if (changed) onName(draft)
-        focus.clearFocus()
-    }
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = draft,
-            // A little slack over MAX_LENGTH so pasted names with spaces still trim down to it.
-            onValueChange = { draft = it.take(CompanionName.MAX_LENGTH * 2) },
-            singleLine = true,
-            label = { Text("Name your companion") },
-            placeholder = { Text(CompanionName.DEFAULT) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { save() }),
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        PillButton("Save", save, enabled = changed)
-    }
-}
-
-/** Bubble size slider, MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps; saved when the drag ends. */
-@Composable
-private fun BubbleSizeRow(sizeDp: Int, onSize: (Int) -> Unit) {
-    var value by remember(sizeDp) { mutableStateOf(sizeDp.toFloat()) }
-    val shown = EdgeDock.bubbleDp(value.roundToInt())
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Text("Bubble size: $shown dp", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        if (isColdOccult()) {
-            ColdOccultSlider(
-                value = value,
-                onValueChange = { value = it },
-                onValueChangeFinished = { val d = EdgeDock.bubbleDp(value.roundToInt()); if (d != sizeDp) onSize(d) },
-                valueRange = EdgeDock.MIN_BUBBLE_DP.toFloat()..EdgeDock.MAX_BUBBLE_DP.toFloat(),
-                steps = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / EdgeDock.BUBBLE_STEP_DP - 1,
-            )
-        } else {
-            Slider(
-                value = value,
-                onValueChange = { value = it },
-                // Read the state here, not [shown]: a tap can finish before the next recomposition.
-                onValueChangeFinished = { val d = EdgeDock.bubbleDp(value.roundToInt()); if (d != sizeDp) onSize(d) },
-                valueRange = EdgeDock.MIN_BUBBLE_DP.toFloat()..EdgeDock.MAX_BUBBLE_DP.toFloat(),
-                steps = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / EdgeDock.BUBBLE_STEP_DP - 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun GuardRow(title: String, detail: String, action: Pair<String, () -> Unit>?) {
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (action != null) PillButton(action.first, action.second)
-    }
-}
-
 /** Stateless status screen. [engines] missing a key = still checking. */
 @Composable
 fun StatusContent(
@@ -661,7 +382,6 @@ fun StatusContent(
     journalSummary: String = "",
     onJournalOn: (Boolean) -> Unit = {},
     onClearJournal: () -> Unit = {},
-    avatar: AvatarOverlayUi? = null,
     /** Active .litertlm file name (#113), shown on the LiteRT-LM tile and in the last route. */
     litertlmFile: String? = null,
     /** Chatterbox voice backend panel (#114); null hides it (snapshot tests). */
@@ -743,7 +463,6 @@ fun StatusContent(
                 StatusTab.VOICE -> StatusVoicePane(voice)
                 StatusTab.NETWORK -> StatusNetworkPane(online)
                 StatusTab.ROUTE -> StatusRoutePane(decision, engines, litertlmFile, cs)
-                StatusTab.COMPANION -> StatusCompanionPane(avatar)
                 StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs, constants, ram, memorySearch, debugExtra)
             }
         }
@@ -763,7 +482,6 @@ enum class StatusTab(val key: String, val label: String) {
     VOICE("voice", "Voice"),
     NETWORK("network", "Network"),
     ROUTE("route", "Route"),
-    COMPANION("companion", "Companion"),
     DEBUG("debug", "Debug");
 
     /** The one-word state the tab shows under its label, taken from the overview tiles. */
@@ -859,31 +577,6 @@ private fun StatusRoutePane(
         }
     }
 }
-
-@Composable
-private fun StatusCompanionPane(avatar: AvatarOverlayUi?) {
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        if (avatar == null) {
-            // No companion state to show (it is not wired in here): say so, not an empty pane.
-            Panel {
-                Text(
-                    COMPANION_EMPTY_TITLE,
-                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    COMPANION_EMPTY_DETAIL,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        } else {
-            AvatarOverlayPanel(avatar)
-        }
-    }
-}
-
-internal const val COMPANION_EMPTY_TITLE = "Companion not available"
-internal const val COMPANION_EMPTY_DETAIL = "The companion's settings are not available right now."
 
 @Composable
 private fun StatusDebugPane(
