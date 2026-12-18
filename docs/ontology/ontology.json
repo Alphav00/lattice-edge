@@ -4,11 +4,11 @@
   "modules": {
     "core": {
       "files": 163,
-      "lines": 22103
+      "lines": 22111
     },
     "app": {
       "files": 148,
-      "lines": 39812
+      "lines": 39916
     }
   },
   "layers": [
@@ -64,12 +64,12 @@
     "app": {
       "subsystems": 20,
       "files": 69,
-      "lines": 13626
+      "lines": 13730
     },
     "engine": {
       "subsystems": 3,
       "files": 37,
-      "lines": 4593
+      "lines": 4601
     },
     "integration": {
       "subsystems": 5,
@@ -317,7 +317,7 @@
       "summary": "A model file the user picked is copied while it is hashed, checked against the pinned allowlist, and only then replaces the active model.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt",
-        "line": 74,
+        "line": 78,
         "symbol": "fun import("
       },
       "steps": [
@@ -694,7 +694,7 @@
         "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt"
       ],
       "file_count": 2,
-      "line_count": 548
+      "line_count": 556
     },
     {
       "id": "pkg:app:dream",
@@ -733,7 +733,7 @@
         "app/src/main/kotlin/dev/lattice/edge/engine/TurnMarkerFilter.kt"
       ],
       "file_count": 9,
-      "line_count": 2139
+      "line_count": 2214
     },
     {
       "id": "pkg:app:horus",
@@ -840,7 +840,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 595
+      "line_count": 616
     },
     {
       "id": "pkg:app:tools",
@@ -2175,7 +2175,7 @@
       "label": "EngineCoordinator",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/engine/EngineCoordinator.kt",
-      "line": 16
+      "line": 19
     },
     {
       "id": "sym:app:engine:GemmaEngine",
@@ -2659,7 +2659,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 571
+      "line": 592
     },
     {
       "id": "sym:app:root:Context",
@@ -6088,7 +6088,7 @@
         "core/src/main/kotlin/dev/lattice/edge/engine/TurnStats.kt"
       ],
       "file_count": 31,
-      "line_count": 3383
+      "line_count": 3391
     },
     {
       "id": "pkg:core:router",
