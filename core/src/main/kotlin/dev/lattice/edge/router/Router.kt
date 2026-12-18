@@ -369,7 +369,8 @@ class Router(
 
     private fun runTurn(req: RouteRequest): Flow<RouterEvent> = flow {
         // MCP (off-device) tools never join a turn whose content may not leave the phone.
-        val offDeviceTools = extraTools()
+        // A private turn never gets off-device tools, so their list is not even read (nor logged).
+        val offDeviceTools = if (req.private) emptyList() else extraTools()
         val turnTools = tools + if (offDeviceToolsAllowed(req)) offDeviceTools else emptyList()
         val d = demoteSlow(decide(req), req)
         if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
@@ -440,7 +441,8 @@ class Router(
                 }
                 runCatching {
                     onToolsOffered(
-                        ToolOffer.of(id, req, tools.map { it.name }, offDeviceTools.map { it.name }, id != EngineId.GEMMA || gemmaSupportsTools())
+                        if (req.private) ToolOffer.privateTurn(id)
+                        else ToolOffer.of(id, req, tools.map { it.name }, offDeviceTools.map { it.name }, id != EngineId.GEMMA || gemmaSupportsTools())
                             .copy(offered = engineTools.map { it.name }),
                     )
                 }

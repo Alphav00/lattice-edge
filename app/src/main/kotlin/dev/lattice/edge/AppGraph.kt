@@ -62,6 +62,7 @@ import dev.lattice.edge.net.CfAccess
 import dev.lattice.edge.net.WebFetch
 import dev.lattice.edge.net.WebSearchAccess
 import dev.lattice.edge.router.Router
+import dev.lattice.edge.router.ToolOffer
 import dev.lattice.edge.screen.PictureLease
 import dev.lattice.edge.screen.ScreenPicture
 import dev.lattice.edge.tools.AndroidToolRunner
@@ -441,7 +442,7 @@ class AppGraph(val app: Application) {
         recorder = requestRecorder,
         // Chi 2026-12-18 "Why can't they find their tool schema?": one line per engine attempt, names only.
         onToolsOffered = { offer ->
-            val search = if (WebSearchAccess.offered(searxngUrlNow).none { it.name == LocalTools.WEB_SEARCH }) {
+            val search = if (offer.reason == ToolOffer.PRIVATE) "" else if (WebSearchAccess.offered(searxngUrlNow).none { it.name == LocalTools.WEB_SEARCH }) {
                 " | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)"
             } else ""
             debugLog.add("tools", offer.engine.name, detail = offer.line() + search)

@@ -81,8 +81,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
 | 0 | Surface | 10 | 84 | 26051 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 72 | 14076 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
-| 2 | Engines and routing | 3 | 37 | 4008 | The ChatEngine contract, the router, the vision gate |
+| 1 | App orchestration | 20 | 72 | 14077 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 2 | Engines and routing | 3 | 37 | 4015 | The ChatEngine contract, the router, the vision gate |
 | 3 | Integration | 5 | 24 | 3904 | Cloudflare Access, the MCP portal, the Horus beacon |
 | 4 | Domain | 14 | 106 | 12252 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
