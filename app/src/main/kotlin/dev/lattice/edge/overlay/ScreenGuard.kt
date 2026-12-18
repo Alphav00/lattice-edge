@@ -50,6 +50,9 @@ object ScreenGuard {
     /** The running guard service as HexCore's form filler, or null when the service is off. */
     val formFill: FormFillPort? get() = snapshotPort as? FormFillPort
 
+    /** The running guard service as the Hex Pilot spike's tapper, or null when the service is off. */
+    val pilot: dev.lattice.edge.pilot.PilotPort? get() = snapshotPort as? dev.lattice.edge.pilot.PilotPort
+
     internal fun setSnapshotPort(p: ScreenSnapshotPort?) { snapshotPort = p }
 
     internal fun setInCall(v: Boolean) { _inCall.value = v }
@@ -84,7 +87,7 @@ interface ScreenSnapshotPort {
  * text in the background, keeps nothing (the caller holds the result for that one ask only) and sends nothing by itself: the caller redacts it and the Router keeps
  * it on the phone unless a per-app SCREEN rule says otherwise.
  */
-class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort {
+class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort, dev.lattice.edge.pilot.PilotPort {
     override fun onServiceConnected() {
         super.onServiceConnected()
         ScreenGuard.setSnapshotPort(this)
@@ -209,6 +212,11 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort
     /** Types the approved values; see [runFill]. Only ever called after the user approved the plan. */
     override suspend fun fill(capture: FormCapture, steps: List<dev.lattice.edge.screen.FillStep>, themeMode: dev.lattice.edge.data.ThemeMode): FillOutcome =
         runFill(this, capture, steps, themeMode)
+
+    /** Hex Pilot spike: see [runPilotTap]. Only ever called after the user turned the test on and typed a name. */
+    override suspend fun tapNode(query: String, expectedHost: String?, themeMode: dev.lattice.edge.data.ThemeMode): dev.lattice.edge.pilot.PilotOutcome =
+        if (!dev.lattice.edge.pilot.PilotGate.enabled(this)) dev.lattice.edge.pilot.PilotOutcome(false, false, false, "the pilot test is for debug builds only", null, 0)
+        else dev.lattice.edge.pilot.runPilotTap(this, query, expectedHost, themeMode) { topForeignWindow()?.second }
 
     override fun onInterrupt() = Unit
 

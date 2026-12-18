@@ -55,8 +55,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
-| `subsystem` | 55 | A package, with its files and line count |
-| `symbol` | 1327 | A top-level declaration: class, object, interface, function, property |
+| `subsystem` | 57 | A package, with its files and line count |
+| `symbol` | 1348 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
 | `preferences` | 10 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
@@ -67,8 +67,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1368 | A subsystem holds a symbol, entity or preference set |
-| `depends_on` | 224 | A subsystem imports another subsystem |
+| `contains` | 1389 | A subsystem holds a symbol, entity or preference set |
+| `depends_on` | 230 | A subsystem imports another subsystem |
 | `gates` | 32 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
 | `talks_to` | 19 | A subsystem talks to an external system |
@@ -80,11 +80,11 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 9 | 80 | 26446 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 71 | 14221 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 0 | Surface | 10 | 83 | 26726 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 20 | 71 | 14268 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
 | 2 | Engines and routing | 3 | 37 | 4606 | The ChatEngine contract, the Open WebUI client, the router, the vision gate |
 | 3 | Integration | 5 | 26 | 4719 | Cloudflare Access, the MCP portal, Chatterbox speech, the Horus beacon |
-| 4 | Domain | 12 | 98 | 11866 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
+| 4 | Domain | 13 | 100 | 12053 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 5 | 9 | 1532 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -171,7 +171,7 @@ One node per stored name, not per file: the keyboard keeps its cloud settings an
 
 | Surface | File | Keys | Holds |
 | :--- | :--- | ---: | :--- |
-| `settings` | `app/.../data/SettingsRepository.kt` | 61 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the SearXNG address, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream, the MCP servers and the debug stream |
+| `settings` | `app/.../data/SettingsRepository.kt` | 62 | The DataStore settings: the Open WebUI URL and model, the route mode, private mode, tools, the SearXNG address, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream, the MCP servers and the debug stream |
 | `secrets` | `app/.../data/SecretStore.kt` | 4 | The Cloudflare Access pair, the Open WebUI key and the Chatterbox key, written by name and each sealed with Tink under a Keystore key |
 | `lattice_ime_cloud` | `app/.../ime/ImeController.kt` | 4 | The keyboard engine choice, the keyboard model pick, the allow-everywhere flag and its timestamp |
 | `lattice_ime_views` | `app/.../ime/ImeController.kt` | 1 | The macro set version. The last drawer view per host package is written under the package name, so no literal key is in the source |
@@ -211,7 +211,7 @@ An import is resolved to the module that *declares* the imported symbol, not to 
 
 The cycles cluster in two places:
 
-- **The app module.** 19 of the 30 app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports 24 packages and 11 packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
+- **The app module.** 19 of the 31 app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports 24 packages and 12 packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
 - **The core module.** 7 core packages sit in one strongly connected component: `core.engine` and `core.tools` import each other, `core.engine` and `core.vision` import each other, `core.screen` imports `core.ime`, and `core.router` reaches back into `core.engine` and `core.screen`.
 
 None of these are bugs today, because Kotlin tolerates package cycles. They are the reason a change in one place can surprise another, and they are the reason the ontology has to draw a line.

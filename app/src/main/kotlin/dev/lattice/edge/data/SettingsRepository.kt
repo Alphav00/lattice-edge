@@ -149,6 +149,8 @@ data class AppSettings(
     val screenContextEnabled: Boolean = false,
     /** HexCore may type into another app's form, after the user approves each form's plan (off until turned on). */
     val formFillAllowed: Boolean = false,
+    /** Hex Pilot spike: HexCore may tap a named button in Settings, Clock or Messages after the user asks. Off by default. */
+    val pilotAllowed: Boolean = false,
     /** User-edited deny list for screen text, one package or `prefix.*` per line; null = [dev.lattice.edge.screen.ScreenDenyList.DEFAULT]. */
     val screenDenyList: String? = null,
     /** "Tell the model about reactions" (emoji lexicon and the reaction on the last reply); applies while [memoryInChat] is on. */
@@ -235,6 +237,7 @@ class SettingsRepository(private val ctx: Context) {
         val fbOn = booleanPreferencesKey("fallback_enabled")
         val fbPin = stringPreferencesKey("fallback_pin")
         val fbWait = intPreferencesKey("fallback_wait_s")
+        val pilot = booleanPreferencesKey("pilot_allowed")
         val session = longPreferencesKey("current_session")
         val systemPrompt = stringPreferencesKey("system_prompt")
         val identityLine = stringPreferencesKey("identity_line")
@@ -323,6 +326,7 @@ class SettingsRepository(private val ctx: Context) {
             memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
             screenContextEnabled = this[K.screenContext] ?: d.screenContextEnabled,
             formFillAllowed = this[K.formFill] ?: d.formFillAllowed,
+            pilotAllowed = this[K.pilot] ?: d.pilotAllowed,
             screenDenyList = this[K.screenDeny],
             reactionContext = ReactionContextMode.fromStored(this[K.reactionContext]),
             genDefaults = GenerationOptions.decode(this[K.genDefaults]),
@@ -395,6 +399,7 @@ class SettingsRepository(private val ctx: Context) {
     }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
     suspend fun setScreenContextEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.screenContext] = v }
+    suspend fun setPilotAllowed(v: Boolean) = ctx.settingsStore.edit { it[K.pilot] = v }
     suspend fun setFormFillAllowed(v: Boolean) = ctx.settingsStore.edit { it[K.formFill] = v }
     /** Null puts back the built-in deny list. */
     suspend fun setScreenDenyList(v: String?) = ctx.settingsStore.edit { if (v == null) it.remove(K.screenDeny) else it[K.screenDeny] = v }

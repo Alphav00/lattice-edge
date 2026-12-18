@@ -224,6 +224,7 @@ class HexCoreAssistActivity : ComponentActivity() {
                     Text(it, Modifier.heightIn(max = InstrumentSpacing.xxxl * 7).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
                 }
                 FormSection()
+                PilotSection()
                 Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                     PillButton(if (busy) "Thinking" else "Ask", onClick = { send() }, filled = true, enabled = !busy && question.isNotBlank())
                     PillButton("Open in Chat", onClick = {
@@ -294,6 +295,44 @@ class HexCoreAssistActivity : ComponentActivity() {
                 Text("${field.label.ifEmpty { "Field ${field.index}" }}: left alone, ${why.words}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    /**
+     * Hex Pilot spike (test): "Tap it" taps the one thing on the screen with the typed name, in Settings, Clock or
+     * Messages only, after Hex flies there. Off until the user turns it on here; needs the screen guard service.
+     * Never taps anything that sends, buys, deletes or posts, and never a password or private field.
+     */
+    @androidx.compose.runtime.Composable
+    private fun PilotSection() {
+        if (!dev.lattice.edge.pilot.PilotGate.enabled(this) || !ask.pictureAllowed || ask.host == null || ask.host !in dev.lattice.edge.screen.PilotRules.SPIKE_APPS) return
+        val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
+        val port = ScreenGuard.pilot ?: return
+        var target by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+        if (!s.pilotAllowed) {
+            ToggleRow(
+                "Let HexCore tap for me (test)",
+                "Type a name and HexCore flies to that button and taps it, in Settings, Clock or Messages only. Never anything that sends, buys, deletes or posts. Stop is always on screen.",
+                checked = false,
+                onChange = { v -> graph.appScope.launch { graph.settings.setPilotAllowed(v) } },
+            )
+            return
+        }
+        OutlinedTextField(
+            value = target, onValueChange = { target = it }, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Name of the button to tap") }, singleLine = true,
+        )
+        PillButton("Tap it", onClick = { startTap(port, target) }, filled = true, enabled = target.isNotBlank())
+    }
+
+    private fun startTap(port: dev.lattice.edge.pilot.PilotPort, query: String) {
+        val host = ask.host
+        graph.appScope.launch {
+            val theme = graph.settings.snapshot().themeMode
+            // The panel closes first so the app is in view; then Hex flies and taps.
+            kotlinx.coroutines.delay(CLOSE_BEFORE_FILL_MS)
+            runCatching { port.tapNode(query.trim(), host, theme) }
+        }
+        finish()
     }
 
     private fun prepareForm(port: FormFillPort) {

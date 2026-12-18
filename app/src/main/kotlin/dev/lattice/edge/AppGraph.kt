@@ -524,6 +524,9 @@ class AppGraph(val app: Application) {
     /** Semantic search for the chat memory block: vectors in a cache file, the phone's own embedding model. */
     val memorySearch = MemorySearchIndex(File(app.filesDir, "memory-vectors.bin"), memoryEmbedder, appScope, debugLog)
 
+    /** Hex Pilot spike (HP-01): the hash-chained record of every pilot attempt; opened on first use, so nothing is touched with the pilot off. */
+    val pilotWitness: dev.lattice.edge.pilot.WitnessLog by lazy { dev.lattice.edge.pilot.WitnessLog(File(app.filesDir, "witness-pilot.log")) }
+
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },

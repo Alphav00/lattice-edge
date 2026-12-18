@@ -118,6 +118,10 @@
       "layer": "surface",
       "summary": "The Val avatar overlay, the accessibility screen guard and the screen-context session."
     },
+    "app.pilot": {
+      "layer": "surface",
+      "summary": "The Hex Pilot spike: the debug-only single-tap dispatcher with Stop and the file-backed Witness log."
+    },
     "app.service": {
       "layer": "surface",
       "summary": "The foreground assistant service, the quick-settings tile, the boot receiver and the notification channels."
@@ -221,6 +225,10 @@
     "core.router": {
       "layer": "engine",
       "summary": "The router: the request, the decision, the precedence order, the fallback waits and the stored-reply tracker."
+    },
+    "core.witness": {
+      "layer": "domain",
+      "summary": "The Witness hash chain: content-free action records, linked by SHA-256, with a verifier."
     },
     "core.screen": {
       "layer": "domain",

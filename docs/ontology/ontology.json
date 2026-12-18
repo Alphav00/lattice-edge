@@ -3,12 +3,12 @@
   "curated_schema": "lattice-edge/ontology-curated@1",
   "modules": {
     "core": {
-      "files": 168,
-      "lines": 22537
+      "files": 170,
+      "lines": 22724
     },
     "app": {
-      "files": 154,
-      "lines": 41378
+      "files": 157,
+      "lines": 41705
     }
   },
   "layers": [
@@ -57,14 +57,14 @@
   ],
   "layer_stats": {
     "surface": {
-      "subsystems": 9,
-      "files": 80,
-      "lines": 26446
+      "subsystems": 10,
+      "files": 83,
+      "lines": 26726
     },
     "app": {
       "subsystems": 20,
       "files": 71,
-      "lines": 14221
+      "lines": 14268
     },
     "engine": {
       "subsystems": 3,
@@ -77,9 +77,9 @@
       "lines": 4719
     },
     "domain": {
-      "subsystems": 12,
-      "files": 98,
-      "lines": 11866
+      "subsystems": 13,
+      "files": 100,
+      "lines": 12053
     },
     "gate": {
       "subsystems": 1,
@@ -92,8 +92,8 @@
       "lines": 1532
     }
   },
-  "node_count": 1456,
-  "edge_count": 1692,
+  "node_count": 1479,
+  "edge_count": 1719,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -433,6 +433,7 @@
         "owui_base_url",
         "owui_model",
         "owui_paused",
+        "pilot_allowed",
         "private_mode",
         "reaction_asks",
         "reaction_context",
@@ -593,7 +594,7 @@
         "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt"
       ],
       "file_count": 3,
-      "line_count": 609
+      "line_count": 648
     },
     {
       "id": "pkg:app:chat",
@@ -631,7 +632,7 @@
         "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt"
       ],
       "file_count": 8,
-      "line_count": 1579
+      "line_count": 1584
     },
     {
       "id": "pkg:app:data.memory",
@@ -860,7 +861,7 @@
         "app/src/main/kotlin/dev/lattice/edge/LatticeApp.kt"
       ],
       "file_count": 2,
-      "line_count": 669
+      "line_count": 672
     },
     {
       "id": "pkg:app:tools",
@@ -952,7 +953,7 @@
       "label": "FormUi",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt",
-      "line": 337
+      "line": 376
     },
     {
       "id": "sym:app:assist:HexCoreAssistActivity",
@@ -1920,7 +1921,7 @@
       "label": "SettingsRepository",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/data/SettingsRepository.kt",
-      "line": 218
+      "line": 220
     },
     {
       "id": "sym:app:data:StoredChatLink",
@@ -2712,7 +2713,7 @@
       "label": "ChatterboxSecrets",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 642
+      "line": 645
     },
     {
       "id": "sym:app:root:Context",
@@ -2734,7 +2735,7 @@
       "label": "KEY_RECORD_REQUESTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/AppGraph.kt",
-      "line": 653
+      "line": 656
     },
     {
       "id": "sym:app:root:LatticeApp",
@@ -3137,6 +3138,7 @@
         "core/src/main/kotlin/dev/lattice/edge/screen/FieldContext.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/FormFill.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/LocalOnlyRows.kt",
+        "core/src/main/kotlin/dev/lattice/edge/screen/PilotRules.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenCloud.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenContext.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenContextPayload.kt",
@@ -3146,8 +3148,8 @@
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenSnapshot.kt",
         "core/src/main/kotlin/dev/lattice/edge/screen/ScreenTurn.kt"
       ],
-      "file_count": 12,
-      "line_count": 1035
+      "file_count": 13,
+      "line_count": 1144
     },
     {
       "id": "pkg:core:tools",
@@ -3165,6 +3167,20 @@
       ],
       "file_count": 4,
       "line_count": 583
+    },
+    {
+      "id": "pkg:core:witness",
+      "kind": "subsystem",
+      "layer": "domain",
+      "module": "core",
+      "package": "witness",
+      "label": "witness",
+      "summary": "The Witness hash chain: content-free action records, linked by SHA-256, with a verifier.",
+      "files": [
+        "core/src/main/kotlin/dev/lattice/edge/witness/WitnessChain.kt"
+      ],
+      "file_count": 1,
+      "line_count": 78
     },
     {
       "id": "sym:app:avatar.physics:HexLaunch",
@@ -5807,6 +5823,50 @@
       "line": 8
     },
     {
+      "id": "sym:core:screen:PilotChoice",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "screen",
+      "label": "PilotChoice",
+      "symbol_kind": "interface",
+      "file": "core/src/main/kotlin/dev/lattice/edge/screen/PilotRules.kt",
+      "line": 25
+    },
+    {
+      "id": "sym:core:screen:PilotNode",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "screen",
+      "label": "PilotNode",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/screen/PilotRules.kt",
+      "line": 4
+    },
+    {
+      "id": "sym:core:screen:PilotRefusal",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "screen",
+      "label": "PilotRefusal",
+      "symbol_kind": "enum",
+      "file": "core/src/main/kotlin/dev/lattice/edge/screen/PilotRules.kt",
+      "line": 14
+    },
+    {
+      "id": "sym:core:screen:PilotRules",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "screen",
+      "label": "PilotRules",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/screen/PilotRules.kt",
+      "line": 38
+    },
+    {
       "id": "sym:core:screen:RefineRequest",
       "kind": "symbol",
       "layer": "domain",
@@ -6168,6 +6228,28 @@
       "symbol_kind": "fun",
       "file": "core/src/main/kotlin/dev/lattice/edge/tools/ToolRunner.kt",
       "line": 29
+    },
+    {
+      "id": "sym:core:witness:WitnessChain",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "witness",
+      "label": "WitnessChain",
+      "symbol_kind": "object",
+      "file": "core/src/main/kotlin/dev/lattice/edge/witness/WitnessChain.kt",
+      "line": 33
+    },
+    {
+      "id": "sym:core:witness:WitnessEvent",
+      "kind": "symbol",
+      "layer": "domain",
+      "module": "core",
+      "package": "witness",
+      "label": "WitnessEvent",
+      "symbol_kind": "class",
+      "file": "core/src/main/kotlin/dev/lattice/edge/witness/WitnessChain.kt",
+      "line": 9
     },
     {
       "id": "pkg:core:engine",
@@ -9431,7 +9513,23 @@
         "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt"
       ],
       "file_count": 9,
-      "line_count": 3136
+      "line_count": 3153
+    },
+    {
+      "id": "pkg:app:pilot",
+      "kind": "subsystem",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "pilot",
+      "summary": "The Hex Pilot spike: the debug-only single-tap dispatcher with Stop and the file-backed Witness log.",
+      "files": [
+        "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+        "app/src/main/kotlin/dev/lattice/edge/pilot/PilotGate.kt",
+        "app/src/main/kotlin/dev/lattice/edge/pilot/WitnessLog.kt"
+      ],
+      "file_count": 3,
+      "line_count": 263
     },
     {
       "id": "pkg:app:service",
@@ -10029,7 +10127,7 @@
       "label": "CallWatcher",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenGuard.kt",
-      "line": 230
+      "line": 238
     },
     {
       "id": "sym:app:overlay:CompanionSoundPlayer",
@@ -10128,7 +10226,7 @@
       "label": "HEX_FLY",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 299
+      "line": 308
     },
     {
       "id": "sym:app:overlay:HIDE_LABEL_MAX",
@@ -10348,7 +10446,7 @@
       "label": "ScreenSnapshotPort",
       "symbol_kind": "interface",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenGuard.kt",
-      "line": 71
+      "line": 74
     },
     {
       "id": "sym:app:overlay:Stage",
@@ -10359,7 +10457,7 @@
       "label": "Stage",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 259
+      "line": 268
     },
     {
       "id": "sym:app:overlay:TRAIL_POINTS",
@@ -10370,7 +10468,7 @@
       "label": "TRAIL_POINTS",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/FormFillAgent.kt",
-      "line": 296
+      "line": 305
     },
     {
       "id": "sym:app:overlay:TYPE_PARTS",
@@ -10414,7 +10512,7 @@
       "label": "ValGuardService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenGuard.kt",
-      "line": 87
+      "line": 90
     },
     {
       "id": "sym:app:overlay:buildWaveformRing",
@@ -10492,6 +10590,171 @@
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
       "line": 106
+    },
+    {
+      "id": "sym:app:pilot:APPROVAL",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "APPROVAL",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 188
+    },
+    {
+      "id": "sym:app:pilot:FLY_WAIT_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "FLY_WAIT_MS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 189
+    },
+    {
+      "id": "sym:app:pilot:GESTURE_TIMEOUT_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "GESTURE_TIMEOUT_MS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 192
+    },
+    {
+      "id": "sym:app:pilot:MAX_LABEL",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "MAX_LABEL",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 80
+    },
+    {
+      "id": "sym:app:pilot:MAX_PILOT_NODES",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "MAX_PILOT_NODES",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 79
+    },
+    {
+      "id": "sym:app:pilot:POLL_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "POLL_MS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 190
+    },
+    {
+      "id": "sym:app:pilot:PilotGate",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "PilotGate",
+      "symbol_kind": "object",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotGate.kt",
+      "line": 10
+    },
+    {
+      "id": "sym:app:pilot:PilotOutcome",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "PilotOutcome",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 31
+    },
+    {
+      "id": "sym:app:pilot:PilotPort",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "PilotPort",
+      "symbol_kind": "interface",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 45
+    },
+    {
+      "id": "sym:app:pilot:SETTLE_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "SETTLE_MS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 193
+    },
+    {
+      "id": "sym:app:pilot:TAP_MS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "TAP_MS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 191
+    },
+    {
+      "id": "sym:app:pilot:WitnessLog",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "WitnessLog",
+      "symbol_kind": "class",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/WitnessLog.kt",
+      "line": 14
+    },
+    {
+      "id": "sym:app:pilot:pilotFingerprint",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "pilotFingerprint",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 83
+    },
+    {
+      "id": "sym:app:pilot:readPilotNodes",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "readPilotNodes",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 51
+    },
+    {
+      "id": "sym:app:pilot:runPilotTap",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "pilot",
+      "label": "runPilotTap",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
+      "line": 94
     },
     {
       "id": "sym:app:service:AssistantService",
@@ -18226,6 +18489,81 @@
       "kind": "contains"
     },
     {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:PilotOutcome",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:PilotPort",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:readPilotNodes",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:MAX_PILOT_NODES",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:MAX_LABEL",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:pilotFingerprint",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:runPilotTap",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:APPROVAL",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:FLY_WAIT_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:POLL_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:TAP_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:GESTURE_TIMEOUT_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:SETTLE_MS",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:PilotGate",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "sym:app:pilot:WitnessLog",
+      "kind": "contains"
+    },
+    {
       "from": "pkg:app:service",
       "to": "sym:app:service:AssistantService",
       "kind": "contains"
@@ -23257,6 +23595,26 @@
     },
     {
       "from": "pkg:core:screen",
+      "to": "sym:core:screen:PilotNode",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:screen",
+      "to": "sym:core:screen:PilotRefusal",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:screen",
+      "to": "sym:core:screen:PilotChoice",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:screen",
+      "to": "sym:core:screen:PilotRules",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:screen",
       "to": "sym:core:screen:ScreenHost",
       "kind": "contains"
     },
@@ -23658,6 +24016,16 @@
     {
       "from": "pkg:core:voice",
       "to": "sym:core:voice:HubVoice",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:witness",
+      "to": "sym:core:witness:WitnessEvent",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:core:witness",
+      "to": "sym:core:witness:WitnessChain",
       "kind": "contains"
     },
     {
@@ -24168,6 +24536,31 @@
     {
       "from": "pkg:app:overlay",
       "to": "pkg:core:screen",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "pkg:app:data",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "pkg:app:overlay",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "pkg:app:root",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "pkg:core:screen",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:app:pilot",
+      "to": "pkg:core:witness",
       "kind": "depends_on"
     },
     {
@@ -24773,6 +25166,11 @@
     {
       "from": "pkg:core:vision",
       "to": "pkg:core:model",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pkg:core:witness",
+      "to": "pkg:core:hash",
       "kind": "depends_on"
     },
     {
@@ -25941,6 +26339,31 @@
         "import_count": 17
       },
       {
+        "from": "pkg:app:pilot",
+        "to": "pkg:app:data",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:pilot",
+        "to": "pkg:app:overlay",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:pilot",
+        "to": "pkg:app:root",
+        "import_count": 1
+      },
+      {
+        "from": "pkg:app:pilot",
+        "to": "pkg:core:screen",
+        "import_count": 4
+      },
+      {
+        "from": "pkg:app:pilot",
+        "to": "pkg:core:witness",
+        "import_count": 4
+      },
+      {
         "from": "pkg:app:root",
         "to": "pkg:app:chat",
         "import_count": 3
@@ -26774,6 +27197,11 @@
         "from": "pkg:core:vision",
         "to": "pkg:core:model",
         "import_count": 2
+      },
+      {
+        "from": "pkg:core:witness",
+        "to": "pkg:core:hash",
+        "import_count": 1
       }
     ],
     "cycle_breaking": [
