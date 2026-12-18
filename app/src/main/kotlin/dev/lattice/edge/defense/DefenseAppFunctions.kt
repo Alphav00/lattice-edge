@@ -94,8 +94,7 @@ abstract class DefenseAppFunctions : AppFunctionService() {
     /**
      * Turns off "Allow cloud everywhere".
      *
-     * After this call, a keyboard run reaches Open WebUI only when an app has its own rule, and
-     * Private mode still wins over every rule. A cloud run that is open is stopped.
+     * Retired with Open WebUI (N1): every keyboard run is already on the phone, so there is nothing to turn off.
      *
      * @return Whether cloud access is off, and one short sentence for the agent.
      */

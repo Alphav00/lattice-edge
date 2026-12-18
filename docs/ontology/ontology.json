@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 159,
-      "lines": 40842
+      "lines": 40838
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 20,
       "files": 72,
-      "lines": 14080
+      "lines": 14076
     },
     "engine": {
       "subsystems": 3,
@@ -567,7 +567,7 @@
         "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt"
       ],
       "file_count": 4,
-      "line_count": 928
+      "line_count": 927
     },
     {
       "id": "pkg:app:data",
@@ -656,7 +656,7 @@
         "app/src/main/kotlin/dev/lattice/edge/defense/DefenseBridge.kt"
       ],
       "file_count": 2,
-      "line_count": 160
+      "line_count": 159
     },
     {
       "id": "pkg:app:download",
@@ -775,7 +775,7 @@
         "app/src/main/kotlin/dev/lattice/edge/ime/data/LibraryEdits.kt"
       ],
       "file_count": 2,
-      "line_count": 209
+      "line_count": 208
     },
     {
       "id": "pkg:app:mcp",
@@ -834,7 +834,7 @@
         "app/src/main/kotlin/dev/lattice/edge/tools/GemmaToolSet.kt"
       ],
       "file_count": 3,
-      "line_count": 611
+      "line_count": 610
     },
     {
       "id": "pkg:app:tts",
@@ -2505,7 +2505,7 @@
       "label": "SavedPromptCloudUpgrade",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/ime/data/ImeDatabase.kt",
-      "line": 182
+      "line": 181
     },
     {
       "id": "sym:app:ime.data:SavedPromptEntity",
@@ -2714,7 +2714,7 @@
       "label": "AndroidToolRunner",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/tools/AndroidToolRunner.kt",
-      "line": 27
+      "line": 26
     },
     {
       "id": "sym:app:tools:AuditReceipt",
@@ -9175,7 +9175,7 @@
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-        "line": 215,
+        "line": 214,
         "symbol": "suspend fun send("
       },
       "steps": [

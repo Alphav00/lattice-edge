@@ -25,7 +25,7 @@ import java.time.Instant
  *
  * [privateNotes] (the text of live private scratch pad notes) is read on every turn, memory on or off:
  * its masking set ([MemoryContext.privateNoteValues]) joins the turn's local-only values, so the Router
- * masks a private note in every message it sends to Open WebUI. No note text reaches the Debug panel.
+ * keeps web and MCP tools off for a turn that holds a private note. No note text reaches the Debug panel.
  */
 class ChatMemory(
     private val records: suspend () -> List<MemoryRecord>,

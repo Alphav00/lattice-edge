@@ -65,7 +65,7 @@ class ScratchPad(
      * Pin effect: stores [replyText] exactly as given (the reply as it was when Chi tapped), source
      * [NoteSource.PIN], with [messageId]. Private when Private mode is on now, when the reply was
      * written in Private mode (messages.private), or when the reply is marked on-device only
-     * ([LocalOnlyRows]): notes have no on-device-only column, and private notes never reach Open WebUI.
+     * ([LocalOnlyRows]): notes have no on-device-only column, and a private note keeps web and MCP tools off for that turn.
      * Returns the note id, or
      * null when the reply is blank or a live pin of this reply with the same text already exists
      * (Pin removed and added again, or chosen again in the meaning sheet).

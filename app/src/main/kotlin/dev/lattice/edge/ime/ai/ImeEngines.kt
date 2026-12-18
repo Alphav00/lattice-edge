@@ -19,7 +19,7 @@ enum class NanoState { READY, BLOCKED, BUSY, QUOTA, UNAVAILABLE }
  *
  * [backgroundBlocked] = true (issue #34): AICore rejects every Prompt API call made from an
  * InputMethodService with "[ErrorCode 30] Background usage is blocked", so Nano starts BLOCKED,
- * stays BLOCKED across [newSession], and is never called. The Router goes straight to Gemma/OWUI
+ * stays BLOCKED across [newSession], and is never called. The Router goes straight to Gemma/GGUF
  * instead of spending the first call of each keyboard session on a guaranteed failure.
  */
 class SessionNano(

@@ -174,9 +174,8 @@ abstract class ImeDatabase : RoomDatabase() {
 
 /**
  * One-time data fix, no schema change: every prompt saved before this build was stored with allowCloud = false
- * (each save path hardcoded it and no switch could turn it on), so Library prompts never reached Open WebUI.
- * On the first open after the upgrade every saved prompt is set to allow the cloud once; after that the
- * per-prompt "Keep on phone" switch is the user's. The flag lives in its own prefs file so a reinstall reruns it
+ * (each save path hardcoded it and no switch could turn it on), so Library prompts never reached a server. Retired with Open WebUI (N1): the flag is no longer read.
+ * On the first open after the upgrade every saved prompt is set to allow the cloud once; nothing uses it. The flag lives in its own prefs file so a reinstall reruns it
  * only on an empty table.
  */
 internal class SavedPromptCloudUpgrade(private val ctx: Context) : RoomDatabase.Callback() {

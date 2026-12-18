@@ -21,8 +21,7 @@ import java.time.format.DateTimeFormatter
  *
  * Scratch pad privacy: remember marks a note private while [privateMode] is on. recall never returns
  * a deleted note, and returns private notes only for an on-device model: [runOnDevice] (Gemma through
- * ToolDispatch) sets [ToolExecutionContext.onDevice]; [run] and the Open WebUI path ([runWithContext]
- * from OwuiEngine) leave it false, so they never see private notes.
+ * ToolDispatch) sets [ToolExecutionContext.onDevice]; [run] and any other caller leave it false, so they never see private notes.
  */
 class AndroidToolRunner(
     private val ctx: Context,
@@ -63,7 +62,7 @@ class AndroidToolRunner(
         argumentsJson: String,
         context: ToolExecutionContext,
     ): String {
-        // This is the one funnel for every caller: run and runWithContext (Open WebUI) and
+        // This is the one funnel for every caller: run and runWithContext and
         // runOnDevice (the on-device engines). Check the schema and flatten the arguments here,
         // before any side effect, and keep execute private so no path can skip the check.
         val spec = LocalTools.spec(name) ?: return "Unknown tool: $name"

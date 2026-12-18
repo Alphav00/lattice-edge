@@ -89,7 +89,7 @@ data class NoteEntity(
     val createdAt: Long = System.currentTimeMillis(),
     /** Who wrote it: a [NoteSource] wire value. */
     @ColumnInfo(defaultValue = "'tool'") val source: String = NoteSource.TOOL,
-    /** Private notes reach a model only when it runs on this phone (recall leaves them out on Open WebUI). */
+    /** Private notes reach a model only when it runs on this phone (recall leaves them out for a tool that leaves the phone). */
     @ColumnInfo(name = "private", defaultValue = "0") val isPrivate: Boolean = false,
     /** The reply a pin copied; no foreign key, so clearing the chat keeps the note. */
     val sourceMessageId: Long? = null,
@@ -225,7 +225,7 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun get(id: Long): NoteEntity?
 
-    /** Text of every live private note, for the Open WebUI masking set (ChatMemory). */
+    /** Text of every live private note, for the local-only masking set (ChatMemory). */
     /** Every note, tombstones included (the dream gather masks deleted private notes too). */
     @Query("SELECT * FROM notes ORDER BY id")
     suspend fun all(): List<NoteEntity>

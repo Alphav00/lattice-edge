@@ -73,8 +73,8 @@ data class StreamingReply(
      * This turn must stay on the phone (screen text or an image, or on-device rows in its history that
      * the answering engine saw): the same test as the mark on the stored row ([LocalOnlyRows.taints]).
      * It starts as `screen != null || historyHadMarked`, the only cases in which the reply can be
-     * marked, and is worked out again once the answering engine is known (a reply Open WebUI answers
-     * saw no marked rows). A remote voice never reads such a reply aloud.
+     * marked, and is worked out again once the answering engine is known.
+     * Both voices run on the phone, so such a reply may be read aloud.
      */
     val onDeviceOnly: Boolean = false,
 )
@@ -140,8 +140,7 @@ class ChatRepository(
     private val mcpServerOf: (String) -> String? = { null },
     /**
      * Called after regenerate, edit or delete changed a session's stored history (UI.2), with the lock held.
-     * The app drops that session's Open WebUI chat link, so the next cloud turn starts a new server chat
-     * instead of continuing one that still holds the removed messages.
+     * The app uses it to drop anything it keyed on the old history.
      */
     private val onHistoryChanged: suspend (Long) -> Unit = {},
     /**
@@ -218,7 +217,7 @@ class ChatRepository(
         val sessionRow = sessions.get(session)
         // Private mode as this turn runs it: written on both rows so dreaming (phase 3) can leave them out.
         val turnPrivate = s.privateMode
-        // A screen turn's rows stay on the phone (#123): marked now, and the Router keeps marked rows out of Open WebUI history.
+        // A screen turn's rows stay on the phone (#123): marked now, and the Router keeps marked rows from reaching any web or MCP tool.
         val userId = dao.insert(MessageEntity(
             role = Role.USER.name, content = text, sessionId = session,
             routeReason = if (screen != null) LocalOnlyRows.MARKER else null,
@@ -233,7 +232,7 @@ class ChatRepository(
     /**
      * Regenerate (UI.2): answers the USER message before [replyId] again, replacing the newest reply.
      * The question keeps its marks: one asked privately or marked on-device only is answered privately
-     * (Open WebUI stays off) whatever Private mode says now. Throws [EditRefused] when [ChatEdits] refuses.
+     * (web and MCP tools stay off) whatever Private mode says now. Throws [EditRefused] when [ChatEdits] refuses.
      */
     suspend fun regenerate(replyId: Long): StoredReply = oneAtATime.withLock {
         val session = ensureSession()
@@ -297,7 +296,7 @@ class ChatRepository(
         systemExtra: String?, screen: ScreenContextBlocks?, turnPrivate: Boolean,
     ): StoredReply {
         // The open decision stays out of the stored rows. The Router attaches it to the engines that may
-        // see it: on-device always, Open WebUI only after the user agreed. It goes in only when the chat
+        // see it: on-device always. It goes in only when the chat
         // is the Decision helper, or the message points at the same decision (two points, not one word).
         val now = System.currentTimeMillis()
         val openFrame = DecisionFrame.decode(frameJson())
@@ -404,8 +403,8 @@ class ChatRepository(
             withContext(NonCancellable) {
                 dreamLease?.chatEnded()
                 stored = tracker.finish(thrown, cancelled)
-                // Records and lexicon entries the engine that answered was given (its own block: Open WebUI never
-                // gets local-only ones). Not on an error row: there the engine is only the last one tried.
+                // Records and lexicon entries the engine that answered was given (its own block: local-only ones
+                // also keep off-device tools off). Not on an error row: there the engine is only the last one tried.
                 val memoryUsed = reply.engine?.let { request?.memory?.forEngine(it) }?.let { it.used + it.lexiconUsed }?.takeIf { it > 0 && !stored.isError }
                 val taint = LocalOnlyRows.taints(screen != null, historyHadMarked)
                 // Read aloud by a remote voice never when the row is marked (the voice server would get the text).

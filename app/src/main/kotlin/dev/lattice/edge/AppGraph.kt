@@ -110,7 +110,7 @@ class AppGraph(val app: Application) {
     /** Settings' identity line, read by the on-device engines for each reply; blank means none. */
     @Volatile private var identityLineCached = LocalPrompt.DEFAULT_IDENTITY
 
-    /** The sampling options every engine currently uses (the keyboard's own Open WebUI engine reads this). */
+    /** The sampling options every engine currently uses (the keyboard's own engines read this). */
     fun currentGenOptions(): GenerationOptions = genOptionsCached
 
     private fun activeSessionId(): String =

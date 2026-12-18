@@ -131,7 +131,7 @@ data class AppSettings(
     val debugShareServerId: String = "",
     /** Server tool name chosen for the debug stream; "" = none. */
     val debugShareTool: String = "",
-    /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones are not sent to Open WebUI. */
+    /** Memory Store records (namespace `user` and `user.*`) go into chat turns; `local-only` ones also keep web and MCP tools off for that turn. */
     val memoryInChat: Boolean = true,
     /**
      * Val reads the visible text of the app in front when asked (#123). Off by default; needs the screen guard
