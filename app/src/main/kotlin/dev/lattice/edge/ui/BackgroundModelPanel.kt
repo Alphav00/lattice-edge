@@ -48,6 +48,21 @@ fun BackgroundModelPanel(graph: AppGraph) {
                 }
             }
         }, enabled = !running)
+        PillButton(if (running) "Measuring…" else "Measure two models at once (LiteRT-LM + GGUF)", onClick = {
+            if (running) return@PillButton
+            running = true
+            graph.appScope.launch {
+                try {
+                    result = dev.lattice.edge.dream.TwoModelEval(graph.app, graph.gemma, graph.gguf).run { result = it }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    result = "Measurement failed: ${e.message ?: e.javaClass.simpleName}"
+                } finally {
+                    running = false
+                }
+            }
+        }, enabled = !running)
         result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xs)) }
     }
 }
