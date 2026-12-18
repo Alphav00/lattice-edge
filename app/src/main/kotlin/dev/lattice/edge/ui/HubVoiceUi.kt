@@ -44,7 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -59,6 +59,7 @@ import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.HellscapePalette
 import dev.lattice.edge.ui.theme.InstrumentMood
 import dev.lattice.edge.ui.theme.isHellscape
@@ -329,27 +330,25 @@ internal fun DockedVal(diameter: Dp, voice: HubVoiceUi, mood: InstrumentMood) {
     }
 }
 
-/** The line under the stage: pHi's status light, what the ear is doing, the last thing heard, and the Allow or Mute control. */
+/**
+ * The Hub's voice row, right under the "Hub" title (UI-66, wireframe v4): pHi's status light and what the ear is
+ * doing on the left, the one control that fits the state (Turn on listening, Unmute or Mute, plus Stop while
+ * speaking) on the right, and the last thing heard on a quiet line below.
+ */
 @Composable
 internal fun HubVoiceStrip(voice: HubVoiceUi, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val status = hubVoiceStatus(voice.name, voice.pause, voice.hearing, voice.speaking)
     // The pose word labels the lamp; skip it when it repeats the status (e.g. Thinking).
     val readout = if (status.equals(voice.pose.label, ignoreCase = true)) status else "${voice.pose.label} · $status"
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
         // No live region: "Listening" / "Hearing you" flip with every phrase and would be read out each time.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
             VoiceStatusLamp(voice.pose)
-            Text(readout, style = CodeStyle, color = cs.onSurface, textAlign = TextAlign.Center)
-        }
-        voice.lastHeard?.let {
             Text(
-                "“$it”", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                maxLines = 2, textAlign = TextAlign.Center,
-                modifier = Modifier.clearAndSetSemantics { contentDescription = "You said: $it" },
+                readout, style = CodeStyle, color = cs.onSurface,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (voice.pause) {
                 HubVoice.Pause.NO_PERMISSION -> PillButton("Turn on listening", onClick = voice.onAllow, filled = true)
                 HubVoice.Pause.MUTED -> PillButton("Unmute", onClick = { voice.onMute(false) })
@@ -357,6 +356,13 @@ internal fun HubVoiceStrip(voice: HubVoiceUi, modifier: Modifier = Modifier) {
                 else -> PillButton("Mute", onClick = { voice.onMute(true) })
             }
             if (voice.speaking) PillButton("Stop", onClick = voice.onStopSpeaking)
+        }
+        voice.lastHeard?.let {
+            Text(
+                "“$it”", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = "You said: $it" },
+            )
         }
     }
 }

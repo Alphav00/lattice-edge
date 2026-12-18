@@ -368,7 +368,8 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
     val nodes = hubNodes(ui)
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = InstrumentSpacing.xl)) {
-        ScreenHeader("Hub", "Everything in one place. Tap a node to open it.") {
+        // UI-66: with a voice the row under the title is pHi's state and its one control, not filler text.
+        ScreenHeader("Hub", if (ui.voice == null) "Everything in one place. Tap a node to open it." else null) {
             if (ui.sharingLog) {
                 Row(
                     Modifier
@@ -409,6 +410,7 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             }
         }
 
+        ui.voice?.let { HubVoiceStrip(it, Modifier.padding(horizontal = InstrumentSpacing.lg).padding(bottom = InstrumentSpacing.sm)) }
         HubStage(
             nodes = nodes,
             core = { coreSize ->
@@ -437,7 +439,6 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
             onOpen = onOpen,
             modifier = Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lg),
         )
-        ui.voice?.let { HubVoiceStrip(it, Modifier.padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.xs)) }
 
         Column(Modifier.padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
             // One folder card instead of three stacked panels: the tabs pick the view, so the page stays short.

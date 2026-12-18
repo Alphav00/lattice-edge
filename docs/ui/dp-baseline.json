@@ -14,7 +14,7 @@
     "dev/lattice/edge/ui/GenerationOptionsEditor.kt": 4,
     "dev/lattice/edge/ui/HubScreen.kt": 11,
     "dev/lattice/edge/ui/HubTelemetry.kt": 7,
-    "dev/lattice/edge/ui/HubVoiceUi.kt": 4,
+    "dev/lattice/edge/ui/HubVoiceUi.kt": 1,
     "dev/lattice/edge/ui/LearningSettings.kt": 11,
     "dev/lattice/edge/ui/MarkdownText.kt": 14,
     "dev/lattice/edge/ui/PromptLibraryScreen.kt": 19,
@@ -44,5 +44,5 @@
     "dev/lattice/edge/ui/memory/WikiScreen.kt": 31,
     "dev/lattice/edge/widget/LatticeWidget.kt": 1
   },
-  "total": 607
+  "total": 604
 }

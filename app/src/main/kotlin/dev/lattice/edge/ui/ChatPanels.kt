@@ -51,10 +51,11 @@ import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.components.short
-import dev.lattice.edge.ui.components.shownDateTime
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.SignalKind
+import java.text.DateFormat
+import java.util.Date
 import dev.lattice.edge.ui.theme.InstrumentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.RowScope
@@ -95,8 +96,9 @@ class ChatSessionActions(
 )
 
 /**
- * Top line of Chat (one 48dp row): the chat's name opens the switcher, [trailing] holds the per-chat
- * toggles (Decide, Private), and the square key starts a new chat.
+ * Top line of Chat (one row): the chat's name with a chevron opens the switcher, [status] is one line under
+ * the name while a reply runs or a model fails, [trailing] holds Private, and the square key starts a new chat.
+ * Decide lives in the chat settings sheet (UI-59), so the name keeps the row.
  */
 @Composable
 internal fun SessionBar(
@@ -108,6 +110,8 @@ internal fun SessionBar(
     onSettings: (() -> Unit)? = null,
     /** The context window an on-device turn will really use, in tokens; null shows nothing (UI.3). */
     contextWindow: Int? = null,
+    /** One line under the title (UI-60); null when idle. */
+    status: (@Composable () -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
@@ -122,9 +126,14 @@ internal fun SessionBar(
                 .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(InstrumentSpacing.sm))
-            Text(if (open) "Close" else "Chats", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+            Column(Modifier.weight(1f, fill = false)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(InstrumentSpacing.xs))
+                    ChevronGlyph(cs.primary, up = open)
+                }
+                status?.invoke()
+            }
         }
         // The window the next on-device turn will really use (UI.3), next to the title.
         if (contextWindow != null) {
@@ -138,6 +147,18 @@ internal fun SessionBar(
         if (onSettings != null) ChatSettingsKey(onSettings)
         trailing()
         ControlIconButton("New chat", onNew) { ink -> PlusGlyph(ink) }
+    }
+}
+
+/** Small chevron after the chat name: down opens the chat list, up closes it. */
+@Composable
+private fun ChevronGlyph(ink: Color, up: Boolean) {
+    Canvas(Modifier.size(InstrumentSize.iconSm)) {
+        val w = size.width
+        val stroke = w * 0.12f
+        val (yEdge, yTip) = if (up) w * 0.65f to w * 0.35f else w * 0.35f to w * 0.65f
+        drawLine(ink, Offset(w * 0.2f, yEdge), Offset(w / 2, yTip), stroke, StrokeCap.Round)
+        drawLine(ink, Offset(w / 2, yTip), Offset(w * 0.8f, yEdge), stroke, StrokeCap.Round)
     }
 }
 
@@ -246,7 +267,7 @@ private fun SessionRow(s: SessionSummary, current: Boolean, onOpen: () -> Unit, 
         Column(Modifier.weight(1f)) {
             Text(s.title, style = MaterialTheme.typography.titleSmall, color = if (current) cs.onPrimaryContainer else cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${s.messageCount} messages, " + shownDateTime(s.updatedAt),
+                "${s.messageCount} messages, " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.updatedAt)),
                 style = MaterialTheme.typography.bodySmall, color = if (current) cs.onPrimaryContainer else cs.onSurfaceVariant,
             )
         }
@@ -277,6 +298,8 @@ internal fun ChatDeckPanel(
     onEditSampling: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Per-chat switches shown beside the sheet's title (Decide, companion); UI-59. */
+    topActions: @Composable RowScope.() -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val id = ui.current?.id
@@ -285,6 +308,10 @@ internal fun ChatDeckPanel(
     // UI-65: Done sits outside the scroll, so it stays whole however long the cards get.
     Column(modifier.fillMaxWidth()) {
     Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+            Text("Chat settings", style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
+            topActions()
+        }
         if (gen != null) {
             Panel {
                 Text("Context size", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
