@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 152,
-      "lines": 41184
+      "lines": 41215
     }
   },
   "layers": [
@@ -64,7 +64,7 @@
     "app": {
       "subsystems": 20,
       "files": 70,
-      "lines": 14091
+      "lines": 14122
     },
     "engine": {
       "subsystems": 3,
@@ -593,7 +593,7 @@
         "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssistActivity.kt"
       ],
       "file_count": 3,
-      "line_count": 578
+      "line_count": 609
     },
     {
       "id": "pkg:app:chat",
@@ -918,7 +918,7 @@
       "label": "AssistHandoff",
       "symbol_kind": "object",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 51
+      "line": 52
     },
     {
       "id": "sym:app:assist:FormFillPlanner",
@@ -973,7 +973,7 @@
       "label": "HexCoreAssistSession",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 73
+      "line": 74
     },
     {
       "id": "sym:app:assist:HexCoreRecognitionService",
@@ -984,7 +984,7 @@
       "label": "HexCoreRecognitionService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 42
+      "line": 43
     },
     {
       "id": "sym:app:assist:HexCoreSessionService",
@@ -995,7 +995,7 @@
       "label": "HexCoreSessionService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 34
+      "line": 35
     },
     {
       "id": "sym:app:assist:HexCoreVoiceService",
@@ -1006,7 +1006,7 @@
       "label": "HexCoreVoiceService",
       "symbol_kind": "class",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 32
+      "line": 33
     },
     {
       "id": "sym:app:assist:scaledForModel",
@@ -1017,7 +1017,7 @@
       "label": "scaledForModel",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-      "line": 66
+      "line": 67
     },
     {
       "id": "sym:app:chat:ChatEdits",
@@ -9178,7 +9178,7 @@
       "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, keeps the gesture's screenshot in memory, and opens HexCoreAssistActivity, which has Gemini Nano describe the picture on the phone and adds it to the screen text for an on-device answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-        "line": 73,
+        "line": 74,
         "symbol": "class HexCoreAssistSession("
       },
       "steps": [
@@ -25343,7 +25343,7 @@
       {
         "from": "pkg:app:assist",
         "to": "pkg:app:overlay",
-        "import_count": 7
+        "import_count": 8
       },
       {
         "from": "pkg:app:assist",
