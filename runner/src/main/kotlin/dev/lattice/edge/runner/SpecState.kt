@@ -79,7 +79,12 @@ class Fold(private val graph: RunnerGraph) {
         SpecState.Budget(0, 0, 0), TreeSet(), TreeSet(), 0, 0, TreeMap(),
     )
 
-    fun fold(records: List<LogRecord>): SpecState = records.fold(empty()) { s, r -> apply(s, r) }
+    /** AR-2: a log must begin with the run's own start record. No log is not a running run, so it is refused. */
+    fun fold(records: List<LogRecord>): SpecState {
+        val first = records.firstOrNull() ?: throw CorruptLogException("The log is empty.")
+        if (first.seq != 0 || first.nodeId != RUN_ID || (LogMeta.event(first.note) ?: "RUN") != "RUN") throw CorruptLogException("Record 0 is not the run's start record.")
+        return records.fold(empty()) { s, r -> apply(s, r) }
+    }
 
     fun apply(s0: SpecState, r: LogRecord): SpecState {
         val e = Mut(s0)
