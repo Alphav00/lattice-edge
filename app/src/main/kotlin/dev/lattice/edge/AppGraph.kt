@@ -90,12 +90,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
+private const val CHAT_PHOTO_TIMEOUT_MS = 25_000L
+private const val CHAT_PHOTO_MAX_TOKENS = 300
+private const val CHAT_PHOTO_PROMPT =
+    "Describe this photo for someone who cannot see it: the main objects, people, any readable text, colours and setting. Be factual and specific."
+
 class AppGraph(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val db = AppDatabase.build(app)
     val imeDb = ImeDatabase.get(app)
     val settings = SettingsRepository(app)
+    val privacyWarnings by lazy { PrivacyWarnings(this) }
     val secrets = SecretStore(app)
 
     /** Debug panel events (#61): persisted, so they are still there after a crash. */
@@ -353,6 +359,25 @@ class AppGraph(val app: Application) {
         ScreenPicture.clean(
             PictureLease.describe(DecideReason.PHOTO_TIMEOUT_MS, release = { bitmap.recycle() }) {
                 nano.describeImage(bitmap, DecideReason.PHOTO_PROMPT, DecideReason.PHOTO_MAX_TOKENS)
+            },
+        )
+    }
+
+    /**
+     * A photo picked in Chat, described by Gemini Nano on the phone (Chi 2026-12-19). The bitmap is shrunk to 1280 px,
+     * not kept, and the description is masked like a screen picture; null when Nano is missing, slow or the image can't be read.
+     */
+    suspend fun describeChatPhoto(uri: android.net.Uri): String? = withContext(Dispatchers.Default) {
+        val bitmap = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+            app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+        }.getOrNull() ?: return@withContext null
+        ScreenPicture.clean(
+            PictureLease.describe(CHAT_PHOTO_TIMEOUT_MS, release = { bitmap.recycle() }) {
+                nano.describeImage(bitmap, CHAT_PHOTO_PROMPT, CHAT_PHOTO_MAX_TOKENS)
             },
         )
     }

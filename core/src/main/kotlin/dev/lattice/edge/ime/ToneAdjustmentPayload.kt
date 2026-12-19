@@ -27,6 +27,11 @@ enum class TargetRegister {
             Tone.FORMAL -> FORMAL
             Tone.WARM -> WARM
             Tone.DIRECT -> DIRECT
+            // The schema keeps five registers; newer tones report the nearest one.
+            Tone.PROFESSIONAL -> FORMAL
+            Tone.CONFIDENT, Tone.PERSUASIVE -> DIRECT
+            Tone.EMPATHETIC -> WARM
+            Tone.PLAYFUL -> CASUAL
         }
     }
 }

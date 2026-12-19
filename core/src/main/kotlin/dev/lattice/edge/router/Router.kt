@@ -1,5 +1,7 @@
 package dev.lattice.edge.router
 
+import dev.lattice.edge.tools.LocalTools
+
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.engine.ContextCompressor
@@ -132,6 +134,11 @@ data class RouteRequest(
     val conversationId: String? = null,
     /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
     val maxTokens: Int? = null,
+    /**
+     * Thinking for this turn only, over the chat setting; null keeps the setting. The keyboard sets false: its
+     * output cap is short, and a thinking model spent it all on thinking, leaving no text (Chi 2026-12-19, Tone).
+     */
+    val thinking: Boolean? = null,
     /**
      * The context window the user set for this chat: null = the engine's own window. A smaller
      * value than the engine loaded is honoured when the history is fitted; a larger one is not,
@@ -362,7 +369,9 @@ class Router(
      */
     fun run(req: RouteRequest): Flow<RouterEvent> {
         val allowed = req.offDeviceToolsAllowed()
-        val masks = req.memory?.localOnlyValues.orEmpty()
+        // Phone-only memory values, plus the guarded words of earlier screen or picture rows (Chi 2026-12-19).
+        val masks = if (!PrivacyFilter.TOOLS_BLOCKED) emptySet() else req.memory?.localOnlyValues.orEmpty() +
+            if (allowed) PhoneOnlyWords.from(PhoneOnlyWords.earlierPhoneOnlyRows(req.history)) else emptySet()
         return runTurn(req)
             .onStart {
                 if (!allowed) OffDeviceToolGate.enter()
@@ -377,8 +386,10 @@ class Router(
     private fun runTurn(req: RouteRequest): Flow<RouterEvent> = flow {
         // MCP (off-device) tools never join a turn whose content may not leave the phone.
         // A private turn never gets off-device tools, so their list is not even read (nor logged).
-        val offDeviceTools = if (req.private) emptyList() else extraTools()
-        val turnTools = tools + if (offDeviceToolsAllowed(req)) offDeviceTools else emptyList()
+        val offDeviceTools = if (req.private && PrivacyFilter.TOOLS_BLOCKED) emptyList() else extraTools()
+        // Private mode also holds open_url: the browser would send the address off the phone (Chi 2026-12-19).
+        val localTools = if (req.private && PrivacyFilter.TOOLS_BLOCKED) tools.filter { it.name != LocalTools.OPEN_URL } else tools
+        val turnTools = localTools + if (offDeviceToolsAllowed(req)) offDeviceTools else emptyList()
         val d = demoteSlow(decide(req), req)
         if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
             val gate = imageGate(req)
@@ -448,7 +459,7 @@ class Router(
                 }
                 runCatching {
                     onToolsOffered(
-                        if (req.private) ToolOffer.privateTurn(id)
+                        if (req.private) ToolOffer.privateTurn(id, engineTools.map { it.name })
                         else ToolOffer.of(id, req, tools.map { it.name }, offDeviceTools.map { it.name }, id != EngineId.GEMMA || gemmaSupportsTools())
                             .copy(offered = engineTools.map { it.name }),
                     )
@@ -462,7 +473,7 @@ class Router(
                 val refit = AtomicInteger(0)
                 var refitShown = 0
                 val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens, turnToolBudget,
-                    onRefit = { n -> if (n > 0) refit.addAndGet(n) })
+                    onRefit = { n -> if (n > 0) refit.addAndGet(n) }, thinking = req.thinking)
                 var failure: String? = null
                 var timedOut = false
                 // Not coroutineScope: that would wait for the engine to finish, and an engine's shutdown
@@ -841,14 +852,15 @@ internal fun frameBlockFor(frame: String?): String? = frame?.takeIf { it.isNotBl
 
 /**
  * Off-device tools (MCP, and the gate web_search and fetch_url check) may join this turn: not private, no screen
- * text, no local-only history row, no picture and no reply made from one (picture turns never leave the phone,
- * Chi 2026-12-17; found by the cloud-boundary table, hardening H7). A local-only memory value in the prompt no
- * longer takes the tools away (it is in almost every turn, so web tools never showed, Chi 2026-12-18): instead
- * [OffDeviceToolGate.carriesLocalOnly] refuses any call whose arguments hold one.
+ * text, and nothing phone-only in the turn being answered (no picture, no reply made from one, no local-only row;
+ * picture turns never leave the phone, Chi 2026-12-17, hardening H7). Earlier rows no longer take the tools away
+ * for the rest of the chat (Chi 2026-12-19: one screen read must not end web access): their guarded words
+ * ([PhoneOnlyWords]) and local-only memory values (Chi 2026-12-18) are refused per call by
+ * [OffDeviceToolGate.carriesLocalOnly] instead.
  */
 internal fun RouteRequest.offDeviceToolsAllowed(): Boolean =
-    !private && screen == null &&
-        history.none { it.localOnly || it.imageDerived || it.attachments.isNotEmpty() }
+    !PrivacyFilter.TOOLS_BLOCKED || !private && screen == null &&
+        PhoneOnlyWords.currentTurn(history).none { with(PhoneOnlyWords) { it.isPhoneOnly() } }
 
 /**
  * Closed while any turn that must stay on the phone is running. MCP tool runners check it before

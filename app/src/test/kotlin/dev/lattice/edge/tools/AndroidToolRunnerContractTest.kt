@@ -279,6 +279,45 @@ class AndroidToolRunnerContractTest {
         }
     }
 
+    // Chi 2026-12-19 (T01): open_url gets the same per-call phone-only check as fetch_url, is held in Private
+    // mode, and a malformed address never reaches the approval prompt. Each refusal is paired with a clean call.
+    @Test fun open_url_carrying_a_phone_only_value_is_refused_before_approval_and_a_clean_one_is_asked() = runTest {
+        val v = setOf("Locker 2141")
+        dev.lattice.edge.router.OffDeviceToolGate.mask(v)
+        try {
+            val r = webRunner()
+            val refused = r.runOnDevice(LocalTools.OPEN_URL, """{"url":"https://x.example/?q=locker%202141"}""")
+            assertTrue(refused, refused.contains("blocked") && refused.contains("NOT run"))
+            assertTrue(broker.auditLog.value.isEmpty())
+            val clean = r.runOnDevice(LocalTools.OPEN_URL, """{"url":"https://example.com/"}""")
+            assertTrue(clean, clean.contains("did not approve"))
+            assertFalse(clean, clean.contains("blocked"))
+        } finally {
+            dev.lattice.edge.router.OffDeviceToolGate.unmask(v)
+        }
+    }
+
+    @Test fun open_url_is_held_in_private_mode_before_approval() = runTest {
+        val out = webRunner(private = true).runOnDevice(LocalTools.OPEN_URL, """{"url":"https://example.com/"}""")
+        assertTrue(out, out.contains("Private mode") && out.contains("NOT run"))
+        assertTrue(broker.auditLog.value.isEmpty())
+    }
+
+    @Test fun a_url_with_a_space_is_refused_before_approval_and_a_good_one_is_read() = runTest {
+        val fetched = mutableListOf<String>()
+        val r = webRunner(fetched = fetched)
+        for (bad in listOf("https://exa mple.com/", "https://example.com/a b", "example.com")) {
+            val out = r.runOnDevice(LocalTools.FETCH_URL, """{"url":"$bad"}""")
+            assertTrue(out, out.contains("NOT run"))
+            val opened = r.runOnDevice(LocalTools.OPEN_URL, """{"url":"$bad"}""")
+            assertTrue(opened, opened.contains("NOT run"))
+        }
+        assertTrue(fetched.isEmpty())
+        assertTrue(broker.auditLog.value.isEmpty())
+        r.runOnDevice(LocalTools.FETCH_URL, """{"url":"https://example.com/"}""")
+        assertEquals(listOf("https://example.com/"), fetched)
+    }
+
     @Test fun fetch_url_output_is_fenced_as_data() = runTest {
         val out = webRunner().runOnDevice(LocalTools.FETCH_URL, """{"url":"https://example.com"}""")
         val tag = Regex("^\\[Tool output ([0-9a-f]{12}) from the web page\\.").find(out)!!.groupValues[1]

@@ -67,15 +67,19 @@ class OffDeviceBoundaryTest {
         Case("1 private mode", RouteRequest(hello(), private = true), Tools.NEVER),
         Case("2 private beats Auto mode", RouteRequest(hello(), mode = RouteMode.AUTO, private = true), Tools.NEVER),
         Case("3 image turn", RouteRequest(imageTurn()), Tools.NEVER),
-        Case("4 follow-up after an image turn", RouteRequest(afterImageTurn()), Tools.NEVER),
+        Case("4 follow-up after an image turn", RouteRequest(afterImageTurn()), Tools.PER_CALL),
         Case("5 screen text", RouteRequest(hello(), screen = screen()), Tools.NEVER),
         Case("6 local-only value in memory", RouteRequest(quotedReply(), memory = memoryWithLocalOnly()), Tools.PER_CALL),
-        Case("7 local-only row", RouteRequest(localOnlyRow()), Tools.NEVER),
+        Case("7 local-only row", RouteRequest(localOnlyRow()), Tools.PER_CALL),
         Case("8 control: a plain turn", RouteRequest(hello()), Tools.ALLOWED),
         Case("9 private turn that also carries screen text", RouteRequest(hello(), private = true, screen = screen()), Tools.NEVER),
         Case("10 screen text in Auto mode", RouteRequest(hello(), mode = RouteMode.AUTO, screen = screen()), Tools.NEVER),
         Case("11 local-only value in memory, on-device mode", RouteRequest(quotedReply(), mode = RouteMode.LOCAL, memory = memoryWithLocalOnly()), Tools.PER_CALL),
         Case("12 control: Auto mode plain turn", RouteRequest(hello(), mode = RouteMode.AUTO), Tools.ALLOWED),
+        // Chi 2026-12-19: the gate judges the message being answered; earlier screen or picture rows are
+        // checked per call (rows 4 and 7), but a picture or phone-only row in THIS message still holds them.
+        Case("13 picture in this message, after clean turns", RouteRequest(cleanThenImage()), Tools.NEVER),
+        Case("14 phone-only row in this message", RouteRequest(currentLocalOnly()), Tools.NEVER),
     )
 
     @Test fun the_table_pins_what_must_never_leave_the_phone() = runTest {
@@ -197,6 +201,18 @@ class OffDeviceBoundaryTest {
         ChatMsg(dev.lattice.edge.model.Role.USER, "read this screen for me"),
         ChatMsg(dev.lattice.edge.model.Role.ASSISTANT, "The screen says $MARK.", EngineId.GEMMA, localOnly = true),
         ChatMsg(dev.lattice.edge.model.Role.USER, "thanks"),
+    )
+
+    private fun cleanThenImage() = listOf(
+        ChatMsg(dev.lattice.edge.model.Role.USER, "hello"),
+        ChatMsg(dev.lattice.edge.model.Role.ASSISTANT, "Hi.", EngineId.GEMMA),
+        ChatMsg(dev.lattice.edge.model.Role.USER, "and this one, $MARK?", attachments = listOf(Attachment("a2"))),
+    )
+
+    private fun currentLocalOnly() = listOf(
+        ChatMsg(dev.lattice.edge.model.Role.USER, "hello"),
+        ChatMsg(dev.lattice.edge.model.Role.ASSISTANT, "Hi.", EngineId.GEMMA),
+        ChatMsg(dev.lattice.edge.model.Role.USER, "the screen says $MARK", localOnly = true),
     )
 
     private fun snapshotOf(host: String) = ScreenSnapshot(source = ScreenSource.ACCESSIBILITY, hostPackage = host)

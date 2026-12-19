@@ -24,13 +24,16 @@ data class TurnContext(
      * dropped; the Router adds them to the "trimmed: N" notice. Not part of equality.
      */
     val onRefit: (droppedMessages: Int) -> Unit = {},
+    /** Thinking for this turn, over the engine's setting; null keeps the setting. */
+    val thinking: Boolean? = null,
 ) {
     /** The budget is per-turn state, not turn identity; keep the pre-budget equality contract. */
     override fun equals(other: Any?): Boolean =
         this === other || (other is TurnContext &&
             conversationId == other.conversationId &&
             trimmed == other.trimmed &&
-            maxTokens == other.maxTokens)
+            maxTokens == other.maxTokens &&
+            thinking == other.thinking)
 
     override fun hashCode(): Int {
         var result = conversationId?.hashCode() ?: 0

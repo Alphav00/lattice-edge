@@ -14,6 +14,8 @@ enum class GemmaFailure {
     NOT_FOUND,
     /** An NPU load said the model or an op is not supported; the message stays as it is. */
     UNSUPPORTED,
+    /** The model wrote a tool call the LiteRT-LM parser rejects (RCA #4, Pixel 2026-12-19): shown as one plain line, never parser text. */
+    TOOL_CALL,
     OTHER,
     ;
 
@@ -42,6 +44,7 @@ enum class GemmaFailure {
             val lower = rawMessage(t).lowercase()
             val linkError = t is UnsatisfiedLinkError
             return when {
+                "failed to parse" in lower && ("tool call" in lower || "fc tool" in lower || "code block" in lower) -> TOOL_CALL
                 t is OutOfMemoryError || "bad_alloc" in lower || "cannot allocate memory" in lower || "out of memory" in lower || "enomem" in lower ->
                     MEMORY
                 "opencl" in lower || "cl_device" in lower || "cl_out_of" in lower || "libopencl" in lower ||
@@ -72,6 +75,7 @@ enum class GemmaFailure {
             NATIVE_LIBRARY -> "Native runtime library failed to load on this device"
             MODEL_FILE -> "Model file is corrupt or unsupported; re-download or import a valid .litertlm file"
             NOT_FOUND -> "Model file not found"
+            TOOL_CALL -> "The model sent a broken tool call, so nothing was run or saved. Ask again, or say it a different way."
             UNSUPPORTED, OTHER -> t.message?.takeIf(String::isNotBlank) ?: t.javaClass.simpleName
         }
     }

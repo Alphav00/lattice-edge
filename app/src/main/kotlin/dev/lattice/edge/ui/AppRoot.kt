@@ -185,6 +185,8 @@ fun AppRoot(
             )
         }
     } else {
+        // Back from any other tab goes to the Hub; Back on the Hub leaves the app. A screen's own BackHandler (composed later) still wins first.
+        BackHandler(enabled = tab != TAB_HUB) { tab = TAB_HUB }
         AppFrame(tab, { tab = it }) {
             when (tab) {
                 TAB_HUB -> HubScreen(graph) { target ->
@@ -305,7 +307,8 @@ fun AppFrame(
             ) {
                 // Background layer, every theme, Hub only (Chi 2026-12-18 14:15Z): Hex drifts behind the Hub's content,
                 // so it never covers text or controls, and no other screen shows him behind its cards.
-                if (hex) InfernalTesseractOverlay()
+                // Chi 2026-12-19 (asked many times): no Hex flying behind the Hub. Only the core's own orb stays.
+                if (hex && FLYING_HEX_BEHIND_HUB) InfernalTesseractOverlay()
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     Box(Modifier.weight(1f)) { content() }
                     Box {
@@ -421,3 +424,6 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
 
 /** Easing of the dock highlight's slide: a fast start that settles gently. */
 private val DockEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** Off: the tesseract no longer flies behind the Hub (Hex Lab keeps its own preview). */
+private const val FLYING_HEX_BEHIND_HUB = false

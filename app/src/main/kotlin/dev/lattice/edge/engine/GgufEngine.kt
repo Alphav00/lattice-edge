@@ -424,7 +424,7 @@ class GgufEngine(
             val file = activeModelFile()
             ensureLoaded(file)
             val sys = LocalPrompt.system(history, identityProvider())
-            val options = optionsProvider().cappedAt(turn.maxTokens)
+            val options = optionsProvider().cappedAt(turn.maxTokens).withThinking(turn.thinking)
             val filter = TurnMarkerFilter(TurnMarkerFilter.DEFAULT_MARKERS + options.clamped().stop)
             val thinkStripper = if (options.thinking == false) ThinkBlockStripper() else null
             var turns = history

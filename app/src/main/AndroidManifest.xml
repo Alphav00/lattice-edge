@@ -234,5 +234,24 @@
             android:theme="@style/Theme.LatticeEdge.Assist"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:windowSoftInputMode="adjustResize" />
+        <!-- RCA #1 (Pixel capture 2026-12-19): after an app update Android can clear voice_interaction_service
+             while the assistant setting still names HexCoreVoiceService. SystemUI then starts that name as an
+             ACTIVITY and gets -92 (class not found), so long-press power did nothing. This alias answers that
+             start so the panel still opens. It does not start the mic by itself (see HexCoreAssistActivity). -->
+        <!-- v7: chat context for the keyboard from message notifications (in memory only). User turns on Notification access. -->
+        <service
+            android:name=".notify.ChatNotificationListener"
+            android:exported="true"
+            android:label="Lattice Edge chat context"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <activity-alias
+            android:name=".assist.HexCoreVoiceService"
+            android:targetActivity=".assist.HexCoreAssistActivity"
+            android:exported="true"
+            android:excludeFromRecents="true" />
     </application>
 </manifest>

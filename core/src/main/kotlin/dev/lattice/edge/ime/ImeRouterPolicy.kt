@@ -33,6 +33,8 @@ object ImeRouterPolicy {
         choice = ModelChoice.Auto,
         ephemeral = true,
         maxTokens = maxTokens,
+        // The rewrite cap is sized for the answer alone: thinking would use it up first (Chi 2026-12-19, Tone).
+        thinking = false,
     )
 
     /** Words for the Debug panel `ime_run` record. Never text, never an app name. */

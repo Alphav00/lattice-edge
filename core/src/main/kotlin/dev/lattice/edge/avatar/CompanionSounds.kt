@@ -38,7 +38,7 @@ object CompanionSounds {
 
     const val SAMPLE_RATE_HZ = 24_000
     const val MAX_DURATION_MS = 400
-    const val PEAK_AMPLITUDE = 0.22f
+    const val PEAK_AMPLITUDE = 0.6f
 
     /**
      * Maps a pose to its earcon. Only poses that matter make a sound: WAVE, GENERATING, APPROVED,

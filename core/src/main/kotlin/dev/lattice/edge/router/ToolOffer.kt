@@ -15,7 +15,11 @@ data class ToolOffer(
     /** Why [offered] is empty or [heldBack] is not; null when every tool went out. */
     val reason: String?,
 ) {
-    fun line(): String = if (reason == PRIVATE) PRIVATE else buildString {
+    fun line(): String = if (reason == PRIVATE) {
+        // Names the on-phone tools a Private turn still offers, so the log never hides one (Chi 2026-12-19, T01).
+        "$PRIVATE | ${engine.name.lowercase()}: " + (if (offered.isEmpty()) "no tools" else offered.joinToString(",")) +
+            " | $PRIVATE_HELD"
+    } else buildString {
         append(engine.name.lowercase()).append(": ")
         append(if (offered.isEmpty()) "no tools" else offered.joinToString(","))
         if (heldBack.isNotEmpty()) append(" | held back ").append(heldBack.joinToString(","))
@@ -23,17 +27,18 @@ data class ToolOffer(
     }
 
     companion object {
-        /** The whole debug line of a Private-mode turn: no tool names at all. */
+        /** First word of a Private-mode turn's line. MCP and web tool names are never listed there. */
         const val PRIVATE = "private"
+        const val PRIVATE_HELD = "open_url and web tools held back in Private mode"
 
-        fun privateTurn(engine: EngineId) = ToolOffer(engine, emptyList(), emptyList(), PRIVATE)
+        fun privateTurn(engine: EngineId, offered: List<String>) = ToolOffer(engine, offered, emptyList(), PRIVATE)
 
         /** Why off-device tools may not join [req]; null when they may. Mirrors [offDeviceToolsAllowed]. */
         fun offDeviceBlock(req: RouteRequest): String? = when {
             req.private -> "Private mode is on"
             req.screen != null -> "this turn carries screen text"
-            req.history.any { it.attachments.isNotEmpty() || it.imageDerived } -> "this chat has a picture (pictures never leave the phone)"
-            req.history.any { it.localOnly } -> "this chat has a phone-only message"
+            PhoneOnlyWords.currentTurn(req.history).any { it.attachments.isNotEmpty() || it.imageDerived } -> "this message has a picture (pictures never leave the phone)"
+            PhoneOnlyWords.currentTurn(req.history).any { it.localOnly } -> "this message is phone-only"
             else -> null
         }
 

@@ -43,6 +43,9 @@ data class GenerationOptions(
         contextTokens = chat.contextTokens ?: contextTokens,
     )
 
+    /** These options with thinking set to [turn] for one turn; null keeps the setting (TurnContext.thinking). */
+    fun withThinking(turn: Boolean?): GenerationOptions = if (turn == null) this else copy(thinking = turn)
+
     /** Returns a copy whose [maxTokens] is capped at [cap] (preserving any smaller user-set limit, #95). */
     fun cappedAt(cap: Int?): GenerationOptions {
         if (cap == null) return this
