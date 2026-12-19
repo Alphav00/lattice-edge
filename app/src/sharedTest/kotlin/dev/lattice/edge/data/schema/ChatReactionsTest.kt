@@ -52,7 +52,7 @@ import org.junit.runner.RunWith
 class ChatReactionsTest {
     private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private class FakeOwui : ChatEngine {
+    private class FakeLocal : ChatEngine {
         override val id = EngineId.GGUF
         var lastHistory: List<ChatMsg> = emptyList()
         override suspend fun available() = true
@@ -258,10 +258,10 @@ class ChatReactionsTest {
         assertEquals(emptyList<String>(), reactions.turnContext()!!.lastReaction)
     }
 
-    @Test fun the_next_turn_carries_the_lexicon_and_the_last_reaction_and_cloud_skips_local_only() = runBlocking<Unit> {
-        val owui = FakeOwui()
+    @Test fun the_next_turn_carries_the_lexicon_and_the_last_reaction_and_phone_only_meanings_stay_on_the_phone() = runBlocking<Unit> {
+        val local = FakeLocal()
         val repo = ChatRepository(
-            db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GGUF to owui), { true }, emptyList()), settings,
+            db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GGUF to local), { true }, emptyList()), settings,
             memory = ChatMemory(records = { store.list() }, io = Dispatchers.Unconfined, reactions = { reactions.turnContext() }),
         )
         settings.setMemoryInChat(true)
@@ -276,19 +276,22 @@ class ChatReactionsTest {
         reactions.toggle(reply.id, down)
 
         repo.send("second")
-        val mem = owui.lastHistory.single { it.memory }.content
+        val mem = local.lastHistory.single { it.memory }.content
         assertTrue(mem, mem.contains("Chi's reactions: "))
         assertTrue(mem, mem.contains("$down = bad answer"))
         assertTrue(mem, mem.contains("Chi reacted $down to your last reply."))
-        assertFalse(mem, mem.contains("secret-unicorn-meaning"))
+        // A phone-only meaning may go to this engine because every engine runs on the phone. A cloud engine fails here.
+        assertEquals("every engine must be on the phone", emptyList<EngineId>(), EngineId.entries.filterNot { it.local })
+        assertTrue(mem, mem.contains("secret-unicorn-meaning"))
         // Nothing about reactions is stored in the chat.
         db.messageDao().observeSession(session).first().forEach { row ->
             assertFalse(row.content.contains("Chi's reactions"))
+            assertFalse(row.content.contains("secret-unicorn-meaning"))
             assertFalse(row.routeReason.orEmpty().contains("reacted"))
         }
 
         settings.setReactionContext(ReactionContextMode.OFF)
         repo.send("third")
-        assertTrue(owui.lastHistory.none { it.memory && it.content.contains("Chi re") })
+        assertTrue(local.lastHistory.none { it.memory && it.content.contains("Chi re") })
     }
 }
