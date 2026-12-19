@@ -35,3 +35,26 @@ class ReplyCooldownGate(private val cooldownMs: Long = 15_000L, private val maxT
 
     fun release(threadKey: String): Unit = synchronized(lock) { until.remove(threadKey) }
 }
+
+/** How the Secretary loop delivers a drafted reply. REQUIRE_USER_TAP is the default: nothing goes out until the user taps Send. */
+enum class SecretaryDeliveryMode { OFF, REQUIRE_USER_TAP, AUTONOMOUS_DISCLOSED }
+
+/**
+ * Gate before the Secretary drafts or sends. Testing round (SCREEN_RULES_OFF) allows every app; otherwise it fails closed.
+ * Autonomous sends always carry the "[Auto-reply] " prefix ([SecretaryReplyFormatter]), whatever this says.
+ */
+object CoreGatePolicy {
+    fun allows(packageName: String, ownPackage: String): Boolean {
+        if (packageName.isBlank() || packageName == ownPackage) return false
+        return dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF
+    }
+}
+
+/** A MessagingStyle message is the user's own when it has no person, or its person matches the style's user by key, else by name. */
+object SelfSender {
+    fun isSelf(personPresent: Boolean, personKey: String?, personName: String?, userKey: String?, userName: String?): Boolean {
+        if (!personPresent) return true
+        if (!personKey.isNullOrBlank() && !userKey.isNullOrBlank()) return personKey == userKey
+        return !personName.isNullOrBlank() && !userName.isNullOrBlank() && personName == userName
+    }
+}

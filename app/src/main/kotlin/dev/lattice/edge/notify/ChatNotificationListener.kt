@@ -3,6 +3,7 @@ package dev.lattice.edge.notify
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
+import dev.lattice.edge.context.SelfSender
 import dev.lattice.edge.context.ThreadContextStore
 import dev.lattice.edge.context.ThreadMessage
 import kotlinx.coroutines.CoroutineScope
@@ -33,22 +34,29 @@ class ChatNotificationListener : NotificationListenerService() {
     private fun take(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
         val n = sbn.notification ?: return
+        if (n.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0) return
+        // sbn.key is the canonical thread id (one notification per conversation in chat apps); the title is for display.
+        val key = sbn.key ?: return
+        SecretaryLoop.rememberReplyAction(key, SecretaryLoop.findFreeFormRemoteInput(n))
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
         if (style != null) {
             val me = style.user.name?.toString()?.takeIf { it.isNotBlank() } ?: "You"
+            val userKey = style.user.key
+            fun self(m: NotificationCompat.MessagingStyle.Message) =
+                SelfSender.isSelf(m.person != null, m.person?.key, m.person?.name?.toString(), userKey, style.user.name?.toString())
             val title = style.conversationTitle?.toString()
             val lines = style.messages.mapNotNull { m ->
                 val text = m.text?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                ChatLine(sender = m.person?.name?.toString() ?: me, text = text, at = m.timestamp)
+                ChatLine(sender = if (self(m)) me else m.person?.name?.toString() ?: me, text = text, at = m.timestamp)
             }
             ChatHistory.add(sbn.packageName, title, lines)
-            val thread = title ?: lines.lastOrNull { it.sender != me }?.sender ?: return
+            val display = title ?: lines.lastOrNull { it.sender != me }?.sender ?: "chat"
             val msgs = style.messages.mapNotNull { m ->
                 val text = m.text?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val self = m.person == null
-                ThreadMessage(if (self) "SELF" else m.person?.name?.toString() ?: thread, text, m.timestamp, self)
+                val isSelf = self(m)
+                ThreadMessage(if (isSelf) "SELF" else m.person?.name?.toString() ?: display, text, m.timestamp, isSelf)
             }
-            Threads.feed(sbn.packageName, thread, msgs)
+            Threads.feed(this, sbn.packageName, key, display, msgs)
             return
         }
         // Plain message notifications (no MessagingStyle): title = sender, text = message.
@@ -57,7 +65,7 @@ class ChatNotificationListener : NotificationListenerService() {
         val sender = ex.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: return
         val text = ex.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() } ?: return
         ChatHistory.add(sbn.packageName, sender, listOf(ChatLine(sender, text, sbn.postTime)))
-        Threads.feed(sbn.packageName, sender, listOf(ThreadMessage(sender, text, sbn.postTime, false)))
+        Threads.feed(this, sbn.packageName, key, sender, listOf(ThreadMessage(sender, text, sbn.postTime, false)))
     }
 }
 
@@ -65,9 +73,11 @@ class ChatNotificationListener : NotificationListenerService() {
 object Threads {
     val store = ThreadContextStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    fun feed(pkg: String, thread: String, msgs: List<ThreadMessage>) {
+    /** Feeds [msgs] into thread [key]; a new incoming message wakes the Secretary loop. */
+    fun feed(ctx: android.content.Context, pkg: String, key: String, title: String, msgs: List<ThreadMessage>) {
         if (msgs.isEmpty()) return
-        scope.launch { store.upsertMessages(pkg, thread, msgs) }
+        val app = ctx.applicationContext
+        scope.launch { if (store.upsertMessages(pkg, key, msgs)) SecretaryLoop.onNewMessage(app, pkg, key, title) }
     }
 }
 

@@ -35,4 +35,28 @@ class SecretaryTest {
         // After the echo window the same words from the other person count again.
         assertTrue(s.upsertMessages("app", "T", listOf(ThreadMessage("Ana", "On my way", 90_000L, false)), nowMs = 90_000L))
     }
+
+    @Test fun gate_refuses_own_app_and_blank() {
+        org.junit.Assert.assertFalse(CoreGatePolicy.allows("dev.lattice.edge", "dev.lattice.edge"))
+        org.junit.Assert.assertFalse(CoreGatePolicy.allows("", "dev.lattice.edge"))
+    }
+
+    @Test fun gate_follows_screen_rules_switch() {
+        val before = dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF
+        try {
+            dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF = true
+            org.junit.Assert.assertTrue(CoreGatePolicy.allows("com.whatsapp", "dev.lattice.edge"))
+            dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF = false
+            org.junit.Assert.assertFalse(CoreGatePolicy.allows("com.whatsapp", "dev.lattice.edge"))
+        } finally { dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF = before }
+    }
+
+    @Test fun self_by_key_then_name() {
+        org.junit.Assert.assertTrue(SelfSender.isSelf(false, null, null, null, null))
+        org.junit.Assert.assertTrue(SelfSender.isSelf(true, "k1", "Ann", "k1", "Chi"))
+        org.junit.Assert.assertFalse(SelfSender.isSelf(true, "k2", "Chi", "k1", "Chi"))
+        org.junit.Assert.assertTrue(SelfSender.isSelf(true, null, "Chi", null, "Chi"))
+        org.junit.Assert.assertFalse(SelfSender.isSelf(true, null, "Ann", null, "Chi"))
+        org.junit.Assert.assertFalse(SelfSender.isSelf(true, null, null, null, null))
+    }
 }
