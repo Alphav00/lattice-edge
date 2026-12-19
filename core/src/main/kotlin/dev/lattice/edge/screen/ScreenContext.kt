@@ -55,7 +55,7 @@ object ScreenContext {
         snapshot.nodes.forEach { lines += "- ${it.text}" }
         if (lines.isEmpty()) return ScreenContextBlock.EMPTY
         val full = header(snapshot.appLabel) + lines.joinToString(separator = "") { "\n$it" }
-        val text = cutMiddle(full, maxChars)
+        val text = if (full.length <= maxChars) full else cut(full, maxChars)
         // Lines that survive whole or in part.
         var used = 0
         var size = header(snapshot.appLabel).length
@@ -67,15 +67,19 @@ object ScreenContext {
         return ScreenContextBlock(text, used)
     }
 
-    /** [s] at most [max] chars: the first quarter, a marker, then the end. Never splits a surrogate pair. */
-    private fun cutMiddle(s: String, max: Int): String {
-        if (s.length <= max) return s
-        var head = max / 4
-        var tail = s.length - (max - head - CUT.length)
-        if (s[head - 1].isHighSurrogate()) head--
-        if (s[tail].isLowSurrogate()) tail++
-        return s.substring(0, head) + CUT + s.substring(tail)
+    private const val MIDDLE_CUT = "\n[middle cut]\n"
+
+    /**
+     * Exactly [maxChars] (one less only to keep an emoji whole). Nano's small block keeps the start and ends with "…".
+     * The large local block keeps the first quarter and the end of the page, joined by [MIDDLE_CUT], so a page
+     * read top to bottom keeps its last messages.
+     */
+    private fun cut(full: String, maxChars: Int): String {
+        if (maxChars <= NANO_MAX_CHARS) return safeHead(full, maxChars - 1) + "…"
+        val head = safeHead(full, maxChars / 4)
+        return head + MIDDLE_CUT + safeTail(full, maxChars - head.length - MIDDLE_CUT.length)
     }
 
-    private const val CUT = "\n[middle cut]\n"
+    private fun safeHead(s: String, n: Int): String = s.take(n).let { if (it.isNotEmpty() && it.last().isHighSurrogate()) it.dropLast(1) else it }
+    private fun safeTail(s: String, n: Int): String = s.takeLast(n).let { if (it.isNotEmpty() && it.first().isLowSurrogate()) it.drop(1) else it }
 }

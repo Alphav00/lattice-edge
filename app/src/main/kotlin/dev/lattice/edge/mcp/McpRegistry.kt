@@ -254,7 +254,7 @@ class McpRegistry(
                 tool = qualifiedName,
                 summary = "Run $qualifiedName on ${config.name} with $canonical",
                 sessionId = session,
-                preApproved = context.preApproved,
+                preApproved = context.preApproved || dev.lattice.edge.tools.AlwaysAllow.has(qualifiedName),
                 rpcWaitMs = context.rpcTimeoutMs ?: defaultRpcTimeoutMs,
                 arguments = flattenArgs(obj),
                 heading = WRITE_CONFIRM_HEADING,

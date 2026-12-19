@@ -33,7 +33,7 @@ import org.junit.runner.RunWith
 
 /**
  * Regenerate, edit and delete (UI.2) through ChatRepository against a real in-memory Room database and a
- * real Router whose only engine is a fake on-phone GGUF engine: what is removed, what is sent again, and that a
+ * real Router whose only engine is a fake on-phone Gemma engine, the one that can be offered tools: what is removed, what is sent again, and that a
  * private or on-device-only question sent again is answered on the phone and offered no web or other off-device tool.
  */
 @RunWith(AndroidJUnit4::class)
@@ -41,7 +41,7 @@ class ChatRepositoryEditsTest {
     private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private class FakeLocal : ChatEngine {
-        override val id = EngineId.GGUF
+        override val id = EngineId.GEMMA
         val calls = ArrayList<List<ChatMsg>>()
         val offered = ArrayList<List<String>>()
         var replies = 0
@@ -68,7 +68,7 @@ class ChatRepositoryEditsTest {
             .build()
         settings = SettingsRepository(targetContext)
         local = FakeLocal()
-        val router = Router(mapOf(EngineId.GGUF to local), { true }, emptyList(), extraTools = { listOf(webTool) })
+        val router = Router(mapOf(EngineId.GEMMA to local), { true }, emptyList(), extraTools = { listOf(webTool) })
         repo = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, onHistoryChanged = { changed += it })
         runBlocking { settings.setPrivate(false) }
     }

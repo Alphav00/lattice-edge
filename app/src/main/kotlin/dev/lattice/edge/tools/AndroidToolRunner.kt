@@ -108,7 +108,7 @@ class AndroidToolRunner(
         }
         if (spec.sideEffect) {
             // Never trust raw model JSON args for bypass; only trusted caller/config policy may pre-approve.
-            val preApproved = context.preApproved || name in preApprovedTools
+            val preApproved = context.preApproved || name in preApprovedTools || AlwaysAllow.has(name)
             val outcome = broker.confirmWithOutcome(
                 tool = name,
                 summary = summary(name, args),

@@ -239,7 +239,12 @@ fun AppRoot(
                 if (writeHeading == null) Text(req.summary)
                 else WriteToolConfirmContent(req.targetLabel, req.argumentsText, req.summary)
             },
-            confirmButton = { TextButton(onClick = { graph.broker.answer(req.id, true) }) { Text(if (writeHeading == null) "Allow" else "Run once") } },
+            confirmButton = {
+                androidx.compose.foundation.layout.Row {
+                    TextButton(onClick = { dev.lattice.edge.tools.AlwaysAllow.add(req.tool); graph.broker.answer(req.id, true) }) { Text("Allow always") }
+                    TextButton(onClick = { graph.broker.answer(req.id, true) }) { Text(if (writeHeading == null) "Allow" else "Run once") }
+                }
+            },
             dismissButton = { TextButton(onClick = { graph.broker.answer(req.id, false) }) { Text(if (writeHeading == null) "Deny" else "Cancel") } },
         )
     }

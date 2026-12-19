@@ -140,6 +140,7 @@ class AppGraph(val app: Application) {
         explain = { prompt, maxTokens -> backgroundModel.run(prompt, maxTokens, "decide")?.text },
         describePhoto = { jpeg -> describeDecidePhoto(jpeg) },
     )
+    init { dev.lattice.edge.tools.AlwaysAllow.init(app) }
     val toolRunner = AndroidToolRunner(
         ctx = app,
         notes = db.noteDao(),

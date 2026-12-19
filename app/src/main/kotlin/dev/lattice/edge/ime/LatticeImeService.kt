@@ -288,5 +288,8 @@ class LatticeImeService : InputMethodService() {
         }
         override fun drawer(): DrawerActions = drawer
         override fun customMacros() = drawer.customMacros()
+        override fun onReplyChip(text: String) { touchIdle(); controller.commitReplyChip(text) }
+        override fun onReplyAction() { touchIdle(); controller.runReplyAction() }
+        override fun onReplyRefresh() { touchIdle(); controller.refreshStrip() }
     }
 }

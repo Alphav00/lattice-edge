@@ -713,6 +713,21 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 ui.settings.formFillAllowed, actions.onFormFill,
             )
         }
+        val always by dev.lattice.edge.tools.AlwaysAllow.tools.collectAsStateWithLifecycle()
+        CollapsibleCard("Tools allowed always", if (always.isEmpty()) "None" else "${always.size} allowed") {
+            Text(
+                "These tools run without the Allow prompt because you tapped Allow always. Remove one, or all, to be asked again.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = InstrumentSpacing.xs),
+            )
+            for (t in always.sorted()) {
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(t, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.TextButton(onClick = { dev.lattice.edge.tools.AlwaysAllow.remove(t) }) { Text("Remove") }
+                }
+            }
+            if (always.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { dev.lattice.edge.tools.AlwaysAllow.clear() }) { Text("Remove all") }
+        }
         CollapsibleCard("Apps blocked from AI", if (ui.neverAiHosts.isEmpty()) "None blocked" else "${ui.neverAiHosts.size} blocked") {
             Text(
                 "The keyboard and the screen reader never use these apps' text. A block is not permanent: remove one at any time.",

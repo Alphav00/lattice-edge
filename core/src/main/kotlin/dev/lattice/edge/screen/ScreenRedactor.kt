@@ -96,9 +96,10 @@ object ScreenRedactor {
         val host = hostPackage?.trim()
         if (host.isNullOrEmpty()) return ScreenRefusal.NO_HOST
         if (host == ownPackage) return ScreenRefusal.OWN_APP
-        if (dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF) return null
+        // crunch-v9 (Chi 12:06Z 12-19): never-AI and the bank/health deny list hold whatever the debug switches say.
         if (host in neverAi) return ScreenRefusal.NEVER_AI
         if (ScreenDenyList.matches(denyList, host)) return ScreenRefusal.DENY_LIST
+        if (dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF) return null
         if (sensitiveField) return ScreenRefusal.SENSITIVE_FIELD
         return null
     }
