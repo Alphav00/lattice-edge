@@ -30,7 +30,11 @@ enum class BoardColumn(val letter: Char, val label: String) { IDEA('A', "Idea"),
 
 data class BoardTile(val coord: String, val column: BoardColumn, val row: Int, val nodeId: String, val name: String, val mark: TileMark)
 
-data class BoardView(val tiles: List<BoardTile>, val liveTraces: Int, val pendingTraces: Int, val deadTraces: Int, val chutes: Int) {
+data class Trace(val from: String, val to: String, val word: TraceWord)
+
+data class BoardView(val tiles: List<BoardTile>, val traces: List<Trace>, val liveTraces: Int, val pendingTraces: Int, val deadTraces: Int, val chutes: Int) {
+    /** Steps that are over: done, or on a path the run did not take. */
+    val settled: Int get() = tiles.count { it.mark == TileMark.DONE || it.mark == TileMark.SKIPPED }
     val rows: Int get() = tiles.maxOfOrNull { it.row } ?: 0
     fun at(column: BoardColumn, row: Int): BoardTile? = tiles.firstOrNull { it.column == column && it.row == row }
 }
@@ -131,6 +135,14 @@ object RunnerProjection {
         val lv = graph.forwardEdges.map { s.lv[it.key()] }
         return BoardView(
             tiles.sortedWith(compareBy({ it.row }, { it.column })),
+            traces = graph.edges.map { e ->
+                Trace(e.from, e.to, when {
+                    e.isLoop -> TraceWord.CHUTE
+                    s.lv[e.key()] == SpecState.Liveness.LIVE -> TraceWord.LIVE
+                    s.lv[e.key()] == SpecState.Liveness.DEAD -> TraceWord.DEAD
+                    else -> TraceWord.PENDING
+                })
+            },
             liveTraces = lv.count { it == SpecState.Liveness.LIVE },
             pendingTraces = lv.count { it == null || it == SpecState.Liveness.UNKNOWN },
             deadTraces = lv.count { it == SpecState.Liveness.DEAD },

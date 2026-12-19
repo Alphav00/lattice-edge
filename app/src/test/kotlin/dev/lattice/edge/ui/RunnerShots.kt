@@ -38,10 +38,10 @@ class RunnerShots {
     }
     private fun withQuests(): DeskState { desk.addQuest("Review the wireframes"); desk.addQuest("Run the phone script"); desk.addQuest("Pick the launch price"); return desk.checkQuest(1, true) }
 
-    private fun shot(name: String, tab: RunnerTab, s: DeskState, selected: String? = null, editing: String? = null, modes: List<ThemeMode> = listOf(ThemeMode.COLD_OCCULT, ThemeMode.INSTRUMENT_LIGHT), wrap: @Composable (@Composable () -> Unit) -> Unit = { it() }) {
+    private fun shot(name: String, tab: RunnerTab, s: DeskState, selected: String? = null, editing: String? = null, entry: StepEntry = StepEntry(), modes: List<ThemeMode> = listOf(ThemeMode.COLD_OCCULT, ThemeMode.INSTRUMENT_LIGHT), wrap: @Composable (@Composable () -> Unit) -> Unit = { it() }) {
         for (mode in modes) paparazzi.snapshot("${name}_${mode.name.lowercase()}") {
             CompositionLocalProvider(LocalInspectionMode provides true) {
-                LatticeEdgeTheme(mode) { wrap { AppFrame(TAB_HUB, {}, hex = false) { RunnerContent(s, tab, {}, selected, {}, {}, RunnerActions({}, {}), editing) } } }
+                LatticeEdgeTheme(mode) { wrap { AppFrame(TAB_HUB, {}, hex = false) { RunnerContent(s, tab, {}, selected, {}, {}, RunnerActions({}, {}), editing, entry) } } }
             }
         }
     }
@@ -52,6 +52,18 @@ class RunnerShots {
 
     @Test fun start() = shot("runner_start", RunnerTab.BOARD, desk.load())
     @Test fun boardPaste() = shot("runner_board", RunnerTab.BOARD, at("build"))
+    private fun writing(s: DeskState, going: Boolean) = StepEntry().apply {
+        seen = s.pending!!.seen; drafting = going; drafted = true
+        text = "1. Fix the space bar label.\n2. Keep the suggestion strip one line high.\n3. Missing: which phones to test on."
+    }
+    @Test fun drafting() { val s = opened(); shot("runner_drafting", RunnerTab.BOARD, s, entry = writing(s, true), modes = cold) }
+    @Test fun drafted() { val s = opened(); shot("runner_drafted", RunnerTab.BOARD, s, entry = writing(s, false)) }
+    @Test fun finished() {
+        val pick = mapOf("audit" to "AUDIT_PASS", "local_gates" to "green", "review" to "clean")
+        var s = opened()
+        while (s.active) s = desk.answer(s.pending!!, true, pick[s.pending!!.nodeId] ?: "Shipped: keyboard fixes, one build, signed off.")
+        shot("runner_finished", RunnerTab.BOARD, s)
+    }
     @Test fun boardApprove() = shot("runner_board_gate", RunnerTab.BOARD, at("plan_gate"), modes = cold + others)
     @Test fun boardChoose() = shot("runner_board_paths", RunnerTab.BOARD, at("local_gates"))
     @Test fun boardNarrow() = shot("runner_board_narrow", RunnerTab.BOARD, at("local_gates"), modes = cold, wrap = narrow)

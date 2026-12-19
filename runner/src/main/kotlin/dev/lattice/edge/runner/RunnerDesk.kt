@@ -34,6 +34,8 @@ data class PendingStep(
     /** What the step works on, to copy out or to check before approving. */
     val material: String,
     val choices: List<String>, val canEdit: Boolean, val private: Boolean,
+    /** True for writing steps only. A model cannot merge, build or test, so a tool step's result is never drafted. */
+    val canDraft: Boolean,
 )
 
 data class MyQuest(val id: Int, val text: String, val done: Boolean)
@@ -46,7 +48,11 @@ data class DeskState(
     val quests: List<MyQuest>,
     val deck: List<DeckCard>,
     val problem: String? = null,
+    /** What a finished run ended with. */
+    val result: RunResult? = null,
 )
+
+data class RunResult(val text: String, val private: Boolean)
 
 /**
  * The Runner tab's one writer. A run moves only when [start], [answer] or [stop] is called, which the
@@ -74,6 +80,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
             quests = orNote(emptyList()) { readQuests() },
             deck = cards.map { c -> edits[c.index]?.let { c.copy(name = it.name, role = it.role, strong = it.strong, weak = it.weak, edited = true) } ?: c },
             problem = note,
+            result = if (open != null && state?.sigma == SpecState.Status.Done) result(open.graph, state) else null,
         )
     }
 
@@ -131,6 +138,10 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         try { change() } catch (e: CorruptLogException) { "The run log failed its check: ${e.message}" } catch (e: IOException) { e.message ?: "The phone could not save that." },
     )
 
+    private fun result(graph: RunnerGraph, s: SpecState): RunResult? = graph.nodes
+        .firstOrNull { it.kind == NodeKind.SINK && s.d[it.id] == SpecState.Resolution.DONE }
+        ?.let { sink -> s.m[sink.id]?.let { RunResult(it, sink.id in s.priv) } }
+
     private fun pending(open: OpenRun, s: SpecState, view: RunnerView.Ready): PendingStep? {
         val parked = s.sigma as? SpecState.Status.Parked ?: return null
         val graph = open.graph
@@ -161,6 +172,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
             material = input, choices = choices,
             // An edit replaces what the step passes on, so only a human step, whose answer is the point, takes one.
             canEdit = mode == StepMode.APPROVE && node.kind == NodeKind.HUMAN,
+            canDraft = mode == StepMode.PASTE && node.kind == NodeKind.MODEL && parked.reason == SpecState.ParkReason.HOLD,
             private = node.id in s.priv || graph.forwardEdges.any { it.to == node.id && it.from in s.priv },
         )
     }

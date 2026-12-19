@@ -1,12 +1,30 @@
 package dev.lattice.edge.ui
 
-import dev.lattice.edge.data.HexGlow
-import dev.lattice.edge.data.HexStyle
-import dev.lattice.edge.ui.theme.InstrumentSpacing
-import dev.lattice.edge.ui.components.LocalSectionsOpen
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityOptionsCompat
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
@@ -14,6 +32,8 @@ import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.data.AppSettings
+import dev.lattice.edge.data.HexGlow
+import dev.lattice.edge.data.HexStyle
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SessionEntity
@@ -27,6 +47,11 @@ import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ime.views.DrawerActions
 import dev.lattice.edge.ime.views.KeyboardActions
 import dev.lattice.edge.ime.views.KeyboardRoot
+import dev.lattice.edge.mcp.McpAuth
+import dev.lattice.edge.mcp.McpRegistry
+import dev.lattice.edge.mcp.McpServerConfig
+import dev.lattice.edge.mcp.McpStatus
+import dev.lattice.edge.mcp.QualifiedMcpTool
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
@@ -37,31 +62,11 @@ import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.ui.components.LocalSectionsOpen
+import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import dev.lattice.edge.voice.HubListener
 import dev.lattice.edge.voice.HubVoice
-import dev.lattice.edge.ui.theme.LatticeEdgeTheme
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.RectangleShape
-import dev.lattice.edge.mcp.McpAuth
-import dev.lattice.edge.mcp.McpRegistry
-import dev.lattice.edge.mcp.McpServerConfig
-import dev.lattice.edge.mcp.McpStatus
-import dev.lattice.edge.mcp.QualifiedMcpTool
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 
@@ -75,14 +80,14 @@ class ScreenShots {
 
     private fun both(name: String, content: @Composable () -> Unit) {
         for ((suffix, mode) in listOf("dark" to ThemeMode.INSTRUMENT_DARK, "light" to ThemeMode.INSTRUMENT_LIGHT)) {
-            paparazzi.snapshot("${name}_$suffix") { LatticeEdgeTheme(mode) { content() } }
+            paparazzi.snapshot("${name}_$suffix") { CompositionLocalProvider(NO_LAUNCHER) { LatticeEdgeTheme(mode) { content() } } }
         }
     }
 
     /** Static HellScape render: LocalInspectionMode keeps the background tesseract still, as under reduced motion. */
     private fun hellscape(name: String, content: @Composable () -> Unit) {
         paparazzi.snapshot("${name}_hellscape") {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
+            CompositionLocalProvider(LocalInspectionMode provides true, NO_LAUNCHER) {
                 LatticeEdgeTheme(ThemeMode.HELLSCAPE) { content() }
             }
         }
@@ -91,7 +96,7 @@ class ScreenShots {
     /** Static Cold Occult render: LocalInspectionMode keeps animations still, as under reduced motion. */
     private fun coldOccult(name: String, content: @Composable () -> Unit) {
         paparazzi.snapshot("${name}_cold_occult") {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
+            CompositionLocalProvider(LocalInspectionMode provides true, NO_LAUNCHER) {
                 LatticeEdgeTheme(ThemeMode.COLD_OCCULT) { content() }
             }
         }
@@ -695,3 +700,10 @@ class ScreenShots {
 /** Status v5 fixtures: one phone reading and one problem to fix. */
 private val samplePhone = PhoneHealth(batteryPercent = 82, charging = false, thermalStatus = 0, storageFreeBytes = 12_400_000_000L, storageTotalBytes = 128_000_000_000L)
 private val sampleNeeds = listOf(StatusNeed(NeedKind.MIC, "Microphone is off", "Hex can't hear you in the Hub or from the bubble."))
+
+/** The chat photo button registers a picker; a screenshot has no activity to hold it, and never opens one. */
+private val NO_LAUNCHER = LocalActivityResultRegistryOwner provides object : ActivityResultRegistryOwner {
+    override val activityResultRegistry = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) = Unit
+    }
+}
