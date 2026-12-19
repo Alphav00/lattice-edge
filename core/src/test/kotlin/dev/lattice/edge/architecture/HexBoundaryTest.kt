@@ -236,6 +236,7 @@ class HexBoundaryTest {
             "Ed25519Verifier" to "app/src/main/kotlin/dev/lattice/edge/horus/DeviceHorusKey.kt",
             "Ed25519Signer" to "app/src/main/kotlin/dev/lattice/edge/horus/DeviceHorusKey.kt",
             "RefinePort" to "app/src/main/kotlin/dev/lattice/edge/ime/FieldPortImpl.kt",
+            "LocalLlmSession" to "app/src/main/kotlin/dev/lattice/edge/notify/SecretaryLoop.kt",
             "NetworkMonitor" to "app/src/main/kotlin/dev/lattice/edge/net/AndroidNetworkMonitor.kt",
             "ToolRunner" to "app/src/main/kotlin/dev/lattice/edge/tools/AndroidToolRunner.kt",
             "PcmSink" to "app/src/main/kotlin/dev/lattice/edge/tts/PcmPlayer.kt",
