@@ -22,6 +22,8 @@ include(":core")
 // `:tui` is a pure Kotlin/JVM terminal view of the Phi graph. It needs no Android SDK, so a
 // `-PcoreOnly=true` build can still configure and test it.
 include(":tui")
+// `:runner` is Lattice Runner, portable node-based workflow graphs. Pure Kotlin/JVM, no Android SDK.
+include(":runner")
 if (!providers.gradleProperty("coreOnly").map { it.toBoolean() }.getOrElse(false)) {
     include(":app")
     // Separate test module (:qa-harness) that instruments :app on a device; it holds no product code.

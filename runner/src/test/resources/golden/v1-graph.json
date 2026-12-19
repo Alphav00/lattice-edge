@@ -1,0 +1,6 @@
+
+    { "format": "lattice-runner/graph@1", "id": "g", "version": 1, "title": "t", "owner_goal": "o",
+      
+    "limits": { "max_retries": 1, "max_depth": 1, "max_fan_out": 2, "max_tokens": 100,
+                "max_cost_usd": 0, "total_wall_seconds": 10, "max_node_runs": 10 }
+, "nodes": [ { "id": "in", "kind": "input" }, { "id": "out", "kind": "sink" }, { "id": "g", "kind": "gate" }, { "id": "m", "kind": "model", "mode": "transmit", "seat": "s" } ], "edges": [ { "from": "in", "to": "g" }, { "from": "g", "to": "m" }, { "from": "m", "to": "out" } ] }

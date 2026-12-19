@@ -1,0 +1,32 @@
+{
+  "format": "lattice-runner/graph@1",
+  "id": "snap-decide",
+  "version": 1,
+  "title": "Snap and decide",
+  "owner_goal": "Answer Chi's yes-or-no question about a photo on the phone, and ask her when unsure.",
+  "limits": {
+    "max_retries": 0,
+    "max_depth": 1,
+    "max_fan_out": 1,
+    "max_tokens": 800,
+    "max_cost_usd": 0,
+    "total_wall_seconds": 30,
+    "max_node_runs": 8
+  },
+  "nodes": [
+    { "id": "photo", "kind": "input", "params": { "field": "photo", "private": "true" } },
+    { "id": "describe", "kind": "model", "mode": "transmit", "seat": "on_device" },
+    { "id": "verdict", "kind": "decide", "mode": "transmit", "seat": "decision_maker", "params": { "mode": "yes_no" } },
+    { "id": "route", "kind": "branch", "params": { "on": "verdict" } },
+    { "id": "confirm", "kind": "human", "params": { "ask": "Not sure. Is the answer yes?" } },
+    { "id": "answer", "kind": "sink", "params": { "reason": "answer shown" } }
+  ],
+  "edges": [
+    { "from": "photo", "to": "describe" },
+    { "from": "describe", "to": "verdict" },
+    { "from": "verdict", "to": "route" },
+    { "from": "route", "to": "answer", "condition": "sure", "type": "dropOff" },
+    { "from": "route", "to": "confirm", "condition": "unsure" },
+    { "from": "confirm", "to": "answer", "type": "dropOff" }
+  ]
+}
