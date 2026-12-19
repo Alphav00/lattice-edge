@@ -146,7 +146,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
                 // The in-app opt-in ("Use the screen in answers", off by default) counts here too: picking
                 // HexCore as the assistant is not by itself consent to read other apps.
                 if (!graph.settings.snapshot().screenContextEnabled) ScreenAsk(null, AssistWords.SWITCH_OFF)
-                else screenAsk(context, withFullPage(assistSnap))
+                else screenAsk(context, kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { withFullPage(assistSnap) })
             }.getOrElse { ScreenAsk(null, "Screen context unavailable here.") }
             graph.debugLog.add("assist", detail = "${ask.blocks?.logWords() ?: "no screen"}; showFlags=$shownFlags windows=${assistSnap.nodes.size} nodes")
             main.post { if (shown == showing) open(ask) }
@@ -174,7 +174,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
      * Whether Chrome exposes a long page's off-screen text is UNVERIFIED.
      */
     private fun withFullPage(assist: ScreenSnapshot): ScreenSnapshot {
-        val full = runCatching { ScreenGuard.snapshots?.snapshotFull() }.getOrNull() ?: return assist
+        val full = runCatching { ScreenGuard.snapshots?.snapshotScrolled() }.getOrNull() ?: return assist
         if (full.hostPackage == null || full.hostPackage != assist.hostPackage) return assist
         val seen = assist.nodes.mapTo(HashSet()) { it.text }
         val extra = full.nodes.filter { it.text.isNotBlank() && it.text !in seen }

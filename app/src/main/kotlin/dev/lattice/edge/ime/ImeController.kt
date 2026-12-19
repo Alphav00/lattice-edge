@@ -243,7 +243,7 @@ class ImeController(
         val e = info ?: return null
         if (!graph.settings.snapshot().screenContextEnabled) return null
         val port = ScreenGuard.snapshots ?: return null
-        val snap = runCatching { withContext(Dispatchers.Default) { port.snapshotFull() } }.getOrNull() ?: return null
+        val snap = runCatching { withContext(Dispatchers.Default) { port.snapshotScrolled() } }.getOrNull() ?: return null
         if (snap.hostPackage != e.packageName) return null
         val ask = runCatching { screenAsk(ctx, snap) }.getOrNull() ?: return null
         val blocks = ask.blocks?.takeIf { !it.local.isEmpty }

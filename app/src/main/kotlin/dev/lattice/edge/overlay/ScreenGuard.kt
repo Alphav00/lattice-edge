@@ -77,6 +77,9 @@ interface ScreenSnapshotPort {
     /** Like [snapshot] but also the text of views scrolled off screen (the whole page node tree). Same caps and masking. */
     fun snapshotFull(): ScreenSnapshot? = snapshot()
 
+    /** [snapshotFull] plus scrolling the page by accessibility, reading each screen, then scrolling back. Blocks up to a few seconds: call off the main thread. */
+    fun snapshotScrolled(): ScreenSnapshot? = snapshotFull()
+
     /** The app behind the panel, by package and label only: reads none of its text. Null when it cannot be told. */
     fun host(): ScreenHost? = null
 }
@@ -155,6 +158,64 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort
     override fun snapshot(): ScreenSnapshot? = read(fullPage = false)
 
     override fun snapshotFull(): ScreenSnapshot? = read(fullPage = true)
+
+    /**
+     * Scroll-and-stitch: read the page, scroll the biggest scrollable view forward by accessibility, read again, and
+     * join what is new, up to [SCROLL_PAGES] screens or [SCROLL_MILLIS] ms. Then scroll back to where it was.
+     * Never the main thread (it sleeps between reads).
+     */
+    override fun snapshotScrolled(): ScreenSnapshot? {
+        val first = read(fullPage = true) ?: return null
+        val started = SystemClock.uptimeMillis()
+        val scroller = topForeignWindow()?.second?.let { biggestScrollable(it) } ?: return first
+        val seen = HashSet<String>()
+        first.nodes.forEach { seen += it.text }
+        val all = ArrayList(first.nodes)
+        // A page starts at the top and reads down; a chat sits at the bottom (newest) and reads up. If forward cannot
+        // move, the view is at its end: go backward and put what is found ahead of what was on screen.
+        var forward = true
+        var steps = 0
+        while (steps < SCROLL_PAGES && SystemClock.uptimeMillis() - started < SCROLL_MILLIS) {
+            runCatching { scroller.refresh() }
+            val moved = scroller.performAction(
+                if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD,
+            )
+            if (!moved) {
+                if (forward && steps == 0) { forward = false; continue }
+                break
+            }
+            runCatching { Thread.sleep(SCROLL_SETTLE_MS) }
+            val snap = read(fullPage = true) ?: break
+            steps++
+            val fresh = snap.nodes.filter { it.text.isNotBlank() && seen.add(it.text) }
+            if (fresh.isEmpty()) break
+            if (forward) all += fresh else all.addAll(0, fresh)
+        }
+        repeat(steps) {
+            runCatching { scroller.refresh() }
+            scroller.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            runCatching { Thread.sleep(SCROLL_BACK_MS) }
+        }
+        return first.copy(nodes = all)
+    }
+
+    private fun biggestScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = 0L
+        var visited = 0
+        val r = android.graphics.Rect()
+        fun walk(n: AccessibilityNodeInfo?) {
+            if (n == null || visited++ > MAX_VISITED * 4) return
+            if (n.isScrollable) {
+                n.getBoundsInScreen(r)
+                val a = r.width().toLong() * r.height()
+                if (a > bestArea) { bestArea = a; best = n }
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i))
+        }
+        walk(root)
+        return best
+    }
 
     private fun read(fullPage: Boolean): ScreenSnapshot? {
         val started = SystemClock.uptimeMillis()
@@ -246,6 +307,10 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort
 
     private companion object {
         const val MAX_NODES = 200
+        const val SCROLL_PAGES = 12
+        const val SCROLL_MILLIS = 5_000L
+        const val SCROLL_SETTLE_MS = 350L
+        const val SCROLL_BACK_MS = 120L
         const val MAX_VISITED = 1_500
         const val MAX_MILLIS = 150L
     }

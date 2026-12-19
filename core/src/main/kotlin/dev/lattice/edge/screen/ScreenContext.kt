@@ -34,7 +34,8 @@ data class ScreenContextBlocks(
 /** Renders a redacted [ScreenSnapshot] into per-engine blocks (pure, deterministic). */
 object ScreenContext {
     const val NANO_MAX_CHARS = 600
-    const val LOCAL_MAX_CHARS = 1_600
+    /** Chi 2026-12-19: 1,600 chars cut a whole page to its first screen. About 2k tokens now; the cut keeps the start and the end. */
+    const val LOCAL_MAX_CHARS = 8_000
 
     fun header(appLabel: String?): String {
         val app = appLabel?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
@@ -54,7 +55,7 @@ object ScreenContext {
         snapshot.nodes.forEach { lines += "- ${it.text}" }
         if (lines.isEmpty()) return ScreenContextBlock.EMPTY
         val full = header(snapshot.appLabel) + lines.joinToString(separator = "") { "\n$it" }
-        val text = MemoryContext.cut(full, maxChars)
+        val text = if (full.length <= maxChars) full else full.take(maxChars / 4) + "\n[middle cut]\n" + full.takeLast(maxChars - maxChars / 4 - 16)
         // Lines that survive whole or in part.
         var used = 0
         var size = header(snapshot.appLabel).length
