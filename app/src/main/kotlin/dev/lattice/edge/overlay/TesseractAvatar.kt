@@ -142,8 +142,32 @@ internal fun TesseractHexCoreAvatar(
     }
 }
 
-/** The well behind the rings: low enough that the screen behind Hex stays readable through him. */
-private const val WELL_ALPHA = 0.30f
+/**
+ * The well behind the rings (Chi 2026-12-19): dark, but still see-through. The core is solid, the inner circle
+ * keeps at least [WELL_INNER], and the outer shell [WELL_OUTER], with a smooth fall between them.
+ */
+internal const val WELL_CORE = 1.0f
+internal const val WELL_INNER = 0.70f
+internal const val WELL_OUTER = 0.40f
+private const val CORE_END = 0.16f
+private const val SHOULDER_END = 0.30f
+private const val INNER_END = 0.60f
+
+/** Well opacity at [fraction] of the outer radius (0 = centre, 1 = rim). */
+internal fun wellAlpha(fraction: Float): Float {
+    val f = fraction.coerceIn(0f, 1f)
+    return when {
+        f <= CORE_END -> WELL_CORE
+        f <= SHOULDER_END -> {
+            val t = (f - CORE_END) / (SHOULDER_END - CORE_END)
+            WELL_CORE + (WELL_INNER - WELL_CORE) * (t * t * (3f - 2f * t))
+        }
+        f <= INNER_END -> WELL_INNER
+        else -> WELL_INNER + (WELL_OUTER - WELL_INNER) * ((f - INNER_END) / (1f - INNER_END))
+    }
+}
+
+private val WELL_STOPS = floatArrayOf(0f, CORE_END, 0.23f, SHOULDER_END, 0.45f, INNER_END, 0.8f, 1f)
 
 private fun DrawScope.drawTesseractAvatar(
     state: TesseractAvatarState,
@@ -162,13 +186,15 @@ private fun DrawScope.drawTesseractAvatar(
     val outerR = d * 0.46f
     val emblemR = d * 0.31f
 
-    // See-through well (Chi 2026-12-18: "impossible to see through him"): a faint gunmetal tint that fades
-    // to clear at the rim, so the app behind shows through the rings.
+    // Well: solid core, at least 70% in the inner circle, 40% at the outer shell (Chi 2026-12-19: the 30% well
+    // was too see-through).
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(HexGunmetal.copy(alpha = WELL_ALPHA), HexDeepGunmetal.copy(alpha = WELL_ALPHA * 0.4f), Color.Transparent),
+            colorStops = WELL_STOPS.map { st ->
+                st to (if (st <= CORE_END) HexDeepGunmetal else HexGunmetal).copy(alpha = wellAlpha(st))
+            }.toTypedArray(),
             center = center,
-            radius = outerR * 1.15f,
+            radius = outerR,
         ),
         radius = outerR,
         center = center,

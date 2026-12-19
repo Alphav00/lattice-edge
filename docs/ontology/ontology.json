@@ -8,7 +8,7 @@
     },
     "app": {
       "files": 159,
-      "lines": 40823
+      "lines": 40849
     }
   },
   "layers": [
@@ -59,7 +59,7 @@
     "surface": {
       "subsystems": 10,
       "files": 84,
-      "lines": 26035
+      "lines": 26061
     },
     "app": {
       "subsystems": 20,
@@ -92,8 +92,8 @@
       "lines": 1580
     }
   },
-  "node_count": 1460,
-  "edge_count": 1697,
+  "node_count": 1467,
+  "edge_count": 1704,
   "nodes": [
     {
       "id": "ent:app:data.memory:memory_audit_log",
@@ -9363,7 +9363,7 @@
         "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt"
       ],
       "file_count": 9,
-      "line_count": 3023
+      "line_count": 3049
     },
     {
       "id": "pkg:app:pilot",
@@ -9959,6 +9959,17 @@
       "line": 14
     },
     {
+      "id": "sym:app:overlay:CORE_END",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "CORE_END",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
+      "line": 152
+    },
+    {
       "id": "sym:app:overlay:CallWatcher",
       "kind": "symbol",
       "layer": "surface",
@@ -9989,7 +10000,7 @@
       "label": "DrawScope",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 388
+      "line": 414
     },
     {
       "id": "sym:app:overlay:FLY_MS",
@@ -10157,6 +10168,17 @@
       "line": 53
     },
     {
+      "id": "sym:app:overlay:INNER_END",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "INNER_END",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
+      "line": 154
+    },
+    {
       "id": "sym:app:overlay:Ink",
       "kind": "symbol",
       "layer": "surface",
@@ -10210,6 +10232,17 @@
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarViews.kt",
       "line": 61
+    },
+    {
+      "id": "sym:app:overlay:SHOULDER_END",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "SHOULDER_END",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
+      "line": 153
     },
     {
       "id": "sym:app:overlay:START_MS",
@@ -10297,7 +10330,7 @@
       "label": "TWO_PI",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 527
+      "line": 553
     },
     {
       "id": "sym:app:overlay:TYPE_PARTS",
@@ -10352,18 +10385,51 @@
       "label": "WAVE_RAD_PER_S",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 530
+      "line": 556
     },
     {
-      "id": "sym:app:overlay:WELL_ALPHA",
+      "id": "sym:app:overlay:WELL_CORE",
       "kind": "symbol",
       "layer": "surface",
       "module": "app",
       "package": "overlay",
-      "label": "WELL_ALPHA",
+      "label": "WELL_CORE",
       "symbol_kind": "val",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 146
+      "line": 149
+    },
+    {
+      "id": "sym:app:overlay:WELL_INNER",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "WELL_INNER",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
+      "line": 150
+    },
+    {
+      "id": "sym:app:overlay:WELL_OUTER",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "WELL_OUTER",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
+      "line": 151
+    },
+    {
+      "id": "sym:app:overlay:WELL_STOPS",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "WELL_STOPS",
+      "symbol_kind": "val",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
+      "line": 170
     },
     {
       "id": "sym:app:overlay:buildWaveformRing",
@@ -10374,7 +10440,7 @@
       "label": "buildWaveformRing",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 507
+      "line": 533
     },
     {
       "id": "sym:app:overlay:depthColor",
@@ -10385,7 +10451,7 @@
       "label": "depthColor",
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
-      "line": 498
+      "line": 524
     },
     {
       "id": "sym:app:overlay:java",
@@ -10441,6 +10507,17 @@
       "symbol_kind": "fun",
       "file": "app/src/main/kotlin/dev/lattice/edge/overlay/ScreenContextSession.kt",
       "line": 71
+    },
+    {
+      "id": "sym:app:overlay:wellAlpha",
+      "kind": "symbol",
+      "layer": "surface",
+      "module": "app",
+      "package": "overlay",
+      "label": "wellAlpha",
+      "symbol_kind": "fun",
+      "file": "app/src/main/kotlin/dev/lattice/edge/overlay/TesseractAvatar.kt",
+      "line": 157
     },
     {
       "id": "sym:app:pilot:AndroidPilotHost",
@@ -18229,7 +18306,42 @@
     },
     {
       "from": "pkg:app:overlay",
-      "to": "sym:app:overlay:WELL_ALPHA",
+      "to": "sym:app:overlay:WELL_CORE",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:WELL_INNER",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:WELL_OUTER",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:CORE_END",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:SHOULDER_END",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:INNER_END",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:wellAlpha",
+      "kind": "contains"
+    },
+    {
+      "from": "pkg:app:overlay",
+      "to": "sym:app:overlay:WELL_STOPS",
       "kind": "contains"
     },
     {
