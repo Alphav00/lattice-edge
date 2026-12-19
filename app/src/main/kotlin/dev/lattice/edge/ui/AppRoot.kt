@@ -117,7 +117,7 @@ fun AppRoot(
     var kitOpen by rememberSaveable { mutableStateOf(false) }
     // Hex Lab: Hex's colours and motion, the app's edge shape and glow; opened by tapping Hex in the Hub core.
     var hexLabOpen by rememberSaveable { mutableStateOf(false) }
-    // Runner: four read-only views of one run, opened from its Hub node.
+    // Runner: start, answer and stop one run by hand, opened from its Hub node.
     var runnerOpen by rememberSaveable { mutableStateOf(false) }
     // The decision helper's own screen, full screen over the tabs; opened from Settings or a Decide chat.
     var decideOpen by rememberSaveable { mutableStateOf(false) }

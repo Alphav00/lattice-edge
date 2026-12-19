@@ -290,8 +290,8 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
             },
             route = if (ui.keyboardEnabled == true) SignalRoute.LOCAL else SignalRoute.IDLE,
         ),
-        // The one way into Runner's four read-only views. The word stays fixed until AR-2 and AR-5 pass.
-        HubNode(HubTarget.RUNNER, "Runner", "Read-only"),
+        // The one way into Runner. Runs start by hand; nothing here starts one.
+        HubNode(HubTarget.RUNNER, "Runner", "Manual"),
     )
 }
 

@@ -24,3 +24,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
 }
+
+// The sample graphs travel inside the module, so the app and the jar read the same files.
+sourceSets.main { resources.srcDir("samples") }

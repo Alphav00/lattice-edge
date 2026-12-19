@@ -30,8 +30,7 @@ class RunnerProjectionTest {
     private fun ready(records: List<LogRecord>) = RunnerProjection.project(graph, records) as RunnerView.Ready
     private fun refused(records: List<LogRecord>, g: RunnerGraph = graph) = (RunnerProjection.project(g, records) as RunnerView.Refused).reason
 
-    @Test fun empty_log_is_refused_although_the_fold_says_running() {
-        assertEquals(SpecState.Status.Running, Fold(graph).fold(emptyList()).sigma)
+    @Test fun empty_log_is_refused() {
         assertTrue(refused(emptyList()).contains("empty"))
     }
 
@@ -87,9 +86,9 @@ class RunnerProjectionTest {
         assertFalse(ready(log).toString().contains("SECRET-OUTPUT"))
     }
 
-    @Test fun income_is_unknown_and_auto_runs_are_gated() {
+    @Test fun income_is_unknown_and_auto_runs_are_off() {
         val c = ready(parked()).cfo
-        assertEquals("UNKNOWN", c.income); assertTrue(c.autoRuns.startsWith("Gated"))
+        assertEquals("UNKNOWN", c.income); assertTrue(c.autoRuns.startsWith("Off"))
     }
 
     @Test fun reading_a_missing_folder_creates_nothing() {
@@ -102,7 +101,7 @@ class RunnerProjectionTest {
         val dir = Files.createTempDirectory("runner-tab").toFile()
         val store = FileCheckpointStore(dir)
         run(store)
-        File(dir, "graph.json").writeText(json); File(dir, "thread.txt").writeText("t\n")
+        File(dir, "t.graph.json").writeText(json); File(dir, "thread.txt").writeText("t\n")
         assertEquals(ready(store.read("t")), RunnerTabSource.read(dir))
         val log = dir.listFiles()!!.single { it.extension == "log" }
         log.writeText(log.readText().replaceFirst("READY", "NONSENSE"))

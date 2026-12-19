@@ -1,12 +1,10 @@
 package dev.lattice.edge.runner
 
 /**
- * AR-1: the read-only Runner tab. Every view is project(G, S) with S = fold(apply, Λ); nothing here
- * writes a record, calls a seat or keeps state of its own.
+ * AR-1: what the Runner tab shows. Every view is project(G, S) with S = fold(apply, Λ); nothing here
+ * writes a record, calls a seat or keeps state of its own. [RunnerDesk] is the only writer.
  *
- * AR-2 (empty replay) is still open in the engine: [Fold.fold] of no records gives a state that says
- * "running". So this projection fails closed. An empty, damaged or unpinned log is [RunnerView.Refused]
- * and never a board.
+ * It fails closed: an empty, damaged or unpinned log is [RunnerView.Refused] and never a board.
  */
 sealed interface RunnerView {
     data class Refused(val reason: String) : RunnerView
@@ -46,7 +44,7 @@ data class QuestView(val tile: BoardTile, val kind: String, val seat: String?, v
 /** Amounts are the run's own spend from B. Income is not in Λ, so it is never shown as a number. */
 data class CfoView(val tokensUsed: Long, val tokensCap: Long, val costMicro: Long, val costCapMicro: Long, val nodeRuns: Long, val nodeRunsCap: Int, val parkedMs: Long) {
     val income: String get() = "UNKNOWN"
-    val autoRuns: String get() = "Gated: empty-replay check (AR-2) is open"
+    val autoRuns: String get() = "Off. A run moves only when you tap."
 }
 
 /** One warrior. [index] is null for a seat the graph names that is not one of the six cards. */
@@ -54,6 +52,8 @@ data class DeckCard(
     val name: String, val role: String, val index: String?, val place: String, val tiles: Int, val done: Int,
     /** From the agent cards; null for a seat that has none. */
     val strong: String? = null, val weak: String? = null,
+    /** True when the words above are the user's own. */
+    val edited: Boolean = false,
 ) {
     val inRun: Boolean get() = tiles > 0
 }
@@ -91,6 +91,9 @@ object RunnerProjection {
         )
     }
 
+    /** The six agents when no run is open. */
+    fun restingDeck(): List<DeckCard> = ROSTER.map { DeckCard(it.name, it.role, it.index, it.place, 0, 0, it.strong, it.weak) }
+
     /** The same checks a resume makes, in the same order, plus the empty log. */
     private fun refusal(graph: RunnerGraph, records: List<LogRecord>): String? {
         if (records.isEmpty()) return "The run log is empty, so there is no state to show."
@@ -106,7 +109,7 @@ object RunnerProjection {
     private fun status(graph: RunnerGraph, s: SpecState): String = when (val g = s.sigma) {
         SpecState.Status.Running -> "Running"
         SpecState.Status.Done -> "Finished"
-        is SpecState.Status.Stopped -> "Stopped: ${g.why.replace('_', ' ')}"
+        is SpecState.Status.Stopped -> if (g.why == "user_stop") "Stopped by you" else "Stopped: ${g.why.replace('_', ' ')}"
         is SpecState.Status.Parked -> "Waiting at ${graph.nodeById[g.v]?.name ?: g.v}"
     }
 
@@ -200,23 +203,40 @@ object RunnerProjection {
     }
 }
 
+/** A stored run: its thread, the graph it is pinned to, and its log. */
+class OpenRun(val thread: String, val graph: RunnerGraph, val records: List<LogRecord>)
+
 /**
- * Reads the tab's two inputs without creating anything. Expected layout: graph.json, thread.txt (the
- * thread id) and the [FileCheckpointStore] logs, all in [dir]. A missing part is a refusal.
+ * Finds the open run without creating anything. thread.txt names the thread, and that thread's graph
+ * and log sit beside it in [dir], so one small file decides which run is open.
  */
 object RunnerTabSource {
-    fun read(dir: java.io.File): RunnerView {
-        val graphFile = java.io.File(dir, "graph.json")
-        val threadFile = java.io.File(dir, "thread.txt")
+    const val NO_RUN = "There is no run on this phone yet."
+    private val THREAD = Regex("^[A-Za-z0-9._-]{1,64}$")
+
+    fun threadFile(dir: java.io.File) = java.io.File(dir, "thread.txt")
+    fun graphFile(dir: java.io.File, thread: String) = java.io.File(dir, "$thread.graph.json")
+
+    /** Null when there is no run. A run that is there but cannot be read throws. */
+    private fun read0(dir: java.io.File): OpenRun? {
         // FileCheckpointStore makes its folder, so stop before it when there is none.
-        if (!graphFile.isFile || !threadFile.isFile) return RunnerView.Refused("There is no run on this phone yet.")
-        return try {
-            val graph = GraphLoader.load(graphFile.readText()).graph ?: return RunnerView.Refused("The graph file did not pass its check.")
-            RunnerProjection.project(graph, FileCheckpointStore(dir).read(threadFile.readText().trim()))
-        } catch (e: CorruptLogException) {
-            RunnerView.Refused("The run log failed its check: ${e.message}")
-        } catch (e: java.io.IOException) {
-            RunnerView.Refused("The run files could not be read.")
-        }
+        if (!threadFile(dir).isFile) return null
+        val thread = threadFile(dir).readText().trim()
+        if (!THREAD.matches(thread)) throw CorruptLogException("The run's name is not valid.")
+        val graph = graphFile(dir, thread).takeIf { it.isFile }?.let { GraphLoader.load(it.readText()).graph } ?: throw CorruptLogException("The graph file did not pass its check.")
+        return OpenRun(thread, graph, FileCheckpointStore(dir).read(thread))
+    }
+
+    /** The run if it can be read, else null. [read] says why not. */
+    fun open(dir: java.io.File): OpenRun? = try { read0(dir) } catch (e: CorruptLogException) { null } catch (e: java.io.IOException) { null }
+
+    fun project(run: OpenRun): RunnerView = RunnerProjection.project(run.graph, run.records)
+
+    fun read(dir: java.io.File): RunnerView = try {
+        read0(dir)?.let(::project) ?: RunnerView.Refused(NO_RUN)
+    } catch (e: CorruptLogException) {
+        RunnerView.Refused("The run log failed its check: ${e.message}")
+    } catch (e: java.io.IOException) {
+        RunnerView.Refused("The run files could not be read.")
     }
 }

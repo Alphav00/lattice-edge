@@ -1,0 +1,241 @@
+package dev.lattice.edge.runner
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/** A graph the app ships, read from this module's resources. [ask] labels the run's first input. */
+enum class RunnerTemplate(val label: String, val ask: String, private val file: String) {
+    RELEASE("Release", "The plan", "release-loop.template.json"),
+    APP("App or game", "The idea: what it is and who it is for", "ship-app-or-game.template.json"),
+    SUMMARY("Summarize", "The page's address", "summarize-page.pc.json");
+
+    fun json(): String = checkNotNull(RunnerTemplate::class.java.getResourceAsStream("/$file")) { "$file is missing from the build." }
+        .use { it.readBytes().toString(Charsets.UTF_8) }
+}
+
+/** How the waiting step is answered. PASTE: you did the work and paste the result. CHOOSE: pick a path. APPROVE: yes or no. */
+enum class StepMode { PASTE, CHOOSE, APPROVE }
+
+/** The step that waits on you. [seen] is the log's length when it was read, so a late tap can never answer a newer step. */
+data class PendingStep(
+    val nodeId: String, val coord: String, val name: String, val seen: Int, val mode: StepMode, val ask: String,
+    /** What the step works on, to copy out or to check before approving. */
+    val material: String,
+    val choices: List<String>, val canEdit: Boolean, val private: Boolean,
+)
+
+data class MyQuest(val id: Int, val text: String, val done: Boolean)
+
+data class DeskState(
+    val view: RunnerView,
+    val pending: PendingStep?,
+    /** A run exists, its log is sound and it has not ended. Only one run is open at a time. */
+    val active: Boolean,
+    val quests: List<MyQuest>,
+    val deck: List<DeckCard>,
+    val problem: String? = null,
+)
+
+/**
+ * The Runner tab's one writer. A run moves only when [start], [answer] or [stop] is called, which the
+ * app does on a tap; nothing is scheduled. No seat is connected, so every working step holds for a
+ * result pasted by hand and nothing is sent anywhere. Quests and deck edits are the user's own notes
+ * beside the run: they never touch the log.
+ */
+class RunnerDesk(private val dir: File, private val clock: () -> Long = System::currentTimeMillis) {
+    private val json = Json { prettyPrint = true }
+    private val questFile = File(dir, "quests.json")
+    private val deckFile = File(dir, "deck.json")
+
+    @Synchronized fun load(problem: String? = null): DeskState {
+        var note = problem
+        fun <T> orNote(fallback: T, read: () -> T): T = try { read() } catch (e: IOException) { note = note ?: e.message; fallback }
+        val open = RunnerTabSource.open(dir)
+        val view = RunnerTabSource.read(dir)
+        val state = if (open != null && view is RunnerView.Ready) Fold(open.graph).fold(open.records) else null
+        val edits = orNote(emptyMap()) { readEdits() }
+        val cards = (view as? RunnerView.Ready)?.deck ?: RunnerProjection.restingDeck()
+        return DeskState(
+            view = view,
+            pending = if (open != null && state != null) pending(open, state, view as RunnerView.Ready) else null,
+            active = state != null && !state.absorbing,
+            quests = orNote(emptyList()) { readQuests() },
+            deck = cards.map { c -> edits[c.index]?.let { c.copy(name = it.name, role = it.role, strong = it.strong, weak = it.weak, edited = true) } ?: c },
+            problem = note,
+        )
+    }
+
+    // ---- The run ------------------------------------------------------------------------------
+
+    @Synchronized fun start(graphJson: String, input: String): DeskState = guarded {
+        if (load().active) return@guarded "Stop the open run before you start another."
+        if (input.isBlank()) return@guarded "Type what the run starts from first."
+        val graph = GraphLoader.load(graphJson).graph ?: return@guarded "The graph file did not pass its check."
+        dir.mkdirs()
+        val store = FileCheckpointStore(dir)
+        var n = clock()
+        while (store.read("run-$n").isNotEmpty()) n++
+        val thread = "run-$n"
+        write(RunnerTabSource.graphFile(dir, thread), graphJson)
+        val out = GraphRunner(graph, emptyMap(), store, clock = clock).start(thread, input.trim())
+        if (out is RunOutcome.Refused) {
+            RunnerTabSource.graphFile(dir, thread).delete()
+            return@guarded "This graph was refused before anything ran: " + (out.report.graphFindings + out.report.steps.filter { it.verdict == Verdict.REFUSE }.flatMap { it.reasons }).joinToString(" ")
+        }
+        // The pointer moves last, so a crash before this line leaves the previous run in place.
+        write(RunnerTabSource.threadFile(dir), thread)
+        problemOf(out)
+    }
+
+    @Synchronized fun answer(step: PendingStep, approve: Boolean, output: String? = null): DeskState = guarded {
+        val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
+        if (open.records.size != step.seen) return@guarded "That step already moved on. Nothing was changed."
+        if (approve && step.mode == StepMode.PASTE && output.isNullOrBlank()) return@guarded "Paste the result first."
+        if (approve && step.choices.isNotEmpty() && output !in step.choices) return@guarded "Pick one of the paths."
+        problemOf(runner(open).resume(open.thread, Answer(step.nodeId, approve, output?.trim()?.ifEmpty { null })))
+    }
+
+    /** Carries on a run that was cut off between two steps, such as by the app closing. */
+    @Synchronized fun carryOn(): DeskState = guarded {
+        val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
+        problemOf(runner(open).resume(open.thread))
+    }
+
+    @Synchronized fun stop(): DeskState = guarded {
+        val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
+        problemOf(runner(open).resume(open.thread, Answer.stop()))
+    }
+
+    private fun runner(open: OpenRun) = GraphRunner(open.graph, emptyMap(), FileCheckpointStore(dir), clock = clock)
+
+    /** Ended runs explain themselves on the board; only what the board cannot show becomes a message. */
+    private fun problemOf(out: RunOutcome): String? = when (out) {
+        is RunOutcome.NoChange -> out.reason
+        is RunOutcome.Stopped -> out.reason.takeIf { it.startsWith("The log") }
+        else -> null
+    }
+
+    private fun guarded(change: () -> String?): DeskState = load(
+        try { change() } catch (e: CorruptLogException) { "The run log failed its check: ${e.message}" } catch (e: IOException) { e.message ?: "The phone could not save that." },
+    )
+
+    private fun pending(open: OpenRun, s: SpecState, view: RunnerView.Ready): PendingStep? {
+        val parked = s.sigma as? SpecState.Status.Parked ?: return null
+        val graph = open.graph
+        val node = graph.nodeById.getValue(parked.v)
+        val ownPaths = graph.forwardEdges.filter { it.from == node.id }.mapNotNull { it.condition }.distinct()
+        val nextBranch = graph.forwardEdges.filter { it.from == node.id }.map { graph.nodeById.getValue(it.to) }.firstOrNull { it.kind == NodeKind.BRANCH }
+        val nextPaths = nextBranch?.let { b -> graph.edges.filter { it.from == b.id }.mapNotNull { it.condition }.distinct() }.orEmpty()
+        val isBranch = node.kind == NodeKind.BRANCH
+        val choices = when {
+            parked.reason == SpecState.ParkReason.ASK -> emptyList()
+            isBranch -> ownPaths
+            else -> nextPaths
+        }
+        val mode = when {
+            isBranch || choices.isNotEmpty() -> StepMode.CHOOSE
+            parked.reason == SpecState.ParkReason.HOLD || parked.reason == SpecState.ParkReason.INFLIGHT -> StepMode.PASTE
+            else -> StepMode.APPROVE
+        }
+        val input = graph.forwardEdges.filter { it.to == node.id && s.lv[it.key()] == SpecState.Liveness.LIVE }.mapNotNull { s.m[it.from] }.joinToString("\n")
+        return PendingStep(
+            nodeId = node.id, coord = view.board.tiles.first { it.nodeId == node.id }.coord, name = node.name, seen = open.records.size, mode = mode,
+            ask = when {
+                parked.reason == SpecState.ParkReason.INFLIGHT -> "This step was cut off before its result was saved. Check whether it finished."
+                parked.reason == SpecState.ParkReason.ASK -> "This step acts outside the phone, so it needs your yes."
+                isBranch -> "The retries are used up. Pick where the run goes."
+                else -> node.params["ask"] ?: node.params["asks"] ?: if (mode == StepMode.CHOOSE) "Do this step, then pick how it went." else "Do this step, then paste its result."
+            },
+            material = input, choices = choices,
+            // An edit replaces what the step passes on, so only a human step, whose answer is the point, takes one.
+            canEdit = mode == StepMode.APPROVE && node.kind == NodeKind.HUMAN,
+            private = node.id in s.priv || graph.forwardEdges.any { it.to == node.id && it.from in s.priv },
+        )
+    }
+
+    // ---- My quests ----------------------------------------------------------------------------
+
+    @Synchronized fun addQuest(text: String): DeskState = guarded {
+        val t = text.trim().take(MAX_TEXT)
+        if (t.isEmpty()) return@guarded "Type the quest first."
+        val all = readQuests()
+        saveQuests(all + MyQuest((all.maxOfOrNull { it.id } ?: 0) + 1, t, false))
+    }
+
+    @Synchronized fun checkQuest(id: Int, done: Boolean): DeskState = guarded { saveQuests(readQuests().map { if (it.id == id) it.copy(done = done) else it }) }
+
+    @Synchronized fun removeQuest(id: Int): DeskState = guarded { saveQuests(readQuests().filterNot { it.id == id }) }
+
+    /** Moves a quest one place up (-1) or down (+1). At either end nothing changes. */
+    @Synchronized fun moveQuest(id: Int, by: Int): DeskState = guarded {
+        val all = readQuests().toMutableList()
+        val from = all.indexOfFirst { it.id == id }
+        val to = from + by
+        if (from >= 0 && to in all.indices) { all.add(to, all.removeAt(from)); saveQuests(all) } else null
+    }
+
+    private fun readQuests(): List<MyQuest> = readJson(questFile, "Your quest list") { root ->
+        root.jsonArray.map { e -> e.jsonObject.let { MyQuest(it.text("id").toInt(), it.text("text"), it.getValue("done").jsonPrimitive.booleanOrNull ?: false) } }
+    } ?: emptyList()
+
+    private fun saveQuests(all: List<MyQuest>): String? {
+        write(questFile, json.encodeToString(JsonArray.serializer(), JsonArray(all.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "text" to JsonPrimitive(it.text), "done" to JsonPrimitive(it.done))) })))
+        return null
+    }
+
+    // ---- Deck ---------------------------------------------------------------------------------
+
+    private data class Edit(val name: String, val role: String, val strong: String, val weak: String)
+
+    @Synchronized fun editAgent(index: String, name: String, role: String, strong: String, weak: String): DeskState = guarded {
+        val e = Edit(name.trim().take(MAX_NAME), role.trim().take(MAX_TEXT), strong.trim().take(MAX_TEXT), weak.trim().take(MAX_TEXT))
+        if (e.name.isEmpty()) return@guarded "An agent needs a name."
+        if (RunnerProjection.restingDeck().none { it.index == index }) return@guarded "That agent is not in the deck."
+        saveEdits(readEdits() + (index to e))
+    }
+
+    @Synchronized fun resetAgent(index: String): DeskState = guarded { saveEdits(readEdits() - index) }
+
+    private fun readEdits(): Map<String, Edit> = readJson(deckFile, "Your deck edits") { root ->
+        root.jsonObject.mapValues { (_, v) -> v.jsonObject.let { Edit(it.text("name"), it.text("role"), it.text("strong"), it.text("weak")) } }
+    } ?: emptyMap()
+
+    private fun saveEdits(all: Map<String, Edit>): String? {
+        write(deckFile, json.encodeToString(JsonObject.serializer(), JsonObject(all.mapValues { (_, e) ->
+            JsonObject(mapOf("name" to JsonPrimitive(e.name), "role" to JsonPrimitive(e.role), "strong" to JsonPrimitive(e.strong), "weak" to JsonPrimitive(e.weak)))
+        })))
+        return null
+    }
+
+    // ---- Files --------------------------------------------------------------------------------
+
+    private fun JsonObject.text(key: String): String = getValue(key).jsonPrimitive.contentOrNull ?: throw IllegalArgumentException(key)
+
+    /** Null when there is no file. A damaged file is an error, so a save never replaces it with an empty list. */
+    private fun <T> readJson(file: File, what: String, read: (kotlinx.serialization.json.JsonElement) -> T): T? {
+        if (!file.isFile) return null
+        return try { read(json.parseToJsonElement(file.readText())) } catch (e: SerializationException) { throw IOException("$what could not be read, so it was left as it is.") } catch (e: IllegalArgumentException) { throw IOException("$what could not be read, so it was left as it is.") } catch (e: NoSuchElementException) { throw IOException("$what could not be read, so it was left as it is.") }
+    }
+
+    /** Whole file or nothing: written beside the target, synced, then moved over it. */
+    private fun write(file: File, text: String) {
+        dir.mkdirs()
+        val part = File(dir, "${file.name}.part")
+        java.io.FileOutputStream(part).use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+        Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    private companion object { const val MAX_TEXT = 200; const val MAX_NAME = 24 }
+}
