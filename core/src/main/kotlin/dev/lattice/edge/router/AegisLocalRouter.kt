@@ -22,7 +22,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** One on-device generation. An implementation must never reach the network. */
+/**
+ * One on-device generation. An implementation must never reach the network, and must start every call
+ * from an empty conversation: the calls come from different apps, and none may see another's text.
+ */
 fun interface LocalLlmSession {
     suspend fun generate(system: String, user: String): String
 }
@@ -62,7 +65,7 @@ data class RouterDecision(
  */
 class AegisLocalRouter(
     private val session: LocalLlmSession,
-    private val privacy: () -> PrivacyState,
+    private val privacy: suspend () -> PrivacyState,
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
     private val timeoutMs: Long = 12_000L,

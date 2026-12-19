@@ -11,6 +11,7 @@ import android.widget.Toast
 import dev.lattice.edge.chat.ChatMemory
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.ChatRepository
+import dev.lattice.edge.context.PrivacyState
 import dev.lattice.edge.data.AppDatabase
 import dev.lattice.edge.data.memory.AicoreMemoryEmbedder
 import dev.lattice.edge.data.memory.MemorySearchIndex
@@ -34,6 +35,7 @@ import dev.lattice.edge.dream.DreamWorker
 import dev.lattice.edge.dream.RoomDreamStore
 import dev.lattice.edge.engine.EngineBenchmarker
 import dev.lattice.edge.engine.EngineCoordinator
+import dev.lattice.edge.engine.EngineLlmSession
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.GgufEngine
@@ -46,13 +48,16 @@ import dev.lattice.edge.engine.NanoPolicy
 import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.ime.data.ImeDatabase
+import dev.lattice.edge.ime.data.toCloudRule
 import dev.lattice.edge.mcp.CompositeToolRunner
 import dev.lattice.edge.mcp.McpClient
 import dev.lattice.edge.mcp.McpRegistry
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.net.AndroidNetworkMonitor
+import dev.lattice.edge.router.AegisLocalRouter
 import dev.lattice.edge.router.Router
+import dev.lattice.edge.screen.ScreenDenyList
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
@@ -62,6 +67,7 @@ import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.PlaybackState
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.tts.TtsProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -296,6 +302,33 @@ class AppGraph(val app: Application) {
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
     )
+
+    /** Reply chips and drafts for other apps' chats (Phase 1), on LiteRT-LM only. Nothing calls it yet. */
+    val aegis = AegisLocalRouter(
+        session = EngineLlmSession(gemma, load = gemma::load, scope = appScope),
+        privacy = ::privacyState,
+        scope = appScope,
+        dispatcher = Dispatchers.Default,
+    )
+
+    /** The stored privacy rules, read fresh. A failed read gives an unloaded never-AI list, which refuses every app. */
+    private suspend fun privacyState(): PrivacyState = try {
+        val s = settings.snapshot()
+        val dao = imeDb.dao()
+        PrivacyState(
+            neverAi = dao.neverAi().toSet(),
+            ownPackage = app.packageName,
+            denyList = s.screenDenyList?.let { ScreenDenyList.parse(it) } ?: ScreenDenyList.DEFAULT,
+            rules = dao.cloudRules().map { it.toCloudRule() },
+            privateMode = s.privateMode,
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        debugLog.add("error", detail = "privacy rules not read: " + e.javaClass.simpleName)
+        PrivacyState(neverAi = null, ownPackage = app.packageName, privateMode = true)
+    }
+
     init {
         // Memory pressure: keep only the heavy engine used last, so a second model kept alongside
         // (MemoryBudget) never gets the app killed.

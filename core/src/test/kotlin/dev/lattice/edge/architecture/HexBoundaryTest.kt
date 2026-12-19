@@ -222,13 +222,13 @@ class HexBoundaryTest {
         val NOT_A_PORT = mapOf(
             "FieldPort" to "base interface of RefinePort; RefinePort is the bound port",
             "UserConfirmationPrompt" to "screen-context share path has no producer and no adapter; unbound by design",
-            "LocalLlmSession" to "AegisLocalRouter is not wired into :app yet; move to ADAPTERS with the on-device engine adapter",
         )
 
         /** Port in `:core` to the one adapter file that adopts it. */
         val ADAPTERS = mapOf(
             "AssistView" to "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
             "ChatEngine" to "app/src/main/kotlin/dev/lattice/edge/engine/GemmaEngine.kt",
+            "LocalLlmSession" to "app/src/main/kotlin/dev/lattice/edge/engine/EngineLlmSession.kt",
             "DecisionEngine" to "app/src/main/kotlin/dev/lattice/edge/decision/MediaPipeDecisionEngine.kt",
             "DreamStore" to "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt",
             "OwuiChatStore" to "app/src/main/kotlin/dev/lattice/edge/data/PersistentOwuiChatStore.kt",

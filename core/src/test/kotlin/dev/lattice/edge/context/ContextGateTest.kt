@@ -1,5 +1,6 @@
 package dev.lattice.edge.context
 
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.ime.CloudRule
 import dev.lattice.edge.ime.ImeAction
 import dev.lattice.edge.ime.ImeRouterPolicy
@@ -91,6 +92,14 @@ class ContextGateTest {
         val e = ready(raw(*Array(40) { msg("m$it") }))
         assertEquals(ContextGate.MAX_MESSAGES, e.recentMessages.size)
         assertEquals("m39", e.recentMessages.last().text)
+    }
+
+    @Test fun a_long_chat_drops_its_oldest_messages_to_fit_the_model() {
+        // One token per character is the worst case, so 25 full messages are far over the window.
+        val p = ready(raw(*Array(25) { msg("#$it " + "\u6F22".repeat(590)) }, draft = "my draft")).toPromptPayload()
+        assertTrue(ContextBudget.estimate(p) <= ContextEnvelope.PROMPT_MAX_TOKENS)
+        assertTrue(p.contains("#24 ") && p.contains("my draft"))
+        assertFalse(p.contains("#0 "))
     }
 
     @Test fun swarm_opens_only_by_a_rule_for_this_very_app() {
