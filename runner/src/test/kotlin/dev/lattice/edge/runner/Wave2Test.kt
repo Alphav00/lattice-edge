@@ -267,4 +267,74 @@ class Wave2Test {
         assertTrue(out is RunOutcome.Stopped && out.reason.contains("failed its check"))
         assertEquals(0, seat.calls)
     }
+
+    // ---- R4-audit W2-4a/b: node caps bound CONFIRMED and post-call work(), with exact fold replay ----
+    private val capped = """{ "id": "m", "kind": "model", "mode": "transmit", "seat": "cloud", "limits": { "max_tokens": 5, "max_cost_usd": 1 } }"""
+    private val paidLimits = LIMITS.replace("\"max_cost_usd\": 0", "\"max_cost_usd\": 5")
+
+    private fun crashedCapped(seat: Count): Pair<GraphRunner, MemoryCheckpointStore> {
+        val graph = g("$ENDS, $capped", through, paidLimits)
+        val full = MemoryCheckpointStore()
+        GraphRunner(graph, mapOf("cloud" to seat), full).start("t", "x")
+        val crashed = MemoryCheckpointStore()
+        full.read("t").takeWhile { LogMeta.event(it.note) != "RESULT" || it.nodeId != "m" }.forEach { crashed.append(it) }
+        return GraphRunner(graph, mapOf("cloud" to seat), crashed) to crashed
+    }
+
+    @Test fun r4_confirmed_over_node_token_cap_stops_and_at_cap_finishes() {
+        val (over, _) = crashedCapped(Count { SeatResult("y") })
+        over.resume("t")
+        assertTrue(over.resume("t", Answer("m", output = "y", tokens = 6)) is RunOutcome.Stopped) // run cap allows, node cap 5 does not
+        assertEquals(SpecState.Status.Stopped("budget_exceeded"), over.replay("t").sigma)
+        assertReplay(over, "t")
+        val (ok, _) = crashedCapped(Count { SeatResult("y") })
+        ok.resume("t")
+        assertEquals(RunOutcome.Finished(listOf("out")), ok.resume("t", Answer("m", output = "y", tokens = 5)))
+        assertReplay(ok, "t")
+    }
+
+    @Test fun r4_confirmed_over_node_cost_cap_stops() {
+        val (over, _) = crashedCapped(Count { SeatResult("y") })
+        over.resume("t")
+        assertTrue(over.resume("t", Answer("m", output = "y", costUsd = 1.5)) is RunOutcome.Stopped)
+        assertEquals(SpecState.Status.Stopped("budget_exceeded"), over.replay("t").sigma)
+        assertReplay(over, "t")
+    }
+
+    @Test fun r4_post_call_node_caps_stop_and_within_caps_finish() {
+        for (bad in listOf(SeatResult("y", tokens = 6), SeatResult("y", costUsd = 1.5))) {
+            val store = MemoryCheckpointStore()
+            val r = GraphRunner(g("$ENDS, $capped", through, paidLimits), mapOf("cloud" to Count { bad }), store)
+            assertTrue(bad.toString(), r.start("t", "x") is RunOutcome.Stopped)
+            assertTrue(store.read("t").any { it.note.startsWith("budget spent") })
+            assertReplay(r, "t")
+        }
+        val r = GraphRunner(g("$ENDS, $capped", through, paidLimits), mapOf("cloud" to Count { SeatResult("y", tokens = 5, costUsd = 1.0) }), MemoryCheckpointStore())
+        assertEquals(RunOutcome.Finished(listOf("out")), r.start("t", "x"))
+        assertReplay(r, "t")
+    }
+
+    @Test fun r4_seat_caps_carry_the_node_caps() {
+        val seat = Count { SeatResult("y") }
+        GraphRunner(g("$ENDS, $capped", through, paidLimits), mapOf("cloud" to seat), MemoryCheckpointStore()).start("t", "x")
+        assertEquals(5L, seat.lastCaps!!.tokens)
+        assertEquals(1_000_000L, seat.lastCaps!!.costMicro)
+    }
+
+    // ---- R4-audit W1-2 / W1-n ----
+    @Test fun r4_unrepresentable_cost_limits_are_load_errors() {
+        for (where in listOf("graph", "node")) {
+            val text = if (where == "graph") graphJson("$ENDS, $cloud", through, LIMITS.replace("\"max_cost_usd\": 0", "\"max_cost_usd\": 1e300"))
+                else graphJson("$ENDS, " + cloud.replace("}", ", \"limits\": { \"max_cost_usd\": 1e300 } }"), through)
+            assertTrue(where, GraphLoader.load(text).problems.any { it.code == ProblemCode.BAD_VALUE && it.message.contains("micro-USD") })
+        }
+        assertTrue(GraphLoader.load(graphJson("$ENDS, " + cloud.replace("}", ", \"limits\": { \"max_cost_usd\": 9000000000000 } }"), through, LIMITS.replace("\"max_cost_usd\": 0", "\"max_cost_usd\": 9000000000000"))).problems.isEmpty())
+    }
+
+    @Test fun r4_sat_add_refuses_negative_inputs_and_saturates_positive() {
+        assertEquals(Long.MAX_VALUE, Money.satAdd(Long.MAX_VALUE, 1))
+        assertEquals(3L, Money.satAdd(1, 2))
+        assertTrue(runCatching { Money.satAdd(-1, 2) }.isFailure)
+        assertTrue(runCatching { Money.satAdd(1, -2) }.isFailure)
+    }
 }

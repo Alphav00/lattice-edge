@@ -14,7 +14,10 @@ object Money {
     fun usd(micro: Long): Double = BigDecimal.valueOf(micro).movePointLeft(6).toDouble()
 
     /** Saturating add for spend counters: B never wraps (T05 / T35). */
-    fun satAdd(a: Long, b: Long): Long = if (b > 0 && a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
+    fun satAdd(a: Long, b: Long): Long {
+        require(a >= 0 && b >= 0) { "satAdd is for non-negative counters." } // W1-n
+        return if (b > 0 && a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
+    }
 }
 
 /**

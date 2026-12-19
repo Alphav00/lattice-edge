@@ -116,4 +116,46 @@ class T23FetcherTest {
             "::1", "::", "fe80::1", "fc00::1", "ff02::1", "64:ff9b::a00:1", "100::1", "5f00::1", "3fff::1", "2001:db8::1",
             "2001::1", "2001:2::1", "2001:10::1", "2002:0a00:0001::1", "::ffff:10.0.0.1", "::10.0.0.1").forEach { assertFalse(it, pub(it)) }
     }
+
+    // ---- R4-audit T23-1: chunk sizes cannot overflow the 2 MiB cap ----
+    private fun refused(block: () -> Unit): String = try { block(); "" } catch (e: FetchRefused) { e.message ?: "refused" }
+
+    @Test fun r4_huge_or_malformed_chunk_sizes_are_refused_not_crashed() {
+        for (size in listOf("7fffffffffffffff", "8000000000000000", "-1", "zz", "ffffffffffffffffff")) {
+            val s = serve("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n$size\r\n".toByteArray())
+            assertTrue(size, refused { fetcher(loop).fetch(http(s)) }.isNotEmpty())
+        }
+        val ok = serve("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n2\r\nbc\r\n0\r\n\r\n".toByteArray())
+        assertArrayEquals("abc".toByteArray(), fetcher(loop).fetch(http(ok)).body)
+    }
+
+    // ---- R4-audit T23-3a / n1: an exhausted deadline fails closed before connect ----
+    @Test fun r4_deadline_spent_in_dns_fails_closed_and_a_fast_lookup_connects() {
+        var now = 0L
+        val slow = PinnedFetcher(resolve = { now += 10_000; listOf(loop) }, isAllowed = { it.isLoopbackAddress }, totalTimeoutMs = 5_000, clock = { now })
+        assertTrue(refused { slow.fetch("http://example.test:1/") }.contains("time limit"))
+        val s = serve("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".toByteArray())
+        val big = PinnedFetcher(resolve = { listOf(loop) }, isAllowed = { it.isLoopbackAddress }, connectTimeoutMs = Long.MAX_VALUE / 4, totalTimeoutMs = 3_000)
+        assertArrayEquals("ok".toByteArray(), big.fetch(http(s)).body) // huge connect timeout is clamped, not wrapped negative
+    }
+
+    // ---- R4-audit T23-3b: address byte lengths ----
+    @Test fun r4_wrong_length_addresses_are_not_public() {
+        assertFalse(AddressPolicy.isPublicV4(ByteArray(3)))
+        assertFalse(AddressPolicy.isPublicV4(ByteArray(16)))
+        assertTrue(AddressPolicy.isPublicV4(byteArrayOf(8, 8, 8, 8)))
+        assertFalse(AddressPolicy.isPublicV6(ByteArray(4)))
+    }
+
+    // ---- R4-audit T23-n3: malformed SNI names are refused, valid names pass ----
+    @Test fun r4_bad_sni_name_is_a_fetch_refusal() {
+        assertTrue(refused { PinnedFetcher.sslParameters(javax.net.ssl.SSLParameters(), "bad..name") }.isNotEmpty())
+        assertEquals(1, PinnedFetcher.sslParameters(javax.net.ssl.SSLParameters(), "example.com").serverNames.size)
+    }
+
+    // ---- R4-audit T23-n2: a declared length larger than what arrives ends early, without a full pre-allocation ----
+    @Test fun r4_short_body_is_refused() {
+        val s = serve("HTTP/1.1 200 OK\r\nContent-Length: 2000000\r\n\r\nshort".toByteArray())
+        assertTrue(refused { fetcher(loop).fetch(http(s)) }.isNotEmpty())
+    }
 }

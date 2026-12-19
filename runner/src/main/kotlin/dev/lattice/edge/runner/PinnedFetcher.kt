@@ -38,12 +38,13 @@ class PinnedFetcher(
 ) {
     fun fetch(raw: String): FetchResult {
         val target = Target.parse(raw)
+        val start = clock() // T23-n1: the deadline covers the DNS lookup too
+        val deadline = start + totalTimeoutMs
         val addresses = try { resolve(target.host) } catch (e: IOException) { throw FetchRefused("fetch_url: ${target.host} did not resolve.") }
         if (addresses.isEmpty()) throw FetchRefused("fetch_url: ${target.host} did not resolve.")
         addresses.firstOrNull { !isAllowed(it) }?.let { throw FetchRefused("fetch_url refused: ${target.host} resolves to a private or reserved address (${it.hostAddress}).") }
 
-        val start = clock()
-        val deadline = start + totalTimeoutMs
+        if (clock() >= deadline) throw FetchRefused("fetch_url: time limit reached.")
         val socket = connect(addresses, target.port, start + connectTimeoutMs)
         try {
             val s: Socket = if (target.https) tls(socket, target, deadline) else socket
@@ -63,7 +64,8 @@ class PinnedFetcher(
             if (left <= 0) break
             val s = Socket(Proxy.NO_PROXY)
             try {
-                s.connect(InetSocketAddress(a, port), left.toInt())
+                // T23-3a: left > 0 here (0 would mean "no timeout" to Java); clamp to Int.
+                s.connect(InetSocketAddress(a, port), left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
                 return s
             } catch (e: IOException) {
                 runCatching { s.close() }
@@ -94,7 +96,9 @@ class PinnedFetcher(
         /** SNI only for DNS names (JDK 17+ throws on IP literals); certificate hostname checks always on. */
         fun sslParameters(base: SSLParameters, host: String): SSLParameters = base.apply {
             endpointIdentificationAlgorithm = "HTTPS"
-            serverNames = if (Target.isIpLiteral(host)) emptyList() else listOf(SNIHostName(host))
+            serverNames = if (Target.isIpLiteral(host)) emptyList() else listOf(
+                try { SNIHostName(host) } catch (e: IllegalArgumentException) { throw FetchRefused("fetch_url refused: $host is not a valid host name.") }, // T23-n3
+            )
         }
     }
 }
@@ -146,6 +150,7 @@ object AddressPolicy {
     ).map { cidr -> cidr.substringBefore('/').split('.').fold(0L) { a, o -> a * 256 + o.toLong() } to cidr.substringAfter('/').toInt() }
 
     fun isPublicV4(b: ByteArray): Boolean {
+        if (b.size != 4) return false // T23-3b
         val v = b.fold(0L) { a, x -> a * 256 + (x.toLong() and 0xff) }
         return v4Blocked.none { (net, bits) -> (v ushr (32 - bits)) == (net ushr (32 - bits)) }
     }
@@ -230,15 +235,18 @@ internal class HttpResponseReader(private val input: InputStream) {
         return FetchResult(status, body)
     }
 
+    /** T23-n2: reads n bytes through an 8 KiB buffer, so memory grows only as bytes arrive. */
     private fun exactly(n: Int): ByteArray {
-        val buf = ByteArray(n)
-        var got = 0
-        while (got < n) {
-            val r = input.read(buf, got, n - got)
+        val out = ByteArrayOutputStream(minOf(n, 8192))
+        val buf = ByteArray(8192)
+        var left = n
+        while (left > 0) {
+            val r = input.read(buf, 0, minOf(left, buf.size))
             if (r == -1) throw FetchRefused("fetch_url: the response ended early.")
-            got += r
+            out.write(buf, 0, r)
+            left -= r
         }
-        return buf
+        return out.toByteArray()
     }
 
     private fun toEnd(): ByteArray {
@@ -257,7 +265,7 @@ internal class HttpResponseReader(private val input: InputStream) {
         while (true) {
             val size = line().substringBefore(';').trim().toLongOrNull(16)?.takeIf { it >= 0 } ?: throw FetchRefused("fetch_url refused: bad chunk size.")
             if (size == 0L) break
-            if (out.size() + size > PinnedFetcher.MAX_BODY) throw FetchRefused("fetch_url stopped: the page is over 2 MiB.")
+            if (size > PinnedFetcher.MAX_BODY - out.size()) throw FetchRefused("fetch_url stopped: the page is over 2 MiB.")
             out.write(exactly(size.toInt()))
             if (line().isNotEmpty()) throw FetchRefused("fetch_url refused: bad chunk framing.")
         }

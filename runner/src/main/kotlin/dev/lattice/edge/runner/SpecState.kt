@@ -64,8 +64,14 @@ class Fold(private val graph: RunnerGraph) {
 
     /** Caps(v) = (N_tok - tok if uses_tokens(v) else 0, C_max - c), never negative (T04, T35). */
     fun caps(v: String, b: SpecState.Budget): Pair<Long, Long> {
-        val uses = graph.nodeById[v]?.kind in SPENDING_KINDS
-        return (if (uses) maxOf(0L, graph.limits.maxTokens - b.tok) else 0L) to maxOf(0L, maxCostMicro - b.c)
+        val node = graph.nodeById[v]
+        val uses = node?.kind in SPENDING_KINDS
+        // W2-4: the node's own caps bound one run of v, inside what is left of the run's caps.
+        val runTok = maxOf(0L, graph.limits.maxTokens - b.tok)
+        val tok = if (uses) node?.limits?.maxTokens?.let { minOf(it, runTok) } ?: runTok else 0L
+        val runCost = maxOf(0L, maxCostMicro - b.c)
+        val nodeCost = node?.limits?.maxCostUsd?.let { Money.micro(it) }
+        return tok to (nodeCost?.let { minOf(it, runCost) } ?: runCost)
     }
 
     fun empty(): SpecState = SpecState(

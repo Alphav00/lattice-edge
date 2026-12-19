@@ -313,7 +313,7 @@ class GraphRunner(
         val b = s.b
         val usesTokens = node.kind in SPENDING
         if (if (usesTokens) b.tok >= graph.limits.maxTokens else b.tok > graph.limits.maxTokens) return "stopped: budget tokens spent before the call"
-        val kappa = node.limits.maxCostUsd?.let { Money.micro(it) } ?: 0L
+        val kappa = node.limits.maxCostUsd?.let { Money.micro(it) ?: return "node cost limit is not a finite micro-USD amount (fail closed)" } ?: 0L
         if (b.c > maxCostMicro || kappa > maxCostMicro - b.c) return "cost budget too small before the call (kappa_micro=$kappa left_micro=${maxOf(0L, maxCostMicro - b.c)})"
         if (b.n >= graph.limits.maxNodeRuns) return "stopped: budget max_node_runs spent"
         val wall = maxOf(0L, Clock.span(s.clkStart, clock()) - s.clkParked)

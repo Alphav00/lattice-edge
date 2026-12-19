@@ -153,8 +153,8 @@ object GraphLoader {
         fun money(name: String): Double? {
             val raw = obj[name] ?: return null
             val v = (raw as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
-            if (v == null || !v.isFinite() || v < 0.0) {
-                problems += GraphProblem(ProblemCode.BAD_VALUE, "Limit \"$name\" in $where must be a finite number, 0 or more.")
+            if (v == null || !v.isFinite() || v < 0.0 || Money.micro(v) == null) { // W1-2: must fit in micro-USD
+                problems += GraphProblem(ProblemCode.BAD_VALUE, "Limit \"$name\" in $where must be a finite number, 0 or more, that fits in micro-USD.")
                 ok = false
                 return null
             }
