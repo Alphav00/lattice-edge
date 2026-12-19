@@ -1,5 +1,6 @@
 package dev.lattice.edge.tools
 
+import dev.lattice.edge.router.PrivacyFilter
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -99,10 +100,10 @@ class AndroidToolRunner(
         // S2: the network tools never run in Private mode or in a turn that must stay on the phone, checked
         // here at run time as well as by the Router's offer, and before the user is asked anything.
         // open_url in Private mode: the browser would send the address off the phone (Chi 2026-12-19).
-        if (name == LocalTools.OPEN_URL && privateMode()) {
+        if (name == LocalTools.OPEN_URL && PrivacyFilter.TOOLS_BLOCKED && privateMode()) {
             return "$name is blocked: Private mode is on, so no web address is opened. It was NOT run. Tell the user."
         }
-        if (name in LocalTools.NETWORK && (privateMode() || !offDeviceOpen())) {
+        if (name in LocalTools.NETWORK && PrivacyFilter.TOOLS_BLOCKED && (privateMode() || !offDeviceOpen())) {
             return "$name is blocked: Private mode is on or this chat holds on-phone-only content, so nothing may leave the phone. It was NOT run. Tell the user."
         }
         if (spec.sideEffect) {

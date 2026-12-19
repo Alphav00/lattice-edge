@@ -125,8 +125,10 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         main.removeCallbacks(noAssist)
         // Never over the lock screen (the metadata already says so; this is the backstop).
         if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) { AssistTrace.step(context, "locked: not opened"); handled = true; hide(); return }
-        if (showFlags and VoiceInteractionSession.SHOW_WITH_ASSIST != 0) main.postDelayed(noAssist, ASSIST_WAIT_MS)
-        else open(ScreenAsk(null, null))
+        // Pixel capture 2026-12-19: the power-button gesture reports "no screen asked" yet the phone still sends the
+        // screen a moment later ("screen data (app in front)"). Opening at once dropped it and the panel said "No screen
+        // attached". Always wait for it; the timeout falls back to the accessibility read, then to opening without a screen.
+        main.postDelayed(noAssist, ASSIST_WAIT_MS)
     }
 
     override fun onHandleAssist(state: VoiceInteractionSession.AssistState) {
@@ -136,7 +138,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         main.removeCallbacks(noAssist)
         handled = true
         val structure = state.assistStructure ?: run { fallback("assist structure null", "No screen text came with this. \"Use text from screen\" may be off in the assistant settings."); return }
-        val snap = snapshot(structure)
+        val assistSnap = snapshot(structure)
         val graph = context.graph
         val shown = showing
         graph.appScope.launch {
@@ -144,9 +146,9 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
                 // The in-app opt-in ("Use the screen in answers", off by default) counts here too: picking
                 // HexCore as the assistant is not by itself consent to read other apps.
                 if (!graph.settings.snapshot().screenContextEnabled) ScreenAsk(null, AssistWords.SWITCH_OFF)
-                else screenAsk(context, snap)
+                else screenAsk(context, withFullPage(assistSnap))
             }.getOrElse { ScreenAsk(null, "Screen context unavailable here.") }
-            graph.debugLog.add("assist", detail = "${ask.blocks?.logWords() ?: "no screen"}; showFlags=$shownFlags windows=${snap.nodes.size} nodes")
+            graph.debugLog.add("assist", detail = "${ask.blocks?.logWords() ?: "no screen"}; showFlags=$shownFlags windows=${assistSnap.nodes.size} nodes")
             main.post { if (shown == showing) open(ask) }
         }
     }
@@ -163,6 +165,20 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         showing++
         main.removeCallbacks(noAssist)
         super.onHide()
+    }
+
+    /**
+     * Both powers (Chi 2026-12-19): the assist structure is what the phone shows now; when the screen guard
+     * (Accessibility) is on, its whole node tree adds the page text that is scrolled off screen. Same app only, text
+     * already in the assist snapshot is not repeated, and the same masking and caps apply downstream.
+     * Whether Chrome exposes a long page's off-screen text is UNVERIFIED.
+     */
+    private fun withFullPage(assist: ScreenSnapshot): ScreenSnapshot {
+        val full = runCatching { ScreenGuard.snapshots?.snapshotFull() }.getOrNull() ?: return assist
+        if (full.hostPackage == null || full.hostPackage != assist.hostPackage) return assist
+        val seen = assist.nodes.mapTo(HashSet()) { it.text }
+        val extra = full.nodes.filter { it.text.isNotBlank() && it.text !in seen }
+        return if (extra.isEmpty()) assist else assist.copy(nodes = assist.nodes + extra)
     }
 
     /**

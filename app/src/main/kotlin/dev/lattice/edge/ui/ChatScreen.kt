@@ -392,9 +392,23 @@ fun ChatScreen(
         privateMode = settings.privateMode,
         choice = settings.choice,
         onRouteMode = { m -> scope.launch { graph.settings.setRouteMode(m) } },
-        onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
+        onPrivate = { v -> graph.privacyWarnings.requestPrivate(v) },
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
         onSend = send,
+        onPhotoPicked = { uri, q ->
+            graph.appScope.launch {
+                android.widget.Toast.makeText(context, "Looking at the photo on your phone…", android.widget.Toast.LENGTH_SHORT).show()
+                val described = graph.describeChatPhoto(uri)
+                if (described == null) {
+                    android.widget.Toast.makeText(context, "Couldn't read that photo. Gemini Nano must be ready on this phone.", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    val blocks = dev.lattice.edge.screen.ScreenPicture.withPicture(null, "Photo", described)
+                    val text = q.ifBlank { "What is in this photo?" }
+                    graph.speech.stopAll()
+                    graph.speech.sendSpoken(graph.chat.streaming) { graph.chat.send(text, screen = blocks) }
+                }
+            }
+        },
         // Stop the running turn (UI.1): cancelling the job ends it at the engine, and the
         // read-aloud of the reply stops with it.
         onStop = { turnJob?.cancel(); graph.speech.stopAll() },
@@ -444,7 +458,11 @@ fun ChatScreen(
             }, { v ->
                 // The context size is one field of this chat's own options; the rest is kept.
                 val kept = settings.chatGenOptions[sid] ?: GenerationOptions()
-                scope.launch { graph.settings.setChatGenOptions(sid, kept.copy(contextTokens = v)) }
+                scope.launch {
+                    graph.settings.setChatGenOptions(sid, kept.copy(contextTokens = v))
+                    // Also the app default, so a new chat starts with the size the user chose (it used to reset to the engine's).
+                    graph.settings.setGenDefaults(graph.settings.snapshot().genDefaults.copy(contextTokens = v))
+                }
             })
         },
         reactions = reactionsUi,
@@ -582,6 +600,8 @@ fun ChatContent(
     onStop: (() -> Unit)? = null,
     /** The context window an on-device turn will really use, in tokens; null shows nothing. */
     contextWindow: Int? = null,
+    /** A photo was picked in Chat: its uri and the question typed beside it (may be blank). Null hides the photo button. */
+    onPhotoPicked: ((android.net.Uri, String) -> Unit)? = null,
 ) {
     var editingGen by remember { mutableStateOf(false) }
     // UI.2 dialogs: the row being edited (with its draft) and the row waiting for a delete confirmation.
@@ -851,7 +871,15 @@ fun ChatContent(
                 onAnswer = onAnswerConfirmation,
             )
         }
+        var photoQuestion by remember { mutableStateOf("") }
+        val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+        ) { uri -> if (uri != null) { onPhotoPicked?.invoke(uri, photoQuestion); input = "" } }
         Composer(
+            onPhoto = onPhotoPicked?.let { {
+                photoQuestion = input.trim()
+                pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            } },
             value = input,
             onValueChange = { input = it },
             canSend = input.isNotBlank() && streaming == null,
@@ -916,7 +944,7 @@ private fun PrivatePill(on: Boolean, onChange: (Boolean) -> Unit) {
     ) { ink ->
         // On-device green marks the lock when Private is on, outside Cold Occult's gold ink.
         LockGlyph(if (on && !isColdOccult()) SignalKind.LOCAL.ink() else ink, closed = on)
-        Text(if (isColdOccult()) "PRIVATE" else "Private", style = controlLabelStyle(bold = on), color = ink, maxLines = 1)
+        Text(if (isColdOccult()) (if (on) "PRIVATE ON" else "PRIVATE OFF") else (if (on) "Private on" else "Private off"), style = controlLabelStyle(bold = on), color = ink, maxLines = 1)
     }
 }
 
@@ -1342,7 +1370,7 @@ private val COMPOSER_STRIP_HEIGHT = InstrumentSpacing.xxl * 2
  * the keyboard up.
  */
 @Composable
-private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit, onStop: (() -> Unit)? = null) {
+private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Boolean, onSend: () -> Unit, onStop: (() -> Unit)? = null, onPhoto: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val useAeroGlass = isAero()
     val useHellscapeGlass = isHellscape()
@@ -1375,6 +1403,18 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, canSend: Bo
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
             )
+        }
+        if (onPhoto != null) {
+            // Add a photo (Chi 2026-12-19): a picture glyph. The phone describes it and the chat answers about it.
+            ControlIconButton("Add a photo", onPhoto, style = ControlStyle.TONAL) { ink ->
+                Canvas(Modifier.size(18.dp)) {
+                    val w = size.width; val sw = w * 0.1f
+                    drawRect(ink, Offset(sw / 2, w * 0.18f), androidx.compose.ui.geometry.Size(w - sw, w * 0.64f), style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                    drawCircle(ink, w * 0.09f, Offset(w * 0.34f, w * 0.40f))
+                    drawLine(ink, Offset(w * 0.12f, w * 0.78f), Offset(w * 0.42f, w * 0.52f), sw, StrokeCap.Round)
+                    drawLine(ink, Offset(w * 0.42f, w * 0.52f), Offset(w * 0.88f, w * 0.78f), sw, StrokeCap.Round)
+                }
+            }
         }
         Spacer(Modifier.width(InstrumentSpacing.sm))
         // Stop sits next to Send while a turn runs (UI.1): the same 40dp icon control, tonal, square glyph.

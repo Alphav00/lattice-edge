@@ -20,6 +20,7 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.tools.GemmaToolSet
+import dev.lattice.edge.tools.LocalTools
 import dev.lattice.edge.tools.ToolBinding
 import dev.lattice.edge.tools.ToolCallBudget
 import dev.lattice.edge.tools.ToolDispatch
@@ -779,7 +780,8 @@ class GemmaEngine(
      */
     private fun systemText(history: List<ChatMsg>, tools: List<ToolSpec>): String {
         val base = LocalPrompt.system(history, identityProvider())
-        return LocalPrompt.withToolRule(base, TOOL_RULE, toolsOffered = tools.isNotEmpty())
+        val web = tools.any { it.name == LocalTools.WEB_SEARCH || it.name == LocalTools.FETCH_URL }
+        return LocalPrompt.withToolRule(base, if (web) TOOL_RULE else "$TOOL_RULE $NO_WEB_RULE", toolsOffered = tools.isNotEmpty())
     }
 
     /**
@@ -804,8 +806,15 @@ class GemmaEngine(
          * Chi 2026-12-19 phone run: "Remember that I'm your creator" got "I remember" with no remember call.
          * The rule now says a remember request must call the tool, and that saying it was saved without a call is wrong.
          */
-        const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined. " +
-            "When the user asks you to remember something, call the remember tool; never say it is saved unless the tool ran."
+        const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined or was never called. " +
+            "Call the remember tool only when the user tells you something to save (\"remember that ...\"), and never say it is saved unless the tool ran. " +
+            "To answer what you know about the user, use the notes above or the recall tool; never call remember to answer a question."
+        /**
+         * RCA #5 (Pixel capture 2026-12-19): the model said "I found a search tool but it has an error" with 0 tool calls.
+         * When no web tool is offered (Private mode, or search not set up) it must say the web is off, not that a search failed.
+         */
+        const val NO_WEB_RULE = "You have no web access in this chat. If asked to search or look something up online, say the web is off here " +
+            "(Private mode turns it off) and answer from what you know. Never say you tried a search or that a search tool failed."
         const val MIN_MODEL_BYTES = 1_000_000L
         private const val TAG = "GemmaEngine"
         /** A reply may run as long as it keeps producing text (#68, #83); these only catch a stall. */

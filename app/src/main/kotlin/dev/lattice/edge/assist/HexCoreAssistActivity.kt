@@ -79,6 +79,7 @@ class HexCoreAssistActivity : ComponentActivity() {
      */
     private var hearing by mutableStateOf(HubListener.Hearing.OFF)
     private var micNote by mutableStateOf<String?>(null)
+    private var screenWarnShown by mutableStateOf(false)
     private var autoListened = false
     private val ear by lazy {
         HubListener(
@@ -87,6 +88,7 @@ class HexCoreAssistActivity : ComponentActivity() {
             onState = { hearing = it },
             onFailure = { code -> graph.debugLog.add("assist", detail = "mic error $code") },
             onGaveUp = { micNote = "The microphone stopped. Tap Listen to try again, or type." },
+            oneShot = true,
         )
     }
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -189,7 +191,7 @@ class HexCoreAssistActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AssistHandoff.take()?.let { use(it) }
+        if (openedByFallback(intent)) fallbackOpen() else AssistHandoff.take()?.let { use(it) }
         setContent {
             val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
             LatticeEdgeTheme(s.themeMode) { Panel() }
@@ -198,8 +200,22 @@ class HexCoreAssistActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (openedByFallback(intent)) { fallbackOpen(); return }
         // A second gesture while the panel is open brings that screen instead, and listens again.
         AssistHandoff.take()?.let { use(it); autoListened = false }
+    }
+
+    /**
+     * True when Android started the panel through the `.assist.HexCoreVoiceService` alias: the assistant setting
+     * still names HexCore but Android is not running its assistant service (RCA #1, -92 on the Pixel). Any app can
+     * start an exported alias, so this path never starts the mic by itself and carries no screen.
+     */
+    private fun openedByFallback(i: Intent?): Boolean = i?.component?.className == FALLBACK_ALIAS
+
+    private fun fallbackOpen() {
+        autoListened = true
+        micNote = FALLBACK_NOTE
+        AssistTrace.step(this, "panel opened by fallback (assistant service not running)")
     }
 
     @androidx.compose.runtime.Composable
@@ -211,8 +227,17 @@ class HexCoreAssistActivity : ComponentActivity() {
                 // F2 (Chi 2026-12-19): the switch was off by default and only Settings could turn it on. One tap here.
                 if (ask.blocks == null && ask.status == AssistWords.SWITCH_OFF) {
                     PillButton("Turn on screen reading", onClick = {
-                        graph.appScope.launch { graph.settings.setScreenContextEnabled(true) }
-                        use(ScreenAsk(null, "Screen reading is on. Hold the power button again over the app you want read."))
+                        graph.appScope.launch {
+                            // One-time warning (Chi 2026-12-19): the first tap explains, the next one turns it on.
+                            if (!graph.settings.snapshot().warnedScreen && !screenWarnShown) {
+                                screenWarnShown = true
+                                micNote = dev.lattice.edge.WarnKind.SCREEN.body + " Tap the button again to turn it on."
+                                return@launch
+                            }
+                            graph.settings.setWarnedScreen()
+                            graph.settings.setScreenContextEnabled(true)
+                            use(ScreenAsk(null, "Screen reading is on. Hold the power button again over the app you want read."))
+                        }
                     }, filled = true)
                 }
                 pictureStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -402,6 +427,11 @@ class HexCoreAssistActivity : ComponentActivity() {
     }
 
     private companion object {
+        /** The manifest alias Android starts when it names HexCore but is not running its assistant service. */
+        const val FALLBACK_ALIAS = "dev.lattice.edge.assist.HexCoreVoiceService"
+        const val FALLBACK_NOTE = "Screen reading is off: Android stopped HexCore's assistant link (this can happen after an app update). " +
+            "To fix: Settings > Apps > Default apps > Digital assistant app, pick None, then Lattice Edge. Tap Listen or type."
+
         /** How long the panel takes to close before Hex starts filling. */
         const val CLOSE_BEFORE_FILL_MS = 300L
 

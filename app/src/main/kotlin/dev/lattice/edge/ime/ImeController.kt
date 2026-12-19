@@ -19,7 +19,10 @@ import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.router.FallbackWaits
 import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.RouterEvent
+import dev.lattice.edge.overlay.ScreenGuard
+import dev.lattice.edge.overlay.screenAsk
 import dev.lattice.edge.screen.FieldSnapshot
+import dev.lattice.edge.screen.ScreenContextBlock
 import dev.lattice.edge.screen.FieldTurn
 import dev.lattice.edge.screen.ScreenContextBlocks
 import dev.lattice.edge.screen.ScreenDenyList
@@ -29,6 +32,8 @@ import dev.lattice.edge.screen.withFieldContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -177,7 +182,9 @@ class ImeController(
                     if (info !== infoAtTap || classify(info)) return@launch
                     // Read the field only once the run will start, and not for a whole-field rewrite: the
                     // block would only repeat the text.
-                    val field = if (req.rewritesWholeField()) null else fieldContext()
+                    // The field (when the run is not the whole field) plus the page or conversation behind it, so a rewrite knows
+                    // what is being answered even when only a little of it is on screen (Chi 2026-12-19).
+                    val field = mergeBlocks(if (req.rewritesWholeField()) null else fieldContext(), pageContext())
                     writer.invalidate()
                     val src = outcome.source
                     lastRun = outcome.run
@@ -224,6 +231,32 @@ class ImeController(
             }
             is ScreenPrep.Ready -> p.blocks.takeIf { !it.local.isEmpty }
         }
+    }
+
+    /**
+     * The whole page or conversation of the app the keyboard is typing into, read through the accessibility
+     * guard (off-screen text too). Same rules as screen text: the in-app switch, the same app, the never-AI list,
+     * the deny list, a sensitive field, number masking. Null when any rule says no or the guard is not on.
+     */
+    private suspend fun pageContext(): ScreenContextBlocks? {
+        if (!neverAiLoaded) return null
+        val e = info ?: return null
+        if (!graph.settings.snapshot().screenContextEnabled) return null
+        val port = ScreenGuard.snapshots ?: return null
+        val snap = runCatching { withContext(Dispatchers.Default) { port.snapshotFull() } }.getOrNull() ?: return null
+        if (snap.hostPackage != e.packageName) return null
+        val ask = runCatching { screenAsk(ctx, snap) }.getOrNull() ?: return null
+        val blocks = ask.blocks?.takeIf { !it.local.isEmpty }
+        graph.debugLog.add("ime_context", detail = "page: " + (blocks?.logWords() ?: "none"))
+        return blocks
+    }
+
+    private fun mergeBlocks(a: ScreenContextBlocks?, b: ScreenContextBlocks?): ScreenContextBlocks? {
+        if (a == null) return b
+        if (b == null) return a
+        fun join(x: ScreenContextBlock, y: ScreenContextBlock) =
+            if (x.isEmpty) y else if (y.isEmpty) x else ScreenContextBlock(x.text + "\n\n" + y.text, x.nodes + y.nodes)
+        return ScreenContextBlocks(nano = join(b.nano, a.nano), local = join(b.local, a.local), source = a.source)
     }
 
     /** The run the keyboard asks for. The scope and the gate are decided here, the read is not. */

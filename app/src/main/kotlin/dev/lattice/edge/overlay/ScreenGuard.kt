@@ -74,6 +74,9 @@ object ScreenGuard {
 interface ScreenSnapshotPort {
     fun snapshot(): ScreenSnapshot?
 
+    /** Like [snapshot] but also the text of views scrolled off screen (the whole page node tree). Same caps and masking. */
+    fun snapshotFull(): ScreenSnapshot? = snapshot()
+
     /** The app behind the panel, by package and label only: reads none of its text. Null when it cannot be told. */
     fun host(): ScreenHost? = null
 }
@@ -149,16 +152,24 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort
      * `rootInActiveWindow` is not used). At most [MAX_NODES] text nodes and [MAX_MILLIS] ms. Password and
      * data-sensitive views are recorded without their text. Text and descriptions only; no screenshots.
      */
-    override fun snapshot(): ScreenSnapshot? {
+    override fun snapshot(): ScreenSnapshot? = read(fullPage = false)
+
+    override fun snapshotFull(): ScreenSnapshot? = read(fullPage = true)
+
+    private fun read(fullPage: Boolean): ScreenSnapshot? {
         val started = SystemClock.uptimeMillis()
+        // The whole page is bigger than what is on screen, so its caps are wider (still bounded).
+        val maxNodes = if (fullPage) MAX_NODES * 4 else MAX_NODES
+        val maxVisited = if (fullPage) MAX_VISITED * 4 else MAX_VISITED
+        val maxMillis = if (fullPage) MAX_MILLIS * 4 else MAX_MILLIS
         val (win, root) = topForeignWindow() ?: return null
         val host = root.packageName?.toString()
         val nodes = ArrayList<ScreenNode>()
         var visited = 0
         fun walk(n: AccessibilityNodeInfo?) {
-            if (n == null || nodes.size >= MAX_NODES || visited >= MAX_VISITED || SystemClock.uptimeMillis() - started > MAX_MILLIS) return
+            if (n == null || nodes.size >= maxNodes || visited >= maxVisited || SystemClock.uptimeMillis() - started > maxMillis) return
             visited++
-            if (n.isVisibleToUser) {
+            if (fullPage || n.isVisibleToUser) {
                 val sensitive = Build.VERSION.SDK_INT >= 34 && n.isAccessibilityDataSensitive
                 val raw = n.text ?: n.contentDescription
                 val hidden = n.isPassword || sensitive

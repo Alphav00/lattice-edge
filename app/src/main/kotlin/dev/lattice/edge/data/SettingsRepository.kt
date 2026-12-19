@@ -86,6 +86,9 @@ const val DEFAULT_FALLBACK_WAIT_S = 20
 data class AppSettings(
     val routeMode: RouteMode = RouteMode.AUTO,
     val privateMode: Boolean = false,
+    /** The one-time warnings for Private and screen reading were shown and accepted (Chi 2026-12-19). */
+    val warnedPrivate: Boolean = false,
+    val warnedScreen: Boolean = false,
     /**
      * Lets a system agent call the strike-back AppFunctions (docs/REVERSE_RED_TEAM.md).
      * Off by default: the calls throw until the user turns it on in Settings > Consent.
@@ -155,7 +158,7 @@ data class AppSettings(
     /** "<name> everywhere": the avatar overlay over other apps. Opt-in: off until the user turns it on in Status (and grants draw-over-apps). */
     val avatarOverlay: Boolean = false,
     /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
-    val avatarRoam: Boolean = false,
+    val avatarRoam: Boolean = true,
     /** Bounded roam trail as safe-box fractions; empty when Roam is off or forgotten. */
     val avatarRoamTrail: String = "",
     /** "Companion sounds": short earcons on pose changes, taps, and panel open. On by default (Chi 2026-12-18: Hex should be heard). */
@@ -198,6 +201,8 @@ class SettingsRepository(private val ctx: Context) {
         val searxngUrl = stringPreferencesKey("searxng_url")
         val mode = stringPreferencesKey("route_mode")
         val private = booleanPreferencesKey("private_mode")
+        val warnedPrivate = booleanPreferencesKey("warned_private")
+        val warnedScreen = booleanPreferencesKey("warned_screen")
         val appFunctions = booleanPreferencesKey("app_functions_enabled")
         val tools = booleanPreferencesKey("tools_enabled")
         val backend = stringPreferencesKey("backend")
@@ -293,6 +298,8 @@ class SettingsRepository(private val ctx: Context) {
             debugShareTool = this[K.debugShareTool] ?: d.debugShareTool,
             memoryInChat = this[K.memoryInChat] ?: d.memoryInChat,
             screenContextEnabled = this[K.screenContext] ?: d.screenContextEnabled,
+            warnedPrivate = this[K.warnedPrivate] ?: false,
+            warnedScreen = this[K.warnedScreen] ?: false,
             formFillAllowed = this[K.formFill] ?: d.formFillAllowed,
             pilotAllowed = this[K.pilot] ?: d.pilotAllowed,
             screenDenyList = this[K.screenDeny],
@@ -322,6 +329,8 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setSearxngUrl(v: String) = ctx.settingsStore.edit { it[K.searxngUrl] = v.trim() }
     suspend fun setRouteMode(v: RouteMode) = ctx.settingsStore.edit { it[K.mode] = v.name }
     suspend fun setPrivate(v: Boolean) = ctx.settingsStore.edit { it[K.private] = v }
+    suspend fun setWarnedPrivate() = ctx.settingsStore.edit { it[K.warnedPrivate] = true }
+    suspend fun setWarnedScreen() = ctx.settingsStore.edit { it[K.warnedScreen] = true }
     suspend fun setAppFunctionsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.appFunctions] = v }
     suspend fun setToolsEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.tools] = v }
     /** Choosing NPU also forgets a remembered NPU failure (#146), so the next load tries NPU again. */

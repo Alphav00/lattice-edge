@@ -293,6 +293,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (runCatching { wm.addView(frameView, params) }.isFailure) { owner.destroy(); return false }
         owner.resume()
         bubbleView = frameView; bubbleOwner = owner; bubbleParams = params
+        // A bubble made while the guard says hide (in the app, a call...) starts hidden.
+        if (hidden) frameView.visibility = android.view.View.GONE
         updateLabel()
         ContextCompat.registerReceiver(
             ctx, powerReceiver,
@@ -370,7 +372,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     /** Guard: hide both windows at once (no animation), show again when the reason clears. */
     private fun setHidden(h: Boolean) {
-        if (h == hidden) return
+        // Chi 2026-12-19: a second Hex floated behind the Hub. A view made while [hidden] was already true started
+        // VISIBLE and this early return left it that way. Compare with the view itself, not only the flag.
+        val shown = bubbleView?.visibility == android.view.View.VISIBLE
+        if (h == hidden && shown == !h) return
         hidden = h
         if (h) { soundPlayer.stop(); closePanel() }
         bubbleView?.visibility = if (h) android.view.View.GONE else android.view.View.VISIBLE

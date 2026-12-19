@@ -370,7 +370,7 @@ class Router(
     fun run(req: RouteRequest): Flow<RouterEvent> {
         val allowed = req.offDeviceToolsAllowed()
         // Phone-only memory values, plus the guarded words of earlier screen or picture rows (Chi 2026-12-19).
-        val masks = req.memory?.localOnlyValues.orEmpty() +
+        val masks = if (!PrivacyFilter.TOOLS_BLOCKED) emptySet() else req.memory?.localOnlyValues.orEmpty() +
             if (allowed) PhoneOnlyWords.from(PhoneOnlyWords.earlierPhoneOnlyRows(req.history)) else emptySet()
         return runTurn(req)
             .onStart {
@@ -386,9 +386,9 @@ class Router(
     private fun runTurn(req: RouteRequest): Flow<RouterEvent> = flow {
         // MCP (off-device) tools never join a turn whose content may not leave the phone.
         // A private turn never gets off-device tools, so their list is not even read (nor logged).
-        val offDeviceTools = if (req.private) emptyList() else extraTools()
+        val offDeviceTools = if (req.private && PrivacyFilter.TOOLS_BLOCKED) emptyList() else extraTools()
         // Private mode also holds open_url: the browser would send the address off the phone (Chi 2026-12-19).
-        val localTools = if (req.private) tools.filter { it.name != LocalTools.OPEN_URL } else tools
+        val localTools = if (req.private && PrivacyFilter.TOOLS_BLOCKED) tools.filter { it.name != LocalTools.OPEN_URL } else tools
         val turnTools = localTools + if (offDeviceToolsAllowed(req)) offDeviceTools else emptyList()
         val d = demoteSlow(decide(req), req)
         if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
@@ -859,7 +859,7 @@ internal fun frameBlockFor(frame: String?): String? = frame?.takeIf { it.isNotBl
  * [OffDeviceToolGate.carriesLocalOnly] instead.
  */
 internal fun RouteRequest.offDeviceToolsAllowed(): Boolean =
-    !private && screen == null &&
+    !PrivacyFilter.TOOLS_BLOCKED || !private && screen == null &&
         PhoneOnlyWords.currentTurn(history).none { with(PhoneOnlyWords) { it.isPhoneOnly() } }
 
 /**

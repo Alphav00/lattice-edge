@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val s by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
             LatticeEdgeTheme(s.themeMode, hexStyle = s.hexStyles[s.themeMode.canonical()] ?: HexStyle.DEFAULT) {
+                dev.lattice.edge.PrivacyWarnHost(graph.privacyWarnings)
                 AppRoot(
                     graph = graph,
                     incomingSavePromptText = incomingSavePromptText,

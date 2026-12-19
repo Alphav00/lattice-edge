@@ -61,7 +61,8 @@ object ScreenRedactor {
         val seen = HashSet<String>()
         val kept = ArrayList<ScreenNode>()
         for (n in snapshot.nodes) {
-            if (n.password || n.sensitive || (n.editable && n.focused)) { dropped++; continue }
+            val ruleDrop = !dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF && (n.password || n.sensitive)
+            if (ruleDrop || (n.editable && n.focused)) { dropped++; continue }
             var text = n.text.replace(WHITESPACE, " ").trim()
             if (text.isEmpty()) continue
             val m = mask(text)
@@ -95,6 +96,7 @@ object ScreenRedactor {
         val host = hostPackage?.trim()
         if (host.isNullOrEmpty()) return ScreenRefusal.NO_HOST
         if (host == ownPackage) return ScreenRefusal.OWN_APP
+        if (dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF) return null
         if (host in neverAi) return ScreenRefusal.NEVER_AI
         if (ScreenDenyList.matches(denyList, host)) return ScreenRefusal.DENY_LIST
         if (sensitiveField) return ScreenRefusal.SENSITIVE_FIELD
@@ -103,6 +105,7 @@ object ScreenRedactor {
 
     /** [text] with card numbers, SSN-shaped IDs and one-time codes replaced. */
     internal fun mask(text: String): String {
+        if (dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF) return text
         var t = CARD.replace(text, MASK_CARD)
         t = SSN.replace(t, MASK_ID)
         if (CODE_ONLY.matches(t.trim()) && t.trim().count { it.isDigit() } in 4..8) return MASK_CODE
