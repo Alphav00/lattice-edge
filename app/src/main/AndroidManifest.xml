@@ -239,6 +239,7 @@
              ACTIVITY and gets -92 (class not found), so long-press power did nothing. This alias answers that
              start so the panel still opens. It does not start the mic by itself (see HexCoreAssistActivity). -->
         <!-- v7: chat context for the keyboard from message notifications (in memory only). User turns on Notification access. -->
+        <receiver android:name=".notify.SecretaryReceiver" android:exported="false" />
         <service
             android:name=".notify.ChatNotificationListener"
             android:exported="true"
