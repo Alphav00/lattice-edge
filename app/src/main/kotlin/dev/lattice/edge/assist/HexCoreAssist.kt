@@ -30,10 +30,26 @@ import kotlinx.coroutines.launch
  * rules as the overlay's screen ask (redaction, never-AI and deny lists, per-app cloud rule, Private mode),
  * and opens [HexCoreAssistActivity] with the result. No Accessibility service is involved.
  */
-class HexCoreVoiceService : VoiceInteractionService()
+class HexCoreVoiceService : VoiceInteractionService() {
+    // Android runs this service only while Lattice Edge holds the assistant role; the setup check shows it.
+    override fun onReady() {
+        super.onReady()
+        AssistTrace.serviceRunning = true
+        runCatching { graph.debugLog.add("assist", detail = "assistant service ready") }
+    }
+
+    override fun onShutdown() {
+        AssistTrace.serviceRunning = false
+        runCatching { graph.debugLog.add("assist", detail = "assistant service shut down") }
+        super.onShutdown()
+    }
+}
 
 class HexCoreSessionService : VoiceInteractionSessionService() {
-    override fun onNewSession(args: Bundle?): VoiceInteractionSession = HexCoreAssistSession(this)
+    override fun onNewSession(args: Bundle?): VoiceInteractionSession {
+        AssistTrace.begin(this, "session made")
+        return HexCoreAssistSession(this)
+    }
 }
 
 /**
@@ -48,11 +64,20 @@ class HexCoreRecognitionService : RecognitionService() {
     override fun onStopListening(listener: RecognitionService.Callback?) {}
 }
 
+/** Panel words shared by the session and the panel. */
+object AssistWords {
+    /** The in-app screen switch is off: the panel offers a one-tap switch next to this line. */
+    const val SWITCH_OFF = "Screen reading is off in Lattice Edge."
+}
+
 /** One assist gesture's screen, handed from the session to the activity in memory only (never stored). */
 object AssistHandoff {
     private val slot = AtomicReference<ScreenAsk?>(null)
     fun put(ask: ScreenAsk) = slot.set(ask)
     fun take(): ScreenAsk? = slot.getAndSet(null)
+
+    /** Set by the session: the panel calls it once it is on screen, so the session can hide. */
+    @Volatile var onPanelShown: (() -> Unit)? = null
 
     /**
      * The gesture's screenshot, downscaled to [ScreenPicture.MAX_SIDE_PX], in memory only. It can arrive
@@ -81,7 +106,11 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
     // Bumped on every show and hide: an assist result that arrives for an older showing is dropped.
     private var showing = 0
     // The user may have turned off "Use text from screen": open anyway after a short wait.
-    private val noAssist = Runnable { fallback("no assist data in ${ASSIST_WAIT_MS} ms", "Screen text is off. Turn on \"Use text from screen\" in the assistant settings.") }
+    // When the phone did call back but never for the app in front (F4, Chi 2026-12-19), say that instead.
+    private val noAssist = Runnable {
+        if (gotAssist) fallback("assist data only for windows not in focus", "The phone sent no text for the app in front. Try again with that app open and in focus.")
+        else fallback("no assist data in ${ASSIST_WAIT_MS} ms", "Screen text is off. Turn on \"Use text from screen\" in the assistant settings.")
+    }
     private var shownFlags = 0
     private var gotAssist = false
 
@@ -91,16 +120,18 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         handled = false
         gotAssist = false
         shownFlags = showFlags
+        AssistTrace.step(context, "shown (${if (showFlags and VoiceInteractionSession.SHOW_WITH_ASSIST != 0) "with screen" else "no screen asked"})")
         AssistHandoff.putPicture(null)
         main.removeCallbacks(noAssist)
         // Never over the lock screen (the metadata already says so; this is the backstop).
-        if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) { handled = true; hide(); return }
+        if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) { AssistTrace.step(context, "locked: not opened"); handled = true; hide(); return }
         if (showFlags and VoiceInteractionSession.SHOW_WITH_ASSIST != 0) main.postDelayed(noAssist, ASSIST_WAIT_MS)
         else open(ScreenAsk(null, null))
     }
 
     override fun onHandleAssist(state: VoiceInteractionSession.AssistState) {
         gotAssist = true
+        AssistTrace.step(context, "screen data (${if (state.isFocused) "app in front" else "other window"})")
         if (handled || !state.isFocused) return
         main.removeCallbacks(noAssist)
         handled = true
@@ -112,7 +143,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
             val ask = runCatching {
                 // The in-app opt-in ("Use the screen in answers", off by default) counts here too: picking
                 // HexCore as the assistant is not by itself consent to read other apps.
-                if (!graph.settings.snapshot().screenContextEnabled) ScreenAsk(null, "Screen reading is off. Turn on \"Use the screen in answers\" in Lattice Edge settings.")
+                if (!graph.settings.snapshot().screenContextEnabled) ScreenAsk(null, AssistWords.SWITCH_OFF)
                 else screenAsk(context, snap)
             }.getOrElse { ScreenAsk(null, "Screen context unavailable here.") }
             graph.debugLog.add("assist", detail = "${ask.blocks?.logWords() ?: "no screen"}; showFlags=$shownFlags windows=${snap.nodes.size} nodes")
@@ -142,6 +173,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
      */
     private fun fallback(why: String, message: String) {
         handled = true
+        AssistTrace.step(context, "fallback: $why")
         val graph = context.graph
         val shown = showing
         graph.appScope.launch {
@@ -149,7 +181,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
             val port = ScreenGuard.snapshots
             val ask = runCatching {
                 when {
-                    !on -> ScreenAsk(null, "Screen reading is off. Turn on \"Use the screen in answers\" in Lattice Edge settings.")
+                    !on -> ScreenAsk(null, AssistWords.SWITCH_OFF)
                     port == null -> ScreenAsk(null, "$message Or turn on Lattice screen guard under Accessibility and HexCore can read the screen that way.")
                     else -> port.snapshot()?.let { screenAsk(context, it) } ?: ScreenAsk(null, message)
                 }
@@ -159,11 +191,28 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         }
     }
 
+    /**
+     * Opens the panel. Every outcome is traced (Chi 2026-12-19: the gesture did nothing, and the old code
+     * swallowed a failed start). If the assistant start fails, the panel is started as a plain activity
+     * (the assistant's bound service may start activities from the background). The session hides once the
+     * panel says it is on screen, or after [HIDE_BACKSTOP_MS], instead of at once: hiding in the same moment
+     * as the start is one unproved cause, and waiting costs nothing.
+     */
     private fun open(ask: ScreenAsk) {
         handled = true
         AssistHandoff.put(ask)
-        runCatching { startAssistantActivity(Intent(context, HexCoreAssistActivity::class.java)) }
-        hide()
+        val intent = Intent(context, HexCoreAssistActivity::class.java)
+        val started = runCatching { startAssistantActivity(intent) }
+        if (started.isSuccess) {
+            AssistTrace.step(context, "panel asked to open")
+        } else {
+            AssistTrace.step(context, "assistant start failed: ${started.exceptionOrNull()?.javaClass?.simpleName}")
+            val again = runCatching { context.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            AssistTrace.step(context, if (again.isSuccess) "panel asked to open (plain start)" else "plain start failed: ${again.exceptionOrNull()?.javaClass?.simpleName}")
+        }
+        val shown = showing
+        AssistHandoff.onPanelShown = { main.post { if (shown == showing) hide() } }
+        main.postDelayed({ if (shown == showing) hide() }, HIDE_BACKSTOP_MS)
     }
 
     private fun snapshot(s: AssistStructure): ScreenSnapshot {
@@ -199,6 +248,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
 
     private companion object {
         const val ASSIST_WAIT_MS = 2_500L
+        const val HIDE_BACKSTOP_MS = 3_000L
         val SECRET_HINTS = listOf("password", "creditcard", "otp", "securitycode")
     }
 }

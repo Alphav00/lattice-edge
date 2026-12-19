@@ -200,6 +200,8 @@ data class SettingsUi(
     val assistantHeld: Boolean = false,
     /** One-line hint after a fallback to Android's assistant settings; null hides it. */
     val assistantHint: String? = null,
+    /** Hold-power setup check (Chi 2026-12-19), one row per condition; empty hides the section. */
+    val assistSetup: List<dev.lattice.edge.assist.AssistSetup.Row> = emptyList(),
     /** Debug builds expose the private lab screens (Leeds Voice Lab and Vex Lab); release hides the card. */
     val labsAvailable: Boolean = false,
 )
@@ -333,6 +335,7 @@ fun SettingsScreen(
     var batteryExempt by remember { mutableStateOf(false) }
     var assistantHeld by remember { mutableStateOf(false) }
     var assistantHint by remember { mutableStateOf<String?>(null) }
+    var assistSetup by remember { mutableStateOf<List<dev.lattice.edge.assist.AssistSetup.Row>>(emptyList()) }
     var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
     val imeDao = remember { ImeDatabase.get(ctx).dao() }
     val neverAiHosts by remember { imeDao.neverAiFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -390,7 +393,21 @@ fun SettingsScreen(
     // Default assistant status: re-read on first view, on every resume and after the role request returns.
     fun refreshAssistant() {
         val rm = ctx.getSystemService(RoleManager::class.java)
-        assistantHeld = runCatching { rm?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true }.getOrDefault(false)
+        val held = runCatching { rm?.isRoleHeld(RoleManager.ROLE_ASSISTANT) }.getOrNull()
+        assistantHeld = held == true
+        resumeScope.launch {
+            // Android hides these two settings from apps on newer versions: a failed read stays unknown.
+            val power = runCatching { Settings.Global.getInt(ctx.contentResolver, "power_button_long_press") }.getOrNull()
+            val useText = runCatching { Settings.Secure.getInt(ctx.contentResolver, "assist_structure_enabled") }.getOrNull()?.let { it != 0 }
+            assistSetup = dev.lattice.edge.assist.AssistSetup.rows(
+                roleHeld = held,
+                serviceRunning = dev.lattice.edge.assist.AssistTrace.serviceRunning,
+                powerLongPress = power,
+                useScreenText = useText,
+                screenSwitch = graph.settings.snapshot().screenContextEnabled,
+                lastAttempt = dev.lattice.edge.assist.AssistTrace.last(ctx),
+            )
+        }
     }
     fun openAssistantSettings() {
         assistantHint = "Choose Lattice Edge under Digital assistant app."
@@ -447,7 +464,7 @@ fun SettingsScreen(
     }
 
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, importOwned, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, ttsEngine = ttsEngine, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint, labsAvailable = labsAvailable),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, importOwned, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, ttsEngine = ttsEngine, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint, assistSetup = assistSetup, labsAvailable = labsAvailable),
         actions = SettingsActions(
             onDecisionDownload = { graph.importer.clearFor(ImportCard.DECISION); ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
@@ -687,7 +704,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
         CollapsibleCard("Screen in answers", if (ui.settings.screenContextEnabled) "On" else "Off") {
             ToggleRow(
                 "Use the screen in answers",
-                "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone: it is never sent to a web or MCP tool. Off by default.",
+                "Hold the power button over any app and HexCore reads its visible text (Lattice Edge must be your digital assistant app). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone: it is never sent to a web or MCP tool. Off by default.",
                 ui.settings.screenContextEnabled, actions.onScreenContext,
             )
             ToggleRow(
@@ -795,6 +812,30 @@ private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
     }
 }
 
+/**
+ * Hold-power check (Chi 2026-12-19): each condition the panel needs, with its state word, so a gesture that
+ * does nothing points at the step that failed. Unknown means Android does not let the app read it.
+ */
+@Composable
+private fun AssistSetupRows(rows: List<dev.lattice.edge.assist.AssistSetup.Row>) {
+    if (rows.isEmpty()) return
+    val cs = MaterialTheme.colorScheme
+    Spacer(Modifier.height(InstrumentSpacing.sm))
+    Text("Hold-power check", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+    rows.forEach { r ->
+        val word = when (r.state) {
+            dev.lattice.edge.assist.AssistSetup.State.OK -> "OK"
+            dev.lattice.edge.assist.AssistSetup.State.PROBLEM -> "Fix"
+            dev.lattice.edge.assist.AssistSetup.State.UNKNOWN -> "Check"
+        }
+        val color = if (r.state == dev.lattice.edge.assist.AssistSetup.State.PROBLEM) cs.error else cs.onSurfaceVariant
+        Column(Modifier.padding(top = InstrumentSpacing.sm)) {
+            Text("$word  ${r.label}", style = MaterialTheme.typography.bodyMedium, color = color)
+            Text(r.detail, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
 /** Voice tab: the system and neural voices. */
 @Composable
 private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
@@ -830,6 +871,7 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
                     modifier = Modifier.padding(top = InstrumentSpacing.sm),
                 )
             }
+            AssistSetupRows(ui.assistSetup)
         }
         CollapsibleCard("Limits", "Fallback wait ${ui.settings.fallbackWaitSeconds} s") {
             settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->

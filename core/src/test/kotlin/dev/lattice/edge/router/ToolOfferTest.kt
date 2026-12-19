@@ -6,6 +6,7 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,7 +43,7 @@ class ToolOfferTest {
         assertTrue(o.reason!!.contains("tools are off"))
     }
 
-    @Test fun a_picture_chat_keeps_local_tools_and_holds_back_web_tools() {
+    @Test fun a_picture_message_keeps_local_tools_and_holds_back_web_tools() {
         val pic = listOf(ChatMsg(Role.USER, "what is this?", attachments = listOf(Attachment("a1"))))
         val o = ToolOffer.of(EngineId.GEMMA, RouteRequest(pic), local, net, gemmaTools = true)
         assertEquals(local, o.offered)
@@ -62,11 +63,28 @@ class ToolOfferTest {
             RouteRequest(hi, private = true),
             RouteRequest(listOf(ChatMsg(Role.ASSISTANT, "x", localOnly = true))),
             RouteRequest(listOf(ChatMsg(Role.ASSISTANT, "x", EngineId.GEMMA, imageDerived = true))),
+            RouteRequest(listOf(ChatMsg(Role.USER, "x", localOnly = true))),
+            RouteRequest(listOf(ChatMsg(Role.ASSISTANT, "x", localOnly = true), ChatMsg(Role.USER, "y"))),
         )
         for (r in cases) assertEquals(r.offDeviceToolsAllowed(), ToolOffer.offDeviceBlock(r) == null)
     }
 
-    @Test fun a_private_turn_logs_no_tool_names() {
-        assertEquals("private", ToolOffer.privateTurn(EngineId.GEMMA).line())
+    @Test fun a_private_turn_names_the_phone_tools_it_offers_and_what_it_holds() {
+        val line = ToolOffer.privateTurn(EngineId.GEMMA, listOf("get_time", "remember")).line()
+        assertEquals("private | gemma: get_time,remember | open_url and web tools held back in Private mode", line)
+        assertFalse(line, line.contains("fetch_url") || line.contains("web_search"))
+    }
+
+    @Test fun the_gate_judges_only_the_message_being_answered() {
+        val earlierPic = listOf(
+            ChatMsg(Role.USER, "what is this?", attachments = listOf(Attachment("a1"))),
+            ChatMsg(Role.ASSISTANT, "A cat.", EngineId.GEMMA, imageDerived = true),
+            ChatMsg(Role.USER, "now read https://example.com"),
+        )
+        assertTrue(RouteRequest(earlierPic).offDeviceToolsAllowed())
+        assertEquals(null, ToolOffer.offDeviceBlock(RouteRequest(earlierPic)))
+        val nowPic = earlierPic.dropLast(1) + ChatMsg(Role.USER, "and this?", attachments = listOf(Attachment("a2")))
+        assertFalse(RouteRequest(nowPic).offDeviceToolsAllowed())
+        assertEquals("this message has a picture (pictures never leave the phone)", ToolOffer.offDeviceBlock(RouteRequest(nowPic)))
     }
 }

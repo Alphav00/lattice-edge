@@ -133,6 +133,12 @@ object LocalTools {
 
     val NETWORK: Set<String> = networkSpecs.mapTo(LinkedHashSet()) { it.name }
 
+    /**
+     * Tools whose arguments leave the phone: the network tools, and open_url (the browser sends the address to
+     * the site). Each call's arguments are checked for phone-only values before it runs (Chi 2026-12-19).
+     */
+    val OUTBOUND: Set<String> = NETWORK + OPEN_URL
+
     fun spec(name: String): ToolSpec? = specs.firstOrNull { it.name == name } ?: networkSpecs.firstOrNull { it.name == name }
 }
 

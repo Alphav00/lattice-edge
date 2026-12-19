@@ -50,10 +50,19 @@ class RouterLocalOnlyHistoryTest {
         assertTrue(gemma.sent.any { it.content == secret })
     }
 
-    @Test fun a_marked_row_in_the_history_closes_the_off_device_gate_for_the_turn() = runTest {
-        val req = RouteRequest(mixed)
-        assertFalse(req.offDeviceToolsAllowed())
-        assertTrue(RouteRequest(mixed.filterNot { it.localOnly }).offDeviceToolsAllowed())
+    // Chi 2026-12-19: an earlier marked row no longer closes the gate for the whole chat; its words are refused
+    // per call instead. A marked row in the message being answered still closes it.
+    @Test fun an_earlier_marked_row_leaves_the_gate_open_but_guards_its_words() = runTest {
+        assertTrue(RouteRequest(mixed).offDeviceToolsAllowed())
+        val words = PhoneOnlyWords.from(PhoneOnlyWords.earlierPhoneOnlyRows(mixed))
+        assertTrue(words.toString(), "screen" in words && "thing" !in words)
+        assertTrue("bank" !in words) // under MIN_WORD
+    }
+
+    @Test fun a_marked_row_in_this_message_closes_the_off_device_gate_for_the_turn() = runTest {
+        val now = mixed.dropLast(1) + ChatMsg(Role.USER, "thanks", localOnly = true)
+        assertFalse(RouteRequest(now).offDeviceToolsAllowed())
+        assertTrue(RouteRequest(now.filterNot { it.localOnly }).offDeviceToolsAllowed())
     }
 
     @Test fun the_fallback_chain_keeps_every_marked_row_on_the_phone() = runTest {

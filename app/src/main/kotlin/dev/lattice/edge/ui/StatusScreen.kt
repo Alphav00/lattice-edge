@@ -257,7 +257,7 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
             }
         },
         onManageModels = onOpenSettings,
-        debugExtra = { BackgroundModelPanel(graph); RecordRequestsPanel(graph); StrictModePanel() },
+        debugExtra = { LastTurnPanel(); BackgroundModelPanel(graph); RecordRequestsPanel(graph); StrictModePanel() },
         constants = remember(settings?.fallbackWaitSeconds, settings?.avatarSizeDp, settings?.companionSounds) {
             systemConstantChecks(settings?.fallbackWaitSeconds, settings?.avatarSizeDp, settings?.companionSounds)
         },
@@ -789,6 +789,36 @@ internal fun litertlmReadyText(gemmaState: String): String {
     if (!gemmaState.startsWith("Ready on ")) return "Ready"
     val backend = gemmaState.removePrefix("Ready on ").substringBefore('(').trim()
     return if (backend.isEmpty()) "Ready" else "Ready ($backend)"
+}
+
+/**
+ * Status > Debug > What the model got last turn (Chi 2026-12-19): the exact system text, earlier turns, sent
+ * message, tool list, thinking and output settings handed to LiteRT-LM for the last chat turn, and what came
+ * back. In memory only; Show re-reads it, Copy puts the whole text on the clipboard.
+ */
+@Composable
+private fun LastTurnPanel() {
+    val cs = MaterialTheme.colorScheme
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    var open by remember { mutableStateOf(false) }
+    val text = remember(tick) { dev.lattice.edge.debug.LastTurn.last?.let(dev.lattice.edge.debug.LastTurn::text) }
+    Panel(Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
+        Text("What the model got last turn", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Text(
+            if (text == null) "No LiteRT-LM chat turn since the app started." else "Exactly what LiteRT-LM was handed for the last chat turn, and what came back. Kept in memory only.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
+            PillButton(if (open) "Hide" else "Show", { tick++; open = !open })
+            if (text != null) PillButton("Copy", {
+                ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Lattice Edge last turn", text))
+            })
+        }
+        if (open && text != null) {
+            Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onSurface, modifier = Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.xs))
+        }
+    }
 }
 
 /**

@@ -111,7 +111,7 @@ class PromptBuilderTest {
     }
 
     @Test fun saved_body_gets_the_neutral_header_and_the_lens_only() {
-        assertEquals(PromptBuilder.HEADER + "\n" + PromptBuilder.LENS, sys(PromptBuilder.Spec(savedBody = "Do X: {{text}}")))
+        assertEquals(PromptBuilder.HEADER + "\n" + PromptBuilder.LENS + "\n" + PromptBuilder.NO_NEW_FACTS, sys(PromptBuilder.Spec(savedBody = "Do X: {{text}}")))
         assertFalse(PromptBuilder.HEADER, "commentary" in PromptBuilder.HEADER)
         // The lens must not force a rewrite: a saved prompt may summarise or audit.
         assertFalse(PromptBuilder.LENS, "rewritten" in PromptBuilder.LENS)
@@ -145,5 +145,19 @@ class PromptBuilderTest {
         assertThrows(IllegalArgumentException::class.java) {
             ToneAdjustmentSchema.decode("```json\n{\"tone\":\"FORMAL\",\"target_register\":\"formal\",\"rewritten_text\":\"Hi\",\"schema_version\":\"chi91.tone_adjustment.v1\",\"constraints\":[]}\n```")
         }
+    }
+
+    /** Prompt Merge test 1 (Chi 2026-12-19): a saved-prompt lens forbids new facts; a plain rewrite does not carry the rule. */
+    @Test
+    fun a_saved_prompt_lens_forbids_new_facts_and_a_plain_rewrite_does_not_carry_it() {
+        assertTrue(sys(PromptBuilder.Spec(savedBody = "Fill this sprint template: {{text}}")).contains(PromptBuilder.NO_NEW_FACTS))
+        assertFalse(sys(PromptBuilder.Spec(refine = RefineAction.POLISH)).contains(PromptBuilder.NO_NEW_FACTS))
+    }
+
+    @Test
+    fun new_tones_have_their_own_words_and_the_old_ones_keep_their_place() {
+        assertEquals(listOf(Tone.CASUAL, Tone.NEUTRAL, Tone.FORMAL, Tone.WARM, Tone.DIRECT), Tone.entries.take(5))
+        assertEquals("Use a confident tone.", Tone.CONFIDENT.fragment)
+        assertTrue(sys(PromptBuilder.Spec(refine = RefineAction.POLISH, tone = Tone.PLAYFUL)).contains("Use a playful tone."))
     }
 }

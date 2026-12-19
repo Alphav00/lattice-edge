@@ -26,6 +26,10 @@ data class CustomMacro(val id: String, val name: String, val fragment: String, v
 enum class Tone(val fragment: String?) {
     CASUAL("Use a casual tone."), NEUTRAL(null), FORMAL("Use a formal tone."),
     WARM("Use a warm tone."), DIRECT("Use a direct tone."),
+    // Chi 2026-12-19 phone run: more tones. Added at the end so existing choices keep their place.
+    PROFESSIONAL("Use a professional tone."), CONFIDENT("Use a confident tone."),
+    EMPATHETIC("Use an empathetic tone."), PLAYFUL("Use a playful tone."),
+    PERSUASIVE("Use a persuasive tone."),
 }
 
 enum class Length(val fragment: String?) {

@@ -107,6 +107,9 @@ class HexCoreAssistActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AssistTrace.step(this, AssistSetup.PANEL_OPENED)
+        AssistHandoff.onPanelShown?.invoke()
+        AssistHandoff.onPanelShown = null
         // Once per panel opening: listening starts by itself; after that only the Listen button starts it.
         if (!autoListened) { autoListened = true; listen() }
     }
@@ -205,6 +208,13 @@ class HexCoreAssistActivity : ComponentActivity() {
             Column(Modifier.padding(InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("HexCore", style = MaterialTheme.typography.titleMedium)
                 Text(ask.status ?: "No screen attached.", style = MaterialTheme.typography.bodySmall)
+                // F2 (Chi 2026-12-19): the switch was off by default and only Settings could turn it on. One tap here.
+                if (ask.blocks == null && ask.status == AssistWords.SWITCH_OFF) {
+                    PillButton("Turn on screen reading", onClick = {
+                        graph.appScope.launch { graph.settings.setScreenContextEnabled(true) }
+                        use(ScreenAsk(null, "Screen reading is on. Hold the power button again over the app you want read."))
+                    }, filled = true)
+                }
                 pictureStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                     Text(

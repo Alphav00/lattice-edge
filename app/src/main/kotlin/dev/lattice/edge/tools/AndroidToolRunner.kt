@@ -66,13 +66,21 @@ class AndroidToolRunner(
         // runOnDevice (the on-device engines). Check the schema and flatten the arguments here,
         // before any side effect, and keep execute private so no path can skip the check.
         val spec = LocalTools.spec(name) ?: return "Unknown tool: $name"
-        // A web address or search must not carry a phone-only memory value or private note off the phone.
-        if (name in LocalTools.NETWORK && dev.lattice.edge.router.OffDeviceToolGate.carriesLocalOnly(argumentsJson)) {
-            return "$name is blocked: its address or search text contains a phone-only memory, which may not leave the phone. It was NOT run. Ask without that detail."
+        // A web address or search must not carry a phone-only value off the phone: a phone-only memory or
+        // private note, or a guarded word from an earlier screen or picture message. open_url counts too: the
+        // browser sends the address to the site (Chi 2026-12-19).
+        if (name in LocalTools.OUTBOUND && dev.lattice.edge.router.OffDeviceToolGate.carriesLocalOnly(argumentsJson)) {
+            return "$name is blocked: its address or search text contains something phone-only (a phone-only memory, or words from a screen or picture), which may not leave the phone. It was NOT run. Ask without that detail."
         }
         val args = when (val parsed = ToolArgs.parse(spec, argumentsJson)) {
             is ToolArgs.Parsed.Bad -> return parsed.message
             is ToolArgs.Parsed.Ok -> parsed.args
+        }
+        // A malformed address is refused here, before the user is asked to approve anything (Chi 2026-12-19).
+        if (name == LocalTools.OPEN_URL || name == LocalTools.FETCH_URL) {
+            dev.lattice.edge.net.UrlCheck.problem(args["url"], httpsOnly = name == LocalTools.FETCH_URL)?.let {
+                return "$name was NOT run: $it Tell the user."
+            }
         }
         return execute(name, args, context)
     }
@@ -90,6 +98,10 @@ class AndroidToolRunner(
         }
         // S2: the network tools never run in Private mode or in a turn that must stay on the phone, checked
         // here at run time as well as by the Router's offer, and before the user is asked anything.
+        // open_url in Private mode: the browser would send the address off the phone (Chi 2026-12-19).
+        if (name == LocalTools.OPEN_URL && privateMode()) {
+            return "$name is blocked: Private mode is on, so no web address is opened. It was NOT run. Tell the user."
+        }
         if (name in LocalTools.NETWORK && (privateMode() || !offDeviceOpen())) {
             return "$name is blocked: Private mode is on or this chat holds on-phone-only content, so nothing may leave the phone. It was NOT run. Tell the user."
         }
