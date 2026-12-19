@@ -15,6 +15,8 @@ sealed interface ImeAction {
     data object Translate : ImeAction { override val key = "TRANSLATE" }
     /** Screen text read by Val (#123). Only a rule that names this package and SCREEN opens the cloud for it. */
     data object Screen : ImeAction { override val key = SCREEN_RULE_ACTION }
+    /** A `/swarm` task the user typed. Only a rule that names this package and SWARM opens it, like [Screen]. */
+    data object Swarm : ImeAction { override val key = SWARM_RULE_ACTION }
     data class Saved(val id: String) : ImeAction { override val key get() = "SAVED:$id" }
 }
 
@@ -29,6 +31,12 @@ const val SAVED_RULE_ACTION = "SAVED"
 
 /** Cloud-rule action for screen text (#123). Neither allow-everywhere nor a `*` rule opens it. */
 const val SCREEN_RULE_ACTION = "SCREEN"
+
+/** Cloud-rule action for a typed `/swarm` task. Neither allow-everywhere nor a `*` rule opens it. */
+const val SWARM_RULE_ACTION = "SWARM"
+
+/** Actions that only a rule for the very app opens: never the allow-everywhere flag, never a `*` rule. */
+private val APP_RULE_ONLY = listOf(SCREEN_RULE_ACTION, SWARM_RULE_ACTION)
 
 data class CloudRule(val hostPackage: String, val action: String, val enabled: Boolean)
 
@@ -97,8 +105,8 @@ object ImeRouterPolicy {
      * open it. Without such a rule the flag opens the action, and a `*` rule opens it everywhere.
      * When several keys are asked at once, the first key that has a rule of its own decides.
      *
-     * Screen text is the exception: only a rule for this very app opens it, never the flag and
-     * never a `*` rule (VAL_OVERLAY.md, Screen context).
+     * Screen text and swarm tasks are the exception: only a rule for this very app opens them, never
+     * the flag and never a `*` rule (VAL_OVERLAY.md, Screen context).
      *
      * The switch in the keyboard drawer reads this same function, so the display and the policy
      * cannot drift apart.
@@ -111,9 +119,9 @@ object ImeRouterPolicy {
     ): Boolean {
         // Screen text is the most personal thing the app reads: only a rule for this very app opens the
         // cloud, never the flag, never a wildcard and never a row for another action.
-        if (SCREEN_RULE_ACTION in actionKeys) {
-            val screen = rules.firstOrNull { it.hostPackage == pkg && it.action == SCREEN_RULE_ACTION }
-            return screen?.enabled == true
+        // A swarm task leaves the phone too, so it follows the same rule.
+        APP_RULE_ONLY.firstOrNull { it in actionKeys }?.let { key ->
+            return rules.firstOrNull { it.hostPackage == pkg && it.action == key }?.enabled == true
         }
         val explicit = rules.filter { it.hostPackage == pkg && it.action in actionKeys }
         val decided = actionKeys.mapNotNull { key -> explicit.firstOrNull { it.action == key } }.firstOrNull()

@@ -222,6 +222,7 @@ class HexBoundaryTest {
         val NOT_A_PORT = mapOf(
             "FieldPort" to "base interface of RefinePort; RefinePort is the bound port",
             "UserConfirmationPrompt" to "screen-context share path has no producer and no adapter; unbound by design",
+            "LocalLlmSession" to "AegisLocalRouter is not wired into :app yet; move to ADAPTERS with the on-device engine adapter",
         )
 
         /** Port in `:core` to the one adapter file that adopts it. */
