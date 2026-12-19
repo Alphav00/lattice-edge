@@ -25,7 +25,9 @@ class CompanionSoundPlayer(ctx: Context) {
     private val power = ctx.getSystemService(PowerManager::class.java)
 
     private val attrs: AudioAttributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+        // Notification-event usage follows the notification volume you hear chimes at; the sonification stream was
+        // silent on the Pixel (Chi 2026-12-19: earcons have never worked).
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
 
@@ -61,6 +63,7 @@ class CompanionSoundPlayer(ctx: Context) {
             // The Hub listens most of the time; blocking on it meant earcons almost never played.
             micListening = false,
         )
+        android.util.Log.i("earcon", "sound=$sound allowed=$allowed enabled=$enabled showing=$overlayShowing hidden=$overlayHidden speech=$speechPlaying ringer=${audio?.ringerMode} dnd=${isDndOn()}")
         if (!allowed) return
         val pcm = buffers[sound] ?: return
         val durationMs = CompanionSounds.durationMs(sound).toLong()
