@@ -3,6 +3,12 @@ package dev.lattice.edge.notify
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
+import dev.lattice.edge.context.ThreadContextStore
+import dev.lattice.edge.context.ThreadMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Chat context for the keyboard (Chi 2026-12-19, v7). The public version of what Android System Intelligence does
@@ -36,6 +42,13 @@ class ChatNotificationListener : NotificationListenerService() {
                 ChatLine(sender = m.person?.name?.toString() ?: me, text = text, at = m.timestamp)
             }
             ChatHistory.add(sbn.packageName, title, lines)
+            val thread = title ?: lines.lastOrNull { it.sender != me }?.sender ?: return
+            val msgs = style.messages.mapNotNull { m ->
+                val text = m.text?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val self = m.person == null
+                ThreadMessage(if (self) "SELF" else m.person?.name?.toString() ?: thread, text, m.timestamp, self)
+            }
+            Threads.feed(sbn.packageName, thread, msgs)
             return
         }
         // Plain message notifications (no MessagingStyle): title = sender, text = message.
@@ -44,6 +57,17 @@ class ChatNotificationListener : NotificationListenerService() {
         val sender = ex.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: return
         val text = ex.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() } ?: return
         ChatHistory.add(sbn.packageName, sender, listOf(ChatLine(sender, text, sbn.postTime)))
+        Threads.feed(sbn.packageName, sender, listOf(ThreadMessage(sender, text, sbn.postTime, false)))
+    }
+}
+
+/** Phase 2: the shared per-conversation store ([ThreadContextStore]) the listener feeds and the keyboard reads. */
+object Threads {
+    val store = ThreadContextStore()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    fun feed(pkg: String, thread: String, msgs: List<ThreadMessage>) {
+        if (msgs.isEmpty()) return
+        scope.launch { store.upsertMessages(pkg, thread, msgs) }
     }
 }
 
