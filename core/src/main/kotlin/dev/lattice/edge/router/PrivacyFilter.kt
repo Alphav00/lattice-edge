@@ -1,10 +1,10 @@
 package dev.lattice.edge.router
 
 /**
- * Crunch switches. TOOLS_BLOCKED is back ON (Chi 2026-12-19 12:06Z, crunch-v9): with it off, a Private or screen turn
- * was offered web tools and one Allow tap could send private text off the phone. Private turns, screen turns and
- * phone-only rows get no off-device tool, open_url is refused in Private, and phone-only values are masked per call.
- * Pinned by PrivacyFilterLeakTest and OffDeviceBoundaryTest; never turn it off again for a build.
+ * Lab switches (crunch builds only). Chi 2026-12-19 12:15Z "its supposed to be off ... lab testing": TOOLS_BLOCKED is
+ * OFF, so a Private or screen turn may be offered web tools; each call still asks Allow first. Known leak path: an
+ * Allow tap can send private text in a search. Set true to bring the gate back; PrivacyFilterLeakTest proves the gate
+ * still works when on, and OffDeviceBoundaryTest's table fails while it is off (expected for the lab build).
  */
 object PrivacyFilter {
     /**
@@ -14,5 +14,5 @@ object PrivacyFilter {
      */
     @JvmField var SCREEN_RULES_OFF: Boolean = true
 
-    const val TOOLS_BLOCKED = true
+    @JvmField var TOOLS_BLOCKED: Boolean = false
 }

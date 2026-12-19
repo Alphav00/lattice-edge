@@ -231,6 +231,7 @@ class HexBoundaryTest {
             "ChatEngine" to "app/src/main/kotlin/dev/lattice/edge/engine/GemmaEngine.kt",
             "DecisionEngine" to "app/src/main/kotlin/dev/lattice/edge/decision/MediaPipeDecisionEngine.kt",
             "DreamStore" to "app/src/main/kotlin/dev/lattice/edge/dream/RoomDreamStore.kt",
+            "LocalLlmSession" to "app/src/main/kotlin/dev/lattice/edge/notify/SecretaryLoop.kt",
             "PilotHost" to "app/src/main/kotlin/dev/lattice/edge/pilot/PilotAgent.kt",
             "TxtLookup" to "core/src/main/kotlin/dev/lattice/edge/horus/HorusDnsBeacon.kt",
             "Ed25519Verifier" to "app/src/main/kotlin/dev/lattice/edge/horus/DeviceHorusKey.kt",

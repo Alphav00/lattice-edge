@@ -872,11 +872,13 @@ fun ChatContent(
             )
         }
         var photoQuestion by remember { mutableStateOf("") }
-        val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        // No registry owner in previews/Paparazzi: no picker there, so the photo button hides.
+        val pickPhoto = if (androidx.activity.compose.LocalActivityResultRegistryOwner.current == null) null
+        else androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
         ) { uri -> if (uri != null) { onPhotoPicked?.invoke(uri, photoQuestion); input = "" } }
         Composer(
-            onPhoto = onPhotoPicked?.let { {
+            onPhoto = if (pickPhoto == null) null else onPhotoPicked?.let { {
                 photoQuestion = input.trim()
                 pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
             } },
@@ -1542,6 +1544,13 @@ private fun PendingConfirmationBanner(
                             .clickable(role = SemRole.Button) { onAnswer(req.id, true) }
                             .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm),
                     ) { Text("Allow", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary) }
+                    Box(
+                        Modifier
+                            .background(cs.surfaceContainerLow, RectangleShape)
+                            .border(InstrumentSize.hairline, cs.primary, RectangleShape)
+                            .clickable(role = SemRole.Button) { dev.lattice.edge.tools.AlwaysAllow.add(req.tool); onAnswer(req.id, true) }
+                            .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm),
+                    ) { Text("Allow always", style = MaterialTheme.typography.labelLarge, color = cs.primary) }
                     Box(
                         Modifier
                             .background(cs.surfaceContainerLow, RectangleShape)

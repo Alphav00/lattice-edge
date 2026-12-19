@@ -21,7 +21,7 @@ class ScreenContextTest {
         val b = ScreenContext.blocks(snap(200))
         assertEquals(ScreenContext.NANO_MAX_CHARS, b.nano.text.length)
         assertEquals(ScreenContext.LOCAL_MAX_CHARS, b.local.text.length)
-        assertEquals(600, ScreenContext.NANO_MAX_CHARS); assertEquals(1600, ScreenContext.LOCAL_MAX_CHARS)
+        assertEquals(600, ScreenContext.NANO_MAX_CHARS); assertEquals(8_000, ScreenContext.LOCAL_MAX_CHARS) // Chi 2026-12-19 v6: 8k cap
         assertTrue(b.nano.text.endsWith("…"))
         assertTrue(b.nano.nodes < b.local.nodes)
     }

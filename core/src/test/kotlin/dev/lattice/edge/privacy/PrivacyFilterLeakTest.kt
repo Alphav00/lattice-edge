@@ -16,9 +16,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * crunch-v9 regression (Chi 2026-12-19 12:06Z): with PrivacyFilter.TOOLS_BLOCKED off, a Private turn was offered
- * web tools, so one Allow tap could send private text off the phone. These rows fail if that switch is turned off
- * again or the Router stops honouring it. Each refused row has a paired allowed row, so the check is not dead.
+ * crunch-v9 regression: with PrivacyFilter.TOOLS_BLOCKED off (the lab setting), a Private turn is offered web tools,
+ * so one Allow tap could send private text off the phone. These rows prove the gate still blocks when switched on. Each refused row has a paired allowed row, so the check is not dead.
  */
 class PrivacyFilterLeakTest {
     private val web = ToolSpec("probe_web_search", "Stands for any off-device tool.", emptyList())
@@ -32,18 +31,26 @@ class PrivacyFilterLeakTest {
 
     private fun turn() = listOf(ChatMsg(Role.USER, "my bank pin is SECRET-0420, search the web for a cafe"))
 
-    @Test fun tools_filter_is_on_in_this_build() {
-        assertTrue("PrivacyFilter.TOOLS_BLOCKED must stay true: off reopens the web-tools leak", PrivacyFilter.TOOLS_BLOCKED)
+    private suspend fun <T> withGate(on: Boolean, block: suspend () -> T): T {
+        val before = PrivacyFilter.TOOLS_BLOCKED
+        PrivacyFilter.TOOLS_BLOCKED = on
+        try { return block() } finally { PrivacyFilter.TOOLS_BLOCKED = before }
     }
 
-    @Test fun private_turn_gets_no_web_or_network_tool() = runTest {
-        val (offDevice, network) = offeredNetwork(RouteRequest(turn(), private = true))
+    @Test fun gate_on_private_turn_gets_no_web_or_network_tool() = runTest {
+        val (offDevice, network) = withGate(true) { offeredNetwork(RouteRequest(turn(), private = true)) }
         assertFalse("an off-device tool was offered to a Private turn", offDevice)
         assertFalse("open_url or a network tool was offered to a Private turn", network)
     }
 
+    @Test fun gate_off_is_the_lab_leak_and_it_is_visible() = runTest {
+        // Documents the lab switch: with the gate off a Private turn IS offered web tools (each still asks Allow).
+        val (offDevice, _) = withGate(false) { offeredNetwork(RouteRequest(turn(), private = true)) }
+        assertTrue("with TOOLS_BLOCKED off the Router must show the web tool, or this test no longer measures the switch", offDevice)
+    }
+
     @Test fun control_plain_turn_still_gets_web_tools() = runTest {
-        val (offDevice, _) = offeredNetwork(RouteRequest(listOf(ChatMsg(Role.USER, "search the web for a cafe"))))
+        val (offDevice, _) = withGate(true) { offeredNetwork(RouteRequest(listOf(ChatMsg(Role.USER, "search the web for a cafe")))) }
         assertTrue("a plain turn must be offered web tools, or the private row proves nothing", offDevice)
     }
 }

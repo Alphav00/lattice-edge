@@ -74,6 +74,7 @@ interface KeyboardActions {
     /** crunch-v9 suggestion strip: a reply chip was tapped (goes into the field) / the action pill was tapped. */
     fun onReplyChip(text: String) {}
     fun onReplyAction() {}
+    fun onReplyRefresh() {}
 }
 
 /**
@@ -134,7 +135,7 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
                 Row(Modifier.padding(horizontal = 8.dp)) { Pill("Undo", false) { actions.drawer().undo() } }
             }
 
-            if (!state.drawerOpen && (state.replyChips.isNotEmpty() || state.replyAction != null)) ReplyStripRow(state, actions)
+            if (!state.drawerOpen && (state.stripReady || state.replyChips.isNotEmpty() || state.replyAction != null)) ReplyStripRow(state, actions)
             RefineHud(state, actions)
             if (state.drawerOpen) {
                 // The pad's Run and Clear, in a row that is always there while the drawer is open, so nothing
@@ -401,6 +402,8 @@ private fun ReplyStripRow(state: ImeState, actions: KeyboardActions) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val refresh = when { state.stripBusy -> "Thinking…"; state.replyChips.isEmpty() -> "✨ Suggest"; else -> "↻" }
+        Pill(refresh, false, enabled = !state.stripBusy) { actions.onReplyRefresh() }
         for (chip in state.replyChips) Pill(chip, false) { actions.onReplyChip(chip) }
         state.replyAction?.let { label -> ActionButton(label, primary = true, onClick = { actions.onReplyAction() }) }
     }

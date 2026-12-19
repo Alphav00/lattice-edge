@@ -133,19 +133,23 @@ class ImeController(
      * crunch-v9 suggestion strip. Reads the newest chat thread of [pkg] from the notification store and asks the
      * on-device model for reply chips and one action, once per new incoming message. Never-AI apps get nothing.
      */
-    private fun suggestStrip(pkg: String) {
+    private fun suggestStrip(pkg: String, force: Boolean = false) {
         stripJob?.cancel()
         stripJob = scope.launch {
             if (!neverAiLoaded || state.sensitive) return@launch
             val store = dev.lattice.edge.notify.Threads.store
             val thread = store.latestThread(pkg) ?: return@launch
             val env = store.snapshotEnvelope(pkg, thread, mode = OperatingMode.CHIEF_OF_STAFF)
-            if (!ReplyStrip.shouldSuggest(pkg, neverAi, env)) return@launch
+            if (pkg in neverAi || env.recentMessages.isEmpty()) return@launch
+            if (info?.packageName == pkg) state.stripReady = true
+            if (!force && !ReplyStrip.shouldSuggest(pkg, neverAi, env)) return@launch
             val stamp = ReplyStrip.stamp(env)
-            val d = stripDecision?.takeIf { stamp != null && stamp == stripStamp } ?: run {
-                if (!gemma.available()) return@launch
+            val d = stripDecision?.takeIf { !force && stamp != null && stamp == stripStamp } ?: run {
+                if (!gemma.available()) { if (force) state.message = "On-device model not downloaded"; return@launch }
+                state.stripBusy = true
                 val r = stripRouter ?: LocalRouter(EngineLlmSession(gemma, timeoutMs = 20_000L)).also { stripRouter = it }
-                withContext(Dispatchers.Default) { r.route(env) }.also { stripStamp = stamp; stripDecision = it }
+                try { withContext(Dispatchers.Default) { r.route(env) }.also { stripStamp = stamp; stripDecision = it } }
+                finally { state.stripBusy = false }
             }
             if (info?.packageName != pkg || state.sensitive) return@launch
             state.replyChips.clear(); state.replyChips.addAll(d.replyChips)
@@ -154,6 +158,9 @@ class ImeController(
             graph.debugLog.add("ime_strip", detail = "chips=" + d.replyChips.size + " action=" + d.action)
         }
     }
+
+    /** The strip's Suggest button: asks again now, even for a message that arrived before the keyboard opened. */
+    fun refreshStrip() { info?.packageName?.let { suggestStrip(it, force = true) } }
 
     /** A tapped reply chip goes into the field as typed text; the user still sends it. */
     fun commitReplyChip(text: String) {
