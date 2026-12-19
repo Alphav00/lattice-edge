@@ -38,6 +38,8 @@ enum class ProblemCode {
     FAT_TAIL_UNGUARDED,
     CUSTOM_UNNAMED,
     SUBGRAPH_UNPINNED,
+    UNKNOWN_PARAM,
+    BAD_ID,
     BAD_SEAT,
     TRANSMIT_NO_SEAT,
     MISSING_CAPABILITY,
@@ -54,6 +56,30 @@ data class LoadResult(val graph: RunnerGraph?, val problems: List<GraphProblem>)
 object GraphLoader {
     private val json = Json { isLenient = false }
 
+    /** SD-03 v2 guard: a graph id can never carry a space or " sha=" into the start record. */
+    val GRAPH_ID = Regex("^[A-Za-z0-9._-]+$")
+
+    /** T40: the params each kind may carry (what the engine reads). An unknown key is a load error, so a typo cannot bypass private/side_effect. */
+    val ALLOWED_PARAMS: Map<NodeKind, Set<String>> = mapOf(
+        NodeKind.INPUT to setOf("field"),
+        NodeKind.PROMPT to setOf("template"),
+        NodeKind.MODEL to setOf("asks"),
+        NodeKind.TOOL to setOf("name", "side_effect"),
+        NodeKind.DECIDE to setOf("mode"),
+        NodeKind.BRANCH to setOf("on"),
+        NodeKind.GATE to setOf("ask", "timeout_s", "diff"),
+        NodeKind.HUMAN to setOf("ask", "timeout_s", "diff"),
+        NodeKind.SUBGRAPH to setOf("graph_id", "sha256"),
+        NodeKind.SINK to setOf("reason"),
+    )
+
+    /** Allowed on every kind: privacy, the governance keys A6-A9 read, and the keys the guardian watches so it can refuse them by name. */
+    val COMMON_PARAMS: Set<String> =
+        setOf("private", "audits", "claim", "source", "role", "action") + Advocate.SELF_CERT_KEYS + Advocate.BLOCKED_ACTIONS
+
+    /** T40: sample notes live here, never in params. */
+    val META_KEYS = setOf("step", "evidence", "rule")
+
     fun load(text: String): LoadResult {
         val root = try {
             json.parseToJsonElement(text)
@@ -68,6 +94,9 @@ object GraphLoader {
             problems += GraphProblem(ProblemCode.WRONG_FORMAT, "\"format\" must be \"$GRAPH_FORMAT\", found ${format ?: "nothing"}.")
         }
         val id = root.requireString("id", problems)
+        if (id != null && !GRAPH_ID.matches(id)) {
+            problems += GraphProblem(ProblemCode.BAD_ID, "\"id\" must use only letters, digits, dot, dash or underscore (SD-03 guard).")
+        }
         val version = root.long("version")?.toInt()
             ?: null.also { problems += missing("version") }
         val title = root.requireString("title", problems)
@@ -172,6 +201,17 @@ object GraphLoader {
                 Bypass.of(b) ?: null.also { problems += GraphProblem(ProblemCode.BAD_VALUE, "The $where has bypass \"$b\"; use none, bypass or muted.") }
             } ?: Bypass.NONE
             val params = readParams(obj["params"], where, problems)
+            if (kind != null) {
+                val allowed = ALLOWED_PARAMS.getValue(kind) + COMMON_PARAMS
+                // Guardian-watched keys match in any case, so "Spending" still reaches A9 and is refused by name there.
+                params.keys.filterNot { it in allowed || it.lowercase() in COMMON_PARAMS }.sorted().forEach { k ->
+                    problems += GraphProblem(
+                        ProblemCode.UNKNOWN_PARAM,
+                        "The $where (kind ${kind.wire}) has unknown param \"$k\"; allowed: ${allowed.sorted().joinToString()}. Notes go in \"meta\".",
+                    )
+                }
+            }
+            readMeta(obj["meta"], where, problems)
             val needs = (obj["needs"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }?.toSet()
                 ?: emptySet()
             val limits = (obj["limits"] as? JsonObject)?.let { readPartial(it, where, problems) } ?: PartialLimits()
@@ -191,6 +231,19 @@ object GraphLoader {
                     limits = limits,
                 )
             }
+        }
+    }
+
+    /** T40: optional notes block, never read by the engine or guardian; only these keys, string values. */
+    private fun readMeta(element: JsonElement?, where: String, problems: MutableList<GraphProblem>) {
+        if (element == null || element is JsonNull) return
+        if (element !is JsonObject) {
+            problems += GraphProblem(ProblemCode.BAD_VALUE, "\"meta\" in $where must be an object.")
+            return
+        }
+        element.forEach { (k, v) ->
+            if (k !in META_KEYS) problems += GraphProblem(ProblemCode.UNKNOWN_PARAM, "The $where has unknown meta key \"$k\"; allowed: ${META_KEYS.sorted().joinToString()}.")
+            else if ((v as? JsonPrimitive)?.isString != true) problems += GraphProblem(ProblemCode.BAD_VALUE, "Meta \"$k\" in $where must be a string.")
         }
     }
 

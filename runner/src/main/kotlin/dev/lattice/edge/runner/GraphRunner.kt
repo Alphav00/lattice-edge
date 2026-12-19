@@ -167,11 +167,18 @@ class GraphRunner(
     }
 
     /** Every log must carry the graph's sha256 in its first record; there is no fallback to id and version. */
+    private val PIN = Regex("(?:^| )sha=(\\S*)")
+    private val SHA_HEX = Regex("^[0-9a-f]{64}$")
+
     private fun pinProblem(records: List<LogRecord>): String? {
         val first = records.first()
         if (first.nodeId != RUN || first.seq != 0) return "The log has no start record. Nothing was run."
-        val sha = first.note.substringAfter(" sha=", "").substringBefore(" ")
-        if (sha.isEmpty()) return "The log has no graph pin (sha=). Nothing was run. Start a new --thread."
+        // SD-03 v2 guard: exactly one sha= token in the start note, and it must be 64 lowercase hex.
+        val pins = PIN.findAll(first.note).map { it.groupValues[1] }.toList()
+        if (pins.isEmpty()) return "The log has no graph pin (sha=). Nothing was run. Start a new --thread."
+        if (pins.size > 1) return "The log's start record has ${pins.size} graph pins (sha=); it must have one. Nothing was run."
+        val sha = pins.single()
+        if (!SHA_HEX.matches(sha)) return "The log's graph pin is not 64 lowercase hex characters. Nothing was run."
         return if (sha == graphSha256) null else "This thread was started with a different graph. Nothing was run. Use a new --thread for this graph."
     }
 

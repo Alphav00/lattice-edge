@@ -29,6 +29,8 @@ data class AdvocateRules(
     val readOnlyTools: Set<String> = setOf("fetch_url"),
     /** A6-A11: the governance rules ported from Runner Studio (builder != auditor, no self-certify, ...). */
     val governance: Boolean = true,
+    /** T39: seats that bill per call. Empty until Chi names them; a seat is paid only if listed here. */
+    val meteredSeats: Set<String> = emptySet(),
 )
 
 /**
@@ -37,8 +39,8 @@ data class AdvocateRules(
  */
 object Advocate {
     private val SELF_CERTIFY = setOf("tested", "verified", "done", "shipped", "pass", "passed", "approved")
-    private val BLOCKED_ACTIONS = setOf("spend", "spending", "pay", "payment", "purchase", "buy", "deploy", "deployment", "release", "publish")
-    private val SELF_CERT_KEYS = setOf("status", "verdict", "result", "reconciled", "certified", "verified", "approved")
+    internal val BLOCKED_ACTIONS = setOf("spend", "spending", "pay", "payment", "purchase", "buy", "deploy", "deployment", "release", "publish")
+    internal val SELF_CERT_KEYS = setOf("status", "verdict", "result", "reconciled", "certified", "verified", "approved")
     private val TRUTHY = setOf("true", "yes", "1")
     private val WORD = Regex("[a-z]+")
 
@@ -119,6 +121,20 @@ object Advocate {
         var graphVerdict = Verdict.ALLOW
         if (rules.governance) {
             governance(graph).forEach { (v, why) -> graphVerdict = maxOf(graphVerdict, v); findings += why }
+        }
+        // T39 (A12): a graph-level dry-run verdict, not a per-step park, so runs and goldens are unchanged.
+        for (n in graph.nodes) {
+            val worker = n.kind in setOf(NodeKind.MODEL, NodeKind.TOOL, NodeKind.DECIDE, NodeKind.SUBGRAPH)
+            val seat = n.seat ?: continue
+            if (!worker || seat in rules.onDeviceSeats || n.bypass == Bypass.MUTED) continue
+            if ((n.limits.maxCostUsd ?: graph.limits.maxCostUsd) != 0.0) continue
+            if (seat in rules.meteredSeats) {
+                graphVerdict = Verdict.REFUSE
+                findings += "A12: ${n.id} uses seat $seat, which is paid per call, under a \$0 cost cap, so it can never run."
+            } else {
+                graphVerdict = maxOf(graphVerdict, Verdict.ASK)
+                findings += "A12: ${n.id} sends to seat $seat under a \$0 cost cap. Fine only if that seat is a subscription with no per-call charge."
+            }
         }
         val worstRuns = graph.nodes.size + graph.edges.filter { it.isLoop }.sumOf { loop ->
             (loop.budget?.maxIterations ?: 0) * loopBody(graph, loop).size
