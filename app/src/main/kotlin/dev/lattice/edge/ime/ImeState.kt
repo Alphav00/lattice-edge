@@ -32,6 +32,10 @@ class ImeState {
     var privateMode by mutableStateOf(false)
 
     val candidates = mutableStateListOf<Candidate>()
+    /** crunch-v9 suggestion strip: reply chips and one action pill for the chat in front (ReplyStrip). */
+    val replyChips = mutableStateListOf<String>()
+    var replyAction by mutableStateOf<String?>(null)
+    var replyActionPayload by mutableStateOf("")
     var index by mutableIntStateOf(0)
     var source by mutableStateOf<SourceRange?>(null)
     /** Length of the whole field when the scope read proved it (Debug panel only; never text). */
@@ -65,5 +69,6 @@ class ImeState {
     fun clearFieldData() {
         candidates.clear(); index = 0; source = null; sourceFieldChars = null; streaming = false; badge = ""
         buffer = null; undo = null; query = ""; message = null; bufferMode = false
+        replyChips.clear(); replyAction = null; replyActionPayload = ""
     }
 }

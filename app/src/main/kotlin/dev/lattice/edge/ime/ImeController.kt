@@ -42,6 +42,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import dev.lattice.edge.context.LocalRouter
+import dev.lattice.edge.context.OperatingMode
+import dev.lattice.edge.context.ReplyStrip
+import dev.lattice.edge.context.RouterDecision
+import dev.lattice.edge.notify.EngineLlmSession
 import java.util.UUID
 
 /** Orchestration: gate, scope read, routing, diff, apply. Owned by [LatticeImeService]. */
@@ -116,6 +121,65 @@ class ImeController(
         val pkg = editorInfo?.packageName
         state.view = prefs.getString(pkg ?: "", null)?.let { n -> DrawerView.entries.firstOrNull { it.name == n } } ?: DrawerView.MACROS
         scope.launch { refreshGemma() }
+        pkg?.let { suggestStrip(it) }
+    }
+
+    private var stripRouter: LocalRouter? = null
+    private var stripStamp: String? = null
+    private var stripDecision: RouterDecision? = null
+    @Volatile private var stripJob: Job? = null
+
+    /**
+     * crunch-v9 suggestion strip. Reads the newest chat thread of [pkg] from the notification store and asks the
+     * on-device model for reply chips and one action, once per new incoming message. Never-AI apps get nothing.
+     */
+    private fun suggestStrip(pkg: String) {
+        stripJob?.cancel()
+        stripJob = scope.launch {
+            if (!neverAiLoaded || state.sensitive) return@launch
+            val store = dev.lattice.edge.notify.Threads.store
+            val thread = store.latestThread(pkg) ?: return@launch
+            val env = store.snapshotEnvelope(pkg, thread, mode = OperatingMode.CHIEF_OF_STAFF)
+            if (!ReplyStrip.shouldSuggest(pkg, neverAi, env)) return@launch
+            val stamp = ReplyStrip.stamp(env)
+            val d = stripDecision?.takeIf { stamp != null && stamp == stripStamp } ?: run {
+                if (!gemma.available()) return@launch
+                val r = stripRouter ?: LocalRouter(EngineLlmSession(gemma, timeoutMs = 20_000L)).also { stripRouter = it }
+                withContext(Dispatchers.Default) { r.route(env) }.also { stripStamp = stamp; stripDecision = it }
+            }
+            if (info?.packageName != pkg || state.sensitive) return@launch
+            state.replyChips.clear(); state.replyChips.addAll(d.replyChips)
+            state.replyAction = ReplyStrip.actionLabel(d.action)
+            state.replyActionPayload = if (d.action == RouterDecision.ACTION_DISPATCH_SWARM) d.swarmTask else d.actionPayload
+            graph.debugLog.add("ime_strip", detail = "chips=" + d.replyChips.size + " action=" + d.action)
+        }
+    }
+
+    /** A tapped reply chip goes into the field as typed text; the user still sends it. */
+    fun commitReplyChip(text: String) {
+        if (state.sensitive) return
+        port.commitText(text)
+        state.replyChips.clear(); state.replyAction = null
+    }
+
+    /** The action pill. Nothing leaves the phone: calendar opens the app with a draft, the rest copy. */
+    fun runReplyAction() {
+        val label = state.replyAction ?: return
+        val payload = state.replyActionPayload
+        when (label) {
+            "Add to calendar" -> runCatching {
+                ctx.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
+                        .putExtra(android.provider.CalendarContract.Events.TITLE, payload)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.onFailure { state.message = "No calendar app to open" }
+            else -> {
+                ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("HexCore", payload))
+                state.notice(if (label == "Send to swarm") "Swarm isn't connected yet: task copied" else "Copied")
+            }
+        }
+        state.replyAction = null
     }
 
     fun onFinish() { cancelRun(); writer.invalidate(); state.clearFieldData(); sel.onFinish(); state.hasSelection = false }

@@ -70,6 +70,10 @@ interface KeyboardActions {
      * without building the drawer's actions; the default is an empty flow.
      */
     fun customMacros(): Flow<List<CustomMacroEntity>> = emptyFlow()
+
+    /** crunch-v9 suggestion strip: a reply chip was tapped (goes into the field) / the action pill was tapped. */
+    fun onReplyChip(text: String) {}
+    fun onReplyAction() {}
 }
 
 /**
@@ -130,6 +134,7 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
                 Row(Modifier.padding(horizontal = 8.dp)) { Pill("Undo", false) { actions.drawer().undo() } }
             }
 
+            if (!state.drawerOpen && (state.replyChips.isNotEmpty() || state.replyAction != null)) ReplyStripRow(state, actions)
             RefineHud(state, actions)
             if (state.drawerOpen) {
                 // The pad's Run and Clear, in a row that is always there while the drawer is open, so nothing
@@ -386,3 +391,17 @@ fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier:
 
 @Composable
 fun Gap() = Spacer(Modifier.height(4.dp))
+
+/** crunch-v9: reply chips from the chat in front, then one action pill. Theme pills, so every theme and dark mode hold. */
+@Composable
+private fun ReplyStripRow(state: ImeState, actions: KeyboardActions) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)
+            .semantics { contentDescription = "Reply suggestions" },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (chip in state.replyChips) Pill(chip, false) { actions.onReplyChip(chip) }
+        state.replyAction?.let { label -> ActionButton(label, primary = true, onClick = { actions.onReplyAction() }) }
+    }
+}
