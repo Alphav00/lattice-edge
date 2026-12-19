@@ -1,10 +1,10 @@
 package dev.lattice.edge.router
 
 /**
- * Chi 2026-12-19 (crunch build): the Private and screen-text filter on TOOLS is off. A Private chat or a screen turn
- * still answers with an on-device model only; web and other off-device tools may be offered, and each still asks
- * the user first (every side-effect tool shows Allow). Turning Private or screen reading on shows a one-time warning.
- * Set true to bring the old gate back; the code behind it is unchanged.
+ * Crunch switches. TOOLS_BLOCKED is back ON (Chi 2026-12-19 12:06Z, crunch-v9): with it off, a Private or screen turn
+ * was offered web tools and one Allow tap could send private text off the phone. Private turns, screen turns and
+ * phone-only rows get no off-device tool, open_url is refused in Private, and phone-only values are masked per call.
+ * Pinned by PrivacyFilterLeakTest and OffDeviceBoundaryTest; never turn it off again for a build.
  */
 object PrivacyFilter {
     /**
@@ -14,5 +14,5 @@ object PrivacyFilter {
      */
     @JvmField var SCREEN_RULES_OFF: Boolean = true
 
-    const val TOOLS_BLOCKED = false
+    const val TOOLS_BLOCKED = true
 }

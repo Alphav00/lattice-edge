@@ -14,8 +14,8 @@ import kotlinx.coroutines.launch
 enum class WarnKind(val title: String, val body: String) {
     PRIVATE(
         "Turn on Private?",
-        "Private keeps the AI on your phone and leaves the chat out of memory. Tools such as web search are NOT blocked in this build: " +
-            "each one still asks you first. This warning shows once.",
+        "Private keeps the AI on your phone and leaves the chat out of memory. Web search and other online tools are " +
+            "turned off while it is on. This warning shows once.",
     ),
     SCREEN(
         "Turn on screen reading?",
