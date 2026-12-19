@@ -127,14 +127,14 @@ import kotlinx.coroutines.flow.map
 import dev.lattice.edge.ui.theme.InstrumentSize
 
 /*
- * Hub: the central screen from the "Y2K Scene Hub" mock-up (Chi, 2026-12-09). Six nodes orbit a core; each
+ * Hub: the central screen from the "Y2K Scene Hub" mock-up (Chi, 2026-12-09). Seven nodes orbit a core; each
  * node is one part of the app with a live count or state, and a tap opens it. Below: Signals (what the Router
  * and Status know) and Runtime (what Settings says). Every number on this screen comes from the app; nothing
  * is invented. Shape = route, mark = state, as everywhere else.
  */
 
 /** Where a hub node leads. */
-enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, HEX_LAB }
+enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, HEX_LAB, RUNNER }
 
 /** One orbiting node: title, a short value, and the route shape / state mark for it (null = no shape). */
 data class HubNode(
@@ -240,7 +240,7 @@ private fun count(n: Int?, one: String, many: String): String = when (n) {
     else -> "${hubNumber(n)} $many"
 }
 
-/** The six nodes, in clockwise order from the top. Counts have no shape; only routed things do. */
+/** The seven nodes, in clockwise order from the top. Counts have no shape; only routed things do. */
 internal fun hubNodes(ui: HubUi): List<HubNode> {
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
     // The shape is the last reply's route, so the word beside it names that reply's engine, not the count alone.
@@ -290,6 +290,8 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
             },
             route = if (ui.keyboardEnabled == true) SignalRoute.LOCAL else SignalRoute.IDLE,
         ),
+        // The one way into Runner's four read-only views. The word stays fixed until AR-2 and AR-5 pass.
+        HubNode(HubTarget.RUNNER, "Runner", "Read-only"),
     )
 }
 
@@ -564,7 +566,7 @@ private fun SignalReadout(label: String, value: String, route: SignalRoute?, sig
 
 /**
  * The orbital stage. BoxWithConstraints gives the square's side; the core is sized from it (never under
- * 124dp, and it grows with the text inside). The Layout measures the six tiles first and puts them on a
+ * 124dp, and it grows with the text inside). The Layout measures the tiles first and puts them on a
  * circle whose radius keeps every tile inside the square, starting at the top and going clockwise. The
  * measured radii feed the ring drawing, which sits in its own graphics layer so the 56 s / 36 s spins
  * invalidate only that layer. Rings stand still under reduced motion. Spokes are hairlines to each tile.

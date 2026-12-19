@@ -142,6 +142,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":runner"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

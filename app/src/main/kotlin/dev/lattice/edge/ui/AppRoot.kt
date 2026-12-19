@@ -117,6 +117,8 @@ fun AppRoot(
     var kitOpen by rememberSaveable { mutableStateOf(false) }
     // Hex Lab: Hex's colours and motion, the app's edge shape and glow; opened by tapping Hex in the Hub core.
     var hexLabOpen by rememberSaveable { mutableStateOf(false) }
+    // Runner: four read-only views of one run, opened from its Hub node.
+    var runnerOpen by rememberSaveable { mutableStateOf(false) }
     // The decision helper's own screen, full screen over the tabs; opened from Settings or a Decide chat.
     var decideOpen by rememberSaveable { mutableStateOf(false) }
     val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
@@ -144,6 +146,11 @@ fun AppRoot(
                 onClose = leave,
                 onOpenSettings = { leave(); tab = TAB_SETTINGS },
             )
+        }
+    } else if (runnerOpen) {
+        BackHandler { runnerOpen = false }
+        AppFrame(tab, { tab = it; runnerOpen = false }, hex = false) {
+            RunnerScreen(onClose = { runnerOpen = false })
         }
     } else if (hexLabOpen) {
         BackHandler { hexLabOpen = false }
@@ -186,6 +193,7 @@ fun AppRoot(
                         HubTarget.PROMPTS -> tab = TAB_PROMPTS
                         HubTarget.MEMORY -> memoryOpen = true
                         HubTarget.HEX_LAB -> hexLabOpen = true
+                        HubTarget.RUNNER -> runnerOpen = true
                         HubTarget.STATUS -> tab = TAB_STATUS
                         // Keyboard setup lives in Settings (enable the IME, per-app rules).
                         HubTarget.SETTINGS, HubTarget.KEYBOARD -> tab = TAB_SETTINGS
