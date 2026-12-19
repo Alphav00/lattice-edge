@@ -413,4 +413,13 @@ class GgufEngineTest {
         assertTrue(err.message.contains("exceeds context window"))
         assertEquals(1, backend.prompts.size)
     }
+
+    /** GGUF follow-up: one "GGUF:" prefix in chat errors, never "GGUF: GGUF ...". */
+    @Test fun error_text_has_a_single_gguf_prefix() {
+        assertEquals("GGUF decode failed (context full or out of memory)",
+            GgufEngine.errorText(IllegalStateException("GGUF decode failed (context full or out of memory)")))
+        assertEquals("GGUF model file not found", GgufEngine.errorText(java.io.FileNotFoundException("open failed: ENOENT")))
+        assertEquals("Not enough memory to load GGUF model".let { "GGUF: $it" }, GgufEngine.errorText(OutOfMemoryError()))
+        assertEquals("GGUF: socket closed", GgufEngine.errorText(IllegalStateException("socket closed")))
+    }
 }

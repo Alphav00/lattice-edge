@@ -32,13 +32,10 @@ import java.io.File
  * back when an utterance ends, fails or is stopped; losing it stops speech) and the saved voice
  * settings. Nothing is spoken during a call.
  *
- * With a [chatterbox] client (#114) the Chatterbox voice is registered too and is one of the voices
- * Settings offers. The provider setting applies everywhere, the overlay included (D4). Routing
- * (TtsRouting.select) uses Chatterbox only when it was chosen, the phone is online, private mode is
- * off and the reply may leave the phone; a reply to a screen or image turn never goes to it
- * (every speak call says so through its onDeviceOnly argument, which has no default on purpose). A
- * voice that is not available or fails falls back to the neural voice when it can speak, then the
- * system voice (#125 D3).
+ * Both voices run on the phone (Chatterbox was removed with N2). The provider setting applies everywhere,
+ * the overlay included (D4). A voice that is not available or fails falls back to the neural voice when
+ * it can speak, then the system voice (#125 D3). Every speak call still says whether the text answers a
+ * screen or image turn ([speak]'s onDeviceOnly), which no longer changes routing: all voices are local.
  *
  * The neural voice (#125) is always registered. It counts as available only while a model file is
  * in models/tts/ and has not failed to load (NeuralSynthesizer); it loads on first use and is freed
@@ -47,19 +44,9 @@ import java.io.File
 class SpeechController(
     ctx: Context,
     settings: SettingsRepository,
-    private val network: NetworkMonitor,
     private val scope: CoroutineScope,
     /** True while a chat turn is streaming (ChatRepository.streaming), so auto-speak never talks over it. */
     private val turnRunning: () -> Boolean = { false },
-    /** The Chatterbox server client; null leaves only the on-device voice. */
-    chatterbox: ChatterboxClient? = null,
-    /**
-     * Runs one Chatterbox chunk (its health probe and every piece's request). AppGraph reads the
-     * secrets once here instead of once per request.
-     */
-    private val chatterboxSession: suspend (block: suspend () -> Unit) -> Unit = { it() },
-    /** Each Chatterbox chunk's outcome (first-audio latency or fallback reason; never text), for the Debug panel. */
-    private val onRemoteOutcome: (RemoteSpeechOutcome) -> Unit = {},
     /** Why a reply was silenced (one word: call, focus_loss, turn_stopped; never text), for the Debug panel. */
     private val onSilenced: (String) -> Unit = {},
 ) {
@@ -93,10 +80,6 @@ class SpeechController(
     }
 
     @Volatile private var prefs = TtsPrefs()
-    // Fail closed: treated as private until the first settings value arrives, so a remote voice is
-    // never picked on a stale default.
-    @Volatile private var privateMode = true
-    @Volatile private var chatterboxVoice = ""
     @Volatile private var neuralChosen = false
 
     private val neuralDir: File = NeuralTtsModels.dir(File(ctx.filesDir, "models"))
@@ -116,58 +99,16 @@ class SpeechController(
     /** What the neural voice is doing (no model, loading, ready on GPU or CPU, failed). */
     val neuralStatus: StateFlow<NeuralStatus> = neural.status
 
-    /** Chatterbox is registered (and offered in Settings) whenever its client was built; its health is shown on Status. */
-    private val remoteProviders: Set<TtsProvider> =
-        if (chatterbox != null) setOf(TtsProvider.CHATTERBOX) else emptySet()
-
     /**
-     * Providers that can speak now, from [neuralStatus] (the system voice always can) plus Chatterbox
-     * once its client exists (whether the server is up is a per-reply matter). Reads no files,
+     * Providers that can speak now, from [neuralStatus] (the system voice always can). Reads no files,
      * so the UI can follow it in composition; [refreshNeural] brings it up to date with models/tts/.
      */
-    val providers: StateFlow<Set<TtsProvider>> = neural.status.map { it.providers + remoteProviders }
-        .stateIn(scope, SharingStarted.Eagerly, setOf(TtsProvider.SYSTEM) + remoteProviders)
+    val providers: StateFlow<Set<TtsProvider>> = neural.status.map { it.providers }
+        .stateIn(scope, SharingStarted.Eagerly, setOf(TtsProvider.SYSTEM))
 
     /** Re-reads models/tts/ off the main thread (after an import, or when a screen opens). */
     fun refreshNeural() {
         scope.launch(Dispatchers.IO) { neural.refresh() }
-    }
-
-    private val _lastRemote = MutableStateFlow<RemoteSpeechOutcome?>(null)
-
-    /**
-     * The outcome of the last chunk the remote voice was tried for (Status "Last reply"): a reply
-     * long enough to be split into chunks shows how its last chunk went, not the first. Null: not
-     * tried yet.
-     */
-    val lastRemote: StateFlow<RemoteSpeechOutcome?> = _lastRemote.asStateFlow()
-
-    /** Chatterbox (#114), played through an AudioTrack with the same attributes as the focus request. */
-    private val remote: SpeechSynthesizer? = chatterbox?.let { c ->
-        val inner = ChatterboxSynthesizer(
-            synthesize = { text, voice -> c.synthesize(text, voice) },
-            sink = AndroidPcmPlayer(attrs),
-            voiceName = { chatterboxVoice },
-            precheck = { c.health() },
-            cachedHealth = { c.cachedHealth() },
-            quickGate = {
-                when {
-                    privateMode -> ChatterboxFailure.BlockedPrivate
-                    !runCatching { network.isOnline() }.getOrDefault(false) -> ChatterboxFailure.Offline
-                    else -> null
-                }
-            },
-            report = { o ->
-                _lastRemote.value = o
-                onRemoteOutcome(o)
-            },
-        )
-        object : SpeechSynthesizer {
-            // No network here: fails fast so SpeechPlayer falls back before taking audio focus.
-            override suspend fun prepare() = inner.prepare()
-            override suspend fun speak(text: String, opts: SpeechOptions) = chatterboxSession { inner.speak(text, opts) }
-            override fun stop() = inner.stop()
-        }
     }
 
     private val player = SpeechPlayer(
@@ -175,7 +116,6 @@ class SpeechController(
         buildMap<TtsProvider, SpeechSynthesizer> {
             put(TtsProvider.SYSTEM, system)
             put(TtsProvider.NEURAL, neural)
-            remote?.let { put(TtsProvider.CHATTERBOX, it) }
         },
         hooks,
     )
@@ -190,8 +130,6 @@ class SpeechController(
             prefs = it.tts
             // The chosen Android TTS engine (#127); the on-device voice rebinds on its next use.
             system.setEngine(it.tts.engine)
-            chatterboxVoice = it.chatterboxVoiceName
-            privateMode = it.privateMode
             // Switched back to the system voice: free the neural engine's memory (it reloads on next use).
             val chosen = it.tts.provider == TtsProvider.NEURAL
             if (neuralChosen && !chosen) scope.launch(Dispatchers.IO) { neural.release() }
@@ -212,8 +150,8 @@ class SpeechController(
 
     /**
      * Reads [markdown] aloud as [id], replacing anything playing. False (and silent) during a call.
-     * [onDeviceOnly] is true when the text answers a screen or image turn: a remote voice is then not
-     * used (TtsRouting.select). The caller must say, so there is no default.
+     * [onDeviceOnly] is true when the text answers a screen or image turn. Every voice is on the phone now,
+     * so it changes nothing here; the caller still says, so a future off-device voice cannot read it by default.
      */
     fun speak(id: String, markdown: String, onDeviceOnly: Boolean): Boolean {
         if (inCall()) { onSilenced("call"); stopAll(); return false }
@@ -222,8 +160,6 @@ class SpeechController(
         player.speak(
             SpeechRequest(
                 id = id, markdown = markdown, preferred = p.provider, options = p.options,
-                privateMode = privateMode, online = runCatching { network.isOnline() }.getOrDefault(false),
-                onDeviceOnly = onDeviceOnly,
             ),
         )
         return true
@@ -290,8 +226,6 @@ class SpeechController(
         return player.open(
             SpeechRequest(
                 id = id, markdown = "", preferred = p.provider, options = p.options,
-                privateMode = privateMode, online = runCatching { network.isOnline() }.getOrDefault(false),
-                onDeviceOnly = onDeviceOnly,
             ),
         )
     }

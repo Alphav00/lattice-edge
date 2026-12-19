@@ -1,4 +1,11 @@
 package dev.lattice.edge.ui
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.DisposableEffect
+import dev.lattice.edge.ui.theme.LocalHexAnchor
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import dev.lattice.edge.ui.components.FolderPanel
 import dev.lattice.edge.ui.theme.ColdOccultChipShape
 import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
 import dev.lattice.edge.ui.theme.ColdOccultPalette
@@ -54,7 +61,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -65,10 +71,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.avatar.CompanionSound
+import dev.lattice.edge.avatar.CompanionSounds
+import dev.lattice.edge.overlay.CompanionSoundPlayer
 import dev.lattice.edge.debug.DebugEvent
 import dev.lattice.edge.ime.ScopeReader
 import dev.lattice.edge.model.EngineId
@@ -78,13 +86,13 @@ import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.tts.TtsRouting
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
-import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.Readout
 import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.rememberReducedMotion
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
+import dev.lattice.edge.ui.components.shownTime
 import dev.lattice.edge.ui.theme.AeroChipShape
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
@@ -106,26 +114,27 @@ import dev.lattice.edge.ui.theme.moodFor
 import dev.lattice.edge.ui.theme.moodRing
 import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.ui.theme.rememberSpin
-import java.text.DateFormat
 import java.text.NumberFormat
-import java.util.Date
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import dev.lattice.edge.ui.theme.InstrumentSize
 
 /*
- * Hub: the central screen from the "Y2K Scene Hub" mock-up (Chi, 2026-12-09). Six nodes orbit a core; each
+ * Hub: the central screen from the "Y2K Scene Hub" mock-up (Chi, 2026-12-09). Seven nodes orbit a core; each
  * node is one part of the app with a live count or state, and a tap opens it. Below: Signals (what the Router
  * and Status know) and Runtime (what Settings says). Every number on this screen comes from the app; nothing
  * is invented. Shape = route, mark = state, as everywhere else.
  */
 
 /** Where a hub node leads. */
-enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, KIT }
+enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, HEX_LAB, RUNNER }
 
 /** One orbiting node: title, a short value, and the route shape / state mark for it (null = no shape). */
 data class HubNode(
@@ -135,9 +144,11 @@ data class HubNode(
     val route: SignalRoute? = null,
     val signal: SignalKind? = null,
     val busy: Boolean = false,
+    /** What a screen reader says for [value], when the tile shows a shorter form ("2/4" is read "2 of 4"). */
+    val spokenValue: String = value,
 ) {
     val spoken: String get() = buildString {
-        append(title); append(", "); append(value)
+        append(title); append(", "); append(spokenValue.replace('\n', ' '))
         when (route) {
             SignalRoute.LOCAL -> append(", on-device")
             SignalRoute.REMOTE -> append(", cloud")
@@ -187,14 +198,13 @@ internal const val HUB_WINDOW_CHARS = ScopeReader.WHOLE_MAX
 /** The core's second line: where work goes by default. */
 internal fun hubRouteWord(routeMode: RouteMode, privateMode: Boolean): String = when {
     privateMode -> "Private, on-device only"
-    routeMode == RouteMode.REMOTE -> "Cloud first"
     routeMode == RouteMode.LOCAL -> "On-device only"
     else -> "On-device first"
 }
 
-/** Route shape for the core line: the dot while on-device is the default, the ring when the cloud is. */
-internal fun hubRouteShape(routeMode: RouteMode, privateMode: Boolean): SignalRoute =
-    if (!privateMode && routeMode == RouteMode.REMOTE) SignalRoute.REMOTE else SignalRoute.LOCAL
+/** Route shape for the core line: always the dot, because every engine runs on the phone. */
+@Suppress("UNUSED_PARAMETER")
+internal fun hubRouteShape(routeMode: RouteMode, privateMode: Boolean): SignalRoute = SignalRoute.LOCAL
 
 /**
  * Did the last chat turn fall back or fail? The debug log is shared with the keyboard's refine path, so
@@ -213,6 +223,9 @@ internal fun hubOutcome(decision: RouteDecision?, events: List<DebugEvent>): Pai
     return fellBack to failed
 }
 
+/** True while this flow holds a value, emitted only when that changes: a streamed reply's tokens never reach the collector. */
+internal fun <T : Any> Flow<T?>.isRunning(): Flow<Boolean> = map { it != null }.distinctUntilChanged()
+
 /** The engine that answered last: the one after a fallback, else the first in the decision's order. */
 internal fun hubAnsweringEngine(decision: RouteDecision?, fellBack: Boolean): EngineId? {
     val order = decision?.order ?: return null
@@ -227,12 +240,15 @@ private fun count(n: Int?, one: String, many: String): String = when (n) {
     else -> "${hubNumber(n)} $many"
 }
 
-/** The six nodes, in clockwise order from the top. Counts have no shape; only routed things do. */
+/** The seven nodes, in clockwise order from the top. Counts have no shape; only routed things do. */
 internal fun hubNodes(ui: HubUi): List<HubNode> {
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
     // The shape is the last reply's route, so the word beside it names that reply's engine, not the count alone.
     val chatRoute = if (engine == null) null else routeOf(engine)
-    val chatValue = count(ui.sessions, "session", "sessions") + (engine?.let { " · ${it.short}" } ?: "")
+    // UI-34: the tile shows the count alone on one line; the route shape beside it says on-device or cloud, the
+    // Signals folder names the engine, and the spoken text keeps it ("1 chat, Gemma").
+    val chatValue = count(ui.sessions, "chat", "chats")
+    val chatSpoken = chatValue + (engine?.let { ", ${it.short}" } ?: "")
     val chatSignal = when {
         ui.failed -> SignalKind.FAULT
         ui.fellBack -> SignalKind.CAUTION
@@ -242,18 +258,18 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
     val ready = ui.engines.count { it.value }
     val localReady = ui.engines.any { it.key.local && it.value }
     val remoteReady = ui.engines.any { !it.key.local && it.value }
+    // AUD-003: name every engine that is down, so the Hub says what is not ready, in engine order with short
+    // names. The tile shows only "2/4 ready" on one line, so every node keeps the same two-line grid (Chi 21:3xZ);
+    // the spoken text says "2 of 3 ready, GGUF off" and the Status screen, one tap away, lists each engine.
+    val offNames = ui.engines.filterValues { !it }.keys.sortedBy { it.ordinal }.joinToString(", ") { it.short }
+    val offLine = if (ready in 1 until known) "$offNames off" else null
     return listOf(
-        HubNode(HubTarget.CHAT, "Chat", chatValue, chatRoute, chatSignal),
+        HubNode(HubTarget.CHAT, "Chat", chatValue, chatRoute, chatSignal, spokenValue = chatSpoken),
         HubNode(HubTarget.PROMPTS, "Prompts", count(ui.prompts, "saved", "saved")),
         HubNode(HubTarget.MEMORY, "Memory", count(ui.memories, "entry", "entries")),
         HubNode(
             HubTarget.STATUS, "Status",
-            when {
-                known == 0 -> "Probing"
-                // AUD-003: name the engine when exactly one is down, so the Hub says what is not ready.
-                known - ready == 1 -> "$ready of $known ready · ${ui.engines.entries.first { !it.value }.key.label} offline"
-                else -> "$ready of $known ready"
-            },
+            if (known == 0) "Probing" else "$ready/$known ready",
             route = when {
                 known == 0 -> SignalRoute.IDLE
                 localReady -> SignalRoute.LOCAL
@@ -262,6 +278,7 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
             },
             signal = if (known > 0 && ready == 0) SignalKind.FAULT else null,
             busy = known == 0,
+            spokenValue = if (known == 0) "Probing" else listOfNotNull("$ready of $known ready", offLine).joinToString(", "),
         ),
         HubNode(HubTarget.SETTINGS, "Settings", if (ui.privateMode) "Private on" else "Private off"),
         HubNode(
@@ -273,6 +290,8 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
             },
             route = if (ui.keyboardEnabled == true) SignalRoute.LOCAL else SignalRoute.IDLE,
         ),
+        // The one way into Runner. Runs start by hand; nothing here starts one.
+        HubNode(HubTarget.RUNNER, "Runner", "Manual"),
     )
 }
 
@@ -292,7 +311,8 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
     // Which voices can speak (#125), from the neural voice's status: no file reads in composition.
     val ttsProviders by graph.speech.providers.collectAsStateWithLifecycle()
-    val streamingReply by graph.chat.streaming.collectAsStateWithLifecycle()
+    // U17: only whether a reply runs, not every token: the whole stream recomposed the Hub on each token.
+    val replyRunning by remember { graph.chat.streaming.isRunning() }.collectAsStateWithLifecycle(initialValue = graph.chat.streaming.value != null)
     val sessions by remember { graph.db.sessionDao().observeSummaries().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val prompts by remember { graph.imeDb.dao().searchPrompts("").map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
     val memories by remember { graph.memoryStore.observeActive().map { it.size } }.collectAsStateWithLifecycle(initialValue = null)
@@ -312,15 +332,26 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
     LaunchedEffect(gemmaState, settings?.litertlmModelPath) {
         val f = graph.activeLitertlmFile()
         litertlmFile = if (f.isFile) f.name else null
-        engines = mapOf(
+        val probed = mapOf(
             EngineId.NANO to graph.nano.available(),
             EngineId.GEMMA to graph.gemma.available(),
             EngineId.GGUF to graph.gguf.available(),
-            EngineId.OWUI to (online && graph.owui.available()),
         )
+        engines = probed
     }
 
-    val (fellBack, failed) = hubOutcome(decision, debugEvents)
+    // Hex answers a tap in the Hub core with his tap earcon (Chi 2026-12-18: "I have yet to hear any audio feedback").
+    // Same silence rules as the bubble: the Companion sounds switch, Silent, Do Not Disturb, a call, speech playing.
+    val earcons = remember(ctx) { CompanionSoundPlayer(ctx.applicationContext) }
+    DisposableEffect(earcons) { onDispose { earcons.release() } }
+    val soundsOn = settings?.companionSounds ?: CompanionSounds.DEFAULT_ENABLED
+    val hubOpen: (HubTarget) -> Unit = { target ->
+        if (target == HubTarget.HEX_LAB) {
+            earcons.playIfAllowed(CompanionSound.BUBBLE_TAP, enabled = soundsOn, overlayShowing = true, overlayHidden = false, speechPlaying = graph.speech.state.value.busy)
+        }
+        onOpen(target)
+    }
+    val (fellBack, failed) = remember(decision, debugEvents) { hubOutcome(decision, debugEvents) }
     val voice = rememberHubVoice(graph)
     val s = settings
     HubContent(
@@ -337,43 +368,43 @@ fun HubScreen(graph: AppGraph, onOpen: (HubTarget) -> Unit) {
             failed = failed,
             online = online,
             litertlmFile = litertlmFile,
-            // The voice that will speak for a reply that may leave the phone (#125 D3): Chatterbox only when it can, then neural, then system.
-            ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, it.privateMode, online, ttsProviders) } ?: TtsProvider.SYSTEM,
+            // The voice that will speak (#125 D3): neural when it is ready, else the system voice. Both run on the phone.
+            ttsProvider = s?.let { TtsRouting.select(it.ttsProvider, ttsProviders) } ?: TtsProvider.SYSTEM,
             ttsEngine = ttsEngine?.label,
             memoryInChat = s?.memoryInChat ?: true,
             companionName = s?.companionName ?: "",
-            telemetry = hubTelemetry(decision, debugEvents, streaming = streamingReply != null),
+            telemetry = remember(decision, debugEvents, replyRunning) { hubTelemetry(decision, debugEvents, streaming = replyRunning) },
             voice = voice,
             sharingLog = s?.debugShareOn == true,
         ),
-        onOpen = onOpen,
+        onOpen = hubOpen,
     )
 }
 
 @Composable
-fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String = rememberTimeFormat()) {
+fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String = rememberTimeFormat(), initialFolder: Int = 0) {
     val cs = MaterialTheme.colorScheme
     val nodes = hubNodes(ui)
     val engine = hubAnsweringEngine(ui.decision, ui.fellBack)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        ScreenHeader("Hub", "Everything in one place. Tap a node to open it.") {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = InstrumentSpacing.xl)) {
+        // UI-66: with a voice the row under the title is pHi's state and its one control, not filler text.
+        ScreenHeader("Hub", if (ui.voice == null) "Everything in one place. Tap a node to open it." else null) {
             if (ui.sharingLog) {
                 Row(
                     Modifier
                         .clip(MaterialTheme.shapes.small)
                         .background(cs.primaryContainer)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm)
                         .clearAndSetSemantics { contentDescription = "Sharing log" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Led(signal = null, route = SignalRoute.REMOTE, size = 8.dp)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(InstrumentSpacing.sm))
                     Text("Sharing log", style = CodeStyle, color = cs.onPrimaryContainer, maxLines = 1)
                 }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(InstrumentSpacing.sm))
             }
             val word = hubRouteWord(ui.routeMode, ui.privateMode)
-            HubKitChip(onClick = { onOpen(HubTarget.KIT) })
             Row(
                 Modifier
                     .clip(MaterialTheme.shapes.small)
@@ -382,25 +413,34 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                             isColdOccult() -> Modifier.coldOccultChrome(ColdOccultChipShape, selected = false)
                             isAero() -> Modifier.aeroChrome(AeroChipShape)
                             isHellscape() -> Modifier.hellscapeChrome(HellscapeChipShape)
+                            // UI-62: Dark and Light get the same boxed chip as the themed branches.
                             else -> Modifier
+                                .background(cs.surfaceContainerHigh)
+                                .border(InstrumentSize.hairline, cs.outlineVariant, MaterialTheme.shapes.small)
                         },
                     )
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm)
                     .clearAndSetSemantics { contentDescription = "Default route: $word" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Led(signal = null, route = hubRouteShape(ui.routeMode, ui.privateMode), size = 8.dp)
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(InstrumentSpacing.sm))
                 Text(word, style = CodeStyle, color = cs.onSurface, maxLines = 1)
             }
         }
 
+        ui.voice?.let { HubVoiceStrip(it, Modifier.padding(horizontal = InstrumentSpacing.lg).padding(bottom = InstrumentSpacing.sm)) }
         HubStage(
             nodes = nodes,
             core = { coreSize ->
                 val mood = moodFor(engine, streaming = ui.telemetry.streaming, fellBack = ui.fellBack, failed = ui.failed)
                 val voice = ui.voice
-                if (voice != null) DockedVal(diameter = coreSize, voice = voice, mood = mood) else HubCore(
+                // Hex lives in the core: tapping it opens Hex Lab (Chi 19:53: the Kit chip goes, Hex opens the lab).
+                if (voice != null) DockedVal(diameter = coreSize, voice = voice, mood = mood) else Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = "Open Hex Lab") { onOpen(HubTarget.HEX_LAB) },
+                ) { HubCore(
                     diameter = coreSize,
                     name = "Lattice Edge",
                     routeWord = hubRouteWord(ui.routeMode, ui.privateMode),
@@ -413,111 +453,110 @@ fun HubContent(ui: HubUi, onOpen: (HubTarget) -> Unit, timeOf: (Long) -> String 
                         ui.fellBack -> "Last reply fell back"
                         else -> ""
                     },
-                )
+                ) }
             },
             onOpen = onOpen,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lg),
         )
-        ui.voice?.let { HubVoiceStrip(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
 
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Panel(title = "Telemetry", meta = if (ui.telemetry.streaming) "live" else "signals") {
-                TelemetryBody(ui, timeOf)
-            }
-
-            Panel(title = "Signals", meta = "from Router and Status") {
-                val d = ui.decision
-                SignalReadout(
-                    "Last route",
-                    when {
-                        d == null -> "No reply yet"
-                        ui.fellBack -> "${engine?.short ?: "?"} after ${d.order.firstOrNull()?.short ?: "?"} failed · ${timeOf(d.atMillis)}"
-                        ui.failed -> "${engine?.short ?: "?"} failed · ${timeOf(d.atMillis)}"
-                        else -> "${engine?.short ?: "?"} · ${timeOf(d.atMillis)}"
-                    },
-                    route = if (d == null) SignalRoute.IDLE else routeOf(engine),
-                    signal = when {
-                        d == null -> null
-                        ui.failed -> SignalKind.FAULT
-                        ui.fellBack -> SignalKind.CAUTION
-                        else -> null
-                    },
-                )
-                val ready = ui.engines.filter { it.value }.keys.map { it.short }
-                val off = ui.engines.filter { !it.value }.keys.map { it.short }
-                Readout(
-                    "Engines",
-                    when {
-                        ui.engines.isEmpty() -> "Probing"
-                        ready.isEmpty() -> "None ready"
-                        off.isEmpty() -> "${ready.joinToString(", ")} ready"
-                        else -> "${ready.joinToString(", ")} ready · ${off.joinToString(", ")} off"
-                    },
-                )
-                SignalReadout(
-                    "Network",
-                    when {
-                        ui.privateMode -> "Private mode, no cloud"
-                        !ui.online -> "Offline"
-                        else -> "Online · cloud by app rule"
-                    },
-                    route = if (ui.online && !ui.privateMode) SignalRoute.REMOTE else SignalRoute.IDLE,
-                    signal = null,
-                )
-                SignalReadout(
-                    "Voice",
-                    when (ui.ttsProvider) {
-                        TtsProvider.CHATTERBOX -> "Chatterbox"
-                        TtsProvider.NEURAL -> "On-device · neural"
-                        TtsProvider.SYSTEM -> ui.ttsEngine?.let { "On-device · $it" } ?: "On-device"
-                    },
-                    route = if (ui.ttsProvider.remote) SignalRoute.REMOTE else SignalRoute.LOCAL,
-                    signal = null,
-                )
-            }
-
-            Panel(title = "Runtime", meta = "from Settings") {
-                Readout(
-                    "Engine",
-                    when (ui.routeMode) {
-                        RouteMode.AUTO -> "Auto · on-device first"
-                        RouteMode.LOCAL -> "On-device only"
-                        RouteMode.REMOTE -> "Open WebUI first"
-                    },
-                )
-                Readout("Model", ui.litertlmFile ?: "No .litertlm file")
-                Readout("Window", "${hubNumber(HUB_WINDOW_CHARS)} chars")
-                Readout("Memories in chat", if (ui.memoryInChat) "On" else "Off")
-                if (ui.companionName.isNotBlank()) Readout("Companion", ui.companionName)
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Open chat", { onOpen(HubTarget.CHAT) }, Modifier.weight(1f), filled = true)
-                PillButton("Settings", { onOpen(HubTarget.SETTINGS) }, Modifier.weight(1f))
+        Column(Modifier.padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
+            // One folder card instead of three stacked panels: the tabs pick the view, so the page stays short.
+            var folder by rememberSaveable { mutableIntStateOf(initialFolder) }
+            FolderPanel(
+                tabs = HUB_FOLDERS,
+                selected = folder,
+                onSelect = { folder = it },
+                // UI-91 / PH-09: no note beside the tabs; it was cut off on narrow phones and the tab already names the view.
+            ) {
+                when (folder) {
+                    0 -> TelemetryBody(ui, timeOf)
+                    1 -> {
+                        val d = ui.decision
+                        SignalReadout(
+                            "Last route",
+                            when {
+                                d == null -> "No reply yet"
+                                ui.fellBack -> "${engine?.short ?: "?"} after ${d.order.firstOrNull()?.short ?: "?"} failed · ${timeOf(d.atMillis)}"
+                                ui.failed -> "${engine?.short ?: "?"} failed · ${timeOf(d.atMillis)}"
+                                else -> "${engine?.short ?: "?"} · ${timeOf(d.atMillis)}"
+                            },
+                            route = if (d == null) SignalRoute.IDLE else routeOf(engine),
+                            signal = when {
+                                d == null -> null
+                                ui.failed -> SignalKind.FAULT
+                                ui.fellBack -> SignalKind.CAUTION
+                                else -> null
+                            },
+                        )
+                        val ready = ui.engines.filter { it.value }.keys.map { it.short }
+                        val off = ui.engines.filter { !it.value }.keys.map { it.short }
+                        Readout(
+                            "Engines",
+                            when {
+                                ui.engines.isEmpty() -> "Probing"
+                                ready.isEmpty() -> "None ready"
+                                off.isEmpty() -> "${ready.joinToString(", ")} ready"
+                                else -> "${ready.joinToString(", ")} ready · ${off.joinToString(", ")} off"
+                            },
+                        )
+                        SignalReadout(
+                            "Network",
+                            when {
+                                ui.privateMode -> "Private mode, no web tools"
+                                !ui.online -> "Offline"
+                                else -> "Online · web tools when allowed"
+                            },
+                            route = if (ui.online && !ui.privateMode) SignalRoute.REMOTE else SignalRoute.IDLE, // the ring means web tools may reach the network
+                            signal = null,
+                        )
+                        SignalReadout(
+                            "Voice",
+                            when (ui.ttsProvider) {
+                                TtsProvider.NEURAL -> "On-device · neural"
+                                TtsProvider.SYSTEM -> ui.ttsEngine?.let { "On-device · $it" } ?: "On-device"
+                            },
+                            route = SignalRoute.LOCAL,
+                            signal = null,
+                        )
+                    }
+                    else -> {
+                        Readout(
+                            "Engine",
+                            when (ui.routeMode) {
+                                RouteMode.AUTO -> "Auto · on-device first"
+                                RouteMode.LOCAL -> "On-device only"
+                            },
+                        )
+                        Readout("Model", ui.litertlmFile ?: "No .litertlm file")
+                        Readout("Window", "${hubNumber(HUB_WINDOW_CHARS)} chars")
+                        Readout("Memories in chat", if (ui.memoryInChat) "On" else "Off")
+                        if (ui.companionName.isNotBlank()) Readout("Companion", ui.companionName)
+                    }
+                }
             }
         }
     }
 }
 
+/** The Hub's folder card tabs, in order. */
+val HUB_FOLDERS = listOf("Telemetry", "Signals", "Runtime")
+
 @Composable
-private fun rememberTimeFormat(): (Long) -> String {
-    val f = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
-    return { at -> f.format(Date(at)) }
-}
+private fun rememberTimeFormat(): (Long) -> String = remember { { at: Long -> shownTime(at) } }
 
 /** A Readout with the route shape and state mark before the value. */
 @Composable
 private fun SignalReadout(label: String, value: String, route: SignalRoute?, signal: SignalKind?) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).clearAndSetSemantics { contentDescription = "$label $value" },
+        Modifier.fillMaxWidth().padding(vertical = InstrumentSpacing.xs).clearAndSetSemantics { contentDescription = "$label $value" },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Led(signal = signal, route = route, size = 9.dp)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Text(
                 value, style = CodeStyle, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
             )
@@ -527,7 +566,7 @@ private fun SignalReadout(label: String, value: String, route: SignalRoute?, sig
 
 /**
  * The orbital stage. BoxWithConstraints gives the square's side; the core is sized from it (never under
- * 124dp, and it grows with the text inside). The Layout measures the six tiles first and puts them on a
+ * 124dp, and it grows with the text inside). The Layout measures the tiles first and puts them on a
  * circle whose radius keeps every tile inside the square, starting at the top and going clockwise. The
  * measured radii feed the ring drawing, which sits in its own graphics layer so the 56 s / 36 s spins
  * invalidate only that layer. Rings stand still under reduced motion. Spokes are hairlines to each tile.
@@ -649,8 +688,8 @@ fun HubStage(nodes: List<HubNode>, core: @Composable (coreSize: Dp) -> Unit, onO
 /** Core diameter as a share of the stage side (the mock-up's 38cqw). */
 private const val CORE_FRACTION = 0.38f
 
-/** Widest a tile may be, as a share of the stage side, so two side tiles and the core fit across. */
-private const val TILE_MAX_FRACTION = 0.30f
+/** Widest a tile may be, as a share of the stage side. Room for a two-word value at the system font size; the core shrinks if a tile comes close (see coreMax). */
+private const val TILE_MAX_FRACTION = 0.34f
 
 /** Clear space between the core and the nearest tile, and the smallest the core may shrink to. */
 private val CORE_GAP = 6.dp
@@ -714,11 +753,11 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
                     cold -> Modifier.coldOccultChrome(shape, selected = false, edgeOverride = edge)
                     aero -> Modifier.aeroChrome(shape, border = edge)
                     hellscape -> Modifier.hellscapeChrome(shape, border = edge)
-                    else -> Modifier.clip(shape).background(cs.surfaceContainerHigh).border(1.dp, cs.outlineVariant, shape)
+                    else -> Modifier.clip(shape).background(cs.surfaceContainerHigh).border(InstrumentSize.hairline, cs.outlineVariant, shape)
                 },
             )
             .clickable(interaction, null, role = Role.Button, onClickLabel = "Open ${node.title}") { onOpen(node.target) }
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs)
             .clearAndSetSemantics { contentDescription = node.spoken },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -732,8 +771,9 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
             if (node.route != null || node.signal != null) {
                 // Tiles are a raised fill, where `outline` falls under 3:1: the idle ring takes on-surface-variant.
                 Led(signal = node.signal, route = node.route, busy = node.busy, size = 8.dp, idleColor = cs.onSurfaceVariant)
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(InstrumentSpacing.xs))
             }
+            // At most two lines (Chat's "3 sessions · Gemma" may wrap once in a narrow tile); Status is one line.
             Text(node.value, style = CodeStyle, color = valueInk, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
@@ -747,16 +787,39 @@ private fun HubNodeTile(node: HubNode, onOpen: (HubTarget) -> Unit, modifier: Mo
  * The model file is spoken, and shown in the Runtime panel. Above 115% font scale the globe steps aside so the
  * words keep the room inside the circle.
  */
+/** How much of the HellScape core's fill is left: almost clear, so the tesseract inside reads through it. */
+private const val HEX_GLASS_ALPHA = 0.22f
+
 @Composable
 private fun HubCore(diameter: Dp, name: String, routeWord: String, route: SignalRoute, model: String, mood: InstrumentMood, lastTurn: String) {
     val cs = MaterialTheme.colorScheme
     val aero = isAero()
     val hellscape = isHellscape()
     val cold = isColdOccult()
+    // HellScape: the core is Hex's see-through home. It reports where it is so the tesseract starts each
+    // Hub visit inside it, and the core's own fill drops to a faint glass so Hex shows through.
+    val anchor = LocalHexAnchor.current
+    if (hellscape) {
+        DisposableEffect(anchor) {
+            anchor.arrive()
+            onDispose { anchor.leave() }
+        }
+    }
     Column(
         Modifier
             // Never under the stage's share, and it grows with the text at large font scales (a circle that fits).
             .sizeIn(minWidth = diameter, minHeight = diameter)
+            .then(
+                if (hellscape) {
+                    Modifier.onGloballyPositioned { c ->
+                        val r = c.size.width / 2f
+                        anchor.center = c.positionInRoot() + Offset(r, c.size.height / 2f)
+                        anchor.radius = r
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .moodRing(mood, CircleShape, active = true, strokeWidth = 2.5.dp)
             .clip(CircleShape)
             .drawWithCache {
@@ -782,7 +845,7 @@ private fun HubCore(diameter: Dp, name: String, routeWord: String, route: Signal
                     center = Offset(size.width * 0.36f, size.height * 0.22f), radius = size.width * 0.32f,
                 )
                 onDrawBehind {
-                    drawCircle(fill)
+                    drawCircle(fill, alpha = if (hellscape) HEX_GLASS_ALPHA else 1f)
                     drawCircle(glass)
                     when {
                         cold -> {
@@ -795,28 +858,15 @@ private fun HubCore(diameter: Dp, name: String, routeWord: String, route: Signal
                     }
                 }
             }
-            .padding(10.dp)
+            .padding(InstrumentSpacing.md)
             .clearAndSetSemantics { contentDescription = listOf(name, routeWord, "Model $model", lastTurn).filter { it.isNotBlank() }.joinToString(". ") },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (LocalDensity.current.fontScale <= 1.15f) {
-            WireGlobe(Modifier.size(diameter * 0.36f))
-            Spacer(Modifier.height(2.dp))
-        }
-        Text(
-            name.uppercase(), style = CodeStyle.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
-            color = cs.onSurface, maxLines = 2, textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(2.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Led(signal = null, route = route, size = 8.dp)
-            Spacer(Modifier.width(5.dp))
-            Text(
-                routeWord, style = MaterialTheme.typography.labelSmall,
-                color = if (route == SignalRoute.REMOTE) SignalKind.REMOTE.color() else SignalKind.LOCAL.color(),
-                maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
-            )
+        // UI-32: no words in the core (they ran across the ring). HellScape shows Hex through the glass; the other
+        // themes show the wire globe. The route lives in the header chip; the name, route and model are spoken.
+        if (!hellscape) {
+            WireGlobe(Modifier.size(diameter * 0.56f))
         }
     }
 }
@@ -872,7 +922,7 @@ private fun WireGlobe(modifier: Modifier) {
                         px[i] = cx + rx * r * k
                         py[i] = cy + y * r * k
                     }
-                    path.reset()
+                    path.rewind()
                     for (ring in 0..GLOBE_RINGS) {
                         val base = ring * GLOBE_SEG
                         for (j in 0 until GLOBE_SEG) {
@@ -908,26 +958,3 @@ private val GLOBE_POINTS: FloatArray = FloatArray((GLOBE_RINGS + 1) * GLOBE_SEG 
     }
 }
 
-/** A chip in the Hub header that opens the Hub UI kit: the tabs, the accordion and the expandable section. */
-@Composable
-private fun HubKitChip(onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .heightIn(min = InstrumentSpacing.minTouchTarget)
-            .clip(MaterialTheme.shapes.small)
-            .then(
-                when {
-                    isColdOccult() -> Modifier.coldOccultChrome(ColdOccultChipShape, selected = false)
-                    isAero() -> Modifier.aeroChrome(AeroChipShape)
-                    isHellscape() -> Modifier.hellscapeChrome(HellscapeChipShape)
-                    else -> Modifier
-                },
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(if (isColdOccult()) "KIT" else "Kit", style = if (isColdOccult()) ColdOccultLabelStyle else CodeStyle, color = cs.onSurface, maxLines = 1)
-    }
-}

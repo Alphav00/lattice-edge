@@ -44,9 +44,6 @@ abstract class DefenseAppFunctions : AppFunctionService() {
     private val appContext: Context get() = applicationContext
     private val graph get() = appContext.graph
     private val dao by lazy { ImeDatabase.get(appContext).dao() }
-    private val cloudPrefs by lazy {
-        appContext.getSharedPreferences(ImeController.CLOUD_PREFS, Context.MODE_PRIVATE)
-    }
 
     /** The one gate: off until the user turns it on. Every call checks it before any action. */
     private suspend fun requireOptIn() {
@@ -61,10 +58,8 @@ abstract class DefenseAppFunctions : AppFunctionService() {
         // The keyboard watches the table, so an open one refuses the new block from the next field.
         blockHost = { pkg -> dao.addNeverAi(NeverAiEntity(pkg)) },
         closeCloud = {
-            // The live keyboard also updates its own chips and stops an open cloud run.
-            if (!DefenseBridge.closeCloud()) {
-                cloudPrefs.edit().putBoolean(ImeController.CLOUD_EVERYWHERE, false).apply()
-            }
+            // No model or voice runs off the phone any more, so there is nothing to close.
+            DefenseBridge.closeCloud()
         },
         stopRun = { DefenseBridge.stopRun() },
         log = { code -> graph.debugLog.add("defense", detail = "appfn:" + code) },
@@ -99,8 +94,7 @@ abstract class DefenseAppFunctions : AppFunctionService() {
     /**
      * Turns off "Allow cloud everywhere".
      *
-     * After this call, a keyboard run reaches Open WebUI only when an app has its own rule, and
-     * Private mode still wins over every rule. A cloud run that is open is stopped.
+     * Retired with Open WebUI (N1): every keyboard run is already on the phone, so there is nothing to turn off.
      *
      * @return Whether cloud access is off, and one short sentence for the agent.
      */

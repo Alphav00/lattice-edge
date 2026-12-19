@@ -28,7 +28,6 @@ is caught.
 | decision.situation_cap | Decision situation cap | 4,000 characters | fixed | `DecisionArgs.MAX_SITUATION_CHARS` |
 | decision.input_window | Decision input window | 512 tokens | fixed | `MediaPipeDecisionEngine.MAX_TOKENS` |
 | gguf.reply_default | GGUF reply default | 4,096 tokens | default | `LlamaCppJniBackend.MAX_NEW_TOKENS` |
-| owui.min_context | Open WebUI context to set | 32,000 tokens | fixed | `OWUI_MIN_CONTEXT` |
 | fallback.wait | Fallback wait | 20 s | default | `DEFAULT_FALLBACK_WAIT_S` |
 | dream.proposals | Dreaming proposals a run | 10 | default | `DreamSettings.DEFAULT_MAX_PROPOSALS` |
 | dream.passes | Dreaming passes a run | 5 | default | `DreamSettings.DEFAULT_MAX_PASSES` |
@@ -39,7 +38,7 @@ is caught.
 | overlay.bubble | Companion bubble size | 60 dp | default | `EdgeDock.BUBBLE_DP` |
 | overlay.bubble_min | Smallest bubble | 48 dp | fixed | `EdgeDock.MIN_BUBBLE_DP` |
 | overlay.bubble_max | Largest bubble | 120 dp | fixed | `EdgeDock.MAX_BUBBLE_DP` |
-| overlay.sounds | Companion sounds | 0 flag (0 off, 1 on) | default | `CompanionSounds.DEFAULT_ENABLED` |
+| overlay.sounds | Companion sounds | 1 flag (0 off, 1 on) | default | `CompanionSounds.DEFAULT_ENABLED` |
 | debug.log_capacity | Debug events kept | 100 events | fixed | `DebugLog.DEFAULT_CAPACITY` |
 
 ## Where this differs from the Hex audit of 2026-12-11

@@ -37,6 +37,11 @@ jobs:
           raise SystemExit(1 if errors else 0)
           PY
 
+      # WO-U2: layout sizes come from InstrumentSpacing / InstrumentSize. Raw `N.dp` literals may only
+      # go down, per file, against docs/ui/dp-baseline.json.
+      - name: Ratchet raw dp literals against the token baseline
+        run: python3 scripts/check_dp_literals.py
+
       # The lab checks: every token alias resolves, the page matches the Kotlin source it is
       # generated from, the page physics matches that source, and the page really draws and
       # moves in a real browser.
@@ -77,6 +82,7 @@ jobs:
           ./gradlew --no-daemon -q buildEnvironment > build/dep-reports/buildEnvironment.txt
           ./gradlew --no-daemon -q :app:dependencies > build/dep-reports/app-all-configurations.txt
           ./gradlew --no-daemon -q :core:dependencies > build/dep-reports/core-all-configurations.txt
+          ./gradlew --no-daemon -q :qa-harness:dependencies > build/dep-reports/qa-harness-all-configurations.txt
           python3 scripts/check-vulnerable-deps.py build/dep-reports/*.txt
 
       - name: Decode persistent debug keystore
@@ -198,6 +204,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The QA harness instruments the app, so the platform only starts it when the test APK
+      # carries the same certificate as the app build (the key decoded above). Shipping the APK
+      # is what makes a device run possible at all.
+      - name: Upload QA harness test APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: lattice-edge-qa-harness-apk
+          path: qa-harness/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
   # Signed release APK: main only, after `build` is green, so the release key never reaches
   # pull request builds.
   release:
@@ -247,3 +264,13 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      # R8 renames library code (#136): keep the mapping so release crash traces can be decoded.
+      - name: Upload R8 mapping
+        if: env.LATTICE_RELEASE_SIGNED == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: lattice-edge-release-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90

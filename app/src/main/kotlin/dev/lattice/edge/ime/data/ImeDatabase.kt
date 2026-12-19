@@ -14,7 +14,6 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import dev.lattice.edge.ime.CloudRule
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "saved_prompts")
@@ -26,8 +25,8 @@ data class SavedPromptEntity(
     val tags: String = "",
     val macroPresetId: String? = null,
     /**
-     * May this prompt use Open WebUI? On by default: the cloud still opens only when Open WebUI is the chosen
-     * engine and "Allow cloud everywhere" or a per-app rule is on. Off means "Keep on phone" (runs locally, #102).
+     * Retired with Open WebUI (N1): every prompt runs on the phone now. The column stays so the saved
+     * database needs no migration; nothing reads it.
      */
     val allowCloud: Boolean = true,
     val pinned: Boolean = false,
@@ -42,11 +41,9 @@ data class SavedPromptEntity(
 @Entity(tableName = "macro_presets")
 data class MacroPresetEntity(@PrimaryKey val id: String, val name: String, val macros: String, val macroSetVersion: Int)
 
+/** Retired with Open WebUI (N1): nothing reads or writes this table. It stays so the saved database needs no migration. */
 @Entity(tableName = "cloud_rules")
 data class CloudRuleEntity(@PrimaryKey val id: String, val hostPackage: String, val action: String, val enabled: Boolean, val createdAt: Long)
-
-/** The core rule for this stored row. One mapping, so the keyboard, the app and the policy cannot drift. */
-fun CloudRuleEntity.toCloudRule(): CloudRule = CloudRule(hostPackage, action, enabled)
 
 @Entity(tableName = "never_ai_packages")
 data class NeverAiEntity(@PrimaryKey val hostPackage: String)
@@ -177,9 +174,8 @@ abstract class ImeDatabase : RoomDatabase() {
 
 /**
  * One-time data fix, no schema change: every prompt saved before this build was stored with allowCloud = false
- * (each save path hardcoded it and no switch could turn it on), so Library prompts never reached Open WebUI.
- * On the first open after the upgrade every saved prompt is set to allow the cloud once; after that the
- * per-prompt "Keep on phone" switch is the user's. The flag lives in its own prefs file so a reinstall reruns it
+ * (each save path hardcoded it and no switch could turn it on), so Library prompts never reached a server. Retired with Open WebUI (N1): the flag is no longer read.
+ * On the first open after the upgrade every saved prompt is set to allow the cloud once; nothing uses it. The flag lives in its own prefs file so a reinstall reruns it
  * only on an empty table.
  */
 internal class SavedPromptCloudUpgrade(private val ctx: Context) : RoomDatabase.Callback() {

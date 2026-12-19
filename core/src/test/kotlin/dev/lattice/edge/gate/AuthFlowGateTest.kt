@@ -1,7 +1,6 @@
 package dev.lattice.edge.gate
 
 import dev.lattice.edge.avatar.OverlayMacros
-import dev.lattice.edge.engine.OwuiConfig
 import dev.lattice.edge.horus.HorusSigning
 import dev.lattice.edge.horus.HorusTrust
 import dev.lattice.edge.horus.JdkEd25519
@@ -41,11 +40,6 @@ class AuthFlowGateTest {
         val tbd = CfAccess.validateCredentials("cf-id", "[" + "TB" + "D]")
         assertTrue(tbd is GateResult.HardStop)
         assertEquals("ZP-06", (tbd as GateResult.HardStop).failure.gateId)
-
-        val owui = { secret: String -> OwuiConfig("https://owui.example.org", "cf-id.access", secret, "sk-1", "m").complete }
-        assertFalse(owui("CHANGE" + "ME"))
-        assertFalse(owui(""))
-        assertTrue(owui("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"))
     }
 
     @Test fun mcp_portal_client_rejects_placeholder_credentials_without_consuming_receipt() = runTest {

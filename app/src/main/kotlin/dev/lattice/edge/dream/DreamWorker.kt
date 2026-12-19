@@ -18,7 +18,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dev.lattice.edge.AppGraph
-import dev.lattice.edge.engine.OwuiEphemeral
 import dev.lattice.edge.graph
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
@@ -54,7 +53,7 @@ class DreamWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val s = graph.settings.dreamSettings()
         if (s.mode == DreamMode.OFF || (trigger == DreamTrigger.NIGHTLY && s.mode != DreamMode.NIGHTLY)) return Result.success()
 
-        val engineName = if (s.engine == DreamEngineChoice.OPEN_WEBUI) EngineId.OWUI.name else EngineId.GEMMA.name
+        val engineName = EngineId.GEMMA.name
         val decision = DreamEngineGate.decide(engineFacts(graph, s))
         if (decision is DreamEngineDecision.Refuse) {
             // Every refusal leaves a journal row, so Settings shows why nothing happened (review MAJOR 4).
@@ -78,18 +77,11 @@ class DreamWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             Notifications.ensureChannels(applicationContext)
             // Android 12+ can refuse a foreground start from the background; the run then goes on
             // without the notification, inside the normal worker window (review MINOR 2).
-            runCatching { setForeground(info(if (run.cloud) "Tidying memory on Open WebUI" else "Tidying memory on this phone")) }
+            runCatching { setForeground(info("Tidying memory on this phone")) }
                 .onFailure { graph.debugLog.add("dream", detail = "no foreground: " + it.javaClass.simpleName) }
-            val engine = if (run.engine == EngineId.GEMMA) graph.gemma else graph.dreamOwui
+            val engine = graph.gemma
             val reason = { if (Build.VERSION.SDK_INT >= 31) cancelReason(stopReason) else "cancelled" }
-            val report = if (run.cloud) {
-                // Ephemeral: no Open WebUI chat record is created for a dream.
-                withContext(OwuiEphemeral) {
-                    graph.dreamRunner.run(engine, true, s, trigger, constraintsMet = true, cancelReason = reason) { graph.dreamLease.wasPreempted(job) }
-                }
-            } else {
-                graph.dreamRunner.run(engine, false, s, trigger, constraintsMet = true, cancelReason = reason) { graph.dreamLease.wasPreempted(job) }
-            }
+            val report = graph.dreamRunner.run(engine, false, s, trigger, constraintsMet = true, cancelReason = reason) { graph.dreamLease.wasPreempted(job) }
             // Counts only, never text.
             graph.debugLog.add("dream", detail = "${report.outcome.lowercase()}: ${report.proposals} proposals")
         } finally {
@@ -119,25 +111,17 @@ class DreamWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         suspend fun engineFacts(graph: AppGraph, s: DreamSettings): DreamEngineFacts {
             val choice = graph.settings.snapshot().choice
             val picked = (choice as? ModelChoice.Local)?.engine?.takeIf { it == EngineId.GEMMA || it == EngineId.GGUF }
-            val owui = s.engine == DreamEngineChoice.OPEN_WEBUI
             return DreamEngineFacts(
                 settings = s,
                 activeLocal = graph.coordinator.activeHeavy ?: picked,
-                gemmaInstalled = !owui && runCatching { graph.gemma.available() }.getOrDefault(false),
-                unmetered = owui && unmetered(graph),
-                owuiHealthy = owui && s.allowOpenWebUi && runCatching { graph.dreamOwui.available() }.getOrDefault(false),
+                gemmaInstalled = runCatching { graph.gemma.available() }.getOrDefault(false),
             )
-        }
-
-        private fun unmetered(graph: AppGraph): Boolean {
-            val cm = graph.app.getSystemService(ConnectivityManager::class.java) ?: return false
-            return cm.activeNetwork != null && !cm.isActiveNetworkMetered
         }
 
         fun constraints(s: DreamSettings, manual: Boolean): Constraints = Constraints.Builder()
             .setRequiresCharging(!manual && s.requireCharging)
             .setRequiresDeviceIdle(!manual && s.requireIdle)
-            .setRequiredNetworkType(if (s.engine == DreamEngineChoice.OPEN_WEBUI) NetworkType.UNMETERED else NetworkType.NOT_REQUIRED)
+            .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
             .build()
 
         /** Schedules or cancels the nightly run for [s]; called whenever the Learning settings change. */

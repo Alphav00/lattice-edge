@@ -33,44 +33,35 @@ class RouterLocalOnlyHistoryTest {
     private val mixed = listOf(
         ChatMsg(Role.SYSTEM, "sys"),
         ChatMsg(Role.USER, "hello"),
-        ChatMsg(Role.ASSISTANT, "hi", EngineId.OWUI),
+        ChatMsg(Role.ASSISTANT, "hi", EngineId.NANO),
         ChatMsg(Role.USER, "what does this say", localOnly = true),
         ChatMsg(Role.ASSISTANT, secret, EngineId.GEMMA, localOnly = true),
         ChatMsg(Role.USER, "and one more thing"),
-        ChatMsg(Role.ASSISTANT, "sure", EngineId.OWUI),
+        ChatMsg(Role.ASSISTANT, "sure", EngineId.NANO),
         ChatMsg(Role.USER, "thanks"),
     )
 
-    private fun rig(nano: Fake = Fake(EngineId.NANO), gemma: Fake = Fake(EngineId.GEMMA), owui: Fake = Fake(EngineId.OWUI)) =
-        Triple(Router(listOf(nano, gemma, owui).associateBy { it.id }, { true }, emptyList()), owui, gemma)
-
-    @Test fun cloud_request_after_a_mixed_conversation_has_no_marked_row() = runTest {
-        val (router, owui, _) = rig()
-        router.run(RouteRequest(mixed, mode = RouteMode.REMOTE)).toList()
-        assertEquals(1, owui.calls)
-        assertTrue(owui.sent.none { it.content == secret || it.content == "what does this say" })
-        assertEquals(listOf("sys", "hello", "hi", "and one more thing", "sure", "thanks"), owui.sent.map { it.content })
-    }
+    private fun rig(nano: Fake = Fake(EngineId.NANO), gemma: Fake = Fake(EngineId.GEMMA)) =
+        Triple(Router(listOf(nano, gemma).associateBy { it.id }, { true }, emptyList()), nano, gemma)
 
     @Test fun on_device_engines_still_see_the_marked_rows() = runTest {
-        val (router, owui, gemma) = rig(nano = Fake(EngineId.NANO, fail = true))
+        val (router, _, gemma) = rig(nano = Fake(EngineId.NANO, fail = true))
         router.run(RouteRequest(mixed, mode = RouteMode.LOCAL)).toList()
-        assertEquals(0, owui.calls)
         assertTrue(gemma.sent.any { it.content == secret })
     }
 
-    @Test fun cloud_request_after_a_fallback_from_local_has_no_marked_row() = runTest {
-        val (router, owui, _) = rig(nano = Fake(EngineId.NANO, fail = true), gemma = Fake(EngineId.GEMMA, fail = true))
-        val events = router.run(RouteRequest(mixed)).toList()
-        assertEquals(1, owui.calls); assertTrue(owui.sent.none { it.localOnly || it.content == secret })
-        assertTrue(events.isNotEmpty())
+    @Test fun a_marked_row_in_the_history_closes_the_off_device_gate_for_the_turn() = runTest {
+        val req = RouteRequest(mixed)
+        assertFalse(req.offDeviceToolsAllowed())
+        assertTrue(RouteRequest(mixed.filterNot { it.localOnly }).offDeviceToolsAllowed())
     }
 
-    @Test fun all_marked_history_leaves_no_marked_text_for_owui_even_with_memory_free_request() = runTest {
-        val (router, owui, _) = rig()
-        val onlyMarked = listOf(ChatMsg(Role.SYSTEM, "sys"), ChatMsg(Role.USER, "q", localOnly = true), ChatMsg(Role.ASSISTANT, secret, localOnly = true), ChatMsg(Role.USER, "next"))
-        router.run(RouteRequest(onlyMarked, mode = RouteMode.REMOTE)).toList()
-        assertFalse(owui.sent.any { it.content == secret })
+    @Test fun the_fallback_chain_keeps_every_marked_row_on_the_phone() = runTest {
+        val (router, nano, gemma) = rig(nano = Fake(EngineId.NANO, fail = true))
+        val events = router.run(RouteRequest(mixed)).toList()
+        assertEquals(1, nano.calls)
+        assertEquals(1, gemma.calls)
+        assertTrue(events.filterIsInstance<RouterEvent.FellBack>().single().to.local)
     }
 
     @Test fun marker_round_trips_through_a_route_reason() {
@@ -83,10 +74,9 @@ class RouterLocalOnlyHistoryTest {
     }
 
     @Test fun taint_rules() {
-        assertTrue(LocalOnlyRows.taints(screenTurn = true, historyHadMarked = false, answeredByCloud = true))
-        assertTrue(LocalOnlyRows.taints(false, historyHadMarked = true, answeredByCloud = false))
-        assertFalse(LocalOnlyRows.taints(false, historyHadMarked = true, answeredByCloud = true))
-        assertFalse(LocalOnlyRows.taints(false, false, false))
+        assertTrue(LocalOnlyRows.taints(screenTurn = true, historyHadMarked = false))
+        assertTrue(LocalOnlyRows.taints(false, historyHadMarked = true))
+        assertFalse(LocalOnlyRows.taints(false, false))
     }
 
     @Test fun screen_turn_error_text_is_hidden() {

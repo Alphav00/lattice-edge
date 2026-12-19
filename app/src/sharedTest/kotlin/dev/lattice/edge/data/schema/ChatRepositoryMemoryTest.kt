@@ -51,7 +51,7 @@ class ChatRepositoryMemoryTest {
     private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private class FakeOwui(var script: List<ChatEvent> = listOf(ChatEvent.Token("hi from OWUI"), ChatEvent.Done)) : ChatEngine {
-        override val id = EngineId.OWUI
+        override val id = EngineId.GGUF
         var lastHistory: List<ChatMsg> = emptyList()
         /** Runs inside the stream, before the script (to change settings mid-turn or throw). */
         var during: suspend () -> Unit = {}
@@ -79,7 +79,7 @@ class ChatRepositoryMemoryTest {
         settings = SettingsRepository(targetContext)
         owui = FakeOwui()
         // No on-device engine: every turn goes to Open WebUI.
-        val router = Router(mapOf(EngineId.OWUI to owui), { true }, emptyList())
+        val router = Router(mapOf(EngineId.GGUF to owui), { true }, emptyList())
         repo = ChatRepository(
             db.messageDao(), db.sessionDao(), router, settings,
             memory = ChatMemory(records = { store.list() }, io = Dispatchers.Unconfined),
@@ -111,7 +111,7 @@ class ChatRepositoryMemoryTest {
 
         val rows = db.messageDao().observeSession(session).first()
         val reply = rows.last()
-        assertEquals(EngineId.OWUI.name, reply.engine)
+        assertEquals(EngineId.GGUF.name, reply.engine)
         assertTrue(reply.routeReason.orEmpty(), reply.routeReason.orEmpty().endsWith("memory: 1"))
         for (row in rows) {
             assertFalse(row.content.contains("Chi-NAME-VALUE"))
@@ -188,7 +188,7 @@ class ChatRepositoryMemoryTest {
     @Test fun a_chat_turn_cancels_a_dream_on_gemma_and_starts_the_quiet_period() = runBlocking<Unit> {
         settings.setPrivate(false)
         val lease = DreamLease()
-        val leased = ChatRepository(db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.OWUI to owui), { true }, emptyList()), settings, dreamLease = lease)
+        val leased = ChatRepository(db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GGUF to owui), { true }, emptyList()), settings, dreamLease = lease)
         val dream = Job()
         assertEquals(null, lease.tryAcquire(dream, EngineId.GEMMA))
         lease.release(dream)

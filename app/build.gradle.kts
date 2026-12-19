@@ -104,8 +104,19 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            // R8 shrinking and resource shrinking (#136); keep rules in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseKs != null) signingConfig = signingConfigs.getByName("release")
+        }
+        // The release build exactly, but signed with the debug key, so `adb install -r` can replace the
+        // debug app on the phone and keep its data (#136). For phone checks of the minified build only;
+        // never published. Not debuggable, so `run-as` does not work on it.
+        create("qa") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
     }
 
@@ -131,9 +142,12 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":runner"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    // Installs app/src/main/baseline-prof.txt (and the libraries' profiles) on sideloaded builds too (hardening H2).
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

@@ -731,6 +731,17 @@ fun humanMessage(f: MemoryFailure): String = when (f.code) {
     else -> "${f.message} (${f.code.name})"
 }
 
+/** A stored error code ([MemoryErrorCode] name) as a few plain words for History (MM2-14). */
+fun errorWords(code: String): String = when (MemoryErrorCode.entries.firstOrNull { it.name == code }) {
+    MemoryErrorCode.ERR_VERSION_CONFLICT -> "changed meanwhile"
+    MemoryErrorCode.ERR_DUPLICATE_RECORD_KEY -> "key already used"
+    MemoryErrorCode.ERR_RECORD_NOT_FOUND -> "no longer here"
+    MemoryErrorCode.ERR_ZERO_PLACEHOLDER_VIOLATION -> "had a placeholder"
+    MemoryErrorCode.ERR_STATE_OSCILLATION -> "same change failed before"
+    MemoryErrorCode.ERR_CONFIRMATION_REQUIRED -> "not confirmed"
+    else -> "a check failed"
+}
+
 /** InputStream.readNBytes exists only from API 33; this reads up to [limit] bytes on any level. */
 private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
     val out = java.io.ByteArrayOutputStream()

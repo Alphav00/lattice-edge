@@ -12,7 +12,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
- * Plays Chatterbox's 16-bit PCM through an [AudioTrack] (#114) with the same [attrs]
+ * Plays the neural voice's 16-bit PCM through an [AudioTrack] with the same [attrs]
  * (USAGE_ASSISTANT) the controller requests audio focus with.
  *
  * The pieces of one chunk share a track while their format (sample rate, channels) stays the same,

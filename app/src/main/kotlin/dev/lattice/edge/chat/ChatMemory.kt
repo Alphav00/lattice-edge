@@ -25,7 +25,7 @@ import java.time.Instant
  *
  * [privateNotes] (the text of live private scratch pad notes) is read on every turn, memory on or off:
  * its masking set ([MemoryContext.privateNoteValues]) joins the turn's local-only values, so the Router
- * masks a private note in every message it sends to Open WebUI. No note text reaches the Debug panel.
+ * keeps web and MCP tools off for a turn that holds a private note. No note text reaches the Debug panel.
  */
 class ChatMemory(
     private val records: suspend () -> List<MemoryRecord>,
@@ -73,8 +73,8 @@ class ChatMemory(
         debugLog?.add(
             "memory",
             detail = "local ${blocks.local.used} (+${blocks.local.omitted} over cap), " +
-                "nano ${blocks.nano.used}, cloud ${blocks.cloud.used}, wiki ${blocks.local.wikiUsed}/${blocks.cloud.wikiUsed}" +
-                (if (turn != null) ", lexicon ${blocks.local.lexiconUsed}/${blocks.cloud.lexiconUsed}, last reaction ${if (blocks.lastReaction) 1 else 0}" else ""),
+                "nano ${blocks.nano.used}, wiki ${blocks.local.wikiUsed}" +
+                (if (turn != null) ", lexicon ${blocks.local.lexiconUsed}, last reaction ${if (blocks.lastReaction) 1 else 0}" else ""),
         )
         return if (blocks.local.isEmpty && blocks.localOnlyValues.isEmpty()) req else req.copy(memory = blocks)
     }
@@ -110,7 +110,7 @@ class ChatMemory(
     }
 
     private companion object {
-        val EMPTY_BLOCKS = MemoryContextBlocks(MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY)
+        val EMPTY_BLOCKS = MemoryContextBlocks(MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY)
     }
 }
 
@@ -119,3 +119,13 @@ fun memoryNoteOf(routeReason: String?): String? =
     routeReason?.split("; ")?.firstOrNull { it.startsWith(MEMORY_PREFIX) }
 
 internal const val MEMORY_PREFIX = "memory: "
+
+/**
+ * CC.3: "N older" (exchanges summarised) when the answering engine got older exchanges as an on-phone summary, from the
+ * "summarised: N" part of the route reason; null otherwise.
+ */
+fun summaryNoteOf(routeReason: String?): String? =
+    routeReason?.split("; ")?.firstOrNull { it.startsWith(SUMMARY_PREFIX) }
+        ?.removePrefix(SUMMARY_PREFIX)?.toIntOrNull()?.let { "$it older" }
+
+internal const val SUMMARY_PREFIX = "summarised: "

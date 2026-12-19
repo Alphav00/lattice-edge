@@ -57,9 +57,19 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.TextStyle
+import dev.lattice.edge.ui.theme.aeroChrome
+import dev.lattice.edge.ui.theme.hellscapeChrome
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,6 +95,23 @@ import dev.lattice.edge.ui.theme.coldOccultPrimaryGlow
 import dev.lattice.edge.ui.theme.hellscapePanel
 import dev.lattice.edge.ui.theme.hellscapePanelHead
 import dev.lattice.edge.ui.theme.prismEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.StrokeCap
+import dev.lattice.edge.ui.theme.LocalCornerKit
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.runtime.ReadOnlyComposable
 import dev.lattice.edge.ui.theme.color
 import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.isColdOccult
@@ -92,6 +119,7 @@ import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.ui.theme.signalBorder
 import kotlin.math.PI
+import dev.lattice.edge.ui.theme.InstrumentSize
 
 // Shared building blocks for the Obsidian / Plaza screens. Colors come only from the theme tokens.
 
@@ -111,8 +139,16 @@ fun panelColor(): Color = if (LocalInstrumentColors.current.dark) MaterialTheme.
 @Composable
 fun wellColor(): Color = if (LocalInstrumentColors.current.dark) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerLow
 
-/** Short engine name used on badges: Nano, Gemma, OWUI. */
-val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "Gemma"; EngineId.GGUF -> "GGUF"; EngineId.OWUI -> "OWUI" }
+/**
+ * The one engine naming table (MiniMax MM2-11): [title] wherever there is room (pickers, tiles, Settings),
+ * [short] on badges and chips. The on-device engine is "LiteRT-LM" in both (Chi chose it 2026-12-18);
+ * "Gemma" names only a model file (catalog titles, file names), shown beside the engine where it matters.
+ * Core's EngineId.label stays for logs.
+ */
+val EngineId.title: String get() = when (this) { EngineId.NANO -> "Gemini Nano"; EngineId.GEMMA -> "LiteRT-LM"; EngineId.GGUF -> "GGUF" }
+
+/** Short engine name used on badges: Nano, LiteRT-LM, GGUF. */
+val EngineId.short: String get() = when (this) { EngineId.NANO -> "Nano"; EngineId.GEMMA -> "LiteRT-LM"; EngineId.GGUF -> "GGUF" }
 
 /**
  * Text-safe ink for a halo. The raw halo colors are tuned for glow; on the light Plaza surface the
@@ -136,10 +172,9 @@ fun SignalKind.ink(): Color {
  */
 enum class SignalRoute { LOCAL, REMOTE, IDLE }
 
-/** Route for an engine: on-device engines run local, Open WebUI is remote, no engine yet is idle. */
+/** Route for an engine: on-device engines run local, no engine yet is idle. */
 fun routeOf(engine: EngineId?): SignalRoute = when (engine) {
     null -> SignalRoute.IDLE
-    EngineId.OWUI -> SignalRoute.REMOTE
     EngineId.NANO, EngineId.GEMMA, EngineId.GGUF -> SignalRoute.LOCAL
 }
 
@@ -244,7 +279,7 @@ private fun stateMarkFor(tint: Color): SignalKind? {
 
 /**
  * Engine sigil: the route shape for [engine] (filled dot for the on-device engines Nano, Gemma and
- * GGUF; ring for Open WebUI; dashed outline ring while routing), never a shape of the engine's own.
+ * GGUF; dashed outline ring while routing), never a shape of the engine's own.
  * Pair it with the engine word.
  *
  * The shape is always drawn in its route's signal colour (`signal-local`, `signal-remote`, or
@@ -270,7 +305,7 @@ fun EngineSigil(engine: EngineId?, tint: Color, size: Dp = 10.dp, pulse: Boolean
 
 /**
  * Route badge under an assistant reply. Order: route shape, state mark (diamond after a fallback,
- * square when it failed), engine word, reason. "Gemma after OWUI failed" is a dot, a diamond, then
+ * square when it failed), engine word, reason. "LiteRT-LM after GGUF failed" is a dot, a diamond, then
  * the words. `surfaceContainerHigh` fill with a 1dp border in the state colour, `radius-sm` corners;
  * while routing it is the idle ring with `onSurfaceVariant` ink and an `outline` border.
  */
@@ -305,9 +340,9 @@ fun RouteBadge(
     Row(
         modifier
             .semantics(mergeDescendants = true) {}
-            .border(1.dp, edge, shape)
+            .border(InstrumentSize.hairline, edge, shape)
             .background(cs.surfaceContainerHigh, shape)
-            .padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = InstrumentSpacing.sm, end = InstrumentSpacing.md, top = InstrumentSpacing.xs, bottom = InstrumentSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SignalGlyph(
@@ -318,10 +353,10 @@ fun RouteBadge(
             size = 9.dp,
             pulse = rememberPulse(live, 700, 0.35f, "sigil"),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(InstrumentSpacing.sm))
         Text(label, style = CodeStyle, color = ink, maxLines = 1)
         reason?.let {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Text(it, style = CodeStyle, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -333,7 +368,7 @@ fun RouteBadge(
  * (dot `signal-local`, ring `signal-remote`, dashed `outline` ring for idle / not yet run), or nothing
  * when the thing has no route. [signal] adds the state mark after the shape: [SignalKind.CAUTION] a
  * diamond, [SignalKind.FAULT] a square, each in its signal colour; [SignalKind.LOCAL] and
- * [SignalKind.REMOTE] mean healthy and add no mark. "Chatterbox online": ring. "Chatterbox offline":
+ * [SignalKind.REMOTE] mean healthy and add no mark. A remote check that passes: ring. One that fails:
  * ring, then square. A check in flight: idle ring with [busy]. Pair it with a word. Pulses (800ms)
  * while [busy] unless reduced motion is on; the pulse is read in the draw phase through
  * graphicsLayer, so it does not recompose.
@@ -362,7 +397,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
         val cs = MaterialTheme.colorScheme
         Column(modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lgPlus, end = InstrumentSpacing.lg, top = InstrumentSpacing.lg, bottom = InstrumentSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -370,7 +405,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
                         Box(
                             Modifier.size(6.dp).clip(MaterialTheme.shapes.extraSmall).background(ColdOccultPalette.gold),
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(InstrumentSpacing.sm))
                         Text(
                             title.uppercase(),
                             style = ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold),
@@ -380,7 +415,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
                     subtitle?.let {
                         Text(
                             it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp, start = 14.dp),
+                            modifier = Modifier.padding(top = InstrumentSpacing.xs, start = InstrumentSpacing.lg),
                         )
                     }
                 }
@@ -390,11 +425,11 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
         }
         return
     }
-    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(start = InstrumentSpacing.lgPlus, end = InstrumentSpacing.lg, top = InstrumentSpacing.lgPlus, bottom = InstrumentSpacing.md), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.6).sp), color = MaterialTheme.colorScheme.onSurface)
             subtitle?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs))
             }
         }
         trailing()
@@ -414,6 +449,11 @@ fun Panel(
     meta: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalPanelBare.current) {
+        // Inside a CollapsibleCard: the card already draws the frame and the title.
+        Column(modifier.fillMaxWidth(), content = content)
+        return
+    }
     val aero = isAero()
     val hellscape = isHellscape()
     val cold = isColdOccult()
@@ -430,13 +470,13 @@ fun Panel(
             when {
                 cold -> Modifier.coldOccultPanel(shape, edge)
                 aero -> Modifier.aeroPanel(shape).then(
-                    if (accent != null) Modifier.border(1.dp, edge, shape) else Modifier,
+                    if (accent != null) Modifier.border(InstrumentSize.hairline, edge, shape) else Modifier,
                 )
                 hellscape -> Modifier.hellscapePanel(shape).then(
-                    if (accent != null) Modifier.border(1.dp, edge, shape) else Modifier,
+                    if (accent != null) Modifier.border(InstrumentSize.hairline, edge, shape) else Modifier,
                 )
                 // Instrument Dark: the plain panel plus the Prism holographic edge.
-                else -> Modifier.clip(shape).background(panelColor()).prismEdge().border(1.dp, edge, shape)
+                else -> Modifier.clip(shape).background(panelColor()).prismEdge().border(InstrumentSize.hairline, edge, shape)
             },
         )
     if (title == null) {
@@ -475,7 +515,7 @@ private fun PanelHead(title: String, meta: String?, aero: Boolean, hellscape: Bo
             )
             .padding(
                 start = InstrumentSpacing.lg, end = InstrumentSpacing.lg,
-                top = if (headed) 10.dp else InstrumentSpacing.lg, bottom = if (headed) 10.dp else 0.dp,
+                top = if (headed) InstrumentSpacing.md else InstrumentSpacing.lg, bottom = if (headed) InstrumentSpacing.md else 0.dp,
             )
             .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
@@ -508,6 +548,179 @@ private fun PanelHead(title: String, meta: String?, aero: Boolean, hellscape: Bo
     }
 }
 
+/** True inside a [CollapsibleCard]'s body: a nested [Panel] drops its frame and [PanelTitle] its title. */
+val LocalPanelBare = compositionLocalOf { false }
+
+/** Whether [CollapsibleCard]s start open. Off in the app (every section starts closed). */
+val LocalSectionsOpen = compositionLocalOf { false }
+
+/** A card's own title line; left out inside a [CollapsibleCard], whose header already names it. */
+@Composable
+fun PanelTitle(text: String, modifier: Modifier = Modifier) {
+    if (LocalPanelBare.current) return
+    CardHeading(text, modifier)
+}
+
+/**
+ * The one card title style (UI-56): titleSmall, and in Cold Occult the theme's upper-case label face. Used by
+ * [CollapsibleCard] and by every plain card's title, so the cards on a tab read as one set.
+ */
+@Composable
+fun CardHeading(text: String, modifier: Modifier = Modifier) {
+    val cold = isColdOccult()
+    Text(
+        if (cold) text.uppercase() else text,
+        style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface, modifier = modifier,
+    )
+}
+
+/**
+ * A settings section that opens and closes (Chi: "droppable boxes, not long menus"): the card's frame
+ * with one header row (title, a one-line [summary] of what is set, a chevron) that is a single 48dp+
+ * toggle. Closed by default, so a tab reads as a short list of what is set; the body animates open
+ * unless the system asks for reduced motion. TalkBack reads "<title>, <summary>, Collapsed, button".
+ */
+@Composable
+fun CollapsibleCard(
+    title: String,
+    summary: String?,
+    modifier: Modifier = Modifier,
+    accent: SignalKind? = null,
+    /** Opens the card on first show, for a card that needs attention (a fault, a download running). */
+    initiallyOpen: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val reduced = rememberReducedMotion()
+    val startOpen = LocalSectionsOpen.current || initiallyOpen
+    var open by rememberSaveable(title) { mutableStateOf(startOpen) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, if (reduced) snap() else tween(200), label = "chevron")
+    Panel(modifier, accent = accent) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = InstrumentSpacing.minTouchTarget)
+                .clickable(role = Role.Button, onClickLabel = if (open) "Collapse" else "Expand") { open = !open }
+                .semantics(mergeDescendants = true) { stateDescription = if (open) "Expanded" else "Collapsed" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
+        ) {
+            Column(Modifier.weight(1f)) {
+                CardHeading(title)
+                // UI-57: the summary is the closed card's stand-in; open, the body says it, so it is not repeated.
+                if (!open && !summary.isNullOrBlank()) {
+                    Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            val ink = cs.onSurfaceVariant
+            Canvas(Modifier.size(InstrumentSize.iconSm).graphicsLayer { rotationZ = turn }) {
+                val w = size.width
+                val sw = w * 0.12f
+                drawLine(ink, Offset(w * 0.2f, w * 0.38f), Offset(w * 0.5f, w * 0.66f), sw, StrokeCap.Round)
+                drawLine(ink, Offset(w * 0.5f, w * 0.66f), Offset(w * 0.8f, w * 0.38f), sw, StrokeCap.Round)
+            }
+        }
+        AnimatedVisibility(open, enter = if (reduced) EnterTransition.None else expandVertically() + fadeIn(), exit = if (reduced) ExitTransition.None else shrinkVertically() + fadeOut()) {
+            Column(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm)) {
+                CompositionLocalProvider(LocalPanelBare provides true) { content() }
+            }
+        }
+    }
+}
+
+/** Folder-tab corners: rounded across the top, square where the tab meets its card. */
+private val FolderTabShape: Shape = RoundedCornerShape(topStart = InstrumentSpacing.md, topEnd = InstrumentSpacing.md)
+
+/**
+ * One card that holds several views behind folder tabs (Hub: Telemetry, Signals, Runtime). The open
+ * tab stands taller ([InstrumentSize.control]) in the card's own finish so it reads as the front
+ * folder; the others sit lower ([InstrumentSize.dockTab]) and recessed. Each tab is a 48dp touch
+ * target, the strip is a selectable group and each tab a tab, so TalkBack reads "Signals, tab, 2 of 3".
+ * [meta] is a short note at the end of the strip about the open view.
+ */
+@Composable
+fun FolderPanel(
+    tabs: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    meta: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val cold = isColdOccult()
+    val hellscape = isHellscape()
+    val aero = isAero()
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.sm).selectableGroup(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xxs),
+        ) {
+            tabs.forEachIndexed { i, label ->
+                val on = i == selected
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .heightIn(min = InstrumentSpacing.minTouchTarget)
+                        .selectable(on, interaction, null, role = Role.Tab) { onSelect(i) }
+                        .semantics { stateDescription = "${i + 1} of ${tabs.size}" },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        Modifier
+                            .height(if (on) InstrumentSize.control else InstrumentSize.dockTab)
+                            .pressFeedback(interaction)
+                            .then(
+                                when {
+                                    cold && on -> Modifier.coldOccultPanel(FolderTabShape)
+                                    cold -> Modifier.coldOccultChrome(FolderTabShape)
+                                    hellscape -> Modifier.hellscapeChrome(FolderTabShape, selected = on)
+                                    aero -> Modifier.aeroChrome(FolderTabShape, selected = on)
+                                    on -> Modifier.clip(FolderTabShape).background(panelColor()).border(InstrumentSize.hairline, cs.outlineVariant, FolderTabShape)
+                                    else -> Modifier.clip(FolderTabShape).background(wellColor()).border(InstrumentSize.hairline, cs.outlineVariant, FolderTabShape)
+                                },
+                            )
+                            .padding(horizontal = InstrumentSpacing.md),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (cold || hellscape || aero) label.uppercase() else label,
+                            style = when {
+                                cold -> ColdOccultLabelStyle.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                                hellscape || aero -> CodeStyle.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, letterSpacing = 1.sp)
+                                else -> MaterialTheme.typography.labelLarge.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                            },
+                            color = when {
+                                !on -> cs.onSurfaceVariant
+                                cold -> ColdOccultPalette.goldPale
+                                hellscape -> HellscapePalette.ember
+                                aero -> AeroPalette.aqua
+                                else -> cs.onSurface
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (meta != null) {
+                Text(
+                    // UI-91 / PH-09: the note follows the tabs' case and face in the same row.
+                    if (cold || hellscape || aero) meta.uppercase() else meta,
+                    style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(bottom = InstrumentSpacing.sm, end = InstrumentSpacing.xs),
+                )
+            }
+        }
+        Panel(content = content)
+    }
+}
+
 /** Small section label above a group of panels. Sentence case, not caps. */
 @Composable
 fun GroupLabel(text: String, modifier: Modifier = Modifier) {
@@ -516,112 +729,260 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
         if (cold) text.uppercase() else text,
         style = if (cold) ColdOccultLabelStyle else MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(start = if (cold) 20.dp else 22.dp, top = 18.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = if (cold) InstrumentSpacing.lgPlus else InstrumentSpacing.xl, top = InstrumentSpacing.lgPlus, bottom = InstrumentSpacing.sm),
     )
 }
 
 /**
- * Segmented control (Auto / Local / Remote, backends, themes). `radius-sm` track with no inset:
- * each segment fills the track's height and is at least 48dp tall (`touch-min`), measured on the
- * segment, which is the touch area. The selected segment adds a 2dp `primary` border and bold ink so
- * the choice never relies on the fill alone. Labels wrap to two lines before they ellipsize. The
- * track is a `selectableGroup` and each segment a radio button, so TalkBack reads "1 of 3, selected".
+ * The one control shape, from the active theme's corner style ([LocalCornerKit]): Hellscape's cut,
+ * Cold Occult's small-radius prism, the full-round pill elsewhere. Every theme draws its own fill
+ * and edge on this same outline, so a row of controls always lines up.
+ */
+val ControlShape: Shape
+    @Composable @ReadOnlyComposable get() = LocalCornerKit.current.control
+
+/** True when the theme draws its primary action hollow with the prism beam (Cold Occult, Prism dark). */
+@Composable
+@ReadOnlyComposable
+fun hollowPrimary(): Boolean = LocalCornerKit.current.hollowPrimary
+
+/** Emphasis of a control, after Material 3's button kinds. */
+enum class ControlStyle {
+    /** Primary action: the theme's strongest fill. */
+    FILLED,
+    /** Secondary action: a raised tonal fill. */
+    TONAL,
+    /** Low emphasis or a toggle/picker: transparent with a 1dp outline. */
+    OUTLINED,
+}
+
+/**
+ * Fill and edge of a control in the active theme. [selected] marks a toggle that is on or the
+ * chosen value (Material 3 uses the secondary container for that); [style] is the button kind.
+ */
+@Composable
+fun Modifier.controlChrome(style: ControlStyle, selected: Boolean = false, enabled: Boolean = true, shape: Shape = ControlShape): Modifier {
+    val cs = MaterialTheme.colorScheme
+    val strong = enabled && (selected || style == ControlStyle.FILLED)
+    val kit = LocalCornerKit.current
+    // The theme's signature glow sits behind every strong control (ember in Hellscape, ice in Cold Occult).
+    val glow = kit.glow
+    val base = if (strong && glow != null) this.shadow(InstrumentSpacing.sm, shape, clip = false, ambientColor = glow, spotColor = glow) else this
+    if (kit.hollowPrimary && enabled && style == ControlStyle.FILLED && !selected) {
+        // Hollow prism: a soft accent wash, a 1dp accent edge and the holographic beam down the left side.
+        val accent = if (isColdOccult()) ColdOccultPalette.ember else cs.primary
+        return base
+            .clip(shape)
+            .background(accent.copy(alpha = 0.16f).compositeOver(cs.surface), shape)
+            .prismEdge()
+            .border(InstrumentSize.hairline, accent, shape)
+    }
+    return base.run { when {
+        isColdOccult() -> when {
+            enabled && style == ControlStyle.FILLED && !selected -> this
+                .coldOccultPrimaryGlow(shape)
+                .clip(shape)
+                .background(ColdOccultPalette.ember, shape)
+                .border(InstrumentSize.hairline, ColdOccultPalette.emberHot, shape)
+            style == ControlStyle.OUTLINED && !selected -> this
+                .clip(shape)
+                .background(ColdOccultPalette.void.copy(alpha = if (enabled) 1f else 0.5f), shape)
+                .border(InstrumentSize.hairline, ColdOccultPalette.outline, shape)
+            else -> this.coldOccultChrome(shape, selected = strong)
+        }
+        isHellscape() -> this.hellscapeChrome(shape, selected = strong)
+        isAero() -> this.aeroChrome(shape, selected = strong)
+        else -> {
+            val fill = when {
+                !enabled -> cs.onSurface.copy(alpha = 0.12f)
+                style == ControlStyle.FILLED && !selected -> cs.primary
+                selected -> cs.secondaryContainer
+                style == ControlStyle.TONAL -> cs.surfaceContainerHigh
+                else -> Color.Transparent
+            }
+            // An enabled tonal or outlined control carries a 1dp outline; only a disabled one is the flat grey
+            // fill, so a usable picker never looks switched off (MiniMax MM2-16).
+            val edged = enabled && !selected && (style == ControlStyle.OUTLINED || style == ControlStyle.TONAL)
+            this.clip(shape).background(fill, shape).then(
+                if (edged) Modifier.border(InstrumentSize.hairline, cs.outline, shape) else Modifier,
+            )
+        }
+    } }
+}
+
+/** Ink (label and glyph colour) that goes with [controlChrome] for the same arguments. */
+@Composable
+fun controlInk(style: ControlStyle, selected: Boolean = false, enabled: Boolean = true): Color {
+    val cs = MaterialTheme.colorScheme
+    return when {
+        !enabled -> cs.onSurface.copy(alpha = 0.38f)
+        hollowPrimary() && style == ControlStyle.FILLED && !selected -> cs.onSurface
+        isColdOccult() -> when {
+            selected -> ColdOccultPalette.goldPale
+            style == ControlStyle.FILLED -> cs.onPrimary
+            else -> cs.onSurface
+        }
+        isHellscape() || isAero() -> cs.onSurface
+        style == ControlStyle.FILLED && !selected -> cs.onPrimary
+        selected -> cs.onSecondaryContainer
+        else -> cs.onSurface
+    }
+}
+
+/** Label style of every control: Material 3 label large; Cold Occult's tracked mono caps. */
+@Composable
+fun controlLabelStyle(bold: Boolean = false): TextStyle =
+    if (isColdOccult()) ColdOccultLabelStyle.copy(fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)
+    else MaterialTheme.typography.labelLarge.copy(fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)
+
+/**
+ * The base of every button-like control: a 40dp ([InstrumentSize.control]) [ControlShape] pill
+ * inside a 48dp touch target, 16dp side padding and an 8dp gap between glyph and label (Material 3
+ * small button). Buttons, toggles, pickers and icon keys are all built on this, so they share one
+ * height, one shape and one edge in every theme.
+ */
+@Composable
+fun ControlButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: ControlStyle = ControlStyle.TONAL,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    role: Role = Role.Button,
+    onClickLabel: String? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.xs),
+    content: @Composable RowScope.(ink: Color) -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val ink = controlInk(style, selected, enabled)
+    Row(
+        modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = InstrumentSize.control)
+            .widthIn(min = InstrumentSize.control)
+            .pressFeedback(interaction)
+            .controlChrome(style, selected, enabled)
+            .clickable(interaction, null, enabled = enabled, role = role, onClickLabel = onClickLabel, onClick = onClick)
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm, Alignment.CenterHorizontally),
+    ) { content(ink) }
+}
+
+/** A text button on the shared control base. [filled] = primary action; else tonal. */
+@Composable
+fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    style: ControlStyle = if (filled) ControlStyle.FILLED else ControlStyle.TONAL,
+) {
+    ControlButton(onClick, modifier, style = style, selected = selected, enabled = enabled) { ink ->
+        Text(
+            if (isColdOccult()) text.uppercase() else text,
+            style = controlLabelStyle(bold = filled || selected || isColdOccult()),
+            color = ink,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Icon-only control: a 40dp circle on the shared control base (Material 3 small icon button),
+ * 48dp touch target. [glyph] draws in the given ink inside a 20dp box; [contentDescription] is
+ * what TalkBack reads.
+ */
+@Composable
+fun ControlIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: ControlStyle = ControlStyle.TONAL,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    glyph: @Composable (ink: Color) -> Unit,
+) {
+    ControlButton(
+        onClick,
+        modifier.semantics { this.contentDescription = contentDescription },
+        style = style, selected = selected, enabled = enabled, onClickLabel = contentDescription,
+        contentPadding = PaddingValues(InstrumentSpacing.none),
+    ) { ink -> Box(Modifier.size(InstrumentSize.iconMd), contentAlignment = Alignment.Center) { glyph(ink) } }
+}
+
+/**
+ * Segmented control (Auto / Local / Remote, backends, themes): Material 3's segmented button. One
+ * 40dp [ControlShape] track with a 1dp outline and 1dp dividers, inside a 48dp touch row; the chosen
+ * segment takes the selected fill and bold ink, so the choice never relies on colour alone. Labels
+ * wrap to two lines before they ellipsize. The track is a `selectableGroup` and each segment a radio
+ * button, so TalkBack reads "1 of 3, selected".
  */
 @Composable
 fun <T> PillSegments(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val cold = isColdOccult()
-    val shape = if (cold) ColdOccultChipShape else MaterialTheme.shapes.small
+    val hellscape = isHellscape()
+    val aero = isAero()
+    val edge = if (cold) ColdOccultPalette.outline else cs.outline
     Row(
         modifier
+            .minimumInteractiveComponentSize()
             .height(IntrinsicSize.Min)
+            .heightIn(min = InstrumentSize.control)
             .selectableGroup()
-            .clip(shape)
-            .background(if (cold) ColdOccultPalette.void else wellColor())
-            .border(1.dp, if (cold) ColdOccultPalette.outline else cs.outlineVariant, shape),
+            .clip(ControlShape)
+            .then(
+                when {
+                    cold -> Modifier.background(ColdOccultPalette.void, ControlShape)
+                    hellscape -> Modifier.hellscapeChrome(ControlShape)
+                    aero -> Modifier.aeroChrome(ControlShape)
+                    else -> Modifier
+                },
+            )
+            .border(InstrumentSize.hairline, edge, ControlShape),
     ) {
-        options.forEach { o ->
+        options.forEachIndexed { i, o ->
             val on = o == selected
-            val bg by animateColorAsState(if (on) cs.primaryContainer else Color.Transparent, label = "seg")
+            if (i > 0) Box(Modifier.width(InstrumentSize.hairline).fillMaxHeight().background(edge))
             val interaction = remember { MutableInteractionSource() }
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .heightIn(min = InstrumentSpacing.minTouchTarget)
                     .pressFeedback(interaction)
-                    .clip(shape)
-                    .background(bg)
                     .then(
                         when {
-                            cold && on -> Modifier.border(1.dp, ColdOccultPalette.ember, shape)
-                            on -> Modifier.border(2.dp, cs.primary, shape)
-                            else -> Modifier
+                            !on -> Modifier
+                            cold -> Modifier.background(ColdOccultPalette.wine)
+                            hellscape -> Modifier.hellscapeChrome(RectangleShape, selected = true)
+                            aero -> Modifier.aeroChrome(RectangleShape, selected = true)
+                            else -> Modifier.background(cs.secondaryContainer)
                         },
                     )
                     .selectable(on, interaction, null, role = Role.RadioButton) { onSelect(o) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = InstrumentSpacing.xs, vertical = InstrumentSpacing.xs),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     if (cold) label(o).uppercase() else label(o),
-                    style = if (cold) ColdOccultLabelStyle.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium) else MaterialTheme.typography.labelLarge,
-                    color = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    style = controlLabelStyle(bold = on),
+                    color = when {
+                        !on -> cs.onSurfaceVariant
+                        cold -> ColdOccultPalette.goldPale
+                        hellscape || aero -> cs.onSurface
+                        else -> cs.onSecondaryContainer
+                    },
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-    }
-}
-
-/**
- * Button. Filled = primary action; tonal = secondary. `radius-sm` corners and a 48dp minimum
- * touch target (`touch-min`). The label wraps to two lines before it ellipsizes; the height grows.
- */
-@Composable
-fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false, enabled: Boolean = true) {
-    val cs = MaterialTheme.colorScheme
-    val cold = isColdOccult()
-    val interaction = remember { MutableInteractionSource() }
-    val bg = when { !enabled -> cs.surfaceContainerHigh.copy(alpha = 0.5f); filled -> cs.primary; else -> cs.surfaceContainerHigh }
-    val fg = when { !enabled -> cs.onSurface.copy(alpha = 0.38f); filled -> cs.onPrimary; else -> cs.onSurface }
-    val shape = if (cold) ColdOccultChipShape else MaterialTheme.shapes.small
-    Box(
-        modifier
-            .heightIn(min = InstrumentSpacing.minTouchTarget)
-            .widthIn(min = InstrumentSpacing.minTouchTarget)
-            .pressFeedback(interaction)
-            .then(if (cold && filled && enabled) Modifier.coldOccultPrimaryGlow(shape) else Modifier)
-            .clip(shape)
-            .then(
-                when {
-                    cold && filled && enabled -> Modifier
-                        .background(ColdOccultPalette.ember, shape)
-                        .border(1.dp, ColdOccultPalette.emberHot, shape)
-                    cold && filled -> Modifier
-                        .background(ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
-                        .border(1.dp, ColdOccultPalette.outline, shape)
-                    cold -> Modifier
-                        .background(if (enabled) ColdOccultPalette.raised else ColdOccultPalette.raised.copy(alpha = 0.5f), shape)
-                        .border(1.dp, ColdOccultPalette.outline, shape)
-                    else -> Modifier.background(bg)
-                },
-            )
-            .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            if (cold) text.uppercase() else text,
-            style = if (cold) ColdOccultLabelStyle.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.labelLarge,
-            color = if (cold) when { !enabled -> cs.onSurface.copy(alpha = 0.38f); filled -> cs.onPrimary; else -> cs.onSurface } else fg,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -642,7 +1003,7 @@ fun ToggleRow(title: String, detail: String?, checked: Boolean, onChange: (Boole
             )
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(InstrumentSpacing.md))
         PillSwitch(checked)
     }
 }
@@ -662,8 +1023,8 @@ fun PillSwitch(checked: Boolean) {
                 .size(48.dp, 28.dp)
                 .clip(shape)
                 .background(if (checked) ColdOccultPalette.wine else ColdOccultPalette.raised, shape)
-                .border(1.dp, if (checked) ColdOccultPalette.ember else ColdOccultPalette.outline, shape)
-                .padding(horizontal = 6.dp),
+                .border(InstrumentSize.hairline, if (checked) ColdOccultPalette.ember else ColdOccultPalette.outline, shape)
+                .padding(horizontal = InstrumentSpacing.sm),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
             Box(
@@ -681,8 +1042,8 @@ fun PillSwitch(checked: Boolean) {
             .size(52.dp, 32.dp)
             .clip(CircleShape)
             .background(track)
-            .then(if (checked) Modifier else Modifier.border(2.dp, cs.outline, CircleShape))
-            .padding(horizontal = if (checked) 4.dp else 8.dp),
+            .then(if (checked) Modifier else Modifier.border(InstrumentSize.stroke, cs.outline, CircleShape))
+            .padding(horizontal = if (checked) InstrumentSpacing.xs else InstrumentSpacing.sm),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(Modifier.size(if (checked) 24.dp else 16.dp).clip(CircleShape).background(if (checked) cs.onPrimary else cs.onSurfaceVariant))
@@ -698,7 +1059,7 @@ fun ProgressPill(fraction: Float?, halo: SignalKind, modifier: Modifier = Modifi
     val cs = MaterialTheme.colorScheme
     val reduced = rememberReducedMotion()
     val c = halo.color()
-    Box(modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(wellColor()).border(1.dp, cs.outline, CircleShape)) {
+    Box(modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(wellColor()).border(InstrumentSize.hairline, cs.outline, CircleShape)) {
         if (fraction != null) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0.02f, 1f)).clip(CircleShape).background(c))
         } else {
@@ -733,9 +1094,9 @@ fun Readout(label: String, value: String, modifier: Modifier = Modifier, valueCo
             )
             // AUD-008: a Readout that can be tapped is a touch target, so it gets the 48 dp minimum.
             .then(if (tappable) Modifier.heightIn(min = InstrumentSpacing.minTouchTarget) else Modifier)
-            .padding(vertical = 3.dp),
+            .padding(vertical = InstrumentSpacing.xs),
         verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
     ) {
         Text(
             if (cold) label.uppercase() else label,
@@ -782,6 +1143,23 @@ fun CopyButton(onClick: () -> Unit) {
     }
 }
 
+/** "More" key: three dots, the same 48 dp target as [CopyButton]; opens a row's action menu. */
+@Composable
+fun MoreButton(onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        Modifier.requiredSize(InstrumentSpacing.minTouchTarget).clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "More actions" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.requiredSize(InstrumentSize.iconSm)) {
+            val r = size.width * 0.09f
+            for (i in 0..2) drawCircle(ink, radius = r, center = Offset(size.width * (0.18f + 0.32f * i), size.height / 2))
+        }
+    }
+}
+
 /** Brief "Copied" pill. Fades unless reduced motion is on, where it just appears and goes. */
 @Composable
 fun CopiedToast(visible: Boolean, modifier: Modifier = Modifier) {
@@ -795,12 +1173,12 @@ fun CopiedToast(visible: Boolean, modifier: Modifier = Modifier) {
         Row(
             Modifier.signalBorder(SignalKind.LOCAL, MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small).background(cs.surfaceContainerHighest)
                 .semantics { contentDescription = "Copied to clipboard" }
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = InstrumentSpacing.lgPlus, vertical = InstrumentSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Local-signal dot (done, on the device); the word "Copied" carries the meaning.
             Box(Modifier.size(8.dp).clip(CircleShape).background(SignalKind.LOCAL.ink()))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Text("Copied", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
         }
     }
@@ -814,7 +1192,7 @@ val FallbackWaits = listOf(10, 20, 30, 60)
 fun FallbackControls(
     enabled: Boolean, pin: EngineId?, waitSeconds: Int,
     onEnabled: (Boolean) -> Unit, onPin: (EngineId?) -> Unit, onWait: (Int) -> Unit,
-    availableEngines: List<EngineId> = listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
+    availableEngines: List<EngineId> = listOf(EngineId.NANO, EngineId.GEMMA, EngineId.GGUF),
 ) {
     val cs = MaterialTheme.colorScheme
     ToggleRow(
@@ -822,15 +1200,78 @@ fun FallbackControls(
         if (enabled) "If an engine fails or stays silent, the next one answers." else "Stays on the first engine and shows its error.",
         enabled, onEnabled,
     )
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(InstrumentSpacing.lg))
     Text("Start with", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(InstrumentSpacing.sm))
     PillSegments(listOf(null) + availableEngines, pin, { it?.short ?: "Auto" }, onPin, Modifier.fillMaxWidth())
     if (enabled) {
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(InstrumentSpacing.lg))
         Text("Wait for a first reply", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         val options = (FallbackWaits + waitSeconds).distinct().sorted()
         PillSegments(options, waitSeconds, { "$it s" }, onWait, Modifier.fillMaxWidth())
+    }
+}
+
+/**
+ * A choice among many short options (Hex Lab's eight edge shapes): rows of [columns] cells on the shared
+ * control base, each at least 48dp tall and a quarter of the row wide, so no option drops under the touch
+ * size the way eight segments in one row did (MiniMax MM2-18). One selectable group with radio cells, so
+ * TalkBack reads "2 of 8, selected"; the chosen cell takes the selected fill and bold ink.
+ */
+@Composable
+fun <T> ChoiceGrid(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    columns: Int = 4,
+) {
+    Column(modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+        options.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                row.forEach { o ->
+                    val on = o == selected
+                    ControlButton(
+                        { onSelect(o) },
+                        Modifier.weight(1f).heightIn(min = InstrumentSpacing.minTouchTarget).semantics { this.selected = on },
+                        style = ControlStyle.OUTLINED, selected = on, role = Role.RadioButton,
+                        contentPadding = PaddingValues(InstrumentSpacing.xs),
+                    ) { ink ->
+                        Text(
+                            if (isColdOccult()) label(o).uppercase() else label(o),
+                            style = controlLabelStyle(bold = on), color = ink,
+                            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/**
+ * The way from a Settings card to a full page (Connections, Memory, Hex Lab): the card heading, one
+ * summary line and one trailing "Open" pill, so every such row looks and acts the same (MiniMax MM2-10).
+ * The whole row is the touch target and carries the action for TalkBack; the pill is its visible sign.
+ */
+@Composable
+fun OpenPageRow(title: String, summary: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = InstrumentSpacing.minTouchTarget)
+            .clickable(role = Role.Button, onClickLabel = "Open $title", onClick = onOpen),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            CardHeading(title)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(InstrumentSpacing.md))
+        PillButton("Open", onOpen, Modifier.clearAndSetSemantics {})
     }
 }

@@ -7,7 +7,7 @@ import dev.lattice.edge.screen.ScreenRefusal
 /**
  * Turns the keyboard gate's own refusals into strikes, so the Status row shows real denials.
  *
- * Gate 0 refusing a sensitive or never-AI field, the cloud gate refusing an Open WebUI run, and a
+ * Gate 0 refusing a sensitive or never-AI field, the off-device gate refusing a web tool, and a
  * cloud run that is stopped when its permission closes are denials the user meets in normal use.
  * Before this, only the opt-in agent calls wrote a `defense` line, so the row showed nothing for
  * them. Each line holds one fixed threat word and nothing else: no field text, no package, no

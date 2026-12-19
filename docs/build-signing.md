@@ -63,6 +63,19 @@ On BLD, put the four `LATTICE_RELEASE_*` values in
 `%USERPROFILE%\.gradle\gradle.properties` (never in this repo), then
 `.\gradlew.bat assembleRelease`.
 
+## Minified build on the phone (qa, issue #136)
+
+Release builds run R8 (`isMinifyEnabled`, `isShrinkResources`, rules in `app/proguard-rules.pro`). To try that
+exact build on the phone without losing data, build the `qa` type: the release build signed with the debug key.
+
+    .\gradlew --no-daemon :app:assembleQa
+    adb install -r app\build\outputs\apk\qa\app-qa.apk
+
+Build it on the PC whose debug key signed the installed app; a different key makes `install -r` fail, and
+the fix is never an uninstall. The qa build is not debuggable, so `adb shell run-as` does not work on it;
+install the debug APK again (`install -r`) for backups that need it. The R8 mapping for each build is in
+`app/build/outputs/mapping/<type>/mapping.txt`; CI keeps the release one as an artifact.
+
 ## BLD runner: evaluation
 
 | Option | Gain | Cost |

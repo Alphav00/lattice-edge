@@ -142,7 +142,7 @@ fun ReactionLexiconContent(
             item(key = "header") {
                 Text(
                     "What each emoji means when you react to a reply. Use the react key on a reply in Chat to add one. " +
-                        "The model is told these when \"Tell the model about reactions\" is on in Settings; local-only ones never go to Open WebUI.",
+                        "The model is told these when \"Tell the model about reactions\" is on in Settings; local-only ones also keep web and MCP tools off.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
@@ -245,7 +245,7 @@ private fun ReactionEntrySheet(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Keep on this phone", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
-                    Text("Tagged local-only: never sent to Open WebUI.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text("Tagged local-only: never sent to a web or MCP tool.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
                 Switch(checked = localOnly, onCheckedChange = null)
             }

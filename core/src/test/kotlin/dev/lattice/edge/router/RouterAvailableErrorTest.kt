@@ -37,17 +37,6 @@ class RouterAvailableErrorTest {
             .toList()
         assertEquals(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done), events.last())
     }
-    @Test fun owui_health_error_falls_back_on_device() = runBlocking {
-        val engines = mapOf(
-            EngineId.OWUI to Fake(EngineId.OWUI) { throw NoClassDefFoundError("okhttp") },
-            EngineId.GEMMA to Fake(EngineId.GEMMA) { true },
-        )
-        val events = Router(engines = engines, network = { true }, tools = emptyList())
-            .run(RouteRequest(listOf(ChatMsg(Role.USER, "hi")), mode = RouteMode.REMOTE))
-            .toList()
-        assertEquals(RouterEvent.Event(EngineId.GEMMA, ChatEvent.Done), events.last())
-    }
-
     @Test fun available_cancellation_is_not_swallowed() {
         val engines = mapOf(
             EngineId.NANO to Fake(EngineId.NANO) { throw CancellationException("turn cancelled") },

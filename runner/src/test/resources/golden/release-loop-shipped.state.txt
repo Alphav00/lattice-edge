@@ -1,0 +1,12 @@
+sigma=done
+P=[device_run, plan_gate, push_gate]
+D={audit=DONE, build=DONE, device_run=DONE, done=DONE, gates_verdict=DONE, integrate=DONE, local_gates=DONE, paused=SKIPPED, plan_doc=DONE, plan_gate=DONE, push_gate=DONE, review=DONE, round_verdict=DONE, ship=DONE, test_build=DONE, verdict=DONE, work_orders=DONE}
+Lv={audit->verdict#=LIVE, build->audit#=LIVE, device_run->review#=LIVE, gates_verdict->paused#out_of_budget=DEAD, gates_verdict->test_build#green=LIVE, integrate->local_gates#=LIVE, local_gates->gates_verdict#=LIVE, plan_doc->work_orders#=LIVE, plan_gate->build#=LIVE, push_gate->ship#=LIVE, review->round_verdict#=LIVE, round_verdict->push_gate#clean=LIVE, ship->done#=LIVE, test_build->device_run#=LIVE, verdict->integrate#AUDIT_PASS=LIVE, work_orders->plan_gate#=LIVE}
+Q=[]
+M={audit=AUDIT_PASS, build=built, device_run=clean, done=pr, gates_verdict=green, integrate=merged, local_gates=green, plan_doc=the plan, plan_gate=orders, push_gate=clean, review=clean, round_verdict=clean, ship=pr, test_build=apk, verdict=AUDIT_PASS, work_orders=orders}
+B=Budget(tok=0, c=0, n=13)
+F=[]
+Priv=[]
+clk_start=1010
+clk_parked=110
+clk0={}

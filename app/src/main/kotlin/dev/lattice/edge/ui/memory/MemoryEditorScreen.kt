@@ -292,12 +292,14 @@ fun MemoryGatePanel(checks: List<MemoryCheckResult>?, saved: Boolean = false) {
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${label.name}  ·  ${mark.word()}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
-                        val detail = listOfNotNull(label.code, reason).joinToString("  ")
-                        Text(
-                            detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (mark == MemoryMark.FAILED) cs.error else cs.onSurfaceVariant,
-                        )
+                        // The plain reason only; rule codes stay in logs (MM2-14).
+                        if (!reason.isNullOrBlank()) {
+                            Text(
+                                reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (mark == MemoryMark.FAILED) cs.error else cs.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

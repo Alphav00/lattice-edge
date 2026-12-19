@@ -3,6 +3,7 @@ package dev.lattice.edge
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
 import android.app.Application
 import android.os.Build
 import android.os.Handler
@@ -12,12 +13,14 @@ import dev.lattice.edge.chat.ChatMemory
 import dev.lattice.edge.chat.ChatReactions
 import dev.lattice.edge.chat.ChatRepository
 import dev.lattice.edge.data.AppDatabase
+import dev.lattice.edge.data.RetiredSettings
 import dev.lattice.edge.data.memory.AicoreMemoryEmbedder
 import dev.lattice.edge.data.memory.MemorySearchIndex
+import dev.lattice.edge.dream.BackgroundModel
+import dev.lattice.edge.dream.LiveMemoryFormer
 import dev.lattice.edge.data.memory.MemoryStoreRepository
 import dev.lattice.edge.data.memory.WikiPages
 import dev.lattice.edge.data.ScratchPad
-import dev.lattice.edge.data.PersistentOwuiChatStore
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SecretStore
 import dev.lattice.edge.data.SettingsRepository
@@ -25,26 +28,29 @@ import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.debug.DebugStreamCollector
 import dev.lattice.edge.debug.DebugStore
 import dev.lattice.edge.debug.ExitReasons
+import dev.lattice.edge.debug.guardedLoop
 import dev.lattice.edge.debug.JournalStore
+import dev.lattice.edge.decision.DecideReason
 import dev.lattice.edge.decision.DecisionService
 import dev.lattice.edge.download.ModelImporter
 import dev.lattice.edge.dream.DreamLease
 import dev.lattice.edge.dream.DreamRunner
 import dev.lattice.edge.dream.DreamWorker
 import dev.lattice.edge.dream.RoomDreamStore
+import dev.lattice.edge.engine.ContextCompressor
+import dev.lattice.edge.engine.ContextPrune
 import dev.lattice.edge.engine.EngineBenchmarker
 import dev.lattice.edge.engine.EngineCoordinator
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.GgufEngine
 import dev.lattice.edge.engine.LiteRtModels
+import dev.lattice.edge.engine.MemoryAdmission
 import dev.lattice.edge.engine.MemoryBudget
 import dev.lattice.edge.engine.LitertlmSwitcher
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.engine.NanoEngine
 import dev.lattice.edge.engine.NanoPolicy
-import dev.lattice.edge.engine.OwuiConfig
-import dev.lattice.edge.engine.OwuiEngine
 import dev.lattice.edge.ime.data.ImeDatabase
 import dev.lattice.edge.mcp.CompositeToolRunner
 import dev.lattice.edge.mcp.McpClient
@@ -52,18 +58,21 @@ import dev.lattice.edge.mcp.McpRegistry
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.net.AndroidNetworkMonitor
+import dev.lattice.edge.net.CfAccess
+import dev.lattice.edge.net.WebFetch
+import dev.lattice.edge.net.WebSearchAccess
 import dev.lattice.edge.router.Router
+import dev.lattice.edge.router.ToolOffer
+import dev.lattice.edge.screen.PictureLease
+import dev.lattice.edge.screen.ScreenPicture
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
-import dev.lattice.edge.tts.ChatterboxClient
 import dev.lattice.edge.tts.AUDIO_BUSY
-import dev.lattice.edge.tts.ChatterboxConfig
 import dev.lattice.edge.tts.PlaybackState
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.tts.TtsProvider
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -77,6 +86,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /** Manual dependency graph; one instance per process (see [LatticeApp]). */
@@ -87,22 +97,21 @@ class AppGraph(val app: Application) {
     val imeDb = ImeDatabase.get(app)
     val settings = SettingsRepository(app)
     val secrets = SecretStore(app)
-    val owuiChatStore = PersistentOwuiChatStore(app)
 
     /** Debug panel events (#61): persisted, so they are still there after a crash. */
     private val debugStore = DebugStore(app)
     /** The same events, kept for days in a folder `adb pull` can reach (scripts/pull-journal.ps1). */
     val journal = JournalStore(app, session = java.lang.Long.toString(System.currentTimeMillis(), 36))
-    val debugLog = DebugLog(initial = debugStore.load(), persist = debugStore::save, sink = journal::append)
+    // The saved events are read on the store's thread (hardening H2), not here on the main thread.
+    val debugLog = DebugLog(persist = debugStore::save, sink = journal::append).also { debugStore.loadInto(it) }
 
-    @Volatile private var sendPhoneToolsCached = false
     @Volatile private var currentSessionIdCached = 0L
     /** Settings default overridden by the current chat's values (#52); read by every engine. */
     @Volatile private var genOptionsCached = GenerationOptions()
     /** Settings' identity line, read by the on-device engines for each reply; blank means none. */
     @Volatile private var identityLineCached = LocalPrompt.DEFAULT_IDENTITY
 
-    /** The sampling options every engine currently uses (the keyboard's own Open WebUI engine reads this). */
+    /** The sampling options every engine currently uses (the keyboard's own engines read this). */
     fun currentGenOptions(): GenerationOptions = genOptionsCached
 
     private fun activeSessionId(): String =
@@ -121,6 +130,9 @@ class AppGraph(val app: Application) {
         File(app.filesDir, "models"),
         appScope,
         privateMode = { settings.snapshot().privateMode },
+        // The Decide screen's reason line: the on-device background model, after the answer is shown.
+        explain = { prompt, maxTokens -> backgroundModel.run(prompt, maxTokens, "decide")?.text },
+        describePhoto = { jpeg -> describeDecidePhoto(jpeg) },
     )
     val toolRunner = AndroidToolRunner(
         ctx = app,
@@ -131,7 +143,27 @@ class AppGraph(val app: Application) {
         privateMode = { settings.snapshot().privateMode },
         decide = decisions::run,
         frame = decisions::frameTool,
+        fetchUrl = { url -> webFetch.fetchUrl(url) },
+        webSearch = { query -> searchOnSearxng(query) },
     )
+
+    /** S2: fetch_url and web_search, run on the phone (no server in between). */
+    private val webFetch = WebFetch()
+
+    /** The SearXNG address as last saved; read by the Router's (non-suspending) tool offer each turn. */
+    @Volatile private var searxngUrlNow: String = ""
+
+    suspend fun searchOnSearxng(query: String): String {
+        val s = settings.snapshot()
+        val id = secrets.get(SecretKey.CF_CLIENT_ID)
+        val secret = secrets.get(SecretKey.CF_CLIENT_SECRET)
+        val headers = if (WebSearchAccess.sendsToken(s.searxngUrl, id, secret)) {
+            mapOf(CfAccess.HEADER_CF_ID to id, CfAccess.HEADER_CF_SECRET to secret)
+        } else {
+            emptyMap()
+        }
+        return webFetch.search(s.searxngUrl, query, headers)
+    }
 
     /** The user's MCP servers (Settings > Connections); local tools stay on the phone. */
     val mcpRegistry = McpRegistry(
@@ -202,7 +234,44 @@ class AppGraph(val app: Application) {
         // Keep a small LiteRT-LM and a GGUF loaded side by side when memory allows.
         fitsAlongside = { id -> heavyFits(id) },
         note = { line -> debugLog.add("memory", detail = line) },
+        admit = { id -> heavyAdmission(id) },
+        // Counts sleep too, so a model left loaded overnight is unloaded on wake (Gemini #145 F2).
+        now = { android.os.SystemClock.elapsedRealtime() },
+        capacity = { id -> heavyCapacity(id) },
     )
+
+    /** Why the [id] engine's model can never fit this phone ([MemoryAdmission.capacity]), or null. */
+    private suspend fun heavyCapacity(id: EngineId): String? {
+        val (file, ctxTokens) = heavyModel(id) ?: return null
+        val am = app.getSystemService(ActivityManager::class.java) ?: return null
+        val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        return MemoryAdmission.capacity(file.length(), ctxTokens, mi.totalMem, mi.threshold)
+    }
+
+    /** The model file and context window the [id] engine would load, or null for a light engine. */
+    private suspend fun heavyModel(id: EngineId): Pair<java.io.File, Int?>? = when (id) {
+        EngineId.GEMMA -> gemma.activeModelFile() to gemma.contextTokens
+        EngineId.GGUF -> {
+            gguf.prepareContextWindow()
+            gguf.activeModelFile() to gguf.contextTokens
+        }
+        else -> null
+    }
+
+    /** Why the [id] engine's model must not start loading now ([MemoryAdmission], #145), or null to load. */
+    private suspend fun heavyAdmission(id: EngineId): String? {
+        val (file, ctxTokens) = heavyModel(id) ?: return null
+        val am = app.getSystemService(ActivityManager::class.java) ?: return null
+        val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        return when (val v = MemoryAdmission.check(file.length(), ctxTokens, mi.availMem, mi.totalMem, mi.threshold, mi.lowMemory)) {
+            is MemoryAdmission.Verdict.Refuse -> v.message
+            is MemoryAdmission.Verdict.Warn -> {
+                debugLog.add("memory", id.name, detail = "tight load: needs ${v.neededBytes / 1_000_000} MB, ${v.availBytes / 1_000_000} MB free")
+                null
+            }
+            MemoryAdmission.Verdict.Ok -> null
+        }
+    }
 
     /** The load time of [engineName]'s latest turn (#144 loadMs), or null when it did not load. */
     fun engineLoadMs(engineName: String): Long? = when (engineName) {
@@ -248,18 +317,9 @@ class AppGraph(val app: Application) {
         ),
         log = { engine, detail -> debugLog.add("bench", engine, detail = detail) },
     )
-    val owui = OwuiEngine(
-        configProvider = ::owuiConfig,
-        toolRunner = compositeToolRunner,
-        sendPhoneToolsToOwui = { sendPhoneToolsCached },
-        sessionIdProvider = ::activeSessionId,
-        chatStore = owuiChatStore,
-        optionsProvider = { genOptionsCached },
-    )
 
     init {
         settings.flow.onEach {
-            sendPhoneToolsCached = it.sendPhoneToolsToOwui
             currentSessionIdCached = it.currentSessionId
             genOptionsCached = it.genDefaults.overriddenBy(it.chatGenOptions[it.currentSessionId])
             identityLineCached = it.identityLine
@@ -279,23 +339,126 @@ class AppGraph(val app: Application) {
     }
 
     val network = AndroidNetworkMonitor(app)
+    /**
+     * The background model (Chi 2026-12-17): context summaries and memory formation run on a second conversation
+     * over the loaded Gemma weights, between turns, with Gemini Nano as the fallback. On the phone only.
+     */
+    /**
+     * The Decide screen's photo described by Gemini Nano on the phone, masked like a screen picture, for the
+     * reason line only. The bitmap is not kept; null when Nano is missing, slow or fails.
+     */
+    private suspend fun describeDecidePhoto(jpeg: ByteArray): String? = withContext(Dispatchers.Default) {
+        val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return@withContext null
+        // Freed only once Nano has finished with it: after a timeout or a cancel Nano may still be reading it.
+        ScreenPicture.clean(
+            PictureLease.describe(DecideReason.PHOTO_TIMEOUT_MS, release = { bitmap.recycle() }) {
+                nano.describeImage(bitmap, DecideReason.PHOTO_PROMPT, DecideReason.PHOTO_MAX_TOKENS)
+            },
+        )
+    }
+
+    val backgroundModel = BackgroundModel(gemma, nano, debugLog, admitSecond = { ctx -> secondConversationAdmission(ctx) })
+
+    /** #145 for the background model: may a second conversation's KV cache join the loaded chat model now? */
+    private fun secondConversationAdmission(contextTokens: Int): String? {
+        val am = app.getSystemService(ActivityManager::class.java) ?: return MemoryAdmission.MEMORY_UNKNOWN
+        val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        return MemoryAdmission.secondConversation(contextTokens, mi.availMem, mi.totalMem, mi.threshold, mi.lowMemory)
+    }
+
+    /** One on-device embedder, shared by memory search and the CC.1 context prune. */
+    private val memoryEmbedder = AicoreMemoryEmbedder()
+
+    private val debugPrefs = app.getSharedPreferences("debug", android.content.Context.MODE_PRIVATE)
+
+    /** Status > Debug > Record full requests (#357); off by default, files only in files/debug-requests. */
+    val requestRecorder = dev.lattice.edge.debug.RequestRecorder(
+        java.io.File(app.filesDir, "debug-requests"),
+        // Off until the saved choice is read below, off the main thread (hardening H2).
+        enabled = false,
+        settings = { _ ->
+            val o = genOptionsCached
+            buildMap {
+                put("thinking", o.thinking?.let { if (it) "on" else "off" } ?: "model default")
+                o.temperature?.let { put("temperature", it.toString()) }
+                o.topP?.let { put("top_p", it.toString()) }
+                o.topK?.let { put("top_k", it.toString()) }
+                o.maxTokens?.let { put("max_tokens", it.toString()) }
+                o.contextTokens?.let { put("context_tokens", it.toString()) }
+            }
+        },
+    )
+
+    @Volatile private var recordChoiceMade = false
+
+    init {
+        // N1/N2: one-time removal of what Open WebUI and Chatterbox left in settings and secrets.
+        appScope.launch(Dispatchers.IO) {
+            // A failure is logged and leaves the DONE flag unset, so the cleanup runs again at the next start.
+            try {
+                RetiredSettings.run(app, settings, secrets)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                debugLog.add("startup", detail = "retired-settings cleanup failed (${e.javaClass.simpleName}); will retry next start")
+            }
+        }
+        appScope.launch(Dispatchers.IO) {
+            // A switch flipped before this read wins over the saved value.
+            if (debugPrefs.getBoolean(KEY_RECORD_REQUESTS, false) && !recordChoiceMade) requestRecorder.setEnabled(true)
+        }
+    }
+
+    /** Turns request recording on or off; off deletes the records. */
+    fun setRecordRequests(on: Boolean) {
+        recordChoiceMade = true
+        requestRecorder.setEnabled(on)
+        debugPrefs.edit().putBoolean(KEY_RECORD_REQUESTS, on).apply()
+    }
+
     val router = Router(
         engines = mapOf(
             EngineId.NANO to nano,
             EngineId.GEMMA to gemma,
             EngineId.GGUF to gguf,
-            EngineId.OWUI to owui,
         ),
         network = network,
         tools = LocalTools.specs,
-        extraTools = { mcpRegistry.availableTools() },
+        // S2: the network tools join the off-device set, so a private turn is never offered them.
+        extraTools = { WebSearchAccess.offered(searxngUrlNow) + mcpRegistry.availableTools() },
         probeDispatcher = kotlinx.coroutines.Dispatchers.IO,
         onProbe = { engine, ms, timedOut ->
             debugLog.add("route_wait", engine.name, durationMs = ms, detail = if (timedOut) "timeout, skipped 60 s" else "slow")
         },
         onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
+        // CC.1/CC.2 prune, on-device embeddings only. No embedding model ready = no pruning, newest-first as before.
+        pruneEmbed = { text -> if (memoryEmbedder.signature() == null) null else memoryEmbedder.embed(text, title = null) },
+        // Measured on real embeddings (CC.4, fixtures/context-eval); see ContextPrune.DUPLICATE_AT / RELEVANT_AT.
+        pruneDuplicateAt = { ContextPrune.DUPLICATE_AT },
+        pruneRelevantAt = { ContextPrune.RELEVANT_AT },
+        onPrune = { engine, groups, messages, relevant ->
+            debugLog.add("context_prune", engine.name, detail = "removed $groups near-duplicate turn groups ($messages messages); kept $relevant older relevant groups")
+        },
+        // CC.3: old turns that no longer fit are summarised after the turn by Gemini Nano (AICore, a separate
+        // system service, so it never competes with Gemma or GGUF for the chat). No Nano = old turns are dropped.
+        compressor = ContextCompressor(),
+        summarise = { prompt -> backgroundModel.run(prompt, ContextCompressor.SUMMARY_TOKENS, "summary")?.text },
+        compressScope = appScope,
+        onCompress = { engine, exchanges -> debugLog.add("context_summary", engine.name, detail = "summarised $exchanges older exchanges on the background model") },
+        recorder = requestRecorder,
+        // Chi 2026-12-18 "Why can't they find their tool schema?": one line per engine attempt, names only.
+        onToolsOffered = { offer ->
+            val search = if (offer.reason == ToolOffer.PRIVATE) "" else if (WebSearchAccess.offered(searxngUrlNow).none { it.name == LocalTools.WEB_SEARCH }) {
+                " | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)"
+            } else ""
+            debugLog.add("tools", offer.engine.name, detail = offer.line() + search)
+        },
     )
+    init {
+        settings.flow.onEach { searxngUrlNow = it.searxngUrl }.launchIn(appScope)
+    }
+
     init {
         // Memory pressure: keep only the heavy engine used last, so a second model kept alongside
         // (MemoryBudget) never gets the app killed.
@@ -306,7 +469,10 @@ class AppGraph(val app: Application) {
                 // UI_HIDDEN alone does not shed: the keyboard may still be using both engines.
                 val pressure = level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-                if (pressure) appScope.launch { coordinator.shedExtra(); speech.trimNeural() }
+                // In the background list the app is not on screen: drop every model (each release waits for a
+                // running turn). On screen, keep the one in use (#145).
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) appScope.launch { coordinator.shedAll(); speech.trimNeural() }
+                else if (pressure) appScope.launch { coordinator.shedExtra(); speech.trimNeural() }
             }
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             @Deprecated("Deprecated in Java")
@@ -319,7 +485,16 @@ class AppGraph(val app: Application) {
     init {
         // How the process ended last time: native crash, ANR, low-memory kill.
         journal.start()
-        ExitReasons.record(app, debugLog)
+        // A heavy model nobody asked for in 10 minutes is unloaded (#145); the next ask loads it again.
+        // One failed release (native code) must not end the loop for the process lifetime (Gemini #145 F3, H7).
+        appScope.launch {
+            guardedLoop("idle unload", report = { debugLog.add("memory", detail = it) }) {
+                kotlinx.coroutines.delay(EngineCoordinator.IDLE_CHECK_MS)
+                coordinator.releaseIdle(EngineCoordinator.IDLE_UNLOAD_MS)
+            }
+        }
+        // A binder call and a prefs read: off the main thread (hardening H2). The events keep their own times.
+        appScope.launch(Dispatchers.IO) { ExitReasons.record(app, debugLog) }
         // Engine load states (loading, "Ready on GPU", load failures). Download
         // progress lines carry a percent sign and would flood the list, so they are skipped.
         gemma.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GEMMA.name, detail = it) }.launchIn(appScope)
@@ -344,25 +519,35 @@ class AppGraph(val app: Application) {
     val wiki = WikiPages(memoryStore)
 
     /** Semantic search for the chat memory block: vectors in a cache file, the phone's own embedding model. */
-    val memorySearch = MemorySearchIndex(File(app.filesDir, "memory-vectors.bin"), AicoreMemoryEmbedder(), appScope, debugLog)
+    val memorySearch = MemorySearchIndex(File(app.filesDir, "memory-vectors.bin"), memoryEmbedder, appScope, debugLog)
+
+    /** Hex Pilot spike (HP-01): the hash-chained record of every pilot attempt; opened on first use, so nothing is touched with the pilot off. */
+    val pilotWitness: dev.lattice.edge.pilot.WitnessLog by lazy { dev.lattice.edge.pilot.WitnessLog(File(app.filesDir, "witness-pilot.log")) }
 
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },
         dreamLease = dreamLease,
         loadMsOf = ::engineLoadMs,
+        engineLoaded = { id -> when (id) { EngineId.GEMMA -> gemma.isLoaded; EngineId.GGUF -> gguf.isLoaded; else -> true } },
         frameJson = { decisions.frameJson() },
         mcpServerOf = mcpRegistry::serverNameOf,
+        // Memory formation in the gap after each turn (proposals only; Chi keeps or dismisses them).
+        onTurnStored = { session -> liveMemoryFormer.afterTurn(session) },
         memory = ChatMemory(
             records = { memoryStore.list() }, debugLog = debugLog, reactions = { reactions.turnContext() },
             privateNotes = { db.noteDao().livePrivateTexts() },
             relevance = { all, question, now -> memorySearch.relevance(all, question, now) },
         ),
     )
-    /** Open WebUI for dreams only: no phone tools, no Open WebUI chat record (runs under OwuiEphemeral). */
-    val dreamOwui = OwuiEngine(configProvider = ::owuiConfig, toolRunner = null, optionsProvider = { genOptionsCached })
     val dreamStore = RoomDreamStore(db, records = { memoryStore.list(includeTombstones = true) }, cutoff = { settings.dreamCutoffMessageId() })
     val dreamRunner = DreamRunner(dreamStore)
+    /** Memory > Suggestions: the proposals [liveMemoryFormer] makes, kept or dismissed by Chi. */
+    val memorySuggestions = dev.lattice.edge.data.memory.MemorySuggestions(db.memoryProposalDao(), memoryStore)
+    /** Memory formation while chatting, on the background model (lazy: [chat] is built first and refers to it). */
+    val liveMemoryFormer: LiveMemoryFormer by lazy {
+        LiveMemoryFormer(appScope, backgroundModel, db.messageDao(), { memoryStore.list() }, dreamStore, settings, debugLog)
+    }
 
     init {
         // Nightly dreaming follows Settings > Learning (scheduled, updated or cancelled on each change).
@@ -380,17 +565,10 @@ class AppGraph(val app: Application) {
         onDecisionModelImported = { decisions.modelChanged() },
     )
 
-    /** Chatterbox TTS server (#114) behind Cloudflare Access; fails closed in private mode. */
-    val chatterbox = ChatterboxClient(configProvider = ::chatterboxConfig, network = network)
-
     /** The one text-to-speech owner (#112), shared by Chat and the overlay. */
     val speech = SpeechController(
-        app, settings, network, appScope,
+        app, settings, appScope,
         turnRunning = { chat.streaming.value != null },
-        chatterbox = chatterbox,
-        chatterboxSession = { block -> withContext(readChatterboxSecrets()) { block() } },
-        // Why a reply fell back to the on-device voice, or how soon Chatterbox spoke (no text).
-        onRemoteOutcome = { o -> debugLog.add(o.debugKind, o.provider.label, o.durationMs, o.debugDetail) },
         onSilenced = { why -> debugLog.add("tts_stop", detail = why) },
     )
 
@@ -407,53 +585,7 @@ class AppGraph(val app: Application) {
         speech.neuralStatus.drop(1).onEach { debugLog.add("tts_neural", TtsProvider.NEURAL.label, detail = it.label) }
             .launchIn(appScope)
     }
-
-    suspend fun owuiConfig(): OwuiConfig {
-        val s = settings.snapshot()
-        return OwuiConfig(
-            baseUrl = s.owuiBaseUrl.trim(),
-            cfClientId = secrets.get(SecretKey.CF_CLIENT_ID),
-            cfClientSecret = secrets.get(SecretKey.CF_CLIENT_SECRET),
-            apiKey = secrets.get(SecretKey.OWUI_API_KEY),
-            model = s.owuiModel,
-        )
-    }
-
-    /**
-     * Chatterbox config, read fresh for every call (settings, so private mode is always current).
-     * The secrets are read fresh too, except inside a speech chunk, where [readChatterboxSecrets] has
-     * pinned them once for all its requests. The Cloudflare service token is the one shared with
-     * Open WebUI (D2); private mode is passed in so the client builds no request at all.
-     */
-    suspend fun chatterboxConfig(): ChatterboxConfig {
-        val s = settings.snapshot()
-        val cb = s.chatterbox
-        val sec = currentCoroutineContext()[ChatterboxSecrets] ?: readChatterboxSecrets()
-        return ChatterboxConfig(
-            baseUrl = cb.baseUrl,
-            speechPath = cb.speechPath,
-            healthPath = cb.healthPath,
-            cfClientId = sec.cfClientId,
-            cfClientSecret = sec.cfClientSecret,
-            apiKey = sec.apiKey,
-            privateMode = s.privateMode,
-        )
-    }
-
-    private suspend fun readChatterboxSecrets() = ChatterboxSecrets(
-        cfClientId = secrets.get(SecretKey.CF_CLIENT_ID),
-        cfClientSecret = secrets.get(SecretKey.CF_CLIENT_SECRET),
-        apiKey = secrets.get(SecretKey.CHATTERBOX_API_KEY),
-    )
 }
 
-/** Chatterbox secrets read once for one speech chunk, carried in its coroutine context. Never log. */
-private class ChatterboxSecrets(
-    val cfClientId: String,
-    val cfClientSecret: String,
-    val apiKey: String,
-) : AbstractCoroutineContextElement(ChatterboxSecrets) {
-    companion object Key : CoroutineContext.Key<ChatterboxSecrets>
-
-    override fun toString(): String = "ChatterboxSecrets(<redacted>)"
-}
+/** SharedPreferences "debug": Status > Debug > Record full requests (#357). */
+private const val KEY_RECORD_REQUESTS = "record_requests"

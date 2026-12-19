@@ -73,6 +73,8 @@ import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.theme.CodeStyle
 import kotlinx.coroutines.launch
 import java.util.UUID
+import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.theme.InstrumentSize
 
 /** Share-activity-log state at the bottom of the Connections page (Step 6 wires the collector). */
 data class DebugShareUi(
@@ -426,7 +428,7 @@ fun ConnectionsContent(ui: ConnectionsUi, actions: ConnectionsActions) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp),
+            Modifier.fillMaxWidth().padding(start = InstrumentSpacing.sm, end = InstrumentSpacing.sm, top = InstrumentSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NavGlyph("←", "Back", actions.onClose)
@@ -434,7 +436,7 @@ fun ConnectionsContent(ui: ConnectionsUi, actions: ConnectionsActions) {
                 "Connections",
                 style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.6).sp),
                 color = cs.onSurface,
-                modifier = Modifier.weight(1f).padding(start = 6.dp),
+                modifier = Modifier.weight(1f).padding(start = InstrumentSpacing.sm),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -444,13 +446,13 @@ fun ConnectionsContent(ui: ConnectionsUi, actions: ConnectionsActions) {
             "Read tools only look things up.\nWrite tools ask you before each use.",
             style = MaterialTheme.typography.bodySmall,
             color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = InstrumentSpacing.lgPlus, end = InstrumentSpacing.lgPlus, top = InstrumentSpacing.xxs, bottom = InstrumentSpacing.md),
         )
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .border(1.dp, cs.outlineVariant, RectangleShape)
+                .padding(horizontal = InstrumentSpacing.lg)
+                .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
                 .background(panelColor()),
         ) {
             if (ui.servers.isEmpty()) {
@@ -458,7 +460,7 @@ fun ConnectionsContent(ui: ConnectionsUi, actions: ConnectionsActions) {
                     "No servers yet. Tap + to add one.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(InstrumentSpacing.lg),
                 )
             }
             ui.servers.forEachIndexed { index, server ->
@@ -468,7 +470,7 @@ fun ConnectionsContent(ui: ConnectionsUi, actions: ConnectionsActions) {
             HorizontalDivider(color = cs.outlineVariant)
             ShareActivityRow(ui.debug, actions)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(InstrumentSpacing.lg))
     }
 }
 
@@ -494,18 +496,23 @@ private fun SmallTextButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     description: String? = null,
+    /** Remove and other actions that lose something: error ink, so they never look like Refresh or Edit. */
+    destructive: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     Box(
         modifier
-            .heightIn(min = 48.dp)
-            .widthIn(min = 48.dp)
+            .heightIn(min = InstrumentSpacing.minTouchTarget)
+            .widthIn(min = InstrumentSpacing.minTouchTarget)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = InstrumentSpacing.sm),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) cs.primary else cs.onSurface.copy(alpha = 0.38f))
+        Text(
+            label, style = MaterialTheme.typography.labelLarge,
+            color = when { !enabled -> cs.onSurface.copy(alpha = 0.38f); destructive -> cs.error; else -> cs.primary },
+        )
     }
 }
 
@@ -513,7 +520,7 @@ private fun SmallTextButton(
 private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActions) {
     val cs = MaterialTheme.colorScheme
     val config = server.config
-    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(InstrumentSpacing.lg)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(
                 Modifier
@@ -522,27 +529,27 @@ private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActio
             ) {
                 Text(config.name, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (server.connected) "${server.host} · ${if (server.toolCount == 1) "1 tool" else "${server.toolCount} tools"}" else "${server.host} · –",
+                    if (server.connected) "${server.host} · ${if (server.toolCount == 1) "1 tool" else "${server.toolCount} tools"}" else server.host,
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Led(
                 signal = null,
                 route = if (server.connected) SignalRoute.LOCAL else SignalRoute.IDLE,
                 busy = server.status == McpStatus.CHECKING,
                 size = 8.dp,
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Text(server.statusLabel, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Read", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Switch(
                 checked = config.readOn,
                 onCheckedChange = { actions.onReadOn(config.id, it) },
@@ -550,7 +557,7 @@ private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActio
             )
             Spacer(Modifier.weight(1f))
             Text("Write", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             Switch(
                 checked = config.writeOn,
                 onCheckedChange = { actions.onWriteOn(config.id, it) },
@@ -558,7 +565,7 @@ private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActio
             )
         }
 
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.xxs), verticalAlignment = Alignment.CenterVertically) {
             if (server.connected) {
                 SmallTextButton("Show tools", { actions.onShowTools(config.id) }, description = "Show tools for ${config.name}")
                 Text("·", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
@@ -569,7 +576,7 @@ private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActio
                 SmallTextButton("Edit", { actions.onEdit(config) }, description = "Edit ${config.name}")
             }
             Spacer(Modifier.weight(1f))
-            SmallTextButton("Remove", { actions.onRemove(config.id) }, description = "Remove ${config.name}")
+            SmallTextButton("Remove", { actions.onRemove(config.id) }, description = "Remove ${config.name}", destructive = true)
         }
     }
 }
@@ -577,7 +584,7 @@ private fun ServerRow(server: McpRegistry.ServerState, actions: ConnectionsActio
 @Composable
 private fun ShareActivityRow(debug: DebugShareUi, actions: ConnectionsActions) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(InstrumentSpacing.lg)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Share activity log", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
             Switch(
@@ -588,7 +595,7 @@ private fun ShareActivityRow(debug: DebugShareUi, actions: ConnectionsActions) {
         }
         Text("Sends the app log to a tool you pick.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         if (debug.on || debug.showPickers) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(InstrumentSpacing.sm))
             PickerRow("Server", debug.serverOptions, debug.serverId, actions.onDebugServer, "Debug stream server")
             PickerRow("Write tool", debug.toolOptions, debug.tool, actions.onDebugTool, "Debug stream write tool")
             if (!debug.on) {
@@ -597,7 +604,7 @@ private fun ShareActivityRow(debug: DebugShareUi, actions: ConnectionsActions) {
                     else "Choose a server and a write tool, then turn the switch on.",
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = InstrumentSpacing.sm),
                 )
             }
         }
@@ -615,14 +622,14 @@ private fun PickerRow(
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: "Choose"
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.width(96.dp))
         Box(Modifier.weight(1f)) {
             OutlinedButton(
                 onClick = { if (options.isNotEmpty()) open = true },
                 enabled = options.isNotEmpty(),
                 shape = MaterialTheme.shapes.small,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.sm),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = description },
             ) {
                 Text(selectedLabel, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -642,7 +649,7 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 12.dp),
+            Modifier.fillMaxWidth().padding(start = InstrumentSpacing.sm, end = InstrumentSpacing.md, top = InstrumentSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NavGlyph("✕", "Close", actions.onClose)
@@ -650,13 +657,13 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
                 ui.title,
                 style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.6).sp),
                 color = cs.onSurface,
-                modifier = Modifier.weight(1f).padding(start = 6.dp),
+                modifier = Modifier.weight(1f).padding(start = InstrumentSpacing.sm),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             SmallTextButton("Save", actions.onSave, enabled = ui.canSave, description = "Save server")
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lgPlus, vertical = InstrumentSpacing.md)) {
             FormField("Name") {
                 OutlinedTextField(
                     value = ui.name,
@@ -668,7 +675,7 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
                     colors = fieldColors(),
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
             FormField("URL") {
                 OutlinedTextField(
                     value = ui.url,
@@ -680,7 +687,7 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
                     colors = fieldColors(),
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Sign-in", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.width(96.dp))
                 AuthSegments(ui.authMode, actions.onAuthMode)
@@ -688,7 +695,7 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
             when (ui.authMode) {
                 AuthMode.NONE -> Unit
                 AuthMode.TOKEN -> {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(InstrumentSpacing.md))
                     FormField("Token") {
                         OutlinedTextField(
                             value = ui.token,
@@ -703,7 +710,7 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
                     }
                 }
                 AuthMode.CLOUDFLARE -> {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(InstrumentSpacing.md))
                     FormField("Client ID") {
                         OutlinedTextField(
                             value = ui.clientId,
@@ -716,7 +723,7 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
                             colors = fieldColors(),
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(InstrumentSpacing.md))
                     FormField("Client secret") {
                         OutlinedTextField(
                             value = ui.clientSecret,
@@ -735,12 +742,12 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
                 "Stored encrypted on this phone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.padding(top = InstrumentSpacing.md),
             )
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+            Row(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.md), horizontalArrangement = Arrangement.End) {
                 PillButton("Test", actions.onTest, enabled = ui.canTest)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(InstrumentSpacing.sm))
             when (val status = ui.status) {
                 TestStatus.Idle -> Unit
                 TestStatus.Checking -> Text("Checking", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
@@ -751,7 +758,7 @@ fun AddServerContent(ui: AddServerUi, actions: AddServerActions) {
                 )
             }
             ui.error?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 6.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = InstrumentSpacing.sm))
             }
         }
     }
@@ -781,7 +788,7 @@ private fun AuthSegments(selected: AuthMode, onSelect: (AuthMode) -> Unit) {
                 onClick = { onSelect(mode) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = AuthMode.entries.size),
                 modifier = Modifier.heightIn(min = 48.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = InstrumentSpacing.xs, vertical = InstrumentSpacing.xs),
                 label = {
                     Text(mode.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
@@ -796,7 +803,7 @@ fun ShowToolsContent(ui: ShowToolsUi, actions: ShowToolsActions) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp),
+            Modifier.fillMaxWidth().padding(start = InstrumentSpacing.sm, end = InstrumentSpacing.lg, top = InstrumentSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NavGlyph("←", "Back", actions.onClose)
@@ -805,22 +812,22 @@ fun ShowToolsContent(ui: ShowToolsUi, actions: ShowToolsActions) {
                 style = MaterialTheme.typography.titleLarge,
                 color = cs.onSurface,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f).padding(start = 6.dp),
+                modifier = Modifier.weight(1f).padding(start = InstrumentSpacing.sm),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lgPlus, vertical = InstrumentSpacing.sm)) {
             Text(
-                "Switch on Read for a look-up tool you trust to run without asking. Tools the server marks as writing always ask.",
+                "Switch on Skip asking for a look-up tool you trust. Tools the server marks as writing always ask.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 10.dp),
+                modifier = Modifier.padding(bottom = InstrumentSpacing.md),
             )
             ToolSection("READ", ui.readTools, emptyText = "No read tools.", read = true, onToolRead = actions.onToolRead)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(InstrumentSpacing.lg))
             ToolSection("WRITE (asks you first)", ui.writeTools, emptyText = "No write tools.", read = false, onToolRead = actions.onToolRead)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(InstrumentSpacing.lg))
         }
     }
 }
@@ -838,22 +845,24 @@ private fun ToolSection(
         label,
         style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
         color = cs.onSurfaceVariant,
-        modifier = Modifier.semantics { heading() }.padding(bottom = 6.dp),
+        modifier = Modifier.semantics { heading() }.padding(bottom = InstrumentSpacing.sm),
     )
     if (tools.isEmpty()) {
         Text(emptyText, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         return
     }
     tools.forEach { tool ->
-        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(bottom = InstrumentSpacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tool.name, style = CodeStyle, color = cs.onSurface, modifier = Modifier.weight(1f))
                 if (tool.switchable) {
+                    // UI-58: the switch lets this tool run without asking. "Read" sat on write tools' switches
+                    // and read as if the tool were already read-only, so the label names what the switch does.
                     Text(
-                        if (tool.suggestRead) "Read (suggested)" else "Read",
+                        "Skip asking",
                         style = MaterialTheme.typography.labelMedium,
                         color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 6.dp),
+                        modifier = Modifier.padding(end = InstrumentSpacing.sm),
                     )
                     Switch(
                         checked = read,
@@ -862,8 +871,15 @@ private fun ToolSection(
                     )
                 }
             }
-            Text(tool.description, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            Text("Example: ${tool.example}", style = CodeStyle.copy(fontSize = 12.sp), color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            Text(tool.description, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs))
+            if (tool.switchable && tool.suggestRead && !read) {
+                Text(
+                    "Looks read-only: you can let it run without asking.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = InstrumentSpacing.xxs),
+                )
+            }
+            Text("Example: ${tool.example}", style = CodeStyle.copy(fontSize = 12.sp), color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs))
         }
     }
 }

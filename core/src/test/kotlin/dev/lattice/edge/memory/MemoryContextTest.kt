@@ -116,11 +116,8 @@ class MemoryContextTest {
         val blocks = MemoryContext.blocks(records, now)
         assertTrue("SECRET-1234" in blocks.local.text)
         assertTrue("SECRET-1234" in blocks.nano.text)
-        assertFalse("SECRET-1234" in blocks.cloud.text)
-        assertTrue("Chi" in blocks.cloud.text)
         assertEquals(2, blocks.local.used)
-        assertEquals(1, blocks.cloud.used)
-        assertSame(blocks.cloud, blocks.forEngine(EngineId.OWUI))
+        assertEquals(setOf("SECRET-1234"), blocks.localOnlyValues)
         assertSame(blocks.local, blocks.forEngine(EngineId.GEMMA))
         assertSame(blocks.local, blocks.forEngine(EngineId.GGUF))
         assertSame(blocks.nano, blocks.forEngine(EngineId.NANO))
@@ -131,8 +128,7 @@ class MemoryContextTest {
         val blocks = MemoryContext.blocks(records, now)
         assertTrue(blocks.nano.text.length <= MemoryContext.NANO_MAX_CHARS)
         assertTrue(blocks.local.text.length <= MemoryContext.LOCAL_MAX_CHARS)
-        assertTrue(blocks.cloud.text.length <= MemoryContext.CLOUD_MAX_CHARS)
-        assertTrue(blocks.nano.used < blocks.local.used && blocks.local.used < blocks.cloud.used)
+        assertTrue(blocks.nano.used < blocks.local.used)
     }
 
     @Test fun tag_spelling_variants_count_as_the_canonical_tag() {
@@ -147,7 +143,6 @@ class MemoryContextTest {
             rec("pin", tags = listOf(" Pinned"), updatedAt = "2020-01-01T00:00:00Z"),
         )
         val blocks = MemoryContext.blocks(records, now)
-        assertEquals(setOf("plain", "pin"), keys(blocks.cloud).toSet())
         assertEquals("pin", keys(blocks.local).first())
         assertEquals(setOf("plain", "a", "b", "c", "d", "pin"), keys(blocks.local).toSet())
         assertEquals(setOf("LO-A", "LO-B", "LO-C", "LO-D"), blocks.localOnlyValues)
@@ -191,10 +186,7 @@ class MemoryContextTest {
         )
         val blocks = MemoryContext.blocks(records, now)
         assertTrue("- gate: 4471" in blocks.local.text)
-        assertFalse("gate: 4471" in blocks.cloud.text)
-        assertEquals(listOf(MemoryContext.HEADER, "- ${MemoryContext.REDACTED}"), blocks.cloud.text.lines())
-        assertEquals(1, blocks.cloud.used)
-        assertEquals(0, blocks.cloud.omitted)
+        assertEquals(setOf("gate: 4471"), blocks.localOnlyValues)
     }
 
     @Test fun keys_are_flattened_and_capped() {
@@ -226,7 +218,7 @@ class MemoryContextTest {
             setOf("Gate code 7731\nshort\nKey under the blue pot", "Gate code 7731", "Key under the blue pot", "Pin 4321"),
             values,
         )
-        val blocks = MemoryContextBlocks(MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY)
+        val blocks = MemoryContextBlocks(MemoryContextBlock.EMPTY, MemoryContextBlock.EMPTY)
         assertSame(blocks, blocks.withMasked(emptySet()))
         assertEquals(
             "It is ${MemoryContext.REDACTED}, and buy milk.",

@@ -238,7 +238,20 @@ data class DecideView(
     val change: String?,
     val threshold: Float? = null,
 ) {
+    /**
+     * True when the model barely separates the answers (confidence under [UNSURE_BELOW]). The screen then says
+     * plainly that it is not sure, above the bars, instead of letting the headline stand alone.
+     */
+    val unsure: Boolean get() = confidence < UNSURE_BELOW
+
+    /** The plain line shown when [unsure]; null otherwise. */
+    val unsureNote: String? get() = if (unsure) UNSURE_NOTE else null
+
     companion object {
+        /** Under this confidence the answer is shown as a lean, not a verdict. 0.2 = a 60/40 yes/no split. */
+        const val UNSURE_BELOW = 0.2f
+        const val UNSURE_NOTE = "Not sure. This is only a lean: the answers are too close to call. Add a fact that tells them apart."
+
         /**
          * Builds the view for [answer] to [request]. On Yes/No the verdict is re-read at [threshold], so the
          * slider moves it without another model call.

@@ -6,21 +6,16 @@ import kotlinx.serialization.json.Json
 /** Settings > Learning > Dreaming. */
 enum class DreamMode { OFF, NIGHTLY, MANUAL }
 
-/** Settings > Learning > Dream engine. */
-enum class DreamEngineChoice { ON_DEVICE, OPEN_WEBUI }
-
 /**
  * Settings > Learning, stored as one JSON string. [decode] never throws and [clamped] keeps every
- * number in its range, so a bad stored value can only fall back to a default.
+ * number in its range, so a bad stored value can only fall back to a default. Keys this version no longer
+ * has (the old dream engine pick and its cloud switch) are ignored, so an old value keeps its other settings.
  */
 @Serializable
 data class DreamSettings(
     val mode: DreamMode = DreamMode.OFF,
     val requireCharging: Boolean = true,
     val requireIdle: Boolean = true,
-    val engine: DreamEngineChoice = DreamEngineChoice.ON_DEVICE,
-    /** "Allow dreaming on Open WebUI": off by default; without it an Open WebUI pick never runs. */
-    val allowOpenWebUi: Boolean = false,
     val maxProposals: Int = DEFAULT_MAX_PROPOSALS,
     val maxPasses: Int = DEFAULT_MAX_PASSES,
     val maxMinutes: Int = DEFAULT_MAX_MINUTES,
@@ -29,6 +24,11 @@ data class DreamSettings(
     val journalDays: Int = DEFAULT_JOURNAL_DAYS,
     /** When Dreaming was last set to NIGHTLY (millis), for the missed-run counter; 0 when never. */
     val nightlySince: Long = 0L,
+    /**
+     * "Learn while chatting": after each chat turn the background model proposes memory facts (on the phone
+     * only). Proposals wait for Chi's tap; this switch only stops them being made.
+     */
+    val learnWhileChatting: Boolean = true,
 ) {
     fun clamped(): DreamSettings = copy(
         maxProposals = maxProposals.coerceIn(1, 50),

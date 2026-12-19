@@ -33,6 +33,8 @@ object LocalTools {
     const val RECALL = "recall"
     const val DECIDE = "decide"
     const val FRAME = "frame"
+    const val FETCH_URL = "fetch_url"
+    const val WEB_SEARCH = "web_search"
 
     val specs: List<ToolSpec> = listOf(
         ToolSpec(GET_TIME, "Current local date and time.", example = "get_time {}"),
@@ -107,7 +109,31 @@ object LocalTools {
         ),
     )
 
-    fun spec(name: String): ToolSpec? = specs.firstOrNull { it.name == name }
+    /**
+     * S2: the built-in tools that use the network. Not in [specs]: the Router offers them only with the
+     * off-device tools (never in Private mode or a turn that must stay on the phone), and the app checks
+     * that again when one runs. Both ask the user first, so nothing leaves the phone without a tap.
+     */
+    val networkSpecs: List<ToolSpec> = listOf(
+        ToolSpec(
+            FETCH_URL,
+            "Read one https web page on the phone and get its text, to answer from it.",
+            listOf(ToolParamSpec("url", ParamType.STRING, "Absolute https URL of a public page.")),
+            sideEffect = true,
+            example = "fetch_url {\"url\":\"https://en.wikipedia.org/wiki/Pixel_10\"}",
+        ),
+        ToolSpec(
+            WEB_SEARCH,
+            "Search the web with the user's own search server and get titles, links and snippets.",
+            listOf(ToolParamSpec("query", ParamType.STRING, "What to search for, in a few words.")),
+            sideEffect = true,
+            example = "web_search {\"query\":\"pixel 10 launch date\"}",
+        ),
+    )
+
+    val NETWORK: Set<String> = networkSpecs.mapTo(LinkedHashSet()) { it.name }
+
+    fun spec(name: String): ToolSpec? = specs.firstOrNull { it.name == name } ?: networkSpecs.firstOrNull { it.name == name }
 }
 
 /**

@@ -1,8 +1,5 @@
 package dev.lattice.edge.screen
 
-import dev.lattice.edge.ime.CloudRule
-import dev.lattice.edge.ime.ImeAction
-import dev.lattice.edge.ime.ImeRouterPolicy
 import dev.lattice.edge.router.RouteRequest
 
 /** The outcome of preparing a screen snapshot for one ask. */
@@ -13,9 +10,8 @@ sealed interface ScreenPrep {
 }
 
 /**
- * The caller side of the screen-context privacy rule (#123); the Router enforces the same rule again.
- * Redacts the snapshot, asks the per-app SCREEN rule whether the cloud may see it (never when Private
- * mode is on; allow-everywhere and `*` rules do not count), and renders the blocks.
+ * The caller side of the screen-context privacy rule (#123): redacts the snapshot and renders the blocks.
+ * Screen text never leaves the phone: a screen turn is private and gets no off-device tool (the Router checks again).
  */
 object ScreenTurn {
     fun prepare(
@@ -23,27 +19,21 @@ object ScreenTurn {
         neverAi: Set<String>,
         ownPackage: String,
         denyList: Set<String>,
-        rules: List<CloudRule>,
-        privateMode: Boolean,
     ): ScreenPrep {
         val red = when (val r = ScreenRedactor.redact(snapshot, neverAi, ownPackage, denyList)) {
             is ScreenRedaction.Refused -> return ScreenPrep.Refused(r.reason)
             is ScreenRedaction.Ok -> r
         }
-        // The host package is known here: a null one was refused above.
-        val host = red.snapshot.hostPackage.orEmpty()
-        val cloud = ImeRouterPolicy.cloudAllowed(rules, host, ImeAction.Screen, privateMode = privateMode)
-        return ScreenPrep.Ready(ScreenContext.blocks(red.snapshot, cloud), red.dropped, red.masked)
+        return ScreenPrep.Ready(ScreenContext.blocks(red.snapshot), red.dropped, red.masked)
     }
 
     /**
-     * [req] with [blocks] attached. A turn whose screen text may not leave the phone is made private, so
-     * it stays on-device whatever else asked for the cloud. Tools are off on a screen turn (screen text is
-     * data, never a command) and Open WebUI keeps no chat record of it.
+     * [req] with [blocks] attached. A screen turn is private, so it stays on the phone. Tools are off on a
+     * screen turn (screen text is data, never a command) and it is not stored as a chat.
      */
     fun attach(req: RouteRequest, blocks: ScreenContextBlocks): RouteRequest = req.copy(
         screen = blocks,
-        private = req.private || !blocks.cloudAllowed,
+        private = true,
         toolsEnabled = false,
         ephemeral = true,
     )

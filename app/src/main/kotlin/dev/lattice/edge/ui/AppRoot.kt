@@ -1,4 +1,5 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.components.ControlShape
 import dev.lattice.edge.ui.theme.ColdOccultChipShape
 import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
 import dev.lattice.edge.ui.theme.ColdOccultPalette
@@ -69,6 +70,8 @@ import dev.lattice.edge.ui.theme.HellscapeGlimmer
 import dev.lattice.edge.ui.theme.HellscapePalette
 import dev.lattice.edge.ui.theme.HellscapeTileShape
 import dev.lattice.edge.ui.theme.InfernalTesseractOverlay
+import dev.lattice.edge.ui.theme.LocalHexAnchor
+import dev.lattice.edge.ui.theme.HexAnchor
 import dev.lattice.edge.ui.theme.LocalAeroDrift
 import dev.lattice.edge.ui.theme.PrismaticGlimmer
 import dev.lattice.edge.ui.theme.isPrism
@@ -83,6 +86,8 @@ import dev.lattice.edge.ui.theme.isHellscape
 import dev.lattice.edge.ui.theme.rememberSpin
 import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.ui.theme.pressFeedback
+import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.theme.InstrumentSize
 
 /** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. Horus is last. */
 private val tabs = listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
@@ -108,8 +113,12 @@ fun AppRoot(
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
     // Connections (user-added MCP servers): full screen over the tabs, opened from Settings.
     var connectionsOpen by rememberSaveable { mutableStateOf(false) }
-    // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from the Hub header.
+    // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from Settings > System > Developer.
     var kitOpen by rememberSaveable { mutableStateOf(false) }
+    // Hex Lab: Hex's colours and motion, the app's edge shape and glow; opened by tapping Hex in the Hub core.
+    var hexLabOpen by rememberSaveable { mutableStateOf(false) }
+    // Runner: start, answer and stop one run by hand, opened from its Hub node.
+    var runnerOpen by rememberSaveable { mutableStateOf(false) }
     // The decision helper's own screen, full screen over the tabs; opened from Settings or a Decide chat.
     var decideOpen by rememberSaveable { mutableStateOf(false) }
     val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
@@ -130,7 +139,7 @@ fun AppRoot(
     if (decideOpen) {
         // Every way out drops the photo from memory; the draft stays saved.
         val leave = { graph.decisions.closeScreen(); decideOpen = false }
-        AppFrame(tab, { tab = it; leave() }) {
+        AppFrame(tab, { tab = it; leave() }, hex = false) {
             DecideScreen(
                 service = graph.decisions,
                 installed = decisionState.installedMb != null,
@@ -138,22 +147,32 @@ fun AppRoot(
                 onOpenSettings = { leave(); tab = TAB_SETTINGS },
             )
         }
+    } else if (runnerOpen) {
+        BackHandler { runnerOpen = false }
+        AppFrame(tab, { tab = it; runnerOpen = false }, hex = false) {
+            RunnerScreen(onClose = { runnerOpen = false })
+        }
+    } else if (hexLabOpen) {
+        BackHandler { hexLabOpen = false }
+        AppFrame(tab, { tab = it; hexLabOpen = false }, hex = false) {
+            HexLabScreen(graph, onClose = { hexLabOpen = false })
+        }
     } else if (kitOpen) {
         // AUD-005: AppFrame applies safeDrawingPadding, so the header and Close clear the status bar;
         // Back closes the kit instead of finishing the activity.
         BackHandler { kitOpen = false }
-        AppFrame(tab, { tab = it; kitOpen = false }) {
+        AppFrame(tab, { tab = it; kitOpen = false }, hex = false) {
             HubShowcaseScreen(onClose = { kitOpen = false })
         }
     } else if (connectionsOpen) {
         BackHandler { connectionsOpen = false }
-        AppFrame(tab, { tab = it; connectionsOpen = false }) {
+        AppFrame(tab, { tab = it; connectionsOpen = false }, hex = false) {
             ConnectionsScreen(graph, onClose = { connectionsOpen = false })
         }
     } else if (memoryOpen) {
         // The screen's own BackHandler (an open editor) is composed later, so it still wins first.
         BackHandler { memoryOpen = false }
-        AppFrame(tab, { tab = it; memoryOpen = false }) {
+        AppFrame(tab, { tab = it; memoryOpen = false }, hex = false) {
             MemoryStoreScreen(
                 graph.memoryStore,
                 onClose = { memoryOpen = false },
@@ -162,6 +181,7 @@ fun AppRoot(
                 wiki = graph.wiki,
                 proposal = proposal,
                 onProposalOpened = { proposal = null },
+                suggestions = graph.memorySuggestions,
             )
         }
     } else {
@@ -172,7 +192,8 @@ fun AppRoot(
                         HubTarget.CHAT -> tab = TAB_CHAT
                         HubTarget.PROMPTS -> tab = TAB_PROMPTS
                         HubTarget.MEMORY -> memoryOpen = true
-                        HubTarget.KIT -> kitOpen = true
+                        HubTarget.HEX_LAB -> hexLabOpen = true
+                        HubTarget.RUNNER -> runnerOpen = true
                         HubTarget.STATUS -> tab = TAB_STATUS
                         // Keyboard setup lives in Settings (enable the IME, per-app rules).
                         HubTarget.SETTINGS, HubTarget.KEYBOARD -> tab = TAB_SETTINGS
@@ -198,7 +219,7 @@ fun AppRoot(
                     editMacroId = editMacroId,
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
-                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true })
+                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true })
                 TAB_HORUS -> CockpitScreen()
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
@@ -255,14 +276,22 @@ fun AppRoot(
  * the dock's top edge, so neither lies over content. Both share one slow drift.
  */
 @Composable
-fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
+fun AppFrame(
+    tab: Int,
+    onTab: (Int) -> Unit,
+    /** Hex flies only on the Hub (Chi 2026-12-18: not behind other screens); full-screen pages pass false. */
+    hex: Boolean = tab == TAB_HUB,
+    content: @Composable () -> Unit,
+) {
     val aero = isAero()
     val hellscape = isHellscape()
     val cold = isColdOccult()
     val prism = isPrism()
     val drift = rememberSpin(enabled = prism || hellscape, periodMs = 14_000, label = "glimmer")
     // One shimmer clock for the frame: the glimmers drift and every themed panel's edge sheen runs on it.
-    CompositionLocalProvider(LocalAeroDrift provides drift) {
+    // Hex's home: the Hub's core writes it, the Hex tesseract starts each Hub visit there.
+    val hexAnchor = remember { HexAnchor() }
+    CompositionLocalProvider(LocalAeroDrift provides drift, LocalHexAnchor provides hexAnchor) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(
                 Modifier.fillMaxSize().then(
@@ -274,8 +303,9 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
                     },
                 ),
             ) {
-                // Background layer: the infernal tesseract drifts behind content, so it never covers text or controls.
-                if (hellscape) InfernalTesseractOverlay()
+                // Background layer, every theme, Hub only (Chi 2026-12-18 14:15Z): Hex drifts behind the Hub's content,
+                // so it never covers text or controls, and no other screen shows him behind its cards.
+                if (hex) InfernalTesseractOverlay()
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     Box(Modifier.weight(1f)) { content() }
                     Box {
@@ -295,6 +325,15 @@ fun AppFrame(tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
     }
 }
 
+/** Dock bar height: one 48dp touch row and nothing else (was 72dp, then 56-60dp). */
+private val DockHeight = InstrumentSpacing.minTouchTarget
+
+/** Air above and below a dock tab's visible box: (48 - 32) / 2, so the box is the label plus 8dp. */
+private val DockTabInset = (InstrumentSpacing.minTouchTarget - InstrumentSize.dockTab) / 2
+
+/** Below this tab width (six tabs on a ~360dp phone) Cold Occult's tracked caps drop their tracking. */
+private val DockNarrowSlot = InstrumentSpacing.xxl * 2
+
 @Composable
 private fun Dock(tab: Int, onTab: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -310,42 +349,42 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                     cold -> Modifier
                         .coldOccultWindowChrome(ColdOccultPalette.panel, ColdOccultPalette.void)
                         .border(1.dp, ColdOccultPalette.hairline, RectangleShape)
-                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
-                        .height(60.dp)
+                        .padding(horizontal = InstrumentSpacing.sm)
+                        .height(DockHeight)
                     aero -> Modifier
                         .aeroWindowChrome(AeroPalette.dockTop, AeroPalette.dockBottom)
                         .border(1.dp, AeroPalette.borderMetal, RectangleShape)
-                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
-                        .height(60.dp)
+                        .padding(horizontal = InstrumentSpacing.sm)
+                        .height(DockHeight)
                     hellscape -> Modifier
                         .hellscapeWindowChrome(HellscapePalette.dockTop, HellscapePalette.dockBottom)
                         .border(1.dp, HellscapePalette.borderMetal, RectangleShape)
-                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 6.dp)
-                        .height(60.dp)
+                        .padding(horizontal = InstrumentSpacing.sm)
+                        .height(DockHeight)
                     else -> Modifier
-                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
-                        .height(58.dp)
-                        .clip(RectangleShape)
                         .background(cs.surfaceContainerLow)
-                        .border(1.dp, cs.outlineVariant, RectangleShape)
-                        .padding(5.dp)
+                        .border(InstrumentSize.hairline, cs.outlineVariant, RectangleShape)
+                        .padding(horizontal = InstrumentSpacing.sm)
+                        .height(DockHeight)
                 },
             ),
     ) {
         val slot = maxWidth / tabs.size
         // The highlight slides to the chosen tab with the token's spring; it jumps under reduced motion.
         val x by animateDpAsState(slot * tab, if (reduced) snap() else tween(260, easing = DockEasing), label = "dock")
-        if (!cold) {
-            Box(
-                Modifier.offset(x = x).width(slot).fillMaxHeight().then(
+        // One highlight for every theme, in the theme's own control shape; the other tabs are plain labels.
+        Box(
+            Modifier.offset(x = x).width(slot).fillMaxHeight()
+                .padding(horizontal = InstrumentSpacing.xxs, vertical = DockTabInset)
+                .then(
                     when {
-                        aero -> Modifier.padding(horizontal = 2.dp).aeroChrome(AeroTileShape, selected = true)
-                        hellscape -> Modifier.padding(horizontal = 2.dp).hellscapeChrome(HellscapeTileShape, selected = true)
-                        else -> Modifier.clip(RectangleShape).background(cs.primaryContainer)
+                        cold -> Modifier.coldOccultChrome(ControlShape, selected = true)
+                        aero -> Modifier.aeroChrome(AeroTileShape, selected = true)
+                        hellscape -> Modifier.hellscapeChrome(ControlShape, selected = true)
+                        else -> Modifier.clip(ControlShape).background(cs.secondaryContainer)
                     },
                 ),
-            )
-        }
+        )
         Row(Modifier.fillMaxSize().selectableGroup()) {
             tabs.forEachIndexed { i, label ->
                 val on = i == tab
@@ -354,25 +393,21 @@ private fun Dock(tab: Int, onTab: (Int) -> Unit) {
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        // The whole 48dp slot is the touch target; only the 32dp box inside it is drawn.
+                        .selectable(on, interaction, null, role = Role.Tab) { onTab(i) }
                         .pressFeedback(interaction)
-                        .then(
-                            if (cold) {
-                                Modifier.padding(horizontal = 2.dp).coldOccultChrome(ColdOccultChipShape, selected = on)
-                            } else {
-                                Modifier.clip(RectangleShape)
-                            },
-                        )
-                        .selectable(on, interaction, null, role = Role.Tab) { onTab(i) },
+                        .padding(horizontal = InstrumentSpacing.xxs, vertical = DockTabInset),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         if (cold) label.uppercase() else label,
                         // Six tabs: labelMedium on one line; a label that does not fit ends in an ellipsis.
-                        style = if (cold) ColdOccultLabelStyle.copy(letterSpacing = 0.9.sp) else MaterialTheme.typography.labelMedium,
+                        // Cold Occult mono caps: tracking drops to 0 on narrow phones (slot < 64dp) so "SETTINGS" fits at 360dp.
+                        style = if (cold) ColdOccultLabelStyle.copy(letterSpacing = if (slot < DockNarrowSlot) 0.sp else 0.4.sp) else MaterialTheme.typography.labelMedium,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = when {
                             cold -> if (on) ColdOccultPalette.goldPale else cs.onSurfaceVariant
-                            on -> if (hellscape) cs.onSurface else cs.onPrimaryContainer
+                            on -> if (hellscape || aero) cs.onSurface else cs.onSecondaryContainer
                             else -> cs.onSurfaceVariant
                         },
                         maxLines = 1,

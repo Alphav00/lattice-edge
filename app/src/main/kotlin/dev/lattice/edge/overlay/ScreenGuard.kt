@@ -47,6 +47,12 @@ object ScreenGuard {
     /** The running guard service as a snapshot source, or null when the service is off. */
     val snapshots: ScreenSnapshotPort? get() = snapshotPort
 
+    /** The running guard service as HexCore's form filler, or null when the service is off. */
+    val formFill: FormFillPort? get() = snapshotPort as? FormFillPort
+
+    /** The running guard service as the Hex Pilot spike's tapper, or null when the service is off. */
+    val pilot: dev.lattice.edge.pilot.PilotPort? get() = snapshotPort as? dev.lattice.edge.pilot.PilotPort
+
     internal fun setSnapshotPort(p: ScreenSnapshotPort?) { snapshotPort = p }
 
     internal fun setInCall(v: Boolean) { _inCall.value = v }
@@ -81,7 +87,7 @@ interface ScreenSnapshotPort {
  * text in the background, keeps nothing (the caller holds the result for that one ask only) and sends nothing by itself: the caller redacts it and the Router keeps
  * it on the phone unless a per-app SCREEN rule says otherwise.
  */
-class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
+class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort, dev.lattice.edge.pilot.PilotPort {
     override fun onServiceConnected() {
         super.onServiceConnected()
         ScreenGuard.setSnapshotPort(this)
@@ -190,7 +196,35 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
         )
     }
 
+    /**
+     * HexCore acts: the editable fields of the app behind the panel, read once when the user taps "Fill this
+     * form" (never in the background). Password and data-sensitive fields are listed without their text so the
+     * plan can say they are left alone.
+     */
+    override fun formCapture(): FormCapture? {
+        val (_, root) = topForeignWindow() ?: return null
+        val host = root.packageName?.toString()
+        val (fields, nodes) = readFormFields(root)
+        if (fields.isEmpty()) return null
+        return FormCapture(host, host?.let { appLabel(it) }, fields, nodes)
+    }
+
+    /** Types the approved values; see [runFill]. Only ever called after the user approved the plan. */
+    override suspend fun fill(capture: FormCapture, steps: List<dev.lattice.edge.screen.FillStep>, themeMode: dev.lattice.edge.data.ThemeMode): FillOutcome =
+        runFill(this, capture, steps, themeMode)
+
+    /** Hex Pilot spike: see [dev.lattice.edge.pilot.runPilotPlan]. Only ever called with a plan the user approved on the card. */
+    override suspend fun runPlan(plan: dev.lattice.edge.hexplan.HexPlan, approvedHash: String, themeMode: dev.lattice.edge.data.ThemeMode): dev.lattice.edge.pilot.PilotSummary =
+        if (!dev.lattice.edge.pilot.PilotGate.enabled(this)) dev.lattice.edge.pilot.PilotSummary(false, 0, plan.steps.size, "the pilot test is for debug builds only", 0, null, 0, 0)
+        else dev.lattice.edge.pilot.runPilotPlan(this, plan, approvedHash, themeMode, { appLabel(it) ?: it }) { topForeignWindow()?.second }
+
     override fun onInterrupt() = Unit
+
+    // Also on destroy (hardening H6): the static port must never outlive this service, whichever ends first.
+    override fun onDestroy() {
+        if (ScreenGuard.snapshots === this) ScreenGuard.setSnapshotPort(null)
+        super.onDestroy()
+    }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         ScreenGuard.setSnapshotPort(null)

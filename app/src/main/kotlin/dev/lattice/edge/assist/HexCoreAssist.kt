@@ -3,6 +3,7 @@ package dev.lattice.edge.assist
 import android.app.KeyguardManager
 import android.app.assist.AssistStructure
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,7 +15,9 @@ import android.speech.SpeechRecognizer
 import android.view.View
 import dev.lattice.edge.graph
 import dev.lattice.edge.overlay.ScreenAsk
+import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.overlay.screenAsk
+import dev.lattice.edge.screen.ScreenPicture
 import dev.lattice.edge.screen.ScreenSnapshot
 import dev.lattice.edge.screen.ScreenSource
 import java.util.concurrent.atomic.AtomicReference
@@ -50,7 +53,27 @@ object AssistHandoff {
     private val slot = AtomicReference<ScreenAsk?>(null)
     fun put(ask: ScreenAsk) = slot.set(ask)
     fun take(): ScreenAsk? = slot.getAndSet(null)
+
+    /**
+     * The gesture's screenshot, downscaled to [ScreenPicture.MAX_SIDE_PX], in memory only. It can arrive
+     * before or after the screen text; the panel takes it, and uses it only when its ask allows a picture.
+     */
+    private val picture = AtomicReference<Bitmap?>(null)
+    fun putPicture(b: Bitmap?) = picture.set(b)
+    fun takePicture(): Bitmap? = picture.getAndSet(null)
 }
+
+/** [b] as a software ARGB_8888 bitmap whose long side is at most [maxSide]; null when it cannot be copied. */
+internal fun scaledForModel(b: Bitmap, maxSide: Int = ScreenPicture.MAX_SIDE_PX): Bitmap? = runCatching {
+    val soft = if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
+    val long = maxOf(soft.width, soft.height)
+    if (long <= maxSide) soft
+    else Bitmap.createScaledBitmap(soft, soft.width * maxSide / long, soft.height * maxSide / long, true).also { scaled ->
+        // Our own software copy is only a step on the way: free it once the scaled one exists. The caller's
+        // bitmap is never freed here (the caller owns it).
+        if (soft !== b && scaled !== soft) soft.recycle()
+    }
+}.getOrNull()
 
 class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInteractionSession(service) {
     private val main = Handler(Looper.getMainLooper())
@@ -58,12 +81,17 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
     // Bumped on every show and hide: an assist result that arrives for an older showing is dropped.
     private var showing = 0
     // The user may have turned off "Use text from screen": open anyway after a short wait.
-    private val noAssist = Runnable { open(ScreenAsk(null, "Screen text is off. Turn on \"Use text from screen\" in the assistant settings.")) }
+    private val noAssist = Runnable { fallback("no assist data in ${ASSIST_WAIT_MS} ms", "Screen text is off. Turn on \"Use text from screen\" in the assistant settings.") }
+    private var shownFlags = 0
+    private var gotAssist = false
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         showing++
         handled = false
+        gotAssist = false
+        shownFlags = showFlags
+        AssistHandoff.putPicture(null)
         main.removeCallbacks(noAssist)
         // Never over the lock screen (the metadata already says so; this is the backstop).
         if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) { handled = true; hide(); return }
@@ -72,10 +100,11 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
     }
 
     override fun onHandleAssist(state: VoiceInteractionSession.AssistState) {
+        gotAssist = true
         if (handled || !state.isFocused) return
         main.removeCallbacks(noAssist)
         handled = true
-        val structure = state.assistStructure ?: run { open(ScreenAsk(null, "No screen text came with this. \"Use text from screen\" may be off in the assistant settings.")); return }
+        val structure = state.assistStructure ?: run { fallback("assist structure null", "No screen text came with this. \"Use text from screen\" may be off in the assistant settings."); return }
         val snap = snapshot(structure)
         val graph = context.graph
         val shown = showing
@@ -86,15 +115,48 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
                 if (!graph.settings.snapshot().screenContextEnabled) ScreenAsk(null, "Screen reading is off. Turn on \"Use the screen in answers\" in Lattice Edge settings.")
                 else screenAsk(context, snap)
             }.getOrElse { ScreenAsk(null, "Screen context unavailable here.") }
-            graph.debugLog.add("assist", detail = ask.blocks?.logWords() ?: "no screen")
+            graph.debugLog.add("assist", detail = "${ask.blocks?.logWords() ?: "no screen"}; showFlags=$shownFlags windows=${snap.nodes.size} nodes")
             main.post { if (shown == showing) open(ask) }
         }
+    }
+
+    /**
+     * The system sends a screenshot with the gesture when the user allows it ("Use screenshot" in the
+     * assistant settings). Kept in memory only, downscaled; never over the lock screen (onShow hides first).
+     */
+    override fun onHandleScreenshot(screenshot: Bitmap?) {
+        AssistHandoff.putPicture(screenshot?.let { scaledForModel(it) })
     }
 
     override fun onHide() {
         showing++
         main.removeCallbacks(noAssist)
         super.onHide()
+    }
+
+    /**
+     * The system gave no screen text (its "Use text from screen" switch is off, or it never called back).
+     * When the user turned on the screen guard (Accessibility) and "Use the screen in answers", read the app
+     * in front through that instead, with the same privacy rules. Every case is logged (words only, no screen
+     * text) so Status > Debug shows which step failed.
+     */
+    private fun fallback(why: String, message: String) {
+        handled = true
+        val graph = context.graph
+        val shown = showing
+        graph.appScope.launch {
+            val on = graph.settings.snapshot().screenContextEnabled
+            val port = ScreenGuard.snapshots
+            val ask = runCatching {
+                when {
+                    !on -> ScreenAsk(null, "Screen reading is off. Turn on \"Use the screen in answers\" in Lattice Edge settings.")
+                    port == null -> ScreenAsk(null, "$message Or turn on Lattice screen guard under Accessibility and HexCore can read the screen that way.")
+                    else -> port.snapshot()?.let { screenAsk(context, it) } ?: ScreenAsk(null, message)
+                }
+            }.getOrElse { ScreenAsk(null, "Screen context unavailable here.") }
+            graph.debugLog.add("assist", detail = "fallback: $why; showFlags=$shownFlags assistCallback=$gotAssist screenSwitch=$on guardOn=${port != null} -> ${if (ask.blocks != null) "read via guard" else "no screen"}")
+            main.post { if (shown == showing) open(ask) }
+        }
     }
 
     private fun open(ask: ScreenAsk) {
@@ -136,7 +198,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
     }
 
     private companion object {
-        const val ASSIST_WAIT_MS = 1_500L
+        const val ASSIST_WAIT_MS = 2_500L
         val SECRET_HINTS = listOf("password", "creditcard", "otp", "securitycode")
     }
 }

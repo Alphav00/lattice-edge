@@ -33,7 +33,7 @@ import java.io.File
 /**
  * Debug builds only: times first-token generation for each engine with no taps, for scripts/pixel-e2e.ps1.
  *
- *   adb shell am start -W -n dev.lattice.edge/.bench.TtftBenchActivity --es engines NANO,GEMMA,GGUF,OWUI,AUTO --ei runs 3
+ *   adb shell am start -W -n dev.lattice.edge/.bench.TtftBenchActivity --es engines NANO,GEMMA,GGUF,AUTO --ei runs 3
  *
  * Each named engine is pinned through the real [dev.lattice.edge.router.Router] with fallback off, so the
  * time is that engine's own (model load included on the first run). AUTO is one normal routed turn with the
@@ -169,7 +169,7 @@ class TtftBenchActivity : Activity() {
     companion object {
         const val TAG = "LatticeTtft"
         const val OUT_FILE = "ttft-bench.json"
-        const val DEFAULT_TARGETS = "NANO,GEMMA,GGUF,OWUI,AUTO"
+        const val DEFAULT_TARGETS = "NANO,GEMMA,GGUF,AUTO"
         /** Fixed, harmless prompts; one per run so a reply cache cannot fake a fast first token. */
         val PROMPTS = listOf(
             "Name three primary colors.",

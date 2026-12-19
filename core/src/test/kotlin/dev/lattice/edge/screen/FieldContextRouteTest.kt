@@ -16,21 +16,15 @@ import org.junit.Test
 class FieldContextRouteTest {
     private fun request(private: Boolean) = RouteRequest(history = emptyList(), private = private)
 
-    private fun blocks(cloudAllowed: Boolean) = ScreenContextBlocks(
+    private fun blocks() = ScreenContextBlocks(
         nano = ScreenContextBlock.EMPTY,
         local = ScreenContextBlock("In the field now", 1),
-        cloud = if (cloudAllowed) ScreenContextBlock("In the field now", 1) else ScreenContextBlock.EMPTY,
-        cloudAllowed = cloudAllowed,
         source = ScreenSource.IME,
     )
 
-    @Test fun a_cloud_run_takes_the_block_only_when_the_cloud_may_see_it() {
-        assertNull(request(private = false).withFieldContext(blocks(cloudAllowed = false)).screen)
-        assertNotNull(request(private = false).withFieldContext(blocks(cloudAllowed = true)).screen)
-    }
-
-    @Test fun an_on_device_run_takes_the_block_even_when_the_cloud_may_not() {
-        assertNotNull(request(private = true).withFieldContext(blocks(cloudAllowed = false)).screen)
+    @Test fun every_run_takes_the_block_because_it_never_leaves_the_phone() {
+        assertNotNull(request(private = false).withFieldContext(blocks()).screen)
+        assertNotNull(request(private = true).withFieldContext(blocks()).screen)
     }
 
     @Test fun no_block_leaves_the_request_alone() {

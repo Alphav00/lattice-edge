@@ -157,7 +157,7 @@ class MemoryWikiTest {
         assertTrue(b.lastReaction)
     }
 
-    @Test fun local_only_pages_stay_out_of_the_cloud_block_and_are_masked() {
+    @Test fun local_only_pages_are_tracked_and_masked() {
         val secret = "the spare key is under the blue flower pot by the back door"
         val b = MemoryContext.blocks(
             listOf(
@@ -168,28 +168,8 @@ class MemoryWikiTest {
         )
         assertTrue(secret in b.local.text)
         assertTrue(secret in b.nano.text)
-        assertFalse(secret in b.cloud.text)
-        assertFalse("- Home:" in b.cloud.text)
-        assertTrue("- Public: shared page" in b.cloud.text)
-        assertEquals(1, b.cloud.wikiUsed)
         assertTrue(secret in b.localOnlyValues)
         assertEquals("Reply: ${MemoryContext.REDACTED}", b.redact("Reply: $secret"))
-    }
-
-    @Test fun cloud_block_masks_a_local_only_value_quoted_by_an_in_chat_page() {
-        val secret = "12 Elm Street"
-        val b = MemoryContext.blocks(
-            listOf(
-                fact("home_address", secret, tags = listOf("local-only")),
-                page("visits", "Visits", "Guests come to $secret on Sundays."),
-            ),
-            now,
-        )
-        assertTrue(secret in b.localOnlyValues)
-        assertFalse(b.cloud.text.contains(secret, ignoreCase = true))
-        assertTrue("- Visits: Guests come to ${MemoryContext.REDACTED} on Sundays." in b.cloud.text)
-        assertEquals(1, b.cloud.wikiUsed)
-        assertTrue("- Visits: Guests come to $secret on Sundays." in b.local.text)
     }
 
     @Test fun long_local_only_page_is_masked_whole_and_as_shown() {

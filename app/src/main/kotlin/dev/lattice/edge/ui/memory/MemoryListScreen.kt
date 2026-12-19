@@ -49,6 +49,8 @@ import dev.lattice.edge.ui.components.Panel
 import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.theme.CodeStyle
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 
 /**
@@ -78,6 +80,7 @@ fun MemoryListContent(
     onScratchPad: (() -> Unit)? = null,
     /** Opens Memory > Wiki; null hides the link. */
     onWiki: (() -> Unit)? = null,
+    onSuggestions: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Scaffold(
@@ -131,6 +134,9 @@ fun MemoryListContent(
             if (onScratchPad != null) {
                 item(key = "scratch-link") { MemoryLinkRow("Scratch pad: notes the assistant and you jotted down", onScratchPad) }
             }
+            if (onSuggestions != null) {
+                item(key = "suggest-link") { MemoryLinkRow("Suggestions: facts noticed while you chatted, waiting for your OK", onSuggestions) }
+            }
             if (onWiki != null) {
                 item(key = "wiki-link") { MemoryLinkRow("Wiki: your pages", onWiki) }
             }
@@ -156,7 +162,7 @@ fun MemoryListContent(
                 }
             }
             if (loaded && totalCount == 0) {
-                item(key = "empty") { MemoryEmptyState(onAdd) }
+                item(key = "empty") { MemoryEmptyState() }
             }
             items(records, key = { it.recordId }) { rec ->
                 MemoryLedgerRow(rec, now, onClick = { onOpen(rec) })
@@ -192,34 +198,35 @@ private fun MemoryListHeader(total: Int, loaded: Boolean) {
         }
         Text(sentence, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
         Spacer(Modifier.height(4.dp))
+        // No always-green check rail here: it only means something live in the editor (MM2-13).
         Text(MemoryKeptCopy, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        if (total > 0) {
-            Spacer(Modifier.height(12.dp))
-            Box(Modifier.width(200.dp)) {
-                MemoryCheckRail(List(5) { MemoryMark.PASSED }, showWords = true)
-            }
-        }
     }
 }
 
 @Composable
-private fun MemoryEmptyState(onAdd: () -> Unit) {
+private fun MemoryEmptyState() {
     Panel {
         Text("Nothing remembered yet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Add a memory, such as a preference or a fact you want kept. Each one passes five checks before it is saved. $MemoryKeptCopy",
+            // The header already says where memories live, and "New memory" below is the one way to add (MM2-12).
+            "Add one with New memory below: a preference or a fact you want kept. Each one passes five checks before it is saved.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(14.dp))
-        MemoryButton("Add your first memory", onAdd, filled = true)
     }
 }
 
 /** Short one-line preview of a value for a list row. */
 internal fun previewOf(value: JsonElement): String =
-    MemoryCanonicalizer.canonicalJsonString(value).let { if (it.length > 80) it.take(79) + "…" else it }
+    // A plain text value reads as text, not as a JSON string in quotes (MM2-25).
+    when {
+        value is JsonPrimitive && value.isString -> value.content
+        // A flat object reads as "family: JetBrains Mono, size: 14".
+        value is JsonObject && value.values.all { it is JsonPrimitive } ->
+            value.entries.joinToString(", ") { (k, v) -> "$k: ${(v as JsonPrimitive).content}" }
+        else -> MemoryCanonicalizer.canonicalJsonString(value)
+    }.let { if (it.length > 80) it.take(79) + "…" else it }
 
 /** Row preview for [rec]: a lexicon entry shows its meaning (AUD-016); anything else shows its JSON. */
 internal fun previewOf(rec: MemoryRecord): String =

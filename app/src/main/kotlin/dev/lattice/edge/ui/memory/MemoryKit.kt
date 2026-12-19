@@ -55,7 +55,7 @@ import dev.lattice.edge.ui.theme.CodeStyle
 // every status is a shape plus a word, never colour alone. Minimum text is 12sp, minimum target 48dp.
 
 /** Chat, notification replies and Val read memories (Settings > "Use memories in chat"); the keyboard does not yet. */
-const val MemoryKeptCopy = "Stored on this phone. With \"Use memories in chat\" on, chats use them. Ones tagged local-only are not sent to Open WebUI."
+const val MemoryKeptCopy = "Stored on this phone. With \"Use memories in chat\" on, chats use them. Ones tagged local-only also keep web and MCP tools off for that turn."
 
 /** Above this font scale, meta rows put their status on its own line (re-review N3). */
 const val MemoryWrapFontScale = 1.3f
@@ -349,12 +349,9 @@ fun MemorySectionLabel(text: String, modifier: Modifier = Modifier) {
 fun parseIso(value: String): java.time.Instant =
     runCatching { java.time.OffsetDateTime.parse(value).toInstant() }.getOrDefault(java.time.Instant.EPOCH)
 
-private val MemoryDateFormat: java.time.format.DateTimeFormatter =
-    java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
-
-/** Local date and time, such as "9 Dec 2026, 14:05". */
+/** Local date and time in the app's one format (shownDateTime, UI-82), the same as Chat. */
 fun memoryDateTime(at: java.time.Instant): String =
-    MemoryDateFormat.format(at.atZone(java.time.ZoneId.systemDefault()))
+    dev.lattice.edge.ui.components.shownDateTime(at.toEpochMilli())
 
 /** Expiring within this window counts as an exception worth a status (re-review N1). */
 private val MemoryExpiringSoon: java.time.Duration = java.time.Duration.ofDays(1)

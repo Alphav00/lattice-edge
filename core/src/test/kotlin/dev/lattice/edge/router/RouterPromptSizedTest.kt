@@ -39,21 +39,21 @@ class RouterPromptSizedTest {
     private val history = listOf(ChatMsg(Role.SYSTEM, "Be brief."), ChatMsg(Role.USER, "a private question"))
 
     @Test fun each_engine_tried_gets_one_size_before_its_first_token() = runTest {
-        val owui = Fake(EngineId.OWUI, fail = true)
+        val nano = Fake(EngineId.NANO, fail = true)
         val gemma = Fake(EngineId.GEMMA, contextTokens = 4_096, backendLabel = "GPU")
-        val router = Router(listOf(owui, gemma).associateBy { it.id }, { true }, emptyList())
-        val events = router.run(RouteRequest(history, mode = RouteMode.REMOTE, toolsEnabled = false)).toList()
+        val router = Router(listOf(nano, gemma).associateBy { it.id }, { true }, emptyList())
+        val events = router.run(RouteRequest(history, toolsEnabled = false)).toList()
 
         val started = events.filterIsInstance<RouterEvent.Started>().single()
         val fellBack = events.filterIsInstance<RouterEvent.FellBack>().single()
         val first = events.indexOfFirst { it is RouterEvent.Event && it.event is ChatEvent.Token }
         assertTrue(events.indexOf(fellBack) < first)
 
-        val owuiSize = assertNotNullAndGet(started.prompt)
-        assertEquals(ContextBudget.estimate(history), owuiSize.estTokens)
-        assertEquals(setOf(PromptPart.SYSTEM, PromptPart.USER), owuiSize.parts.keys)
-        assertNull(owuiSize.window)
-        assertNull(owuiSize.backend)
+        val nanoSize = assertNotNullAndGet(started.prompt)
+        assertEquals(ContextBudget.estimate(history), nanoSize.estTokens)
+        assertEquals(setOf(PromptPart.SYSTEM, PromptPart.USER), nanoSize.parts.keys)
+        assertNull(nanoSize.window)
+        assertNull(nanoSize.backend)
 
         val gemmaSize = assertNotNullAndGet(fellBack.prompt)
         assertEquals(ContextBudget.estimate(gemma.seen), gemmaSize.estTokens)
