@@ -21,8 +21,8 @@ class ScreenContextTest {
         val b = ScreenContext.blocks(snap(200))
         assertEquals(ScreenContext.NANO_MAX_CHARS, b.nano.text.length)
         assertEquals(ScreenContext.LOCAL_MAX_CHARS, b.local.text.length)
-        assertEquals(600, ScreenContext.NANO_MAX_CHARS); assertEquals(8000, ScreenContext.LOCAL_MAX_CHARS)
-        assertTrue(b.nano.text.contains("[middle cut]"))
+        assertEquals(600, ScreenContext.NANO_MAX_CHARS); assertEquals(8_000, ScreenContext.LOCAL_MAX_CHARS) // Chi 2026-12-19 v6: 8k cap
+        assertTrue(b.nano.text.endsWith("…"))
         assertTrue(b.nano.nodes < b.local.nodes)
     }
 
@@ -38,13 +38,13 @@ class ScreenContextTest {
     }
 
     @Test fun cut_never_splits_a_surrogate_pair() {
-        // Both paddings, so each edge of the cut lands inside an emoji at least once.
-        for (pad in 0..1) for (end in 0..1) {
-            val s = snap(0).copy(nodes = listOf(ScreenNode("a".repeat(pad) + "😀".repeat(600) + "b".repeat(end))))
-            val text = ScreenContext.blocks(s).nano.text
-            assertTrue(text.length <= ScreenContext.NANO_MAX_CHARS)
-            assertEquals(text, String(text.toByteArray(Charsets.UTF_8), Charsets.UTF_8))
-        }
+        val head = ScreenContext.header("Chrome").length
+        // Put an emoji so its high surrogate lands on the last kept character.
+        val pad = ScreenContext.NANO_MAX_CHARS - head - 2 - 3
+        val s = snap(0).copy(nodes = listOf(ScreenNode("a".repeat(pad) + "😀😀 tail")))
+        val text = ScreenContext.blocks(s).nano.text
+        assertEquals("…", text.takeLast(1))
+        assertFalse(text.dropLast(1).last().isHighSurrogate())
     }
 
     @Test fun forEngine_picks_the_block_for_each_engine() {
