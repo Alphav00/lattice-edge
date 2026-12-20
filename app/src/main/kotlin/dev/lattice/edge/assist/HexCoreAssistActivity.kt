@@ -165,7 +165,7 @@ class HexCoreAssistActivity : ComponentActivity() {
             bitmap = AssistHandoff.takePicture()
         }
         if (bitmap == null) {
-            showStatus("Text only: turn on \"Use screenshot\" in the assistant settings to add pictures.")
+            showStatus("Text only. For pictures, ${AssistWords.HOW_TO}")
             return null
         }
         val picture = bitmap
@@ -218,6 +218,12 @@ class HexCoreAssistActivity : ComponentActivity() {
         AssistTrace.step(this, "panel opened by fallback (assistant service not running)")
     }
 
+    private fun openAssistantSettings() {
+        for (i in AssistWords.settingsIntents()) {
+            if (runCatching { startActivity(Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+        }
+    }
+
     @androidx.compose.runtime.Composable
     private fun Panel() {
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
@@ -239,6 +245,11 @@ class HexCoreAssistActivity : ComponentActivity() {
                             use(ScreenAsk(null, "Screen reading is on. Hold the power button again over the app you want read."))
                         }
                     }, filled = true)
+                }
+                // Chi 2026-12-20: the panel told her to say "use screenshot" but had no such button. Those two
+                // switches are Android's; this opens the screen that holds them.
+                if ((ask.blocks == null && ask.status?.contains(AssistWords.SETTINGS_HINT) == true) || pictureStatus?.contains(AssistWords.SETTINGS_HINT) == true) {
+                    PillButton("Open assistant settings", onClick = { openAssistantSettings() }, filled = true)
                 }
                 pictureStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {

@@ -376,16 +376,35 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(downloads, importStatus, gemmaState, ggufState, settings.ggufModelPath, settings.litertlmModelPath) {
-        val f = graph.activeLitertlmFile()
-        modelMb = if (f.isFile) f.length() / 1_000_000 else null
-        litertlmFile = if (f.isFile) f.name else null
-        litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
-        modelsFreeBytes = runCatching { graph.modelsDir.apply { mkdirs() }.usableSpace }.getOrNull()
-        val gf = graph.gguf.activeModelFile()
-        ggufFileName = if (gf.isFile) gf.name else null
-        ggufFileMb = if (gf.isFile) gf.length() / 1_000_000 else null
-        if (gf.isFile) graph.gguf.prepareContextWindow()
-        ggufContextTokens = if (gf.isFile) graph.gguf.contextTokens else null
+        // Chi 2026-12-20: StrictMode counted hundreds of main-thread disk reads here. All file I/O runs on IO;
+        // only the state writes happen back on the main thread.
+        class Disk(
+            val litertMb: Long?, val litertName: String?, val litertNames: List<String>, val free: Long?,
+            val ggufName: String?, val ggufMb: Long?, val ggufTokens: Int?,
+        )
+        val disk = withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val f = graph.activeLitertlmFile()
+            val isF = f.isFile
+            val gf = graph.gguf.activeModelFile()
+            val isGf = gf.isFile
+            if (isGf) graph.gguf.prepareContextWindow()
+            Disk(
+                litertMb = if (isF) f.length() / 1_000_000 else null,
+                litertName = if (isF) f.name else null,
+                litertNames = LiteRtModels.list(graph.modelsDir).map { it.name },
+                free = runCatching { graph.modelsDir.apply { mkdirs() }.usableSpace }.getOrNull(),
+                ggufName = if (isGf) gf.name else null,
+                ggufMb = if (isGf) gf.length() / 1_000_000 else null,
+                ggufTokens = if (isGf) graph.gguf.contextTokens else null,
+            )
+        }
+        modelMb = disk.litertMb
+        litertlmFile = disk.litertName
+        litertlmFiles = disk.litertNames
+        modelsFreeBytes = disk.free
+        ggufFileName = disk.ggufName
+        ggufFileMb = disk.ggufMb
+        ggufContextTokens = disk.ggufTokens
     }
     // One owner for the AICore probe (#265): the first view, every resume, and Check again all use it.
     val resumeScope = rememberCoroutineScope()
