@@ -179,6 +179,16 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         AssistHandoff.putPicture(screenshot?.let { scaledForModel(it) })
     }
 
+    /**
+     * Android calls this just before [onHandleAssist] hands over a null structure when the transfer failed (a very
+     * large page, data cleared by a newer request, corrupt data). Chi 2026-12-20: "assist structure null" with the
+     * switch on. Only the exception's class name is traced, never its message (it can name page content).
+     */
+    override fun onAssistStructureFailure(failure: Throwable) {
+        AssistTrace.step(context, "structure transfer failed: ${failure.javaClass.simpleName}")
+        context.graph.debugLog.add("assist", detail = "assist structure failure: ${failure.javaClass.name}")
+    }
+
     override fun onHide() {
         showing++
         main.removeCallbacks(noAssist)
