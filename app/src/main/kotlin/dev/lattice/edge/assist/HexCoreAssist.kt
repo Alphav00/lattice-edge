@@ -68,6 +68,20 @@ class HexCoreRecognitionService : RecognitionService() {
 object AssistWords {
     /** The in-app screen switch is off: the panel offers a one-tap switch next to this line. */
     const val SWITCH_OFF = "Screen reading is off in Lattice Edge."
+
+    /**
+     * The two phone switches that feed the panel. They live in Android, not in this app: Settings > Apps >
+     * Default apps > Digital assistant app > gear. The panel shows an Open button whenever its status holds this.
+     */
+    const val SETTINGS_HINT = "Android's assistant settings"
+    const val HOW_TO = "Open $SETTINGS_HINT (Default apps > Digital assistant app > gear) and turn on \"Use text from screen\" and \"Use screenshot\"."
+
+    /** Opens the Digital assistant app screen; the default-apps list when a phone has no such screen. */
+    fun settingsIntents(): List<android.content.Intent> = listOf(
+        android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS),
+        android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        android.content.Intent(android.provider.Settings.ACTION_SETTINGS),
+    )
 }
 
 /** One assist gesture's screen, handed from the session to the activity in memory only (never stored). */
@@ -109,13 +123,17 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
     // When the phone did call back but never for the app in front (F4, Chi 2026-12-19), say that instead.
     private val noAssist = Runnable {
         if (gotAssist) fallback("assist data only for windows not in focus", "The phone sent no text for the app in front. Try again with that app open and in focus.")
-        else fallback("no assist data in ${ASSIST_WAIT_MS} ms", "Screen text is off. Turn on \"Use text from screen\" in the assistant settings.")
+        else fallback("no assist data in ${ASSIST_WAIT_MS} ms", "Android sent no screen text. ${AssistWords.HOW_TO}")
     }
     private var shownFlags = 0
+    private var lastOpenAt = -REOPEN_GUARD_MS
     private var gotAssist = false
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        // Chi 2026-12-20: the trace looped shown > fallback > panel > shown. A show that arrives right after we
+        // opened the panel is that echo, not a new gesture: hide and do not open a second panel.
+        if (android.os.SystemClock.elapsedRealtime() - lastOpenAt < REOPEN_GUARD_MS) { AssistTrace.step(context, "repeat show ignored"); hide(); return }
         showing++
         handled = false
         gotAssist = false
@@ -137,7 +155,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         if (handled || !state.isFocused) return
         main.removeCallbacks(noAssist)
         handled = true
-        val structure = state.assistStructure ?: run { fallback("assist structure null", "No screen text came with this. \"Use text from screen\" may be off in the assistant settings."); return }
+        val structure = state.assistStructure ?: run { fallback("assist structure null", "Android sent no screen text. ${AssistWords.HOW_TO}"); return }
         val assistSnap = snapshot(structure)
         val graph = context.graph
         val shown = showing
@@ -159,6 +177,16 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
      */
     override fun onHandleScreenshot(screenshot: Bitmap?) {
         AssistHandoff.putPicture(screenshot?.let { scaledForModel(it) })
+    }
+
+    /**
+     * Android calls this just before [onHandleAssist] hands over a null structure when the transfer failed (a very
+     * large page, data cleared by a newer request, corrupt data). Chi 2026-12-20: "assist structure null" with the
+     * switch on. Only the exception's class name is traced, never its message (it can name page content).
+     */
+    override fun onAssistStructureFailure(failure: Throwable) {
+        AssistTrace.step(context, "structure transfer failed: ${failure.javaClass.simpleName}")
+        context.graph.debugLog.add("assist", detail = "assist structure failure: ${failure.javaClass.name}")
     }
 
     override fun onHide() {
@@ -216,6 +244,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
      */
     private fun open(ask: ScreenAsk) {
         handled = true
+        lastOpenAt = android.os.SystemClock.elapsedRealtime()
         AssistHandoff.put(ask)
         val intent = Intent(context, HexCoreAssistActivity::class.java)
         val started = runCatching { startAssistantActivity(intent) }
@@ -265,6 +294,7 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
     private companion object {
         const val ASSIST_WAIT_MS = 2_500L
         const val HIDE_BACKSTOP_MS = 3_000L
+        const val REOPEN_GUARD_MS = 5_000L
         val SECRET_HINTS = listOf("password", "creditcard", "otp", "securitycode")
     }
 }
