@@ -3,11 +3,11 @@
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
-ksp = "2.3.15"
+ksp = "2.3.16"
 composeBom = "2026.12.00"
 activityCompose = "1.13.0"
-profileinstaller = "1.4.0"
-coreKtx = "1.19.1"
+profileinstaller = "1.4.1"
+coreKtx = "1.20.0"
 lifecycle = "2.11.1"
 room = "2.8.5"
 datastore = "1.3.0"
@@ -20,7 +20,7 @@ coroutines = "1.11.0"
 junit = "4.13.2"
 androidxTestRunner = "1.7.0"
 androidxTestExtJunit = "1.3.0"
-litertlm = "0.20.1"
+litertlm = "0.21.0"
 # MediaPipe Text-to-Speech task for the on-device neural voice (#125 D1) and the Decision Maker task for the decide tool; Google Maven, APIs checked with javap.
 mediapipeTasks = "1.3.0"
 # genai-embedding 1.0.0-alpha2 needs genai-common 1.0.0, so the prompt library moves to 1.0.0 with it (API diff checked with javap: additions only).
