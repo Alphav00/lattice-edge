@@ -8,7 +8,6 @@ enum class EngineId(val label: String, val local: Boolean) {
     NANO("Gemini Nano", local = true),
     GEMMA("LiteRT-LM", local = true),
     GGUF("GGUF Local", local = true),
-    OWUI("Open WebUI", local = false),
 }
 
 /** Kinds of attachment a message may carry. Only images exist for now. */
@@ -36,23 +35,28 @@ data class ChatMsg(
      */
     val screen: Boolean = false,
     /**
-     * A stored row that came from, or was answered with, on-device screen text (#123). The Router drops it
-     * from the history it sends to Open WebUI, so screen-derived content never reaches the cloud later.
+     * A stored row that came from, or was answered with, on-device screen text (#123). While the history holds
+     * one, the Router offers no off-device tool (web search, fetch, MCP servers), so screen-derived content never leaves the phone.
      */
     val localOnly: Boolean = false,
     /** Files attached to this message (#149), by id. Images never reach a cloud engine ([ImageInput]). */
     val attachments: List<Attachment> = emptyList(),
     /**
      * A reply built on an image turn (#149). Set by the app on the assistant row that answers an image
-     * message; the Router drops such a row from the history it sends to Open WebUI, whatever [localOnly] says.
+     * message; while the history holds one the Router offers no off-device tool, whatever [localOnly] says.
      */
     val imageDerived: Boolean = false,
+    /**
+     * A SYSTEM message carrying summaries of older turns that no longer fit (CC.3), added by the Router for one
+     * engine only (never stored). Placed and kept like [memory].
+     */
+    val summary: Boolean = false,
 ) {
     /** The number of image attachments. */
     val imageCount: Int get() = attachments.count { it.kind == AttachmentKind.IMAGE }
 
-    /** True for a turn-only context block ([memory] or [screen]) that sits after the system text. */
-    val isContextBlock: Boolean get() = memory || screen
+    /** True for a turn-only context block ([memory], [screen] or [summary]) that sits after the system text. */
+    val isContextBlock: Boolean get() = memory || screen || summary
 }
 
 /** Streaming output of an engine. */
@@ -62,7 +66,7 @@ sealed interface ChatEvent {
     data class ToolCall(val id: String, val name: String, val argumentsJson: String) : ChatEvent
     data class ToolResult(val id: String, val name: String, val output: String) : ChatEvent
     data object Done : ChatEvent
-    /** Engine accepted the request and is working (e.g. OWUI server-side tools); no text yet. */
+    /** Engine accepted the request and is working (e.g. a tool still running); no text yet. */
     data class Working(val note: String) : ChatEvent
     data class Error(val message: String, val cause: Throwable? = null) : ChatEvent
 }
@@ -91,19 +95,17 @@ data class ToolSpec(
     val example: String? = null,
 )
 
-/** Auto/Local/Remote segmented control in the chat screen. */
-enum class RouteMode { AUTO, LOCAL, REMOTE }
+/** Auto/Local segmented control in the chat screen. Every engine is on the phone; Local keeps the picked order. */
+enum class RouteMode { AUTO, LOCAL }
 
 /** What the user picked in the model picker. */
 sealed interface ModelChoice {
     data object Auto : ModelChoice
     data class Local(val engine: EngineId) : ModelChoice
-    data class Remote(val modelId: String) : ModelChoice
 
     fun encode(): String = when (this) {
         Auto -> "auto"
         is Local -> "local:${engine.name}"
-        is Remote -> "remote:$modelId"
     }
 
     companion object {
@@ -112,8 +114,6 @@ sealed interface ModelChoice {
             s.startsWith("local:") ->
                 EngineId.entries.firstOrNull { it.name == s.removePrefix("local:") && it.local }
                     ?.let { Local(it) } ?: Auto
-            s.startsWith("remote:") -> s.removePrefix("remote:").takeIf { it.isNotBlank() }
-                ?.let { Remote(it) } ?: Auto
             else -> Auto
         }
     }

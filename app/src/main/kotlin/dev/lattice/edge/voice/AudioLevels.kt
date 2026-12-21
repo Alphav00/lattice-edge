@@ -19,7 +19,7 @@ object AudioLevels {
     /** True while the Hub speech recognizer is actively listening. */
     val micListening: StateFlow<Boolean> = _micListening.asStateFlow()
 
-    /** Val's voice as it is written to the speaker (neural voice and Chatterbox PCM), 0 when silent. */
+    /** Val's voice as it is written to the speaker (neural voice PCM), 0 when silent. */
     val speaker: StateFlow<Float> = _speaker.asStateFlow()
 
     fun setMic(level: Float) { _mic.value = level.coerceIn(0f, 1f) }

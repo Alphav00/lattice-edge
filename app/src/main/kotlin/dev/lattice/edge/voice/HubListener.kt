@@ -28,6 +28,11 @@ class HubListener(
     /** A recognizer error code, for the debug log (never any text). */
     private val onFailure: (Int) -> Unit = {},
     private val onGaveUp: () -> Unit = {},
+    /**
+     * Listen once (HexCore's panel, Chi 2026-12-19): silence or a hiccup ends it instead of restarting. Every restart of the
+     * on-device recognizer plays its start beep, so the always-on Hub loop beeped over and over inside the panel.
+     */
+    private val oneShot: Boolean = false,
 ) {
     enum class Hearing { OFF, LISTENING, HEARING }
 
@@ -83,6 +88,11 @@ class HubListener(
     private fun again(error: Boolean) {
         AudioLevels.setMic(0f)
         if (!wanted) return
+        if (oneShot) {
+            if (error) onFailure(SpeechRecognizer.ERROR_CLIENT)
+            halt(gaveUp = error)
+            return
+        }
         main.removeCallbacks(restart)
         if (error) {
             errorsInARow++

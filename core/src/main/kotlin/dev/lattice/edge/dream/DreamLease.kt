@@ -13,9 +13,6 @@ enum class DreamRefusal {
     DREAMING_OFF,
     ENGINE_NOT_GEMMA,
     GEMMA_NOT_INSTALLED,
-    OPEN_WEBUI_NOT_ALLOWED,
-    OPEN_WEBUI_UNHEALTHY,
-    METERED_NETWORK,
 }
 
 /** The cancellation a chat turn sends to a running dream that holds Gemma. */
@@ -24,7 +21,7 @@ class DreamPreemptedException : CancellationException("a chat turn took the mode
 /**
  * Chat always wins the model (brief F2). Every chat path that can run Gemma (ChatRepository.send, the
  * keyboard) calls [chatStarted] before it routes and [chatEnded] when it is done. [chatStarted] cancels
- * a running dream that holds Gemma; a dream on Open WebUI does not hold the model and keeps running.
+ * a running dream that holds Gemma.
  * A dream may start only when no chat turn is streaming and the last one ended at least [quietMillis] ago.
  * In-memory: a new process has had no chat turn, so it starts quiet.
  */
@@ -94,32 +91,22 @@ data class DreamEngineFacts(
     /** The heavy local engine the coordinator holds now, or the user's Local pick; null when none. */
     val activeLocal: EngineId?,
     val gemmaInstalled: Boolean,
-    val unmetered: Boolean,
-    val owuiHealthy: Boolean,
 )
 
 sealed interface DreamEngineDecision {
-    data class Run(val engine: EngineId, val cloud: Boolean) : DreamEngineDecision
+    data class Run(val engine: EngineId) : DreamEngineDecision
     data class Refuse(val reason: DreamRefusal) : DreamEngineDecision
 }
 
 /**
  * Picks the one engine a run uses, before any text is built (it never changes mid-run). On-device means
  * Gemma only, and only when no other local engine is active (dreaming never makes the coordinator
- * release GGUF). Open WebUI needs its own switch, an unmetered network and a healthy server.
+ * release GGUF). Dreams never leave the phone.
  */
 object DreamEngineGate {
-    fun decide(f: DreamEngineFacts): DreamEngineDecision = when (f.settings.engine) {
-        DreamEngineChoice.ON_DEVICE -> when {
-            f.activeLocal != null && f.activeLocal != EngineId.GEMMA -> DreamEngineDecision.Refuse(DreamRefusal.ENGINE_NOT_GEMMA)
-            !f.gemmaInstalled -> DreamEngineDecision.Refuse(DreamRefusal.GEMMA_NOT_INSTALLED)
-            else -> DreamEngineDecision.Run(EngineId.GEMMA, cloud = false)
-        }
-        DreamEngineChoice.OPEN_WEBUI -> when {
-            !f.settings.allowOpenWebUi -> DreamEngineDecision.Refuse(DreamRefusal.OPEN_WEBUI_NOT_ALLOWED)
-            !f.unmetered -> DreamEngineDecision.Refuse(DreamRefusal.METERED_NETWORK)
-            !f.owuiHealthy -> DreamEngineDecision.Refuse(DreamRefusal.OPEN_WEBUI_UNHEALTHY)
-            else -> DreamEngineDecision.Run(EngineId.OWUI, cloud = true)
-        }
+    fun decide(f: DreamEngineFacts): DreamEngineDecision = when {
+        f.activeLocal != null && f.activeLocal != EngineId.GEMMA -> DreamEngineDecision.Refuse(DreamRefusal.ENGINE_NOT_GEMMA)
+        !f.gemmaInstalled -> DreamEngineDecision.Refuse(DreamRefusal.GEMMA_NOT_INSTALLED)
+        else -> DreamEngineDecision.Run(EngineId.GEMMA)
     }
 }

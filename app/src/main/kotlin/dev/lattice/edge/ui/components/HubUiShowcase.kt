@@ -41,7 +41,7 @@ private val showcaseSections = listOf(
         subtitle = "What is ready",
     ) {
         Text(
-            text = "Nano and Gemma are ready.",
+            text = "Nano and LiteRT-LM are ready.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )

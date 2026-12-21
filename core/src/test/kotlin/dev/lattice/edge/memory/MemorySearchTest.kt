@@ -1,5 +1,6 @@
 package dev.lattice.edge.memory
 
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,6 +26,22 @@ class MemorySearchTest {
             createdAt = updated, updatedAt = updated,
         )
     }
+
+    private fun other(id: String, namespace: String, key: String, v: JsonElement, tags: List<String>, updated: String = "2026-12-12T00:00:00Z") = MemoryRecord(
+        recordId = id, namespace = namespace, key = key, value = v, tags = tags,
+        provenance = MemoryProvenance(
+            MemorySourceType.EXPLICIT_USER_INPUT, "test", "tester",
+            MemoryCanonicalizer.computeRecordStateHash(namespace, key, v, 1, true, tags, null),
+        ),
+        verification = MemoryVerificationReceipt(MemoryVerificationStatus.VERIFIED, "test", "0".repeat(64), "2026-12-10T00:00:00Z"),
+        createdAt = updated, updatedAt = updated,
+    )
+
+    private fun page(n: Int, title: String, body: String, updated: String = "2026-12-1${n}T00:00:00Z") =
+        other("mem_search_page_$n", MemoryWiki.NAMESPACE, MemoryWiki.slugify(title), MemoryWiki.value(title, body), listOf(MemoryWiki.TAG_IN_CHAT), updated)
+
+    private fun lex(n: Int, emoji: String, meaning: String) =
+        other("mem_search_lex_$n", EmojiLexicon.NAMESPACE, emoji, EmojiLexicon.value(meaning, ReactionEffect.SIGNAL, 1), emptyList())
 
     private fun vec(r: MemoryRecord, vararg f: Float) = MemoryVector(MemorySearch.stamp(r, sig), f)
 
@@ -111,5 +128,45 @@ class MemorySearchTest {
         assertTrue(text.startsWith("k1: a b "))
         assertEquals(MemorySearch.MAX_TEXT_CHARS, text.length)
         assertFalse(text.contains('\n'))
+    }
+
+    @Test fun searchable_adds_in_chat_pages_and_lexicon_entries_after_the_records() {
+        val fact = rec(1, "Chi's dog is called Juno")
+        val inChat = page(2, "Garden plan", "Water the tomatoes every second evening.")
+        val notInChat = page(3, "Drafts", "Not for chat").copy(tags = emptyList())
+        val entry = lex(1, "\uD83D\uDD25", "excellent, save this")
+        assertEquals(listOf(fact, inChat, entry), MemoryContext.searchable(listOf(entry, notInChat, inChat, fact), now))
+    }
+
+    @Test fun pages_and_entries_embed_their_own_text_and_title() {
+        val p = page(2, "Garden plan", "Water the tomatoes\nevery second evening.")
+        assertEquals("Garden plan: Water the tomatoes every second evening.", MemorySearch.docText(p))
+        assertEquals("Garden plan", MemorySearch.titleOf(p))
+        val e = lex(1, "\uD83D\uDD25", "excellent, save this")
+        assertEquals("\uD83D\uDD25 = excellent, save this", MemorySearch.docText(e))
+        assertEquals("\uD83D\uDD25", MemorySearch.titleOf(e))
+        assertEquals("k1: tea", MemorySearch.docText(rec(1, "tea")))
+    }
+
+    @Test fun a_matching_wiki_page_shows_when_the_cap_would_drop_it() {
+        // Newer pages fill Nano's block; the old page that answers the question moves up.
+        val filler = (0 until 8).map { page(9, "Filler $it", "y".repeat(150), updated = "2026-12-13T00:00:${10 + it}Z").copy(recordId = "mem_search_fillpage_$it") }
+        val old = page(1, "Bread recipe", "500 g flour, 350 g water, 10 g salt.", updated = "2026-12-01T00:00:00Z")
+        val all = filler + old
+        assertFalse(MemoryContext.blocks(all, now).nano.text.contains("Bread recipe"))
+        val ranked = MemoryContext.blocks(all, now, relevance = mapOf(old.recordId to 0.54f))
+        assertTrue(ranked.nano.text.contains("Bread recipe"))
+        assertEquals(MemoryContext.blocks(all, now).local.text, MemoryContext.blocks(all, now, relevance = emptyMap()).local.text)
+    }
+
+    @Test fun a_matching_lexicon_entry_goes_ahead_of_more_used_ones() {
+        val entries = (0 until 12).map { lex(it, "e$it", "meaning number $it ".repeat(3).trim()) }
+        val asked = entries.last()
+        val counts = entries.dropLast(1).associate { it.key to 5 }
+        val turn = ReactionTurn(lexicon = true, useCounts = counts)
+        val plain = MemoryContext.blocks(entries, now, reactions = turn)
+        assertFalse(plain.local.text.contains("e11 ="))
+        val ranked = MemoryContext.blocks(entries, now, reactions = turn, relevance = mapOf(asked.recordId to 0.41f))
+        assertTrue(ranked.local.text.contains("e11 ="))
     }
 }

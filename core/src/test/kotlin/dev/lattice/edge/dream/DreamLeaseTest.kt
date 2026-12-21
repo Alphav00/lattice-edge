@@ -25,9 +25,9 @@ class DreamLeaseTest {
         lease.chatStarted()
         lease.chatEnded()
         now += DreamLease.QUIET_MILLIS - 1
-        assertEquals(DreamRefusal.RECENT_CHAT, lease.tryAcquire(Job(), EngineId.OWUI))
+        assertEquals(DreamRefusal.RECENT_CHAT, lease.tryAcquire(Job(), EngineId.GGUF))
         now += 1
-        assertNull(lease.tryAcquire(Job(), EngineId.OWUI))
+        assertNull(lease.tryAcquire(Job(), EngineId.GGUF))
     }
 
     @Test fun only_one_dream_at_a_time() {
@@ -46,9 +46,9 @@ class DreamLeaseTest {
         assertTrue(lease.wasPreempted(job))
     }
 
-    @Test fun a_chat_turn_leaves_a_dream_on_open_webui_running() {
+    @Test fun a_chat_turn_leaves_a_dream_on_another_engine_running() {
         val job = Job()
-        assertNull(lease.tryAcquire(job, EngineId.OWUI))
+        assertNull(lease.tryAcquire(job, EngineId.GGUF))
         lease.chatStarted()
         assertFalse(job.isCancelled)
         assertFalse(lease.wasPreempted(job))

@@ -9,6 +9,8 @@ import android.content.pm.ApplicationInfo
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import dev.lattice.edge.download.ImportCard
+import dev.lattice.edge.download.ImportStatus
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -71,19 +73,18 @@ import dev.lattice.edge.engine.GemmaBackend as Backend
 import dev.lattice.edge.engine.NanoStatus
 import dev.lattice.edge.engine.NanoStatusText
 import dev.lattice.edge.data.SecretKey
+import dev.lattice.edge.net.WebSearchAccess
 import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.debug.LabSwitches
+import dev.lattice.edge.router.PrivacyFilter
 import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.decision.DecisionUi
 import dev.lattice.edge.download.CatalogModel
 import dev.lattice.edge.download.ModelCatalog
 import dev.lattice.edge.download.ModelDownloadWorker
 import dev.lattice.edge.download.ModelVerificationDecision
-import dev.lattice.edge.ime.SCREEN_RULE_ACTION
 import dev.lattice.edge.ime.ScopeReader
-import dev.lattice.edge.ime.data.CloudRuleEntity
-import dev.lattice.edge.ime.data.toCloudRule
 import dev.lattice.edge.ime.data.ImeDatabase
-import dev.lattice.edge.screen.ScreenCloud
 import dev.lattice.edge.engine.GemmaEngine
 import dev.lattice.edge.engine.GemmaWindow
 import dev.lattice.edge.engine.GenerationOptions
@@ -95,13 +96,16 @@ import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.ui.components.short
-import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.FallbackControls
 import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.HubTabRow
 import dev.lattice.edge.ui.components.HubTabSpec
 import dev.lattice.edge.ui.components.Led
 import dev.lattice.edge.ui.components.Panel
+import dev.lattice.edge.ui.components.CardHeading
+import dev.lattice.edge.ui.components.CollapsibleCard
+import dev.lattice.edge.data.HexStyle
+import dev.lattice.edge.ui.components.OpenPageRow
 import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.ProgressPill
@@ -112,10 +116,6 @@ import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.wellColor
 import dev.lattice.edge.ui.memory.MemoryKeptCopy
 import dev.lattice.edge.tts.ActiveTtsEngine
-import dev.lattice.edge.tts.ChatterboxConfig
-import dev.lattice.edge.tts.ChatterboxSettings
-import dev.lattice.edge.tts.ChatterboxStatus
-import dev.lattice.edge.tts.ChatterboxVoices
 import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsPrefs
 import dev.lattice.edge.tts.TtsProvider
@@ -130,6 +130,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.theme.InstrumentSize
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.layout.size
+import dev.lattice.edge.ui.components.SignalRoute
 
 /** Gemma model file download, flattened from WorkInfo for the UI. */
 data class DownloadUi(val running: Boolean, val fraction: Float?, val text: String, val failed: Boolean = false)
@@ -151,6 +162,8 @@ data class SettingsUi(
     val gemmaState: String = "Not loaded",
     val download: DownloadUi? = null,
     val importStatus: String? = null,
+    /** [importStatus] with the card that owns it (#266 item 3); null in fixtures that set only the text. */
+    val importOwned: ImportStatus? = null,
     /** Gemini Nano's AICore state (#265); [NanoStatus.Checking] until the first check finishes. */
     val nano: NanoStatus = NanoStatus.Checking,
     /** The last Gemini Nano download line; it takes the place of the status line while it runs. */
@@ -177,14 +190,8 @@ data class SettingsUi(
     val ttsProviders: Set<TtsProvider> = setOf(TtsProvider.SYSTEM),
     /** The neural voice's state (#125): no model, loading, ready, or why it failed. */
     val neuralStatus: NeuralStatus = NeuralStatus.Missing,
-    /** Last Chatterbox Save & Initialize / Test connection result (#114); null = not run yet. */
-    val chatterboxStatus: ChatterboxCheck? = null,
-    /** Voice names from the Chatterbox server; null = list not loaded (free text only). */
-    val chatterboxVoices: List<String>? = null,
     /** The Android TTS engine in use and the installed ones (#127); null = not bound yet. */
     val ttsEngine: ActiveTtsEngine? = null,
-    /** Apps whose screen text may go to Open WebUI (#123: per-app SCREEN rules set from Val's panel). */
-    val screenCloudApps: List<ScreenCloudApp> = emptyList(),
     /** The on-device decision model behind the decide tool: installed size and the last Try it result. */
     val decision: DecisionUi = DecisionUi(),
     /** Progress of the decision model download; null before one has run. */
@@ -195,23 +202,19 @@ data class SettingsUi(
     val assistantHeld: Boolean = false,
     /** One-line hint after a fallback to Android's assistant settings; null hides it. */
     val assistantHint: String? = null,
+    /** Hold-power setup check (Chi 2026-12-19), one row per condition; empty hides the section. */
+    val assistSetup: List<dev.lattice.edge.assist.AssistSetup.Row> = emptyList(),
     /** Debug builds expose the private lab screens (Leeds Voice Lab and Vex Lab); release hides the card. */
     val labsAvailable: Boolean = false,
 )
 
-/** One app allowed to send its screen text to Open WebUI: [name] is its label, or the package when that is unknown. */
-data class ScreenCloudApp(val hostPackage: String, val name: String)
-
-/** A Chatterbox Save & Initialize / Test connection check (#114) in progress or done. */
-sealed interface ChatterboxCheck {
-    data object Checking : ChatterboxCheck
-    data class Done(val status: ChatterboxStatus) : ChatterboxCheck
-}
-
 /** Actions from the settings screen. Secret values are passed once and never read back. */
 class SettingsActions(
-    val onSaveConnection: (baseUrl: String, cfId: String, cfSecret: String, owuiKey: String) -> Unit = { _, _, _, _ -> },
-    val onTestConnection: () -> Unit = {},
+    /** Saves the search server's Cloudflare Access token (blank halves are kept); the values are never read back. */
+    val onSaveSearxngToken: (clientId: String, clientSecret: String) -> Unit = { _, _ -> },
+    val onClearSearxngToken: () -> Unit = {},
+    /** Runs one search against the saved address and reports the result in [SettingsUi.testResult]. */
+    val onTestSearxng: () -> Unit = {},
     val onDownload: (String) -> Unit = {},
     /** Downloads a recommended model by its pinned link; the working model stays active. */
     val onDownloadCatalog: (CatalogModel) -> Unit = {},
@@ -230,6 +233,8 @@ class SettingsActions(
     /** Runs the AICore check again (#265): a failed check may pass, AICore's own refusal stays. */
     val onNanoCheckAgain: () -> Unit = {},
     val onTools: (Boolean) -> Unit = {},
+    /** S2: saves the SearXNG address web_search uses (empty turns web_search off). */
+    val onSaveSearxng: (String) -> Unit = {},
     val onTheme: (ThemeMode) -> Unit = {},
     val onBattery: () -> Unit = {},
     val onFallbackEnabled: (Boolean) -> Unit = {},
@@ -238,7 +243,6 @@ class SettingsActions(
     val onSystemPrompt: (String) -> Unit = {},
     val onIdentityLine: (String) -> Unit = {},
     val onAgentsMd: (String) -> Unit = {},
-    val onSendPhoneToolsToOwui: (Boolean) -> Unit = {},
     val onSelectChoice: (ModelChoice) -> Unit = {},
     val onImportGguf: () -> Unit = {},
     val onLoadGguf: () -> Unit = {},
@@ -251,19 +255,13 @@ class SettingsActions(
     /** Android TTS engine package (#127); "" = the system default. */
     val onTtsEngine: (String) -> Unit = {},
     val onTtsTest: () -> Unit = {},
-    /** Saves the Chatterbox server settings and (when typed) its API key, then checks the server. */
-    val onSaveChatterbox: (settings: ChatterboxSettings, apiKey: String) -> Unit = { _, _ -> },
-    val onTestChatterbox: () -> Unit = {},
-    /** Removes the saved Chatterbox API key (a blank field keeps it). */
-    val onClearChatterboxKey: () -> Unit = {},
     /** Opens the full-screen Memory Store (issue #124 item 4). */
     val onOpenMemory: () -> Unit = {},
     /** "Use memories in chat": Memory Store context in Chat, notification replies and the overlay. */
     val onMemoryInChat: (Boolean) -> Unit = {},
     /** "Use the screen in answers" (#123): Val reads the visible text of the app in front when asked. */
     val onScreenContext: (Boolean) -> Unit = {},
-    /** Turns off one app's screen-to-Open-WebUI rule (#123). */
-    val onRevokeScreenCloud: (String) -> Unit = {},
+    val onFormFill: (Boolean) -> Unit = {},
     /** "Tell the model about reactions": Off, lexicon only, or lexicon plus the reaction on the last reply. */
     val onReactionContext: (ReactionContextMode) -> Unit = {},
     /** Private mode (on-device only); the same setting as the Chat screen's Private pill. */
@@ -286,6 +284,10 @@ class SettingsActions(
     val onOpenConnections: () -> Unit = {},
     /** Opens the debug-only Leeds Voice Lab (synthetic audio, fixed voices, labeled export). */
     val onOpenVoiceLab: () -> Unit = {},
+    /** Opens the UI kit gallery (moved from the Hub header to Settings > System > Developer). */
+    val onOpenKit: () -> Unit = {},
+    /** Opens Hex Lab: Hex's colours and motion, the app's edge shape and glow. */
+    val onOpenHexLab: () -> Unit = {},
     /** Opens the debug-only Vex Lab (MediaPipe Decision Maker adviser; no gate or ledger change). */
     val onOpenVexLab: () -> Unit = {},
     /** Offers Lattice Edge as the Android digital assistant, or opens the system assistant settings. */
@@ -293,7 +295,14 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide: () -> Unit = {}, onOpenConnections: () -> Unit = {}) {
+fun SettingsScreen(
+    graph: AppGraph,
+    onOpenMemory: () -> Unit = {},
+    onOpenDecide: () -> Unit = {},
+    onOpenConnections: () -> Unit = {},
+    onOpenKit: () -> Unit = {},
+    onOpenHexLab: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val labsAvailable = remember(ctx) { ctx.isDebuggable() }
@@ -304,6 +313,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
         .getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE)
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val importStatus by graph.importer.status.collectAsStateWithLifecycle()
+    val importOwned by graph.importer.owned.collectAsStateWithLifecycle()
     val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
     val decisionDownloads by WorkManager.getInstance(ctx)
         .getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE_DECISION)
@@ -327,23 +337,16 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     var batteryExempt by remember { mutableStateOf(false) }
     var assistantHeld by remember { mutableStateOf(false) }
     var assistantHint by remember { mutableStateOf<String?>(null) }
+    var assistSetup by remember { mutableStateOf<List<dev.lattice.edge.assist.AssistSetup.Row>>(emptyList()) }
     var voices by remember { mutableStateOf<List<TtsVoice>>(emptyList()) }
-    var chatterboxStatus by remember { mutableStateOf<ChatterboxCheck?>(null) }
-    // The running Save & Initialize / Test connection check; a second tap replaces it.
-    val chatterboxJob = remember { arrayOfNulls<Job>(1) }
-    var chatterboxVoices by remember { mutableStateOf<List<String>?>(null) }
     val imeDao = remember { ImeDatabase.get(ctx).dao() }
-    val cloudRules by remember { imeDao.cloudRulesFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val neverAiHosts by remember { imeDao.neverAiFlow() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val screenCloudApps = remember(cloudRules) {
-        ScreenCloud.allowedApps(cloudRules.map { it.toCloudRule() }).map { p ->
-            val label = runCatching { ctx.packageManager.getApplicationInfo(p, 0).loadLabel(ctx.packageManager).toString() }.getOrNull()
-            ScreenCloudApp(p, label?.takeIf { it.isNotBlank() } ?: p)
-        }
-    }
-
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.import(it) }
+    }
+    // The Decision card's own picker (#266 item 2): its file never goes through the chat model route.
+    val decisionPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { graph.importer.importDecision(it) }
     }
     val ggufPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { graph.importer.importGguf(it) }
@@ -375,16 +378,35 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     }
 
     LaunchedEffect(downloads, importStatus, gemmaState, ggufState, settings.ggufModelPath, settings.litertlmModelPath) {
-        val f = graph.activeLitertlmFile()
-        modelMb = if (f.isFile) f.length() / 1_000_000 else null
-        litertlmFile = if (f.isFile) f.name else null
-        litertlmFiles = LiteRtModels.list(graph.modelsDir).map { it.name }
-        modelsFreeBytes = runCatching { graph.modelsDir.apply { mkdirs() }.usableSpace }.getOrNull()
-        val gf = graph.gguf.activeModelFile()
-        ggufFileName = if (gf.isFile) gf.name else null
-        ggufFileMb = if (gf.isFile) gf.length() / 1_000_000 else null
-        if (gf.isFile) graph.gguf.prepareContextWindow()
-        ggufContextTokens = if (gf.isFile) graph.gguf.contextTokens else null
+        // Chi 2026-12-20: StrictMode counted hundreds of main-thread disk reads here. All file I/O runs on IO;
+        // only the state writes happen back on the main thread.
+        class Disk(
+            val litertMb: Long?, val litertName: String?, val litertNames: List<String>, val free: Long?,
+            val ggufName: String?, val ggufMb: Long?, val ggufTokens: Int?,
+        )
+        val disk = withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val f = graph.activeLitertlmFile()
+            val isF = f.isFile
+            val gf = graph.gguf.activeModelFile()
+            val isGf = gf.isFile
+            if (isGf) graph.gguf.prepareContextWindow()
+            Disk(
+                litertMb = if (isF) f.length() / 1_000_000 else null,
+                litertName = if (isF) f.name else null,
+                litertNames = LiteRtModels.list(graph.modelsDir).map { it.name },
+                free = runCatching { graph.modelsDir.apply { mkdirs() }.usableSpace }.getOrNull(),
+                ggufName = if (isGf) gf.name else null,
+                ggufMb = if (isGf) gf.length() / 1_000_000 else null,
+                ggufTokens = if (isGf) graph.gguf.contextTokens else null,
+            )
+        }
+        modelMb = disk.litertMb
+        litertlmFile = disk.litertName
+        litertlmFiles = disk.litertNames
+        modelsFreeBytes = disk.free
+        ggufFileName = disk.ggufName
+        ggufFileMb = disk.ggufMb
+        ggufContextTokens = disk.ggufTokens
     }
     // One owner for the AICore probe (#265): the first view, every resume, and Check again all use it.
     val resumeScope = rememberCoroutineScope()
@@ -392,7 +414,21 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
     // Default assistant status: re-read on first view, on every resume and after the role request returns.
     fun refreshAssistant() {
         val rm = ctx.getSystemService(RoleManager::class.java)
-        assistantHeld = runCatching { rm?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true }.getOrDefault(false)
+        val held = runCatching { rm?.isRoleHeld(RoleManager.ROLE_ASSISTANT) }.getOrNull()
+        assistantHeld = held == true
+        resumeScope.launch {
+            // Android hides these two settings from apps on newer versions: a failed read stays unknown.
+            val power = runCatching { Settings.Global.getInt(ctx.contentResolver, "power_button_long_press") }.getOrNull()
+            val useText = runCatching { Settings.Secure.getInt(ctx.contentResolver, "assist_structure_enabled") }.getOrNull()?.let { it != 0 }
+            assistSetup = dev.lattice.edge.assist.AssistSetup.rows(
+                roleHeld = held,
+                serviceRunning = dev.lattice.edge.assist.AssistTrace.serviceRunning,
+                powerLongPress = power,
+                useScreenText = useText,
+                screenSwitch = graph.settings.snapshot().screenContextEnabled,
+                lastAttempt = dev.lattice.edge.assist.AssistTrace.last(ctx),
+            )
+        }
     }
     fun openAssistantSettings() {
         assistantHint = "Choose Lattice Edge under Digital assistant app."
@@ -448,53 +484,40 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
         }
     }
 
-    /** Fresh health probe and voice list (#114); the cached result is dropped first. */
-    suspend fun checkChatterbox() {
-        chatterboxStatus = ChatterboxCheck.Checking
-        graph.chatterbox.invalidateHealth()
-        val status = ChatterboxStatus.of(graph.chatterbox.health())
-        chatterboxStatus = ChatterboxCheck.Done(status)
-        chatterboxVoices = if (status.ok) (graph.chatterbox.voices() as? ChatterboxVoices)?.names else null
-    }
-
-    /** Cancels the previous check (and waits for it), then runs [block] as the new one. */
-    fun runChatterboxCheck(block: suspend () -> Unit) {
-        val prev = chatterboxJob[0]
-        prev?.cancel()
-        chatterboxJob[0] = scope.launch {
-            prev?.join()
-            block()
-        }
-    }
-
     SettingsContent(
-        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, chatterboxStatus = chatterboxStatus, chatterboxVoices = chatterboxVoices, ttsEngine = ttsEngine, screenCloudApps = screenCloudApps, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint, labsAvailable = labsAvailable),
+        ui = SettingsUi(settings, saved, testResult, modelMb, gemmaState, downloads.firstOrNull()?.let(::toUi), importStatus, importOwned, nano, nanoNote, batteryExempt, GgufUi(ggufState, ggufFileName, ggufFileMb, localModelError, ggufContextTokens), litertlmFile, litertlmFiles, modelsFreeBytes, litertlmSwitchNote = litertlmSwitchNote, litertlmSwitching = litertlmSwitching, benchRunning = benchRunning, benchResult = benchResult, voices = voices, ttsProviders = ttsProviders, neuralStatus = neuralStatus, ttsEngine = ttsEngine, decision = decisionState, decisionDownload = decisionDownloads.firstOrNull()?.let(::toUi), neverAiHosts = neverAiHosts, assistantHeld = assistantHeld, assistantHint = assistantHint, assistSetup = assistSetup, labsAvailable = labsAvailable),
         actions = SettingsActions(
-            onDecisionDownload = { ModelDownloadWorker.enqueueDecision(ctx) },
+            onDecisionDownload = { graph.importer.clearFor(ImportCard.DECISION); ModelDownloadWorker.enqueueDecision(ctx) },
             onDecisionCancel = { ModelDownloadWorker.cancelDecision(ctx) },
-            onDecisionImport = { picker.launch(arrayOf("*/*")) },
+            onDecisionImport = { decisionPicker.launch(arrayOf("*/*")) },
             onDecisionTry = { graph.decisions.tryIt() },
-            onDecisionDelete = { graph.decisions.delete() },
+            onDecisionDelete = { graph.importer.clearFor(ImportCard.DECISION); graph.decisions.delete() },
             onOpenDecide = onOpenDecide,
             onOpenConnections = onOpenConnections,
             onMakeAssistant = ::makeAssistant,
             onOpenVoiceLab = { ctx.startLabActivity("dev.lattice.edge.lab.voice.VoiceLabActivity") },
+            onOpenKit = onOpenKit,
+            onOpenHexLab = onOpenHexLab,
             onOpenVexLab = { ctx.startLabActivity("dev.lattice.edge.vexlab.VexLabActivity") },
-            onSaveConnection = { url, id, secret, key ->
+            onSaveSearxngToken = { id, secret ->
                 scope.launch {
-                    graph.settings.setOwuiBaseUrl(url)
                     if (id.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_ID, id.trim())
                     if (secret.isNotBlank()) graph.secrets.put(SecretKey.CF_CLIENT_SECRET, secret.trim())
-                    if (key.isNotBlank()) graph.secrets.put(SecretKey.OWUI_API_KEY, key.trim())
-                    graph.owui.invalidateHealth()
                     testResult = "Saved"
                 }
             },
-            onTestConnection = {
+            onClearSearxngToken = {
+                scope.launch {
+                    graph.secrets.clear(SecretKey.CF_CLIENT_ID)
+                    graph.secrets.clear(SecretKey.CF_CLIENT_SECRET)
+                    testResult = "Token removed"
+                }
+            },
+            onTestSearxng = {
                 scope.launch {
                     testResult = "Testing..."
-                    val r = graph.owui.testConnection()
-                    testResult = (r.httpCode?.let { "HTTP $it: " } ?: "") + r.message
+                    val r = runCatching { graph.searchOnSearxng("test") }.getOrElse { "Failed: " + (it.message ?: "error") }
+                    testResult = r.lineSequence().firstOrNull { it.isNotBlank() }?.take(120) ?: "No answer"
                 }
             },
             onDownload = { url ->
@@ -538,6 +561,7 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onNanoDownload = { scope.launch { graph.nano.download().collect { line -> nanoNote = line; if (line.startsWith("Gemini Nano ready")) nano = graph.nano.status() } } },
             onNanoCheckAgain = { nanoNote = null; refreshNano() },
             onTools = { v -> scope.launch { graph.settings.setToolsEnabled(v) } },
+            onSaveSearxng = { v -> scope.launch { graph.settings.setSearxngUrl(v) } },
             onTheme = { m -> scope.launch { graph.settings.setThemeMode(m) } },
             onBattery = { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
             onFallbackEnabled = { v -> scope.launch { graph.settings.setFallbackEnabled(v) } },
@@ -551,37 +575,17 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             onTtsEngine = { v -> scope.launch { graph.settings.setTtsEngine(v, ttsEngine?.defaultName.orEmpty()) } },
             // Save first is not needed: the controller follows the settings flow as soon as it changes.
             onTtsTest = { graph.speech.test() },
-            onSaveChatterbox = { cb, key ->
-                runChatterboxCheck {
-                    // A later tap cancels only the check, never a save half done.
-                    withContext(NonCancellable) {
-                        graph.settings.setChatterbox(cb)
-                        if (key.isNotBlank()) graph.secrets.put(SecretKey.CHATTERBOX_API_KEY, key.trim())
-                    }
-                    checkChatterbox()
-                }
-            },
-            onTestChatterbox = { runChatterboxCheck { checkChatterbox() } },
-            onClearChatterboxKey = {
-                runChatterboxCheck {
-                    withContext(NonCancellable) { graph.secrets.clear(SecretKey.CHATTERBOX_API_KEY) }
-                    checkChatterbox()
-                }
-            },
             onOpenMemory = onOpenMemory,
             onMemoryInChat = { v -> scope.launch { graph.settings.setMemoryInChat(v) } },
-            onScreenContext = { v -> scope.launch { graph.settings.setScreenContextEnabled(v) } },
-            onRevokeScreenCloud = { p ->
-                scope.launch { imeDao.upsertRule(CloudRuleEntity(ScreenCloud.ruleId(p), p, SCREEN_RULE_ACTION, false, System.currentTimeMillis())) }
-            },
+            onScreenContext = { v -> graph.privacyWarnings.requestScreen(v) },
+            onFormFill = { v -> scope.launch { graph.settings.setFormFillAllowed(v) } },
             onReactionContext = { v -> scope.launch { graph.settings.setReactionContext(v) } },
-            onPrivate = { v -> scope.launch { graph.settings.setPrivate(v) } },
+            onPrivate = { v -> graph.privacyWarnings.requestPrivate(v) },
             onAppFunctions = { v -> scope.launch { graph.settings.setAppFunctionsEnabled(v) } },
             onUnblockApp = { pkg -> scope.launch { imeDao.removeNeverAi(pkg) } },
             onSystemPrompt = { v -> scope.launch { graph.settings.setSystemPrompt(v) } },
             onIdentityLine = { v -> scope.launch { graph.settings.setIdentityLine(v) } },
             onAgentsMd = { v -> scope.launch { graph.settings.setAgentsMd(v) } },
-            onSendPhoneToolsToOwui = { v -> scope.launch { graph.settings.setSendPhoneToolsToOwui(v) } },
             onSelectChoice = { c -> scope.launch { graph.settings.setChoice(c) } },
             onImportGguf = { ggufPicker.launch(arrayOf("*/*")) },
             onLoadGguf = {
@@ -600,7 +604,24 @@ fun SettingsScreen(graph: AppGraph, onOpenMemory: () -> Unit = {}, onOpenDecide:
             },
         ),
         learning = { LearningSection(graph) },
+        companion = { CompanionSection(graph) },
     )
+}
+
+/**
+ * One Limits row: the label on its own line and the value in full under it (UI-52). Side by side, a long value
+ * was cut to two lines and the label sat across its middle; these values are explanations, so they wrap.
+ */
+@Composable
+private fun LimitRow(label: String, value: String) {
+    val cold = isColdOccult()
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = InstrumentSpacing.xs).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xxs),
+    ) {
+        Text(if (cold) label.uppercase() else label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = dev.lattice.edge.ui.theme.CodeStyle, color = MaterialTheme.colorScheme.onSurface)
+    }
 }
 
 /** Rows of the "Limits" panel: fixed caps from the code, plus the saved fallback wait. GGUF only when it is on. */
@@ -608,32 +629,8 @@ internal fun settingsLimitRows(fallbackWaitSeconds: Int, gguf: Boolean): List<Pa
     add("Keyboard rewrite cap" to "${ScopeReader.WHOLE_MAX} characters (message or selection)")
     add("LiteRT-LM window" to "${GemmaEngine.MAX_NUM_TOKENS} tokens in + out (${GemmaWindow.REDUCED} if the larger one fails to load)")
     if (gguf) add("GGUF reply default" to "${LlamaCppJniBackend.MAX_NEW_TOKENS} tokens (Generation > Max tokens overrides)")
-    add("Open WebUI context" to "set the server model to $OWUI_MIN_CONTEXT tokens or more (not checked by the app)")
     add("Max tokens setting" to "up to ${GenerationOptions.RANGES.maxTokens.last}; a reply also has to fit the model's window, on-device at most ${GemmaEngine.MAX_NUM_TOKENS / 2}")
     add("Fallback wait" to "$fallbackWaitSeconds s")
-}
-
-/**
- * The context Open WebUI must offer for a remote run to fit the same work the on-device engines do.
- * The app sends whole histories, so a smaller window than the on-device one silently truncates.
- */
-const val OWUI_MIN_CONTEXT = 32_000
-
-/** Apps allowed to send screen text to Open WebUI, each with a Remove pill. Nothing shows when there are none. */
-@Composable
-private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Unit) {
-    if (apps.isEmpty()) return
-    val cs = MaterialTheme.colorScheme
-    Spacer(Modifier.height(10.dp))
-    Text("Screen may go to Open WebUI for", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-    apps.forEach { app ->
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            // AUD-017: package names wrap instead of being cut off.
-            Text(app.name, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            PillButton("Remove", { onRevoke(app.hostPackage) }, modifier = Modifier.semantics { contentDescription = "Stop sending ${app.name}'s screen to Open WebUI" })
-        }
-    }
 }
 
 /**
@@ -641,8 +638,10 @@ private fun ScreenCloudList(apps: List<ScreenCloudApp>, onRevoke: (String) -> Un
  * replaces the long numbered scroll, so each pane is short enough to read at a glance.
  */
 enum class SettingsTab(val key: String, val label: String) {
-    /** Shown as "Privacy": private mode, memory, screen text and tools. */
+    /** Shown as "Privacy": private mode, screen text, blocked apps and tools. */
     CONSENT("consent", "Privacy"),
+    /** Memories and Dreaming, moved out of Privacy (Chi 19:50Z). */
+    MEMORY("memory", "Memory"),
     MODELS("models", "Models"),
     VOICE("voice", "Voice"),
     SYSTEM("system", "System");
@@ -665,6 +664,8 @@ fun SettingsContent(
     initialTab: SettingsTab = SettingsTab.CONSENT,
     /** Settings > Learning (dreaming), shown on the Privacy tab; empty in previews and screenshot tests. */
     learning: @Composable () -> Unit = {},
+    /** Settings > Voice > Companion (moved from Status); empty in previews and screenshot tests. */
+    companion: @Composable () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab.key) }
     val selected = SettingsTab.fromKey(tab)
@@ -681,16 +682,20 @@ fun SettingsContent(
                     scope.launch { scroll.scrollTo(0) }
                 }
             },
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = InstrumentSpacing.lg),
         )
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = InstrumentSpacing.xl)) {
             when (selected) {
-                SettingsTab.CONSENT -> {
-                    ConsentTab(ui, actions)
+                SettingsTab.CONSENT -> ConsentTab(ui, actions)
+                SettingsTab.MEMORY -> {
+                    MemoryTab(ui, actions)
                     learning()
                 }
                 SettingsTab.MODELS -> ModelsTab(ui, actions)
-                SettingsTab.VOICE -> VoiceTab(ui, actions)
+                SettingsTab.VOICE -> {
+                    VoiceTab(ui, actions)
+                    Column(Modifier.padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md)) { companion() }
+                }
                 SettingsTab.SYSTEM -> SystemTab(ui, actions)
             }
         }
@@ -701,7 +706,7 @@ fun SettingsContent(
 @Composable
 private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
     val ctx = LocalContext.current
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(horizontal = InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
         Panel {
             // Same setting as the Chat screen's Private pill.
             ToggleRow(
@@ -709,44 +714,57 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 ui.settings.privateMode, actions.onPrivate,
             )
         }
-        Panel {
-            Text("Privacy promise", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        CollapsibleCard("Privacy promise", "Your answers stay yours. No collector cloud.") {
             Text(
-                "The AI is on your side of the table: your answers belong to you. Private mode and the on-device engines keep chat, memory and screen context on this phone. Lattice Edge runs no collector cloud. If you turn on Open WebUI or another remote route, the selected chat or allowed screen text goes only to the server you configured; screen text is redacted first and limited to apps you allow. That server and its logs are outside this phone's control, so full anonymity is the aim, not a guarantee.",
+                "The AI is on your side of the table: your answers belong to you. Private mode and the on-device engines keep chat, memory and screen context on this phone. Lattice Edge runs no collector cloud. Web search and MCP servers you turn on send only their own query to the server you set up, never screen text, pictures or Private-mode chats. That server and its logs are outside this phone's control, so full anonymity is the aim, not a guarantee.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = InstrumentSpacing.xs),
             )
         }
         ConnectionsEntryCard(actions.onOpenConnections, ui.settings.mcpServers.size)
-        MemoryEntryCard(
-            actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
-            ui.settings.reactionContext, actions.onReactionContext,
-        )
-        Panel {
+        CollapsibleCard("Screen in answers", if (ui.settings.screenContextEnabled) "On" else "Off") {
             ToggleRow(
                 "Use the screen in answers",
-                "Each time you ask the companion, it reads the visible text of the app behind it (needs the Lattice screen guard in Accessibility). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone unless you allow an app in the companion's panel; then, when an answer goes to Open WebUI, that app's text goes too, with card numbers and codes removed, as on the phone. Private mode keeps it all here. Off by default.",
+                "Hold the power button over any app and HexCore reads its visible text (Lattice Edge must be your digital assistant app). Password fields, never-AI apps and a built-in list of banking and similar apps are skipped. The text stays on this phone: it is never sent to a web or MCP tool. Off by default.",
                 ui.settings.screenContextEnabled, actions.onScreenContext,
             )
-            ScreenCloudList(ui.screenCloudApps, actions.onRevokeScreenCloud)
+            ToggleRow(
+                "Let HexCore fill forms",
+                "From the HexCore assistant panel, \"Fill this form\" shows what HexCore would type into each field, from your memory, on this phone. It types only after you tap Fill, and never into password, card, bank or code fields. Stop is on screen while it types. Off by default.",
+                ui.settings.formFillAllowed, actions.onFormFill,
+            )
         }
-        Panel {
-            Text("Apps blocked from AI", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        val always by dev.lattice.edge.tools.AlwaysAllow.tools.collectAsStateWithLifecycle()
+        CollapsibleCard("Tools allowed always", if (always.isEmpty()) "None" else "${always.size} allowed") {
+            Text(
+                "These tools run without the Allow prompt because you tapped Allow always. Remove one, or all, to be asked again.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = InstrumentSpacing.xs),
+            )
+            for (t in always.sorted()) {
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(t, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.TextButton(onClick = { dev.lattice.edge.tools.AlwaysAllow.remove(t) }) { Text("Remove") }
+                }
+            }
+            if (always.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { dev.lattice.edge.tools.AlwaysAllow.clear() }) { Text("Remove all") }
+        }
+        CollapsibleCard("Apps blocked from AI", if (ui.neverAiHosts.isEmpty()) "None blocked" else "${ui.neverAiHosts.size} blocked") {
             Text(
                 "The keyboard and the screen reader never use these apps' text. A block is not permanent: remove one at any time.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = InstrumentSpacing.xs),
             )
             if (ui.neverAiHosts.isEmpty()) {
                 Text(
                     "No app is blocked.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = InstrumentSpacing.sm),
                 )
             } else {
                 ui.neverAiHosts.forEach { host ->
                     val name = appLabel(ctx, host)
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 name, style = MaterialTheme.typography.bodyMedium,
@@ -764,72 +782,111 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
                 }
             }
         }
-        Panel {
+        CollapsibleCard(
+            "Tools and agents",
+            listOfNotNull(
+                "Tools".takeIf { ui.settings.toolsEnabled },
+                "Strike-back".takeIf { ui.settings.appFunctionsEnabled },
+            ).let { on -> if (on.isEmpty()) "All off" else "On: " + on.joinToString(", ") },
+        ) {
             ToggleRow(
                 "Strike-back functions for system agents",
-                "A system agent on Android 16 or later can block an app from AI, close cloud access, or stop the keyboard's run. Off by default.",
+                "A system agent on Android 16 or later can block an app from AI, or stop the keyboard's run. Off by default.",
                 ui.settings.appFunctionsEnabled, actions.onAppFunctions,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
             ToggleRow(
                 "On-device tools", "Timers, links and notes. Each action asks first.",
                 ui.settings.toolsEnabled, actions.onTools,
             )
-            Spacer(Modifier.height(10.dp))
-            ToggleRow(
-                "Send phone tools to Open WebUI", "Offer phone tools to OWUI (skips OWUI server tools when enabled).",
-                ui.settings.sendPhoneToolsToOwui, actions.onSendPhoneToolsToOwui,
-            )
+            Spacer(Modifier.height(InstrumentSpacing.md))
+            WebSearchField(ui, actions)
         }
+    }
+}
+
+/** Memory tab: the memory store and whether chat and reactions use it; Dreaming follows it. */
+@Composable
+private fun MemoryTab(ui: SettingsUi, actions: SettingsActions) {
+    Column(Modifier.padding(horizontal = InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
+        MemoryEntryCard(
+            actions.onOpenMemory, ui.settings.memoryInChat, actions.onMemoryInChat,
+            ui.settings.reactionContext, actions.onReactionContext,
+        )
     }
 }
 
 /** Models tab: the on-device runtimes, the home server and the fallback chain. */
 @Composable
 private fun ModelsTab(ui: SettingsUi, actions: SettingsActions) {
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(horizontal = InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
         if (ui.gguf != null) {
             ModelSwitcherCard(ui.settings.choice, ui.gguf.modelError, actions.onSelectChoice)
         }
         GemmaCard(ui, actions)
         if (ui.gguf != null) {
-            GgufCard(ui.gguf, ui.importStatus, actions)
+            GgufCard(ui.gguf, ui.importFor(ImportCard.GGUF), actions)
         }
         NanoCard(ui.nano, ui.nanoNote, actions.onNanoDownload, actions.onNanoCheckAgain)
         DecisionCard(ui, actions)
-        GroupLabel("Home server")
-        ConnectionCard(ui, actions)
-        GroupLabel("Fallback")
-        Panel {
+        CollapsibleCard(
+            "Fallback",
+            if (!ui.settings.fallbackEnabled) "Off"
+            else "On · " + (ui.settings.fallbackPin?.short?.let { "$it after " } ?: "after ") + "${ui.settings.fallbackWaitSeconds} s",
+        ) {
             FallbackControls(
                 ui.settings.fallbackEnabled, ui.settings.fallbackPin, ui.settings.fallbackWaitSeconds,
                 actions.onFallbackEnabled, actions.onFallbackPin, actions.onFallbackWait,
-                availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI),
+                availableEngines = if (ui.gguf != null) EngineId.entries else listOf(EngineId.NANO, EngineId.GEMMA),
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
             Text("Each chat can override this from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        GroupLabel("Generation")
-        GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults)
+        CollapsibleCard("Generation", ui.settings.genDefaults.summary()) {
+            GenerationDefaultsCard(ui.settings.genDefaults, actions.onGenDefaults)
+        }
     }
 }
 
-/** Voice tab: the system, neural and Chatterbox voices. */
+/**
+ * Hold-power check (Chi 2026-12-19): each condition the panel needs, with its state word, so a gesture that
+ * does nothing points at the step that failed. Unknown means Android does not let the app read it.
+ */
+@Composable
+private fun AssistSetupRows(rows: List<dev.lattice.edge.assist.AssistSetup.Row>) {
+    if (rows.isEmpty()) return
+    val cs = MaterialTheme.colorScheme
+    Spacer(Modifier.height(InstrumentSpacing.sm))
+    Text("Hold-power check", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+    rows.forEach { r ->
+        val word = when (r.state) {
+            dev.lattice.edge.assist.AssistSetup.State.OK -> "OK"
+            dev.lattice.edge.assist.AssistSetup.State.PROBLEM -> "Fix"
+            dev.lattice.edge.assist.AssistSetup.State.UNKNOWN -> "Check"
+        }
+        val color = if (r.state == dev.lattice.edge.assist.AssistSetup.State.PROBLEM) cs.error else cs.onSurfaceVariant
+        Column(Modifier.padding(top = InstrumentSpacing.sm)) {
+            Text("$word  ${r.label}", style = MaterialTheme.typography.bodyMedium, color = color)
+            Text(r.detail, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+/** Voice tab: the system and neural voices. */
 @Composable
 private fun VoiceTab(ui: SettingsUi, actions: SettingsActions) {
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(horizontal = InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
         VoiceCard(ui, actions)
-        if (TtsProvider.CHATTERBOX in ui.ttsProviders) ChatterboxCard(ui, actions)
     }
 }
 
 /** System tab: the limits that apply, the theme and the device settings. */
 @Composable
 private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(horizontal = InstrumentSpacing.lg), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md)) {
         Panel {
-            Text("Assistant", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(6.dp))
+            CardHeading("Assistant")
+            Spacer(Modifier.height(InstrumentSpacing.sm))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (ui.assistantHeld) "Lattice Edge is your assistant" else "Not your assistant",
@@ -838,7 +895,7 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
                     modifier = Modifier.weight(1f),
                 )
                 if (!ui.assistantHeld) {
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(InstrumentSpacing.md))
                     PillButton("Make default", actions.onMakeAssistant, filled = true)
                 }
             }
@@ -847,104 +904,127 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
                     it,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = InstrumentSpacing.sm),
                 )
             }
+            AssistSetupRows(ui.assistSetup)
         }
-        GroupLabel("Limits", Modifier.semantics { heading() })
-        Panel {
+        CollapsibleCard("Limits", "Fallback wait ${ui.settings.fallbackWaitSeconds} s") {
             settingsLimitRows(ui.settings.fallbackWaitSeconds, gguf = ui.gguf != null).forEach { (label, value) ->
-                Readout(label, value)
+                LimitRow(label, value)
             }
         }
         PromptAlignmentCard(ui, actions)
-        Panel {
-            Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(10.dp))
-            val themeLabel: (ThemeMode) -> String = {
-                when (it.canonical()) {
-                    ThemeMode.INSTRUMENT_DARK -> "Dark"
-                    ThemeMode.INSTRUMENT_LIGHT -> "Light"
-                    ThemeMode.AERO_2000 -> "Aero"
-                    ThemeMode.HELLSCAPE -> "HellScape"
-                    ThemeMode.COLD_OCCULT -> "Cold Occult"
-                    else -> "System"
-                }
+        val themeLabel: (ThemeMode) -> String = {
+            when (it.canonical()) {
+                ThemeMode.INSTRUMENT_DARK -> "Dark"
+                ThemeMode.INSTRUMENT_LIGHT -> "Light"
+                ThemeMode.AERO_2000 -> "Aero"
+                ThemeMode.HELLSCAPE -> "HellScape"
+                ThemeMode.COLD_OCCULT -> "Cold Occult"
+                else -> "System"
             }
+        }
+        CollapsibleCard("Theme", themeLabel(ui.settings.themeMode)) {
             // Two rows so the five full names fit on a phone; each row is its own radio group.
             PillSegments(
                 listOf(ThemeMode.SYSTEM, ThemeMode.INSTRUMENT_DARK, ThemeMode.INSTRUMENT_LIGHT),
                 ui.settings.themeMode.canonical(),
                 themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(InstrumentSpacing.sm))
             PillSegments(
                 listOf(ThemeMode.AERO_2000, ThemeMode.HELLSCAPE, ThemeMode.COLD_OCCULT),
                 ui.settings.themeMode.canonical(),
                 themeLabel, actions.onTheme, Modifier.fillMaxWidth(),
             )
         }
+        HexLabEntryCard(ui.settings.hexStyles[ui.settings.themeMode.canonical()] ?: HexStyle.DEFAULT, actions.onOpenHexLab)
+        CollapsibleCard("Developer", "UI kit gallery") {
+            Text(
+                "The shared controls on one screen (tabs, accordion, expandable section), to try the keyboard and TalkBack rules.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(InstrumentSpacing.sm))
+            PillButton("Open the UI kit gallery", actions.onOpenKit, Modifier.fillMaxWidth())
+        }
         if (ui.labsAvailable) LabEntryCard(actions)
         Panel(accent = if (ui.batteryExempt) null else SignalKind.CAUTION) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // No route: battery optimization is a device setting. Only the caution mark shows.
                 Led(if (ui.batteryExempt) null else dev.lattice.edge.ui.theme.SignalKind.CAUTION, route = null, size = 8.dp)
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(InstrumentSpacing.md))
                 Text(
                     if (ui.batteryExempt) "Battery optimization is off for this app" else "Android may stop the assistant to save battery",
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
             PillButton("Open battery settings", actions.onBattery)
         }
     }
 }
 
-/** Debug builds only: entry points to the private lab screens. */
+/** Debug builds only: entry points to the private lab screens, and the screen-rules lab toggle. */
 @Composable
 private fun LabEntryCard(actions: SettingsActions) {
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    var screenRulesOff by remember { mutableStateOf(PrivacyFilter.SCREEN_RULES_OFF) }
     Panel {
-        Text("Private lab", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        CardHeading("Private lab")
         Text(
             "Debug-only synthetic media lab and on-device experiments. Fixed synthetic voices are labeled and stay on this phone unless you share them; Vex advice never approves an action or writes the ledger. Neither ships in release builds.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = InstrumentSpacing.xs),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         PillButton("Leeds Voice Lab — synthetic audio", actions.onOpenVoiceLab, Modifier.fillMaxWidth(), filled = true)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         PillButton("Vex Lab — decision adviser", actions.onOpenVexLab, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(InstrumentSpacing.md))
+        ToggleRow(
+            "Screen rules off (lab)",
+            "Test round only: never-AI and deny lists, sensitive-field refusal, masking, and password/sensitive " +
+                "node drops are off. Screen text still goes only to the on-device model.",
+            screenRulesOff,
+            { on ->
+                screenRulesOff = on
+                LabSwitches.setScreenRulesOff(ctx, on)
+            },
+        )
+    }
+}
+
+/** Hex Lab's row in System: what this theme uses now, and the way in (also: tap Hex in the Hub). */
+@Composable
+private fun HexLabEntryCard(style: HexStyle, onOpen: () -> Unit) {
+    val parts = buildList {
+        style.corner?.let { add("Edge $it") }
+        style.glowKind?.let { add("${it.label} glow") }
+        if (listOf(style.core, style.edges, style.trail, style.glow).any { it != null }) add("custom colours")
+        if (style.spin != HexStyle.DEFAULT.spin || style.trailLength != HexStyle.DEFAULT.trailLength ||
+            style.drift != HexStyle.DEFAULT.drift || style.pulse != HexStyle.DEFAULT.pulse
+        ) add("custom motion")
+    }
+    Panel {
+        OpenPageRow("Hex Lab", if (parts.isEmpty()) "This theme's own look" else parts.joinToString(", "), onOpen)
     }
 }
 
 /** The "Connections" row: opens the user's MCP servers full screen. */
 @Composable
 private fun ConnectionsEntryCard(onOpen: () -> Unit, serverCount: Int) {
-    val cs = MaterialTheme.colorScheme
     Panel {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClickLabel = "Open Connections", onClick = onOpen),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Connections", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                Text(
-                    when (serverCount) {
-                        0 -> "Add your own MCP servers. Read tools look things up; Write tools ask first."
-                        1 -> "1 server. Read tools look things up; Write tools ask first."
-                        else -> "$serverCount servers. Read tools look things up; Write tools ask first."
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
-        }
+        OpenPageRow(
+            "Connections",
+            when (serverCount) {
+                0 -> "Add your own MCP servers. Read tools look things up; Write tools ask first."
+                1 -> "1 server. Read tools look things up; Write tools ask first."
+                else -> "$serverCount servers. Read tools look things up; Write tools ask first."
+            },
+            onOpen,
+        )
     }
 }
 
@@ -959,38 +1039,25 @@ private fun MemoryEntryCard(
 ) {
     val cs = MaterialTheme.colorScheme
     Panel {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClickLabel = "Open Memory", onClick = onOpen),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Memory", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                Text("$MemoryKeptCopy Back up, restore and purge in Memory.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            }
-            Spacer(Modifier.width(12.dp))
-            Text("Open", style = MaterialTheme.typography.labelLarge, color = cs.primary)
-        }
-        Spacer(Modifier.height(10.dp))
+        OpenPageRow("Memory", "$MemoryKeptCopy Back up, restore and purge in Memory.", onOpen)
+        Spacer(Modifier.height(InstrumentSpacing.md))
         ToggleRow(
             "Use memories in chat",
-            "Memories in the namespaces \"user\" and \"user.*\" go with each chat turn; tag one \"no-ai\" to keep it out. Ones tagged local-only are not sent to Open WebUI, and while this is on, exact quotes of them in earlier replies are masked before Open WebUI sees the chat. A reworded mention is not caught.",
+            "Memories in the namespaces \"user\" and \"user.*\" go with each chat turn; tag one \"no-ai\" to keep it out. Ones tagged local-only also keep web and MCP tools off for that turn.",
             inChat, onInChat,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         Text("Tell the model about reactions", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
         Text(
             if (inChat) {
-                "What your emoji mean (Memory > Reactions), and the emoji you put on its last reply. Local-only meanings are not sent to Open WebUI."
+                "What your emoji mean (Memory > Reactions), and the emoji you put on its last reply. Local-only meanings keep web and MCP tools off for that turn."
             } else {
                 "Needs \"Use memories in chat\". What your emoji mean, and the emoji you put on the last reply."
             },
             style = MaterialTheme.typography.bodySmall,
             color = cs.onSurfaceVariant,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         PillSegments(
             options = ReactionContextMode.entries,
             selected = reactionContext,
@@ -1006,9 +1073,12 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
     var sysPrompt by remember(ui.settings.systemPrompt) { mutableStateOf(ui.settings.systemPrompt) }
     var identity by remember(ui.settings.identityLine) { mutableStateOf(ui.settings.identityLine) }
     var agents by remember(ui.settings.agentsMd) { mutableStateOf(ui.settings.agentsMd) }
-    Panel {
-        Text("System Prompt & AGENTS.md", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(8.dp))
+    val custom = listOf(ui.settings.systemPrompt, ui.settings.agentsMd).count { it.isNotBlank() }
+    CollapsibleCard(
+        "System prompt",
+        when (custom) { 0 -> "Identity line only"; 1 -> "Identity + 1 custom file"; else -> "Identity + 2 custom files" },
+    ) {
+        Spacer(Modifier.height(InstrumentSpacing.xs))
         OutlinedTextField(
             identity, { identity = it }, Modifier.fillMaxWidth(),
             label = { Text("Identity line") },
@@ -1018,7 +1088,7 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Used by on-device models unless the System prompt, AGENTS.md, a macro or the keyboard sends its own instructions. Never sent to Open WebUI. Leave blank for none; Reset saves the default.",
+                "Used by on-device models unless the System prompt, AGENTS.md, a macro or the keyboard sends its own instructions. Never sent to a web or MCP tool. Leave blank for none; Reset saves the default.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
@@ -1027,7 +1097,7 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
                 actions.onIdentityLine(LocalPrompt.DEFAULT_IDENTITY)
             }) { Text("Reset") }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         OutlinedTextField(
             sysPrompt, { sysPrompt = it }, Modifier.fillMaxWidth(),
             label = { Text("System prompt") },
@@ -1035,7 +1105,7 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
             shape = MaterialTheme.shapes.medium,
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         OutlinedTextField(
             agents, { agents = it }, Modifier.fillMaxWidth(),
             label = { Text("AGENTS.md") },
@@ -1043,7 +1113,7 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
             shape = MaterialTheme.shapes.medium,
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         PillButton("Save prompt alignment", {
             actions.onSystemPrompt(sysPrompt)
             actions.onIdentityLine(identity)
@@ -1059,42 +1129,75 @@ private fun PromptAlignmentCard(ui: SettingsUi, actions: SettingsActions) {
 @Composable
 private fun RecommendedModels(ui: SettingsUi, actions: SettingsActions, running: Boolean) {
     val cs = MaterialTheme.colorScheme
-    Text("Recommended models", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+    Text("Recommended models", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
     Text(
-        "Downloaded from Hugging Face and checked against a fixed hash. Several can stay on the phone; use the buttons to switch.",
-        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+        "From Hugging Face, checked against a fixed hash. Several can stay on the phone; tap Use to switch.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs, bottom = InstrumentSpacing.sm),
     )
-    ModelCatalog.models.forEach { m ->
+    // Material 3 list: one row per model. Headline + size, one line of what it can do, the blurb, and a
+    // trailing 48dp action (download key, Use, or an "In use" mark). Hairline dividers between rows.
+    ModelCatalog.models.forEachIndexed { i, m ->
         val stage = ModelCatalog.stage(m, ui.litertlmFiles, ui.litertlmFile)
         val space = if (stage == ModelCatalog.Stage.NOT_INSTALLED) ModelCatalog.spaceProblem(m, ui.modelsFreeBytes) else null
-        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Text("${m.title}, ${ModelCatalog.sizeLabel(m)}", style = MaterialTheme.typography.titleSmall)
-            Text(m.blurb, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            val marks = buildList {
-                add(if (m.vision) "reads images" else "text only")
-                if (m.thinking) add("thinks")
-                add(if (m.tools) "phone tools" else "no phone tools")
-                add("${m.minRamGb} GB RAM")
+        if (i > 0) HorizontalDivider(thickness = InstrumentSize.hairline, color = cs.outlineVariant)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = InstrumentSize.listItemMin).padding(vertical = InstrumentSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.lg),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xxs)) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                    Text(m.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(ModelCatalog.sizeLabel(m), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1)
+                }
+                val marks = buildList {
+                    add(if (m.vision) "Images" else "Text only")
+                    if (m.thinking) add("Thinking")
+                    if (m.tools) add("Phone tools")
+                    add("${m.minRamGb} GB RAM")
+                }
+                Text(marks.joinToString("  ·  "), style = MaterialTheme.typography.labelMedium, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(m.blurb, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // Warn but never hide the action: a half-finished .part resumes and needs less than the full size.
+                if (space != null) Text(space, style = MaterialTheme.typography.bodySmall, color = cs.error)
             }
-            Text(marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-            Spacer(Modifier.height(4.dp))
             when (stage) {
-                ModelCatalog.Stage.ACTIVE -> Text("In use", style = MaterialTheme.typography.labelLarge, color = SignalKind.LOCAL.ink())
+                ModelCatalog.Stage.ACTIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Led(signal = SignalKind.LOCAL, route = SignalRoute.LOCAL, size = InstrumentSpacing.sm)
+                    Spacer(Modifier.width(InstrumentSpacing.xs))
+                    Text("In use", style = MaterialTheme.typography.labelLarge, color = SignalKind.LOCAL.ink())
+                }
                 ModelCatalog.Stage.INSTALLED ->
-                    PillButton("Use this one", { actions.onSelectLitertlm(ui.litertlmFiles.first { it.equals(m.file, ignoreCase = true) }) }, enabled = !ui.litertlmSwitching && !running)
+                    OutlinedButton(
+                        onClick = { actions.onSelectLitertlm(ui.litertlmFiles.first { it.equals(m.file, ignoreCase = true) }) },
+                        enabled = !ui.litertlmSwitching && !running,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget),
+                    ) { Text("Use") }
                 ModelCatalog.Stage.NOT_INSTALLED ->
-                    {
-                        // Warn but never hide the button: a half-finished .part resumes and needs less than the full size.
-                        if (space != null) Text(space, style = MaterialTheme.typography.bodySmall, color = cs.error)
-                        PillButton("Download", { actions.onDownloadCatalog(m) }, filled = true, enabled = !running)
-                    }
+                    FilledTonalIconButton(
+                        onClick = { actions.onDownloadCatalog(m) },
+                        enabled = !running,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.size(InstrumentSpacing.minTouchTarget).semantics { contentDescription = "Download ${m.title}, ${ModelCatalog.sizeLabel(m)}" },
+                    ) { DownloadGlyph(LocalContentColor.current) }
             }
         }
     }
-    Text(
-        "Or paste a link below, or import a file of your own.",
-        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-    )
+    Spacer(Modifier.height(InstrumentSpacing.sm))
+}
+
+/** Material-style "download" glyph (arrow into a tray), drawn so the app needs no icon library. */
+@Composable
+private fun DownloadGlyph(color: androidx.compose.ui.graphics.Color) {
+    Canvas(Modifier.size(InstrumentSize.iconMd)) {
+        val w = size.width
+        val st = w * 0.1f
+        drawLine(color, Offset(w * 0.5f, w * 0.12f), Offset(w * 0.5f, w * 0.62f), st, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.28f, w * 0.42f), Offset(w * 0.5f, w * 0.64f), st, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.72f, w * 0.42f), Offset(w * 0.5f, w * 0.64f), st, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.16f, w * 0.86f), Offset(w * 0.84f, w * 0.86f), st, StrokeCap.Round)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1104,7 +1207,8 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
     var url by remember(ui.settings.modelUrl) { mutableStateOf(ui.settings.modelUrl) }
     val dl = ui.download
     val running = dl?.running == true
-    val importing = ui.importStatus?.startsWith("Import") == true && ui.importStatus.endsWith("...")
+    val importLine = ui.importFor(ImportCard.LITERTLM, ImportCard.VOICE)
+    val importing = importLine?.busy == true
     val ready = ui.gemmaState.startsWith("Ready")
     val halo = when {
         dl?.failed == true || ui.gemmaState.startsWith("Load failed") -> SignalKind.FAULT
@@ -1112,70 +1216,99 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
         ui.modelFileMb != null -> SignalKind.LOCAL
         else -> null
     }
-    Panel(accent = halo) {
-        CardTitle(
-            EngineId.GEMMA, "LiteRT-LM model",
-            ui.litertlmFile?.let { if (LiteRtModels.supportsTools(it)) "$it, handles tools" else "$it, no tools" } ?: "Any .litertlm file",
-            halo ?: SignalKind.CAUTION,
+    // Collapsed it reads the state and the file on one line; a fault or a running download opens it.
+    val gemmaSummary = when {
+        running -> dl.text
+        importing -> "Importing"
+        ui.modelFileMb == null -> "No model file"
+        else -> listOfNotNull(ui.gemmaState, ui.litertlmFile).joinToString(" · ")
+    }
+    CollapsibleCard(
+        "LiteRT-LM", gemmaSummary, accent = halo,
+        initiallyOpen = running || importing || halo == SignalKind.FAULT,
+    ) {
+        Text(
+            ui.litertlmFile?.let { if (LiteRtModels.supportsTools(it)) "$it, handles tools" else "$it, no tools" } ?: "Any model file",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         if (ui.modelFileMb == null && !running && !importing) {
             Text(
-                "No model on this phone yet. Download the .litertlm file or import one you already have.",
+                "No model on this phone yet. Download it, or import a model file you already have.",
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
         } else {
             Readout("Model file", ui.modelFileMb?.let { mb -> ui.litertlmFile?.let { "$it, $mb MB" } ?: "$mb MB" } ?: "none yet")
             Readout("Engine", ui.gemmaState, valueColor = if (ready) SignalKind.LOCAL.ink() else cs.onSurface)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
         }
         RecommendedModels(ui, actions, running = running || importing)
         if (ui.litertlmFiles.size > 1) {
             Text("Models on this phone", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-            Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(InstrumentSpacing.sm))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                 ui.litertlmFiles.forEach { name ->
                     PillButton(name, { actions.onSelectLitertlm(name) }, filled = name == ui.litertlmFile)
                 }
             }
             if (ui.litertlmSwitching) {
-                Text("Working on the model…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                Text("Working on the model…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.sm))
             }
             ui.litertlmSwitchNote?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 6.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = InstrumentSpacing.sm))
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
         }
         if (dl != null) {
             if (dl.running) ProgressPill(dl.fraction, SignalKind.REMOTE)
             Text(dl.text, style = MaterialTheme.typography.bodySmall,
-                color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+                color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.sm, bottom = InstrumentSpacing.md))
         }
         if (importing) {
             ProgressPill(null, SignalKind.CAUTION)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(InstrumentSpacing.sm))
         }
-        ui.importStatus?.takeIf { "GGUF" !in it && "decision model" !in it }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall,
-                color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+        importLine?.let {
+            Text(it.text, style = MaterialTheme.typography.bodySmall,
+                color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
         }
-        OutlinedTextField(
-            url, { url = it }, Modifier.fillMaxWidth(),
-            label = { Text("Model URL (.litertlm, https)") }, singleLine = true,
-            shape = MaterialTheme.shapes.medium,
-            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        )
-        Spacer(Modifier.height(12.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (running) PillButton("Cancel download", actions.onCancelDownload)
-            else PillButton("Download", { actions.onDownload(url) }, filled = true, enabled = url.startsWith("https://"))
-            PillButton("Import file", actions.onImport)
-            if (ui.modelFileMb != null) {
-                PillButton("Load now", actions.onLoadModel)
+        // Your own file: one quiet row (Import / Paste link); the link field only opens when asked for.
+        HorizontalDivider(thickness = InstrumentSize.hairline, color = cs.outlineVariant)
+        var showLink by remember { mutableStateOf(false) }
+        Row(
+            Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+        ) {
+            Text("Your own file", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
+            if (running) TextButton(onClick = actions.onCancelDownload, modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget)) { Text("Cancel download") }
+            else TextButton(onClick = { showLink = !showLink }, modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget)) { Text(if (showLink) "Hide link" else "Paste link") }
+            OutlinedButton(onClick = actions.onImport, shape = MaterialTheme.shapes.small, modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget)) { Text("Import") }
+        }
+        if (showLink && !running) {
+            Row(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                OutlinedTextField(
+                    url, { url = it }, Modifier.weight(1f),
+                    label = { Text("https link to a .litertlm file") }, singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+                FilledTonalIconButton(
+                    onClick = { actions.onDownload(url) },
+                    enabled = url.startsWith("https://"),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.size(InstrumentSpacing.minTouchTarget).semantics { contentDescription = "Download from link" },
+                ) { DownloadGlyph(LocalContentColor.current) }
+            }
+        }
+        if (ui.modelFileMb != null) {
+            // Card actions for the model in use, Material style: quiet text buttons at the end.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 var confirmDelete by remember { mutableStateOf(false) }
-                PillButton("Delete model", { confirmDelete = true })
+                TextButton(onClick = { confirmDelete = true }, modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget)) { Text("Delete", color = cs.error) }
+                TextButton(onClick = actions.onLoadModel, modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget)) { Text("Load now") }
                 if (confirmDelete) {
                     AlertDialog(
                         shape = RectangleShape,
@@ -1199,25 +1332,25 @@ private fun GemmaCard(ui: SettingsUi, actions: SettingsActions) {
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(InstrumentSpacing.lg))
         Text("Speed test", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
         Text(
             "Times LiteRT-LM, then GGUF, on a fixed test prompt. Chat models unload while it runs.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xxs, bottom = InstrumentSpacing.sm),
         )
         if (ui.benchRunning) PillButton("Stop speed test", actions.onCancelBenchmark)
         else PillButton("Run speed test", actions.onBenchmark, enabled = !ui.litertlmSwitching)
         ui.benchResult?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface, modifier = Modifier.padding(top = 6.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface, modifier = Modifier.padding(top = InstrumentSpacing.sm))
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(InstrumentSpacing.lg))
         Text("Runs on", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         PillSegments(Backend.entries, ui.settings.backend, { it.name }, actions.onBackend, Modifier.fillMaxWidth())
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         ToggleRow(
-            "Faster replies (speculative decoding)",
-            "Uses multi-token prediction (MTP) on GPU when the .litertlm file has MTP heads. Reloads the engine on change; ignored on NPU and CPU, and falls back cleanly if unsupported.",
+            "Faster replies",
+            "Uses a faster GPU mode when the model supports it. The model reloads when you change this; on other models it has no effect.",
             ui.settings.gemmaSpeculative == SpeculativeMode.ON,
             { on -> actions.onGemmaSpeculative(if (on) SpeculativeMode.ON else SpeculativeMode.OFF) },
         )
@@ -1232,46 +1365,62 @@ private fun DecisionCard(ui: SettingsUi, actions: SettingsActions) {
     val dl = ui.decisionDownload
     val running = dl?.running == true
     val installed = ui.decision.installedMb
+    val importLine = ui.importFor(ImportCard.DECISION)
+    val importing = importLine?.busy == true
     val halo = when {
         dl?.failed == true && installed == null -> SignalKind.FAULT
-        running || ui.decision.testing -> SignalKind.CAUTION
+        running || importing || ui.decision.testing -> SignalKind.CAUTION
         installed != null -> SignalKind.LOCAL
         else -> null
     }
-    Panel(accent = halo) {
-        Text("Decision model", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+    CollapsibleCard(
+        "Decision model",
+        when {
+            running -> dl.text
+            importing -> "Importing"
+            installed != null -> "Installed · $installed MB"
+            else -> "Not on this phone"
+        },
+        accent = halo,
+        initiallyOpen = running || importing || halo == SignalKind.FAULT,
+    ) {
         Text(
             "EmbeddingGemma 2 740M on MediaPipe Decision Maker. Agents reach it with the decide tool.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         if (installed == null && !running) {
             Text(
                 "Not on this phone yet. Download it (about 485 MB, Apache-2.0) or import ${DecisionModels.FILE_NAME} from device storage.",
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
         } else if (installed != null) {
             Readout("Model file", "${DecisionModels.FILE_NAME}, $installed MB", valueColor = SignalKind.LOCAL.ink())
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
         }
-        if (dl != null && (running || dl.failed)) {
+        // A failed download is old news once a model is installed (#266 item 6).
+        if (dl != null && (running || (dl.failed && installed == null))) {
             if (running) ProgressPill(dl.fraction, SignalKind.REMOTE)
             Text(dl.text, style = MaterialTheme.typography.bodySmall,
-                color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+                color = if (dl.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.sm, bottom = InstrumentSpacing.md))
         }
-        ui.importStatus?.takeIf { "decision model" in it }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall,
-                color = if (it.startsWith("Import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+        if (importing) {
+            ProgressPill(null, SignalKind.CAUTION)
+            Spacer(Modifier.height(InstrumentSpacing.sm))
+        }
+        importLine?.let {
+            Text(it.text, style = MaterialTheme.typography.bodySmall,
+                color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
         }
         if (ui.decision.testing) {
             ProgressPill(null, SignalKind.CAUTION)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(InstrumentSpacing.sm))
         }
         ui.decision.note?.let {
-            Text("Try it: $it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+            Text("Try it: $it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
             if (running) PillButton("Cancel download", actions.onDecisionCancel)
             else if (installed == null) PillButton("Download", actions.onDecisionDownload, filled = true)
             if (installed == null) PillButton("Import file", actions.onDecisionImport)
@@ -1308,85 +1457,86 @@ private fun NanoCard(status: NanoStatus, note: String?, onDownload: () -> Unit, 
     }
     // A download line replaces the status word while it runs; otherwise the one shared wording is used.
     val text = note ?: NanoStatusText.line(status)
-    Panel(accent = halo) {
-        CardTitle(EngineId.NANO, "Gemini Nano", "AICore, ML Kit Prompt API beta", halo)
-        Spacer(Modifier.height(10.dp))
+    CollapsibleCard(
+        "Gemini Nano", text, accent = halo,
+        initiallyOpen = status == NanoStatus.Downloading,
+    ) {
+        Text("AICore, ML Kit Prompt API beta", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(InstrumentSpacing.md))
         Readout("Status", text, valueColor = halo.ink())
-        if (status == NanoStatus.Downloading) { Spacer(Modifier.height(8.dp)); ProgressPill(null, SignalKind.CAUTION) }
+        if (status == NanoStatus.Downloading) { Spacer(Modifier.height(InstrumentSpacing.sm)); ProgressPill(null, SignalKind.CAUTION) }
         when {
             status == NanoStatus.Downloadable -> {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(InstrumentSpacing.md))
                 PillButton("Download Gemini Nano", onDownload, filled = true)
             }
             NanoStatusText.retryable(status) -> {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(InstrumentSpacing.md))
                 PillButton("Check again", onCheckAgain)
             }
         }
     }
 }
 
-@Composable
-private fun CardTitle(engine: EngineId, title: String, detail: String, halo: SignalKind) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        EngineSigil(engine, halo.ink(), 14.dp)
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
+/**
+ * S2: the user's SearXNG address for web_search. Reading pages (fetch_url) needs no setup; searching needs
+ * the user's own server, so nothing is searched through a service the user did not choose.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConnectionCard(ui: SettingsUi, actions: SettingsActions) {
-    val cs = MaterialTheme.colorScheme
+private fun WebSearchField(ui: SettingsUi, actions: SettingsActions) {
+    val saved = ui.settings.searxngUrl
+    var url by remember(saved) { mutableStateOf(saved) }
+    val valid = url.isBlank() || WebSearchAccess.isHttpsAddress(url)
     // Secret fields start empty and are never pre-filled with stored values.
-    var baseUrl by remember(ui.settings.owuiBaseUrl) { mutableStateOf(ui.settings.owuiBaseUrl) }
     var cfId by remember { mutableStateOf("") }
     var cfSecret by remember { mutableStateOf("") }
-    var owuiKey by remember { mutableStateOf("") }
-    val allSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET, SecretKey.OWUI_API_KEY))
-    Panel(accent = if (allSaved) SignalKind.REMOTE else SignalKind.CAUTION) {
-        CardTitle(EngineId.OWUI, "Open WebUI", "Through Cloudflare Access", if (allSaved) SignalKind.REMOTE else SignalKind.CAUTION)
-        Spacer(Modifier.height(14.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(),
-                label = { Text("Base URL") },
-                placeholder = { Text(AppSettings.DEFAULT_OWUI_BASE_URL) },
-                singleLine = true, shape = MaterialTheme.shapes.medium,
-                colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            SecretField("CF-Access-Client-Id", cfId, SecretKey.CF_CLIENT_ID in ui.savedSecrets) { cfId = it }
-            SecretField("CF-Access-Client-Secret", cfSecret, SecretKey.CF_CLIENT_SECRET in ui.savedSecrets) { cfSecret = it }
-            SecretField("OWUI API key", owuiKey, SecretKey.OWUI_API_KEY in ui.savedSecrets) { owuiKey = it }
-        }
-        Spacer(Modifier.height(12.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Save", {
-                actions.onSaveConnection(baseUrl, cfId, cfSecret, owuiKey)
-                cfId = ""; cfSecret = ""; owuiKey = ""
-            }, filled = true)
-            PillButton("Test connection", actions.onTestConnection)
+    // Either half counts, so a lone saved half can still be removed.
+    val tokenSaved = SecretKey.CF_CLIENT_ID in ui.savedSecrets || SecretKey.CF_CLIENT_SECRET in ui.savedSecrets
+    Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+        Text("Web search", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "Your own SearXNG server, used by web_search. Pages are read on the phone. Both ask first and are off in Private mode.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            url, { url = it }, Modifier.fillMaxWidth(),
+            label = { Text("SearXNG address") },
+            placeholder = { Text("https://search.example.com") },
+            isError = !valid,
+            supportingText = when {
+                !valid -> ({ Text("Must start with https://") })
+                url.isBlank() -> ({ Text("No address: HexCore can read pages but cannot search.") })
+                else -> null
+            },
+            singleLine = true, shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor()),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        )
+        PillButton(if (saved.isNotBlank() && url.trim() == saved) "Saved" else "Save", { if (valid) actions.onSaveSearxng(url) }, filled = valid && url.trim() != saved)
+        Spacer(Modifier.height(InstrumentSpacing.xs))
+        Text("SearXNG Access token", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "Only if your server sits behind Cloudflare Access. Sent only to the https address above, and only when both halves are saved.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SecretField("CF-Access-Client-Id", cfId, SecretKey.CF_CLIENT_ID in ui.savedSecrets) { cfId = it }
+        SecretField("CF-Access-Client-Secret", cfSecret, SecretKey.CF_CLIENT_SECRET in ui.savedSecrets) { cfSecret = it }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+            PillButton("Save token", {
+                actions.onSaveSearxngToken(cfId, cfSecret)
+                cfId = ""; cfSecret = ""
+            }, filled = cfId.isNotBlank() || cfSecret.isNotBlank())
+            PillButton("Test search", actions.onTestSearxng)
+            if (tokenSaved) PillButton("Remove token", actions.onClearSearxngToken)
         }
         ui.testResult?.let {
-            val ok = it == "Saved" || it.startsWith("HTTP 200")
-            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Open WebUI is remote: ring when OK, ring + square on fault, idle ring while testing.
-                Led(
-                    signal = if (ok || it == "Testing...") null else dev.lattice.edge.ui.theme.SignalKind.FAULT,
-                    route = if (!ok && it == "Testing...") dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
-                    busy = it == "Testing...", size = 8.dp,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
-            }
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
         }
-        Spacer(Modifier.height(8.dp))
-        Readout("Default model", ui.settings.owuiModel.ifBlank { "none, pick one in Chat" })
+        Text(
+            "Tools go only to a Gemma model file that supports them, never to Gemini Nano or GGUF. Chats with a picture or screen text get no web tools. Status > Debug shows a \"tools\" line for every reply.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -1444,11 +1594,11 @@ private fun ModelSwitcherCard(
         ModelChoice.Local(EngineId.GEMMA),
         ModelChoice.Local(EngineId.GGUF),
     )
-    val selected = if (choice is ModelChoice.Remote) ModelChoice.Auto else choice
+    val selected = choice
     Panel(accent = if (modelError != null) SignalKind.FAULT else SignalKind.LOCAL) {
         Text("Active runtime", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
         Text("Switching local engines releases prior native memory automatically.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         PillSegments(
             options = options,
             selected = selected,
@@ -1456,14 +1606,13 @@ private fun ModelSwitcherCard(
                 when (c) {
                     ModelChoice.Auto -> "Auto"
                     is ModelChoice.Local -> c.engine.short
-                    is ModelChoice.Remote -> "OWUI"
                 }
             },
             onSelect = onSelect,
             modifier = Modifier.fillMaxWidth(),
         )
         if (modelError != null) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(InstrumentSpacing.sm))
             Text(modelError, style = MaterialTheme.typography.bodySmall, color = cs.error)
         }
     }
@@ -1471,7 +1620,7 @@ private fun ModelSwitcherCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActions) {
+private fun GgufCard(gguf: GgufUi, importStatus: ImportStatus?, actions: SettingsActions) {
     val cs = MaterialTheme.colorScheme
     val ready = gguf.state.startsWith("Ready")
     val halo = when {
@@ -1480,26 +1629,31 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
         gguf.fileMb != null -> SignalKind.LOCAL
         else -> null
     }
-    Panel(accent = halo) {
-        CardTitle(EngineId.GGUF, "GGUF Local", "llama.cpp quantized weights (.gguf)", halo ?: SignalKind.CAUTION)
-        Spacer(Modifier.height(12.dp))
+    CollapsibleCard(
+        "GGUF Local",
+        if (gguf.fileMb == null) "No .gguf file" else listOfNotNull(gguf.state, gguf.fileName).joinToString(" · "),
+        accent = halo,
+        initiallyOpen = halo == SignalKind.FAULT,
+    ) {
+        Text("llama.cpp quantized weights (.gguf)", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Spacer(Modifier.height(InstrumentSpacing.md))
         if (gguf.fileMb == null) {
             Text(
                 "No .gguf model imported yet. Import a GGUF file from device storage.",
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
         } else {
             Readout("Model file", "${gguf.fileName ?: "model.gguf"} (${gguf.fileMb} MB)")
             gguf.contextTokens?.let { Readout("Context window", "$it tokens") }
             Readout("Engine", gguf.state, valueColor = if (ready) SignalKind.LOCAL.ink() else cs.onSurface)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(InstrumentSpacing.md))
         }
-        importStatus?.takeIf { "GGUF" in it }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall,
-                color = if (it.startsWith("GGUF import failed")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+        importStatus?.let {
+            Text(it.text, style = MaterialTheme.typography.bodySmall,
+                color = if (it.failed) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(bottom = InstrumentSpacing.md))
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
             PillButton("Import .gguf", actions.onImportGguf, filled = true)
             if (gguf.fileMb != null) {
                 PillButton("Load now", actions.onLoadGguf)
@@ -1511,10 +1665,8 @@ private fun GgufCard(gguf: GgufUi, importStatus: String?, actions: SettingsActio
 
 /**
  * Read-aloud settings (#112). The provider applies everywhere, the overlay included. The neural
- * voice (#125) falls back to the system voice while it is not available or when it fails. Chatterbox
- * (#114) is a remote voice: it is not used in private mode, offline or for a reply that must stay on
- * the phone, and the neural voice, then the system voice, speak when it cannot. Its server settings
- * follow in their own card.
+ * voice (#125) falls back to the system voice while it is not available or when it fails. Both voices
+ * run on the phone, so reply text never leaves it.
  */
 @Composable
 private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
@@ -1522,7 +1674,7 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
     val s = ui.settings
     Panel {
         Text("Provider", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         PillSegments(
             TtsProvider.choices, s.ttsProvider,
             { if (it in ui.ttsProviders) it.label else "${it.label} (unavailable)" },
@@ -1531,53 +1683,46 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
             { actions.onTtsProvider(it) },
             Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         Text(
-            "The system and neural voices run on the phone, so text stays on it. Chatterbox sends the reply text " +
-                "to your voice server. It is never used in private mode, offline, or for a reply built on screen " +
-                "text or an image. When a voice cannot speak, the neural voice (once its model is imported) and then " +
-                "the system voice take over.",
+            "Both voices run on the phone, so text stays on it. When a voice cannot speak, the neural voice " +
+                "(once its model is imported) and then the system voice take over.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
         when (val n = ui.neuralStatus) {
             NeuralStatus.Missing -> {
                 // #125: the neural voice needs a model file; the LiteRT-LM card's Import file puts it in models/tts/.
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(InstrumentSpacing.xs))
                 Text(
                     "To use the neural voice, import kokoro_int8_gpu_fp16.litertlm (or the lighter phonon_int8.litertlm) " +
-                        "with Import file on the LiteRT-LM model card. It does not replace the chat model.",
+                        "with Import file on the LiteRT-LM card. It does not replace the chat model.",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
             }
             is NeuralStatus.Failed -> {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(InstrumentSpacing.xs))
                 Text(
-                    "Neural voice failed (${n.reason}). The system voice speaks until the model file is imported again.",
+                    // The raw reason (an exception name) stays in the log (MM2-15).
+                    "The neural voice file could not be loaded. The system voice speaks until it is imported again.",
                     style = MaterialTheme.typography.bodySmall, color = cs.error,
                 )
             }
             is NeuralStatus.NotLoaded, is NeuralStatus.Loading, is NeuralStatus.Ready -> {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(InstrumentSpacing.xs))
                 Text("Neural voice: ${n.label}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         ToggleRow(
             "Read replies aloud", "Speak each reply in Chat and the overlay sentence by sentence as it is written. Off by default.",
             s.ttsAutoSpeak, actions.onTtsAutoSpeak,
         )
         SpeechRateRow(s.ttsRate, actions.onTtsRate)
-        if (s.ttsProvider == TtsProvider.CHATTERBOX) {
-            Text(
-                "Chatterbox ignores the speech rate; it applies when the neural or system voice speaks.",
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         Text("On-device voice", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         TtsEngineRow(ui.ttsEngine, s.ttsEngine, actions.onTtsEngine)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         Row(verticalAlignment = Alignment.CenterVertically) {
             var open by remember { mutableStateOf(false) }
             val current = ui.voices.firstOrNull { it.name == s.ttsVoice }?.label
@@ -1591,11 +1736,11 @@ private fun VoiceCard(ui: SettingsUi, actions: SettingsActions) {
                     }
                 }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(InstrumentSpacing.sm))
             PillButton("Test", actions.onTtsTest)
         }
         if (ui.voices.isEmpty()) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(InstrumentSpacing.sm))
             Text(
                 "No offline voices found. Install one in Android Settings > Text-to-speech.",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
@@ -1627,135 +1772,11 @@ private fun TtsEngineRow(active: ActiveTtsEngine?, saved: String, onEngine: (Str
         }
     }
     if (active?.fellBack == true) {
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(InstrumentSpacing.xs))
         Text(
             "The saved engine is not installed; using the system default.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
-    }
-}
-
-/**
- * Chatterbox server (#114): URL, speech and health paths (D1), voice by name with the server's list
- * when it loads and free text otherwise (D3), and the write-only API key. The Cloudflare service
- * token is the one shared with Open WebUI (D2), so it is only shown here as Saved / Missing.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
-    val cs = MaterialTheme.colorScheme
-    val s = ui.settings
-    var baseUrl by remember(s.chatterboxBaseUrl) { mutableStateOf(s.chatterboxBaseUrl) }
-    var speechPath by remember(s.chatterboxSpeechPath) { mutableStateOf(s.chatterboxSpeechPath) }
-    var healthPath by remember(s.chatterboxHealthPath) { mutableStateOf(s.chatterboxHealthPath) }
-    var voiceName by remember(s.chatterboxVoiceName) { mutableStateOf(s.chatterboxVoiceName) }
-    // Never pre-filled with the stored key.
-    var apiKey by remember { mutableStateOf("") }
-    val cfSaved = ui.savedSecrets.containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET))
-    val keySaved = SecretKey.CHATTERBOX_API_KEY in ui.savedSecrets
-    val status = ui.chatterboxStatus
-    val statusOk = status is ChatterboxCheck.Done && status.status.ok
-    val halo = when {
-        status !is ChatterboxCheck.Done -> if (cfSaved && keySaved) SignalKind.REMOTE else SignalKind.CAUTION
-        statusOk -> SignalKind.LOCAL
-        else -> SignalKind.FAULT
-    }
-    val fieldColors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = wellColor(), focusedContainerColor = wellColor())
-    Panel(accent = halo) {
-        Text("Chatterbox TTS", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
-        Text("Self-hosted voice server, through Cloudflare Access", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        Text(
-            "Choose Chatterbox as the provider above to use it. It speaks at its own pace; the speech rate applies only to the on-device voice.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(14.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(),
-                label = { Text("Server URL") },
-                placeholder = { Text(ChatterboxConfig.DEFAULT_BASE_URL) },
-                supportingText = if (baseUrl.isNotBlank() && !baseUrl.trim().startsWith("https://")) ({ Text("https only", color = cs.error) }) else null,
-                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            OutlinedTextField(
-                speechPath, { speechPath = it }, Modifier.fillMaxWidth(),
-                label = { Text("Speech path") },
-                placeholder = { Text(ChatterboxConfig.DEFAULT_SPEECH_PATH) },
-                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            OutlinedTextField(
-                healthPath, { healthPath = it }, Modifier.fillMaxWidth(),
-                label = { Text("Health path") },
-                placeholder = { Text(ChatterboxConfig.DEFAULT_HEALTH_PATH) },
-                singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    voiceName, { voiceName = it.take(ChatterboxSettings.MAX_VOICE_NAME) }, Modifier.weight(1f),
-                    label = { Text("Voice name") },
-                    placeholder = { Text("server default") },
-                    supportingText = {
-                        Text(
-                            when {
-                                ui.chatterboxVoices == null -> "Voice list not loaded; type a name or leave blank."
-                                ui.chatterboxVoices.isEmpty() -> "The server lists no voices; type a name or leave blank."
-                                else -> "${ui.chatterboxVoices.size} voices on the server."
-                            },
-                        )
-                    },
-                    singleLine = true, shape = MaterialTheme.shapes.medium, colors = fieldColors,
-                )
-                val names = ui.chatterboxVoices.orEmpty()
-                if (names.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    Box {
-                        var open by remember { mutableStateOf(false) }
-                        PillButton("Pick", { open = true })
-                        DropdownMenu(open, { open = false }) {
-                            DropdownMenuItem({ Text("Server default") }, { open = false; voiceName = "" })
-                            names.forEach { n -> DropdownMenuItem({ Text(n) }, { open = false; voiceName = n }) }
-                        }
-                    }
-                }
-            }
-            SecretField("Chatterbox API key", apiKey, keySaved) { apiKey = it }
-        }
-        Spacer(Modifier.height(8.dp))
-        Readout("CF service token", if (cfSaved) "Saved" else "Missing", valueColor = if (cfSaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink())
-        Readout("API key", if (keySaved) "Saved" else "Missing", valueColor = if (keySaved) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink())
-        Text(
-            "The service token is the one Open WebUI uses; change it under Home server.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(12.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Save & Initialize", {
-                actions.onSaveChatterbox(ChatterboxSettings(baseUrl, speechPath, healthPath, voiceName), apiKey)
-                apiKey = ""
-            }, filled = true)
-            PillButton("Test connection", actions.onTestChatterbox)
-            if (keySaved) PillButton("Clear API key", actions.onClearChatterboxKey)
-        }
-        status?.let {
-            val checking = it is ChatterboxCheck.Checking
-            val text = when (it) {
-                ChatterboxCheck.Checking -> "Checking..."
-                is ChatterboxCheck.Done -> it.status.label
-            }
-            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Chatterbox is remote: ring when OK, ring + square on fault, idle ring while checking.
-                Led(
-                    signal = if (statusOk || checking) null else dev.lattice.edge.ui.theme.SignalKind.FAULT,
-                    route = if (!statusOk && checking) dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
-                    busy = checking, size = 8.dp,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
-            }
-        }
     }
 }
 
@@ -1764,7 +1785,7 @@ private fun ChatterboxCard(ui: SettingsUi, actions: SettingsActions) {
 private fun SpeechRateRow(rate: Float, onRate: (Float) -> Unit) {
     var value by remember(rate) { mutableStateOf(rate) }
     val shown = (value * 10).roundToInt() / 10f
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.md)) {
         Text("Speech rate: ${shown}x", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         if (isColdOccult()) {
             ColdOccultSlider(
@@ -1792,9 +1813,9 @@ private fun GenerationDefaultsCard(defaults: GenerationOptions, onSave: (Generat
     var editing by remember { mutableStateOf(false) }
     Panel {
         Text("Default sampling: ${defaults.summary()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(InstrumentSpacing.sm))
         Text("Each chat can override these from Chat settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(InstrumentSpacing.md))
         PillButton("Edit defaults", { editing = true })
     }
     if (editing) {
@@ -1820,3 +1841,14 @@ private fun appLabel(ctx: Context, hostPackage: String): String =
     runCatching {
         ctx.packageManager.getApplicationInfo(hostPackage, 0).loadLabel(ctx.packageManager).toString()
     }.getOrNull()?.takeIf { it.isNotBlank() } ?: hostPackage
+
+/**
+ * The import line for one of [cards] (#266 item 3): the owned status when the importer gave one, else the
+ * bare text sorted by the old substring rule (fixtures), with the old failure colours.
+ */
+private fun SettingsUi.importFor(vararg cards: ImportCard): ImportStatus? {
+    val line = importOwned ?: importStatus?.let {
+        ImportStatus(ImportStatus.legacyCard(it), it, failed = it.startsWith("Import failed") || it.startsWith("GGUF import failed"))
+    }
+    return line?.takeIf { it.card in cards }
+}

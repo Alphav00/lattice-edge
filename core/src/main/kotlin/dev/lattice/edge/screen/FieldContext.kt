@@ -1,7 +1,5 @@
 package dev.lattice.edge.screen
 
-import dev.lattice.edge.ime.CloudRule
-import dev.lattice.edge.ime.ImeAction
 import dev.lattice.edge.ime.ImeRouterPolicy
 import dev.lattice.edge.ime.RefineRequest
 import dev.lattice.edge.ime.RefineScope
@@ -28,7 +26,7 @@ data class FieldSnapshot(
 /**
  * The keyboard's context block: the focused field and the selection, under the same rules as screen text
  * ([ScreenTurn]). The never-AI list, this app, the deny list and a sensitive field refuse the whole block,
- * and the cloud sees it only when a rule for this very app and SCREEN allows it and Private mode is off.
+ * and it never leaves the phone.
  *
  * Why the keyboard: it reads the field through the input connection, the same way Gboard reads text for
  * its suggestions. It sees only the field that has focus, and only while it is the active keyboard.
@@ -36,37 +34,31 @@ data class FieldSnapshot(
 object FieldTurn {
     const val NANO_MAX_CHARS = 600
     const val LOCAL_MAX_CHARS = 1_600
-    const val CLOUD_MAX_CHARS = 4_000
 
     /** The field window kept in the block; more text adds tokens, not context. */
     const val FIELD_MAX_CHARS = 2_000
     const val SELECTED_MAX_CHARS = 600
 
-    /** The same refusals as [ScreenRedactor], plus the same cloud rule as [ScreenTurn]. */
+    /** The same refusals as [ScreenRedactor]. */
     fun prepare(
         snapshot: FieldSnapshot,
         neverAi: Set<String>,
         ownPackage: String,
         denyList: Set<String>,
-        rules: List<CloudRule>,
-        privateMode: Boolean,
     ): ScreenPrep {
         val host = snapshot.hostPackage?.trim()
         // Host-level refusals first, so an unknown app is reported as that, not as a sensitive field.
         ScreenRedactor.refusal(host, neverAi, ownPackage, denyList)?.let { return ScreenPrep.Refused(it) }
         // Fail closed: an unknown editor type counts as sensitive, as Gate 0 does.
         val sensitive = SensitivityGate.classify(snapshot.inputType, snapshot.imeOptions, true, host, neverAi) == Sensitivity.SENSITIVE
-        if (sensitive) return ScreenPrep.Refused(ScreenRefusal.SENSITIVE_FIELD)
-        val cloud = ImeRouterPolicy.cloudAllowed(rules, host.orEmpty(), ImeAction.Screen, privateMode = privateMode)
-        return ScreenPrep.Ready(blocks(snapshot.copy(hostPackage = host), cloud), 0, 0)
+        if (sensitive && !dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF) return ScreenPrep.Refused(ScreenRefusal.SENSITIVE_FIELD)
+        return ScreenPrep.Ready(blocks(snapshot.copy(hostPackage = host)), 0, 0)
     }
 
-    /** The three blocks for [snapshot], which must already have passed [prepare]. The cloud block is empty unless [cloudAllowed]. */
-    private fun blocks(snapshot: FieldSnapshot, cloudAllowed: Boolean): ScreenContextBlocks = ScreenContextBlocks(
+    /** The two blocks for [snapshot], which must already have passed [prepare]. */
+    private fun blocks(snapshot: FieldSnapshot): ScreenContextBlocks = ScreenContextBlocks(
         nano = render(snapshot, NANO_MAX_CHARS),
         local = render(snapshot, LOCAL_MAX_CHARS),
-        cloud = if (cloudAllowed) render(snapshot, CLOUD_MAX_CHARS) else ScreenContextBlock.EMPTY,
-        cloudAllowed = cloudAllowed,
         source = ScreenSource.IME,
     )
 
@@ -100,13 +92,9 @@ object FieldTurn {
     private val WHITESPACE = Regex("\\s+")
 }
 
-/**
- * [this] request with the field block, or unchanged when the block may not change the route: a request
- * that may reach the cloud takes the block only when the same rule lets the cloud see the field. Every
- * other request is already on the device.
- */
+/** [this] request with the field block, or unchanged without one. Every keyboard request stays on the phone. */
 fun RouteRequest.withFieldContext(blocks: ScreenContextBlocks?): RouteRequest =
-    if (blocks != null && (blocks.cloudAllowed || private)) copy(screen = blocks) else this
+    if (blocks != null) copy(screen = blocks) else this
 
 /**
  * True when the run's own text is the whole field, so a field context block would only repeat it: no

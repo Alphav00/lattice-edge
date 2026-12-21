@@ -103,7 +103,6 @@ class ModelSwitchTest {
         assertTrue(ModelSwitch.loadsNow(ModelChoice.Local(EngineId.GEMMA)))
         assertFalse(ModelSwitch.loadsNow(ModelChoice.Local(EngineId.GGUF)))
         assertFalse(ModelSwitch.loadsNow(ModelChoice.Local(EngineId.NANO)))
-        assertFalse(ModelSwitch.loadsNow(ModelChoice.Remote("m")))
     }
 
     @Test fun the_note_reports_what_the_engine_really_holds() {

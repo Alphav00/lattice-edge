@@ -14,7 +14,7 @@ import java.io.File
 class LocalPromptTest {
     private val default = LocalPrompt.DEFAULT_IDENTITY
     private val spec = PromptBuilder.Spec(refine = RefineAction.TIGHTEN)
-    private val keyboard = ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, "um so I think we should go"), cloudAllowed = false).history
+    private val keyboard = ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, "um so I think we should go")).history
 
     @Test fun keyboard_instructions_replace_the_default_system_prompt() {
         assertEquals(PromptBuilder.system(spec), LocalPrompt.system(keyboard, default))

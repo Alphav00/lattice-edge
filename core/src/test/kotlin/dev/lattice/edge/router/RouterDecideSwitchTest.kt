@@ -31,8 +31,7 @@ class RouterDecideSwitchTest {
 
     private val nano = FakeEngine(EngineId.NANO)
     private val gemma = FakeEngine(EngineId.GEMMA)
-    private val owui = FakeEngine(EngineId.OWUI)
-    private val router = Router(listOf(nano, gemma, owui).associateBy { it.id }, { true }, LocalTools.specs)
+    private val router = Router(listOf(nano, gemma).associateBy { it.id }, { true }, LocalTools.specs)
 
     private val history = listOf(ChatMsg(Role.USER, "Should I take the job in Lisbon or stay here?"))
 
@@ -55,7 +54,7 @@ class RouterDecideSwitchTest {
 
     @Test fun decide_on_in_private_mode_stays_on_device() = runTest {
         val d = router.decide(RouteRequest(history, private = true, toolsWanted = true))
-        assertFalse(EngineId.OWUI in d.order)
+        assertTrue(d.order.all { it.local })
         assertEquals(EngineId.GEMMA, d.order.first())
     }
 

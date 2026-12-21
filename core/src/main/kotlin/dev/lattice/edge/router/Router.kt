@@ -1,14 +1,18 @@
 package dev.lattice.edge.router
 
+import dev.lattice.edge.tools.LocalTools
+
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
+import dev.lattice.edge.engine.ContextCompressor
+import dev.lattice.edge.engine.ContextPrune
 import dev.lattice.edge.engine.NanoPolicy
-import dev.lattice.edge.engine.OwuiEphemeral
 import dev.lattice.edge.engine.PromptParts
 import dev.lattice.edge.engine.PromptSized
 import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.memory.MemoryContextBlocks
+import dev.lattice.edge.memory.MemorySearch
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
@@ -45,14 +49,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 fun interface NetworkMonitor {
     fun isOnline(): Boolean
 }
 
 data class RouterConfig(
-    /** Above this estimated prompt size the conversation goes to OWUI (when allowed). */
-    val localTokenLimit: Int = 3000,
     /** Plain chats up to this size prefer Gemini Nano; larger ones prefer Gemma. */
     val nanoTokenLimit: Int = 1200,
     /**
@@ -62,7 +65,7 @@ data class RouterConfig(
     val nanoMaxTurnChars: Int = NanoPolicy.MAX_WHOLE_TURN_CHARS,
     /**
      * Longest wait for one engine's availability answer. A probe that does not answer in time counts as
-     * "not available" for this turn, so a stuck system service (AICore for Nano, a slow OWUI health check)
+     * "not available" for this turn, so a stuck system service (AICore for Nano, a GGUF file still loading)
      * can never hold a turn at "Choosing an engine".
      */
     val probeTimeoutMs: Long = 2_000L,
@@ -73,7 +76,7 @@ data class RouterConfig(
 /**
  * What happens when the chosen engine fails or stays silent.
  * [enabled] false: stay on the first engine and show its error; never switch.
- * [pin]: put this engine first (Private still keeps OWUI off).
+ * [pin]: put this engine first.
  * [waitMillis]: how long to wait for an engine's first output before falling back. Only applies
  * while fallback is on; with fallback off the engine gets as long as it needs.
  * [engineWaitMillis]: per-engine override of [waitMillis] (see [FallbackWaits]); read through [waitFor].
@@ -110,7 +113,7 @@ data class RouteRequest(
     val toolsEnabled: Boolean = true,
     val choice: ModelChoice = ModelChoice.Auto,
     val fallback: FallbackPolicy = FallbackPolicy(),
-    /** Never stored server-side (keyboard). OWUI uses plain streaming, no chat record. */
+    /** A keyboard turn: never stored as a chat (the keyboard keeps its own short history). */
     val ephemeral: Boolean = false,
     /**
      * Memory Store context for this turn, or null. Not part of [history]: [Router.run] attaches the
@@ -119,22 +122,29 @@ data class RouteRequest(
     val memory: MemoryContextBlocks? = null,
     /**
      * Visible screen text for this turn (#123), or null. Not part of [history]: [Router.run] attaches the
-     * block for each engine it streams to. When [ScreenContextBlocks.cloudAllowed] is false the request is
-     * on-device only, like [private]: Open WebUI is kept out of the run, fallbacks included.
+     * block for each engine it streams to. A turn with screen text gets no off-device tool.
      */
     val screen: ScreenContextBlocks? = null,
     /**
      * The open decision frame for this turn, or null. Not part of [history]: [Router.run] attaches it
-     * for each engine it streams to, fallbacks included. Open WebUI gets it only when [frameCloudOk]
-     * is true, so a frame the user has not agreed to share never leaves the phone.
+     * for each engine it streams to, fallbacks included. Every engine is on the phone.
      */
     val frame: String? = null,
-    /** The user agreed that this frame may go to a cloud model. */
-    val frameCloudOk: Boolean = false,
     /** The chat this turn belongs to, so an engine may keep its conversation (#142); null never reuses. */
     val conversationId: String? = null,
     /** Per-request output token cap (#95); null leaves the engine's configured maxTokens unchanged. */
     val maxTokens: Int? = null,
+    /**
+     * Thinking for this turn only, over the chat setting; null keeps the setting. The keyboard sets false: its
+     * output cap is short, and a thinking model spent it all on thinking, leaving no text (Chi 2026-12-19, Tone).
+     */
+    val thinking: Boolean? = null,
+    /**
+     * The context window the user set for this chat: null = the engine's own window. A smaller
+     * value than the engine loaded is honoured when the history is fitted; a larger one is not,
+     * because the engine cannot hold it.
+     */
+    val contextTokens: Int? = null,
     /**
      * The chat asks for tools on every turn, keyword or not (the Decide switch reaches the `decide` tool).
      * Counts only while [toolsEnabled] is on, so screen and keyboard turns still get none.
@@ -156,24 +166,24 @@ sealed interface RouterEvent {
     data class FellBack(val from: EngineId, val to: EngineId, val reason: String, val prompt: PromptSized? = null) : RouterEvent
     data class Event(val engine: EngineId?, val event: ChatEvent) : RouterEvent
     /** [engine]'s context window could not take the whole history: [turns] messages were left out or cut (#143). */
-    data class ContextTrimmed(val engine: EngineId, val turns: Int) : RouterEvent
+    data class ContextTrimmed(val engine: EngineId, val turns: Int, val summarised: Int = 0) : RouterEvent
 }
 
 /**
  * Routing policy, in this order:
- *  1. Private toggle  -> on-device only (hard rule: beats every override; nothing leaves the phone).
- *  2. User override   -> Local: on-device chain. Remote: OWUI first, on-device as fallback.
- *  3. Auto: offline or OWUI health check fails -> on-device.
- *  4. Auto: long context (> localTokenLimit) or a cloud model picked -> OWUI, on-device as fallback.
- *  5. Auto otherwise -> on-device first, OWUI as last fallback when online.
- *  6. Nothing on-device ready -> OWUI, except in Mode Local or with a local model picked.
+ * Every engine runs on the phone. Routing picks the on-device order:
+ *  1. Image turn      -> LiteRT-LM only (the one engine that reads pictures), or nothing when blocked.
+ *  2. Private, screen text, Mode Local or a picked model -> the on-device chain, with the reason saying why.
+ *  3. Otherwise       -> the on-device chain.
  * Within on-device: Gemma when tools are needed or Nano is unavailable; Nano for short plain chat; GGUF as configured local runtime.
+ * A long chat stays on the phone: each engine's window is fitted ([fitFor]), with pruning and summaries.
  * If an engine fails (before or mid-stream), the next engine in the order answers and the
  * reply is marked with the engine that actually answered.
  */
 class Router(
     private val engines: Map<EngineId, ChatEngine>,
-    private val network: NetworkMonitor,
+    /** Not read for routing any more (every engine is on the phone); kept so callers need no change. */
+    @Suppress("unused") private val network: NetworkMonitor,
     private val tools: List<ToolSpec>,
     private val config: RouterConfig = RouterConfig(),
     /** A genuine failure of an engine that was already handed over from (not one caused by our own cancel). */
@@ -201,6 +211,45 @@ class Router(
      * unit tests on virtual time deterministic.
      */
     private val probeDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    /**
+     * CC.1 prune: embeds one turn group's text on the device, or null when no embedding model is ready.
+     * Null (the default) means no pruning at all.
+     */
+    private val pruneEmbed: (suspend (String) -> FloatArray?)? = null,
+    /**
+     * The near-duplicate threshold in (0, 1], read each turn. Null (the default) turns pruning off.
+     * Measured value: [ContextPrune.DUPLICATE_AT] (CC.4, fixtures/context-eval).
+     */
+    private val pruneDuplicateAt: suspend () -> Float? = { null },
+    /**
+     * CC.2 relevance threshold in (0, 1]: older turn groups at least this similar to the current question are
+     * kept first when room is short. Null (the default) keeps plain newest-first filling.
+     * Measured value: [ContextPrune.RELEVANT_AT].
+     */
+    private val pruneRelevantAt: suspend () -> Float? = { null },
+    /**
+     * One prune: the engine, turn groups removed as near-duplicates, messages removed, and older groups kept
+     * for relevance (activity log `context_prune`).
+     */
+    private val onPrune: (EngineId, Int, Int, Int) -> Unit = { _, _, _, _ -> },
+    /**
+     * CC.3 compressor: summaries of old turn blocks that no longer fit. Null (the default) = old turns are only
+     * dropped, as before.
+     */
+    private val compressor: ContextCompressor? = null,
+    /**
+     * Summarises one block prompt ([ContextCompressor.prompt]) ON THE PHONE, or null when it cannot. Must not use
+     * the engine that answers the chat (the app passes Gemini Nano through AICore, a separate system service).
+     */
+    private val summarise: (suspend (String) -> String?)? = null,
+    /** Where summaries run, after the fit and off the turn: an app-wide scope. Null = never summarise. */
+    private val compressScope: CoroutineScope? = null,
+    /** One block summarised (engine of the turn that asked, exchanges in the block) for the activity log. */
+    private val onCompress: (EngineId, Int) -> Unit = { _, _ -> },
+    /** Status > Debug > Record full requests (#357): the last few requests and replies per engine, on the phone only. */
+    private val recorder: dev.lattice.edge.debug.RequestRecorder? = null,
+    /** The tools each engine attempt was offered, and why any were held back (Status > Debug "tools" line). */
+    private val onToolsOffered: (ToolOffer) -> Unit = {},
 ) {
     /** Engines whose last probe timed out, with the monotonic time until which they are skipped. */
     private val probeCooldown = java.util.concurrent.ConcurrentHashMap<EngineId, Long>()
@@ -226,9 +275,8 @@ class Router(
         val lastUser = req.history.lastOrNull { it.role == Role.USER }?.content.orEmpty()
         val needsTools = req.toolsEnabled && (req.toolsWanted || ToolIntent.matches(lastUser))
         val tokens = estimateTokens(req.history)
-        // The memory block counts only toward the Nano-or-Gemma choice, never toward localTokenLimit:
-        // memory alone must not send a chat to Open WebUI. That choice is whether Nano can take the
-        // turn, so it counts the block Nano would get. Each engine's window is fitted later, in [fitFor].
+        // The memory, screen and frame blocks count toward the Nano-or-Gemma choice: whether Nano can take the
+        // turn, so it counts the blocks Nano would get. Each engine's window is fitted later, in [fitFor].
         val memoryTokens = (req.memory?.let { it.nano.text.length / 4 } ?: 0) +
             (req.screen?.let { it.nano.text.length / 4 } ?: 0) +
             ((req.frame?.length ?: 0) / 4)
@@ -241,11 +289,12 @@ class Router(
         // otherwise the request follows the normal on-device order.
         val gemmaForTools = needsTools && gemmaSupportsTools()
         val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal, nanoFits(req.history))
-        val online = network.isOnline()
-
-        suspend fun owuiHealthy() = online && isAvailable(EngineId.OWUI)
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
-        fun remoteFirst(reason: String) = RouteDecision(listOf(EngineId.OWUI) + local, reason, needsTools)
+        val toolsReason = when {
+            gemmaForTools -> "tools needed: LiteRT-LM"
+            needsTools -> "tools needed, but the active LiteRT-LM model takes none: on-device"
+            else -> null
+        }
 
         val decision = when {
             blocked != null -> RouteDecision(emptyList(), "image: blocked (${blocked.cause.name.lowercase()})", needsTools)
@@ -254,7 +303,7 @@ class Router(
             screenLocalOnly -> localOnly("screen context: on-device only")
             localOverride -> localOnly(
                 if (needsTools && gemmaForTools) {
-                    "tools needed: Gemma" +
+                    "tools needed: LiteRT-LM" +
                         if (preferredLocal != null && preferredLocal != EngineId.GEMMA) {
                             " (picked ${preferredLocal.label} cannot use tools)"
                         } else ""
@@ -262,32 +311,9 @@ class Router(
                     "user override: Local"
                 },
             )
-            req.mode == RouteMode.REMOTE ->
-                if (!online) localOnly("Remote picked but offline")
-                else if (!owuiHealthy()) localOnly("Remote picked but OWUI health check failed")
-                else remoteFirst("user override: Remote")
-            !online -> localOnly("offline")
-            req.choice is ModelChoice.Remote || tokens > config.localTokenLimit -> {
-                val why = if (req.choice is ModelChoice.Remote) "cloud model picked" else "long context (~$tokens tokens)"
-                if (owuiHealthy()) remoteFirst(why) else localOnly("$why, but OWUI health check failed")
-            }
-            else -> RouteDecision(
-                local + EngineId.OWUI,
-                when {
-                    gemmaForTools -> "tools needed: Gemma"
-                    needsTools -> "tools needed, but the active LiteRT-LM model takes none: on-device"
-                    else -> "short plain chat: on-device"
-                },
-                needsTools,
-            )
+            else -> localOnly(toolsReason ?: "short plain chat: on-device")
         }
-        // The no-engine step below never sends Mode Local or a picked local model to Open WebUI: with nothing
-        // on-device ready the order stays empty and [run] reports that no engine is available, as for Private.
-        // An explicit Open WebUI pin is handled separately, by [applyFallback].
-        val base = if (decision.order.isEmpty() && !req.private && !screenLocalOnly && !imageTurn && !localOverride && online && owuiHealthy()) {
-            RouteDecision(listOf(EngineId.OWUI), "no on-device engine ready: OWUI", needsTools)
-        } else decision
-        val final = applyFallback(base, req)
+        val final = applyFallback(decision, req)
         _last.value = final
         return final
     }
@@ -300,14 +326,8 @@ class Router(
         val pin = f.pin
         val imageTurn = ImageInput.isImageTurn(req.history)
         if (pin != null) {
-            if (pin == EngineId.OWUI && (req.private || screenLocalOnly(req) || imageTurn)) {
-                reason += when {
-                    req.private -> "; pin OWUI ignored: private"
-                    imageTurn -> "; pin OWUI ignored: image"
-                    else -> "; pin OWUI ignored: screen context"
-                }
-            } else if (pin != EngineId.GEMMA && imageTurn) {
-                reason += "; pin ${pin.label} ignored: image needs Gemma"
+            if (pin != EngineId.GEMMA && imageTurn) {
+                reason += "; pin ${pin.label} ignored: image needs LiteRT-LM"
             } else if (imageTurn && order.isEmpty()) {
                 // Blocked or no Gemma ready: a pin must not put Gemma back in front of an image turn that may not run.
                 reason += "; pin ${pin.label} ignored: image turn not runnable"
@@ -349,24 +369,37 @@ class Router(
      */
     fun run(req: RouteRequest): Flow<RouterEvent> {
         val allowed = req.offDeviceToolsAllowed()
+        // Phone-only memory values, plus the guarded words of earlier screen or picture rows (Chi 2026-12-19).
+        val masks = if (!PrivacyFilter.TOOLS_BLOCKED) emptySet() else req.memory?.localOnlyValues.orEmpty() +
+            if (allowed) PhoneOnlyWords.from(PhoneOnlyWords.earlierPhoneOnlyRows(req.history)) else emptySet()
         return runTurn(req)
-            .onStart { if (!allowed) OffDeviceToolGate.enter() }
-            .onCompletion { if (!allowed) OffDeviceToolGate.exit() }
+            .onStart {
+                if (!allowed) OffDeviceToolGate.enter()
+                if (masks.isNotEmpty()) OffDeviceToolGate.mask(masks)
+            }
+            .onCompletion {
+                if (!allowed) OffDeviceToolGate.exit()
+                if (masks.isNotEmpty()) OffDeviceToolGate.unmask(masks)
+            }
     }
 
     private fun runTurn(req: RouteRequest): Flow<RouterEvent> = flow {
         // MCP (off-device) tools never join a turn whose content may not leave the phone.
-        val turnTools = tools + if (offDeviceToolsAllowed(req)) extraTools() else emptyList()
+        // A private turn never gets off-device tools, so their list is not even read (nor logged).
+        val offDeviceTools = if (req.private && PrivacyFilter.TOOLS_BLOCKED) emptyList() else extraTools()
+        // Private mode also holds open_url: the browser would send the address off the phone (Chi 2026-12-19).
+        val localTools = if (req.private && PrivacyFilter.TOOLS_BLOCKED) tools.filter { it.name != LocalTools.OPEN_URL } else tools
+        val turnTools = localTools + if (offDeviceToolsAllowed(req)) offDeviceTools else emptyList()
         val d = demoteSlow(decide(req), req)
         if (d.order.isEmpty() && ImageInput.isImageTurn(req.history)) {
             val gate = imageGate(req)
             val msg = if (gate is ImageGate.Blocked) gate.notice
-            else "No on-device model with vision is ready for this image. Download or select a Gemma model in Settings. Images are never sent to Open WebUI."
+            else "No on-device model with vision is ready for this image. Download or select a Gemma model in Settings. Images never leave the phone."
             emit(RouterEvent.Event(null, ChatEvent.Error(msg)))
             return@flow
         }
         if (d.order.isEmpty()) {
-            emit(RouterEvent.Event(null, ChatEvent.Error("No engine available (${d.reason}). Download a model in Settings or connect OWUI.")))
+            emit(RouterEvent.Event(null, ChatEvent.Error(noEngineMessage())))
             return@flow
         }
         var previous: EngineId? = null
@@ -384,8 +417,6 @@ class Router(
         try {
             for (id in d.order) {
                 val engine = engines[id] ?: continue
-                // Defence in depth: decide() never lists Open WebUI for a screen turn that may not leave the phone.
-                if (id == EngineId.OWUI && (screenLocalOnly(req) || ImageInput.isImageTurn(req.history))) continue
                 // The wait only matters when there is somewhere to fall back to.
                 val watch = req.fallback.enabled && id != d.order.last()
                 val fullWait = req.fallback.waitFor(id)
@@ -393,12 +424,10 @@ class Router(
                 val floor = minOf(FallbackPolicy.MIN_USEFUL_WAIT_MILLIS, fullWait / 2)
                 // The turn's wait is used up: skip to the next engine rather than give this one a wait too
                 // short to matter. Never the first engine, whose wait always fits the budget, and never the
-                // last on-device engine: Open WebUI after it may not be set up, and must not be the only hope.
+                // last engine in the order, which is the last hope and keeps its whole wait.
                 val later = d.order.drop(d.order.indexOf(id) + 1).filter { engines[it] != null }
-                val laterLocal = later.any { it.local }
-                // Open WebUI after this engine counts only when it can answer; if it cannot, this engine is the
-                // last hope and keeps its whole wait (the limit exists to reach a fallback sooner).
-                val fallbackAfter = laterLocal || (EngineId.OWUI in later && isAvailable(EngineId.OWUI))
+                val laterLocal = later.isNotEmpty()
+                val fallbackAfter = laterLocal
                 if (watch && previous != null && left < floor && laterLocal) {
                     // Wording avoids "; ", which routeReason splits on.
                     lastError += " (${id.label} skipped: turn wait used up)"
@@ -416,9 +445,9 @@ class Router(
                 }
                 val history = historyFor(id, req)
                 // The engine's tokenizer is native and can block; the fit must not run on the UI thread (#329).
-                val fit = withContext(tokenDispatcher) { fitFor(engine, history) }
+                val (fit, summarised) = withContext(tokenDispatcher) { fitFor(engine, history, req.contextTokens) }
                 // Sizing is for stats only: if it fails, the start event still goes out, without a size.
-                val sized = runCatching { promptSized(engine, fit) }.getOrNull()
+                val sized = runCatching { promptSized(engine, fit, req.contextTokens) }.getOrNull()
                 if (previous == null) emit(RouterEvent.Started(id, d, sized))
                 else emit(RouterEvent.FellBack(previous, id, lastError, sized))
 
@@ -428,24 +457,36 @@ class Router(
                     req.toolsEnabled && turnTools.isNotEmpty() -> turnTools
                     else -> emptyList()
                 }
+                runCatching {
+                    onToolsOffered(
+                        if (req.private) ToolOffer.privateTurn(id, engineTools.map { it.name })
+                        else ToolOffer.of(id, req, tools.map { it.name }, offDeviceTools.map { it.name }, id != EngineId.GEMMA || gemmaSupportsTools())
+                            .copy(offered = engineTools.map { it.name }),
+                    )
+                }
                 if (fit.overBudget && ImageInput.isImageTurn(req.history)) {
                     emit(RouterEvent.Event(id, ChatEvent.Error("The images do not fit the model window (about ${fit.estTokens} tokens). Send the text only, or attach fewer.")))
                     return@flow
                 }
-                if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount))
-                val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens, turnToolBudget)
+                if (fit.trimmed) emit(RouterEvent.ContextTrimmed(id, fit.noticeCount, summarised))
+                // Messages the engine dropped on its own after this fit (GGUF re-fit); added to the notice.
+                val refit = AtomicInteger(0)
+                var refitShown = 0
+                val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens, turnToolBudget,
+                    onRefit = { n -> if (n > 0) refit.addAndGet(n) }, thinking = req.thinking)
                 var failure: String? = null
                 var timedOut = false
                 // Not coroutineScope: that would wait for the engine to finish, and an engine's shutdown
                 // can sit in non-cancellable native code for tens of seconds (#86). The stream runs in
                 // [streams] instead, which nothing here waits on; it is cancelled in the outer finally.
                 val abandoned = AtomicBoolean(false)
+                // A recorder error never touches the turn.
+                val rec = runCatching { recorder?.begin(id, fit.history, engineTools) }.getOrNull()
                 val ch = Channel<ChatEvent>(Channel.UNLIMITED)
                 val producer = streams.launch {
                     try {
                         engine.stream(fit.history, engineTools, turn)
-                            .let { if (req.ephemeral) it.flowOn(OwuiEphemeral) else it }
-                            .collect { ch.trySend(it) }
+                            .collect { ev -> rec?.let { r -> runCatching { r.onEvent(ev) } }; ch.trySend(ev) }
                         ch.close()
                     } catch (e: CancellationException) {
                         if (!isActive) {
@@ -484,6 +525,11 @@ class Router(
                         val ev = r.getOrNull() ?: break
                         first = false
                         if (ev is ChatEvent.Error) { failure = ev.message; break }
+                        val dropped = refit.get()
+                        if (dropped > refitShown) {
+                            refitShown = dropped
+                            emit(RouterEvent.ContextTrimmed(id, (if (fit.trimmed) fit.noticeCount else 0) + dropped, if (fit.trimmed) summarised else 0))
+                        }
                         emit(RouterEvent.Event(id, ev))
                         if (ev is ChatEvent.Done) break
                     }
@@ -500,6 +546,7 @@ class Router(
                     abandoned.set(true)
                     producer.cancel()
                     ch.cancel()
+                    rec?.let { r -> runCatching { r.end(failure) } }
                 }
                 val f = failure
                 if (f == null) {
@@ -529,24 +576,16 @@ class Router(
 
     /**
      * [req]'s history with the memory, screen and decision frame blocks for [id] as SYSTEM messages
-     * after the leading ones; unchanged without them. For Open WebUI every message first has the turn's local-only values
-     * masked ([MemoryContextBlocks.redact]), so an earlier on-device reply that quoted one does not
-     * carry it there. Only this per-engine copy changes; the stored rows and [RouteRequest.history] do not.
+     * after the leading ones; unchanged without them. Older images replay as text only ([ImageInput.replay]).
+     * Only this per-engine copy changes; the stored rows and [RouteRequest.history] do not.
      */
     private fun historyFor(id: EngineId, req: RouteRequest): List<ChatMsg> {
         val mem = req.memory
-        // Rows tagged local-only (screen turns and replies built on them) never go to Open WebUI.
-        // Rows that carry an attachment never go either (#149), and older images replay as text only.
-        val visible = if (id == EngineId.OWUI) {
-            ImageInput.cloudSafe(req.history).filterNot { it.localOnly }
-        } else ImageInput.replay(req.history)
-        val history = if (mem != null && id == EngineId.OWUI && mem.localOnlyValues.isNotEmpty()) {
-            visible.map { m -> mem.redact(m.content).let { if (it == m.content) m else m.copy(content = it) } }
-        } else visible
+        val history = ImageInput.replay(req.history)
         val blocks = listOfNotNull(
             mem?.forEngine(id)?.takeIf { !it.isEmpty }?.let { ChatMsg(Role.SYSTEM, it.text, memory = true) },
             screenBlockFor(id, req)?.let { ChatMsg(Role.SYSTEM, it.text, screen = true) },
-            frameBlockFor(id, req.frame, req.frameCloudOk)?.let { ChatMsg(Role.SYSTEM, it) },
+            frameBlockFor(req.frame)?.let { ChatMsg(Role.SYSTEM, it) },
         )
         if (blocks.isEmpty()) return history
         val at = history.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) history.size else it }
@@ -559,32 +598,139 @@ class Router(
      */
     private fun offDeviceToolsAllowed(req: RouteRequest): Boolean = req.offDeviceToolsAllowed()
 
-    /** True when the turn carries screen text that may not leave the phone: Open WebUI is out of the question. */
-    private fun screenLocalOnly(req: RouteRequest): Boolean = req.screen?.let { !it.cloudAllowed } == true
+    /** True when the turn carries screen text: the route reason says so, and no off-device tool joins it. */
+    private fun screenLocalOnly(req: RouteRequest): Boolean = req.screen != null
 
-    /** The screen block [id] may see, or null. Open WebUI gets none unless the turn's screen rule allowed the cloud. */
+    /** The screen block [id] sees, or null. */
     private fun screenBlockFor(id: EngineId, req: RouteRequest): ScreenContextBlock? {
         val screen = req.screen ?: return null
-        if (id == EngineId.OWUI && !screen.cloudAllowed) return null
         return screen.forEngine(id).takeIf { !it.isEmpty }
     }
 
     /**
      * [history] fitted to [engine]'s context window (#143), after the memory block was added, so the
      * block and the SYSTEM messages stay whole and old turns go first. Engines without a window
-     * (Open WebUI, Nano with its own character budget) get it unchanged.
+     * (Nano, with its own character budget) get it unchanged.
      */
-    private fun fitFor(engine: ChatEngine, history: List<ChatMsg>): ContextBudget.Fit {
+    /** The fitted history for [engine], and how many older exchanges came in as a summary (CC.3). */
+    private suspend fun fitFor(engine: ChatEngine, history: List<ChatMsg>, cap: Int? = null): Pair<ContextBudget.Fit, Int> {
         val counter = RealTokenCounter(engine)
-        val window = engine.contextTokens
+        // The user's context size may shrink the window; it can never grow it past what the engine loaded.
+        val window = engine.contextTokens?.let { if (cap == null) it else minOf(it, cap) }
         if (window == null) {
             val total = ContextBudget.estimate(history, tokenCounter = counter::count)
-            return ContextBudget.Fit(history, 0, 0, 0, if (counter.failed) ContextBudget.estimate(history) else total)
+            return ContextBudget.Fit(history, 0, 0, 0, if (counter.failed) ContextBudget.estimate(history) else total) to 0
         }
         val w = ContextBudget.windowFor(window, engine.replyTokens)
-        val fit = ContextBudget.fit(history, w, tokenCounter = counter::count)
+        var (source, keepFirst) = pruned(engine.id, history, w)
+        var summarised = 0
+        val c = compressor
+        if (c != null && ContextBudget.estimate(history) > w.inputBudget) {
+            // Summaries take at most a fifth of the prompt room (about 4 characters a token).
+            c.summaryMessage(history, maxChars = w.inputBudget * 4 / 5)?.let { (msg, n) ->
+                val at = source.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) source.size else it }
+                source = c.withSummary(source, msg)
+                keepFirst = keepFirst.map { if (it >= at) it + 1 else it }
+                summarised = n
+            }
+        }
+        val fit = ContextBudget.fit(source, w, tokenCounter = counter::count, keepFirst = keepFirst)
         // One fit never mixes real counts with estimates: if the counter gave out part way, size it all again.
-        return if (counter.failed) ContextBudget.fit(history, w) else fit
+        val out = if (counter.failed) ContextBudget.fit(source, w, keepFirst = keepFirst) else fit
+        if (c != null) scheduleSummaries(c, engine.id, history, out.history)
+        // A summary the fit could not keep did not reach the model.
+        return out to (if (out.history.any { it.summary }) summarised else 0)
+    }
+
+    /** Only one summary job runs at a time; later turns find what it stored. */
+    private val summarising = AtomicBoolean(false)
+
+    /**
+     * CC.3: summarises, off the turn, the blocks of [history] that the fit left out completely and that have no
+     * summary yet, oldest first. Nothing happens without a summariser and a scope, or while a job runs.
+     */
+    private fun scheduleSummaries(c: ContextCompressor, id: EngineId, history: List<ChatMsg>, kept: List<ChatMsg>) {
+        val run = summarise ?: return
+        val scope = compressScope ?: return
+        val todo = c.blocksToSummarise(history, kept)
+        if (todo.isEmpty() || !summarising.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                for (b in todo.take(MAX_SUMMARIES_PER_TURN)) {
+                    val text = try {
+                        run(ContextCompressor.prompt(b))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    } ?: break
+                    c.remember(b, text)
+                    onCompress(id, b.groups)
+                }
+            } finally {
+                summarising.set(false)
+            }
+        }
+    }
+
+    /**
+     * CC.1 + CC.2: [history] with older near-duplicate turn groups removed ([ContextPrune.dropDuplicates]),
+     * and the USER indices (into the returned history) of older groups relevant to the current question,
+     * best first ([ContextPrune.fillOrder]), for [ContextBudget.fit] to keep before the newest-first fill.
+     * Runs only for a history estimated over [w]'s input budget, with an embedder present and a threshold
+     * set; no embedder, no threshold, an embed failure or nothing similar changes nothing. Only engines with
+     * a window get here.
+     */
+    private suspend fun pruned(id: EngineId, history: List<ChatMsg>, w: ContextBudget.Window): Pair<List<ChatMsg>, List<Int>> {
+        val none = history to emptyList<Int>()
+        val embed = pruneEmbed ?: return none
+        val dupAt = runCatching { pruneDuplicateAt() }.getOrNull()?.takeIf { it > 0f && it <= 1f }
+        val relAt = runCatching { pruneRelevantAt() }.getOrNull()?.takeIf { it > 0f && it <= 1f }
+        if (dupAt == null && relAt == null) return none
+        if (ContextBudget.estimate(history) <= w.inputBudget) return none
+        val candidates = ContextPrune.candidates(history)
+        if (candidates.isEmpty()) return none
+        suspend fun vectorFor(text: String): FloatArray? =
+            synchronized(pruneVectors) { pruneVectors[text] } ?: embed(text)?.also { synchronized(pruneVectors) { pruneVectors[text] = it } }
+        val vectors = HashMap<String, FloatArray>()
+        var query: FloatArray? = null
+        try {
+            for (g in candidates) {
+                val text = ContextPrune.groupText(history, g)
+                vectorFor(text)?.let { vectors[text] = it }
+            }
+            if (relAt != null) {
+                val lastUser = history.indexOfLast { it.role == Role.USER }
+                query = vectorFor(MemorySearch.cutText(history[lastUser].content))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return none
+        }
+        if (vectors.isEmpty()) return none
+        // Vectors are looked up by group text, so they stay right after Rule 1 shifts the indices.
+        val r = if (dupAt != null && vectors.size >= 2) {
+            ContextPrune.dropDuplicates(history, { g -> vectors[ContextPrune.groupText(history, g)] }, dupAt)
+        } else {
+            ContextPrune.Result(history, 0, 0)
+        }
+        val out = r.history
+        val keepFirst = if (relAt != null && query != null) {
+            ContextPrune.relevant(out, { g -> vectors[ContextPrune.groupText(out, g)] }, query, relAt).map { it.first }
+        } else {
+            emptyList()
+        }
+        if (r.pruned || keepFirst.isNotEmpty()) onPrune(id, r.removedGroups, r.removedMessages, keepFirst.size)
+        return out to keepFirst
+    }
+
+    /**
+     * Turn-group vectors by group text, newest use kept. Keyed by text because stored messages carry no id
+     * yet; the same exchange embeds once per app run, and an edited exchange gets a new key.
+     */
+    private val pruneVectors = object : LinkedHashMap<String, FloatArray>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?) = size > PRUNE_CACHE_MAX
     }
 
     /**
@@ -610,11 +756,12 @@ class Router(
     }
 
     /** [fit]'s size by part (#144). Numbers only; reading the backend word must not fail the turn. */
-    private fun promptSized(engine: ChatEngine, fit: ContextBudget.Fit): PromptSized {
+    private fun promptSized(engine: ChatEngine, fit: ContextBudget.Fit, cap: Int? = null): PromptSized {
         val parts = PromptParts.of(fit.history).mapValues { it.value.tokens }
         val backend = runCatching { engine.backendLabel }.getOrNull()
         val file = runCatching { engine.modelFileLabel }.getOrNull()?.let(TurnStats::fileWord)?.takeIf { it.isNotEmpty() }
-        return PromptSized(parts, parts.values.sum(), engine.contextTokens, fit.noticeCount, backend, file)
+        val window = engine.contextTokens?.let { if (cap == null) it else minOf(it, cap) }
+        return PromptSized(parts, parts.values.sum(), window, fit.noticeCount, backend, file)
     }
 
     private fun waitText(ms: Long): String = if (ms >= 1000 && ms % 1000 == 0L) "${ms / 1000} s" else "$ms ms"
@@ -679,27 +826,41 @@ class Router(
     }
 
     companion object {
+        /**
+         * What the user reads when no engine can take the turn. It points at the on-device model, which is
+         * the fix in every case; the route reason stays in Status > Last route.
+         */
+        internal fun noEngineMessage(): String =
+            "No on-device model is ready. Download or pick one in Settings > Models."
+
         /** Probes that answer but take at least this long are still logged, to spot slow services. */
         const val SLOW_PROBE_LOG_MS = 500L
+
+        /** Blocks summarised after one turn at most; the rest wait for the next turn (CC.3). */
+        const val MAX_SUMMARIES_PER_TURN = 2
+
+        /** Turn-group vectors kept for the CC.1 prune; older ones are embedded again when needed. */
+        const val PRUNE_CACHE_MAX = 512
 
         /** Rough size estimate: ~4 characters per token. */
         fun estimateTokens(history: List<ChatMsg>): Int = history.sumOf { it.content.length } / 4 + 1
     }
 }
 
-/**
- * The frame [id] may see, or null. On-device engines always get it; Open WebUI gets it only after the
- * user agreed. A blank frame is never attached.
- */
-internal fun frameBlockFor(id: EngineId, frame: String?, cloudOk: Boolean): String? =
-    frame?.takeIf { it.isNotBlank() && (id != EngineId.OWUI || cloudOk) }
+/** The decision frame every engine gets, or null. A blank frame is never attached. */
+internal fun frameBlockFor(frame: String?): String? = frame?.takeIf { it.isNotBlank() }
 
 /**
- * Off-device (MCP) tools may join this turn: not private, no screen text, no local-only history row
- * and no local-only memory value in the prompt.
+ * Off-device tools (MCP, and the gate web_search and fetch_url check) may join this turn: not private, no screen
+ * text, and nothing phone-only in the turn being answered (no picture, no reply made from one, no local-only row;
+ * picture turns never leave the phone, Chi 2026-12-17, hardening H7). Earlier rows no longer take the tools away
+ * for the rest of the chat (Chi 2026-12-19: one screen read must not end web access): their guarded words
+ * ([PhoneOnlyWords]) and local-only memory values (Chi 2026-12-18) are refused per call by
+ * [OffDeviceToolGate.carriesLocalOnly] instead.
  */
 internal fun RouteRequest.offDeviceToolsAllowed(): Boolean =
-    !private && screen == null && history.none { it.localOnly } && memory?.localOnlyValues.isNullOrEmpty()
+    !PrivacyFilter.TOOLS_BLOCKED || !private && screen == null &&
+        PhoneOnlyWords.currentTurn(history).none { with(PhoneOnlyWords) { it.isPhoneOnly() } }
 
 /**
  * Closed while any turn that must stay on the phone is running. MCP tool runners check it before
@@ -711,4 +872,12 @@ object OffDeviceToolGate {
     fun enter() { closedBy.incrementAndGet() }
     fun exit() { closedBy.updateAndGet { (it - 1).coerceAtLeast(0) } }
     val open: Boolean get() = closedBy.get() == 0
+
+    // Local-only values of the turns running now (one entry per turn), checked against every off-device call.
+    private val masked = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
+    fun mask(values: Set<String>) { masked.add(values) }
+    fun unmask(values: Set<String>) { masked.remove(values) }
+
+    /** True when [arguments] (a tool call's JSON) holds a local-only value of a running turn ([LocalOnlyMatch]). */
+    fun carriesLocalOnly(arguments: String): Boolean = LocalOnlyMatch.carries(masked.flatten(), arguments)
 }

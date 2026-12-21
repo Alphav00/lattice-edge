@@ -14,12 +14,15 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import dev.lattice.edge.data.HexStyle
 import dev.lattice.edge.data.ThemeMode
 
 @Composable
 fun LatticeEdgeTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = false,
+    /** Hex Lab's saved style for this theme: edge shape, glow and the tesseract's look. */
+    hexStyle: HexStyle = HexStyle.DEFAULT,
     content: @Composable () -> Unit,
 ) {
     val mode = themeMode.canonical()
@@ -57,14 +60,24 @@ fun LatticeEdgeTheme(
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !dark
             controller.isAppearanceLightNavigationBars = !dark
+            // UI-87 / PH-03: no system scrim under the gesture bar; the app's own background shows to the bottom edge.
+            window.isNavigationBarContrastEnforced = false
         }
     }
 
-    // App text runs 10% smaller than the system size (on top of the user's own font scale).
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    @Suppress("DEPRECATION")
+    // One corner style per theme (wireframes v3): Hellscape A cut with ember glow, Cold Occult E hollow
+    // prism with an ice glow, Prism dark keeps the round pill but draws its primary action hollow with the beam.
+    val corners = when {
+        hellscape -> cornerKit(CornerStyle.CUT).copy(glow = HellscapePalette.ember)
+        coldOccult -> cornerKit(CornerStyle.PRISM).copy(hollowPrimary = true, glow = AeroPalette.aqua)
+        dark && !aero -> cornerKit(CornerStyle.ROUND).copy(hollowPrimary = true, glow = AeroPalette.aqua)
+        else -> cornerKit(CornerStyle.ROUND)
+    }.withHexStyle(hexStyle, colors.primary)
+
+    // Text follows the phone's own font size setting; the app applies no extra scale (accessibility).
     CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * APP_TEXT_SCALE),
+        LocalCornerKit provides corners,
+        LocalHexStyle provides hexStyle,
         LocalInstrumentColors provides extended,
         LocalExtendedColors provides extended.toLegacyExtended(),
     ) {
@@ -86,6 +99,3 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
-
-/** App-wide text size factor (user report 2026-12-15: text too large). */
-const val APP_TEXT_SCALE = 0.9f

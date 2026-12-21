@@ -42,18 +42,23 @@ class ReplyTracker(
     /** True on a screen turn (#123): an engine's error text may echo the prompt, so it is replaced by a fixed line. */
     private val hideErrorText: Boolean = false,
 ) {
-    var text: String = ""
-        private set
+    // Tokens are appended to a builder, and the String is made only when [text] is read: adding to a String
+    // copied the whole reply on every token, which grew with the square of the reply length (hardening r1).
+    private val builder = StringBuilder()
+    private var cached: String? = ""
+
+    /** The reply so far; built once per change, however often it is read. */
+    val text: String get() = cached ?: builder.toString().also { cached = it }
     private var error: String? = null
     private var done = false
 
     fun on(ev: RouterEvent) {
         when (ev) {
             is RouterEvent.Started -> Unit
-            is RouterEvent.FellBack -> text = ""
+            is RouterEvent.FellBack -> { builder.setLength(0); cached = "" }
             is RouterEvent.ContextTrimmed -> Unit
             is RouterEvent.Event -> when (val e = ev.event) {
-                is ChatEvent.Token -> text += e.text
+                is ChatEvent.Token -> if (e.text.isNotEmpty()) { builder.append(e.text); cached = null }
                 is ChatEvent.Error -> error = if (hideErrorText) HIDDEN_ERROR else e.message
                 ChatEvent.Done -> done = true
                 else -> Unit

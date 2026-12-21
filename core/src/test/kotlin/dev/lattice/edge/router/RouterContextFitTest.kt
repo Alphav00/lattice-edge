@@ -66,13 +66,13 @@ class RouterContextFitTest {
     }
 
     @Test fun engine_without_window_gets_full_history() = runTest {
-        val owui = Fake(EngineId.OWUI, null)
-        val r = Router(mapOf(EngineId.OWUI to owui), network = { true }, tools = emptyList())
+        val nano = Fake(EngineId.NANO, null)
+        val r = Router(mapOf(EngineId.NANO to nano), network = { true }, tools = emptyList())
         val events = r.run(RouteRequest(longChat)).toList()
         assertTrue(events.none { it is RouterEvent.ContextTrimmed })
-        assertEquals(longChat, owui.history)
-        assertFalse(owui.turn!!.trimmed)
-        assertNull(owui.turn!!.conversationId)
+        assertEquals(longChat, nano.history)
+        assertFalse(nano.turn!!.trimmed)
+        assertNull(nano.turn!!.conversationId)
     }
 
     @Test fun prepared_window_is_used_by_the_fit() = runTest {
@@ -84,5 +84,25 @@ class RouterContextFitTest {
         assertTrue(gguf.history.size < longChat.size)
         assertEquals(Role.SYSTEM, gguf.history.first().role)
         assertEquals("last", gguf.history.last().content)
+    }
+
+    @Test fun a_smaller_context_size_shrinks_the_history_the_engine_sees() = runTest {
+        val gemma = Fake(EngineId.GEMMA, 8192)
+        val r = Router(mapOf(EngineId.GEMMA to gemma), network = { false }, tools = emptyList())
+        r.run(RouteRequest(longChat, private = true, conversationId = "chat:7")).toList()
+        val full = gemma.history.size
+        r.run(RouteRequest(longChat, private = true, conversationId = "chat:8", contextTokens = 2048)).toList()
+        val capped = gemma.history.size
+        assertTrue("capped=$capped full=$full", capped < full)
+        assertEquals("last", gemma.history.last().content)
+    }
+
+    @Test fun a_context_size_larger_than_the_engine_window_does_not_grow_it() = runTest {
+        val gemma = Fake(EngineId.GEMMA, 2048)
+        val r = Router(mapOf(EngineId.GEMMA to gemma), network = { false }, tools = emptyList())
+        r.run(RouteRequest(longChat, private = true, conversationId = "chat:9")).toList()
+        val full = gemma.history.size
+        r.run(RouteRequest(longChat, private = true, conversationId = "chat:10", contextTokens = 32768)).toList()
+        assertEquals(full, gemma.history.size)
     }
 }

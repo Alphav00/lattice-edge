@@ -1,0 +1,60 @@
+{
+  "schema": "lattice.qa.sprint/1",
+  "sprint_id": "sample-litert",
+  "device_profile": {
+    "name": "pixel-10",
+    "adapter": "litert",
+    "expected_min_sdk": 29,
+    "expected_model_file": null
+  },
+  "warmup_iterations": 2,
+  "measured_iterations": 30,
+  "workload": {
+    "system_prompt": "You are a QA probe. Answer with the shortest correct answer and nothing else.",
+    "prompt": "List the first five prime numbers, separated by commas.",
+    "mode": "autoregressive",
+    "max_tokens": 64,
+    "temperature": 0.0,
+    "top_p": 0.95,
+    "top_k": 64,
+    "repeat_penalty": null,
+    "seed": 20261216,
+    "stop": [],
+    "thinking": false
+  },
+  "golden_set": {
+    "enabled": true,
+    "source": "golden_vectors.json",
+    "seed": 20261216,
+    "echo_outputs_to_logcat": false
+  },
+  "sampling": {
+    "memory_interval_ms": 250,
+    "pss_interval_ms": 1000,
+    "thermal_poll_interval_ms": 1000,
+    "battery_sample_interval_ms": 1000,
+    "throttled_from_status": "LIGHT",
+    "exit_history_limit": 16
+  },
+  "dispatch": {
+    "webhook_url": null,
+    "timeout_ms": 10000,
+    "alert_on_critical": true
+  },
+  "gate_min_samples": 5,
+  "pass_gates": [
+    { "id": "iteration-failures", "metric": "failed_iteration_count", "op": "gt", "limit": 0.0, "critical": true },
+    { "id": "latency-p95", "metric": "p95_inference_latency_ms", "op": "gt", "limit": 4000.0, "critical": true },
+    { "id": "ttft-p95", "metric": "p95_ttft_ms", "op": "gt", "limit": 2500.0, "critical": true },
+    { "id": "decode-floor", "metric": "p50_decode_tps", "op": "lt", "limit": 8.0, "critical": true },
+    { "id": "native-heap", "metric": "native_heap_delta_mb", "op": "gt", "limit": 1024.0, "critical": false },
+    { "id": "pss", "metric": "total_pss_mb", "op": "gt", "limit": 6144.0, "critical": false },
+    { "id": "golden", "metric": "golden_set_pass_rate", "op": "lt", "limit": 1.0, "critical": false },
+    { "id": "crashes", "metric": "fatal_crash_count", "op": "gt", "limit": 0.0, "critical": true },
+    { "id": "anr-history", "metric": "anr_exit_count", "op": "gt", "limit": 0.0, "critical": true },
+    { "id": "oom-history", "metric": "oom_kill_count", "op": "gt", "limit": 0.0, "critical": true },
+    { "id": "thermal", "metric": "peak_thermal_status", "op": "gt", "limit": 3.0, "critical": false },
+    { "id": "throttled-time", "metric": "time_in_throttled_state_ms", "op": "gt", "limit": 30000.0, "critical": false },
+    { "id": "drain", "metric": "estimated_drain_mah", "op": "gt", "limit": 150.0, "critical": false }
+  ]
+}

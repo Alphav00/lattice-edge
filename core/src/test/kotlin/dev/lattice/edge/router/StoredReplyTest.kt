@@ -58,9 +58,9 @@ class StoredReplyTest {
 
     /** An engine that fails mid-reply and is replaced leaves nothing behind. */
     @Test fun successful_fallback_is_a_normal_row_with_only_the_answering_engines_text() = runTest {
-        val owui = Fake(EngineId.OWUI, listOf(ChatEvent.Token("half "), ChatEvent.Error("connection reset")))
+        val nano = Fake(EngineId.NANO, listOf(ChatEvent.Token("half "), ChatEvent.Error("connection reset")))
         val gemma = Fake(EngineId.GEMMA, listOf(ChatEvent.Token("Paris."), ChatEvent.Done))
-        val s = saved(listOf(owui, gemma), FallbackPolicy(), RouteMode.REMOTE)
+        val s = saved(listOf(nano, gemma), FallbackPolicy())
         assertEquals(StoredReply("Paris.", null), s)
     }
 

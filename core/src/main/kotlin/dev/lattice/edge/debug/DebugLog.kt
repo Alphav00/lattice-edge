@@ -50,10 +50,31 @@ class DebugLog(
     fun add(kind: String, engine: String? = null, durationMs: Long? = null, detail: String = "", atMillis: Long = clock()) {
         val event = DebugEvent(atMillis, clean(kind), engine?.let { clean(it) }, durationMs, clean(detail).take(MAX_DETAIL))
         synchronized(lock) {
-            val next = (listOf(event) + _events.value).sortedByDescending { it.atMillis }.take(capacity)
+            val current = _events.value
+            // Events nearly always arrive newest last, so the list stays sorted with the new one in front;
+            // a full sort is needed only when a clock went backwards or a caller passed an older time.
+            val next = if (current.isEmpty() || event.atMillis >= current.first().atMillis) {
+                (listOf(event) + current.take(capacity - 1))
+            } else {
+                (listOf(event) + current).sortedByDescending { it.atMillis }.take(capacity)
+            }
             _events.value = next
             runCatching { persist(next) }
             runCatching { sink(event) }
+        }
+    }
+
+    /**
+     * Adds events saved by an earlier run, read off the main thread after the log was made (hardening r1):
+     * the start-up no longer waits for the file. Events this run already logged are kept; the list is
+     * sorted again and cut to [capacity]. Not passed to the sink: those events are already in the journal.
+     */
+    fun restore(older: List<DebugEvent>) {
+        if (older.isEmpty()) return
+        synchronized(lock) {
+            val next = (_events.value + older).distinct().sortedByDescending { it.atMillis }.take(capacity)
+            _events.value = next
+            runCatching { persist(next) }
         }
     }
 

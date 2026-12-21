@@ -35,9 +35,9 @@ class ToolBindingTest {
     }
 
     @Test fun gemma_leaves_out_tools_it_cannot_bind() {
-        val b = ToolBinding.forGemma(listOf(ToolSpec("web_search", "not on the phone"), spec(LocalTools.SET_TIMER)))
+        val b = ToolBinding.forGemma(listOf(ToolSpec("weather_lookup", "not on the phone"), spec(LocalTools.SET_TIMER)))
         assertEquals(listOf(LocalTools.SET_TIMER), names(b))
-        assertEquals(listOf("web_search"), b.unbound)
+        assertEquals(listOf("weather_lookup"), b.unbound)
     }
 
     @Test fun gemma_binds_requested_mcp_tools_with_qualified_names() {
@@ -53,7 +53,7 @@ class ToolBindingTest {
     }
 
     @Test fun gemma_can_bind_every_local_tool() {
-        assertEquals(LocalTools.specs.map { it.name }.toSet(), ToolBinding.GEMMA_BINDABLE)
+        assertEquals((LocalTools.specs + LocalTools.networkSpecs).map { it.name }.toSet(), ToolBinding.GEMMA_BINDABLE)
     }
 
     @Test fun nano_binds_no_tool_and_reports_every_request_as_unbound() {

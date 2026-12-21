@@ -39,11 +39,10 @@ fun GenerationOptions.summary(): String = buildList {
 
 /** Which engine applies which setting; shown under the fields so nothing is silently ignored. */
 const val GENERATION_SUPPORT_NOTE =
-    "Thinking off: Open WebUI sends think=false (Ollama) or reasoning_effort=none, Gemma turns it off, " +
+    "Thinking off: LiteRT-LM turns it off, " +
         "GGUF hides <think> blocks, Nano has no thinking mode. " +
-        "Open WebUI: all (top_k and repeat penalty only for Ollama models). " +
-        "GGUF: all. Gemma: temperature, top_p, top_k, max tokens, seed. " +
-        "Gemma on NPU uses the model's built-in sampling. " +
+        "GGUF: all. LiteRT-LM: temperature, top_p, top_k, max tokens, seed. " +
+        "LiteRT-LM on NPU uses the model's built-in sampling. " +
         "Nano: temperature, top_k, max tokens, seed. Other values are not available on that engine."
 
 /**
@@ -159,5 +158,5 @@ private fun NumberField(
 internal fun localMaxTokensNote(maxTokens: Int?): String? {
     val localCap = GemmaEngine.MAX_NUM_TOKENS / 2
     if (maxTokens == null || maxTokens <= localCap) return null
-    return "On-device engines use at most $localCap of these (half their window); Open WebUI is sent all $maxTokens."
+    return "On-device engines use at most $localCap of these (half their window), so the rest is left for the prompt."
 }

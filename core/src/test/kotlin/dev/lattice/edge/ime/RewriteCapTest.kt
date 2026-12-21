@@ -74,17 +74,12 @@ class RewriteCapTest {
 
     @Test
     fun ime_router_policy_carries_and_logs_maxTokens() {
-        val req = ImeRouterPolicy.request("sys", "usr", cloudAllowed = false, maxTokens = 256)
+        val req = ImeRouterPolicy.request("sys", "usr", maxTokens = 256)
         assertEquals(256, req.maxTokens)
 
-        assertEquals(
-            "cloud=denied; choice=device; maxTokens=256",
-            ImeRouterPolicy.logWords(cloudAllowed = false, engine = KeyboardEngine.DEVICE, maxTokens = 256),
-        )
-        assertEquals(
-            "cloud=denied; choice=device",
-            ImeRouterPolicy.logWords(cloudAllowed = false, engine = KeyboardEngine.DEVICE, maxTokens = null),
-        )
+        assertEquals("on-device; maxTokens=256", ImeRouterPolicy.logWords(maxTokens = 256))
+        assertEquals("on-device", ImeRouterPolicy.logWords(maxTokens = null))
+        assertEquals("on-device; private=on", ImeRouterPolicy.logWords(privateMode = true))
     }
 
     @Test

@@ -47,8 +47,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -71,6 +70,7 @@ import dev.lattice.edge.ui.components.short
 import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.CodeStyle
+import dev.lattice.edge.ui.theme.rememberPowerSaveMode
 import dev.lattice.edge.ui.theme.HellscapePalette
 import dev.lattice.edge.ui.theme.HellscapeTileShape
 import dev.lattice.edge.ui.theme.InstrumentSpacing
@@ -103,11 +103,6 @@ data class HubTelemetry(
     val streaming: Boolean = false,
     /** Messages the context fitting (#143) left out or cut for the engine that answered the latest turn. */
     val trimmed: Int? = null,
-    /** First-audio latency of the latest remote voice chunk, and when it was logged. */
-    val firstAudioMs: Long? = null,
-    val firstAudioAt: Long? = null,
-    /** True when the latest remote voice event was a fall-back to the on-device voice. */
-    val voiceFellBack: Boolean = false,
     /** The latest turn's stats (#144) from its `turn_stats` event, for the engine that answered. */
     val stats: TurnStats? = null,
 )
@@ -119,14 +114,7 @@ data class HubTelemetry(
  * at each fall-back, so it would leave out the time spent on the engine that failed.
  */
 internal fun hubTelemetry(decision: RouteDecision?, events: List<DebugEvent>, streaming: Boolean): HubTelemetry {
-    val voice = events.filter { it.kind == "tts_first_audio" || it.kind == "tts_fallback" }.maxByOrNull { it.atMillis }
-    val firstAudio = events.filter { it.kind == "tts_first_audio" }.maxByOrNull { it.atMillis }
-    val voicePart = HubTelemetry(
-        streaming = streaming,
-        firstAudioMs = firstAudio?.durationMs,
-        firstAudioAt = firstAudio?.atMillis,
-        voiceFellBack = voice?.kind == "tts_fallback",
-    )
+    val voicePart = HubTelemetry(streaming = streaming)
     if (decision == null) return voicePart
     val after = events.filter { it.atMillis >= decision.atMillis }.sortedBy { it.atMillis }
     val end = after.filter { it.kind == "route" }.getOrNull(1)?.atMillis ?: Long.MAX_VALUE
@@ -188,7 +176,8 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
                 SignalRoute.IDLE -> "IDLE"
             }
             TelemetryReadout(
-                heading = "ROUTE_$routeTag // ${engine?.short?.lowercase(Locale.ROOT) ?: "none"}",
+                // UI-38: before any reply the heading says so in words; the IDLE badge beside it gives the state once.
+                heading = if (route == SignalRoute.IDLE) "NO REPLY YET" else "ROUTE_$routeTag // ${engine?.short ?: "none"}",
                 spokenHeading = "Route channel: " + when (route) {
                     SignalRoute.IDLE -> "no reply yet"
                     SignalRoute.LOCAL -> "on-device, ${engine?.short}"
@@ -201,17 +190,19 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
                     ui.fellBack -> SignalKind.CAUTION
                     else -> null
                 },
-                first = TelemetryMetric("FIRST TOKEN", hubMillis(t.firstTokenMs), engine?.let { engineWord(it) } ?: "NO REPLY YET"),
+                first = TelemetryMetric("FIRST TOKEN", hubMillis(t.firstTokenMs), engine?.let { engineWord(it) } ?: ""),
                 second = TelemetryMetric(
                     "REPLY TIME",
-                    if (t.streaming) "LIVE" else hubMillis(t.replyMs),
+                    // While streaming the header badge already says LIVE; the time comes when the reply ends (MM2-23).
+                    if (t.streaming) hubMillis(null) else hubMillis(t.replyMs),
                     when {
-                        t.trimmed != null -> "${hubNumber(t.trimmed)} TRIMMED TO FIT"
-                        t.replyMs != null -> "NOTHING TRIMMED"
+                        t.trimmed != null -> "${hubNumber(t.trimmed)} OLDER TURNS LEFT OUT"
+                        t.replyMs != null -> "WHOLE CHAT SENT"
                         else -> ""
                     },
                 ),
-                band = hubRouteWord(ui.routeMode, ui.privateMode).uppercase(Locale.ROOT) + " · " + when {
+                // The route word is the header chip's job; the band says only what happened (MM2-20).
+                band = when {
                     ui.decision == null -> "WAITING"
                     t.streaming -> "STREAMING"
                     ui.failed -> "FAILED"
@@ -222,32 +213,18 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
             )
         }
         TelemetryChannel.VOICE -> {
-            val remote = ui.ttsProvider.remote && !ui.privateMode
             TelemetryReadout(
-                heading = "VOICE_BACKEND // ${if (remote) "chatterbox" else "on-device"}",
-                spokenHeading = "Voice channel: " + if (remote) "Chatterbox, cloud" else "on-device voice",
-                route = if (remote) SignalRoute.REMOTE else SignalRoute.LOCAL,
-                signal = if (remote && t.voiceFellBack) SignalKind.CAUTION else null,
-                first = TelemetryMetric(
-                    "FIRST AUDIO",
-                    if (remote) hubMillis(t.firstAudioMs) else "—",
-                    when {
-                        !remote -> "SYSTEM VOICE, NOT TIMED"
-                        t.firstAudioAt != null -> "CHATTERBOX AT ${timeOf(t.firstAudioAt)}".trim()
-                        else -> "CHATTERBOX, NOT HEARD YET"
-                    },
-                ),
+                heading = "VOICE_BACKEND // on-device",
+                spokenHeading = "Voice channel: on-device voice",
+                route = SignalRoute.LOCAL,
+                signal = null,
+                first = TelemetryMetric("FIRST AUDIO", "—", "ON-DEVICE VOICE, NOT TIMED"),
                 second = TelemetryMetric(
                     "VOICE MODE",
-                    if (remote) "CLOUD" else "ON-DEVICE",
-                    (if (remote) ui.ttsProvider.label else ui.ttsEngine ?: ui.ttsProvider.label).uppercase(Locale.ROOT),
+                    "ON-DEVICE",
+                    (ui.ttsEngine ?: ui.ttsProvider.label).uppercase(Locale.ROOT),
                 ),
-                band = when {
-                    ui.privateMode && ui.ttsProvider.remote -> "PRIVATE MODE · ON-DEVICE VOICE"
-                    remote && t.voiceFellBack -> "LAST CHUNK FELL BACK TO SYSTEM VOICE"
-                    remote -> "AUDIO PIPE · CLOUD"
-                    else -> "AUDIO PIPE · ON-DEVICE"
-                },
+                band = "AUDIO PIPE · ON-DEVICE",
             )
         }
         TelemetryChannel.MEMORY -> TelemetryReadout(
@@ -266,17 +243,14 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
                 ui.privateMode -> "STORE · ISOLATED"
                 !ui.memoryInChat -> "STORE · NOT IN CHAT"
                 ui.routeMode == RouteMode.LOCAL -> "STORE · ON-DEVICE ONLY"
-                !ui.online -> "STORE · OFFLINE"
-                else -> "STORE · CLOUD BY APP RULE"
+                else -> "STORE · ON-DEVICE"
             },
         )
     }
 }
 
-private fun engineWord(e: EngineId): String = when (e) {
-    EngineId.OWUI -> "OPEN WEBUI"
-    else -> "${e.short.uppercase(Locale.ROOT)}, ON-DEVICE"
-}
+/** One line even in the narrow Hub: "LITERT-LM · LOCAL" (the old ", ON-DEVICE" wrapped, coordinator 06:16Z). */
+private fun engineWord(e: EngineId): String = "${e.short.uppercase(Locale.ROOT)} · LOCAL"
 
 /** The Telemetry panel's body (the panel frame and title come from the caller). */
 @Composable
@@ -312,10 +286,10 @@ fun TelemetryBody(ui: HubUi, timeOf: (Long) -> String = { "" }) {
                 style = CodeStyle.copy(fontSize = 11.sp), color = cs.onSurfaceVariant,
             )
         }
-        // AUD-004: under an IDLE badge the trace rests low and still; it only moves while a reply streams.
+        // AUD-004 / UI-41: under an IDLE badge the trace is a flat line; it only moves while a reply streams.
         TelemetryScope(
             rate = channel.rate + if (ui.telemetry.streaming) 4f else 0f,
-            amplitude = if (ui.telemetry.streaming) 0.42f else 0.08f,
+            amplitude = if (ui.telemetry.streaming) 0.42f else 0f,
             animate = !reduced && ui.telemetry.streaming,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.lg)) {
@@ -404,7 +378,8 @@ private fun ChannelButton(c: TelemetryChannel, selected: Boolean, onClick: () ->
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            "[ ${c.label.uppercase(Locale.ROOT)} ]",
+            // Plain label, no brackets: these switch the view like the tabs above, they are not actions.
+            c.label.uppercase(Locale.ROOT),
             style = CodeStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
             color = when {
                 cold -> if (selected) ColdOccultPalette.goldPale else cs.onSurfaceVariant
@@ -441,7 +416,9 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
     // IntersectionObserver does; the app going to the background stops the frame clock anyway.
     var onScreen by remember { mutableStateOf(true) }
     val phase = remember { mutableFloatStateOf(0.9f) }
-    if (animate && onScreen) {
+    // H4: Battery Saver holds the trace still.
+    val powerSave = rememberPowerSaveMode()
+    if (animate && onScreen && !powerSave) {
         LaunchedEffect(Unit) {
             var last = 0L
             while (true) {
@@ -475,6 +452,8 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
         else -> listOf(ext.signalRemote, cs.tertiary, ext.signalLocal)
     }
     val grid = cs.onSurfaceVariant.copy(alpha = 0.16f)
+    // UI-47 / PH-11: idle is a quiet neutral hairline, not a full-width gradient bar with a glow.
+    val idleLine = cs.onSurfaceVariant.copy(alpha = 0.55f)
     val edge = when {
         cold -> ColdOccultPalette.hairline
         aero -> AeroPalette.borderMetal
@@ -514,8 +493,12 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
                     drawRect(grid.copy(alpha = 0.06f), topLeft = Offset(0f, h * 0.75f), size = Size(w, hair))
                     val cycles = maxOf(2f, freq * 0.5f)
                     val a = h * amp
+                    if (a < hair) {
+                        drawRect(idleLine, topLeft = Offset(0f, mid - hair / 2f), size = Size(w, hair))
+                        return@onDrawBehind
+                    }
                     val p = phase.floatValue
-                    path.reset()
+                    path.rewind()
                     var x = 0f
                     while (x <= w) {
                         val nx = x / w
@@ -528,7 +511,8 @@ private fun TelemetryScope(rate: Float, amplitude: Float, animate: Boolean) {
                     drawPath(path, trace, style = line)
                 }
             }
-            .onGloballyPositioned { onScreen = it.boundsInWindow().height > 0f }
+            // U17: visibility callback, not a bounds read on every scrolled frame.
+            .onVisibilityChanged { visible -> onScreen = visible }
             // Decorative: no semantics, so TalkBack does not stop on it.
             .clearAndSetSemantics { },
     )

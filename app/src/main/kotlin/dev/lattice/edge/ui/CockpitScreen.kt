@@ -62,6 +62,9 @@ import dev.lattice.edge.ui.theme.HellscapePalette
 import dev.lattice.edge.ui.theme.isHellscape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -92,18 +95,31 @@ fun CockpitScreen(onClose: (() -> Unit)? = null) {
     var readAtMs by remember { mutableLongStateOf(0L) }
     var busy by remember { mutableStateOf(false) }
 
+    // A failed read shows as unreachable instead of escaping into the screen's scope, where it would crash the
+    // app; busy is cleared on every path (hardening H7).
     suspend fun refresh() {
         busy = true
-        reading = withContext(Dispatchers.IO) { client.readBeacon(TinkEd25519Verifier) }
-        readAtMs = System.currentTimeMillis()
-        busy = false
+        try {
+            reading = withContext(Dispatchers.IO) { client.readBeacon(TinkEd25519Verifier) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reading = BeaconReading(BeaconState.UNREACHABLE, detail = "read failed: ${e.javaClass.simpleName}")
+        } finally {
+            readAtMs = System.currentTimeMillis()
+            busy = false
+        }
     }
 
     // Poll once a minute while the cockpit is open (the beacon's own period is 120 s or more).
-    LaunchedEffect(Unit) {
-        while (true) {
-            refresh()
-            delay(60_000)
+    // H4: only while the screen is started; a backgrounded app no longer polls the beacon.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                refresh()
+                delay(60_000)
+            }
         }
     }
 
@@ -141,7 +157,10 @@ fun CockpitScreen(onClose: (() -> Unit)? = null) {
 @Composable
 private fun TelemetryTab(r: BeaconReading?, readAtMs: Long, busy: Boolean, onRefresh: () -> Unit) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { nowMs = System.currentTimeMillis(); delay(1_000) } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { nowMs = System.currentTimeMillis(); delay(1_000) } }
+    }
     if (r == null) {
         Text(if (busy) "Reading beacon…" else "No reading yet.")
         return

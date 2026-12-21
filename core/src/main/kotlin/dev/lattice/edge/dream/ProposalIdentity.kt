@@ -11,7 +11,10 @@ object ProposalKind {
     const val NOTE_DROP = "NOTE_DROP"
     const val PROMOTE_TO_WIKI = "PROMOTE_TO_WIKI"
 
-    val ALL: List<String> = listOf(EMOJI_MEANING, NOTE_MERGE, NOTE_DROP, PROMOTE_TO_WIKI)
+    /** A fact about the user formed while chatting ([MemoryFormation]); becomes memory only when Chi keeps it. */
+    const val MEMORY_FACT = "MEMORY_FACT"
+
+    val ALL: List<String> = listOf(EMOJI_MEANING, NOTE_MERGE, NOTE_DROP, PROMOTE_TO_WIKI, MEMORY_FACT)
 }
 
 /** Proposal statuses stored in memory_proposals.status. */

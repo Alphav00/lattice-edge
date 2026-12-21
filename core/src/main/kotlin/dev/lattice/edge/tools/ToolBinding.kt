@@ -5,6 +5,14 @@ import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ParamType
 import dev.lattice.edge.model.ToolParamSpec
 import dev.lattice.edge.model.ToolSpec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -33,8 +41,8 @@ data class ToolBinding(
         /** The ML Kit Prompt API adapter in this app has no tool-calling path, so Nano binds none. */
         val NANO_BINDABLE: Set<String> = emptySet()
 
-        /** The LiteRT-LM adapter binds every on-device tool in [LocalTools]. */
-        val GEMMA_BINDABLE: Set<String> = LocalTools.specs.mapTo(LinkedHashSet()) { it.name }
+        /** The LiteRT-LM adapter binds every built-in tool in [LocalTools], the network ones included (S2). */
+        val GEMMA_BINDABLE: Set<String> = (LocalTools.specs + LocalTools.networkSpecs).mapTo(LinkedHashSet()) { it.name }
 
         fun bind(requested: List<ToolSpec>, bindable: Set<String>): ToolBinding {
             val seen = HashSet<String>()
@@ -143,9 +151,51 @@ class ToolDispatch(
         return ContextBudget.capToolResult(result)
     }
 
+    /**
+     * For engines that call tools synchronously on their own thread (LiteRT-LM's OpenApiTool.execute), which
+     * leaves no way but to block that thread (hardening H3). The wait is bounded: after [timeoutMs] the tool is
+     * cancelled and the model gets a sentence instead, and a stopped reply ([isActive] false, checked every
+     * [pollMs]) cancels the tool at once, so a hung tool can never hold the engine thread. A failure is a
+     * sentence too: an exception thrown back into the native callback would end the whole turn.
+     */
+    fun callBlocking(name: String, argumentsJson: String, timeoutMs: Long = BLOCKING_TIMEOUT_MS, pollMs: Long = STOP_POLL_MS): String {
+        // Not a child of runBlocking: runBlocking waits for its children, so a tool stuck in blocking I/O that
+        // ignores cancel would hold the engine thread past the timeout. Its own Job also keeps a throwing tool
+        // from failing anything but itself; await rethrows, and the catch below makes it a sentence.
+        val work = CoroutineScope(Dispatchers.IO).async { call(name, argumentsJson) }
+        return runBlocking {
+            val watcher = launch {
+                while (coroutineContext.isActive) {
+                    delay(pollMs)
+                    if (!this@ToolDispatch.isActive()) { work.cancel(CancellationException("reply stopped")); break }
+                }
+            }
+            try {
+                withTimeoutOrNull(timeoutMs) { work.await() } ?: run {
+                    work.cancel(CancellationException("tool timed out"))
+                    val note = "Tool $name did not finish within ${timeoutMs / 1000} s and was stopped. Answer the user with the results you have."
+                    onEvent(ChatEvent.ToolResult("", name, note))
+                    note
+                }
+            } catch (e: CancellationException) {
+                "Tool $name was stopped because the reply was stopped."
+            } catch (e: Exception) {
+                "Tool $name failed: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                watcher.cancel()
+            }
+        }
+    }
+
     companion object {
         /** Enough for a normal multi-step turn, small enough to stop a tool loop well inside a phone's budget. */
         const val DEFAULT_MAX_CALLS = 12
+
+        /** Covers a slow web fetch plus the user reading a confirm dialog; a tool past this is treated as hung. */
+        const val BLOCKING_TIMEOUT_MS = 120_000L
+
+        /** How often a blocked engine thread checks whether the reply was stopped. */
+        const val STOP_POLL_MS = 200L
     }
 }
 

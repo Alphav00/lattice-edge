@@ -34,11 +34,11 @@ enum class CompanionSound {
  */
 object CompanionSounds {
     /** "Companion sounds" switch default: off. */
-    const val DEFAULT_ENABLED = false
+    const val DEFAULT_ENABLED = true
 
     const val SAMPLE_RATE_HZ = 24_000
     const val MAX_DURATION_MS = 400
-    const val PEAK_AMPLITUDE = 0.22f
+    const val PEAK_AMPLITUDE = 0.6f
 
     /**
      * Maps a pose to its earcon. Only poses that matter make a sound: WAVE, GENERATING, APPROVED,
@@ -60,7 +60,7 @@ object CompanionSounds {
     /**
      * Whether an earcon may play right now. Every silence rule lives here so JVM tests can prove
      * each one:
-     * - [enabled]: "Companion sounds" switch is on (off by default)
+     * - [enabled]: "Companion sounds" switch is on (on by default since 2026-12-18)
      * - [ringerNormal]: ringer is not silent or vibrate
      * - ![dndOn]: Do Not Disturb is off
      * - ![inCall]: no call is active

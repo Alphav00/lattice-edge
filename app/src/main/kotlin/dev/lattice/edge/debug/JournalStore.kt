@@ -34,8 +34,10 @@ class JournalStore(
     private var lastFile: String? = null
     private var fullMarked: String? = null
 
+    // Read on the journal's own thread in [start] (hardening H2): reading prefs here blocked the main thread
+    // while the file loaded. Until then events are queued as if on; the queued writes check again.
     @Volatile
-    private var on = prefs.getBoolean(KEY_ON, true)
+    private var on = true
 
     var enabled: Boolean
         get() = on
@@ -46,13 +48,16 @@ class JournalStore(
 
     /** Writes the `session_start` line and removes days past the limits. Call once, when the app starts. */
     fun start() {
-        if (!on) return
-        io.execute { runCatching { write(DebugEvent(clock(), "session_start", detail = Snapshot.start(ctx))) } }
+        io.execute {
+            on = prefs.getBoolean(KEY_ON, true)
+            if (on) runCatching { write(DebugEvent(clock(), "session_start", detail = Snapshot.start(ctx))) }
+        }
     }
 
     fun append(e: DebugEvent) {
         if (!on) return
         io.execute {
+            if (!on) return@execute
             runCatching {
                 write(e)
                 if (e.kind == TurnStats.KIND) write(DebugEvent(clock(), "device", detail = Snapshot.now(ctx)))

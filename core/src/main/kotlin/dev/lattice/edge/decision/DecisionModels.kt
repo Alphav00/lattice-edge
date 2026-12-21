@@ -30,17 +30,51 @@ object DecisionModels {
     fun dir(modelsDir: File): File = File(modelsDir, DIR)
 
     /**
-     * True for anything that looks like an EmbeddingGemma bundle: a file name that starts with
+     * True for anything that looks like an EmbeddingGemma bundle: a file name that contains
      * "embeddinggemma" (case, dashes, underscores and spaces ignored, any path dropped) or, when [length]
      * is given, a file of exactly the published size. The published name, a browser copy such as
-     * "embeddinggemma-2-740m (1).litertlm", the 270M file and sibling builds all match, so none of them can
-     * be taken for a chat model. A renamed file is caught by its size.
+     * "embeddinggemma-2-740m (1).litertlm", a prefixed copy such as "Copy of embeddinggemma-2-740m.litertlm" or
+     * "google_embeddinggemma-2-740m.litertlm", the 270M file and sibling builds all match, so none of them can be taken
+     * for a chat model (#266). A renamed file is caught by its size.
      */
     fun isDecisionBundle(fileName: String?, length: Long = -1L): Boolean {
         if (length == BYTES) return true
         val key = fileName?.trim()?.substringAfterLast('/')?.lowercase()?.replace(Regex("[^a-z0-9]"), "") ?: return false
-        return key.startsWith("embeddinggemma")
+        return "embeddinggemma" in key
     }
+
+    /** Where a picked file goes, decided from its name and the size the picker reports, before any copy (#266). */
+    sealed interface ImportRoute {
+        data object Decision : ImportRoute
+        data object Chat : ImportRoute
+        data class Refuse(val message: String) : ImportRoute
+    }
+
+    /**
+     * Route for a file picked on the LiteRT-LM (chat) card. A file of the published size goes to the
+     * decision slot whatever its name; an EmbeddingGemma name of another known size is refused before the
+     * copy (the 270M file, a sibling build); anything else is a chat model candidate. [declaredBytes] is the
+     * picker's OpenableColumns.SIZE, null when it gives none.
+     */
+    fun route(displayName: String?, declaredBytes: Long?): ImportRoute = when {
+        declaredBytes == BYTES -> ImportRoute.Decision
+        !isDecisionBundle(displayName) -> ImportRoute.Chat
+        declaredBytes != null && declaredBytes > 0 -> ImportRoute.Refuse(notPublished(declaredBytes))
+        else -> ImportRoute.Decision
+    }
+
+    /**
+     * Route for a file picked on the Decision card: always the decision slot, but a file whose known size
+     * is not the published one is refused before 485 MB are copied. The header and size checks in
+     * [validate] still run after the copy when the picker gives no size.
+     */
+    fun routeForDecisionCard(declaredBytes: Long?): ImportRoute =
+        if (declaredBytes != null && declaredBytes > 0 && declaredBytes != BYTES) ImportRoute.Refuse(notPublished(declaredBytes))
+        else ImportRoute.Decision
+
+    /** The refusal for a file of [length] bytes that is not the published build. */
+    fun notPublished(length: Long): String =
+        "Not the published decision model ($length bytes; $FILE_NAME is $BYTES bytes)"
 
     /** The installed model file, or null when none is on the phone. */
     fun installed(modelsDir: File): File? =
@@ -56,10 +90,43 @@ object DecisionModels {
         else -> null
     }
 
+    /**
+     * The first bytes of every LiteRT-LM bundle, the published decision model included (checked
+     * 2026-12-17 with a ranged read of [URL]: "LITERTLM" then a version word).
+     */
+    private val LITERTLM_MAGIC = "LITERTLM".toByteArray(Charsets.US_ASCII)
+
+    /**
+     * Why a file with this [header] is not a LiteRT-LM bundle, or null when it is (#266). A .gguf, .tflite,
+     * PDF or other file given an "embeddinggemma" name passes the size check but fails here, so an import
+     * can never replace a working decision model with it.
+     */
+    fun headerReason(header: ByteArray): String? =
+        if (header.size >= LITERTLM_MAGIC.size && header.copyOf(LITERTLM_MAGIC.size).contentEquals(LITERTLM_MAGIC)) null
+        else "File is not a LiteRT-LM model (.litertlm header missing)"
+
+    /**
+     * Why [file] cannot be installed as the decision model, or null when it can. Besides [invalidReason]
+     * and the LITERTLM header, the size must be the published one (#266): the engine is pinned to that
+     * build, and a sibling build or the 270M file would load and then give wrong scores.
+     */
     fun validate(file: File): String? {
         if (!file.isFile) return "Model file not found"
-        val first = runCatching { FileInputStream(file).use { it.read() } }.getOrElse { return "Cannot read model file" }
-        return invalidReason(file.length(), first)
+        val header = runCatching {
+            FileInputStream(file).use { input ->
+                val buf = ByteArray(LITERTLM_MAGIC.size)
+                var n = 0
+                while (n < buf.size) {
+                    val r = input.read(buf, n, buf.size - n)
+                    if (r < 0) break
+                    n += r
+                }
+                buf.copyOf(n)
+            }
+        }.getOrElse { return "Cannot read model file" }
+        val first = header.firstOrNull()?.toInt()?.and(0xFF) ?: -1
+        return invalidReason(file.length(), first) ?: headerReason(header)
+            ?: notPublished(file.length()).takeIf { file.length() != BYTES }
     }
 
     /** Lower-case hex SHA-256 of [file], read in blocks. */

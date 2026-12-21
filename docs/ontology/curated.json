@@ -18,13 +18,13 @@
       "id": "engine",
       "order": 2,
       "name": "Engines and routing",
-      "summary": "The ChatEngine contract, the Open WebUI client, the router that picks an engine and the vision gate."
+      "summary": "The ChatEngine contract, the router that picks an engine and the vision gate."
     },
     {
       "id": "integration",
       "order": 3,
       "name": "Integration",
-      "summary": "Outbound transports: Cloudflare Access, the MCP portal, Chatterbox speech and the Horus beacon."
+      "summary": "Outbound transports: Cloudflare Access, the MCP portal and the Horus beacon."
     },
     {
       "id": "domain",
@@ -92,7 +92,7 @@
     },
     "app.ime.ai": {
       "layer": "app",
-      "summary": "The keyboard's own router and engine set: no tools, Nano locked out, its own Open WebUI instance."
+      "summary": "The keyboard's own router and engine set: no tools, Nano locked out."
     },
     "app.ime.data": {
       "layer": "app",
@@ -118,6 +118,10 @@
       "layer": "surface",
       "summary": "The Val avatar overlay, the accessibility screen guard and the screen-context session."
     },
+    "app.pilot": {
+      "layer": "surface",
+      "summary": "The Hex Pilot spike: the debug-only single-tap dispatcher with Stop and the file-backed Witness log."
+    },
     "app.service": {
       "layer": "surface",
       "summary": "The foreground assistant service, the quick-settings tile, the boot receiver and the notification channels."
@@ -128,7 +132,7 @@
     },
     "app.tts": {
       "layer": "app",
-      "summary": "Speech output ownership: system TTS, the MediaPipe neural voice and Chatterbox PCM playback."
+      "summary": "Speech output ownership: system TTS and the MediaPipe neural voice."
     },
     "app.ui": {
       "layer": "surface",
@@ -180,7 +184,7 @@
     },
     "core.engine": {
       "layer": "engine",
-      "summary": "The ChatEngine contract, the Open WebUI client, the context budget and the generation options."
+      "summary": "The ChatEngine contract, the context budget and the generation options."
     },
     "core.gate": {
       "layer": "gate",
@@ -222,6 +226,14 @@
       "layer": "engine",
       "summary": "The router: the request, the decision, the precedence order, the fallback waits and the stored-reply tracker."
     },
+    "core.hexplan": {
+      "layer": "domain",
+      "summary": "The Hex Pilot plan: the plan hash, the parser, the screen verifier, Dissent and the plan executor."
+    },
+    "core.witness": {
+      "layer": "domain",
+      "summary": "The Witness hash chain: content-free action records, linked by SHA-256, with a verifier."
+    },
     "core.screen": {
       "layer": "domain",
       "summary": "Screen context: capture, redaction, the deny list, the cloud permission for screen text and the payload schema."
@@ -232,7 +244,7 @@
     },
     "core.tts": {
       "layer": "integration",
-      "summary": "Speech synthesis: the provider contract, the player, the sentence streamer and the Chatterbox client."
+      "summary": "Speech synthesis: the provider contract, the player and the sentence streamer."
     },
     "core.vision": {
       "layer": "engine",
@@ -265,17 +277,23 @@
     "core.graph": {
       "layer": "domain",
       "summary": "The Phi graph: seed and wave nodes ranked into bands and module clusters, validated from its input fields and drawn by the terminal view."
+    },
+    "app.notify": {
+      "layer": "app",
+      "summary": "Notification listener and secretary loop that ingest incoming chat notifications into local thread context."
+    },
+    "core.context": {
+      "layer": "domain",
+      "summary": "Pure Android-free context domain: envelope construction, local routing, reply strip, secretary logic and thread context store."
     }
   },
   "preferences": {
     "secrets": {
       "keys": [
         "CF_CLIENT_ID",
-        "CF_CLIENT_SECRET",
-        "OWUI_API_KEY",
-        "CHATTERBOX_API_KEY"
+        "CF_CLIENT_SECRET"
       ],
-      "note": "One entry per secret, written by name from the SecretKey enum, each value sealed with Tink under a Keystore key."
+      "note": "One entry per secret, written by name from the SecretKey enum, each value sealed with Tink under a Keystore key. The pair is the user's own search server's Cloudflare Access token."
     }
   },
   "flows": [
@@ -286,7 +304,7 @@
       "summary": "The user taps a macro or a refinement in the keyboard. Gate 0 runs, the scope is read, the prompt is built, the router picks an engine and the answer streams back as a candidate. Nothing is written to the field until the user applies the diff.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt",
-        "line": 278,
+        "line": 284,
         "symbol": "override fun onRefine("
       },
       "steps": [
@@ -305,7 +323,7 @@
       "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
-        "line": 409,
+        "line": 472,
         "symbol": "fun apply("
       },
       "steps": [
@@ -321,14 +339,14 @@
       "summary": "A chat message is stored with its privacy marking, memory and screen context are attached, the router answers and the assistant row is written back with the route reason.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/chat/ChatRepository.kt",
-        "line": 187,
+        "line": 214,
         "symbol": "suspend fun send("
       },
       "steps": [
         "sym:app:ui:ChatScreen",
         "sym:app:chat:ChatRepository",
         "sym:core:router:Router",
-        "sym:core:engine:OwuiEngine"
+        "sym:core:engine:ChatEngine"
       ]
     },
     {
@@ -338,7 +356,7 @@
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 754,
+        "line": 716,
         "symbol": "private fun ask("
       },
       "steps": [
@@ -355,7 +373,7 @@
       "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. The eight newest targets are saved as safe-box fractions; each target stays 96 dp from the two newest. Roam-off clears the trail and glides back to the saved dock; Forget trail clears it without turning Roam off.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 503,
+        "line": 504,
         "symbol": "private fun restartRoam("
       },
       "steps": [
@@ -386,10 +404,10 @@
       "id": "assist_invocation",
       "name": "Assist invocation",
       "layer": "surface",
-      "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, and opens HexCoreAssistActivity for a text answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
+      "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, keeps the gesture's screenshot in memory, and opens HexCoreAssistActivity, which has Gemini Nano describe the picture on the phone and adds it to the screen text for an on-device answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-        "line": 55,
+        "line": 117,
         "symbol": "class HexCoreAssistSession("
       },
       "steps": [
@@ -407,7 +425,7 @@
       "summary": "Once a day the worker takes the dream lease, picks an engine, runs the dream prompt and stores the proposals it made. A chat started meanwhile preempts the dream.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/dream/DreamWorker.kt",
-        "line": 51,
+        "line": 50,
         "symbol": "override suspend fun doWork("
       },
       "steps": [
@@ -423,7 +441,7 @@
       "summary": "A model file the user picked is copied while it is hashed, checked against the pinned allowlist, and only then replaces the active model.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/download/ModelImporter.kt",
-        "line": 63,
+        "line": 96,
         "symbol": "fun import("
       },
       "steps": [
@@ -468,10 +486,10 @@
       "id": "speech_reply",
       "name": "Spoken reply",
       "layer": "app",
-      "summary": "A finished turn is spoken. The provider is chosen by the settings, a call in progress stops the speech, and Chatterbox is refused while private mode is on.",
+      "summary": "A finished turn is spoken. The provider is chosen by the settings, a call in progress stops the speech, on the phone in every mode.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt",
-        "line": 47,
+        "line": 44,
         "symbol": "class SpeechController("
       },
       "steps": [
@@ -503,7 +521,7 @@
       "summary": "A photo is analysed by the on-device MediaPipe decision model. The questions, the schema and the draft live in core; the model runs in the app process.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/decision/DecisionService.kt",
-        "line": 53,
+        "line": 62,
         "symbol": "class DecisionService("
       },
       "steps": [
@@ -557,13 +575,13 @@
     },
     {
       "id": "cloud_default_deny",
-      "name": "Cloud default deny",
+      "name": "Keyboard stays on the phone",
       "module": "core",
       "package": "ime",
       "symbol": "ImeRouterPolicy",
       "layer": "gate",
-      "rule": "The cloud opens only when the app's private mode is off, the saved prompt allows it, and either the allow-everywhere flag is on or a rule names this package and this action. Screen text needs a rule for this exact package; no wildcard and no global flag opens it.",
-      "summary": "The one place that decides whether the keyboard may send text off the phone."
+      "rule": "A keyboard run is always private, on-device and without tools; text from a field the never-AI list covers is never read.",
+      "summary": "The one place that builds a keyboard request, and it has no way to leave the phone."
     },
     {
       "id": "apply_guard",
@@ -584,16 +602,6 @@
       "layer": "gate",
       "rule": "Captured screen text is redacted before it leaves the screen buffer; a refusal stops the turn.",
       "summary": "Blanks sensitive content out of a screen snapshot."
-    },
-    {
-      "id": "screen_cloud_rule",
-      "name": "Screen text cloud permission",
-      "module": "core",
-      "package": "screen",
-      "symbol": "ScreenCloud",
-      "layer": "gate",
-      "rule": "Screen text may reach the cloud only through a rule that names this package and the SCREEN action; the global allow-everywhere flag and a wildcard rule never open it.",
-      "summary": "The separate, stricter permission for screen text."
     },
     {
       "id": "image_gate",
@@ -692,36 +700,18 @@
       "package": "data",
       "symbol": "SecretStore",
       "layer": "gate",
-      "rule": "The Cloudflare Access pair, the Open WebUI key and the Chatterbox key are held as AEAD ciphertext under a key that lives in the Android Keystore. A read that fails returns an empty value, never a guess.",
+      "rule": "The Cloudflare Access pair is held as AEAD ciphertext under a key that lives in the Android Keystore. A read that fails returns an empty value, never a guess.",
       "summary": "The only place a credential is kept."
-    },
-    {
-      "id": "owui_ephemeral",
-      "name": "Ephemeral Open WebUI calls",
-      "module": "core",
-      "package": "engine",
-      "symbol": "OwuiEphemeral",
-      "layer": "gate",
-      "rule": "A request marked ephemeral never creates an Open WebUI chat record and never reaches the server-side tool path.",
-      "summary": "Keeps keyboard traffic out of the server's chat history."
     }
   ],
   "externals": [
     {
-      "id": "owui",
-      "name": "Open WebUI",
-      "layer": "integration",
-      "transport": "HTTPS, OpenAI-compatible chat completions and model list",
-      "credential": "SecretStore OWUI_API_KEY, plus the Cloudflare Access pair",
-      "summary": "The user's own server. The chat, the keyboard and the dream each reach it through a separate engine instance so their models and tools stay apart."
-    },
-    {
       "id": "cloudflare_access",
       "name": "Cloudflare Access",
       "layer": "integration",
-      "transport": "HTTP headers on the Open WebUI and Chatterbox requests",
+      "transport": "HTTP headers on the requests to the user's own search server",
       "credential": "SecretStore CF_CLIENT_ID and CF_CLIENT_SECRET",
-      "summary": "The service-token gate in front of the server. Without a service token on the phone the server answers 403 and the app shows the Access rejection."
+      "summary": "The service-token gate in front of the user's SearXNG server. The token is sent only to an https address and only when both halves are saved."
     },
     {
       "id": "mcp_portal",
@@ -730,14 +720,6 @@
       "transport": "HTTPS, MCP over the portal",
       "credential": "none wired up",
       "summary": "The client exists in core but no app code imports it. The screen-context issue calls for wiring it; nothing uses it yet."
-    },
-    {
-      "id": "chatterbox",
-      "name": "Chatterbox speech",
-      "layer": "integration",
-      "transport": "HTTPS, returns PCM audio",
-      "credential": "SecretStore CHATTERBOX_API_KEY, plus the Cloudflare Access pair",
-      "summary": "Neural voices. Refused while private mode is on."
     },
     {
       "id": "horus",
@@ -863,14 +845,6 @@
     },
     {
       "from_kind": "flow",
-      "from": "keyboard_refine",
-      "to_kind": "gate",
-      "to": "owui_ephemeral",
-      "kind": "gates",
-      "note": "A keyboard run never creates an Open WebUI chat record."
-    },
-    {
-      "from_kind": "flow",
       "from": "keyboard_apply",
       "to_kind": "gate",
       "to": "apply_guard",
@@ -892,14 +866,6 @@
       "to": "screen_redaction",
       "kind": "gates",
       "note": "The captured screen is redacted."
-    },
-    {
-      "from_kind": "flow",
-      "from": "overlay_ask",
-      "to_kind": "gate",
-      "to": "screen_cloud_rule",
-      "kind": "gates",
-      "note": "Screen text needs its own permission."
     },
     {
       "from_kind": "flow",
@@ -1375,14 +1341,6 @@
     },
     {
       "from_kind": "pkg",
-      "from": "core:engine",
-      "to_kind": "ext",
-      "to": "owui",
-      "kind": "talks_to",
-      "note": "The Open WebUI client."
-    },
-    {
-      "from_kind": "pkg",
       "from": "core:net",
       "to_kind": "ext",
       "to": "cloudflare_access",
@@ -1396,14 +1354,6 @@
       "to": "mcp_portal",
       "kind": "talks_to",
       "note": "Built in core, not wired into the app."
-    },
-    {
-      "from_kind": "pkg",
-      "from": "core:tts",
-      "to_kind": "ext",
-      "to": "chatterbox",
-      "kind": "talks_to",
-      "note": ""
     },
     {
       "from_kind": "pkg",
@@ -1527,14 +1477,6 @@
     },
     {
       "from_kind": "pkg",
-      "from": "core:engine",
-      "to_kind": "gate",
-      "to": "owui_ephemeral",
-      "kind": "gates",
-      "note": "The ephemeral marker is honoured in the engine, not only in the request."
-    },
-    {
-      "from_kind": "pkg",
       "from": "app:tools",
       "to_kind": "gate",
       "to": "tool_confirmation",
@@ -1602,14 +1544,6 @@
       "from": "core:screen",
       "to_kind": "gate",
       "to": "screen_redaction",
-      "kind": "gates",
-      "note": ""
-    },
-    {
-      "from_kind": "pkg",
-      "from": "core:screen",
-      "to_kind": "gate",
-      "to": "screen_cloud_rule",
       "kind": "gates",
       "note": ""
     },

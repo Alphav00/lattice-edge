@@ -40,7 +40,7 @@ class RefineTrimmedSourceTest {
     /** Refines the whole of [text] through the real session and Router; returns the events and what the engine saw. */
     private suspend fun refineWhole(text: String): Pair<List<RouterEvent>, String> {
         val gemma = Echo()
-        val session = RefineSession(RefineBufferPort(text), Router(mapOf(EngineId.GEMMA to gemma), { false }, emptyList())) { emptyList() }
+        val session = RefineSession(RefineBufferPort(text), Router(mapOf(EngineId.GEMMA to gemma), { false }, emptyList()))
         val ready = session.prepare(
             RefineRequest(
                 sensitivity = Sensitivity.NORMAL,

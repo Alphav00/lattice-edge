@@ -97,7 +97,7 @@ data class DreamGatherInput(
      * result with [DreamGatherResult.refusedReason] set. Null is never treated as 0.
      */
     val cutoffMessageId: Long?,
-    /** True when the dream engine is Open WebUI. */
+    /** True for a pass whose text would leave the phone. Every dream runs on the phone now, so callers pass false. */
     val cloud: Boolean,
     /**
      * Extra values to mask, for example MemoryContextBlocks.localOnlyValues. Optional: on a cloud pass

@@ -1,8 +1,18 @@
 package dev.lattice.edge.ui
+import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.ColdOccultSlider
 import dev.lattice.edge.ui.theme.isColdOccult
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.PowerManager
+import android.os.StatFs
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.lattice.edge.ui.components.CardHeading
+import dev.lattice.edge.ui.components.CollapsibleCard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
@@ -28,7 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -63,9 +72,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
-import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.CompanionName
 import dev.lattice.edge.avatar.CompanionSounds
@@ -87,8 +97,6 @@ import dev.lattice.edge.overlay.AvatarOverlay
 import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.service.AssistantService
-import dev.lattice.edge.tts.ChatterboxStatus
-import dev.lattice.edge.tts.RemoteSpeechOutcome
 import dev.lattice.edge.tts.TtsProvider
 import dev.lattice.edge.ui.components.EngineSigil
 import dev.lattice.edge.ui.components.HubTabRow
@@ -102,8 +110,10 @@ import dev.lattice.edge.ui.components.SignalRoute
 import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.ink
+import dev.lattice.edge.ui.components.shownTime
 import dev.lattice.edge.ui.components.routeOf
 import dev.lattice.edge.ui.components.short
+import dev.lattice.edge.ui.components.title
 import dev.lattice.edge.ui.theme.CodeStyle
 import dev.lattice.edge.ui.theme.SignalKind
 import java.text.SimpleDateFormat
@@ -136,7 +146,12 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
     LaunchedEffect(debugEvents.firstOrNull()?.atMillis, journalOn) {
         journalSummary = withContext(Dispatchers.IO) { runCatching { graph.journal.summary() }.getOrDefault("") }
     }
+    // Bumped each time Status comes back to the front, and by "Check again": every reading below re-runs on it.
     var refresh by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        refresh++
+        onPauseOrDispose { }
+    }
     var engines by remember { mutableStateOf<Map<EngineId, Boolean>>(emptyMap()) }
 
     // Installed version, e.g. "1.0.3 (build 224)"; the build number is the CI run number.
@@ -147,12 +162,12 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         }.getOrDefault("unknown")
     }
 
-    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
 
-    // The companion ("Val" until renamed) everywhere: the avatar overlay.
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
     val memorySearchStatus by graph.memorySearch.status.collectAsStateWithLifecycle()
-    // RAM for the Debug tab: read off the main thread when the screen opens and on Refresh.
+    // This phone: RAM, battery, heat and storage, read off the main thread on open, on return and on Check again.
     val ram by produceState(initialValue = emptyList<RamRow>(), refresh) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -162,76 +177,19 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
             }.getOrDefault(emptyList())
         }
     }
-    val atlasStore = remember { AvatarAtlasStore(ctx) }
-    var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
-    var hasAtlas by remember { mutableStateOf(atlasStore.hasAtlas) }
-    var atlasNote by remember { mutableStateOf<String?>(null) }
-    var phoneGranted by remember { mutableStateOf(ScreenGuard.phoneStateGranted(ctx)) }
-    var guardOn by remember { mutableStateOf(ScreenGuard.accessibilityOn(ctx)) }
-    val phonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        phoneGranted = ok
-        AssistantService.refreshOverlay(ctx)
+    val phone by produceState<PhoneHealth?>(initialValue = null, refresh) {
+        value = withContext(Dispatchers.IO) { readPhoneHealth(ctx) }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        // Back from a system settings screen: pick up new grants.
-        canOverlay = Settings.canDrawOverlays(ctx)
-        phoneGranted = ScreenGuard.phoneStateGranted(ctx)
-        guardOn = ScreenGuard.accessibilityOn(ctx)
-        AssistantService.refreshOverlay(ctx)
-    }
-    var hasLayout by remember { mutableStateOf(atlasStore.hasLayout) }
-    val atlasPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            val note = withContext(Dispatchers.IO) { atlasStore.import(uri) ?: atlasStore.describe() }
-            hasAtlas = atlasStore.hasAtlas
-            if (hasAtlas) graph.settings.setAvatarMode(AvatarMode.SPRITE)
-            atlasNote = note
-            AssistantService.refreshOverlay(ctx)
-        }
-    }
-    // A layout file (docs/atlas/avatar-atlas.v1.schema.json) maps a sheet of any grid onto the poses.
-    val layoutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            val note = withContext(Dispatchers.IO) { atlasStore.importLayout(uri) ?: atlasStore.describe() }
-            hasLayout = atlasStore.hasLayout
-            atlasNote = note
-            AssistantService.refreshOverlay(ctx)
-        }
-    }
-
-    // Chatterbox voice backend (#114). Probed only while it is the chosen voice; the client's
-    // own gate answers private mode and offline without a request.
-    // Null until the store has answered, so its first real value is not taken for a change.
-    val savedSecrets by graph.secrets.saved.collectAsStateWithLifecycle(initialValue = null as Set<SecretKey>?)
     // Network state, re-read every few seconds while Status is shown (it has no change callback here).
-    val online by produceState(initialValue = graph.network.isOnline()) {
-        while (true) {
-            delay(NETWORK_POLL_MS)
-            value = graph.network.isOnline()
+    // H4: only while Status is started; a backgrounded app stops polling.
+    val statusLifecycle = LocalLifecycleOwner.current.lifecycle
+    val online by produceState(initialValue = graph.network.isOnline(), statusLifecycle) {
+        statusLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = graph.network.isOnline()
+                delay(NETWORK_POLL_MS)
+            }
         }
-    }
-    var voiceHealth by remember { mutableStateOf<ChatterboxStatus?>(null) }
-    // How Chatterbox did on the last chunk it was tried for (first audio, or why it fell back).
-    val lastVoiceReply by graph.speech.lastRemote.collectAsStateWithLifecycle()
-    // The Android TTS engine of the on-device voice (#127); binding it once fills this in. Status
-    // binds it only while the on-device voice is the chosen provider, so opening Status does not
-    // start a TTS service otherwise; until something binds it the readout says "Not started".
-    val ttsEngine by graph.speech.system.active.collectAsStateWithLifecycle()
-    val systemVoiceChosen = settings?.ttsProvider == TtsProvider.SYSTEM
-    LaunchedEffect(refresh, systemVoiceChosen) { if (systemVoiceChosen) graph.speech.system.engines() }
-    val chatterboxChosen = settings?.ttsProvider == TtsProvider.CHATTERBOX
-    // The network and saved secrets the last probe ran with; a change makes the cached result stale.
-    val probedWith = remember { arrayOfNulls<Any>(2) }
-    LaunchedEffect(refresh, chatterboxChosen, settings?.privateMode, settings?.chatterboxBaseUrl, settings?.chatterboxHealthPath, online, savedSecrets) {
-        voiceHealth = null
-        // Wait for the saved secrets; the effect runs again once they arrive.
-        val secretsNow = savedSecrets ?: return@LaunchedEffect
-        if (probedWith[0] != null && (probedWith[0] != online || probedWith[1] != secretsNow)) {
-            graph.chatterbox.invalidateHealth()
-        }
-        probedWith[0] = online
-        probedWith[1] = secretsNow
-        if (chatterboxChosen) voiceHealth = ChatterboxStatus.of(graph.chatterbox.health())
     }
 
     var litertlmFile by remember { mutableStateOf<String?>(null) }
@@ -240,20 +198,34 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         litertlmFile = if (f.isFile) f.name else null
     }
 
-    // The active .litertlm path changes which file GEMMA checks, so it re-runs this too (#113).
+    // Only the engines on this phone (Status v5): the home server is not part of the phone's health.
     LaunchedEffect(refresh, settings?.litertlmModelPath) {
         engines = mapOf(
             EngineId.NANO to graph.nano.available(),
             EngineId.GEMMA to graph.gemma.available(),
             EngineId.GGUF to graph.gguf.available(),
-            EngineId.OWUI to (graph.network.isOnline() && graph.owui.available()),
         )
     }
+
+    // What needs the user: each problem comes with the one action that fixes it.
+    val keyboardOn by produceState<Boolean?>(initialValue = null, refresh) { value = keyboardEnabled(ctx) }
+    val needs = statusNeeds(
+        localModelReady = if (engines.isEmpty()) null else engines.values.any { it },
+        micAllowed = remember(refresh) { hasMic(ctx) },
+        keyboardOn = keyboardOn,
+        assistantRunning = running,
+        notificationsAllowed = remember(refresh) {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        },
+    )
 
     StatusContent(
         running = running,
         engines = engines,
         gemmaState = gemmaState,
+        online = online,
+        decision = decision,
         ggufState = ggufState,
         litertlmFile = litertlmFile,
         appVersion = appVersion,
@@ -269,12 +241,26 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
         onJournalOn = { on -> graph.journal.enabled = on; journalOn = on },
         onClearJournal = { graph.journal.clear(); journalSummary = JournalStore.NOTHING_SAVED },
         ram = ram,
+        phone = phone,
         memorySearch = memorySearchStatus,
-        constants = remember(settings?.fallbackWaitSeconds, settings?.avatarSizeDp) {
+        needs = needs,
+        onFix = { kind ->
+            when (kind) {
+                NeedKind.MODEL -> onOpenSettings()
+                NeedKind.MIC -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                NeedKind.KEYBOARD -> runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                NeedKind.NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        },
+        onManageModels = onOpenSettings,
+        debugExtra = { LastTurnPanel(); BackgroundModelPanel(graph); RecordRequestsPanel(graph); StrictModePanel() },
+        constants = remember(settings?.fallbackWaitSeconds, settings?.avatarSizeDp, settings?.companionSounds) {
             systemConstantChecks(settings?.fallbackWaitSeconds, settings?.avatarSizeDp, settings?.companionSounds)
         },
-        online = online,
-        decision = decision,
         onService = { on ->
             scope.launch { graph.settings.setServiceEnabled(on) }
             if (on) {
@@ -286,367 +272,110 @@ fun StatusScreen(graph: AppGraph, onOpenSettings: () -> Unit = {}) {
                 AssistantService.stop(ctx)
             }
         },
-        onRefresh = { graph.owui.invalidateHealth(); graph.chatterbox.invalidateHealth(); refresh++ },
-        voice = settings?.let { s ->
-            VoiceBackendUi(
-                endpoint = s.chatterboxBaseUrl,
-                cfTokenSaved = savedSecrets.orEmpty().containsAll(listOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET)),
-                apiKeySaved = SecretKey.CHATTERBOX_API_KEY in savedSecrets.orEmpty(),
-                chosen = chatterboxChosen,
-                health = voiceHealth,
-                lastReply = lastVoiceReply,
-                onDeviceEngine = ttsEngine?.let { e ->
-                    if (e.fellBack) "${e.label} (saved engine not installed, using default)" else e.label
-                },
-                onConfigure = onOpenSettings,
-            )
-        },
-        avatar = settings?.let { s ->
-            AvatarOverlayUi(
-                on = s.avatarOverlay,
-                granted = canOverlay,
-                serviceRunning = running,
-                hasAtlas = hasAtlas,
-                hasLayout = hasLayout,
-                note = atlasNote,
-                phoneGranted = phoneGranted,
-                guardOn = guardOn,
-                name = s.companionName,
-                sizeDp = s.avatarSizeDp,
-                avatarMode = s.avatarMode,
-                onName = { v -> scope.launch { graph.settings.setCompanionName(v) } },
-                onSize = { v -> scope.launch { graph.settings.setAvatarSizeDp(v) } },
-                onAvatarMode = { m -> scope.launch { graph.settings.setAvatarMode(m) } },
-                roam = s.avatarRoam,
-                roamTrail = RoamTrail.decode(s.avatarRoamTrail).points.size,
-                onRoam = { v -> scope.launch { graph.settings.setAvatarRoam(v) } },
-                onForgetTrail = { scope.launch { graph.settings.clearAvatarRoamTrail() } },
-                sounds = s.companionSounds,
-                onSounds = { v -> scope.launch { graph.settings.setCompanionSounds(v) } },
-                onToggle = { on ->
-                    // The Hide/Show <name> notification needs this on Android 13+; ask once, with the toggle.
-                    if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    // Save first, then start the service or the grant screen, in that order.
-                    scope.launch {
-                        graph.settings.setAvatarOverlay(on)
-                        if (on && !running) {
-                            graph.settings.setServiceEnabled(true)
-                            runCatching { AssistantService.start(ctx) }
-                        }
-                        if (on && !canOverlay) runCatching { ctx.startActivity(AvatarOverlay.permissionIntent(ctx)) }
-                    }
-                },
-                onPhone = { phonePermission.launch(Manifest.permission.READ_PHONE_STATE) },
-                onGuard = { runCatching { ctx.startActivity(AvatarOverlay.accessibilityIntent()) } },
-                onGrant = { runCatching { ctx.startActivity(AvatarOverlay.permissionIntent(ctx)) } },
-                onImport = { atlasPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
-                onImportLayout = { layoutPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-                onReset = {
-                    atlasStore.clear(); hasAtlas = false; hasLayout = false; atlasNote = "Back to Lattice HexCore."
-                    scope.launch { graph.settings.setAvatarMode(AvatarMode.HEXCORE) }
-                    AssistantService.refreshOverlay(ctx)
-                },
-            )
-        },
+        onRefresh = { refresh++ },
     )
 }
 
+/** Battery, heat and storage of this phone; any reading the phone does not give is null. */
+data class PhoneHealth(
+    val batteryPercent: Int?,
+    val charging: Boolean,
+    /** PowerManager.THERMAL_STATUS_*; null when unknown. */
+    val thermalStatus: Int?,
+    val storageFreeBytes: Long?,
+    val storageTotalBytes: Long?,
+)
+
+/** Reads [PhoneHealth]: the sticky battery broadcast (no receiver kept), the thermal status and the app's storage volume. */
+internal fun readPhoneHealth(ctx: Context): PhoneHealth {
+    val battery = runCatching { ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
+    val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    val stat = runCatching { StatFs(ctx.filesDir.absolutePath) }.getOrNull()
+    return PhoneHealth(
+        batteryPercent = if (level >= 0 && scale > 0) (level * 100 / scale) else null,
+        charging = plugged,
+        thermalStatus = runCatching { ctx.getSystemService(PowerManager::class.java)?.currentThermalStatus }.getOrNull(),
+        storageFreeBytes = stat?.availableBytes,
+        storageTotalBytes = stat?.totalBytes,
+    )
+}
+
+/** "82%", "82% · charging". */
+internal fun batteryText(percent: Int, charging: Boolean): String = "$percent%" + if (charging) " · charging" else ""
+
+/** The phone's heat in a word, with a mark when it slows replies: Normal, Warm (caution), Hot (fault). */
+internal fun thermalText(status: Int): Pair<String, SignalKind?> = when {
+    status <= PowerManager.THERMAL_STATUS_LIGHT -> "Normal" to null
+    status == PowerManager.THERMAL_STATUS_MODERATE -> "Warm" to SignalKind.CAUTION
+    else -> "Hot: replies slow down" to SignalKind.FAULT
+}
+
+/** "12.4 GB free of 128 GB"; one decimal under 100 GB, whole numbers above. */
+internal fun storageText(freeBytes: Long, totalBytes: Long): String {
+    fun gb(b: Long): String {
+        val tenths = (b / 100_000_000.0).roundToInt()
+        return if (tenths >= 1000) "${(tenths + 5) / 10} GB" else "${tenths / 10}.${tenths % 10} GB"
+    }
+    return "${gb(freeBytes)} free of ${gb(totalBytes)}"
+}
+
+/** What a "Needs you" row can fix, and the words on its button. */
+enum class NeedKind(val fix: String) {
+    MODEL("Open Models"),
+    MIC("Allow"),
+    KEYBOARD("Turn on"),
+    NOTIFICATIONS("Allow"),
+}
+
+/** One problem on Status: what is wrong, what it stops, and the [kind] whose button fixes it. */
+data class StatusNeed(val kind: NeedKind, val title: String, val detail: String)
+
 /**
- * The Status "Voice backend" panel (#114). [health] null = still checking, or not probed because
- * Chatterbox is not the chosen voice ([chosen] false).
+ * The "Needs you" list, most blocking first. A value still being read (null) never raises a problem,
+ * so the card does not flash a false alarm while Status opens.
  */
+internal fun statusNeeds(
+    localModelReady: Boolean?,
+    micAllowed: Boolean,
+    keyboardOn: Boolean?,
+    assistantRunning: Boolean,
+    notificationsAllowed: Boolean,
+): List<StatusNeed> = buildList {
+    if (localModelReady == false) add(StatusNeed(NeedKind.MODEL, "No model on this phone is ready", "Pick or download one so replies stay on this phone."))
+    if (!micAllowed) add(StatusNeed(NeedKind.MIC, "Microphone is off", "Hex can't hear you in the Hub or from the bubble."))
+    if (assistantRunning && !notificationsAllowed) add(StatusNeed(NeedKind.NOTIFICATIONS, "Notifications are off", "The always-on assistant answers from its notification."))
+    if (keyboardOn == false) add(StatusNeed(NeedKind.KEYBOARD, "Lattice keyboard is off", "Turn it on in Android's keyboard list to rewrite text in any app."))
+}
+
+/** The line under the Status title: how many things need the user, then the network. */
+internal fun statusSummary(needs: Int, online: Boolean): String =
+    (if (needs == 0) "All good" else if (needs == 1) "1 thing needs you" else "$needs things need you") +
+        " · " + if (online) "Online" else "Offline"
+
+/** The on-device voice and its Android TTS engine (#127); the Hub's voice channel reads the same facts. */
 data class VoiceBackendUi(
-    val endpoint: String,
-    val cfTokenSaved: Boolean,
-    val apiKeySaved: Boolean,
-    val chosen: Boolean,
-    val health: ChatterboxStatus?,
-    /**
-     * How Chatterbox did on the last chunk it was tried for (for a reply of several chunks, its last
-     * chunk); null: none since the app started.
-     */
-    val lastReply: RemoteSpeechOutcome? = null,
     val onConfigure: () -> Unit = {},
     /** The on-device voice's Android TTS engine (#127), with a note when it fell back; null = not bound yet. */
     val onDeviceEngine: String? = null,
 )
 
-@Composable
-private fun VoiceBackendPanel(ui: VoiceBackendUi) {
-    val cs = MaterialTheme.colorScheme
-    val halo = when {
-        !ui.chosen -> null
-        ui.health == null -> SignalKind.CAUTION
-        ui.health.ok -> SignalKind.LOCAL
-        voiceSignal(ui.health) == SignalKind.CAUTION -> SignalKind.CAUTION
-        else -> SignalKind.FAULT
-    }
-    Panel(accent = halo) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Chatterbox TTS", style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
-            if (halo != null) {
-                // Chatterbox is remote: idle ring while checking, ring when online, ring + square when down.
-                Led(
-                    // Caution for Private Mode / not configured, fault when down (see voiceSignal).
-                    signal = ui.health?.let { voiceSignal(it) },
-                    route = if (ui.health == null) dev.lattice.edge.ui.components.SignalRoute.IDLE else dev.lattice.edge.ui.components.SignalRoute.REMOTE,
-                    busy = ui.health == null, size = 9.dp,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    when { ui.health == null -> "CHECKING"; ui.health.ok -> "ONLINE"; else -> ui.health.label.uppercase() },
-                    style = CodeStyle, color = halo.ink(),
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Readout("Endpoint", ui.endpoint)
-        // F-08: a missing credential is only a warning when this backend is the chosen voice.
-        @Composable
-        fun credential(label: String, saved: Boolean) = Readout(
-            label,
-            when { saved -> "Saved"; ui.chosen -> "Missing"; else -> "Not set" },
-            valueColor = when { saved -> SignalKind.LOCAL.ink(); ui.chosen -> SignalKind.CAUTION.ink(); else -> cs.onSurfaceVariant },
-        )
-        credential("CF Service Token", ui.cfTokenSaved)
-        credential("API Key", ui.apiKeySaved)
-        Readout(
-            "Health",
-            when {
-                !ui.chosen -> "Not in use (on-device voice)"
-                ui.health == null -> "Checking"
-                else -> ui.health.statusLabel
-            },
-            valueColor = halo?.ink() ?: cs.onSurfaceVariant,
-        )
-        // The readout is one line; the full sentence (reason, piece, timing) wraps below it.
-        val last = ui.lastReply
-        Readout(
-            "Last reply",
-            when (last) {
-                null -> "None yet"
-                is RemoteSpeechOutcome.FirstAudio -> last.provider.label
-                is RemoteSpeechOutcome.FellBack -> "Fell back"
-            },
-            valueColor = when (last) {
-                null -> cs.onSurfaceVariant
-                is RemoteSpeechOutcome.FirstAudio -> SignalKind.LOCAL.ink()
-                is RemoteSpeechOutcome.FellBack -> SignalKind.FAULT.ink()
-            },
-        )
-        if (last != null) {
-            Text(last.summary(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-        }
-        Readout("On-device engine", ui.onDeviceEngine ?: "Not started")
-        Spacer(Modifier.height(10.dp))
-        PillButton("Configure in Settings", ui.onConfigure)
-    }
-}
-
-/** State and actions of the "<name> everywhere" panel; null hides the panel (snapshot tests). */
-data class AvatarOverlayUi(
-    val on: Boolean,
-    val granted: Boolean,
-    val serviceRunning: Boolean,
-    val hasAtlas: Boolean,
-    val note: String?,
-    val phoneGranted: Boolean,
-    val guardOn: Boolean,
-    val onToggle: (Boolean) -> Unit,
-    val onPhone: () -> Unit,
-    val onGuard: () -> Unit,
-    val onGrant: () -> Unit,
-    val onImport: () -> Unit,
-    val onReset: () -> Unit,
-    val hasLayout: Boolean = false,
-    val onImportLayout: () -> Unit = {},
-    /** The companion's name (#108), normalized; [onName] saves raw text (blank = back to the default). */
-    val name: String = CompanionName.DEFAULT,
-    val onName: (String) -> Unit = {},
-    /** Bubble diameter in dp; [onSize] saves it and the overlay resizes live. */
-    val sizeDp: Int = EdgeDock.BUBBLE_DP,
-    val onSize: (Int) -> Unit = {},
-    val avatarMode: AvatarMode = AvatarMode.DEFAULT,
-    val onAvatarMode: (AvatarMode) -> Unit = {},
-    /** "Roam on screen": the bubble wanders inside the safe area by itself. Off by default. */
-    val roam: Boolean = false,
-    /** How many remembered targets the trail holds; zero hides the Forget trail pill. */
-    val roamTrail: Int = 0,
-    val onRoam: (Boolean) -> Unit = {},
-    val onForgetTrail: () -> Unit = {},
-    /** "Companion sounds": short earcons on pose changes, taps, and panel open. Off by default. */
-    val sounds: Boolean = CompanionSounds.DEFAULT_ENABLED,
-    val onSounds: (Boolean) -> Unit = {},
-)
-
-@Composable
-private fun AvatarOverlayPanel(ui: AvatarOverlayUi) {
-    val ready = ui.on && ui.granted && ui.serviceRunning
-    Panel(accent = if (ready) SignalKind.LOCAL else SignalKind.CAUTION) {
-        ToggleRow(
-            "${ui.name} everywhere",
-            when {
-                !ui.on -> "Off. ${ui.name} stays out of other apps."
-                !ui.granted -> "Needs \"Display over other apps\". Tap Grant."
-                !ui.serviceRunning -> "Turn on the always-on assistant to show ${ui.name}."
-                else -> "On. Tap ${ui.name} to ask, drag to move, long-press to open the app."
-            },
-            ui.on, ui.onToggle,
-        )
-        CompanionNameRow(ui.name, ui.onName)
-        AvatarModeRow(ui.avatarMode, ui.hasAtlas, ui.onAvatarMode)
-        BubbleSizeRow(ui.sizeDp, ui.onSize)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!ui.granted) PillButton("Grant", ui.onGrant, filled = true)
-            PillButton(if (ui.hasAtlas) "Replace sprite" else "Import sprite", ui.onImport)
-            if (ui.hasAtlas || ui.hasLayout) PillButton("Use built-in", ui.onReset)
-        }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton(if (ui.hasLayout) "Replace layout" else "Import layout", ui.onImportLayout)
-        }
-        Text(
-            ui.note ?: "Sprite: a 1152 x 2304 sheet, eight rows of 192 x 288 frames (idle, talk, wave, tuning, done, error, standby, thinking). Any other grid needs a layout file (.json).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        if (ui.on) {
-            GuardRow(
-                "Hide during calls",
-                if (ui.phoneGranted) "On. Uses phone state." else "Works for most calls without it. Allow phone state to catch every call.",
-                if (ui.phoneGranted) null else "Allow" to ui.onPhone,
-            )
-            GuardRow(
-                "Hide on password fields and full-screen video",
-                if (ui.guardOn) "On (Lattice screen guard)." else "Turn on \"Lattice screen guard\" in Accessibility. It only checks for password fields and full-screen apps. If Android greys it out: App info > ⋮ > Allow restricted settings.",
-                if (ui.guardOn) null else "Open" to ui.onGuard,
-            )
-        }
-        ToggleRow(
-            "Roam on screen",
-            when {
-                !ui.on -> "Off. Turn on \"${ui.name} everywhere\" first."
-                !ui.roam -> "Off. ${ui.name} stays docked to one edge."
-                else -> "On. ${ui.name} wanders inside the safe area and rests between moves."
-            },
-            ui.roam, ui.onRoam,
-        )
-        if (ui.roam && ui.roamTrail > 0) {
-            Row(Modifier.padding(top = 8.dp)) {
-                PillButton("Forget trail", ui.onForgetTrail)
-            }
-        }
-        ToggleRow(
-            "Companion sounds",
-            when {
-                !ui.on -> "Off. Turn on \"${ui.name} everywhere\" first."
-                !ui.sounds -> "Off. ${ui.name} stays silent."
-                else -> "On. Soft earcons on poses, bubble taps, and panel open."
-            },
-            ui.sounds, ui.onSounds,
-        )
-    }
-}
-
-/** Selectable avatar style: procedural Lattice HexCore (pHi), classic Orb, or custom 8-row sprite sheet. */
-@Composable
-private fun AvatarModeRow(mode: AvatarMode, hasAtlas: Boolean, onSelect: (AvatarMode) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Text("Avatar style", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.padding(top = 4.dp))
-        PillSegments(
-            options = AvatarMode.entries,
-            selected = mode,
-            label = { m ->
-                when (m) {
-                    AvatarMode.HEXCORE -> "HexCore"
-                    AvatarMode.ORB -> "Orb"
-                    AvatarMode.SPRITE -> if (hasAtlas) "Sprite" else "Sprite (none)"
-                }
-            },
-            onSelect = onSelect,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-/** "Name your companion" (#108): typed freely, saved normalized on Save or Done; blank brings back the default. */
-@Composable
-private fun CompanionNameRow(name: String, onName: (String) -> Unit) {
-    var draft by remember(name) { mutableStateOf(name) }
-    val changed = CompanionName.normalize(draft) != name
-    val focus = LocalFocusManager.current
-    val save = {
-        if (changed) onName(draft)
-        focus.clearFocus()
-    }
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = draft,
-            // A little slack over MAX_LENGTH so pasted names with spaces still trim down to it.
-            onValueChange = { draft = it.take(CompanionName.MAX_LENGTH * 2) },
-            singleLine = true,
-            label = { Text("Name your companion") },
-            placeholder = { Text(CompanionName.DEFAULT) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { save() }),
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        PillButton("Save", save, enabled = changed)
-    }
-}
-
-/** Bubble size slider, MIN_BUBBLE_DP..MAX_BUBBLE_DP in BUBBLE_STEP_DP steps; saved when the drag ends. */
-@Composable
-private fun BubbleSizeRow(sizeDp: Int, onSize: (Int) -> Unit) {
-    var value by remember(sizeDp) { mutableStateOf(sizeDp.toFloat()) }
-    val shown = EdgeDock.bubbleDp(value.roundToInt())
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Text("Bubble size: $shown dp", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        if (isColdOccult()) {
-            ColdOccultSlider(
-                value = value,
-                onValueChange = { value = it },
-                onValueChangeFinished = { val d = EdgeDock.bubbleDp(value.roundToInt()); if (d != sizeDp) onSize(d) },
-                valueRange = EdgeDock.MIN_BUBBLE_DP.toFloat()..EdgeDock.MAX_BUBBLE_DP.toFloat(),
-                steps = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / EdgeDock.BUBBLE_STEP_DP - 1,
-            )
-        } else {
-            Slider(
-                value = value,
-                onValueChange = { value = it },
-                // Read the state here, not [shown]: a tap can finish before the next recomposition.
-                onValueChangeFinished = { val d = EdgeDock.bubbleDp(value.roundToInt()); if (d != sizeDp) onSize(d) },
-                valueRange = EdgeDock.MIN_BUBBLE_DP.toFloat()..EdgeDock.MAX_BUBBLE_DP.toFloat(),
-                steps = (EdgeDock.MAX_BUBBLE_DP - EdgeDock.MIN_BUBBLE_DP) / EdgeDock.BUBBLE_STEP_DP - 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun GuardRow(title: String, detail: String, action: Pair<String, () -> Unit>?) {
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (action != null) PillButton(action.first, action.second)
-    }
-}
-
-/** Stateless status screen. [engines] missing a key = still checking. */
+/**
+ * Status (wireframes v5, Chi 2026-12-18): what this phone needs and how it is doing, not a copy of the
+ * Hub. Top to bottom: the always-on assistant (Chi kept it on top), Needs you, This phone, Models on
+ * this phone, and the event log folded shut. Engines, voice, network and route live on the Hub.
+ */
 @Composable
 fun StatusContent(
     running: Boolean,
     engines: Map<EngineId, Boolean>,
     gemmaState: String,
     online: Boolean,
+    /** The router's last choice, one line in the Models card. */
     decision: RouteDecision?,
     onService: (Boolean) -> Unit,
+    /** Check again: re-reads the models and the phone. */
     onRefresh: () -> Unit,
     ggufState: String? = null,
     appVersion: String? = null,
@@ -659,224 +388,182 @@ fun StatusContent(
     journalSummary: String = "",
     onJournalOn: (Boolean) -> Unit = {},
     onClearJournal: () -> Unit = {},
-    avatar: AvatarOverlayUi? = null,
-    /** Active .litertlm file name (#113), shown on the LiteRT-LM tile and in the last route. */
+    /** Active .litertlm file name (#113), shown in full in the Models card (PH-05: never cut). */
     litertlmFile: String? = null,
-    /** Chatterbox voice backend panel (#114); null hides it (snapshot tests). */
-    voice: VoiceBackendUi? = null,
-    /** The tab shown first; the snapshot tests use it to open the pane they cover. */
-    initialTab: StatusTab = StatusTab.ENGINES,
-    /** The Hex system constants against their baseline, on the Debug tab; null hides the panel (snapshot tests). */
-    constants: List<ConstantCheck>? = null,
-    /** RAM figures for the Debug tab; null hides the panel (snapshot tests). */
+    /** The problems the user can fix, most blocking first; empty = all good. */
+    needs: List<StatusNeed> = emptyList(),
+    onFix: (NeedKind) -> Unit = {},
+    /** Battery, heat and storage; null while reading. */
+    phone: PhoneHealth? = null,
+    /** RAM figures for This phone; null or empty hides them. */
     ram: List<RamRow>? = null,
-    /** One line on memory search, shown in the RAM panel. */
+    /** One line on memory search, under the RAM rows. */
     memorySearch: String? = null,
+    onManageModels: () -> Unit = {},
+    /** Opens the event log on first show (the snapshot tests use it). */
+    logOpen: Boolean = false,
+    /** The Hex system constants against their baseline, in the event log; null hides the panel (snapshot tests). */
+    constants: List<ConstantCheck>? = null,
+    /** Extra panels at the end of the event log (the background model); empty in snapshot tests. */
+    debugExtra: @Composable () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
-    val density = LocalDensity.current
-    var barHeightPx by remember { mutableIntStateOf(0) }
-    val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     // One audit-row formatter for every debug row, not one per row per recomposition.
     val auditFormat = remember { auditTimeFormat() }
-    val tiles = listOf(
-        enginesOverview(engines),
-        voiceOverview(voice),
-        networkOverview(online),
-        lastRouteOverview(decision) { at -> timeFormat.format(Date(at)) },
-    )
-    // The Voice tab is not offered while [voice] is null; if it was open, Engines shows instead.
-    val tab = rememberSaveable { mutableStateOf(initialTab.key) }
-    val offered = StatusTab.offered(hasVoice = voice != null)
-    val selected = StatusTab.resolve(tab.value, hasVoice = voice != null)
 
-    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = InstrumentSpacing.xl)) {
+        ScreenHeader("Status", statusSummary(needs.size, online))
         Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scroll)
-                .padding(bottom = with(density) { barHeightPx.toDp() } + 24.dp),
+            Modifier.padding(horizontal = InstrumentSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
         ) {
-            // Chatterbox is named in the header only when it is the chosen voice and its state is known.
-            // Refresh lives in the bottom action bar, which is always shown.
-            val voiceHeader = voice?.takeIf { it.chosen }?.health
-            ScreenHeader("Status", ChatterboxStatus.headerSubtitle(online, voiceHeader))
-
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Panel(accent = if (running) SignalKind.LOCAL else SignalKind.CAUTION) {
-                    ToggleRow(
-                        "Always-on assistant",
-                        if (running) "Running. Reply from the notification." else "Standby. Turn on to keep the LiteRT-LM model warm.",
-                        running, onService,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    val strikeText = remember(lastStrike) { StrikeRow.text(lastStrike) }
-                    Readout(
-                        "Last strike",
-                        strikeText,
-                        valueColor = if (strikeText == StrikeRow.NONE) MaterialTheme.colorScheme.onSurfaceVariant else SignalKind.CAUTION.ink(),
-                    )
-                    Text(
-                        "Kind only: no text and no app name.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            // Chi 14:13Z: the always-on assistant stays at the top of Status.
+            Panel(accent = if (running) SignalKind.LOCAL else SignalKind.CAUTION) {
+                ToggleRow(
+                    "Always-on assistant",
+                    if (running) "Running. Reply from the notification." else "Standby. Turn on to keep LiteRT-LM warm.",
+                    running, onService,
+                )
+                Spacer(Modifier.height(InstrumentSpacing.sm))
+                val strikeText = remember(lastStrike) { StrikeRow.text(lastStrike) }
+                Readout(
+                    "Last strike",
+                    strikeText,
+                    valueColor = if (strikeText == StrikeRow.NONE) cs.onSurfaceVariant else SignalKind.CAUTION.ink(),
+                )
+                Text("Kind only: no text and no app name.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
 
-            // The tab strip: one tab per detail pane, with the same summary a tile used to carry.
-            HubTabRow(
-                tabs = offered.map { t -> HubTabSpec(t.key, t.label, t.badge(tiles, voice != null)) },
-                selectedKey = selected.key,
-                onSelect = { tab.value = it },
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
+            NeedsPanel(needs, onFix)
+            PhonePanel(phone, ram, memorySearch, appVersion)
+            ModelsPanel(engines, gemmaState, ggufState, litertlmFile, decision, onRefresh, onManageModels)
 
-            when (selected) {
-                StatusTab.ENGINES -> StatusEnginesPane(engines, gemmaState, ggufState, appVersion, litertlmFile)
-                StatusTab.VOICE -> StatusVoicePane(voice)
-                StatusTab.NETWORK -> StatusNetworkPane(online)
-                StatusTab.ROUTE -> StatusRoutePane(decision, engines, litertlmFile, cs)
-                StatusTab.COMPANION -> StatusCompanionPane(avatar)
-                StatusTab.DEBUG -> StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs, constants, ram, memorySearch)
+            CollapsibleCard(
+                title = "Event log",
+                summary = if (debugEvents.isEmpty()) "No events yet" else "${debugEvents.size} events, newest first",
+                initiallyOpen = logOpen,
+            ) {
+                StatusDebugPane(debugEvents, onCopyDebug, onClearDebug, journalOn, journalSummary, onJournalOn, onClearJournal, auditFormat, cs, constants, debugExtra)
             }
         }
-
-        StatusActionBar(
-            onRefresh = onRefresh,
-            onCopyLog = onCopyDebug,
-            canCopy = debugEvents.isNotEmpty(),
-            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeightPx = it.height },
-        )
     }
 }
 
-/** The tabs of the Status screen: one pane per kind of state, so nothing is one long scroll. */
-enum class StatusTab(val key: String, val label: String) {
-    ENGINES("engines", "Engines"),
-    VOICE("voice", "Voice"),
-    NETWORK("network", "Network"),
-    ROUTE("route", "Route"),
-    COMPANION("companion", "Companion"),
-    DEBUG("debug", "Debug");
-
-    /** The one-word state the tab shows under its label, taken from the overview tiles. */
-    internal fun badge(tiles: List<OverviewTile>, hasVoice: Boolean): String? {
-        if (this == VOICE && !hasVoice) return null
-        val section = when (this) {
-            ENGINES -> StatusSection.ENGINES
-            VOICE -> StatusSection.VOICE
-            NETWORK -> StatusSection.NETWORK
-            ROUTE -> StatusSection.ROUTE
-            else -> return null
-        }
-        return tiles.firstOrNull { it.section == section }?.state
-    }
-
-    companion object {
-        /** The tabs the strip offers, in order. Voice is left out while there is no voice backend. */
-        fun offered(hasVoice: Boolean): List<StatusTab> = entries.filter { it != VOICE || hasVoice }
-
-        /** The open tab for a saved [key]: an unknown key, or a tab that is not offered, opens Engines. */
-        fun resolve(key: String?, hasVoice: Boolean): StatusTab =
-            offered(hasVoice).firstOrNull { it.key == key } ?: ENGINES
-    }
-}
-
+/**
+ * Needs you: each problem with its fix button, or one calm line when nothing needs the user. The
+ * title carries the state ("Nothing needs you" when all is well, ST-03); the count stays in the
+ * screen subtitle only (ST-04).
+ */
 @Composable
-private fun StatusEnginesPane(
+private fun NeedsPanel(needs: List<StatusNeed>, onFix: (NeedKind) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Panel(accent = if (needs.isEmpty()) SignalKind.LOCAL else SignalKind.CAUTION) {
+        CardHeading(if (needs.isEmpty()) "Nothing needs you" else "Needs you", Modifier.semantics { heading() })
+        if (needs.isEmpty()) {
+            Row(Modifier.padding(top = InstrumentSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                Led(signal = null, route = SignalRoute.LOCAL, size = 8.dp)
+                Spacer(Modifier.width(InstrumentSpacing.sm))
+                Text("Model, microphone, keyboard and notifications are fine.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+            }
+        }
+        needs.forEach { n ->
+            Row(
+                Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm).semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Led(signal = SignalKind.CAUTION, route = null, size = 8.dp)
+                Spacer(Modifier.width(InstrumentSpacing.sm))
+                Column(Modifier.weight(1f)) {
+                    Text(n.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                    Text(n.detail, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(InstrumentSpacing.sm))
+                PillButton(n.kind.fix, { onFix(n.kind) }, filled = true)
+            }
+        }
+    }
+}
+
+/** This phone: memory, battery, heat and storage. Smooth-frame counts are not shown: the app does not measure them yet. */
+@Composable
+private fun PhonePanel(phone: PhoneHealth?, ram: List<RamRow>?, memorySearch: String?, appVersion: String?) {
+    val cs = MaterialTheme.colorScheme
+    Panel {
+        CardHeading("This phone", Modifier.semantics { heading() })
+        Spacer(Modifier.height(InstrumentSpacing.xs))
+        if (phone == null && ram.isNullOrEmpty()) {
+            Text("Reading…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        phone?.batteryPercent?.let { Readout("Battery", batteryText(it, phone.charging)) }
+        phone?.thermalStatus?.let { t ->
+            val (word, mark) = thermalText(t)
+            Readout("Heat", word, valueColor = mark?.ink() ?: cs.onSurface)
+        }
+        val free = phone?.storageFreeBytes
+        val total = phone?.storageTotalBytes
+        if (free != null && total != null && total > 0) Readout("Storage", storageText(free, total))
+        ram.orEmpty().forEach { Readout(it.label, it.value) }
+        if (memorySearch != null) {
+            Text("Memory search: $memorySearch", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = InstrumentSpacing.xs))
+        }
+        if (appVersion != null) Readout("App version", appVersion)
+    }
+}
+
+/**
+ * Models on this phone: one row per engine with its light and state word, the model file in full on
+ * its own line (it wraps rather than being cut), the router's last choice, then Check again and Manage.
+ */
+@Composable
+private fun ModelsPanel(
     engines: Map<EngineId, Boolean>,
     gemmaState: String,
     ggufState: String?,
-    appVersion: String?,
     litertlmFile: String?,
-) {
-    // Two columns: the LiteRT-LM tile carries the active file name, which needs the width.
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        EngineTile(EngineId.NANO, engines[EngineId.NANO], Modifier.weight(1f).fillMaxHeight())
-        EngineTile(
-            EngineId.GEMMA, engines[EngineId.GEMMA], Modifier.weight(1f).fillMaxHeight(),
-            title = LITERTLM_TILE,
-            subtitle = litertlmFile ?: "on-device",
-            readyText = litertlmReadyText(gemmaState),
-        )
-    }
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        EngineTile(EngineId.OWUI, engines[EngineId.OWUI], Modifier.weight(1f).fillMaxHeight())
-        if (EngineId.GGUF in engines) EngineTile(EngineId.GGUF, engines[EngineId.GGUF], Modifier.weight(1f).fillMaxHeight())
-        else Spacer(Modifier.weight(1f))
-    }
-    Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
-        if (appVersion != null) {
-            Readout("App version", appVersion)
-        }
-        Readout("LiteRT-LM engine", gemmaState)
-        if (ggufState != null) {
-            Readout("GGUF engine", ggufState)
-        }
-    }
-}
-
-@Composable
-private fun StatusVoicePane(voice: VoiceBackendUi?) {
-    if (voice == null) return
-    Column(Modifier.padding(horizontal = 16.dp)) { VoiceBackendPanel(voice) }
-}
-
-@Composable
-private fun StatusNetworkPane(online: Boolean) {
-    Column(Modifier.padding(horizontal = 22.dp)) {
-        Readout("Network", if (online) "online" else "offline", valueColor = if (online) SignalKind.LOCAL.ink() else SignalKind.CAUTION.ink())
-    }
-}
-
-@Composable
-private fun StatusRoutePane(
     decision: RouteDecision?,
-    engines: Map<EngineId, Boolean>,
-    litertlmFile: String?,
-    cs: ColorScheme,
+    onRefresh: () -> Unit,
+    onManageModels: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        if (decision == null) {
-            Panel {
-                Text("No messages routed yet", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                Text(
-                    "Send a message in Chat. The engines the router tried, in order, and why, will show here.",
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        } else {
-            RouteTrace(decision, engines, litertlmFile)
+    val cs = MaterialTheme.colorScheme
+    Panel {
+        CardHeading("Models on this phone", Modifier.semantics { heading() })
+        ModelRow(EngineId.GEMMA, engines[EngineId.GEMMA], readyText = litertlmReadyText(gemmaState), file = litertlmFile ?: "No model file", problem = gemmaState.takeIf { litertlmFile != null && engines[EngineId.GEMMA] == false })
+        ModelRow(EngineId.NANO, engines[EngineId.NANO], file = "Built into Android (AICore)")
+        if (EngineId.GGUF in engines) ModelRow(EngineId.GGUF, engines[EngineId.GGUF], file = null, problem = ggufState?.takeUnless { it.startsWith("Ready") })
+        val route = lastRouteOverview(decision) { "" }
+        Readout("Last route", if (decision == null) route.state else "${route.state} · ${shownTime(decision.atMillis)}", Modifier.padding(top = InstrumentSpacing.sm))
+        Row(
+            Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+        ) {
+            PillButton("Check again", onRefresh, Modifier.weight(1f))
+            PillButton("Manage", onManageModels, Modifier.weight(1f), filled = true)
         }
     }
 }
 
+/** One engine: light, name and state word in a row; the file (or where it lives) under it in full; a problem line when there is one. */
 @Composable
-private fun StatusCompanionPane(avatar: AvatarOverlayUi?) {
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        if (avatar == null) {
-            // No companion state to show (it is not wired in here): say so, not an empty pane.
-            Panel {
-                Text(
-                    COMPANION_EMPTY_TITLE,
-                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    COMPANION_EMPTY_DETAIL,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        } else {
-            AvatarOverlayPanel(avatar)
+private fun ModelRow(engine: EngineId, ok: Boolean?, file: String?, readyText: String = "Ready", problem: String? = null) {
+    val cs = MaterialTheme.colorScheme
+    val state = when (ok) { null -> "Checking"; true -> readyText; false -> "Offline" }
+    val ink = when (ok) { null -> SignalKind.CAUTION.ink(); true -> SignalKind.LOCAL.ink(); false -> SignalKind.FAULT.ink() }
+    Column(Modifier.fillMaxWidth().padding(top = InstrumentSpacing.sm).semantics(mergeDescendants = true) {}) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Led(
+                signal = if (ok == false) SignalKind.FAULT else null,
+                route = if (ok == true) SignalRoute.LOCAL else SignalRoute.IDLE,
+                busy = ok == null, size = 8.dp,
+            )
+            Spacer(Modifier.width(InstrumentSpacing.sm))
+            Text(engine.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
+            Text(state, style = CodeStyle, color = ink)
         }
+        if (file != null) Text(file, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = InstrumentSpacing.lg))
+        if (problem != null) Text(problem, style = MaterialTheme.typography.bodySmall, color = SignalKind.FAULT.ink(), modifier = Modifier.padding(start = InstrumentSpacing.lg))
     }
 }
-
-internal const val COMPANION_EMPTY_TITLE = "Companion not available"
-internal const val COMPANION_EMPTY_DETAIL = "The companion's settings are not available right now."
 
 @Composable
 private fun StatusDebugPane(
@@ -890,12 +577,11 @@ private fun StatusDebugPane(
     auditFormat: DateFormat,
     cs: ColorScheme,
     constants: List<ConstantCheck>? = null,
-    ram: List<RamRow>? = null,
-    memorySearch: String? = null,
+    debugExtra: @Composable () -> Unit = {},
 ) {
     // Debug panel (#61): loads, first-token and total times, fallbacks, errors, and how the
     // app's process ended last time. Timings and error text only; no prompt or reply text.
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column {
         Panel {
             Row(
                 Modifier.fillMaxWidth(),
@@ -935,29 +621,7 @@ private fun StatusDebugPane(
             PillButton("Clear journal", onClearJournal, enabled = journalSummary.isNotEmpty() && journalSummary != JournalStore.NOTHING_SAVED)
         }
         if (constants != null) SystemConstantsPanel(constants, cs)
-        if (ram != null) RamPanel(ram, memorySearch, cs)
-    }
-}
-
-/**
- * RAM on this phone and how large one more model could be, by the rule the engines obey
- * ([RamReadout]); plus one line on memory search. Read when the screen opens and on Refresh.
- */
-@Composable
-private fun RamPanel(ram: List<RamRow>, memorySearch: String?, cs: ColorScheme) {
-    Panel(Modifier.padding(top = 8.dp)) {
-        Text("RAM and memory search", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.semantics { heading() })
-        Text(
-            "Sizes are estimates: a model takes its file size times 1.25, plus 256 MB, plus 64 KB for each token of context window.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-        )
-        if (ram.isEmpty()) {
-            Text("RAM figures are not available on this phone.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        }
-        ram.forEach { Readout(it.label, it.value) }
-        if (memorySearch != null) {
-            Text("Memory search: $memorySearch", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-        }
+        debugExtra()
     }
 }
 
@@ -1003,11 +667,11 @@ internal data class OverviewTile(
 }
 
 /** Engines the Status screen always probes; GGUF shows only when it is in the map. */
-private val PROBED_ENGINES = listOf(EngineId.NANO, EngineId.GEMMA, EngineId.OWUI)
+private val PROBED_ENGINES = listOf(EngineId.NANO, EngineId.GEMMA)
 
 /**
  * Engines tile: how many known engines are ready. Local route when an on-device engine is ready,
- * remote when only Open WebUI is, idle with a fault mark when every known engine is offline. Busy
+ * idle with a fault mark when every known engine is offline. Busy
  * while any probed engine is still checking (missing from [engines]).
  */
 internal fun enginesOverview(engines: Map<EngineId, Boolean>): OverviewTile {
@@ -1015,14 +679,12 @@ internal fun enginesOverview(engines: Map<EngineId, Boolean>): OverviewTile {
     val ready = engines.count { it.value }
     val checking = PROBED_ENGINES.count { it !in engines }
     val localReady = engines.any { it.key.local && it.value }
-    val remoteReady = engines.any { !it.key.local && it.value }
     val allOffline = known > 0 && ready == 0 && checking == 0
     return OverviewTile(
         section = StatusSection.ENGINES,
         title = "Engines",
         state = when {
             localReady -> "On-device"
-            remoteReady -> "Remote only"
             allOffline -> "Offline"
             else -> "Checking"
         },
@@ -1033,7 +695,6 @@ internal fun enginesOverview(engines: Map<EngineId, Boolean>): OverviewTile {
         },
         route = when {
             localReady -> SignalRoute.LOCAL
-            remoteReady -> SignalRoute.REMOTE
             else -> SignalRoute.IDLE
         },
         signal = if (allOffline) SignalKind.FAULT else null,
@@ -1041,33 +702,12 @@ internal fun enginesOverview(engines: Map<EngineId, Boolean>): OverviewTile {
     )
 }
 
-/**
- * Voice tile: Chatterbox health when it is the chosen voice (ring; fault mark when not online; idle
- * ring pulsing while checking), otherwise the on-device voice and its Android TTS engine (dot).
- * [voice] null = settings not read yet.
- */
+/** Voice tile: the on-device voice and its Android TTS engine. [voice] null = settings not read yet. */
 internal fun voiceOverview(voice: VoiceBackendUi?): OverviewTile {
-    fun tile(state: String, detail: String, route: SignalRoute?, signal: SignalKind? = null, busy: Boolean = false) =
-        OverviewTile(StatusSection.VOICE, "Voice backend", state, detail, route, signal, busy)
+    fun tile(state: String, detail: String, route: SignalRoute?) =
+        OverviewTile(StatusSection.VOICE, "Voice", state, detail, route, null, false)
     if (voice == null) return tile("Not loaded", "Reading voice settings", SignalRoute.IDLE)
-    if (!voice.chosen) return tile("On-device", voice.onDeviceEngine ?: "Engine not started", SignalRoute.LOCAL)
-    val health = voice.health
-    return when {
-        health == null -> tile("Checking", "Chatterbox", SignalRoute.IDLE, busy = true)
-        health.ok -> tile(health.label, "Chatterbox", SignalRoute.REMOTE)
-        else -> tile(health.label, "Chatterbox", SignalRoute.REMOTE, voiceSignal(health))
-    }
-}
-
-/**
- * Mark of a Chatterbox state: none when online; caution when the user's own choice or setup keeps it
- * off (Private Mode, not configured); fault when it is down, refuses access or errors.
- */
-internal fun voiceSignal(health: ChatterboxStatus): SignalKind? = when (health) {
-    ChatterboxStatus.ONLINE -> null
-    ChatterboxStatus.BLOCKED_PRIVATE, ChatterboxStatus.NOT_CONFIGURED -> SignalKind.CAUTION
-    ChatterboxStatus.OFFLINE, ChatterboxStatus.TIMEOUT, ChatterboxStatus.ACCESS_DENIED,
-    ChatterboxStatus.UNAUTHORIZED, ChatterboxStatus.ERROR -> SignalKind.FAULT
+    return tile("On-device", voice.onDeviceEngine ?: "Engine not started", SignalRoute.LOCAL)
 }
 
 /** Network tile: online, or offline with the caution mark. No route shape: the network is not an engine. */
@@ -1075,18 +715,18 @@ internal fun networkOverview(online: Boolean): OverviewTile = OverviewTile(
     section = StatusSection.NETWORK,
     title = "Network",
     state = if (online) "Online" else "Offline",
-    detail = if (online) "Remote engines can be tried" else "On-device engines only",
+    detail = if (online) "Web tools can be used" else "On-device engines only",
     route = null,
     signal = if (online) null else SignalKind.CAUTION,
 )
 
-/** Last route tile: the first engine the router chose and when; "None yet" before any message. */
+/** Last route tile: the first engine the router chose and when; "No reply yet" before any message (same words as the Hub, ST-15). */
 internal fun lastRouteOverview(decision: RouteDecision?, timeOf: (Long) -> String): OverviewTile {
     val first = decision?.order?.firstOrNull()
     return if (decision == null || first == null) {
-        OverviewTile(StatusSection.ROUTE, "Last route", "None yet", "Send a message in Chat", SignalRoute.IDLE, null)
+        OverviewTile(StatusSection.ROUTE, "Last route", "No reply yet", "Send a message in Chat", SignalRoute.IDLE, null)
     } else {
-        OverviewTile(StatusSection.ROUTE, "Last route", first.label, "At ${timeOf(decision.atMillis)}", routeOf(first), null)
+        OverviewTile(StatusSection.ROUTE, "Last route", first.title, "At ${timeOf(decision.atMillis)}", routeOf(first), null)
     }
 }
 
@@ -1141,44 +781,6 @@ private fun AuditRow(e: DebugEvent, timeFormat: DateFormat) {
     }
 }
 
-/**
- * Bottom action bar, always shown: `surfaceContainerHigh` with a top hairline and a grab handle (look
- * only, it does not drag). Refresh re-probes the engines and the voice backend; Copy log copies the
- * debug events.
- */
-@Composable
-private fun StatusActionBar(onRefresh: () -> Unit, onCopyLog: () -> Unit, canCopy: Boolean, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    // No inset padding: AppFrame's safeDrawingPadding already consumed the insets and the Dock sits
-    // below this screen, so the bar only needs to stay compact above it.
-    Box(modifier.fillMaxWidth().background(cs.surfaceContainerHigh)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(cs.outlineVariant))
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 4.dp)
-                .size(width = 32.dp, height = 4.dp)
-                .clip(CircleShape)
-                .background(cs.outline),
-        )
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            PillButton("Refresh", onRefresh, Modifier.weight(1f), filled = true)
-            // The tonal fill matches the bar, so a hairline marks the button's edge.
-            PillButton(
-                "Copy log", onCopyLog,
-                Modifier.weight(1f).border(1.dp, cs.outlineVariant, MaterialTheme.shapes.small),
-                enabled = canCopy,
-            )
-        }
-    }
-}
-
-/** Tile title of the LiteRT-LM engine (EngineId.GEMMA), as in the Status mockup (#113). */
-private const val LITERTLM_TILE = "LiteRT-LM"
-
 /** How often Status re-reads the network state. */
 private const val NETWORK_POLL_MS = 3_000L
 
@@ -1189,72 +791,84 @@ internal fun litertlmReadyText(gemmaState: String): String {
     return if (backend.isEmpty()) "Ready" else "Ready ($backend)"
 }
 
-/** One engine as a tall tile: sigil, short name, LED and state word. */
+/**
+ * Status > Debug > What the model got last turn (Chi 2026-12-19): the exact system text, earlier turns, sent
+ * message, tool list, thinking and output settings handed to LiteRT-LM for the last chat turn, and what came
+ * back. In memory only; Show re-reads it, Copy puts the whole text on the clipboard.
+ */
 @Composable
-private fun EngineTile(
-    engine: EngineId,
-    ok: Boolean?,
-    modifier: Modifier = Modifier,
-    title: String = engine.short,
-    subtitle: String = if (engine.local) "on-device" else "home server",
-    readyText: String = "Ready",
-) {
+private fun LastTurnPanel() {
     val cs = MaterialTheme.colorScheme
-    val halo = when (ok) { null -> SignalKind.CAUTION; false -> SignalKind.FAULT; true -> if (engine.local) SignalKind.LOCAL else SignalKind.REMOTE }
-    val state = when (ok) { null -> "Checking"; true -> readyText; false -> "Offline" }
-    Panel(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            EngineSigil(engine, if (ok == true) halo.ink() else cs.onSurfaceVariant, 14.dp)
-            Spacer(Modifier.weight(1f))
-            Led(
-                signal = if (ok == false) SignalKind.FAULT else null,
-                route = when { ok == null -> SignalRoute.IDLE; engine.local -> SignalRoute.LOCAL; else -> SignalRoute.REMOTE },
-                busy = ok == null, size = 9.dp,
-            )
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    var open by remember { mutableStateOf(false) }
+    val text = remember(tick) { dev.lattice.edge.debug.LastTurn.last?.let(dev.lattice.edge.debug.LastTurn::text) }
+    Panel(Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
+        Text("What the model got last turn", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        Text(
+            if (text == null) "No LiteRT-LM chat turn since the app started." else "Exactly what LiteRT-LM was handed for the last chat turn, and what came back. Kept in memory only.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
+            PillButton(if (open) "Hide" else "Show", { tick++; open = !open })
+            if (text != null) PillButton("Copy", {
+                ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Lattice Edge last turn", text))
+            })
         }
-        Spacer(Modifier.height(18.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(10.dp))
-        Text(state, style = CodeStyle, color = halo.ink())
+        if (open && text != null) {
+            Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onSurface, modifier = Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.xs))
+        }
     }
 }
 
-/** The router's try order as a real sequence: numbered stops on a rail, first stop highlighted. */
+/**
+ * Status > Debug > Record full requests (#357): the last 5 requests and replies per engine, kept in the
+ * app's private files for phone tests; off deletes them.
+ */
 @Composable
-private fun RouteTrace(d: RouteDecision, engines: Map<EngineId, Boolean>, litertlmFile: String?) {
+private fun RecordRequestsPanel(graph: dev.lattice.edge.AppGraph) {
     val cs = MaterialTheme.colorScheme
-    Panel(accent = SignalKind.REMOTE) {
-        Text(d.reason, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+    var on by remember { mutableStateOf(graph.requestRecorder.enabled) }
+    Panel(Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Record full requests", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
+            Switch(checked = on, onCheckedChange = { v -> graph.setRecordRequests(v); on = v })
+        }
         Text(
-            "At " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(d.atMillis)) + if (d.needsTools) ", tools needed" else "",
+            "Keeps the last 5 requests and replies per engine: system prompt, history, memory and screen blocks, tools, settings and the reply. Stays on this phone in the app's private files, never shared or uploaded. Read with adb: run-as dev.lattice.edge cat files/debug-requests/gemma.jsonl. Turning it off deletes them.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.xs),
+        )
+    }
+}
+
+/**
+ * Status > Debug (hardening H1-H3): start-up time, and in debug builds what StrictMode caught on the main thread
+ * and in leak checks, grouped by the app's own line. Refresh re-reads the counts; Reset starts a new count.
+ */
+@Composable
+private fun StrictModePanel() {
+    val cs = MaterialTheme.colorScheme
+    var tick by remember { mutableStateOf(0) }
+    val sites = remember(tick) { dev.lattice.edge.debug.StrictModeWatch.top() }
+    val total = remember(tick) { dev.lattice.edge.debug.StrictModeWatch.total() }
+    Panel(Modifier.padding(top = dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
+        Text("Start-up and main thread", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        val graphMs = dev.lattice.edge.debug.StrictModeWatch.graphMs
+        val startMs = dev.lattice.edge.debug.StrictModeWatch.startMs
+        Text(
+            if (graphMs != null && startMs != null) "App graph $graphMs ms; process start to app ready $startMs ms." else "Start-up not measured yet.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
-        Spacer(Modifier.height(14.dp))
-        d.order.forEachIndexed { i, e ->
-            val halo = if (e.local) SignalKind.LOCAL else SignalKind.REMOTE
-            Row(verticalAlignment = Alignment.Top) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier.size(26.dp).clip(MaterialTheme.shapes.small)
-                            .background(if (i == 0) cs.primaryContainer else cs.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("${i + 1}", style = CodeStyle, color = if (i == 0) cs.onPrimaryContainer else cs.onSurfaceVariant) }
-                    if (i < d.order.lastIndex) Box(Modifier.padding(vertical = 3.dp).width(2.dp).height(18.dp).background(cs.outlineVariant))
-                }
-                Spacer(Modifier.width(12.dp))
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    EngineSigil(e, halo.ink(), 10.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (e == EngineId.GEMMA && litertlmFile != null) "$LITERTLM_TILE ($litertlmFile)" else e.label,
-                        style = MaterialTheme.typography.titleSmall, color = cs.onSurface,
-                    )
-                    if (engines[e] == false) {
-                        Spacer(Modifier.width(8.dp))
-                        Text("offline", style = CodeStyle, color = SignalKind.FAULT.ink())
-                    }
-                }
+        if (!dev.lattice.edge.debug.StrictModeWatch.installed) {
+            Text("StrictMode runs in debug builds only.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        } else {
+            Text("$total StrictMode hit(s) since start or reset.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            for (site in sites) {
+                Text("${site.count} x ${site.kind}: ${site.where}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(dev.lattice.edge.ui.theme.InstrumentSpacing.sm)) {
+                PillButton("Refresh", { tick++ })
+                PillButton("Reset", { dev.lattice.edge.debug.StrictModeWatch.reset(); tick++ })
             }
         }
     }

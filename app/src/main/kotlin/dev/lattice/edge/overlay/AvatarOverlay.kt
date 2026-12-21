@@ -96,10 +96,6 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
     private val mood = AvatarMood(System.currentTimeMillis())
     /** Reads the visible text of the app behind the panel at each ask, when the user turned that on (#123). */
     private val screenContext = ScreenContextSession(ctx, scope)
-    /** The running screen-cloud switch refresh or rule write (#123); cancelled when the panel closes. */
-    private var screenCloudJob: Job? = null
-    /** A rule write in flight; refreshes and asks wait for it so they read the stored rule. */
-    private var screenCloudWrite: Job? = null
 
     private var bubbleView: BubbleFrame? = null
     private var bubbleOwner: OverlayLifecycleOwner? = null
@@ -297,6 +293,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (runCatching { wm.addView(frameView, params) }.isFailure) { owner.destroy(); return false }
         owner.resume()
         bubbleView = frameView; bubbleOwner = owner; bubbleParams = params
+        // A bubble made while the guard says hide (in the app, a call, etc.) starts hidden.
+        if (hidden) frameView.visibility = android.view.View.GONE
         updateLabel()
         ContextCompat.registerReceiver(
             ctx, powerReceiver,
@@ -374,7 +372,10 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
 
     /** Guard: hide both windows at once (no animation), show again when the reason clears. */
     private fun setHidden(h: Boolean) {
-        if (h == hidden) return
+        // Chi 2026-12-19: a second Hex floated behind the Hub. A view made while [hidden] was already true started
+        // VISIBLE and this early return left it that way. Compare with the view itself, not only the flag.
+        val shown = bubbleView?.visibility == android.view.View.VISIBLE
+        if (h == hidden && shown == !h) return
         hidden = h
         if (h) { soundPlayer.stop(); closePanel() }
         bubbleView?.visibility = if (h) android.view.View.GONE else android.view.View.VISIBLE
@@ -668,9 +669,6 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                             onMacro = { m -> panel = panel.copy(selectedMacro = m, status = null) },
                             onTone = { t -> panel = panel.copy(tone = t, status = null) },
                             onStructuredJson = { enabled -> panel = panel.copy(structuredJson = enabled, status = null) },
-                            onScreenCloud = { on -> if (on) panel = panel.copy(screenCloudConfirm = true) else setScreenCloud(false) },
-                            onScreenCloudConfirm = { setScreenCloud(true) },
-                            onScreenCloudCancel = { panel = panel.copy(screenCloudConfirm = false) },
                         )
                     }
                 }
@@ -684,42 +682,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (runCatching { wm.addView(frameView, params) }.isFailure) { owner.destroy(); return }
         owner.resume()
         panelView = frameView; panelOwner = owner
-        panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
         playSound(CompanionSound.PANEL_OPEN)
-        refreshScreenCloud()
         restartRoam()
-    }
-
-    /** Reads which app is behind the panel and whether its screen may go to Open WebUI (#123). Package and label only. */
-    private fun refreshScreenCloud(waitForWrite: Boolean = true) {
-        // The latest refresh wins; one still running for an older panel or app is dropped.
-        screenCloudJob?.cancel()
-        screenCloudJob = scope.launch {
-            // Never from inside the write itself (it would wait for itself).
-            if (waitForWrite) screenCloudWrite?.join()
-            val row = try { screenContext.cloudRow() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            if (panelView == null) return@launch
-            panel = panel.copy(screenCloud = row, screenCloudConfirm = panel.screenCloudConfirm && row != null && !row.allowed && row.hostPackage == panel.screenCloud?.hostPackage)
-        }
-    }
-
-    /** Stores the per-app SCREEN rule for the app the switch names; Allow on the warning or one tap to turn off. */
-    private fun setScreenCloud(allowed: Boolean) {
-        val row = panel.screenCloud ?: return
-        // The rule write is not tied to the panel: once Allow or Off is tapped it is stored even if the panel closes.
-        // A refresh still running could read the rule before this write and show the old state: drop it.
-        screenCloudJob?.cancel()
-        val previous = screenCloudWrite
-        screenCloudWrite = scope.launch {
-            // Writes commit in tap order.
-            previous?.join()
-            val ok = try { withContext(NonCancellable) { screenContext.setCloud(row.hostPackage, allowed) }; true } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
-            if (panelView == null) return@launch
-            panel = if (ok) panel.copy(screenCloud = row.copy(allowed = allowed), screenCloudConfirm = false)
-            else panel.copy(screenCloudConfirm = false, status = "Could not change the screen setting.")
-            // Read back what is stored, so the pill never shows a state the rule does not have.
-            refreshScreenCloud(waitForWrite = false)
-        }
     }
 
     /**
@@ -740,8 +704,6 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         ctx.graph.speech.stop(SpeechController.OVERLAY_ID)
         // A finished answer is stale once the panel closes; a running ask keeps going and shows on reopen.
         if (!panel.busy) { panel = panel.copy(answer = null, status = null, answerMacro = null); answerText = null; lastAsk = null }
-        screenCloudJob?.cancel(); screenCloudJob = null
-        panel = panel.copy(screenCloud = null, screenCloudConfirm = false)
         restartRoam()
     }
 
@@ -812,12 +774,8 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
                 ctx.graph.chat.streaming.collect { r -> watch.observe(r != null, r?.engine) }
             }
             try {
-                // A switch tapped just before Ask is stored first, so this ask reads the rule as shown.
-                screenCloudWrite?.join()
                 val screen = screenContext.prepare()
                 if (screen.status != null) panel = panel.copy(status = screen.status)
-                // The app behind may have changed since the panel opened: keep the switch naming the right one.
-                if (screen.blocks != null) refreshScreenCloud()
                 // With auto-speak on, the answer is read sentence by sentence as it streams (#126).
                 val reply = ctx.graph.speech.sendSpoken(ctx.graph.chat.streaming, SpeechController.OVERLAY_ID, { SpeechController.OVERLAY_ID }, always = true) {
                     ctx.graph.chat.send(text, systemExtra = instruction, screen = screen.blocks)

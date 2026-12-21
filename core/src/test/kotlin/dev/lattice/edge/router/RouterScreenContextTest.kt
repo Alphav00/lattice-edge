@@ -4,9 +4,7 @@ import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
-import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
-import dev.lattice.edge.model.RouteMode
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.screen.ScreenContext
 import dev.lattice.edge.screen.ScreenNode
@@ -36,101 +34,80 @@ class RouterScreenContextTest {
         ScreenSource.ACCESSIBILITY, "com.android.chrome", "Chrome", null,
         listOf(ScreenNode("Headline"), ScreenNode("Body " + "x".repeat(3000))),
     )
-    private fun blocks(cloud: Boolean) = ScreenContext.blocks(snap, cloud)
+    private fun blocks() = ScreenContext.blocks(snap)
     private val q = listOf(ChatMsg(Role.SYSTEM, "sys"), ChatMsg(Role.USER, "summarise this screen"))
 
     private class Rig(
-        val nano: Fake = Fake(EngineId.NANO), val gemma: Fake = Fake(EngineId.GEMMA), val owui: Fake = Fake(EngineId.OWUI),
-        online: Boolean = true,
+        val nano: Fake = Fake(EngineId.NANO), val gemma: Fake = Fake(EngineId.GEMMA),
     ) {
-        val router = Router(listOf(nano, gemma, owui).associateBy { it.id }, { online }, emptyList())
+        val router = Router(listOf(nano, gemma).associateBy { it.id }, { true }, emptyList())
     }
 
-    @Test fun denied_screen_keeps_owui_out_of_the_order() = runTest {
-        val d = Rig().router.decide(RouteRequest(q, screen = blocks(false)))
-        assertFalse(EngineId.OWUI in d.order)
+    @Test fun a_screen_turn_stays_on_device_and_says_so() = runTest {
+        val d = Rig().router.decide(RouteRequest(q, screen = blocks()))
+        assertTrue(d.order.isNotEmpty())
+        assertTrue(d.order.all { it.local })
         assertEquals("screen context: on-device only", d.reason)
     }
 
-    @Test fun private_plus_screen_keeps_owui_out() = runTest {
-        val d = Rig().router.decide(RouteRequest(q, private = true, screen = blocks(true)))
-        assertFalse(EngineId.OWUI in d.order)
+    @Test fun private_plus_screen_keeps_the_on_device_order() = runTest {
+        val d = Rig().router.decide(RouteRequest(q, private = true, screen = blocks()))
+        assertTrue(d.order.isNotEmpty())
+        assertTrue(d.order.all { it.local })
     }
 
-    @Test fun denied_screen_beats_remote_mode_and_a_remote_model() = runTest {
-        val r = Rig().router
-        val a = r.decide(RouteRequest(q, mode = RouteMode.REMOTE, screen = blocks(false)))
-        val b = r.decide(RouteRequest(q, choice = ModelChoice.Remote("big"), screen = blocks(false)))
-        assertFalse(EngineId.OWUI in a.order); assertFalse(EngineId.OWUI in b.order)
-        assertTrue(a.order.isNotEmpty() && b.order.isNotEmpty())
-    }
-
-    @Test fun a_pin_to_owui_is_ignored() = runTest {
-        val d = Rig().router.decide(RouteRequest(q, screen = blocks(false), fallback = FallbackPolicy(pin = EngineId.OWUI)))
-        assertFalse(EngineId.OWUI in d.order)
-        assertTrue(d.reason.contains("pin OWUI ignored"))
-    }
-
-    @Test fun a_failing_local_engine_never_hands_the_screen_to_owui() = runTest {
+    @Test fun a_failing_local_engine_ends_in_an_error_not_a_cloud_call() = runTest {
         val rig = Rig(nano = Fake(EngineId.NANO, fail = true), gemma = Fake(EngineId.GEMMA, fail = true))
-        val events = rig.router.run(RouteRequest(q, screen = blocks(false))).toList()
-        assertEquals(0, rig.owui.calls)
+        val events = rig.router.run(RouteRequest(q, screen = blocks())).toList()
         assertTrue(events.any { it is RouterEvent.Event && it.event is ChatEvent.Error })
     }
 
-    @Test fun no_local_engine_ready_does_not_fall_to_owui_for_a_denied_screen() = runTest {
-        val rig = object {
-            val owui = Fake(EngineId.OWUI)
-            val router = Router(mapOf(EngineId.OWUI to owui), { true }, emptyList())
+    /** A screen turn closes the off-device tool gate: no tool call can carry screen text off the phone. */
+    @Test fun a_screen_turn_closes_the_off_device_tool_gate() = runTest {
+        var open: Boolean? = null
+        val engine = object : ChatEngine {
+            override val id = EngineId.GEMMA
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+                open = OffDeviceToolGate.open
+                emit(ChatEvent.Done)
+            }
         }
-        val d = rig.router.decide(RouteRequest(q, screen = blocks(false)))
-        assertTrue(d.order.isEmpty())
-        rig.router.run(RouteRequest(q, screen = blocks(false))).toList()
-        assertEquals(0, rig.owui.calls)
+        val r = Router(mapOf(EngineId.GEMMA to engine), { true }, emptyList())
+        r.run(RouteRequest(q, screen = blocks())).toList()
+        assertEquals(false, open)
+        r.run(RouteRequest(q)).toList()
+        assertEquals(true, open)
     }
 
-    @Test fun run_never_calls_owui_even_if_forced_into_the_order() = runTest {
-        // A pin to OWUI with a denied screen: still never streamed.
-        val rig = Rig()
-        rig.router.run(RouteRequest(q, mode = RouteMode.REMOTE, screen = blocks(false), fallback = FallbackPolicy(pin = EngineId.OWUI))).toList()
-        assertEquals(0, rig.owui.calls)
-        assertEquals(1, rig.nano.calls + rig.gemma.calls)
+    @Test fun no_local_engine_ready_gives_an_empty_order_for_a_screen_turn() = runTest {
+        val r = Router(emptyMap(), { true }, emptyList())
+        assertTrue(r.decide(RouteRequest(q, screen = blocks())).order.isEmpty())
     }
 
-    @Test fun allowed_screen_sends_each_engine_its_own_block() = runTest {
-        val b = blocks(true)
+    @Test fun each_engine_gets_its_own_screen_block() = runTest {
+        val b = blocks()
         val nano = Rig().also { it.router.run(RouteRequest(q, screen = b)).toList() }
         assertEquals(b.nano.text, nano.nano.history.single { it.screen }.content)
 
         val gemma = Rig(nano = Fake(EngineId.NANO, fail = true)).also { it.router.run(RouteRequest(q, screen = b)).toList() }
         assertEquals(b.local.text, gemma.gemma.history.single { it.screen }.content)
-
-        val owui = Rig().also { it.router.run(RouteRequest(q, mode = RouteMode.REMOTE, screen = b)).toList() }
-        assertEquals(b.cloud.text, owui.owui.history.single { it.screen }.content)
-        assertTrue(owui.owui.history.single { it.screen }.content.length > b.local.text.length)
+        assertTrue(b.local.text.length > b.nano.text.length)
     }
 
     @Test fun screen_block_sits_after_the_system_text_and_before_the_turns() = runTest {
-        val rig = Rig().also { it.router.run(RouteRequest(q, screen = blocks(true))).toList() }
+        val rig = Rig().also { it.router.run(RouteRequest(q, screen = blocks())).toList() }
         val h = rig.nano.history
         assertEquals(listOf(Role.SYSTEM, Role.SYSTEM, Role.USER), h.map { it.role })
         assertTrue(h[1].screen && !h[0].screen)
         assertEquals("summarise this screen", h.last().content)
     }
 
-    @Test fun denied_screen_text_reaches_no_owui_history_even_when_it_is_asked_for_directly() = runTest {
-        val rig = Rig()
-        val screen = blocks(false)
-        rig.router.run(RouteRequest(q, mode = RouteMode.REMOTE, screen = screen)).toList()
-        assertEquals(0, rig.owui.calls)
-        assertTrue(screen.forEngine(EngineId.OWUI).isEmpty)
-    }
-
-    @Test fun screen_chars_never_move_the_decision_past_the_local_token_limit() = runTest {
-        val big = ScreenContext.blocks(snap.copy(nodes = List(400) { ScreenNode("w$it " + "y".repeat(100)) }), true)
+    @Test fun screen_chars_never_move_a_long_chat_off_the_phone() = runTest {
+        val big = ScreenContext.blocks(snap.copy(nodes = List(400) { ScreenNode("w$it " + "y".repeat(100)) }))
         val d = Rig().router.decide(RouteRequest(q, screen = big))
         assertFalse(d.reason.startsWith("long context"))
-        assertEquals(EngineId.OWUI, d.order.last())
+        assertTrue(d.order.all { it.local })
     }
 
     @Test fun without_screen_nothing_changes() = runTest {

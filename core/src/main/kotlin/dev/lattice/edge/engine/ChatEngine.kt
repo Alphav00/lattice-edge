@@ -18,13 +18,22 @@ data class TurnContext(
     val maxTokens: Int? = null,
     /** Shared by every engine stream in one turn; a fallback must not reset it. */
     val toolBudget: ToolCallBudget = ToolCallBudget(),
+    /**
+     * Called by an engine that had to drop more messages itself, after the Router's fit, because its
+     * real token count was over the window (GGUF re-fit, #297). The argument is how many messages it
+     * dropped; the Router adds them to the "trimmed: N" notice. Not part of equality.
+     */
+    val onRefit: (droppedMessages: Int) -> Unit = {},
+    /** Thinking for this turn, over the engine's setting; null keeps the setting. */
+    val thinking: Boolean? = null,
 ) {
     /** The budget is per-turn state, not turn identity; keep the pre-budget equality contract. */
     override fun equals(other: Any?): Boolean =
         this === other || (other is TurnContext &&
             conversationId == other.conversationId &&
             trimmed == other.trimmed &&
-            maxTokens == other.maxTokens)
+            maxTokens == other.maxTokens &&
+            thinking == other.thinking)
 
     override fun hashCode(): Int {
         var result = conversationId?.hashCode() ?: 0

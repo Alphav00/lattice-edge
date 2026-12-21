@@ -18,7 +18,7 @@ class ScreenRedactorTitleTest {
         val out = r.snapshot.windowTitle!!
         assertFalse(out, out.contains("411111111111"))
         assertEquals("Checkout for your order from the online shop, paying with card no. [number]", out)
-        val cloud = ScreenContext.blocks(r.snapshot, true).cloud.text
+        val cloud = ScreenContext.blocks(r.snapshot).local.text
         assertFalse(cloud, cloud.contains("411111111111"))
     }
 
@@ -35,7 +35,7 @@ class ScreenRedactorTitleTest {
             val out = r.snapshot.windowTitle!!
             assertFalse(out, longRun.containsMatchIn(out))
             assertEquals(prefix + ScreenRedactor.MASK_CARD, out)
-            val cloud = ScreenContext.blocks(r.snapshot, true).cloud.text
+            val cloud = ScreenContext.blocks(r.snapshot).local.text
             assertFalse(cloud, longRun.containsMatchIn(cloud))
         }
     }

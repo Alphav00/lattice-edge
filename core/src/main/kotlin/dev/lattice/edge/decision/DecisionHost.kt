@@ -1,6 +1,9 @@
 package dev.lattice.edge.decision
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -137,6 +140,32 @@ class DecisionHost(
         val now = clock()
         if (now < lastUsed) lastUsed = now
         return idleMillis - (now - lastUsed)
+    }
+
+    private val idleArm = Any()
+    private var idleJob: Job? = null
+
+    /**
+     * Starts the one idle wait ([releaseWhenIdle]) in [scope], cancelling the previous one, so at most one
+     * waiter runs (#266 item 7: the waiter lived in the app as an unsynchronised var).
+     */
+    fun armIdleRelease(scope: CoroutineScope) {
+        synchronized(idleArm) {
+            idleJob?.cancel()
+            idleJob = scope.launch { releaseWhenIdle() }
+        }
+    }
+
+    /**
+     * [run], then the idle wait is armed whatever happened: a failed or cancelled call can leave the
+     * engine loaded, and only the wait gives that memory back (#266 item 5).
+     */
+    suspend fun runThenArm(args: Map<String, String?>, scope: CoroutineScope): String {
+        try {
+            return run(args)
+        } finally {
+            armIdleRelease(scope)
+        }
     }
 
     /** Closes the engine now (the model file changed, or memory is tight). The next call loads it again. */

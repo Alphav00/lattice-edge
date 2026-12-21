@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.AppGraph
-import dev.lattice.edge.dream.DreamEngineChoice
 import dev.lattice.edge.dream.DreamMode
 import dev.lattice.edge.dream.DreamRunLabel
 import dev.lattice.edge.dream.DreamSchedule
@@ -41,9 +40,8 @@ import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.Readout
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.components.wellColor
+import dev.lattice.edge.ui.components.shownDateTime
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 import kotlin.math.roundToInt
 
 /** Settings > Learning (dreaming, slice 3b): plain rows with the existing Settings components. */
@@ -66,6 +64,13 @@ fun LearningSection(graph: AppGraph) {
                 Spacer(Modifier.height(8.dp))
                 PillButton("Dream now", { DreamWorker.dreamNow(ctx, s) }, filled = true)
             }
+        }
+        Panel {
+            ToggleRow(
+                "Learn while chatting",
+                "After each reply, the background model on this phone suggests facts to remember. Nothing is saved until you tap Keep in Memory > Suggestions.",
+                s.learnWhileChatting, { save(s.copy(learnWhileChatting = it)) },
+            )
         }
         Panel {
             Text("Dreaming", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
@@ -91,20 +96,10 @@ fun LearningSection(graph: AppGraph) {
         Panel {
             Text("Dream engine", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
             Spacer(Modifier.height(8.dp))
-            PillSegments(
-                DreamEngineChoice.entries, s.engine,
-                { if (it == DreamEngineChoice.ON_DEVICE) "On-device" else "Open WebUI" },
-                { save(s.copy(engine = it)) }, Modifier.fillMaxWidth(),
-            )
             Text(
-                if (s.engine == DreamEngineChoice.ON_DEVICE) {
-                    "Gemma on this phone. Skipped when another on-device model is active. A chat message stops a dream at once."
-                } else {
-                    "Runs only on Wi-Fi or another unmetered network. Private notes, Private-mode chats, on-device-only replies and local-only memories are never sent."
-                },
+                "LiteRT-LM on this phone. Skipped when another on-device model is active. A chat message stops a dream at once.",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
-            ToggleRow("Allow dreaming on Open WebUI", "Off: an Open WebUI pick never runs.", s.allowOpenWebUi, { save(s.copy(allowOpenWebUi = it)) })
         }
         Panel {
             Text("Limits", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
@@ -152,4 +147,4 @@ private fun IntSlider(label: String, value: Int, min: Int, max: Int, onDone: (In
     }
 }
 
-private fun fmt(millis: Long): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(millis))
+private fun fmt(millis: Long): String = shownDateTime(millis)

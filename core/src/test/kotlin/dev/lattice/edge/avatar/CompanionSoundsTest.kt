@@ -10,8 +10,8 @@ import kotlin.math.abs
 
 class CompanionSoundsTest {
 
-    @Test fun defaultSwitchIsOff() {
-        assertFalse(CompanionSounds.DEFAULT_ENABLED)
+    @Test fun defaultSwitchIsOn() {
+        assertTrue(CompanionSounds.DEFAULT_ENABLED)
     }
 
     @Test fun poseToSoundTableMatchesSpec() {

@@ -9,9 +9,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import dev.lattice.edge.avatar.physics.HexLaunch
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -36,28 +44,59 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.isActive
 
-private val InfernoHot = Color(0xFFFFF3D6)
-private val InfernoRing = Color(0xFFFFD27A)
-private val InfernoBack = Color(0xFF4A1210)
-private val InfernoEdge = Color(0xFFFF6B3D)
-private val InfernoCore = Color(0xFFFFC857)
 
 /**
- * HellScape background layer: the infernal tesseract flies behind the content and the dock, so it
- * never covers text or controls. It is decorative: no pointer input, no semantics, and it never
+ * Hex's home on screen: the Hub's core reports its centre and radius here (root coordinates) while
+ * it is shown, and bumps [arrivals] each time the Hub opens. The tesseract overlay starts every
+ * visit inside the core, then flies out (see [HexLaunch]).
+ */
+@Stable
+class HexAnchor {
+    var center by mutableStateOf<Offset?>(null)
+    var radius by mutableFloatStateOf(0f)
+    /** True while the Hub's core is on screen. */
+    var active by mutableStateOf(false)
+    /** Counts Hub openings; a change restarts the launch from the core. */
+    var arrivals by mutableIntStateOf(0)
+        private set
+
+    fun arrive() { active = true; arrivals++ }
+    fun leave() { active = false }
+}
+
+/** The app frame's [HexAnchor]; the Hub's core writes it, the Hex overlay reads it. */
+val LocalHexAnchor = staticCompositionLocalOf { HexAnchor() }
+
+/**
+ * Hex, the app's background layer in every theme (Chi 2026-12-18): the tesseract flies behind the
+ * content and the dock, so it never covers text or controls. It is decorative: no pointer input, no semantics, and it never
  * blocks a tap. The 4D frame comes from the shared [TesseractAvatarState]; the screen position comes
  * from [TesseractFlight].
  *
- * The layer is only composed while HellScape is active. It pauses with the lifecycle, and under
+ * Its colours are the theme's own Hex ([themeHexPalette]) unless Hex Lab sets them. It pauses with the lifecycle, and under
  * Reduced motion it stops flying: one still emblem stays in the upper-right, with no trails. The
  * animation details stay inside the canvas, so only this layer redraws.
  */
 @Composable
-fun InfernalTesseractOverlay(modifier: Modifier = Modifier) {
-    if (!isHellscape()) return
+fun InfernalTesseractOverlay(
+    modifier: Modifier = Modifier,
+    anchor: HexAnchor = LocalHexAnchor.current,
+    /** Hex Lab's preview: Hex fills its orb at full size instead of the app's capped emblem size. */
+    fillHome: Boolean = false,
+) {
+    // Hex Lab: colours, spin, trail, drift and glow pulse for this theme; nothing chosen = the theme's own Hex.
+    val style = LocalHexStyle.current
+    val base = themeHexPalette()
+    val palette = remember(style, base) { HexPalette.of(style, base) }
+    val pace by rememberUpdatedState(style)
     val reduced = rememberReducedMotion() || LocalInspectionMode.current
-    val state = remember { TesseractAvatarState(trailLength = 24) }
+    // Longer comet trails (Chi 2026-12-17: "a little bit more trailing").
+    val state = remember(style.trailLength) { TesseractAvatarState(trailLength = style.trailLength) }
     val flight = remember { TesseractFlight() }
+    // Seconds since the Hub last opened; the launch from the core runs on this clock.
+    val launch = remember { doubleArrayOf(0.0) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(anchor.arrivals) { launch[0] = 0.0 }
     var tick by remember { mutableIntStateOf(0) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -76,22 +115,25 @@ fun InfernalTesseractOverlay(modifier: Modifier = Modifier) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(reduced, resumed) {
+    // H4: Battery Saver holds Hex on its current frame (no restart, so it does not jump) until it is off again.
+    val powerSave = rememberPowerSaveMode()
+    LaunchedEffect(reduced, resumed, powerSave, state) {
         state.reducedMotion = reduced
-        state.paused = !resumed
+        state.paused = !resumed || powerSave
         if (reduced) {
             // Freeze one valid static frame (the arrays start empty; restart fills them).
             state.restart()
             return@LaunchedEffect
         }
-        if (!resumed) return@LaunchedEffect
+        if (!resumed || powerSave) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (isActive) {
             withFrameNanos { now ->
                 val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.001, 0.05)
                 last = now
-                state.advance(dt)
-                flight.advance(dt)
+                state.advance(dt * pace.spin)
+                flight.advance(dt * pace.driftPace)
+                launch[0] += dt
                 tick++
             }
         }
@@ -100,14 +142,16 @@ fun InfernalTesseractOverlay(modifier: Modifier = Modifier) {
     Canvas(
         modifier
             .fillMaxSize()
+            .onGloballyPositioned { origin = it.positionInRoot() }
             .clearAndSetSemantics { }
             .graphicsLayer { alpha = if (reduced) 0.35f else 0.65f },
     ) {
         // Reading tick here invalidates the draw phase each frame without recomposing the rest
         // of the screen. The glint phase follows the same flight clock.
         val now = if (reduced) 0.0 else flight.timeSeconds
-        val phase = if (reduced) 0f else ((now / 5.2) * 2.0 * PI).toFloat()
-        drawInfernalOverlay(state, flight, now, phase, tick, reduced)
+        val phase = if (reduced) 0f else ((now / 5.2) * 2.0 * PI * pace.pulsePace).toFloat()
+        val home = anchor.center?.takeIf { anchor.active || !reduced }?.let { HexHome(it - origin, anchor.radius) }
+        drawInfernalOverlay(state, flight, now, phase, tick, reduced, home, if (reduced) 0.0 else launch[0], palette, pace.pulsePace, fillHome = fillHome)
     }
 }
 
@@ -118,40 +162,59 @@ private fun DrawScope.drawInfernalOverlay(
     glintPhase: Float,
     tick: Int,
     reduced: Boolean,
+    home: HexHome?,
+    launchSeconds: Double,
+    p: HexPalette,
+    pulsePace: Float,
+    /** Hex Lab's preview: Hex fills its orb instead of keeping the small in-app size at home. */
+    fillHome: Boolean = false,
 ) {
     val minSide = size.minDimension
     val baseR = minSide * 0.13f
-    val emblemR = if (reduced) minSide * 0.085f else baseR * flight.scaleAt(time)
-    val center = if (reduced) {
-        Offset(size.width * 0.78f, size.height * 0.24f)
-    } else {
-        flightCenter(flight, time, emblemR)
+    // At home Hex fits inside the core (a little inside its rim); on the path it takes its flight size.
+    val homeR = home?.let { if (fillHome) it.radius * 0.62f else (it.radius * 0.62f).coerceAtMost(baseR) }
+    val away = if (home == null) 1f else HexLaunch.away(launchSeconds)
+    val emblemR = when {
+        reduced && homeR != null -> homeR
+        reduced -> minSide * 0.085f
+        homeR != null -> lerpF(homeR, baseR * flight.scaleAt(time), away)
+        else -> baseR * flight.scaleAt(time)
+    }
+    // Where Hex is [back] seconds ago: the flight path, blended from home while it leaves the core.
+    val at: (Double) -> Offset = { back ->
+        val path = flightCenter(flight, time - back, emblemR)
+        if (home == null) path else lerp(home.center, path, HexLaunch.away(launchSeconds - back))
+    }
+    val center = when {
+        reduced && home != null -> home.center
+        reduced -> Offset(size.width * 0.78f, size.height * 0.24f)
+        else -> at(0.0)
     }
     val bloom = if (reduced) minOf(0.10f, TesseractAvatarState.BLOOM_CAP) else TesseractAvatarState.BLOOM_CAP
 
     if (!reduced) {
-        drawFlightTrail(flight, time, emblemR)
+        drawFlightTrail(at, emblemR, p)
         // Small embers shed along the wake.
-        for (i in 1..5) {
-            val p = flightCenter(flight, time - i * 0.11, emblemR)
-            val fade = (1f - i / 6f)
+        for (i in 1..EMBERS) {
+            val spot = at(i * 0.11)
+            val fade = (1f - i / (EMBERS + 1f))
             drawCircle(
-                color = if (i % 2 == 0) HellscapePalette.sulfur else HellscapePalette.ember,
+                color = if (i % 2 == 0) p.trailHot else p.ember,
                 radius = (emblemR * 0.035f * fade).coerceAtLeast(1.2f),
-                center = p + Offset(sin(glintPhase + i * 1.7f) * emblemR * 0.16f, cos(glintPhase * 0.8f + i) * emblemR * 0.12f),
+                center = spot + Offset(sin(glintPhase + i * 1.7f) * emblemR * 0.16f, cos(glintPhase * 0.8f + i) * emblemR * 0.12f),
                 alpha = 0.42f * fade,
             )
         }
     }
 
-    drawInfernalHorizon(center, emblemR, bloom, reduced, tick)
-    drawInfernalLattice(state, center, emblemR, bloom, reduced)
+    drawInfernalHorizon(center, emblemR, bloom, reduced, tick, p, pulsePace)
+    drawInfernalLattice(state, center, emblemR, bloom, reduced, p)
 
     // Lensing glint: faint arcs that breathe with the shared overlay phase.
     if (!reduced) {
         val r = emblemR * (1.06f + 0.03f * sin(glintPhase))
         drawArc(
-            color = HellscapePalette.sulfur.copy(alpha = minOf(bloom, 0.16f)),
+            color = p.spark.copy(alpha = minOf(bloom, 0.16f)),
             startAngle = 200f + glintPhase * 57.2958f,
             sweepAngle = 92f,
             useCenter = false,
@@ -172,23 +235,35 @@ private fun DrawScope.flightCenter(flight: TesseractFlight, t: Double, emblemR: 
     )
 }
 
-private fun DrawScope.drawFlightTrail(flight: TesseractFlight, t: Double, emblemR: Float) {
-    val steps = 22
-    val stepSeconds = 0.07
-    var previous = flightCenter(flight, t - steps * stepSeconds, emblemR)
+/** Hex's home: the Hub core's centre and radius in this overlay's pixels. */
+private class HexHome(val center: Offset, val radius: Float)
+
+/** Embers shed along the wake (was 5). */
+private const val EMBERS = 9
+
+/** Samples in the flight trail and the seconds between them: about 3 s of wake (was 22 x 0.07 s). */
+private const val TRAIL_STEPS = 44
+private const val TRAIL_STEP_SECONDS = 0.07
+
+private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+private fun DrawScope.drawFlightTrail(at: (Double) -> Offset, emblemR: Float, p: HexPalette) {
+    val steps = TRAIL_STEPS
+    val stepSeconds = TRAIL_STEP_SECONDS
+    var previous = at(steps * stepSeconds)
     for (i in steps - 1 downTo 0) {
-        val next = flightCenter(flight, t - i * stepSeconds, emblemR)
+        val next = at(i * stepSeconds)
         val fresh = 1f - i / steps.toFloat()
         val glowWidth = (emblemR * 0.20f * fresh).coerceAtLeast(1f)
         drawLine(
-            color = HellscapePalette.emberDeep.copy(alpha = 0.11f * fresh),
+            color = p.trailHalo.copy(alpha = 0.11f * fresh),
             start = previous,
             end = next,
             strokeWidth = glowWidth * 2.2f,
             cap = StrokeCap.Round,
         )
         drawLine(
-            color = lerp(HellscapePalette.blood, HellscapePalette.sulfur, fresh).copy(alpha = 0.30f * fresh * fresh),
+            color = lerp(p.blood, p.trailHot, fresh).copy(alpha = 0.30f * fresh * fresh),
             start = previous,
             end = next,
             strokeWidth = glowWidth * 0.45f,
@@ -204,6 +279,7 @@ private fun DrawScope.drawInfernalLattice(
     emblemR: Float,
     bloom: Float,
     reduced: Boolean,
+    p: HexPalette,
 ) {
     val edges = TesseractAttractor.EDGES
     val lineScale = (emblemR / 130f).coerceIn(0.75f, 1.6f)
@@ -219,7 +295,7 @@ private fun DrawScope.drawInfernalLattice(
         val x2 = center.x + state.nodeX[b] * emblemR
         val y2 = center.y - state.nodeY[b] * emblemR
         if (tension > 0.20f) {
-            val color = lerp(InfernoEdge, InfernoCore, 0.35f + 0.45f * tension)
+            val color = lerp(p.edges, p.core, 0.35f + 0.45f * tension)
             drawLine(
                 color = color.copy(alpha = 0.22f + 0.58f * tension),
                 start = Offset(x1, y1),
@@ -228,7 +304,7 @@ private fun DrawScope.drawInfernalLattice(
                 cap = StrokeCap.Round,
             )
         } else {
-            val color = lerp(InfernoBack, lerp(InfernoEdge, InfernoRing, 0.25f), 0.35f + 0.55f * depth)
+            val color = lerp(p.back, lerp(p.edges, p.ring, 0.25f), 0.35f + 0.55f * depth)
             drawLine(
                 color = color.copy(alpha = 0.12f + 0.20f * depth),
                 start = Offset(x1, y1),
@@ -245,10 +321,10 @@ private fun DrawScope.drawInfernalLattice(
             if (n < 2) continue
             val speedNorm = ((state.nodeSpeed[i] - 0.12f) / 0.95f).coerceIn(0f, 1f)
             val gain = 0.30f + 0.70f * speedNorm
-            val base = if (i < TesseractAvatarState.NODE_COUNT / 2) HellscapePalette.blood else InfernoEdge
+            val base = if (i < TesseractAvatarState.NODE_COUNT / 2) p.blood else p.edges
             for (t in 1 until n) {
                 val frac = t / (n - 1).toFloat()
-                val color = infernalDepthColor(base, state.trailDepth[i][t])
+                val color = infernalDepthColor(base, state.trailDepth[i][t], p)
                 drawLine(
                     color = color.copy(alpha = 0.90f * frac.pow(1.35f) * gain),
                     start = Offset(
@@ -273,8 +349,8 @@ private fun DrawScope.drawInfernalLattice(
         val px = center.x + state.nodeX[i] * emblemR
         val py = center.y - state.nodeY[i] * emblemR
         val radius = emblemR * (0.050f + 0.055f * depth)
-        val base = if (i < TesseractAvatarState.NODE_COUNT / 2) HellscapePalette.blood else InfernoEdge
-        val color = infernalDepthColor(base, depth)
+        val base = if (i < TesseractAvatarState.NODE_COUNT / 2) p.blood else p.edges
+        val color = infernalDepthColor(base, depth, p)
         drawCircle(
             color = color.copy(alpha = bloom * (0.20f + 0.24f * depth)),
             radius = radius * 3.1f,
@@ -286,7 +362,7 @@ private fun DrawScope.drawInfernalLattice(
             center = Offset(px, py),
         )
         drawCircle(
-            color = InfernoCore.copy(alpha = 0.42f + 0.48f * depth),
+            color = p.core.copy(alpha = 0.42f + 0.48f * depth),
             radius = radius * 0.42f,
             center = Offset(px, py),
         )
@@ -299,7 +375,7 @@ private fun DrawScope.drawInfernalLattice(
         val startDeg = (state.rimAngle[i] - half) * 180f / PI.toFloat()
         val sweepDeg = half * 2f * 180f / PI.toFloat()
         drawArc(
-            color = lerp(InfernoEdge, HellscapePalette.sulfur, 0.5f).copy(alpha = minOf(bloom, 0.24f * intensity)),
+            color = lerp(p.edges, p.spark, 0.5f).copy(alpha = minOf(bloom, 0.24f * intensity)),
             startAngle = startDeg,
             sweepAngle = sweepDeg,
             useCenter = false,
@@ -308,7 +384,7 @@ private fun DrawScope.drawInfernalLattice(
             style = Stroke(width = 7f * lineScale, cap = StrokeCap.Round),
         )
         drawArc(
-            color = lerp(InfernoEdge, InfernoHot, 0.45f).copy(alpha = 0.95f * intensity),
+            color = lerp(p.edges, p.hot, 0.45f).copy(alpha = 0.95f * intensity),
             startAngle = startDeg,
             sweepAngle = sweepDeg,
             useCenter = false,
@@ -329,17 +405,19 @@ private fun DrawScope.drawInfernalHorizon(
     bloom: Float,
     reduced: Boolean,
     tick: Int,
+    p: HexPalette,
+    pulsePace: Float,
 ) {
     // tick is read here so the Canvas draw phase invalidates once per animation frame.
-    val clock = if (reduced) 0f else tick * (1f / 60f)
+    val clock = if (reduced) 0f else tick * (1f / 60f) * pulsePace
     val breathe = if (reduced) 1f else 1f + 0.045f * sin(clock * 1.7f)
     val hr = emblemR * 0.38f * breathe
 
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color.Black.copy(alpha = 0.78f),
-                Color.Black.copy(alpha = 0.50f),
+                p.hole.copy(alpha = 0.78f),
+                p.hole.copy(alpha = 0.50f),
                 Color.Transparent,
             ),
             center = center,
@@ -351,8 +429,8 @@ private fun DrawScope.drawInfernalHorizon(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                HellscapePalette.blood.copy(alpha = minOf(0.08f, bloom * 0.30f)),
-                InfernoEdge.copy(alpha = minOf(0.05f, bloom * 0.18f)),
+                p.blood.copy(alpha = minOf(0.08f, bloom * 0.30f)),
+                p.edges.copy(alpha = minOf(0.05f, bloom * 0.18f)),
                 Color.Transparent,
             ),
             center = center,
@@ -363,7 +441,7 @@ private fun DrawScope.drawInfernalHorizon(
     )
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color.Black, Color(0xFF0B0506), Color(0xFF1A0806)),
+            colors = listOf(p.hole, p.holeMid, p.holeRim),
             center = center,
             radius = hr,
         ),
@@ -372,13 +450,13 @@ private fun DrawScope.drawInfernalHorizon(
     )
 
     drawCircle(
-        color = InfernoRing.copy(alpha = minOf(0.52f, bloom * 1.80f)),
+        color = p.ring.copy(alpha = minOf(0.52f, bloom * 1.80f)),
         radius = hr,
         center = center,
         style = Stroke(width = (emblemR * 0.020f).coerceAtLeast(2.0f)),
     )
     drawCircle(
-        color = InfernoHot.copy(alpha = minOf(0.74f, bloom * 2.70f)),
+        color = p.hot.copy(alpha = minOf(0.74f, bloom * 2.70f)),
         radius = hr * 0.985f,
         center = center,
         style = Stroke(width = (emblemR * 0.009f).coerceAtLeast(1.2f)),
@@ -386,7 +464,7 @@ private fun DrawScope.drawInfernalHorizon(
     val arcWidth = (emblemR * 0.028f).coerceAtLeast(2.2f)
     val spin = clock * 0.6f * 180f / PI.toFloat()
     drawArc(
-        color = HellscapePalette.blood.copy(alpha = minOf(0.42f, bloom * 1.60f)),
+        color = p.blood.copy(alpha = minOf(0.42f, bloom * 1.60f)),
         startAngle = spin,
         sweepAngle = 243f,
         useCenter = false,
@@ -395,7 +473,7 @@ private fun DrawScope.drawInfernalHorizon(
         style = Stroke(width = arcWidth, cap = StrokeCap.Round),
     )
     drawArc(
-        color = HellscapePalette.blood.copy(alpha = minOf(0.42f, bloom * 1.60f)),
+        color = p.blood.copy(alpha = minOf(0.42f, bloom * 1.60f)),
         startAngle = spin + 279f,
         sweepAngle = 72f,
         useCenter = false,
@@ -404,7 +482,7 @@ private fun DrawScope.drawInfernalHorizon(
         style = Stroke(width = arcWidth, cap = StrokeCap.Round),
     )
     drawArc(
-        color = InfernoHot.copy(alpha = minOf(0.16f, bloom * 0.60f)),
+        color = p.hot.copy(alpha = minOf(0.16f, bloom * 0.60f)),
         startAngle = 189f,
         sweepAngle = 162f,
         useCenter = false,
@@ -413,7 +491,7 @@ private fun DrawScope.drawInfernalHorizon(
         style = Stroke(width = (emblemR * 0.006f).coerceAtLeast(0.8f)),
     )
     drawArc(
-        color = InfernoEdge.copy(alpha = minOf(0.11f, bloom * 0.42f)),
+        color = p.edges.copy(alpha = minOf(0.11f, bloom * 0.42f)),
         startAngle = 207f,
         sweepAngle = 126f,
         useCenter = false,
@@ -423,11 +501,11 @@ private fun DrawScope.drawInfernalHorizon(
     )
 }
 
-private fun infernalDepthColor(base: Color, depth: Float): Color {
+private fun infernalDepthColor(base: Color, depth: Float, p: HexPalette): Color {
     val d = depth.coerceIn(0f, 1f)
     return if (d < 0.5f) {
-        lerp(lerp(base, InfernoBack, 0.55f), base, d / 0.5f)
+        lerp(lerp(base, p.back, 0.55f), base, d / 0.5f)
     } else {
-        lerp(base, InfernoHot, 0.50f * (d - 0.5f) / 0.5f)
+        lerp(base, p.hot, 0.50f * (d - 0.5f) / 0.5f)
     }
 }

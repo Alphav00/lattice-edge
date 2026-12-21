@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -162,5 +163,56 @@ class DecisionHostTest {
     @Test fun waiting_for_idle_returns_at_once_when_nothing_is_loaded() = runBlocking {
         val host = DecisionHost({ null }, { FakeEngine() })
         withTimeout(1_000) { host.releaseWhenIdle() }
+    }
+}
+
+/** #266 item 5: the idle release is armed after every call, so reverting the finally fails here. */
+class DecisionHostArmTest {
+    @get:org.junit.Rule val tmp = org.junit.rules.TemporaryFolder()
+
+    private class Engine(private val fail: Boolean) : DecisionEngine {
+        @Volatile var closed = false
+        override fun decide(request: DecisionRequest): DecisionAnswer {
+            if (fail) throw IllegalStateException("boom")
+            return DecisionAnswer.Verdict(true, 0.8f, 0.7f)
+        }
+        override fun close() { closed = true }
+    }
+
+    private val args = mapOf("situation" to "s", "options" to "a: first thing\nb: second thing")
+
+    @Test fun a_finished_call_arms_the_idle_release() = runBlocking {
+        val file = tmp.newFile("m.litertlm")
+        val engines = mutableListOf<Engine>()
+        val host = DecisionHost({ file }, { Engine(false).also { engines += it } }, idleMillis = 50L)
+        val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Default)
+        host.runThenArm(args, scope)
+        withTimeout(3_000) { while (!engines[0].closed) kotlinx.coroutines.delay(10) }
+        assertTrue(engines[0].closed)
+    }
+
+    @Test fun a_cancelled_call_still_arms_the_idle_release() = runBlocking {
+        val file = tmp.newFile("m.litertlm")
+        val engines = mutableListOf<Engine>()
+        val host = DecisionHost({ file }, { Engine(false).also { engines += it } }, idleMillis = 50L)
+        val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Default)
+        host.run(args) // loads the engine
+        // Runs until the call suspends inside run, then is cancelled there.
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { host.runThenArm(args, scope) }
+        job.cancel()
+        job.join()
+        withTimeout(3_000) { while (!engines[0].closed) kotlinx.coroutines.delay(10) }
+        assertTrue(engines[0].closed)
+    }
+
+    @Test fun arming_twice_keeps_one_waiter() = runBlocking {
+        val file = tmp.newFile("m.litertlm")
+        val engines = mutableListOf<Engine>()
+        val host = DecisionHost({ file }, { Engine(false).also { engines += it } }, idleMillis = 50L)
+        val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Default)
+        host.run(args)
+        repeat(5) { host.armIdleRelease(scope) }
+        withTimeout(3_000) { while (!engines[0].closed) kotlinx.coroutines.delay(10) }
+        assertEquals(1, engines.size)
     }
 }

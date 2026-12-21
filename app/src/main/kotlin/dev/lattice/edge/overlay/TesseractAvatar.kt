@@ -1,10 +1,6 @@
 package dev.lattice.edge.overlay
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -36,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.lattice.edge.ui.theme.rememberPowerSaveMode
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.avatar.physics.TesseractAttractor
 import dev.lattice.edge.avatar.physics.TesseractAvatarState
@@ -100,10 +97,15 @@ internal fun TesseractHexCoreAvatar(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(reduced, resumed) {
+    // The rim wave's phase (one turn per 3.4 s) advances in the same frame loop as the bodies (H4): it was an
+    // infinite transition read in composition, which recomposed this avatar every frame and kept running
+    // while the avatar was paused. Read only in the draw phase below.
+    val wave = remember { floatArrayOf(0f) }
+    val powerSave = rememberPowerSaveMode()
+    LaunchedEffect(reduced, resumed, powerSave) {
         state.reducedMotion = reduced
-        state.paused = !resumed
-        if (reduced || !resumed) return@LaunchedEffect
+        state.paused = !resumed || powerSave
+        if (reduced || !resumed || powerSave) return@LaunchedEffect
 
         // The first frame only sets the clock. A long pause never replays: the effect restarts
         // with a fresh clock when the avatar comes back.
@@ -113,22 +115,10 @@ internal fun TesseractHexCoreAvatar(
                 val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.001, 0.05)
                 last = now
                 state.advance(dt)
+                wave[0] = ((wave[0] + dt * WAVE_RAD_PER_S) % TWO_PI).toFloat()
                 tick++
             }
         }
-    }
-
-    val wavePhase = if (reduced) {
-        0f
-    } else {
-        val transition = rememberInfiniteTransition(label = "tesseractWave")
-        val wave by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
-            label = "tesseractWavePhase",
-        )
-        wave
     }
 
     Canvas(
@@ -142,7 +132,7 @@ internal fun TesseractHexCoreAvatar(
             mood = mood,
             moodLead = moodPalette.lead,
             moodMid = moodPalette.mid,
-            wavePhase = wavePhase,
+            wavePhase = if (reduced) 0f else wave[0],
             reduced = reduced,
             level = level?.invoke(),
             tick = tick,
@@ -151,6 +141,33 @@ internal fun TesseractHexCoreAvatar(
         if (showStatusDot) drawStatusDot(pose)
     }
 }
+
+/**
+ * The well behind the rings (Chi 2026-12-19): dark, but still see-through. The core is 90%, the inner circle
+ * keeps at least [WELL_INNER], and the outer shell [WELL_OUTER], with a smooth fall between them.
+ */
+internal const val WELL_CORE = 0.90f
+internal const val WELL_INNER = 0.70f
+internal const val WELL_OUTER = 0.40f
+private const val CORE_END = 0.16f
+private const val SHOULDER_END = 0.30f
+private const val INNER_END = 0.60f
+
+/** Well opacity at [fraction] of the outer radius (0 = centre, 1 = rim). */
+internal fun wellAlpha(fraction: Float): Float {
+    val f = fraction.coerceIn(0f, 1f)
+    return when {
+        f <= CORE_END -> WELL_CORE
+        f <= SHOULDER_END -> {
+            val t = (f - CORE_END) / (SHOULDER_END - CORE_END)
+            WELL_CORE + (WELL_INNER - WELL_CORE) * (t * t * (3f - 2f * t))
+        }
+        f <= INNER_END -> WELL_INNER
+        else -> WELL_INNER + (WELL_OUTER - WELL_INNER) * ((f - INNER_END) / (1f - INNER_END))
+    }
+}
+
+private val WELL_STOPS = floatArrayOf(0f, CORE_END, 0.23f, SHOULDER_END, 0.45f, INNER_END, 0.8f, 1f)
 
 private fun DrawScope.drawTesseractAvatar(
     state: TesseractAvatarState,
@@ -169,12 +186,15 @@ private fun DrawScope.drawTesseractAvatar(
     val outerR = d * 0.46f
     val emblemR = d * 0.31f
 
-    // Layered Dark Aero gunmetal well.
+    // Well: solid core, at least 70% in the inner circle, 40% at the outer shell (Chi 2026-12-19: the 30% well
+    // was too see-through).
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(HexGunmetal, HexDeepGunmetal),
+            colorStops = WELL_STOPS.map { st ->
+                st to (if (st <= CORE_END) HexDeepGunmetal else HexGunmetal).copy(alpha = wellAlpha(st))
+            }.toTypedArray(),
             center = center,
-            radius = outerR * 1.15f,
+            radius = outerR,
         ),
         radius = outerR,
         center = center,
@@ -408,8 +428,8 @@ private fun DrawScope.drawEventHorizon(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color.Black.copy(alpha = 0.80f),
                 Color.Black.copy(alpha = 0.55f),
+                Color.Black.copy(alpha = 0.30f),
                 Color.Transparent,
             ),
             center = center,
@@ -529,3 +549,8 @@ private fun buildWaveformRing(
     path.close()
     return path
 }
+
+private const val TWO_PI = 2.0 * PI
+
+/** The rim wave: one full turn every 3.4 s, as the old LinearEasing tween(3400) did. */
+private const val WAVE_RAD_PER_S = TWO_PI / 3.4

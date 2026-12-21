@@ -39,7 +39,7 @@ class RouterImageTest {
     private val withImage = listOf(
         ChatMsg(Role.SYSTEM, "sys"),
         ChatMsg(Role.USER, "hello"),
-        ChatMsg(Role.ASSISTANT, "hi", EngineId.OWUI),
+        ChatMsg(Role.ASSISTANT, "hi", EngineId.NANO),
         ChatMsg(Role.USER, "what is this", attachments = image),
     )
 
@@ -54,39 +54,18 @@ class RouterImageTest {
 
     private val later = withImage + ChatMsg(Role.ASSISTANT, "a cat", EngineId.GEMMA) + ChatMsg(Role.USER, "thanks")
 
-    private suspend fun owuiSent(req: RouteRequest): List<ChatMsg> {
-        val (router, f) = rig()
-        router.run(req).toList()
-        return f.getValue(EngineId.OWUI).sent
-    }
-
     private suspend fun errors(router: Router, req: RouteRequest) =
         router.run(req).toList().mapNotNull { ((it as? RouterEvent.Event)?.event as? ChatEvent.Error)?.message }
 
-    @Test fun remote_mode_with_an_image_still_goes_only_to_gemma() = runTest {
+    @Test fun an_image_turn_goes_only_to_gemma() = runTest {
         val (router, f) = rig()
-        val d = router.decide(RouteRequest(withImage, mode = RouteMode.REMOTE))
+        val d = router.decide(RouteRequest(withImage))
         assertEquals(listOf(EngineId.GEMMA), d.order)
-        router.run(RouteRequest(withImage, mode = RouteMode.REMOTE)).toList()
-        assertEquals(0, f.getValue(EngineId.OWUI).calls)
+        router.run(RouteRequest(withImage)).toList()
+        assertEquals(0, f.getValue(EngineId.NANO).calls)
+        assertEquals(0, f.getValue(EngineId.GGUF).calls)
         assertEquals(1, f.getValue(EngineId.GEMMA).calls)
         assertEquals(image, f.getValue(EngineId.GEMMA).sent.last().attachments)
-    }
-
-    @Test fun a_pinned_owui_is_ignored_for_an_image_turn() = runTest {
-        val (router, _) = rig()
-        val d = router.decide(RouteRequest(withImage, fallback = FallbackPolicy(pin = EngineId.OWUI)))
-        assertFalse(EngineId.OWUI in d.order)
-        assertTrue(d.reason.contains("pin OWUI ignored: image"))
-    }
-
-    @Test fun a_later_text_turn_sends_owui_no_row_with_an_attachment() = runTest {
-        val (router, f) = rig()
-        val h = withImage + ChatMsg(Role.ASSISTANT, "a cat", EngineId.GEMMA) + ChatMsg(Role.USER, "thanks")
-        router.run(RouteRequest(h, mode = RouteMode.REMOTE)).toList()
-        val sent = f.getValue(EngineId.OWUI).sent
-        assertEquals(1, f.getValue(EngineId.OWUI).calls)
-        assertTrue(sent.none { it.attachments.isNotEmpty() || it.content == "what is this" })
     }
 
     @Test fun a_later_local_turn_replays_the_older_image_as_omitted() = runTest {
@@ -105,34 +84,6 @@ class RouterImageTest {
         assertEquals("screen: on-device only", LocalOnlyRows.mark("screen: on-device only"))
         assertEquals("auto; on-device only", LocalOnlyRows.mark("auto"))
         assertFalse(LocalOnlyRows.isMarked("on-device only extra"))
-    }
-
-    @Test fun reply_to_an_image_turn_never_reaches_owui_even_when_not_local_only() = runTest {
-        val sent = owuiSent(RouteRequest(later, mode = RouteMode.REMOTE))
-        assertTrue(sent.none { it.content == "a cat" || it.content == "what is this" })
-        assertEquals(listOf("sys", "hello", "hi", "thanks"), sent.map { it.content })
-    }
-
-    @Test fun reply_to_an_image_turn_is_dropped_on_fallback_to_owui() = runTest {
-        val fakes = EngineId.entries.associateWith { Fake(it, ok = it == EngineId.OWUI || it == EngineId.GEMMA) }
-        val router = Router(fakes, { true }, emptyList())
-        router.run(RouteRequest(later, mode = RouteMode.LOCAL, fallback = FallbackPolicy(pin = EngineId.OWUI))).toList()
-        assertTrue(fakes.getValue(EngineId.OWUI).sent.none { it.content == "a cat" })
-    }
-
-    @Test fun pinned_owui_on_a_text_turn_after_an_image_turn_drops_the_reply() = runTest {
-        val sent = owuiSent(RouteRequest(later, fallback = FallbackPolicy(pin = EngineId.OWUI)))
-        assertTrue(sent.none { it.content == "a cat" || it.attachments.isNotEmpty() })
-    }
-
-    @Test fun a_reply_tagged_image_derived_is_dropped_for_owui() = runTest {
-        val h = listOf(
-            ChatMsg(Role.USER, "q1"),
-            ChatMsg(Role.ASSISTANT, "derived", EngineId.GEMMA, imageDerived = true),
-            ChatMsg(Role.USER, "q2"),
-        )
-        val sent = owuiSent(RouteRequest(h, mode = RouteMode.REMOTE))
-        assertEquals(listOf("q1", "q2"), sent.map { it.content })
     }
 
     @Test fun no_vision_file_blocks_an_image_turn_and_never_streams() = runTest {
@@ -164,11 +115,11 @@ class RouterImageTest {
         assertTrue(f.values.all { it.calls == 0 })
     }
 
-    @Test fun gemma_unavailable_gives_an_image_message_and_never_uses_owui() = runTest {
+    @Test fun gemma_unavailable_gives_an_image_message_and_uses_no_other_engine() = runTest {
         val (router, f) = rig(gemmaOk = false)
-        val msgs = errors(router, RouteRequest(withImage, mode = RouteMode.REMOTE))
+        val msgs = errors(router, RouteRequest(withImage))
         assertEquals(1, msgs.size)
-        assertTrue(msgs[0].contains("vision") && !msgs[0].contains("connect OWUI"))
+        assertTrue(msgs[0].contains("vision") && msgs[0].contains("never leave the phone"))
         assertTrue(f.values.all { it.calls == 0 })
     }
 
@@ -185,14 +136,14 @@ class RouterImageTest {
         val (router, _) = rig()
         val d = router.decide(RouteRequest(withImage, fallback = FallbackPolicy(enabled = false, pin = EngineId.GGUF)))
         assertEquals(listOf(EngineId.GEMMA), d.order)
-        assertTrue(d.reason.contains("pin GGUF Local ignored: image needs Gemma"))
+        assertTrue(d.reason.contains("pin GGUF Local ignored: image needs LiteRT-LM"))
     }
 
     @Test fun private_with_an_image_stays_on_gemma() = runTest {
         val (router, f) = rig()
         router.run(RouteRequest(withImage, private = true)).toList()
         assertEquals(1, f.getValue(EngineId.GEMMA).calls)
-        assertEquals(0, f.getValue(EngineId.OWUI).calls)
+        assertEquals(0, f.getValue(EngineId.NANO).calls)
     }
 
     @Test fun too_many_images_are_blocked_with_a_count_notice() = runTest {

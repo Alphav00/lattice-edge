@@ -3,6 +3,7 @@ import androidx.compose.material3.LocalTextStyle
 import dev.lattice.edge.ui.theme.ColdOccultChipShape
 import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
 import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.compose.ui.semantics.stateDescription
@@ -48,7 +49,6 @@ import dev.lattice.edge.ime.CustomMacro
 import dev.lattice.edge.ime.DrawerMetrics
 import dev.lattice.edge.ime.DrawerView
 import dev.lattice.edge.ime.ImeState
-import dev.lattice.edge.ime.KeyboardEngine
 import dev.lattice.edge.ime.Macro
 import dev.lattice.edge.ime.PromptBuilder
 import dev.lattice.edge.ime.RefineAction
@@ -71,6 +71,11 @@ interface KeyboardActions {
      * without building the drawer's actions; the default is an empty flow.
      */
     fun customMacros(): Flow<List<CustomMacroEntity>> = emptyFlow()
+
+    /** crunch-v9 suggestion strip: a reply chip was tapped (goes into the field) / the action pill was tapped. */
+    fun onReplyChip(text: String) {}
+    fun onReplyAction() {}
+    fun onReplyRefresh() {}
 }
 
 /**
@@ -131,6 +136,7 @@ fun KeyboardRoot(state: ImeState, actions: KeyboardActions) {
                 Row(Modifier.padding(horizontal = 8.dp)) { Pill("Undo", false) { actions.drawer().undo() } }
             }
 
+            if (!state.drawerOpen && (state.stripReady || state.replyChips.isNotEmpty() || state.replyAction != null)) ReplyStripRow(state, actions)
             RefineHud(state, actions)
             if (state.drawerOpen) {
                 // The pad's Run and Clear, in a row that is always there while the drawer is open, so nothing
@@ -181,29 +187,15 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Pill(if (actions.showSwitchKey) "🌐 ABC" else "ABC", false) { actions.onSwitchIme() }
-        // The glyph shows the cloud as soon as Open WebUI is chosen or a run is routed there, before any text is sent.
-        // Open WebUI chosen but cloud closed for this app: shield and "OWUI off", the run stays on the phone.
-        // Private on (the app's setting): chip reads "Private", no cloud glyph, the run stays on the phone.
-        val owui = state.engine == KeyboardEngine.OWUI
-        val isPrivate = state.privateMode
-        val cloud = !isPrivate && (state.cloudUsed || (owui && state.cloudOpen))
+        // Every keyboard run stays on the phone: the chip says "Private" when the app's Private setting is on, else "Local".
+        val engineLabel = if (state.privateMode) "Private" else "Local"
         Text(
-            if (cloud) "☁" else "🛡",
+            "🛡",
             modifier = Modifier.padding(end = 2.dp).semantics {
-                contentDescription = when {
-                    cloud -> "Cloud engine"
-                    isPrivate -> "Private mode is on: on-device only"
-                    owui -> "Open WebUI chosen, but cloud is off for this app: allow it in Buffer to run"
-                    else -> "Local only"
-                }
+                contentDescription = if (state.privateMode) "Private mode is on: on-device only" else "Local only"
             },
         )
-        // F-05: this pill shows the current engine (state), so it is always drawn selected, unlike the one-shot actions.
-        val engineLabel = when { isPrivate -> "Private"; !owui -> "Local"; state.cloudOpen -> "OWUI"; else -> "OWUI off" }
-        Pill(
-            engineLabel, true,
-            modifier = Modifier.semantics { stateDescription = "Engine: $engineLabel" },
-        ) { actions.drawer().toggleEngine() }
+        Pill(engineLabel, true, modifier = Modifier.semantics { stateDescription = "Engine: $engineLabel" }) { }
         Pill("Tighten", false) { actions.onRefine(RefineAction.TIGHTEN) }
         Pill("Polish", false) { actions.onRefine(RefineAction.POLISH) }
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }
@@ -259,7 +251,7 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
                         Pill(
                             label = "S${slot + 1} · ${routed.name}",
                             on = on,
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).height(InstrumentSpacing.minTouchTarget),
                             onClick = {
                                 state.customMacroIds = if (on) state.customMacroIds - routed.id else state.customMacroIds + routed.id
                             },
@@ -269,7 +261,7 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
                             macro = m,
                             active = state.macros,
                             onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).height(InstrumentSpacing.minTouchTarget),
                         )
                     }
                 }
@@ -299,8 +291,8 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Pill("Diff", state.drawerOpen && state.view == DrawerView.DIFF) { actions.drawer().show(DrawerView.DIFF) }
-                Pill("Buffer", state.drawerOpen && state.view == DrawerView.BUFFER) { actions.drawer().show(DrawerView.BUFFER) }
+                Pill("Show diff", state.drawerOpen && state.view == DrawerView.DIFF) { actions.drawer().show(DrawerView.DIFF) }
+                Pill("Show buffer", state.drawerOpen && state.view == DrawerView.BUFFER) { actions.drawer().show(DrawerView.BUFFER) }
             }
         }
     }
@@ -400,4 +392,20 @@ fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier:
 }
 
 @Composable
-fun Gap() = Spacer(Modifier.height(4.dp))
+fun Gap() = Spacer(Modifier.height(InstrumentSpacing.xs))
+
+/** crunch-v9: reply chips from the chat in front, then one action pill. Theme pills, so every theme and dark mode hold. */
+@Composable
+private fun ReplyStripRow(state: ImeState, actions: KeyboardActions) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)
+            .semantics { contentDescription = "Reply suggestions" },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val refresh = when { state.stripBusy -> "Thinking…"; state.replyChips.isEmpty() -> "✨ Suggest"; else -> "↻" }
+        Pill(refresh, false, enabled = !state.stripBusy) { actions.onReplyRefresh() }
+        for (chip in state.replyChips) Pill(chip, false) { actions.onReplyChip(chip) }
+        state.replyAction?.let { label -> ActionButton(label, primary = true, onClick = { actions.onReplyAction() }) }
+    }
+}

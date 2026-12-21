@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Cloudflare Access helpers shared by every client that reaches a self-hosted service through
- * Access with a service token (Open WebUI, Chatterbox). Never log the values passed in here.
+ * Access with a service token (the SearXNG web search server). Never log the values passed in here.
  */
 object CfAccess {
     const val HEADER_CF_ID = "CF-Access-Client-Id"

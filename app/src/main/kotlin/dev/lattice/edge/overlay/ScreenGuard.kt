@@ -47,6 +47,12 @@ object ScreenGuard {
     /** The running guard service as a snapshot source, or null when the service is off. */
     val snapshots: ScreenSnapshotPort? get() = snapshotPort
 
+    /** The running guard service as HexCore's form filler, or null when the service is off. */
+    val formFill: FormFillPort? get() = snapshotPort as? FormFillPort
+
+    /** The running guard service as the Hex Pilot spike's tapper, or null when the service is off. */
+    val pilot: dev.lattice.edge.pilot.PilotPort? get() = snapshotPort as? dev.lattice.edge.pilot.PilotPort
+
     internal fun setSnapshotPort(p: ScreenSnapshotPort?) { snapshotPort = p }
 
     internal fun setInCall(v: Boolean) { _inCall.value = v }
@@ -68,6 +74,12 @@ object ScreenGuard {
 interface ScreenSnapshotPort {
     fun snapshot(): ScreenSnapshot?
 
+    /** Like [snapshot] but also the text of views scrolled off screen (the whole page node tree). Same caps and masking. */
+    fun snapshotFull(): ScreenSnapshot? = snapshot()
+
+    /** [snapshotFull] plus scrolling the page by accessibility, reading each screen, then scrolling back. Blocks up to a few seconds: call off the main thread. */
+    fun snapshotScrolled(): ScreenSnapshot? = snapshotFull()
+
     /** The app behind the panel, by package and label only: reads none of its text. Null when it cannot be told. */
     fun host(): ScreenHost? = null
 }
@@ -81,7 +93,7 @@ interface ScreenSnapshotPort {
  * text in the background, keeps nothing (the caller holds the result for that one ask only) and sends nothing by itself: the caller redacts it and the Router keeps
  * it on the phone unless a per-app SCREEN rule says otherwise.
  */
-class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
+class ValGuardService : AccessibilityService(), ScreenSnapshotPort, FormFillPort, dev.lattice.edge.pilot.PilotPort {
     override fun onServiceConnected() {
         super.onServiceConnected()
         ScreenGuard.setSnapshotPort(this)
@@ -143,16 +155,82 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
      * `rootInActiveWindow` is not used). At most [MAX_NODES] text nodes and [MAX_MILLIS] ms. Password and
      * data-sensitive views are recorded without their text. Text and descriptions only; no screenshots.
      */
-    override fun snapshot(): ScreenSnapshot? {
+    override fun snapshot(): ScreenSnapshot? = read(fullPage = false)
+
+    override fun snapshotFull(): ScreenSnapshot? = read(fullPage = true)
+
+    /**
+     * Scroll-and-stitch: read the page, scroll the biggest scrollable view forward by accessibility, read again, and
+     * join what is new, up to [SCROLL_PAGES] screens or [SCROLL_MILLIS] ms. Then scroll back to where it was.
+     * Never the main thread (it sleeps between reads).
+     */
+    override fun snapshotScrolled(): ScreenSnapshot? {
+        val first = read(fullPage = true) ?: return null
         val started = SystemClock.uptimeMillis()
+        val scroller = topForeignWindow()?.second?.let { biggestScrollable(it) } ?: return first
+        val seen = HashSet<String>()
+        first.nodes.forEach { seen += it.text }
+        val all = ArrayList(first.nodes)
+        // A page starts at the top and reads down; a chat sits at the bottom (newest) and reads up. If forward cannot
+        // move, the view is at its end: go backward and put what is found ahead of what was on screen.
+        var forward = true
+        var steps = 0
+        while (steps < SCROLL_PAGES && SystemClock.uptimeMillis() - started < SCROLL_MILLIS) {
+            runCatching { scroller.refresh() }
+            val moved = scroller.performAction(
+                if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD,
+            )
+            if (!moved) {
+                if (forward && steps == 0) { forward = false; continue }
+                break
+            }
+            runCatching { Thread.sleep(SCROLL_SETTLE_MS) }
+            val snap = read(fullPage = true) ?: break
+            steps++
+            val fresh = snap.nodes.filter { it.text.isNotBlank() && seen.add(it.text) }
+            if (fresh.isEmpty()) break
+            if (forward) all += fresh else all.addAll(0, fresh)
+        }
+        repeat(steps) {
+            runCatching { scroller.refresh() }
+            scroller.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            runCatching { Thread.sleep(SCROLL_BACK_MS) }
+        }
+        return first.copy(nodes = all)
+    }
+
+    private fun biggestScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = 0L
+        var visited = 0
+        val r = android.graphics.Rect()
+        fun walk(n: AccessibilityNodeInfo?) {
+            if (n == null || visited++ > MAX_VISITED * 4) return
+            if (n.isScrollable) {
+                n.getBoundsInScreen(r)
+                val a = r.width().toLong() * r.height()
+                if (a > bestArea) { bestArea = a; best = n }
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i))
+        }
+        walk(root)
+        return best
+    }
+
+    private fun read(fullPage: Boolean): ScreenSnapshot? {
+        val started = SystemClock.uptimeMillis()
+        // The whole page is bigger than what is on screen, so its caps are wider (still bounded).
+        val maxNodes = if (fullPage) MAX_NODES * 4 else MAX_NODES
+        val maxVisited = if (fullPage) MAX_VISITED * 4 else MAX_VISITED
+        val maxMillis = if (fullPage) MAX_MILLIS * 4 else MAX_MILLIS
         val (win, root) = topForeignWindow() ?: return null
         val host = root.packageName?.toString()
         val nodes = ArrayList<ScreenNode>()
         var visited = 0
         fun walk(n: AccessibilityNodeInfo?) {
-            if (n == null || nodes.size >= MAX_NODES || visited >= MAX_VISITED || SystemClock.uptimeMillis() - started > MAX_MILLIS) return
+            if (n == null || nodes.size >= maxNodes || visited >= maxVisited || SystemClock.uptimeMillis() - started > maxMillis) return
             visited++
-            if (n.isVisibleToUser) {
+            if (fullPage || n.isVisibleToUser) {
                 val sensitive = Build.VERSION.SDK_INT >= 34 && n.isAccessibilityDataSensitive
                 val raw = n.text ?: n.contentDescription
                 val hidden = n.isPassword || sensitive
@@ -190,7 +268,35 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
         )
     }
 
+    /**
+     * HexCore acts: the editable fields of the app behind the panel, read once when the user taps "Fill this
+     * form" (never in the background). Password and data-sensitive fields are listed without their text so the
+     * plan can say they are left alone.
+     */
+    override fun formCapture(): FormCapture? {
+        val (_, root) = topForeignWindow() ?: return null
+        val host = root.packageName?.toString()
+        val (fields, nodes) = readFormFields(root)
+        if (fields.isEmpty()) return null
+        return FormCapture(host, host?.let { appLabel(it) }, fields, nodes)
+    }
+
+    /** Types the approved values; see [runFill]. Only ever called after the user approved the plan. */
+    override suspend fun fill(capture: FormCapture, steps: List<dev.lattice.edge.screen.FillStep>, themeMode: dev.lattice.edge.data.ThemeMode): FillOutcome =
+        runFill(this, capture, steps, themeMode)
+
+    /** Hex Pilot spike: see [dev.lattice.edge.pilot.runPilotPlan]. Only ever called with a plan the user approved on the card. */
+    override suspend fun runPlan(plan: dev.lattice.edge.hexplan.HexPlan, approvedHash: String, themeMode: dev.lattice.edge.data.ThemeMode): dev.lattice.edge.pilot.PilotSummary =
+        if (!dev.lattice.edge.pilot.PilotGate.enabled(this)) dev.lattice.edge.pilot.PilotSummary(false, 0, plan.steps.size, "the pilot test is for debug builds only", 0, null, 0, 0)
+        else dev.lattice.edge.pilot.runPilotPlan(this, plan, approvedHash, themeMode, { appLabel(it) ?: it }) { topForeignWindow()?.second }
+
     override fun onInterrupt() = Unit
+
+    // Also on destroy (hardening H6): the static port must never outlive this service, whichever ends first.
+    override fun onDestroy() {
+        if (ScreenGuard.snapshots === this) ScreenGuard.setSnapshotPort(null)
+        super.onDestroy()
+    }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         ScreenGuard.setSnapshotPort(null)
@@ -201,6 +307,10 @@ class ValGuardService : AccessibilityService(), ScreenSnapshotPort {
 
     private companion object {
         const val MAX_NODES = 200
+        const val SCROLL_PAGES = 12
+        const val SCROLL_MILLIS = 5_000L
+        const val SCROLL_SETTLE_MS = 350L
+        const val SCROLL_BACK_MS = 120L
         const val MAX_VISITED = 1_500
         const val MAX_MILLIS = 150L
     }

@@ -1,8 +1,30 @@
 package dev.lattice.edge.ui
 
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityOptionsCompat
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
@@ -10,6 +32,8 @@ import dev.lattice.edge.avatar.AvatarMode
 import dev.lattice.edge.avatar.AvatarPose
 import dev.lattice.edge.chat.StreamingReply
 import dev.lattice.edge.data.AppSettings
+import dev.lattice.edge.data.HexGlow
+import dev.lattice.edge.data.HexStyle
 import dev.lattice.edge.data.MessageEntity
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.data.SessionEntity
@@ -17,13 +41,17 @@ import dev.lattice.edge.data.SessionSummary
 import dev.lattice.edge.data.ThemeMode
 import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.NanoStatus
-import dev.lattice.edge.engine.OwuiModel
 import dev.lattice.edge.ime.ImeState
 import dev.lattice.edge.ime.RefineAction
 import dev.lattice.edge.ime.Tone
 import dev.lattice.edge.ime.views.DrawerActions
 import dev.lattice.edge.ime.views.KeyboardActions
 import dev.lattice.edge.ime.views.KeyboardRoot
+import dev.lattice.edge.mcp.McpAuth
+import dev.lattice.edge.mcp.McpRegistry
+import dev.lattice.edge.mcp.McpServerConfig
+import dev.lattice.edge.mcp.McpStatus
+import dev.lattice.edge.mcp.QualifiedMcpTool
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
@@ -34,31 +62,11 @@ import dev.lattice.edge.overlay.PanelState
 import dev.lattice.edge.router.RouteDecision
 import dev.lattice.edge.tts.NeuralStatus
 import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.ui.components.LocalSectionsOpen
+import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.theme.LatticeEdgeTheme
 import dev.lattice.edge.voice.HubListener
 import dev.lattice.edge.voice.HubVoice
-import dev.lattice.edge.ui.theme.LatticeEdgeTheme
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.RectangleShape
-import dev.lattice.edge.mcp.McpAuth
-import dev.lattice.edge.mcp.McpRegistry
-import dev.lattice.edge.mcp.McpServerConfig
-import dev.lattice.edge.mcp.McpStatus
-import dev.lattice.edge.mcp.QualifiedMcpTool
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 
@@ -72,14 +80,14 @@ class ScreenShots {
 
     private fun both(name: String, content: @Composable () -> Unit) {
         for ((suffix, mode) in listOf("dark" to ThemeMode.INSTRUMENT_DARK, "light" to ThemeMode.INSTRUMENT_LIGHT)) {
-            paparazzi.snapshot("${name}_$suffix") { LatticeEdgeTheme(mode) { content() } }
+            paparazzi.snapshot("${name}_$suffix") { CompositionLocalProvider(NO_LAUNCHER) { LatticeEdgeTheme(mode) { content() } } }
         }
     }
 
     /** Static HellScape render: LocalInspectionMode keeps the background tesseract still, as under reduced motion. */
     private fun hellscape(name: String, content: @Composable () -> Unit) {
         paparazzi.snapshot("${name}_hellscape") {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
+            CompositionLocalProvider(LocalInspectionMode provides true, NO_LAUNCHER) {
                 LatticeEdgeTheme(ThemeMode.HELLSCAPE) { content() }
             }
         }
@@ -88,7 +96,7 @@ class ScreenShots {
     /** Static Cold Occult render: LocalInspectionMode keeps animations still, as under reduced motion. */
     private fun coldOccult(name: String, content: @Composable () -> Unit) {
         paparazzi.snapshot("${name}_cold_occult") {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
+            CompositionLocalProvider(LocalInspectionMode provides true, NO_LAUNCHER) {
                 LatticeEdgeTheme(ThemeMode.COLD_OCCULT) { content() }
             }
         }
@@ -114,8 +122,6 @@ class ScreenShots {
     /** Past the end of any tab: the scroll stops at the end, so the last cards of the tab show. */
     private val scrollToEnd = 1_000_000
 
-    private val models = listOf(OwuiModel("qwen3:32b", "Qwen3 32B"), OwuiModel("llama4", "Llama 4"))
-
     private val sessionList = listOf(
         SessionSummary(3, "Pasta night timers", 1_764_500_000_000, 8),
         SessionSummary(2, "Cloudflare Access service tokens", 1_764_400_000_000, 14),
@@ -127,11 +133,27 @@ class ScreenShots {
     private fun chat(
         messages: List<MessageEntity>, streaming: StreamingReply? = null, private: Boolean = false, mode: RouteMode = RouteMode.AUTO,
         choice: ModelChoice = ModelChoice.Auto, sessions: ChatSessionsUi = sessionsUi, overlay: ChatOverlay = ChatOverlay.NONE, copied: Boolean = false,
-        gen: ChatGenUi? = null,
+        gen: ChatGenUi? = null, edits: Boolean = false,
     ) = AppFrame(TAB_CHAT, {}) {
         ChatContent(
-            messages, streaming, mode, private, choice, models, {}, {}, {}, {}, sessions, ChatSessionActions(),
+            messages, streaming, mode, private, choice, {}, {}, {}, {}, sessions, ChatSessionActions(),
             initialOverlay = overlay, initialCopied = copied, gen = gen,
+            onRegenerate = if (edits) ({ _ -> }) else null,
+            onEditMessage = if (edits) ({ _, _ -> }) else null,
+            onDeleteMessage = if (edits) ({ _ -> }) else null,
+        )
+    }
+
+    /** UI.2: each row's More key (Regenerate on the newest reply only, Edit on the user's messages, Delete on all). */
+    @Test fun chatRowActions() = both("chat_row_actions") {
+        chat(
+            listOf(
+                MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
+                MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
+                MessageEntity(3, Role.USER.name, "What's 18% of 64?"),
+                MessageEntity(4, Role.ASSISTANT.name, "11.52", engine = "GEMMA", routeReason = "on-device; memory: 2; summarised: 12"),
+            ),
+            edits = true,
         )
     }
 
@@ -155,7 +177,7 @@ class ScreenShots {
         chat(
             listOf(
                 MessageEntity(1, Role.USER.name, "Give me the curl for the health check"),
-                MessageEntity(2, Role.ASSISTANT.name, "curl -H \"CF-Access-Client-Id: ...\" https://webui.example/api/models", engine = "OWUI"),
+                MessageEntity(2, Role.ASSISTANT.name, "curl -H \"CF-Access-Client-Id: ...\" https://webui.example/api/models", engine = "GEMMA"),
             ),
             copied = true,
         )
@@ -163,14 +185,16 @@ class ScreenShots {
 
     @Test fun settingsFallback() = both("settings_fallback") {
         AppFrame(TAB_SETTINGS, {}) {
-            SettingsContent(
-                SettingsUi(
-                    settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
-                    litertlmFile = "gemma-4-E2B-it.litertlm", litertlmFiles = listOf("gemma-4-E2B-it.litertlm", "qwen3-0.6b.litertlm"),
-                ),
-                // The Fallback card is near the end of the Models tab; a value past the end stops at the end.
-                SettingsActions(), scroll = ScrollState(scrollToEnd), initialTab = SettingsTab.MODELS,
-            )
+            CompositionLocalProvider(LocalSectionsOpen provides true) {
+                SettingsContent(
+                    SettingsUi(
+                        settings = AppSettings(fallbackEnabled = true, fallbackPin = EngineId.NANO, fallbackWaitSeconds = 30), modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
+                        litertlmFile = "gemma-4-E2B-it.litertlm", litertlmFiles = listOf("gemma-4-E2B-it.litertlm", "qwen3-0.6b.litertlm"),
+                    ),
+                    // The Fallback card is near the end of the Models tab; a value past the end stops at the end.
+                    SettingsActions(), scroll = ScrollState(scrollToEnd), initialTab = SettingsTab.MODELS,
+                )
+            }
         }
     }
 
@@ -256,14 +280,14 @@ class ScreenShots {
                 MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
                 MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
                 MessageEntity(3, Role.USER.name, "Summarize the Cloudflare Access docs on service tokens"),
-                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "OWUI"),
+                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "GEMMA"),
                 MessageEntity(5, Role.USER.name, "What's 18% of 64?"),
                 MessageEntity(6, Role.ASSISTANT.name, "11.52", engine = "GEMMA", fallbackFrom = "NANO", routeReason = "short plain chat: on-device; switched: Gemini Nano failed: no reply within 20 s"),
                 MessageEntity(7, Role.USER.name, "Read my notes back"),
-                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the home server is unreachable.", isError = true),
+                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the no other model is ready.", isError = true),
             ),
             streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
-            choice = ModelChoice.Remote("qwen3:32b"),
+            choice = ModelChoice.Auto,
         )
     }
 
@@ -271,7 +295,7 @@ class ScreenShots {
         chat(
             listOf(
                 MessageEntity(1, Role.USER.name, "Read my notes back"),
-                MessageEntity(2, Role.ASSISTANT.name, "No engine could answer: the Gemma model file is missing and the home server is unreachable.", isError = true),
+                MessageEntity(2, Role.ASSISTANT.name, "No engine could answer: the Gemma model file is missing and the no other model is ready.", isError = true),
                 MessageEntity(3, Role.USER.name, "Try again, short version"),
             ),
             streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
@@ -317,15 +341,17 @@ class ScreenShots {
 
     @Test fun settingsConnection() = both("settings_connection") {
         AppFrame(TAB_SETTINGS, {}) {
-            SettingsContent(
-                SettingsUi(
-                    savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
-                    testResult = "HTTP 200: 14 models", modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
-                ),
-                SettingsActions(),
-                // The Home server card follows the Gemma and Nano cards on the Models tab.
-                scroll = ScrollState(1650), initialTab = SettingsTab.MODELS,
-            )
+            CompositionLocalProvider(LocalSectionsOpen provides true) {
+                SettingsContent(
+                    SettingsUi(
+                        savedSecrets = setOf(SecretKey.CF_CLIENT_ID, SecretKey.CF_CLIENT_SECRET),
+                        testResult = "Saved", modelFileMb = 2600, gemmaState = "Ready on GPU", nano = NanoStatus.Available,
+                    ),
+                    SettingsActions(),
+                    // The Home server card follows the Gemma and Nano cards on the Models tab.
+                    scroll = ScrollState(1650), initialTab = SettingsTab.MODELS,
+                )
+            }
         }
     }
 
@@ -336,26 +362,22 @@ class ScreenShots {
     @Test fun statusLive() = both("status_live") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
-                onService = {}, onRefresh = {},
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
+                onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone,
                 litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
     }
 
-    /** The Voice tab with the on-device voice (Chatterbox not chosen): the panel and the tab's badge. */
-    @Test fun statusVoiceBackend() = both("status_voice_backend") {
+    /** Status with nothing to fix: the calm Needs you line, This phone and every model ready. */
+    @Test fun statusAllGood() = both("status_all_good") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to true),
                 gemmaState = "Ready on GPU", online = true, decision = null, onService = {}, onRefresh = {},
-                voice = VoiceBackendUi(
-                    endpoint = "https://voice.pathofphi.com", cfTokenSaved = true, apiKeySaved = false,
-                    chosen = false, health = null, onDeviceEngine = "Speech Services by Google",
-                ),
-                initialTab = StatusTab.VOICE,
+                phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
     }
@@ -395,54 +417,45 @@ class ScreenShots {
         }
     }
 
-    /** #108: a renamed companion and a non-default bubble size, in Status and in the overlay views. */
-    @Test fun statusCompanionNamed() = both("status_companion_named") {
+    /** #108: a renamed companion and a non-default bubble size, in Settings > Voice (card open). */
+    @Test fun settingsCompanionNamed() = both("settings_companion_named") {
+        AppFrame(TAB_SETTINGS, {}) {
+            CompositionLocalProvider(LocalSectionsOpen provides true) {
+                Column(Modifier.padding(InstrumentSpacing.lg)) {
+                    CompanionCard(
+                        AvatarOverlayUi(
+                            on = true, granted = true, serviceRunning = true, hasAtlas = false, note = null,
+                            phoneGranted = true, guardOn = false, onToggle = {}, onPhone = {}, onGuard = {},
+                            onGrant = {}, onImport = {}, onReset = {}, name = "Clip", sizeDp = 88,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Offline with no model ready: Needs you lists the problems, each with its fix button. */
+    @Test fun statusNeedsModel() = both("status_needs_model") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = emptyMap(), gemmaState = "Ready on GPU", online = true,
-                decision = null, onService = {}, onRefresh = {},
-                avatar = AvatarOverlayUi(
-                    on = true, granted = true, serviceRunning = true, hasAtlas = false, note = null,
-                    phoneGranted = true, guardOn = false, onToggle = {}, onPhone = {}, onGuard = {},
-                    onGrant = {}, onImport = {}, onReset = {}, name = "Clip", sizeDp = 88,
-                ),
-                initialTab = StatusTab.COMPANION,
+                false, mapOf(EngineId.NANO to false, EngineId.GEMMA to false), "Not loaded", false, null, {}, {},
+                needs = statusNeeds(localModelReady = false, micAllowed = false, keyboardOn = false, assistantRunning = false, notificationsAllowed = true),
+                phone = samplePhone.copy(thermalStatus = 3, charging = true),
             )
         }
     }
 
-    /** The Route tab with a routed message: the engines tried, in order, and why. */
-    @Test fun statusRoute() = both("status_route") {
-        AppFrame(TAB_STATUS, {}) {
-            StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
-                gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
-                onService = {}, onRefresh = {},
-                litertlmFile = "gemma-4-E2B-it.litertlm",
-                initialTab = StatusTab.ROUTE,
-            )
-        }
-    }
-
-    /** The Network tab while offline. */
-    @Test fun statusNetwork() = both("status_network") {
-        AppFrame(TAB_STATUS, {}) {
-            StatusContent(false, emptyMap(), "Not loaded", false, null, {}, {}, initialTab = StatusTab.NETWORK)
-        }
-    }
-
-    /** The Debug tab with no events yet. */
+    /** The event log opened, with no events yet. */
     @Test fun statusDebug() = both("status_debug") {
         AppFrame(TAB_STATUS, {}) {
-            StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}, initialTab = StatusTab.DEBUG)
+            StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}, logOpen = true)
         }
     }
 
-    /** The Companion tab when the companion's state is not passed in: a short note, not an empty pane. */
-    @Test fun statusCompanionEmpty() = both("status_companion_empty") {
-        AppFrame(TAB_STATUS, {}) {
-            StatusContent(false, emptyMap(), "Not loaded", true, null, {}, {}, initialTab = StatusTab.COMPANION)
+    /** The Companion card while its state has not loaded: closed, it says so in one line. */
+    @Test fun settingsCompanionEmpty() = both("settings_companion_empty") {
+        AppFrame(TAB_SETTINGS, {}) {
+            Column(Modifier.padding(InstrumentSpacing.lg)) { CompanionCard(null) }
         }
     }
 
@@ -462,9 +475,9 @@ class ScreenShots {
 
     private val hubUi = HubUi(
         sessions = 3, prompts = 12, memories = 142,
-        engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to false, EngineId.OWUI to false),
+        engines = mapOf(EngineId.NANO to true, EngineId.GEMMA to true, EngineId.GGUF to false),
         privateMode = false, routeMode = RouteMode.AUTO, keyboardEnabled = true,
-        decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "default order", needsTools = false, atMillis = 0),
+        decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "default order", needsTools = false, atMillis = 0),
         online = true, litertlmFile = "gemma-3n-E2B-it.litertlm", ttsEngine = "Google TTS", memoryInChat = false,
     )
 
@@ -478,14 +491,14 @@ class ScreenShots {
         LatticeEdgeTheme(ThemeMode.AERO_2000) { AppFrame(TAB_HUB, {}) { HubContent(hubUi, onOpen = {}, timeOf = { "09:41" }) } }
     }
 
-    /** Aero 2000 fallback state: Open WebUI failed, Gemma answered (dot then diamond). */
+    /** Aero 2000 fallback state: the first engine failed, Gemma answered (dot then diamond). */
     @Test fun hubAeroFallback() = paparazzi.snapshot("hub_aero_fallback") {
         LatticeEdgeTheme(ThemeMode.AERO_2000) {
             AppFrame(TAB_HUB, {}) {
                 HubContent(
                     hubUi.copy(
-                        routeMode = RouteMode.REMOTE,
-                        decision = RouteDecision(listOf(EngineId.OWUI, EngineId.GEMMA), "cloud first", needsTools = false, atMillis = 0),
+                        routeMode = RouteMode.AUTO,
+                        decision = RouteDecision(listOf(EngineId.GGUF, EngineId.GEMMA), "on-device first", needsTools = false, atMillis = 0),
                         fellBack = true,
                     ),
                     onOpen = {}, timeOf = { "09:52" },
@@ -520,10 +533,10 @@ class ScreenShots {
         LatticeEdgeTheme(ThemeMode.AERO_2000) {
             AppFrame(TAB_STATUS, {}) {
                 StatusContent(
-                    running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                    running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                     gemmaState = "Ready on GPU", online = true,
-                    decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
-                    onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+                    decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
+                    onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
                 )
             }
         }
@@ -567,23 +580,23 @@ class ScreenShots {
                 MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
                 MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
                 MessageEntity(3, Role.USER.name, "Summarize the Cloudflare Access docs on service tokens"),
-                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "OWUI"),
+                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "GEMMA"),
                 MessageEntity(5, Role.USER.name, "What's 18% of 64?"),
                 MessageEntity(6, Role.ASSISTANT.name, "11.52", engine = "GEMMA", fallbackFrom = "NANO", routeReason = "short plain chat: on-device; switched: Gemini Nano failed: no reply within 20 s"),
                 MessageEntity(7, Role.USER.name, "Read my notes back"),
-                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the home server is unreachable.", isError = true),
+                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the no other model is ready.", isError = true),
             ),
             streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
-            choice = ModelChoice.Remote("qwen3:32b"),
+            choice = ModelChoice.Auto,
         )
     }
 
-    /** HellScape Settings: the System tab scrolled to the two-row Theme picker. */
+    /** HellScape Settings: the System tab with its cards collapsed (Theme reads the current theme). */
     @Test fun settingsHellscape() = hellscape("settings_theme") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30, themeMode = ThemeMode.HELLSCAPE), nano = NanoStatus.Available, assistantHeld = true),
-                SettingsActions(), initialTab = SettingsTab.SYSTEM, scroll = ScrollState(950),
+                SettingsActions(), initialTab = SettingsTab.SYSTEM,
             )
         }
     }
@@ -592,10 +605,10 @@ class ScreenShots {
     @Test fun statusHellscape() = hellscape("status_live") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
-                onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
+                onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
     }
@@ -623,23 +636,23 @@ class ScreenShots {
                 MessageEntity(1, Role.USER.name, "Set a 10 minute timer for the pasta"),
                 MessageEntity(2, Role.ASSISTANT.name, "Timer set for 10 minutes. I'll ping you when the water should come off.", engine = "GEMMA"),
                 MessageEntity(3, Role.USER.name, "Summarize the Cloudflare Access docs on service tokens"),
-                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "OWUI"),
+                MessageEntity(4, Role.ASSISTANT.name, "Send two headers, CF-Access-Client-Id and CF-Access-Client-Secret.", engine = "GEMMA"),
                 MessageEntity(5, Role.USER.name, "What's 18% of 64?"),
                 MessageEntity(6, Role.ASSISTANT.name, "11.52", engine = "GEMMA", fallbackFrom = "NANO", routeReason = "short plain chat: on-device; switched: Gemini Nano failed: no reply within 20 s"),
                 MessageEntity(7, Role.USER.name, "Read my notes back"),
-                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the home server is unreachable.", isError = true),
+                MessageEntity(8, Role.ASSISTANT.name, "No engine could answer: Gemma model file missing and the no other model is ready.", isError = true),
             ),
             streaming = StreamingReply(text = "Your notes: locker 214,", engine = EngineId.NANO),
-            choice = ModelChoice.Remote("qwen3:32b"),
+            choice = ModelChoice.Auto,
         )
     }
 
-    /** Cold Occult Settings: the System tab with the 6-option theme picker including Cold Occult. */
+    /** Cold Occult Settings: the System tab with its cards collapsed (Theme reads the current theme). */
     @Test fun settingsColdOccult() = coldOccult("settings_theme") {
         AppFrame(TAB_SETTINGS, {}) {
             SettingsContent(
                 SettingsUi(settings = AppSettings(fallbackWaitSeconds = 30, themeMode = ThemeMode.COLD_OCCULT), nano = NanoStatus.Available, assistantHeld = true),
-                SettingsActions(), initialTab = SettingsTab.SYSTEM, scroll = ScrollState(950),
+                SettingsActions(), initialTab = SettingsTab.SYSTEM,
             )
         }
     }
@@ -648,10 +661,10 @@ class ScreenShots {
     @Test fun statusColdOccult() = coldOccult("status_live") {
         AppFrame(TAB_STATUS, {}) {
             StatusContent(
-                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true, EngineId.OWUI to true),
+                running = true, engines = mapOf(EngineId.NANO to false, EngineId.GEMMA to true),
                 gemmaState = "Ready on GPU", online = true,
-                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO, EngineId.OWUI), "tools needed: Gemma", needsTools = true, atMillis = 0),
-                onService = {}, onRefresh = {}, litertlmFile = "gemma-4-E2B-it.litertlm",
+                decision = RouteDecision(listOf(EngineId.GEMMA, EngineId.NANO), "tools needed: LiteRT-LM", needsTools = true, atMillis = 0),
+                onService = {}, onRefresh = {}, needs = sampleNeeds, phone = samplePhone, litertlmFile = "gemma-4-E2B-it.litertlm",
             )
         }
     }
@@ -659,4 +672,38 @@ class ScreenShots {
     /** Cold Occult keyboard: cut tile shape, cold chips, ember only on the active primary action. */
     @Test fun imeColdOccult() = coldOccult("ime_keyboard", imeKeyboard(tone = Tone.FORMAL, structuredJson = false))
 
+    /** Hex Lab (U5) on its defaults in HellScape: preview, colour dots, motion, edge shape and glow. */
+    @Test fun hexLabHellscape() = hellscape("hex_lab") {
+        HexLabContent(ThemeMode.HELLSCAPE, HexStyle.DEFAULT, onSave = {}, onClose = {})
+    }
+
+    /** Hex Lab in Cold Occult: the preview note says Hex flies only in HellScape. */
+    @Test fun hexLabColdOccult() = coldOccult("hex_lab") {
+        HexLabContent(ThemeMode.COLD_OCCULT, HexStyle.DEFAULT, onSave = {}, onClose = {})
+    }
+
+    /** Hex Lab scrolled to App style: edge shape A-G, glow, Reset and Save. */
+    @Test fun hexLabAppStyle() = hellscape("hex_lab_app_style") {
+        HexLabContent(ThemeMode.HELLSCAPE, HexStyle(corner = 'A', glowKind = HexGlow.EMBER), onSave = {}, onClose = {}, scroll = ScrollState(2000))
+    }
+
+    /** A saved Hex Lab style: notch edges (C), neon glow and an ice core, all live in the screen itself. */
+    @Test fun hexLabEdited() = hellscape("hex_lab_edited") {
+        HexLabContent(
+            ThemeMode.HELLSCAPE,
+            HexStyle(core = 0xFF9AD7FF, trail = 0xFFC084FC, corner = 'C', glowKind = HexGlow.NEON, spin = 1.5f, trailLength = 72),
+            onSave = {}, onClose = {},
+        )
+    }
+}
+
+/** Status v5 fixtures: one phone reading and one problem to fix. */
+private val samplePhone = PhoneHealth(batteryPercent = 82, charging = false, thermalStatus = 0, storageFreeBytes = 12_400_000_000L, storageTotalBytes = 128_000_000_000L)
+private val sampleNeeds = listOf(StatusNeed(NeedKind.MIC, "Microphone is off", "Hex can't hear you in the Hub or from the bubble."))
+
+/** The chat photo button registers a picker; a screenshot has no activity to hold it, and never opens one. */
+private val NO_LAUNCHER = LocalActivityResultRegistryOwner provides object : ActivityResultRegistryOwner {
+    override val activityResultRegistry = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) = Unit
+    }
 }

@@ -12,7 +12,6 @@ import dev.lattice.edge.hex.SystemConstants
 internal fun appSystemConstants(fallbackWaitSeconds: Int? = null): List<SystemConstant> = listOf(
     SystemConstant("decision.input_window", "Decision input window", MediaPipeDecisionEngine.MAX_TOKENS.toLong(), "tokens", ConstantKind.FIXED),
     SystemConstant("gguf.reply_default", "GGUF reply default", LlamaCppJniBackend.MAX_NEW_TOKENS.toLong(), "tokens", ConstantKind.DEFAULT),
-    SystemConstant("owui.min_context", "Open WebUI context to set", OWUI_MIN_CONTEXT.toLong(), "tokens", ConstantKind.FIXED),
     SystemConstant("fallback.wait", "Fallback wait", DEFAULT_FALLBACK_WAIT_S.toLong(), "s", ConstantKind.DEFAULT, current = fallbackWaitSeconds?.toLong()),
 )
 
