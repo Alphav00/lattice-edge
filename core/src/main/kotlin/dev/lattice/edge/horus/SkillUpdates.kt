@@ -67,8 +67,11 @@ object SkillUpdates {
         }
     }
 
+    /** Names that map onto the skill store's own folders: a skill there would share, and clean up, them. */
+    private val RESERVED = setOf(InstallTrace.DIR)
+
     fun isAcceptable(e: SkillEntry, origin: String = HorusTrust.ORIGIN): Boolean =
-        NAME.matches(e.name) &&
+        NAME.matches(e.name) && e.name !in RESERVED &&
             manifestShaFromUrl(e.manifestUrl, origin) != null &&
             artifactShaFromUrl(e.bundleUrl, origin) != null &&
             ZeroPlaceholderGate.scanText(e.name, "skill.name") == null &&

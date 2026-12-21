@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SkillUpdatesTest {
@@ -73,6 +74,13 @@ class SkillUpdatesTest {
         assertFalse(SkillUpdates.isAcceptable(SkillEntry("x", "1", "$base/other/route?/v1/manifests/$m", "$base/v1/artifacts/$b.zip")))
         assertFalse(SkillUpdates.isAcceptable(SkillEntry("x", "1", "$base/v1/artifacts/$b.zip", "$base/v1/artifacts/$b.zip")))
         assertFalse(SkillUpdates.isAcceptable(SkillEntry("x", "1", "$base/v1/manifests/$m", "$base/v1/manifests/$m")))
+    }
+
+    @Test fun aSkillCannotTakeTheTraceFolderName() {
+        val base = HorusTrust.ORIGIN
+        // A skill named "traces" would install into the trace folder, and its cleanup would delete every trace.
+        assertFalse(SkillUpdates.isAcceptable(SkillEntry(InstallTrace.DIR, "1", "$base/v1/manifests/$m", "$base/v1/artifacts/$b.zip")))
+        assertTrue(SkillUpdates.isAcceptable(SkillEntry("traces-tool", "1", "$base/v1/manifests/$m", "$base/v1/artifacts/$b.zip")))
     }
 
     @Test fun rejectsAnIndexWithNoSkillsArray() {
