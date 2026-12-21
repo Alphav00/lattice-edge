@@ -52,12 +52,22 @@ import org.junit.runner.RunWith
 class ChatReactionsTest {
     private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private class FakeOwui : ChatEngine {
-        override val id = EngineId.GGUF
+    private companion object {
+        /** Stands for every off-device tool (an MCP server's tool); what the gate must withhold. */
+        val OFF_DEVICE_TOOL = ToolSpec("mcp_probe", "an off-device tool")
+    }
+
+    private class FakeEngine : ChatEngine {
+        // Gemma, not GGUF: Nano and GGUF are never offered any tool, so a turn they answer would prove
+        // nothing about the off-device gate this test is about.
+        override val id = EngineId.GEMMA
         var lastHistory: List<ChatMsg> = emptyList()
+        /** Every tool list the engine was offered, one entry per turn. */
+        val toolsSeen = ArrayList<List<ToolSpec>>()
         override suspend fun available() = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             lastHistory = history
+            toolsSeen += tools
             emit(ChatEvent.Token("ok"))
             emit(ChatEvent.Done)
         }
@@ -258,10 +268,18 @@ class ChatReactionsTest {
         assertEquals(emptyList<String>(), reactions.turnContext()!!.lastReaction)
     }
 
-    @Test fun the_next_turn_carries_the_lexicon_and_the_last_reaction_and_cloud_skips_local_only() = runBlocking<Unit> {
-        val owui = FakeOwui()
+    @Test fun the_next_turn_carries_the_lexicon_and_the_last_reaction_and_a_local_only_meaning_stays_on_the_phone() = runBlocking<Unit> {
+        val engine = FakeEngine()
         val repo = ChatRepository(
-            db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GGUF to owui), { true }, emptyList()), settings,
+            db.messageDao(), db.sessionDao(),
+            Router(
+                engines = mapOf(EngineId.GEMMA to engine),
+                network = { true },
+                tools = emptyList(),
+                // Stands for every off-device tool (an MCP server's tool): what the gate must withhold.
+                extraTools = { listOf(OFF_DEVICE_TOOL) },
+            ),
+            settings,
             memory = ChatMemory(records = { store.list() }, io = Dispatchers.Unconfined, reactions = { reactions.turnContext() }),
         )
         settings.setMemoryInChat(true)
@@ -276,11 +294,15 @@ class ChatReactionsTest {
         reactions.toggle(reply.id, down)
 
         repo.send("second")
-        val mem = owui.lastHistory.single { it.memory }.content
+        val mem = engine.lastHistory.single { it.memory }.content
         assertTrue(mem, mem.contains("Chi's reactions: "))
         assertTrue(mem, mem.contains("$down = bad answer"))
         assertTrue(mem, mem.contains("Chi reacted $down to your last reply."))
-        assertFalse(mem, mem.contains("secret-unicorn-meaning"))
+        // The engine is on the phone, so the local-only meaning is in the block it reads. What must not
+        // happen is that it leaves the phone: while a local-only value is in the turn, no off-device tool
+        // joins it, and the value is masked in every tool argument the turn carries.
+        assertTrue(mem, mem.contains("secret-unicorn-meaning"))
+        assertTrue("the turn was offered an off-device tool", engine.toolsSeen.last().none { it.name == OFF_DEVICE_TOOL.name })
         // Nothing about reactions is stored in the chat.
         db.messageDao().observeSession(session).first().forEach { row ->
             assertFalse(row.content.contains("Chi's reactions"))
@@ -289,6 +311,6 @@ class ChatReactionsTest {
 
         settings.setReactionContext(ReactionContextMode.OFF)
         repo.send("third")
-        assertTrue(owui.lastHistory.none { it.memory && it.content.contains("Chi re") })
+        assertTrue(engine.lastHistory.none { it.memory && it.content.contains("Chi re") })
     }
 }
