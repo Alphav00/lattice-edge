@@ -35,6 +35,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import dev.lattice.edge.ui.components.ControlStyle
+import dev.lattice.edge.ui.components.PillButton
 import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.PhiSize
@@ -110,13 +112,26 @@ private class PhiStore(ctx: Context) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PhiBoard() {
+internal fun PhiBoard(controller: PhiBoardDraftController? = null, onResetModel: suspend () -> Unit = {}) {
     val ctx = LocalContext.current
     val store = remember { PhiStore(ctx) }
     val states = remember { mutableStateMapOf<String, PhiState>().also { m -> PhiLanes.forEach { l -> l.tiles.forEach { m[it.id] = store.state(it) } } } }
     val seats = remember { mutableStateMapOf<String, String>().also { m -> PhiSeats.forEach { m[it.key] = store.seat(it.key) } } }
     var sel by remember { mutableStateOf("C2") }
     val all = PhiLanes.flatMap { it.tiles }
+    // The hand-typed note, kept above the panels so an accepted draft can be written into it.
+    var note by remember(sel) { mutableStateOf(store.note(sel)) }
+    // Accepting never overwrites: an existing note keeps its own words and the draft follows a separator line.
+    val acceptDraft: (TileDraft, String?) -> Unit = { staged, applyState ->
+        val existing = store.note(sel)
+        val text = if (staged.parsed.parseOk) staged.parsed.note else staged.parsed.raw.trim()
+        val next = if (existing.isBlank()) text else existing + "\n---\n" + text
+        store.setNote(sel, next)
+        note = next
+        // A suggested state is only ever applied by the Accept + set tap, never by the draft itself.
+        if (applyState != null) PhiState.entries.firstOrNull { it.name == applyState }?.let { s -> states[sel] = s; store.setState(sel, s) }
+        controller?.accept(sel, applyState, if (existing.isBlank()) "set" else "append", staged.parsed.parseOk)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(PhiSpacing.xl)) {
         PhiPanel {
             Column(verticalArrangement = Arrangement.spacedBy(PhiSpacing.grid)) {
@@ -181,9 +196,38 @@ internal fun PhiBoard() {
                         ) { Text(s.label, color = if (on) Void else Cream, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
-                var note by remember(sel) { mutableStateOf(store.note(sel)) }
                 OutlinedTextField(note, { note = it; store.setNote(sel, it) }, Modifier.fillMaxWidth(), label = { Text("Note for ${cur.id}") }, minLines = 2)
+                if (controller != null) {
+                    val busy = controller.inFlightTileId != null
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(PhiSpacing.grid), verticalArrangement = Arrangement.spacedBy(PhiSpacing.grid)) {
+                        PillButton("Draft with Gemma", { controller.draft(sel, cur.title, cur.sub, curState.name, store.note(sel)) }, enabled = !busy)
+                        if (busy) PillButton("Cancel", { controller.cancel() }, style = ControlStyle.OUTLINED)
+                        PillButton("Reset model", { controller.resetModel(onResetModel) }, style = ControlStyle.OUTLINED)
+                    }
+                    if (busy) Text("VAL is drafting tile ${controller.inFlightTileId}; the draft lands on that tile, not on this one.", color = Cyan, fontSize = 11.sp)
+                    controller.message?.let { Text(it, color = Gold, fontSize = 11.sp) }
+                }
                 Text("A tile only counts as Done after your Pixel run.", color = Muted, fontSize = 11.sp)
+            }
+        }
+        // The staging card: what VAL said about this tile, held apart from the note above until the user accepts it.
+        val staged = controller?.pending?.get(sel)
+        if (staged != null) {
+            PhiPanel(border = Cyan) {
+                Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                    Text("VAL · draft", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    if (!staged.parsed.parseOk) Text("raw fallback", color = Crimson, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    Text(if (staged.parsed.parseOk) staged.parsed.note else staged.parsed.raw.trim(), color = Cream, fontSize = 12.sp)
+                    staged.parsed.proposedState?.let { s ->
+                        Text("suggestion only: $s", color = Amethyst, fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.border(InstrumentSize.hairline, Amethyst, RoundedCornerShape(PhiSize.cornerChip)).padding(horizontal = PhiSpacing.sm, vertical = InstrumentSize.hairline))
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(PhiSpacing.grid), verticalArrangement = Arrangement.spacedBy(PhiSpacing.grid)) {
+                        PillButton("Accept note", { acceptDraft(staged, null) })
+                        val proposed = staged.parsed.proposedState
+                        if (proposed != null) PillButton(if (proposed == "DONE") "Apply DONE (Pixel verified)" else "Accept + set $proposed", { acceptDraft(staged, proposed) })
+                        PillButton("Reject", { controller?.reject(sel) }, style = ControlStyle.OUTLINED)
+                    }
+                }
             }
         }
         PhiPanel {

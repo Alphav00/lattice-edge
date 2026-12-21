@@ -79,6 +79,7 @@ import dev.lattice.edge.runner.BoardView
 import dev.lattice.edge.runner.CfoView
 import dev.lattice.edge.runner.DeckCard
 import dev.lattice.edge.runner.DeskState
+import dev.lattice.edge.runner.FileCheckpointStore
 import dev.lattice.edge.runner.Money
 import dev.lattice.edge.runner.MyQuest
 import dev.lattice.edge.runner.PendingStep
@@ -177,11 +178,13 @@ private const val DRAFT_LIMIT_MS = 180_000L
 internal class RunnerActions(val change: ((RunnerDesk) -> DeskState) -> Unit, val copy: (String) -> Unit, val draft: (PendingStep) -> Unit = {})
 
 @Composable
-fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit) {
+fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend () -> Unit = {}) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val desk = remember { RunnerDesk(File(ctx.filesDir, RUNNER_DIR)) }
+    // Hoisted above the tabs: a Phi draft survives PHI -> BOARD -> PHI and lands on the tile it was asked for.
+    val phiDraft = remember { PhiBoardDraftController(gemma, PhiBoardLog(FileCheckpointStore(File(ctx.filesDir, RUNNER_DIR))), scope) }
     var state by remember { mutableStateOf<DeskState?>(null) }
     var busy by remember { mutableStateOf(true) }
     var tab by rememberSaveable { mutableStateOf(RunnerTab.BOARD) }
@@ -201,7 +204,7 @@ fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit) {
             },
         )
     }
-    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry)
+    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry, phiDraft = phiDraft, onResetModel = onResetModel)
 }
 
 @Composable
@@ -215,6 +218,8 @@ internal fun RunnerContent(
     actions: RunnerActions,
     editing: String? = null,
     entry: StepEntry = remember { StepEntry() },
+    phiDraft: PhiBoardDraftController? = null,
+    onResetModel: suspend () -> Unit = {},
     scroll: ScrollState = rememberScrollState(),
 ) {
     val ready = state?.view as? RunnerView.Ready
@@ -243,7 +248,7 @@ internal fun RunnerContent(
                     RunnerTab.QUESTS -> Quests(state.quests, ready?.quests.orEmpty(), selected, actions)
                     RunnerTab.CFO -> if (ready != null) Cfo(ready.cfo) else Quiet("Spend shows here once a run is open.")
                     RunnerTab.DECK -> Deck(state.deck, actions, editing)
-                    RunnerTab.PHI -> PhiBoard()
+                    RunnerTab.PHI -> PhiBoard(phiDraft, onResetModel)
                 }
             }
         }
