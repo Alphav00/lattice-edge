@@ -293,7 +293,7 @@ class AvatarOverlay(private val ctx: Context, private val scope: CoroutineScope)
         if (runCatching { wm.addView(frameView, params) }.isFailure) { owner.destroy(); return false }
         owner.resume()
         bubbleView = frameView; bubbleOwner = owner; bubbleParams = params
-        // A bubble made while the guard says hide (in the app, a call...) starts hidden.
+        // A bubble made while the guard says hide (in the app, a call, etc.) starts hidden.
         if (hidden) frameView.visibility = android.view.View.GONE
         updateLabel()
         ContextCompat.registerReceiver(

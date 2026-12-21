@@ -75,6 +75,8 @@ import dev.lattice.edge.engine.NanoStatusText
 import dev.lattice.edge.data.SecretKey
 import dev.lattice.edge.net.WebSearchAccess
 import dev.lattice.edge.data.ThemeMode
+import dev.lattice.edge.debug.LabSwitches
+import dev.lattice.edge.router.PrivacyFilter
 import dev.lattice.edge.decision.DecisionModels
 import dev.lattice.edge.decision.DecisionUi
 import dev.lattice.edge.download.CatalogModel
@@ -963,10 +965,12 @@ private fun SystemTab(ui: SettingsUi, actions: SettingsActions) {
     }
 }
 
-/** Debug builds only: entry points to the private lab screens. */
+/** Debug builds only: entry points to the private lab screens, and the screen-rules lab toggle. */
 @Composable
 private fun LabEntryCard(actions: SettingsActions) {
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    var screenRulesOff by remember { mutableStateOf(PrivacyFilter.SCREEN_RULES_OFF) }
     Panel {
         CardHeading("Private lab")
         Text(
@@ -978,6 +982,17 @@ private fun LabEntryCard(actions: SettingsActions) {
         PillButton("Leeds Voice Lab — synthetic audio", actions.onOpenVoiceLab, Modifier.fillMaxWidth(), filled = true)
         Spacer(Modifier.height(InstrumentSpacing.sm))
         PillButton("Vex Lab — decision adviser", actions.onOpenVexLab, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(InstrumentSpacing.md))
+        ToggleRow(
+            "Screen rules off (lab)",
+            "Test round only: never-AI and deny lists, sensitive-field refusal, masking, and password/sensitive " +
+                "node drops are off. Screen text still goes only to the on-device model.",
+            screenRulesOff,
+            { on ->
+                screenRulesOff = on
+                LabSwitches.setScreenRulesOff(ctx, on)
+            },
+        )
     }
 }
 

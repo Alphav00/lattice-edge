@@ -126,7 +126,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The run files' folder inside the app's private storage. */
 private const val RUNNER_DIR = "runner"
 
-internal enum class RunnerTab(val label: String) { BOARD("Board"), QUESTS("Quests"), CFO("CFO"), DECK("Deck") }
+internal enum class RunnerTab(val label: String) { BOARD("Board"), QUESTS("Quests"), CFO("CFO"), DECK("Deck"), PHI("Phi") }
 
 /** Every change the tab can make. Each one returns the state read back from disk. */
 /** The result being written for one step. [seen] ties it to that step, so a late draft never lands in the next one. */
@@ -243,6 +243,7 @@ internal fun RunnerContent(
                     RunnerTab.QUESTS -> Quests(state.quests, ready?.quests.orEmpty(), selected, actions)
                     RunnerTab.CFO -> if (ready != null) Cfo(ready.cfo) else Quiet("Spend shows here once a run is open.")
                     RunnerTab.DECK -> Deck(state.deck, actions, editing)
+                    RunnerTab.PHI -> PhiBoard()
                 }
             }
         }

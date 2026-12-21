@@ -55,10 +55,10 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | What it is |
 | :--- | ---: | :--- |
-| `subsystem` | 58 | A package, with its files and line count |
-| `symbol` | 1343 | A top-level declaration: class, object, interface, function, property |
+| `subsystem` | 60 | A package, with its files and line count |
+| `symbol` | 1382 | A top-level declaration: class, object, interface, function, property |
 | `entity` | 15 | A persisted table, with the Kotlin type behind it |
-| `preferences` | 8 | A stored preference surface and the keys it holds |
+| `preferences` | 9 | A stored preference surface and the keys it holds |
 | `flow` | 16 | A runtime entry point and the path it takes |
 | `gate` | 14 | A rule that can refuse something |
 | `external` | 15 | A system outside the app |
@@ -67,8 +67,8 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | Kind | Count | Meaning |
 | :--- | ---: | :--- |
-| `contains` | 1380 | A subsystem holds a symbol, entity or preference set |
-| `depends_on` | 235 | A subsystem imports another subsystem |
+| `contains` | 1420 | A subsystem holds a symbol, entity or preference set |
+| `depends_on` | 244 | A subsystem imports another subsystem |
 | `gates` | 28 | A flow or subsystem passes through a rule |
 | `routes_to` | 32 | A flow dispatches into a subsystem |
 | `talks_to` | 17 | A subsystem talks to an external system |
@@ -80,11 +80,11 @@ The generator exits non-zero when a check fails, so it is usable as a CI gate. T
 
 | # | Stratum | Subsystems | Files | Lines | What lives here |
 | ---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | Surface | 10 | 84 | 26109 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
-| 1 | App orchestration | 20 | 73 | 14234 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
-| 2 | Engines and routing | 3 | 39 | 4198 | The ChatEngine contract, the router, the vision gate |
+| 0 | Surface | 10 | 84 | 26337 | The Compose screens, the keyboard, the Val overlay, the notification actions, the widget |
+| 1 | App orchestration | 21 | 77 | 14911 | AppGraph, the keyboard controller, the chat repository, the Room stores, the workers, the on-device engine adapters |
+| 2 | Engines and routing | 3 | 40 | 4227 | The ChatEngine contract, the router, the vision gate |
 | 3 | Integration | 5 | 25 | 3932 | Cloudflare Access, the MCP portal, the Horus beacon |
-| 4 | Domain | 14 | 107 | 12338 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
+| 4 | Domain | 15 | 112 | 12740 | Keyboard policy and macros, screen context, memory records, phone tools, decisions, model verification, dreaming, avatar motion, the Phi graph |
 | 5 | Gates | 1 | 1 | 525 | The zero-placeholder gate and the signed macro-bundle validator |
 | 6 | Foundation | 5 | 11 | 1645 | The wire model, the hash, the markdown parser, the debug log |
 
@@ -124,11 +124,11 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Flow | Entry point | Path |
 | :--- | :--- | :--- |
 | Keyboard refine run | `app/.../ime/LatticeImeService.kt:284` | Gate 0, scope read, prompt built, router picks an engine, answer streams as a candidate |
-| Keyboard apply write | `app/.../ime/ImeController.kt:334` | Diff against the range that was read, single-use approval, write |
+| Keyboard apply write | `app/.../ime/ImeController.kt:472` | Diff against the range that was read, single-use approval, write |
 | Chat turn | `app/.../chat/ChatRepository.kt:214` | Store the message with its privacy marking, attach memory and screen, route, write the reply back |
-| Val overlay ask | `app/.../overlay/AvatarOverlay.kt:711` | Zero-placeholder gate, screen capture and redaction, then the chat |
+| Val overlay ask | `app/.../overlay/AvatarOverlay.kt:716` | Zero-placeholder gate, screen capture and redaction, then the chat |
 | Notification reply | `app/.../service/AssistantService.kt:139` | Speak the reply, send it to the chat, same routing and privacy as any turn |
-| Assist invocation | `app/.../assist/HexCoreAssist.kt:103` | The assist session reads the focused screen once, applies the screen rules, and opens `HexCoreAssistActivity` for a text answer, read aloud when "Read replies aloud" is on. `MainActivity` stays the ACTION_ASSIST fallback. |
+| Assist invocation | `app/.../assist/HexCoreAssist.kt:117` | The assist session reads the focused screen once, applies the screen rules, and opens `HexCoreAssistActivity` for a text answer, read aloud when "Read replies aloud" is on. `MainActivity` stays the ACTION_ASSIST fallback. |
 | Nightly dream | `app/.../dream/DreamWorker.kt:50` | Take the lease, pick an engine, run the dream, store the proposals |
 | Model import | `app/.../download/ModelImporter.kt:96` | Copy while hashing, verify against the allowlist, replace the active model |
 | Model download | `app/.../download/ModelDownloadWorker.kt:47` | Fetch over HTTPS, hash as it streams, verify, replace the active model |
@@ -138,7 +138,7 @@ This is the part of the graph that matters most. Each of these can refuse someth
 | Decide from a photo | `app/.../decision/DecisionService.kt:62` | The on-device decision model answers a schema-checked question set |
 | Start on boot | `app/.../service/BootReceiver.kt:13` | Start the assistant service, or fall back to a notification |
 | Home-screen widget | `app/.../widget/LatticeWidget.kt:28` | Read the session and theme, render the state |
-| Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:499` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |
+| Hex roam on screen | `app/.../overlay/AvatarOverlay.kt:504` | Pick a target inside the system-bar and cutout safe box, ease there at 40-80 dp/s for 0.9-6 s, rest 2-6 s, then repeat. A touch holds it for 30 s; an open panel, hidden bubble, screen off, Battery Saver or Remove animations stops it. |
 
 The assist invocation flow starts at the voice interaction session; `MainActivity` remains the
 `ACTION_ASSIST` fallback. Both are on the scope commit.
@@ -169,7 +169,7 @@ One node per stored name, not per file: the keyboard keeps its drawer views in a
 
 | Surface | File | Keys | Holds |
 | :--- | :--- | ---: | :--- |
-| `settings` | `app/.../data/SettingsRepository.kt` | 55 | The DataStore settings: the route mode, private mode, tools, the SearXNG address, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream, the MCP servers and the debug stream |
+| `settings` | `app/.../data/SettingsRepository.kt` | 57 | The DataStore settings: the route mode, private mode, tools, the SearXNG address, the engine backend and model paths, the fallback policy, the generation options, the avatar, the TTS, the dream, the MCP servers and the debug stream |
 | `secrets` | `app/.../data/SecretStore.kt` | 2 | The Cloudflare Access pair for the user's own search server, written by name and each sealed with Tink under a Keystore key |
 | `lattice_ime_views` | `app/.../ime/ImeController.kt` | 1 | The macro set version. The last drawer view per host package is written under the package name, so no literal key is in the source |
 | `horus_cockpit` | `app/.../horus/CockpitPrefs.kt` | 2 | The Horus agent and node names |
@@ -205,7 +205,7 @@ An import is resolved to the module that *declares* the imported symbol, not to 
 
 The cycles cluster in two places:
 
-- **The app module.** 19 of the 31 app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports 24 packages and 12 packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
+- **The app module.** 19 of the 32 app packages sit in one strongly connected component. `app.root` holds the dependency graph that everything else reaches for: it imports 24 packages and 13 packages import it back. `app.ui` and `app.service`, `app.overlay` and `app.ui`, `app.data` and `app.widget` all close loops.
 - **The core module.** 3 core packages sit in one strongly connected component: `core.engine` and `core.tools` import each other, and `core.engine` and `core.vision` import each other. A second loop of three, `core.ime`, `core.router` and `core.screen`, closes the same way: `core.ime` imports `core.router`, `core.router` and `core.screen` import each other, and `core.screen` imports `core.ime`.
 
 None of these are bugs today, because Kotlin tolerates package cycles. They are the reason a change in one place can surprise another, and they are the reason the ontology has to draw a line.

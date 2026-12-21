@@ -277,6 +277,14 @@
     "core.graph": {
       "layer": "domain",
       "summary": "The Phi graph: seed and wave nodes ranked into bands and module clusters, validated from its input fields and drawn by the terminal view."
+    },
+    "app.notify": {
+      "layer": "app",
+      "summary": "Notification listener and secretary loop that ingest incoming chat notifications into local thread context."
+    },
+    "core.context": {
+      "layer": "domain",
+      "summary": "Pure Android-free context domain: envelope construction, local routing, reply strip, secretary logic and thread context store."
     }
   },
   "preferences": {
@@ -315,7 +323,7 @@
       "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
-        "line": 334,
+        "line": 472,
         "symbol": "fun apply("
       },
       "steps": [
@@ -348,7 +356,7 @@
       "summary": "The user asks Val a question from the floating overlay. The ask text passes the zero-placeholder gate, the current screen is captured and redacted, and only then does the turn reach the chat.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 711,
+        "line": 716,
         "symbol": "private fun ask("
       },
       "steps": [
@@ -365,7 +373,7 @@
       "summary": "The opt-in Roam on screen switch lets the shown Hex bubble pick a point inside the system bars and display cutout, glide to it at 40-80 dp/s, rest 2-6 s, and repeat. The eight newest targets are saved as safe-box fractions; each target stays 96 dp from the two newest. Roam-off clears the trail and glides back to the saved dock; Forget trail clears it without turning Roam off.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/overlay/AvatarOverlay.kt",
-        "line": 499,
+        "line": 504,
         "symbol": "private fun restartRoam("
       },
       "steps": [
@@ -399,7 +407,7 @@
       "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, keeps the gesture's screenshot in memory, and opens HexCoreAssistActivity, which has Gemini Nano describe the picture on the phone and adds it to the screen text for an on-device answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-        "line": 103,
+        "line": 117,
         "symbol": "class HexCoreAssistSession("
       },
       "steps": [

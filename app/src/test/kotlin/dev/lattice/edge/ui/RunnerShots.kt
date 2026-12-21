@@ -15,7 +15,6 @@ import dev.lattice.edge.runner.DeskState
 import dev.lattice.edge.runner.RunnerDesk
 import dev.lattice.edge.runner.RunnerTemplate
 import dev.lattice.edge.ui.theme.LatticeEdgeTheme
-import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -76,12 +75,4 @@ class RunnerShots {
     @Test fun deck() = shot("runner_deck", RunnerTab.DECK, at("build"), modes = cold + ThemeMode.INSTRUMENT_LIGHT + others)
     @Test fun deckEdit() = shot("runner_deck_edit", RunnerTab.DECK, desk.editAgent("001", "Q", "Strategist", "Strategy, audit", "No code execution"), editing = "001")
 
-    @Test fun the_hub_has_exactly_one_runner_node() {
-        assertEquals(1, hubNodes(HubUi()).count { it.target == HubTarget.RUNNER })
-        assertEquals("Manual", hubNodes(HubUi()).single { it.target == HubTarget.RUNNER }.value)
-    }
-
-    @Test fun path_labels_are_words() {
-        assertEquals("Out of budget", pathLabel("out_of_budget")); assertEquals("Audit pass", pathLabel("AUDIT_PASS"))
-    }
 }

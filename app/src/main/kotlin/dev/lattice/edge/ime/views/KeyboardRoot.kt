@@ -3,6 +3,7 @@ import androidx.compose.material3.LocalTextStyle
 import dev.lattice.edge.ui.theme.ColdOccultChipShape
 import dev.lattice.edge.ui.theme.ColdOccultLabelStyle
 import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.isColdOccult
 
 import androidx.compose.ui.semantics.stateDescription
@@ -250,7 +251,7 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
                         Pill(
                             label = "S${slot + 1} · ${routed.name}",
                             on = on,
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).height(InstrumentSpacing.minTouchTarget),
                             onClick = {
                                 state.customMacroIds = if (on) state.customMacroIds - routed.id else state.customMacroIds + routed.id
                             },
@@ -260,7 +261,7 @@ private fun MacroPadGrid(state: ImeState, actions: KeyboardActions) {
                             macro = m,
                             active = state.macros,
                             onToggle = { state.macros = PromptBuilder.toggle(state.macros, m) },
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).height(InstrumentSpacing.minTouchTarget),
                         )
                     }
                 }
@@ -391,7 +392,7 @@ fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit, modifier:
 }
 
 @Composable
-fun Gap() = Spacer(Modifier.height(4.dp))
+fun Gap() = Spacer(Modifier.height(InstrumentSpacing.xs))
 
 /** crunch-v9: reply chips from the chat in front, then one action pill. Theme pills, so every theme and dark mode hold. */
 @Composable

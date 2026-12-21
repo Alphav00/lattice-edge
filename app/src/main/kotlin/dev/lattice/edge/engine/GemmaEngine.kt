@@ -807,7 +807,7 @@ class GemmaEngine(
          * The rule now says a remember request must call the tool, and that saying it was saved without a call is wrong.
          */
         const val TOOL_RULE = "Use the provided tools when they help; never claim a tool ran if it was declined or was never called. " +
-            "Call the remember tool only when the user tells you something to save (\"remember that ...\"), and never say it is saved unless the tool ran. " +
+            "Call the remember tool only when the user tells you something to save (for example, phrases starting with \"remember that\"), and never say it is saved unless the tool ran. " +
             "To answer what you know about the user, use the notes above or the recall tool; never call remember to answer a question."
         /**
          * RCA #5 (Pixel capture 2026-12-19): the model said "I found a search tool but it has an error" with 0 tool calls.
