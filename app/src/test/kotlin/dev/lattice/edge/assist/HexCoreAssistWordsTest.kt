@@ -1,6 +1,6 @@
 package dev.lattice.edge.assist
 
-import android.app.voice.VoiceInteractionSession
+import android.service.voice.VoiceInteractionSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
