@@ -150,7 +150,7 @@ fun AppRoot(
     } else if (runnerOpen) {
         BackHandler { runnerOpen = false }
         AppFrame(tab, { tab = it; runnerOpen = false }, hex = false) {
-            RunnerScreen(graph.gemma, onClose = { runnerOpen = false })
+            RunnerScreen(graph.gemma, onClose = { runnerOpen = false }, onResetModel = { graph.gemma.release() })
         }
     } else if (hexLabOpen) {
         BackHandler { hexLabOpen = false }

@@ -1,0 +1,173 @@
+package dev.lattice.edge.ui
+
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.engine.TurnContext
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.runner.FileCheckpointStore
+import dev.lattice.edge.runner.LogRecord
+import dev.lattice.edge.runner.LogVerifier
+import dev.lattice.edge.runner.MemoryCheckpointStore
+import dev.lattice.edge.runner.NodeState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The Phi board's on-phone draft: the parser, the board's own chained log, and the single-flight state.
+ *
+ * A draft never touches the tile's own note by itself and never frees the model on a timeout or a
+ * cancel; only the Accept taps and the Reset button do.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PhiBoardDraftTest {
+    // ---- the parser -----------------------------------------------------------------------------
+
+    @Test fun a_two_key_object_parses() {
+        val d = parsePhiTileDraft("{\"note\": \"Ship the keyboard fixes\", \"proposed_state\": \"WAIT\"}")
+        assertTrue(d.parseOk)
+        assertEquals("Ship the keyboard fixes", d.note)
+        assertEquals("WAIT", d.proposedState)
+    }
+
+    @Test fun a_fenced_object_parses() {
+        val d = parsePhiTileDraft("```json\n{\"note\": \"Check the audit\", \"proposed_state\": \"GATE\"}\n```")
+        assertTrue(d.parseOk)
+        assertEquals("Check the audit", d.note)
+        assertEquals("GATE", d.proposedState)
+    }
+
+    @Test fun a_note_only_object_parses() {
+        val d = parsePhiTileDraft("{\"note\": \"Waiting on the Pixel run\"}")
+        assertTrue(d.parseOk)
+        assertEquals("Waiting on the Pixel run", d.note)
+        assertNull(d.proposedState)
+    }
+
+    @Test fun a_lower_case_state_is_upper_cased() {
+        val d = parsePhiTileDraft("{\"note\": \"Verify on the phone\", \"proposed_state\": \"done\"}")
+        assertTrue(d.parseOk)
+        assertEquals("DONE", d.proposedState)
+    }
+
+    @Test fun a_state_the_board_does_not_know_fails_and_is_dropped() {
+        val raw = "{\"note\": \"Something\", \"proposed_state\": \"PENDING\"}"
+        val d = parsePhiTileDraft(raw)
+        assertFalse(d.parseOk)
+        assertNull(d.proposedState)
+        assertEquals(raw, d.raw)
+    }
+
+    @Test fun extra_keys_are_ignored() {
+        val d = parsePhiTileDraft("{\"note\": \"Sell the offer\", \"proposed_state\": \"FOG\", \"confidence\": 0.4, \"tags\": [\"a\"]}")
+        assertTrue(d.parseOk)
+        assertEquals("Sell the offer", d.note)
+        assertEquals("FOG", d.proposedState)
+    }
+
+    @Test fun malformed_text_fails_and_keeps_its_words() {
+        val raw = "I think we should ship it and then check the audit."
+        val d = parsePhiTileDraft(raw)
+        assertFalse(d.parseOk)
+        assertEquals(raw, d.raw)
+        assertNull(d.proposedState)
+    }
+
+    @Test fun an_empty_answer_fails() {
+        val d = parsePhiTileDraft("")
+        assertFalse(d.parseOk)
+        assertNull(d.proposedState)
+        assertEquals("", d.raw)
+    }
+
+    // ---- the chained log ------------------------------------------------------------------------
+
+    @Test fun the_phi_board_thread_verifies_across_every_action() = runTest {
+        val dir = java.nio.file.Files.createTempDirectory("phi-board-log").toFile()
+        val store = FileCheckpointStore(dir)
+        val log = PhiBoardLog(store, StandardTestDispatcher(testScheduler))
+        log.append("draft:A2", NodeState.AWAITING_APPROVAL, "{\"note\": \"Ship it\", \"proposed_state\": \"WAIT\"}", "action=draft; parse_ok=true; proposed_state=WAIT; latency_ms=12")
+        log.append("draft:B2", NodeState.AWAITING_APPROVAL, "not json at all", "action=draft; parse_ok=false; proposed_state=none; latency_ms=9")
+        log.append("accept:A2", NodeState.DONE, null, "action=accept; applied_state=WAIT; note_mode=append; parse_ok=true")
+        log.append("reject:B2", NodeState.SKIPPED, null, "action=reject")
+        log.append("cancel:C2", NodeState.HELD, null, "action=cancel; latency_ms=1500")
+        log.append("draft:C2", NodeState.ERROR, null, "action=error; kind=timeout; latency_ms=60000")
+        val records = store.read(PhiBoardLog.THREAD_ID)
+        assertEquals(7, records.size)
+        assertEquals("@run", records.first().nodeId)
+        assertEquals(0, records.first().seq)
+        assertEquals(LogRecord.GENESIS, records.first().prevHash)
+        assertNull(LogVerifier.verify(records))
+    }
+
+    // ---- the single-flight state ----------------------------------------------------------------
+
+    private class FakeEngine(private val tokens: String? = null, private val hang: Boolean = false) : ChatEngine {
+        override val id: EngineId = EngineId.GEMMA
+        var lastTurn: TurnContext? = null
+            private set
+        override suspend fun available(): Boolean = true
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+            if (hang) awaitCancellation()
+            tokens?.let { emit(ChatEvent.Token(it)) }
+            emit(ChatEvent.Done)
+        }
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> {
+            lastTurn = turn
+            return stream(history, tools)
+        }
+    }
+
+    private fun log(store: MemoryCheckpointStore, scope: kotlinx.coroutines.test.TestScope) =
+        PhiBoardLog(store, StandardTestDispatcher(scope.testScheduler))
+
+    @Test fun a_draft_lands_on_the_tile_it_was_asked_for() = runTest {
+        val engine = FakeEngine("{\"note\": \"Ship it\", \"proposed_state\": \"done\"}")
+        val controller = PhiBoardDraftController(engine, log(MemoryCheckpointStore(), this), this)
+        controller.draft("A2", "Spec", "v1.3.1", "DONE", "")
+        advanceUntilIdle()
+        assertNull(controller.inFlightTileId)
+        assertEquals(setOf("A2"), controller.pending.keys.toSet())
+        assertEquals("Ship it", controller.pending["A2"]?.parsed?.note)
+        assertEquals("DONE", controller.pending["A2"]?.parsed?.proposedState)
+        assertEquals(256, engine.lastTurn?.maxTokens)
+        assertEquals(false, engine.lastTurn?.thinking)
+    }
+
+    @Test fun a_timeout_says_so_and_only_the_reset_button_frees_the_model() = runTest {
+        var reset = false
+        val controller = PhiBoardDraftController(FakeEngine(hang = true), log(MemoryCheckpointStore(), this), this)
+        controller.draft("B2", "Core", "tests ok", "DONE", "")
+        advanceUntilIdle()
+        assertEquals(PHI_DRAFT_BUSY, controller.message)
+        assertNull(controller.inFlightTileId)
+        assertTrue(controller.pending.isEmpty())
+        assertFalse(reset)
+        controller.resetModel { reset = true }
+        advanceUntilIdle()
+        assertTrue(reset)
+    }
+
+    @Test fun a_cancel_stops_the_turn_and_logs_it_without_freeing_the_model() = runTest {
+        val store = MemoryCheckpointStore()
+        val controller = PhiBoardDraftController(FakeEngine(hang = true), log(store, this), this)
+        controller.draft("C2", "Audit", "wait", "WAIT", "")
+        controller.cancel()
+        advanceUntilIdle()
+        assertNull(controller.inFlightTileId)
+        val records = store.read(PhiBoardLog.THREAD_ID)
+        assertTrue(records.any { it.state == NodeState.HELD && it.note.startsWith("action=cancel;") })
+        assertNull(LogVerifier.verify(records))
+    }
+}
