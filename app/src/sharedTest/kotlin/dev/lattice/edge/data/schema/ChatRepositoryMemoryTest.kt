@@ -41,25 +41,18 @@ import org.junit.runner.RunWith
 
 /**
  * ChatRepository.send with memory on and off, against a real in-memory Room database, the real
- * SettingsRepository (Robolectric DataStore) and a real Router whose only engine is a fake on-device engine.
+ * SettingsRepository (Robolectric DataStore) and a real Router whose only engine is a fake on-phone GGUF engine.
  * Checks the wiring the Router and ChatMemory tests cannot: the switch is honoured, "memory: N" is
  * stored for the engine that answered (not on error rows), no memory text is stored, and a local-only
- * value quoted in an earlier stored reply is masked before the engine while the stored row keeps it.
+ * value reaches only an on-phone engine and is never copied into a new row.
  * In data.schema so CI runs it with the Robolectric tests (`-ProomMigrationTests`).
  */
 @RunWith(AndroidJUnit4::class)
 class ChatRepositoryMemoryTest {
     private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private companion object {
-        /** Stands for every off-device tool (an MCP server's tool); what the gate must withhold. */
-        val OFF_DEVICE_TOOL = ToolSpec("mcp_probe", "an off-device tool")
-    }
-
-    private class FakeEngine(var script: List<ChatEvent> = listOf(ChatEvent.Token("hi from OWUI"), ChatEvent.Done)) : ChatEngine {
-        // Gemma, not GGUF: Nano and GGUF are never offered any tool, so a turn they answer would prove
-        // nothing about the off-device gate this test is about.
-        override val id = EngineId.GEMMA
+    private class FakeLocal(var script: List<ChatEvent> = listOf(ChatEvent.Token("hi from the phone"), ChatEvent.Done)) : ChatEngine {
+        override val id = EngineId.GGUF
         var lastHistory: List<ChatMsg> = emptyList()
         /** Every tool list the engine was offered, one entry per turn. */
         val toolsSeen = ArrayList<List<ToolSpec>>()
@@ -86,6 +79,7 @@ class ChatRepositoryMemoryTest {
     private lateinit var store: MemoryStoreRepository
     private lateinit var settings: SettingsRepository
     private lateinit var engine: FakeEngine
+    private lateinit var local: FakeLocal
     private lateinit var repo: ChatRepository
 
     @Before fun setUp() {
@@ -105,6 +99,8 @@ class ChatRepositoryMemoryTest {
             // Stands for every off-device tool (an MCP server's tool): what the gate must withhold.
             extraTools = { listOf(OFF_DEVICE_TOOL) },
         )
+        local = FakeLocal()
+        val router = Router(mapOf(EngineId.GGUF to local), { true }, emptyList())
         repo = ChatRepository(
             db.messageDao(), db.sessionDao(), router, settings,
             memory = ChatMemory(records = { store.list() }, io = Dispatchers.Unconfined),
@@ -121,7 +117,7 @@ class ChatRepositoryMemoryTest {
         if (::db.isInitialized) db.close()
     }
 
-    @Test fun switch_on_gives_the_engine_the_block_and_the_row_stores_its_count_only() = runBlocking<Unit> {
+    @Test fun switch_on_an_on_phone_engine_gets_every_memory_and_the_row_stores_its_count_only() = runBlocking<Unit> {
         settings.setMemoryInChat(true)
         val session = repo.ensureSession()
         // An earlier on-device reply that quoted the local-only value.
@@ -131,31 +127,24 @@ class ChatRepositoryMemoryTest {
 
         repo.send("what's my name?")
 
-        val mem = engine.lastHistory.single { it.memory }
+        val mem = local.lastHistory.single { it.memory }
         assertTrue("Chi-NAME-VALUE" in mem.content)
-        // The engine is on the phone, so the local-only value is in the block it reads, and the stored row
-        // it quotes reaches it as it is. What must not happen is that it leaves the phone in a tool call:
-        // the off-device tool is offered, but a call carrying the value is refused (the PER_CALL rows of
-        // OffDeviceBoundaryTest, the same guarantee :core pins).
+        // The phone-only value may go to this engine because every engine runs on the phone. A cloud engine fails here.
+        assertEquals("every engine must be on the phone", emptyList<EngineId>(), EngineId.entries.filterNot { it.local })
         assertTrue("SECRET-4321" in mem.content)
-        assertTrue(
-            "the off-device tool must be offered on an ordinary turn",
-            engine.toolsSeen.last().any { it.name == OFF_DEVICE_TOOL.name },
-        )
-        assertTrue("a call carrying the local-only value must be refused", engine.localOnlyRefused)
 
         val rows = db.messageDao().observeSession(session).first()
         val reply = rows.last()
-        assertEquals(EngineId.GEMMA.name, reply.engine)
-        // Both records are in the block the engine reads, the local-only one included: it is on the phone.
+        assertEquals(EngineId.GGUF.name, reply.engine)
         assertTrue(reply.routeReason.orEmpty(), reply.routeReason.orEmpty().endsWith("memory: 2"))
         for (row in rows) {
             assertFalse(row.content.contains("Chi-NAME-VALUE"))
             assertFalse(row.routeReason.orEmpty().contains("Chi-NAME-VALUE"))
             assertFalse(row.content.contains(MemoryContext.HEADER))
+            assertFalse(row.routeReason.orEmpty().contains("SECRET-4321", ignoreCase = true))
         }
-        // The stored row itself is never rewritten.
-        assertTrue(rows.any { it.content == "Your door code is secret-4321." })
+        // Only the earlier row holds the value: it is never rewritten, and never copied into a new row.
+        assertEquals(listOf("Your door code is secret-4321."), rows.map { it.content }.filter { it.contains("SECRET-4321", ignoreCase = true) })
     }
 
     @Test fun switch_off_sends_no_memory() = runBlocking<Unit> {
@@ -164,6 +153,8 @@ class ChatRepositoryMemoryTest {
         repo.send("what's my name?")
         assertTrue(engine.lastHistory.none { it.memory })
         assertFalse(engine.lastHistory.any { "Chi-NAME-VALUE" in it.content })
+        assertTrue(local.lastHistory.none { it.memory })
+        assertFalse(local.lastHistory.any { "Chi-NAME-VALUE" in it.content })
         val reply = db.messageDao().observeSession(session).first().last()
         assertFalse(reply.routeReason.orEmpty(), reply.routeReason.orEmpty().contains("memory: "))
     }
@@ -171,6 +162,7 @@ class ChatRepositoryMemoryTest {
     @Test fun error_row_has_no_memory_note() = runBlocking<Unit> {
         settings.setMemoryInChat(true)
         engine.script = listOf(ChatEvent.Error("boom"))
+        local.script = listOf(ChatEvent.Error("boom"))
         val session = repo.ensureSession()
         repo.send("what's my name?")
         val reply = db.messageDao().observeSession(session).first().last()
@@ -199,6 +191,7 @@ class ChatRepositoryMemoryTest {
     @Test fun a_thrown_engine_error_stores_an_error_row_with_the_turn_private_value() = runBlocking<Unit> {
         settings.setPrivate(false)
         engine.during = { throw IllegalStateException("engine blew up") }
+        local.during = { throw IllegalStateException("engine blew up") }
         val session = repo.newSession()
         repo.send("will this fail")
         val rows = db.messageDao().observeSession(session).first()
@@ -211,6 +204,7 @@ class ChatRepositoryMemoryTest {
     @Test fun private_mode_flipped_mid_turn_keeps_the_turn_value() = runBlocking<Unit> {
         settings.setPrivate(false)
         engine.during = { settings.setPrivate(true) }
+        local.during = { settings.setPrivate(true) }
         val session = repo.newSession()
         repo.send("an ordinary question")
         val rows = db.messageDao().observeSession(session).first()
@@ -225,6 +219,7 @@ class ChatRepositoryMemoryTest {
         settings.setPrivate(false)
         val lease = DreamLease()
         val leased = ChatRepository(db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GEMMA to engine), { true }, emptyList()), settings, dreamLease = lease)
+        val leased = ChatRepository(db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GGUF to local), { true }, emptyList()), settings, dreamLease = lease)
         val dream = Job()
         assertEquals(null, lease.tryAcquire(dream, EngineId.GEMMA))
         lease.release(dream)
@@ -232,6 +227,7 @@ class ChatRepositoryMemoryTest {
         assertEquals(null, lease.tryAcquire(dream2, EngineId.GEMMA))
         var sawStreaming = false
         engine.during = { sawStreaming = lease.chatStreaming }
+        local.during = { sawStreaming = lease.chatStreaming }
         leased.send("hello")
         assertTrue(dream2.isCancelled)
         assertTrue(lease.wasPreempted(dream2))

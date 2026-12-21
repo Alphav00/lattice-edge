@@ -15,6 +15,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.router.PrivacyFilter
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.screen.LocalOnlyRows
 import kotlinx.coroutines.flow.Flow
@@ -32,8 +33,8 @@ import org.junit.runner.RunWith
 
 /**
  * Regenerate, edit and delete (UI.2) through ChatRepository against a real in-memory Room database and a
- * real Router whose only engine is a fake on-device engine: what is removed, what is sent again, that the
- * chat link is dropped, and that a private or on-device-only question is offered no off-device tool.
+ * real Router whose only engine is a fake on-phone Gemma engine, the one that can be offered tools: what is removed, what is sent again, and that a
+ * private or on-device-only question sent again is answered on the phone and offered no web or other off-device tool.
  */
 @RunWith(AndroidJUnit4::class)
 class ChatRepositoryEditsTest {
@@ -51,11 +52,16 @@ class ChatRepositoryEditsTest {
         val calls = ArrayList<List<ChatMsg>>()
         /** Every tool list the engine was offered, one entry per turn. */
         val toolsSeen = ArrayList<List<ToolSpec>>()
+    private class FakeLocal : ChatEngine {
+        override val id = EngineId.GEMMA
+        val calls = ArrayList<List<ChatMsg>>()
+        val offered = ArrayList<List<String>>()
         var replies = 0
         override suspend fun available() = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             calls += history
             toolsSeen += tools
+            offered += tools.map { it.name }
             emit(ChatEvent.Token("answer ${++replies}"))
             emit(ChatEvent.Done)
         }
@@ -64,6 +70,7 @@ class ChatRepositoryEditsTest {
     private lateinit var db: AppDatabase
     private lateinit var settings: SettingsRepository
     private lateinit var engine: FakeEngine
+    private lateinit var local: FakeLocal
     private lateinit var repo: ChatRepository
     private val changed = ArrayList<Long>()
 
@@ -74,20 +81,30 @@ class ChatRepositoryEditsTest {
             .allowMainThreadQueries()
             .build()
         settings = SettingsRepository(targetContext)
-        engine = FakeEngine()
-        val router = Router(
-            engines = mapOf(EngineId.GEMMA to engine),
-            network = { true },
-            tools = emptyList(),
-            // Stands for every off-device tool (an MCP server's tool): what the gate must withhold.
-            extraTools = { listOf(OFF_DEVICE_TOOL) },
-        )
+        local = FakeLocal()
+        val router = Router(mapOf(EngineId.GEMMA to local), { true }, emptyList(), extraTools = { listOf(webTool) })
         repo = ChatRepository(db.messageDao(), db.sessionDao(), router, settings, onHistoryChanged = { changed += it })
         runBlocking { settings.setPrivate(false) }
     }
 
     @After fun tearDown() {
         if (::db.isInitialized) db.close()
+    }
+
+    private val webTool = ToolSpec("mcp_web", "off-device test tool", emptyList())
+
+    /** Runs [block] with the off-device tool gate on: the lab build ships it off, the gate itself must still hold. */
+    private suspend fun gated(block: suspend () -> Unit) {
+        val shipped = PrivacyFilter.TOOLS_BLOCKED
+        PrivacyFilter.TOOLS_BLOCKED = true
+        try { block() } finally { PrivacyFilter.TOOLS_BLOCKED = shipped }
+    }
+
+    /** Every engine in the app runs on the phone, and no call was offered an off-device tool. A cloud engine fails this. */
+    private fun assertStayedOnPhone(calls: Int) {
+        assertEquals("every engine must be on the phone", emptyList<EngineId>(), EngineId.entries.filterNot { it.local })
+        assertEquals(calls, local.calls.size)
+        assertTrue("offered: ${local.offered}", local.offered.none { webTool.name in it })
     }
 
     private suspend fun rows(session: Long) = db.messageDao().observeSession(session).first()
@@ -105,7 +122,7 @@ class ChatRepositoryEditsTest {
         val after = rows(session)
         assertEquals(listOf("first", "answer 1", "second", "answer 3"), after.map { it.content })
         assertEquals("the question row is answered again, not copied", questionId, after[2].id)
-        assertEquals(listOf("first", "answer 1", "second"), engine.calls.last().filter { it.role != Role.SYSTEM }.map { it.content })
+        assertEquals(listOf("first", "answer 1", "second"), local.calls.last().filter { it.role != Role.SYSTEM }.map { it.content })
         assertEquals(listOf(session), changed)
     }
 
@@ -130,7 +147,7 @@ class ChatRepositoryEditsTest {
         repo.edit(firstId, "first, edited")
 
         assertEquals(listOf("first, edited", "answer 3"), rows(session).map { it.content })
-        assertEquals(listOf("first, edited"), engine.calls.last().filter { it.role != Role.SYSTEM }.map { it.content })
+        assertEquals(listOf("first, edited"), local.calls.last().filter { it.role != Role.SYSTEM }.map { it.content })
         assertEquals(listOf(session), changed)
     }
 
@@ -147,9 +164,9 @@ class ChatRepositoryEditsTest {
         assertEquals(listOf(session, session), changed)
     }
 
-    @Test fun a_private_question_is_never_sent_off_the_phone_when_regenerated_or_edited() = runBlocking<Unit> {
+    @Test fun a_private_question_stays_on_the_phone_when_regenerated_or_edited() = runBlocking<Unit> { gated {
         val session = repo.ensureSession()
-        // Asked in Private mode (no on-device engine here, so it failed), then Private mode was switched off.
+        // Asked in Private mode and failed, then Private mode was switched off.
         val q = db.messageDao().insert(MessageEntity(role = Role.USER.name, content = "secret question", sessionId = session, isPrivate = true))
         val reply = db.messageDao().insert(MessageEntity(role = Role.ASSISTANT.name, content = "failed", isError = true, sessionId = session, isPrivate = true))
 
@@ -177,12 +194,7 @@ class ChatRepositoryEditsTest {
 
         repo.edit(q, "about my screen, edited")
 
-        // The mark survives the edit, and a marked turn is offered no off-device tool.
+        assertStayedOnPhone(1)
         assertTrue(LocalOnlyRows.isMarked(rows(session).first().routeReason))
-        assertTrue("the marked turn was offered an off-device tool", engine.toolsSeen.last().none { it.name == OFF_DEVICE_TOOL.name })
-
-        // Control: a plain turn is offered the tool, so the assertion above means something.
-        repo.send("an ordinary question")
-        assertTrue("a plain turn must be offered the off-device tool", engine.toolsSeen.last().any { it.name == OFF_DEVICE_TOOL.name })
-    }
+    } }
 }

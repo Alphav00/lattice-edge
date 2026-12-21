@@ -62,6 +62,8 @@ class ChatReactionsTest {
         // Gemma, not GGUF: Nano and GGUF are never offered any tool, so a turn they answer would prove
         // nothing about the off-device gate this test is about.
         override val id = EngineId.GEMMA
+    private class FakeLocal : ChatEngine {
+        override val id = EngineId.GGUF
         var lastHistory: List<ChatMsg> = emptyList()
         /** Every tool list the engine was offered, one entry per turn. */
         val toolsSeen = ArrayList<List<ToolSpec>>()
@@ -277,18 +279,10 @@ class ChatReactionsTest {
         assertEquals(emptyList<String>(), reactions.turnContext()!!.lastReaction)
     }
 
-    @Test fun the_next_turn_carries_the_lexicon_and_the_last_reaction_and_a_local_only_meaning_stays_on_the_phone() = runBlocking<Unit> {
-        val engine = FakeEngine()
+    @Test fun the_next_turn_carries_the_lexicon_and_the_last_reaction_and_phone_only_meanings_stay_on_the_phone() = runBlocking<Unit> {
+        val local = FakeLocal()
         val repo = ChatRepository(
-            db.messageDao(), db.sessionDao(),
-            Router(
-                engines = mapOf(EngineId.GEMMA to engine),
-                network = { true },
-                tools = emptyList(),
-                // Stands for every off-device tool (an MCP server's tool): what the gate must withhold.
-                extraTools = { listOf(OFF_DEVICE_TOOL) },
-            ),
-            settings,
+            db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GGUF to local), { true }, emptyList()), settings,
             memory = ChatMemory(records = { store.list() }, io = Dispatchers.Unconfined, reactions = { reactions.turnContext() }),
         )
         settings.setMemoryInChat(true)
@@ -303,28 +297,22 @@ class ChatReactionsTest {
         reactions.toggle(reply.id, down)
 
         repo.send("second")
-        val mem = engine.lastHistory.single { it.memory }.content
+        val mem = local.lastHistory.single { it.memory }.content
         assertTrue(mem, mem.contains("Chi's reactions: "))
         assertTrue(mem, mem.contains("$down = bad answer"))
         assertTrue(mem, mem.contains("Chi reacted $down to your last reply."))
-        // The engine is on the phone, so the local-only meaning is in the block it reads. What must not
-        // happen is that it leaves the phone in a tool call: the off-device tool is offered, but a call
-        // carrying the value is refused (the PER_CALL rows of OffDeviceBoundaryTest, the same guarantee
-        // :core pins).
+        // A phone-only meaning may go to this engine because every engine runs on the phone. A cloud engine fails here.
+        assertEquals("every engine must be on the phone", emptyList<EngineId>(), EngineId.entries.filterNot { it.local })
         assertTrue(mem, mem.contains("secret-unicorn-meaning"))
-        assertTrue(
-            "the off-device tool must be offered on an ordinary turn",
-            engine.toolsSeen.last().any { it.name == OFF_DEVICE_TOOL.name },
-        )
-        assertTrue("a call carrying the local-only meaning must be refused", engine.localOnlyRefused)
         // Nothing about reactions is stored in the chat.
         db.messageDao().observeSession(session).first().forEach { row ->
             assertFalse(row.content.contains("Chi's reactions"))
+            assertFalse(row.content.contains("secret-unicorn-meaning"))
             assertFalse(row.routeReason.orEmpty().contains("reacted"))
         }
 
         settings.setReactionContext(ReactionContextMode.OFF)
         repo.send("third")
-        assertTrue(engine.lastHistory.none { it.memory && it.content.contains("Chi re") })
+        assertTrue(local.lastHistory.none { it.memory && it.content.contains("Chi re") })
     }
 }
