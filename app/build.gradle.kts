@@ -224,8 +224,8 @@ ksp { arg(RoomSchemaArgProvider(File(projectDir, "schemas"))) }
 
 // The lab flag never reaches a release build: the rules are off only for a phone test round.
 tasks.configureEach {
-    if (name.contains("Release") && labScreenRulesOff) {
-        doFirst { throw GradleException("Refusing to build a release with -PscreenRulesOff=true") }
+    if ((name.contains("Release") || name.contains("Qa")) && labScreenRulesOff) {
+        doFirst { throw GradleException("Refusing to build release or qa with -PscreenRulesOff=true") }
     }
 }
 

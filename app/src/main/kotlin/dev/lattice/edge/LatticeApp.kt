@@ -4,8 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.os.Process
 import android.os.SystemClock
+import dev.lattice.edge.debug.LabSwitches
 import dev.lattice.edge.debug.StrictModeWatch
-import dev.lattice.edge.router.PrivacyFilter
 
 class LatticeApp : Application() {
     lateinit var graph: AppGraph
@@ -14,8 +14,9 @@ class LatticeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // The screen-text rules follow the build: on in every normal build, off in the lab build
-        // (BuildConfig). Set before the graph exists, so the app and the keyboard read one value.
-        PrivacyFilter.SCREEN_RULES_OFF = BuildConfig.SCREEN_RULES_OFF
+        // (BuildConfig), and only a debuggable build can arm the saved lab toggle (LabSwitches).
+        // Set before the graph exists, so the app and the keyboard read one value.
+        LabSwitches.apply(this, BuildConfig.SCREEN_RULES_OFF)
         // Debug builds only: installed first, so the app graph's own start-up work is watched too (hardening H1-H3).
         StrictModeWatch.install(this)
         val t0 = SystemClock.uptimeMillis()
