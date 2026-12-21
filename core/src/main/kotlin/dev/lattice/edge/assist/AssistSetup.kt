@@ -42,9 +42,9 @@ object AssistSetup {
             else -> Row("Hold power button", State.PROBLEM, "Opens something else. Set it to Digital assistant in Settings > System > Gestures.")
         },
         when (useScreenText) {
-            true -> Row("Use text from screen", State.OK, "On")
-            false -> Row("Use text from screen", State.PROBLEM, "Off. Turn it on under Digital assistant app settings.")
-            null -> Row("Use text from screen", State.UNKNOWN, "Android does not let apps read this. Check it under Digital assistant app settings.")
+            true -> Row("Use screen and app data", State.OK, "On")
+            false -> Row("Use screen and app data", State.PROBLEM, "Off. Turn it on under Digital assistant app settings.")
+            null -> Row("Use screen and app data", State.UNKNOWN, "Android does not let apps read this. Check it under Digital assistant app settings.")
         },
         if (screenSwitch) Row("Screen reading in Lattice Edge", State.OK, "On")
         else Row("Screen reading in Lattice Edge", State.PROBLEM, "Off. The panel opens but reads nothing until this is on."),

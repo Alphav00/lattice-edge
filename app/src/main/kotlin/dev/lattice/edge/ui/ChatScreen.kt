@@ -167,6 +167,7 @@ import dev.lattice.edge.tts.SpeechController
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.lattice.edge.ui.theme.InstrumentSize
 
 @Composable
@@ -396,11 +397,19 @@ fun ChatScreen(
         onPick = { c -> scope.launch { graph.settings.setChoice(c) } },
         onSend = send,
         onPhotoPicked = { uri, q ->
+            // graph.appScope runs on Dispatchers.Default and a Toast needs a Looper, so the old calls here
+            // crashed with "Can't toast on a thread that has not called Looper.prepare()". This callback
+            // runs on the main thread, so the first Toast goes straight out; the second one, raised from
+            // appScope, hops back with withContext(Dispatchers.Main). The application context is enough for
+            // a Toast and it outlives the composable (Chi 2026-12-21).
+            val appCtx = context.applicationContext
+            android.widget.Toast.makeText(appCtx, "Looking at the photo on your phone…", android.widget.Toast.LENGTH_SHORT).show()
             graph.appScope.launch {
-                android.widget.Toast.makeText(context, "Looking at the photo on your phone…", android.widget.Toast.LENGTH_SHORT).show()
                 val described = graph.describeChatPhoto(uri)
                 if (described == null) {
-                    android.widget.Toast.makeText(context, "Couldn't read that photo. Gemini Nano must be ready on this phone.", android.widget.Toast.LENGTH_LONG).show()
+                    withContext(Dispatchers.Main) {
+                        android.widget.Toast.makeText(appCtx, "Couldn't read that photo. Gemini Nano must be ready on this phone.", android.widget.Toast.LENGTH_LONG).show()
+                    }
                 } else {
                     val blocks = dev.lattice.edge.screen.ScreenPicture.withPicture(null, "Photo", described)
                     val text = q.ifBlank { "What is in this photo?" }

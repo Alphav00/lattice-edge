@@ -70,11 +70,20 @@ object AssistWords {
     const val SWITCH_OFF = "Screen reading is off in Lattice Edge."
 
     /**
-     * The two phone switches that feed the panel. They live in Android, not in this app: Settings > Apps >
-     * Default apps > Digital assistant app > gear. The panel shows an Open button whenever its status holds this.
+     * The phone switch that feeds the panel. It lives in Android, not in this app: Settings > Apps >
+     * Default apps > Digital assistant app. The panel shows an Open button whenever its status holds this.
      */
     const val SETTINGS_HINT = "Android's assistant settings"
-    const val HOW_TO = "Open $SETTINGS_HINT (Default apps > Digital assistant app > gear) and turn on \"Use text from screen\" and \"Use screenshot\"."
+
+    /** The other way to let Lattice read the screen: the Lattice screen guard under Accessibility. */
+    const val GUARD_HINT = "Or turn on the Lattice screen guard under Accessibility and Lattice can read the screen that way."
+
+    /**
+     * How to turn the screen context on. Android folded the old "Use text from screen" and "Use screenshot"
+     * switches into one "Use screen and app data" toggle on the Digital assistant app screen, and that screen
+     * has no gear icon, so the old wording sent people looking for a switch that is no longer there.
+     */
+    const val HOW_TO = "Open $SETTINGS_HINT (Settings > Apps > Default apps > Digital assistant app) and turn on \"Use screen and app data\". $GUARD_HINT"
 
     /** Opens the Digital assistant app screen; the default-apps list when a phone has no such screen. */
     fun settingsIntents(): List<android.content.Intent> = listOf(
@@ -100,6 +109,39 @@ object AssistHandoff {
     private val picture = AtomicReference<Bitmap?>(null)
     fun putPicture(b: Bitmap?) = picture.set(b)
     fun takePicture(): Bitmap? = picture.getAndSet(null)
+}
+
+/**
+ * The platform's show bits, copied by name at compile time. Keeping them as constants here means the
+ * helper below stays pure (a unit test must not need the Android framework) and the numbers can never
+ * drift from the platform's own.
+ */
+private const val SHOW_WITH_ASSIST = VoiceInteractionSession.SHOW_WITH_ASSIST
+private const val SHOW_WITH_SCREENSHOT = VoiceInteractionSession.SHOW_WITH_SCREENSHOT
+private const val SHOW_SOURCE_ASSIST_GESTURE = VoiceInteractionSession.SHOW_SOURCE_ASSIST_GESTURE
+private const val SHOW_WITH_ASSIST_STRUCTURE_SCREEN_CONTENT = VoiceInteractionSession.SHOW_WITH_ASSIST_STRUCTURE_SCREEN_CONTENT
+
+/**
+ * Names the show flags Android passes to [VoiceInteractionSession.onShow], bit by bit: "assist"
+ * (SHOW_WITH_ASSIST), "screenshot" (SHOW_WITH_SCREENSHOT), "gesture" (SHOW_SOURCE_ASSIST_GESTURE,
+ * the power-button gesture) and "screen content" (SHOW_WITH_ASSIST_STRUCTURE_SCREEN_CONTENT). A bit
+ * the platform adds later is reported raw as "flags=N".
+ *
+ * The old label called everything but SHOW_WITH_ASSIST "no screen asked", which was wrong for the
+ * ordinary power-button gesture: the phone asks for the screen and delivers it anyway (Chi 2026-12-21).
+ */
+internal fun showFlagsLabel(flags: Int): String {
+    val names = mutableListOf<String>()
+    if (flags and SHOW_WITH_ASSIST != 0) names += "assist"
+    if (flags and SHOW_WITH_SCREENSHOT != 0) names += "screenshot"
+    if (flags and SHOW_SOURCE_ASSIST_GESTURE != 0) names += "gesture"
+    if (flags and SHOW_WITH_ASSIST_STRUCTURE_SCREEN_CONTENT != 0) names += "screen content"
+    val rest = flags and (
+        SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT or SHOW_SOURCE_ASSIST_GESTURE or
+            SHOW_WITH_ASSIST_STRUCTURE_SCREEN_CONTENT
+        ).inv()
+    if (rest != 0) names += "flags=$rest"
+    return if (names.isEmpty()) "flags=$flags" else names.joinToString("+")
 }
 
 /** [b] as a software ARGB_8888 bitmap whose long side is at most [maxSide]; null when it cannot be copied. */
@@ -138,12 +180,12 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
         handled = false
         gotAssist = false
         shownFlags = showFlags
-        AssistTrace.step(context, "shown (${if (showFlags and VoiceInteractionSession.SHOW_WITH_ASSIST != 0) "with screen" else "no screen asked"})")
+        AssistTrace.step(context, "shown (${showFlagsLabel(showFlags)})")
         AssistHandoff.putPicture(null)
         main.removeCallbacks(noAssist)
         // Never over the lock screen (the metadata already says so; this is the backstop).
         if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) { AssistTrace.step(context, "locked: not opened"); handled = true; hide(); return }
-        // Pixel capture 2026-12-19: the power-button gesture reports "no screen asked" yet the phone still sends the
+        // Pixel capture 2026-12-19: the power-button gesture reports no screen flag yet the phone still sends the
         // screen a moment later ("screen data (app in front)"). Opening at once dropped it and the panel said "No screen
         // attached". Always wait for it; the timeout falls back to the accessibility read, then to opening without a screen.
         main.postDelayed(noAssist, ASSIST_WAIT_MS)
@@ -226,11 +268,14 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
             val ask = runCatching {
                 when {
                     !on -> ScreenAsk(null, AssistWords.SWITCH_OFF)
-                    port == null -> ScreenAsk(null, "$message Or turn on Lattice screen guard under Accessibility and HexCore can read the screen that way.")
+                    port == null -> ScreenAsk(null, if (message.contains(AssistWords.GUARD_HINT)) message else "$message ${AssistWords.GUARD_HINT}")
                     else -> port.snapshot()?.let { screenAsk(context, it) } ?: ScreenAsk(null, message)
                 }
             }.getOrElse { ScreenAsk(null, "Screen context unavailable here.") }
-            graph.debugLog.add("assist", detail = "fallback: $why; showFlags=$shownFlags assistCallback=$gotAssist screenSwitch=$on guardOn=${port != null} -> ${if (ask.blocks != null) "read via guard" else "no screen"}")
+            // userDisabled holds the flags the user turned off (SHOW_WITH_ASSIST, SHOW_WITH_SCREENSHOT), so this
+            // line tells an OS-level null structure apart from a switch that is off. No screen text is logged.
+            val userDisabled = userDisabledShowContext
+            graph.debugLog.add("assist", detail = "fallback: $why; showFlags=$shownFlags userDisabled=$userDisabled assistCallback=$gotAssist screenSwitch=$on guardOn=${port != null} -> ${if (ask.blocks != null) "read via guard" else "no screen"}")
             main.post { if (shown == showing) open(ask) }
         }
     }

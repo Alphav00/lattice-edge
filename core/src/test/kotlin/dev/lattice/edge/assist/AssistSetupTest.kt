@@ -24,7 +24,7 @@ class AssistSetupTest {
     fun settings_android_hides_are_unknown_never_ok() {
         val s = states(AssistSetup.rows(true, true, null, null, true, null))
         assertEquals(State.UNKNOWN, s["Hold power button"])
-        assertEquals(State.UNKNOWN, s["Use text from screen"])
+        assertEquals(State.UNKNOWN, s["Use screen and app data"])
         assertEquals(State.UNKNOWN, s["Last hold-power attempt"])
     }
 
