@@ -24,6 +24,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.router.OffDeviceToolGate
 import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.ConfirmationBroker
@@ -64,10 +65,18 @@ class ChatReactionsTest {
         var lastHistory: List<ChatMsg> = emptyList()
         /** Every tool list the engine was offered, one entry per turn. */
         val toolsSeen = ArrayList<List<ToolSpec>>()
+        /**
+         * True when, while a turn ran, the off-device gate would refuse a call carrying the local-only
+         * meaning. Sampled inside the stream: the mask is installed only while the turn runs, so it cannot
+         * be read after the turn.
+         */
+        var localOnlyRefused = false
         override suspend fun available() = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             lastHistory = history
             toolsSeen += tools
+            localOnlyRefused = localOnlyRefused ||
+                OffDeviceToolGate.carriesLocalOnly("""{"meaning":"secret-unicorn-meaning"}""")
             emit(ChatEvent.Token("ok"))
             emit(ChatEvent.Done)
         }
@@ -299,10 +308,15 @@ class ChatReactionsTest {
         assertTrue(mem, mem.contains("$down = bad answer"))
         assertTrue(mem, mem.contains("Chi reacted $down to your last reply."))
         // The engine is on the phone, so the local-only meaning is in the block it reads. What must not
-        // happen is that it leaves the phone: while a local-only value is in the turn, no off-device tool
-        // joins it, and the value is masked in every tool argument the turn carries.
+        // happen is that it leaves the phone in a tool call: the off-device tool is offered, but a call
+        // carrying the value is refused (the PER_CALL rows of OffDeviceBoundaryTest, the same guarantee
+        // :core pins).
         assertTrue(mem, mem.contains("secret-unicorn-meaning"))
-        assertTrue("the turn was offered an off-device tool", engine.toolsSeen.last().none { it.name == OFF_DEVICE_TOOL.name })
+        assertTrue(
+            "the off-device tool must be offered on an ordinary turn",
+            engine.toolsSeen.last().any { it.name == OFF_DEVICE_TOOL.name },
+        )
+        assertTrue("a call carrying the local-only meaning must be refused", engine.localOnlyRefused)
         // Nothing about reactions is stored in the chat.
         db.messageDao().observeSession(session).first().forEach { row ->
             assertFalse(row.content.contains("Chi's reactions"))

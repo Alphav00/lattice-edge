@@ -21,6 +21,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
+import dev.lattice.edge.router.OffDeviceToolGate
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.ConfirmationBroker
 import kotlinx.coroutines.Dispatchers
@@ -62,12 +63,20 @@ class ChatRepositoryMemoryTest {
         var lastHistory: List<ChatMsg> = emptyList()
         /** Every tool list the engine was offered, one entry per turn. */
         val toolsSeen = ArrayList<List<ToolSpec>>()
+        /**
+         * True when, while a turn ran, the off-device gate would refuse a call carrying the local-only
+         * value. Sampled inside the stream: the mask is installed only while the turn runs, so it cannot
+         * be read after the turn.
+         */
+        var localOnlyRefused = false
         /** Runs inside the stream, before the script (to change settings mid-turn or throw). */
         var during: suspend () -> Unit = {}
         override suspend fun available() = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             lastHistory = history
             toolsSeen += tools
+            localOnlyRefused = localOnlyRefused ||
+                OffDeviceToolGate.carriesLocalOnly("""{"code":"SECRET-4321"}""")
             during()
             script.forEach { emit(it) }
         }
@@ -88,7 +97,7 @@ class ChatRepositoryMemoryTest {
         store = MemoryStoreRepository(db, ConfirmationBroker(allowNonInteractiveBypass = true))
         settings = SettingsRepository(targetContext)
         engine = FakeEngine()
-        // Every turn goes to the one fake engine, with an off-device tool it must not be offered.
+        // Every turn goes to the one fake engine, with an off-device tool the gate may withhold.
         val router = Router(
             engines = mapOf(EngineId.GEMMA to engine),
             network = { true },
@@ -101,6 +110,8 @@ class ChatRepositoryMemoryTest {
             memory = ChatMemory(records = { store.list() }, io = Dispatchers.Unconfined),
         )
         runBlocking {
+            // Settings persist between tests in one JVM, so every test sets what it reads.
+            settings.setPrivate(false)
             save("name", "Chi-NAME-VALUE")
             save("door_code", "SECRET-4321", tags = listOf("Local_Only"))
         }
@@ -122,18 +133,22 @@ class ChatRepositoryMemoryTest {
 
         val mem = engine.lastHistory.single { it.memory }
         assertTrue("Chi-NAME-VALUE" in mem.content)
-        // The engine is on the phone, so the local-only value is in the block it reads. What must not
-        // happen is that it leaves the phone: while a local-only value is in the turn, no off-device tool
-        // joins it, and the value is redacted from any tool argument the turn carries.
+        // The engine is on the phone, so the local-only value is in the block it reads, and the stored row
+        // it quotes reaches it as it is. What must not happen is that it leaves the phone in a tool call:
+        // the off-device tool is offered, but a call carrying the value is refused (the PER_CALL rows of
+        // OffDeviceBoundaryTest, the same guarantee :core pins).
         assertTrue("SECRET-4321" in mem.content)
-        assertTrue("the turn was offered an off-device tool", engine.toolsSeen.last().none { it.name == OFF_DEVICE_TOOL.name })
-        // A value quoted in an earlier stored reply is masked in what the engine is given.
-        assertTrue(engine.lastHistory.any { it.content == "Your door code is ${MemoryContext.REDACTED}." })
+        assertTrue(
+            "the off-device tool must be offered on an ordinary turn",
+            engine.toolsSeen.last().any { it.name == OFF_DEVICE_TOOL.name },
+        )
+        assertTrue("a call carrying the local-only value must be refused", engine.localOnlyRefused)
 
         val rows = db.messageDao().observeSession(session).first()
         val reply = rows.last()
-        assertEquals(EngineId.GGUF.name, reply.engine)
-        assertTrue(reply.routeReason.orEmpty(), reply.routeReason.orEmpty().endsWith("memory: 1"))
+        assertEquals(EngineId.GEMMA.name, reply.engine)
+        // Both records are in the block the engine reads, the local-only one included: it is on the phone.
+        assertTrue(reply.routeReason.orEmpty(), reply.routeReason.orEmpty().endsWith("memory: 2"))
         for (row in rows) {
             assertFalse(row.content.contains("Chi-NAME-VALUE"))
             assertFalse(row.routeReason.orEmpty().contains("Chi-NAME-VALUE"))
