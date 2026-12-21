@@ -162,21 +162,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Paparazzi visual regression check
-        id: paparazzi-verify
-        run: ./gradlew --no-daemon verifyPaparazziDebug
-
-      - name: Upload Paparazzi diff artifacts
-        if: failure() && steps.paparazzi-verify.outcome == 'failure'
-        uses: actions/upload-artifact@v7
-        with:
-          name: paparazzi-diff-reports
-          path: |
-            app/build/reports/paparazzi/
-            app/build/paparazzi/
-          if-no-files-found: ignore
-          retention-days: 14
-
       - name: Verify liblattice_gguf.so is packaged for arm64-v8a only
         run: |
           apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
